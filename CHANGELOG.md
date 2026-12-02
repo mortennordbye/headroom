@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.24.2](https://github.com/mortennordbye/headroom/compare/v3.24.1...v3.24.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump the security group across 1 directory with 2 updates ([#432](https://github.com/mortennordbye/headroom/issues/432)) ([ec4a9c4](https://github.com/mortennordbye/headroom/commit/ec4a9c401e6bb467ee05d694f0c56a0b9e070373))
+
 ## [3.24.1](https://github.com/mortennordbye/headroom/compare/v3.24.0...v3.24.1) (2026-12-02)
 
 
