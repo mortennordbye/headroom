@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
@@ -6,7 +6,8 @@ import {
   type CompanyModel, type CompanyContext, type CompanyResult, type YouBreakdownPart,
 } from '../lib/companyCost';
 import { companyRanges, SMALL_SWING_KR, type Range } from '../lib/companyRanges';
-import { DEFAULT_STYRK, MARKET_WAGE_GROWTH_PCT, STYRK_CODES, isStyrkCode, marketWage } from '../lib/marketWage';
+import { MARKET_WAGE_GROWTH_PCT, STYRK_CODES, isStyrkCode } from '../lib/marketWage';
+import type { MarketWageState } from '../hooks/useMarketWage';
 import { accountsStatus } from '../lib/companyCalibrate';
 import { ACCOUNTS_CARD_ANCHOR, BasisTag } from './CompanyAccountsCard';
 import { Card } from './ui/Card';
@@ -63,12 +64,14 @@ function tickStep(span: number): number {
 export const COMPANY_TOP_ANCHOR = 'company-top';
 
 export function CompanyMeCard({
-  model, setModel, ctx, result,
+  model, setModel, ctx, result, market: marketPay,
 }: {
   model: CompanyModel;
   setModel: Dispatch<SetStateAction<CompanyModel>>;
   ctx: CompanyContext;
   result: CompanyResult;
+  /** SSB market pay for the model's occupation (useMarketWage), fetched once by the panel. */
+  market: MarketWageState;
 }) {
   const { t, lang, region, formatCurrencyShort } = useFinance();
   const nav = useBlockNav();
@@ -136,28 +139,7 @@ export function CompanyMeCard({
   })();
 
   // ── Market pay: SSB median for your occupation, moved to the model year ──
-  // Public statistics with no identifier, so it also loads in demo mode. Norway only.
-  const styrk = model.market?.styrk ?? DEFAULT_STYRK;
-  const showMarket = region === 'no';
-  const [fetched, setFetched] = useState<{ code: string; raw: unknown; failed: boolean } | null>(null);
-  useEffect(() => {
-    if (!showMarket) return;
-    const ac = new AbortController();
-    fetch(`/api/wage-stats/occupation?code=${encodeURIComponent(styrk)}`, { signal: ac.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((raw) => setFetched({ code: styrk, raw, failed: raw == null }))
-      .catch(() => { if (!ac.signal.aborted) setFetched({ code: styrk, raw: null, failed: true }); });
-    return () => ac.abort();
-  }, [styrk, showMarket]);
-  const current = showMarket && fetched?.code === styrk ? fetched : null;
-  const market = current ? marketWage(current.raw, ctx.year) : null;
-  const marketFailed = !!current && (current.failed || market == null);
-  // A model year before the SSB year is not projected back: the value is labelled with the SSB year.
-  const projected = market != null && ctx.year > market.year;
-  const mkt = market?.projected.median ?? null;
-  const mktBand = market && market.projected.p25 != null && market.projected.p75 != null
-    ? { low: market.projected.p25, high: market.projected.p75 }
-    : null;
+  const { styrk, show: showMarket, market, failed: marketFailed, projected, median: mkt, band: mktBand } = marketPay;
 
   // ── Salary axis: its range comes from now, fair, ceiling and market (not the slider) ──
   const band = hasWidth(fairRange) ? fairRange : null;

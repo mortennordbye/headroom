@@ -7,7 +7,7 @@ import {
 import {
   calcEmployerCost, calcBillingRate, calcBillableHours, DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG,
 } from './employerCost';
-import { weekdaysInYear, weekdayHolidays, corporateTaxPct } from './norwegianCalendar';
+import { weekdaysInYear, weekdayHolidays, corporateTaxPct, personalDividendTaxPct } from './norwegianCalendar';
 
 const ctx: CompanyContext = {
   year: 2026,
@@ -39,6 +39,11 @@ describe('norwegianCalendar', () => {
   it('corporate tax is 22 % in 2026, and an unknown year uses the newest known rate', () => {
     expect(corporateTaxPct(2026)).toBe(22);
     expect(corporateTaxPct(2030)).toBe(22);
+  });
+
+  it('a person pays 37.84 % tax on a dividend in 2026 (22 % × 1.72)', () => {
+    expect(personalDividendTaxPct(2026)).toBe(37.84);
+    expect(personalDividendTaxPct(2030)).toBe(37.84);
   });
 });
 
@@ -662,5 +667,87 @@ describe('calcCompany: parental leave', () => {
     const noGroups = calcCompany(model({ groups: [], selfGroupId: null, leave: { count: 3, fullPay: true } }), ctx);
     expect(allFinite(noGroups)).toBe(true);
     expect(noGroups.leave.cost).toBe(0);
+  });
+});
+
+describe('calcCompany: subcontractors, depreciation, finance and payout', () => {
+  const base = calcCompany(model(), ctx);
+
+  it('the example model (used by demo mode) has none of them, no owners and no target salary', () => {
+    for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget'] as const) expect(DEFAULT_COMPANY_MODEL[k]).toBeUndefined();
+  });
+
+  it('without them the result is the same as before', () => {
+    expect(base.revenue).toBe(base.consultingRevenue);
+    expect(base.resaleRevenue).toBe(0);
+    expect(base.resaleCost).toBe(0);
+    expect(base.depreciation).toBe(0);
+    expect(base.interest).toBe(0);
+    expect(base.pretax).toBe(base.ebit);
+    expect(base.tax).toBeCloseTo(Math.max(0, base.ebit) * corporateTaxPct(2026) / 100, 6);
+    expect(base.payout).toBe(0);
+    expect(base.kept).toBe(base.afterTax);
+  });
+
+  it('resold subcontractors add their price to the revenue and their cost to the costs', () => {
+    const r = calcCompany(model({ resale: { cost: 1_000_000, markupPct: 10 } }), ctx);
+    expect(r.resaleRevenue).toBeCloseTo(1_100_000, 6);
+    expect(r.revenue).toBeCloseTo(base.revenue + 1_100_000, 6);
+    expect(r.consultingRevenue).toBe(base.consultingRevenue);
+    // Only the mark-up reaches the result before bonus.
+    expect(r.preBonus).toBeCloseTo(base.preBonus + 100_000, 6);
+  });
+
+  it('depreciation is a cost before bonus', () => {
+    const r = calcCompany(model({ depreciation: 500_000 }), ctx);
+    expect(r.preBonus).toBeCloseTo(base.preBonus - 500_000, 6);
+    expect(r.bonus).toBeLessThan(base.bonus);
+  });
+
+  it('net finance comes after the operating result, and the payout splits the result after tax', () => {
+    const r = calcCompany(model({ financeNet: 1_000_000, payoutPct: 30 }), ctx);
+    expect(r.ebit).toBe(base.ebit);
+    expect(r.interest).toBe(1_000_000);
+    expect(r.pretax).toBeCloseTo(base.ebit - 1_000_000, 6);
+    expect(r.tax).toBeCloseTo(r.pretax * 0.22, 6);
+    expect(r.payout).toBeCloseTo(r.afterTax * 0.3, 6);
+    expect(r.payout + r.kept).toBeCloseTo(r.afterTax, 6);
+  });
+
+  it('pays no dividend from a loss', () => {
+    const r = calcCompany(model({ financeNet: 1e12, payoutPct: 50 }), ctx);
+    expect(r.afterTax).toBeLessThan(0);
+    expect(r.tax).toBe(0);
+    expect(r.payout).toBe(0);
+    expect(r.kept).toBe(r.afterTax);
+    expect(allFinite(r)).toBe(true);
+  });
+
+  it('the sanitizer repairs the new fields and keeps valid ones', () => {
+    const m = sanitizeCompanyModel({
+      ...structuredClone(DEFAULT_COMPANY_MODEL),
+      resale: { cost: -5, markupPct: 999 },
+      depreciation: 'x',
+      financeNet: -3,
+      payoutPct: 150,
+      owners: [
+        { name: 'A', pct: 120, kind: 'person', holdings: [{ name: 'X', pct: 50 }] },
+        { name: 5, pct: '20', holdings: [{ name: 'Søster AS', pct: 100 }, 'junk'] },
+        'junk',
+      ],
+      salaryTarget: { gross: '1000000', monthsOnAssignment: 14, market: [{ label: 'Fagforening', value: 1_100_000 }, null] },
+    });
+    expect(m.resale).toEqual({ cost: 0, markupPct: 200 });
+    expect('depreciation' in m).toBe(false);
+    expect(m.financeNet).toBe(0);
+    expect(m.payoutPct).toBe(100);
+    // A person holds no companies here; a company owner keeps its holdings.
+    expect(m.owners).toEqual([
+      { name: 'A', pct: 100, kind: 'person' },
+      { name: '', pct: 20, kind: 'company', holdings: [{ name: 'Søster AS', pct: 100 }] },
+    ]);
+    expect(m.salaryTarget).toEqual({ gross: 1_000_000, monthsOnAssignment: 12, market: [{ label: 'Fagforening', value: 1_100_000 }] });
+    expect(sanitizeCompanyModel(m)).toEqual(m);
+    expect(allFinite(calcCompany(m, ctx))).toBe(true);
   });
 });

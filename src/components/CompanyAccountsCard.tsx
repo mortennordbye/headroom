@@ -4,7 +4,7 @@ import { AlertTriangle, Check } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { calcCompany, NEUTRAL_LEVERS, type CompanyContext, type CompanyModel } from '../lib/companyCost';
 import {
-  accountsWarnings, compareWithAccounts, parseBrregResponse, ACCOUNTS_MATCH_TOLERANCE,
+  accountsResaleSharePct, accountsWarnings, compareWithAccounts, parseBrregResponse, ACCOUNTS_MATCH_TOLERANCE,
   type AccountsWarning, type BrregLookup,
 } from '../lib/companyAccounts';
 import { accountsStatus, fitModelToAccounts, type CalibrateFailure, type CalibrateMove } from '../lib/companyCalibrate';
@@ -110,7 +110,7 @@ export function CompanyAccountsCard({
   // The model as saved (levers at 0), as the fit sees it.
   const r = useMemo(() => calcCompany(model, ctx, NEUTRAL_LEVERS), [model, ctx]);
   const status = useMemo(() => accountsStatus(model, ctx), [model, ctx]);
-  const resale = model.quick?.answers.resaleSharePct ?? 0;
+  const resale = accountsResaleSharePct(model);
   const blocker: CalibrateFailure | null = !acc ? null : !model.quick ? 'noQuickSetup' : acc.currency !== 'NOK' ? 'currency' : null;
 
   // One model update: flags, a rebuild after hand edits (asked first), the fit and the fit marker.

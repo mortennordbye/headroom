@@ -24,8 +24,14 @@
  * the full salary. Simplified: without full pay, the holiday pay the employer
  * owes for the first 12 (or 15) weeks of leave is not counted.
  *
+ * Optional company-level items: resold subcontractors (revenue = cost × (1 +
+ * mark-up), the cost is a cost), depreciation (a cost before bonus), net finance
+ * cost (after EBIT), and a payout share (dividend). Without them the result is
+ * the consultants' alone, as before.
+ *
  * Bonus = max(0, result before bonus) × pool % × (1 + holiday pay %) × (1 + AGA).
- * Tax is an estimate: max(0, EBIT) × corporate tax % (EBIT is not the tax base).
+ * Tax is an estimate: max(0, EBIT − net finance) × corporate tax % (that is not
+ * the tax base). Dividend = max(0, result after tax) × payout %; the rest stays.
  *
  * Every division is guarded, so empty groups, count 0, 0 hours or a negative
  * pool give finite numbers, never NaN or Infinity.
@@ -88,6 +94,39 @@ export interface CompanyModel {
   accounts?: CompanyAccounts;
   /** Parental leave (foreldrepermisjon). Missing: none. */
   leave?: CompanyLeave;
+  /** Subcontractors billed on to clients (videresalg). Missing: none. */
+  resale?: CompanyResale;
+  /** Depreciation (avskrivninger), kr per year. Missing: 0. */
+  depreciation?: number;
+  /** Net finance cost (interest paid less interest earned), kr per year, 0 or more. Missing: 0. */
+  financeNet?: number;
+  /** Share of the result after tax paid out as dividend, %. Missing: 0. */
+  payoutPct?: number;
+  /** Who owns the company, for the dividend split and the ownership tree. Missing: none entered. */
+  owners?: CompanyOwner[];
+  /** A salary to compare with today's, for "Your pay next to what you bring in". Missing: none. */
+  salaryTarget?: CompanySalaryTarget;
+}
+
+export interface CompanyResale {
+  cost: number;      // what the subcontractors cost, kr per year
+  markupPct: number; // what the client pays on top of that cost, %
+}
+
+export interface CompanyOwner {
+  name: string;
+  pct: number;       // share of this company, %
+  kind: 'person' | 'company';
+  /** Other companies a company owner holds (sister companies), with its share in each. */
+  holdings?: Array<{ name: string; pct: number }>;
+}
+
+export interface CompanySalaryTarget {
+  gross: number;
+  /** Months on assignment so far this year, for "billed so far". */
+  monthsOnAssignment?: number;
+  /** Market figures beside SSB's, e.g. a union's statistics. */
+  market?: Array<{ label: string; value: number }>;
 }
 
 export interface CompanyLeave {
@@ -130,6 +169,13 @@ export const BONUS_POOL_MAX_PCT = 50;
 
 /** Range of a stored target margin on you, %. */
 export const TARGET_MARGIN_RANGE = { min: 0, max: 60 } as const;
+
+/** Upper limit of the mark-up on resold subcontractors, %. */
+export const RESALE_MARKUP_MAX_PCT = 200;
+/** Most owners (and holdings per owner) and extra market figures the model keeps; longest name. */
+export const MAX_OWNERS = 20;
+export const MAX_MARKET_FIGURES = 10;
+const MAX_NAME = 120;
 
 // Made-up example company (role groups only), as in the approved plan.
 export const DEFAULT_COMPANY_MODEL: CompanyModel = {
@@ -199,15 +245,23 @@ export interface CompanyResult {
   salaryTotal: number;
   lines: CostLineResult[];
   linesTotal: number;
-  revenue: number;
+  revenue: number;         // consultingRevenue + resaleRevenue
+  consultingRevenue: number; // the groups' billed hours × rate × realization
+  resaleRevenue: number;   // resale cost × (1 + mark-up)
+  resaleCost: number;
+  depreciation: number;
   peopleCost: number;
   supportNet: number;      // support cost − support revenue + leave cost
   pool: number;            // supportNet + linesTotal
   preBonus: number;
   bonus: number;
   ebit: number;
+  interest: number;        // net finance cost
+  pretax: number;          // ebit − interest
   tax: number;
   afterTax: number;
+  payout: number;          // dividend: max(0, afterTax) × payout %
+  kept: number;            // afterTax − payout
   marginPct: number;       // EBIT / revenue
   meanUtilizationPct: number; // FTE-weighted billable share of the delivery groups
   overheadPerBillableHour: number;
@@ -247,10 +301,16 @@ export function companyHours(model: CompanyModel, year: number, hoursPerDay: num
   return { weekdays, paid, publicHolidayHours, holidayHours, sick, internal, available };
 }
 
+/** A person's yearly cost in parts: salary, holiday pay, OTP and AGA. No flat overhead. */
+export function personCostParts(gross: number, ctx: CompanyContext) {
+  const cfg = { ...ctx.costConfig, overheadAnnual: 0, overheadPct: 0 };
+  const e = calcEmployerCost(gross, ctx.otpPct, cfg, ctx.holidayPayInSalary, ctx.year, ctx.otpCap);
+  return { gross: fin(e.gross), holiday: fin(e.feriepenger), pension: fin(e.employerPension), aga: fin(e.payrollTax), total: fin(e.totalEmployerCost) };
+}
+
 /** A person's yearly cost: salary, holiday pay, OTP, AGA. No flat overhead. */
 function personCost(gross: number, ctx: CompanyContext): number {
-  const cfg = { ...ctx.costConfig, overheadAnnual: 0, overheadPct: 0 };
-  return fin(calcEmployerCost(gross, ctx.otpPct, cfg, ctx.holidayPayInSalary, ctx.year, ctx.otpCap).totalEmployerCost);
+  return personCostParts(gross, ctx).total;
 }
 
 /** 6G for the year: the most NAV pays in parental benefit per year. */
@@ -306,16 +366,24 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
   });
   const linesTotal = sum(lines, (c) => c.total);
 
-  const revenue = sum(groups, (g) => g.revenue);
+  const consultingRevenue = sum(groups, (g) => g.revenue);
+  const resaleCost = Math.max(0, fin(model.resale?.cost ?? 0));
+  const resaleRevenue = resaleCost * (1 + Math.max(0, fin(model.resale?.markupPct ?? 0)) / 100);
+  const depreciation = Math.max(0, fin(model.depreciation ?? 0));
+  const revenue = consultingRevenue + resaleRevenue;
   const peopleCost = sum(groups, (g) => g.cost) + leave.cost;
   const supportNet = sum(groups.filter((g) => g.kind === 'support'), (g) => g.cost - g.revenue) + leave.cost;
   const pool = supportNet + linesTotal;
-  const preBonus = revenue - peopleCost - linesTotal;
+  const preBonus = revenue - peopleCost - linesTotal - resaleCost - depreciation;
   const holidayPct = model.bonus.includesHolidayPay ? Math.max(0, fin(ctx.costConfig.feriepengesatsPct)) : 0;
   const bonus = Math.max(0, preBonus) * clamp(model.bonus.poolPct, 0, BONUS_POOL_MAX_PCT) / 100
     * (1 + holidayPct / 100) * (1 + Math.max(0, fin(ctx.costConfig.payrollTaxPct)) / 100);
   const ebit = preBonus - bonus;
-  const tax = Math.max(0, ebit) * corporateTaxPct(ctx.year) / 100;
+  const interest = Math.max(0, fin(model.financeNet ?? 0));
+  const pretax = ebit - interest;
+  const tax = Math.max(0, pretax) * corporateTaxPct(ctx.year) / 100;
+  const afterTax = pretax - tax;
+  const payout = Math.max(0, afterTax) * clamp(model.payoutPct ?? 0, 0, 100) / 100;
 
   const self = groups.find((g) => g.id === model.selfGroupId);
   // You: your group, with your own billable share and rate where set, and the same levers.
@@ -338,7 +406,8 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
 
   return {
     hours, groups, leave, heads, deliveryFte, salaryTotal, lines, linesTotal,
-    revenue, peopleCost, supportNet, pool, preBonus, bonus, ebit, tax, afterTax: ebit - tax,
+    revenue, consultingRevenue, resaleRevenue, resaleCost, depreciation,
+    peopleCost, supportNet, pool, preBonus, bonus, ebit, interest, pretax, tax, afterTax, payout, kept: afterTax - payout,
     marginPct: div(ebit, revenue) * 100,
     meanUtilizationPct: div(sum(delivery, (g) => g.billablePct * g.count), deliveryFte),
     overheadPerBillableHour: div(pool, deliveryHours),
@@ -705,6 +774,24 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
   const quick = sanitizeQuick(v.quick);
   const accounts = sanitizeAccounts(v.accounts);
   const lv = isObj(v.leave) ? v.leave : null;
+  const rs = isObj(v.resale) ? v.resale : null;
+  const st = isObj(v.salaryTarget) ? v.salaryTarget : null;
+  const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = Infinity) => {
+    const n = coerceNumber(v[key]);
+    return n === undefined ? {} : { [key]: clamp(n, 0, hi) };
+  };
+  const pctName = (x: Record<string, unknown>) => ({ name: str(x.name, '').slice(0, MAX_NAME), pct: num(x.pct, 0, 0, 100) });
+  const owners = Array.isArray(v.owners)
+    ? v.owners.filter(isObj).slice(0, MAX_OWNERS).map((o): CompanyOwner => {
+      const kind = o.kind === 'person' ? 'person' : 'company';
+      const holdings = kind === 'company' && Array.isArray(o.holdings) ? o.holdings.filter(isObj).slice(0, MAX_OWNERS).map(pctName) : [];
+      return { ...pctName(o), kind, ...(holdings.length ? { holdings } : {}) };
+    })
+    : null;
+  const months = st ? coerceNumber(st.monthsOnAssignment) : undefined;
+  const market = st && Array.isArray(st.market)
+    ? st.market.filter(isObj).slice(0, MAX_MARKET_FIGURES).map((x) => ({ label: str(x.label, '').slice(0, MAX_NAME), value: num(x.value, 0, 0) }))
+    : [];
   return {
     mode: v.mode === 'advanced' ? 'advanced' : 'simple',
     groups,
@@ -729,5 +816,17 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
     ...(isObj(v.market) && isStyrkCode(v.market.styrk) ? { market: { styrk: v.market.styrk } } : {}),
     ...(accounts ? { accounts } : {}),
     ...(lv ? { leave: { count: num(lv.count, 0, 0, 100_000), fullPay: typeof lv.fullPay === 'boolean' ? lv.fullPay : true } } : {}),
+    ...(rs ? { resale: { cost: num(rs.cost, 0, 0), markupPct: num(rs.markupPct, 0, 0, RESALE_MARKUP_MAX_PCT) } } : {}),
+    ...optional('depreciation'),
+    ...optional('financeNet'),
+    ...optional('payoutPct', 100),
+    ...(owners ? { owners } : {}),
+    ...(st ? {
+      salaryTarget: {
+        gross: num(st.gross, 0, 0),
+        ...(months !== undefined ? { monthsOnAssignment: clamp(months, 0, 12) } : {}),
+        ...(market.length ? { market } : {}),
+      },
+    } : {}),
   };
 }

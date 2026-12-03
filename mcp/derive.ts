@@ -103,6 +103,7 @@ import {
   type CompanyModel,
 } from '../src/lib/companyCost';
 import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
+import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/companyFlow';
 import { accountsStatus } from '../src/lib/companyCalibrate';
 import { marketWage } from '../src/lib/marketWage';
 import {
@@ -1288,14 +1289,22 @@ function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: Compan
     overheadPerBillableHour: r.overheadPerBillableHour,
     meanUtilizationPct: r.meanUtilizationPct,
     revenue: r.revenue,
+    consultingRevenue: r.consultingRevenue,
+    resaleRevenue: r.resaleRevenue,
+    resaleCost: r.resaleCost,
     peopleCost: r.peopleCost,
     linesTotal: r.linesTotal,
+    depreciation: r.depreciation,
     pool: r.pool,
     bonus: r.bonus,
     ebit: r.ebit,
     marginPct: r.marginPct,
+    interest: r.interest,
+    pretax: r.pretax,
     tax: r.tax,
     afterTax: r.afterTax,
+    payout: r.payout,
+    kept: r.kept,
     revenuePerFte: r.kpis.revenuePerFte,
     grossMarginPerFte: r.kpis.grossMarginPerFte,
   };
@@ -1322,6 +1331,15 @@ const RANGES_NOTE = 'ranges (null when rangesUnavailable says why): low / mid / 
   + 'Each uncertain or dontKnow answer goes to its low and high value one at a time (dontKnow twice as wide), the swings are combined by '
   + 'root-sum-square, down and up apart; no guesses = zero width. drivers is "what matters most": the guesses sorted by how much they move '
   + 'fairGross (down <= 0, up >= 0, kr); rankedBy says "keep" when there is no fair salary and the list is sorted by keep instead.';
+
+const MONEY_NOTE = 'money: where the revenue goes. equation is the revenue as one line (billing FTE x billed hours each x list rate x realization % = '
+  + 'fromConsultants; + otherBilling by support groups + resale = revenue; costs = revenue - ebit). parts split every krone by recipient '
+  + '(employees, state, suppliers, accounting = depreciation and interest, kept, owners); cost=true parts come before the operating result. '
+  + 'byRecipient sums them; loss=true means the result after tax is below 0, and the parts then do not add up. owners is the dividend per owner '
+  + '(afterTax: for a person, after the personal dividend tax %, before the shielding deduction); ownersUnlisted is the part no entered owner gets. '
+  + 'guide is every input with a typical band (rules of thumb; salary has no band here, the page uses SSB\'s middle half), verdict '
+  + '(typical/low/high/yours/law), source and the change in the operating result (after bonus) of a small step. pay is your pay today and at '
+  + 'model.salaryTarget against what the client pays for you (pay = salary + holiday pay + pension; left = revenue - your cost, before shared costs).';
 
 /** The stored company model and its full result. Mirrors CompanyModelPanel. */
 export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
@@ -1366,11 +1384,20 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
     rangesUnavailable: rangesWhy(model),
     // The levers at 0: the groups as saved. Delta is now minus baseline.
     vsBaseline: { baseline, delta: companyDelta(baseline, now) },
-    notes: 'tax is an estimate: max(0, EBIT) x corporate tax %. share = overhead pool / delivery FTE; realCost = ownCost + share. '
+    // Where the money goes, the guess guide and your pay against what you bring in (the page's money blocks).
+    money: {
+      equation: revenueEquation(result),
+      ...companyFlow(model, ctx, result),
+      guide: guessGuide(model, ctx),
+      pay: payComparison(model, ctx, result),
+    },
+    notes: 'tax is an estimate: max(0, EBIT - net finance) x corporate tax %; payout = max(0, afterTax) x payoutPct; kept = afterTax - payout. '
+      + 'revenue = consultingRevenue + resaleRevenue (resold subcontractors: cost x (1 + mark-up)); resale cost and depreciation are costs before bonus. '
+      + 'share = overhead pool / delivery FTE; realCost = ownCost + share. '
       + 'forYou: keep = your revenue (billable hours x rate x realization) - realCost; fairGross = the gross where keepPct = targetMarginPct '
       + '(default: the company margin before bonus); ceilingGross = the gross where keep = 0; null = no solution. salarySharePct = gross / your revenue; '
       + 'companySalarySharePct = delivery salaries / delivery revenue. raise = employer cost of +100 000 kr gross and the bonus pool drop. '
-      + RANGES_NOTE,
+      + RANGES_NOTE + ' ' + MONEY_NOTE,
   };
 }
 
@@ -1388,6 +1415,11 @@ export type CompanyGroupPatch = { id?: string; remove?: boolean } & CompanyGroup
 export type CompanyCostLinePatch = { id?: string; remove?: boolean } & CompanyCostLineFields;
 export interface CompanySimulation {
   levers?: Partial<CompanyLevers>;
+  /** Subcontractors billed on to clients; null = none. */
+  resale?: { cost?: number; markupPct?: number } | null;
+  depreciation?: number | null;
+  financeNet?: number | null;
+  payoutPct?: number | null;
   groups?: CompanyGroupPatch[];
   costs?: CompanyCostLinePatch[];
 }
@@ -1434,6 +1466,8 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
     }
   });
   if (sim.levers) updateCompanySettings(scratch, { levers: sim.levers });
+  const money = { resale: sim.resale, depreciation: sim.depreciation, financeNet: sim.financeNet, payoutPct: sim.payoutPct };
+  if (Object.values(money).some((v) => v !== undefined)) updateCompanySettings(scratch, money);
   const simulated = sanitizeCompanyModel(scratch.companyModel);
   const before = companyNumbers(current, ctx, current.levers);
   const after = companyNumbers(simulated, ctx, simulated.levers);
