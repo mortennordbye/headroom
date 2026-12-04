@@ -92,6 +92,29 @@ import {
   planSavingsRateSeries,
 } from '../src/lib/savingsRate';
 import { planPaydownTotal } from '../src/lib/savingsAllocation';
+import {
+  calcCompany,
+  breakEvenUtilization,
+  sanitizeCompanyModel,
+  youEconomics,
+  NEUTRAL_LEVERS,
+  type CompanyContext,
+  type CompanyLevers,
+  type CompanyModel,
+} from '../src/lib/companyCost';
+import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
+import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/companyFlow';
+import { accountsStatus } from '../src/lib/companyCalibrate';
+import { marketWage } from '../src/lib/marketWage';
+import {
+  upsertCompanyGroup,
+  deleteCompanyGroup,
+  upsertCompanyCostLine,
+  deleteCompanyCostLine,
+  updateCompanySettings,
+  type CompanyGroupFields,
+  type CompanyCostLineFields,
+} from './mutations';
 
 // ---- shared helpers -------------------------------------------------------
 
@@ -1230,5 +1253,238 @@ export function queryTransactions(blob: ExportPayload, q: TransactionQuery) {
     totalIncome: Math.round(income),
     expensesByCategory: Object.fromEntries(Object.entries(byCategory).map(([k, v]) => [k, Math.round(v)])),
     transactions: matches.slice(0, limit),
+  };
+}
+
+// ---- company model (employer-cost page, Avansert) ---------------------------
+
+/**
+ * The company model's outside inputs, as EmployerCostPage builds them: your
+ * gross from the salary system or this page's override, hours per day from the
+ * billing settings, holiday pay and AGA from the cost settings.
+ */
+export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): CompanyContext {
+  const isNo = (blob.region ?? 'no') === 'no';
+  return {
+    year: TAX_YEAR,
+    hoursPerDay: { ...DEFAULT_BILLING_CONFIG, ...blob.billingConfig }.hoursPerDay,
+    ownGross: blob.employerSalaryOverride ?? activeGrossAnnual(blob, monthKey),
+    otpPct: blob.pension?.otpEmployerPct ?? 5,
+    costConfig: { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig },
+    holidayPayInSalary: isNo,
+    otpCap: isNo,
+  };
+}
+
+/** The headline numbers of one model run, for current / simulated / baseline comparisons. */
+function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: CompanyLevers) {
+  const r = calcCompany(model, ctx, levers);
+  return {
+    realCost: r.you.realCost,
+    ownCost: r.you.ownCost,
+    share: r.you.share,
+    billableHours: r.you.billableHours,
+    breakEvenRate: r.you.breakEvenRate,
+    breakEvenUtilizationPct: breakEvenUtilization(model, ctx, levers)?.utilizationPct ?? null,
+    overheadPerBillableHour: r.overheadPerBillableHour,
+    meanUtilizationPct: r.meanUtilizationPct,
+    revenue: r.revenue,
+    consultingRevenue: r.consultingRevenue,
+    resaleRevenue: r.resaleRevenue,
+    resaleCost: r.resaleCost,
+    peopleCost: r.peopleCost,
+    linesTotal: r.linesTotal,
+    depreciation: r.depreciation,
+    pool: r.pool,
+    bonus: r.bonus,
+    ebit: r.ebit,
+    marginPct: r.marginPct,
+    interest: r.interest,
+    pretax: r.pretax,
+    tax: r.tax,
+    afterTax: r.afterTax,
+    payout: r.payout,
+    kept: r.kept,
+    revenuePerFte: r.kpis.revenuePerFte,
+    grossMarginPerFte: r.kpis.grossMarginPerFte,
+  };
+}
+type CompanyNumbers = ReturnType<typeof companyNumbers>;
+
+function companyDelta(from: CompanyNumbers, to: CompanyNumbers) {
+  return Object.fromEntries(Object.entries(to).map(([k, v]) => {
+    const b = from[k as keyof CompanyNumbers];
+    return [k, v != null && b != null ? v - b : null];
+  })) as Record<keyof CompanyNumbers, number | null>;
+}
+
+/** Why ranges is null, in words for the reader; null when there are ranges. */
+function rangesWhy(model: CompanyModel): string | null {
+  const why = rangesUnavailable(model);
+  if (why === 'noQuickSetup') return 'no quick setup: use setup_company_quick';
+  if (why === 'handEdited') return 'groups, cost lines, your own share, the bonus pool or parental leave were changed by hand after the quick setup, '
+    + 'so its guesses no longer describe the model; run setup_company_quick again (confirmReplace: true) to get ranges back';
+  return null;
+}
+
+const RANGES_NOTE = 'ranges (null when rangesUnavailable says why): low / mid / high of keep, keepPct, fairGross, ceilingGross and companyPreBonusMarginPct. '
+  + 'Each uncertain or dontKnow answer goes to its low and high value one at a time (dontKnow twice as wide), the swings are combined by '
+  + 'root-sum-square, down and up apart; no guesses = zero width. drivers is "what matters most": the guesses sorted by how much they move '
+  + 'fairGross (down <= 0, up >= 0, kr); rankedBy says "keep" when there is no fair salary and the list is sorted by keep instead.';
+
+const MONEY_NOTE = 'money: where the revenue goes. equation is the revenue as one line (billing FTE x billed hours each x list rate x realization % = '
+  + 'fromConsultants; + otherBilling by support groups + resale = revenue; costs = revenue - ebit). parts split every krone by recipient '
+  + '(employees, state, suppliers, accounting = depreciation and interest, kept, owners); cost=true parts come before the operating result. '
+  + 'byRecipient sums them; loss=true means the result after tax is below 0, and the parts then do not add up. owners is the dividend per owner '
+  + '(afterTax: for a person, after the personal dividend tax %, before the shielding deduction); ownersUnlisted is the part no entered owner gets; shares above 100 % in total are scaled down to 100 %. '
+  + 'guide is every input with a typical band (rules of thumb; salary has no band here, the page uses SSB\'s middle half), verdict '
+  + '(typical/low/high/yours/law), source and the change in the operating result (after bonus) of a small step. pay is your pay today and at '
+  + 'model.salaryTarget against what the client pays for you (pay = salary + holiday pay + pension; left = revenue - your cost, before shared costs).';
+
+/** The stored company model and its full result. Mirrors CompanyModelPanel. */
+export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
+  const model = sanitizeCompanyModel(blob.companyModel);
+  const ctx = companyContext(blob, monthKey);
+  const result = calcCompany(model, ctx);
+  const now = companyNumbers(model, ctx, model.levers);
+  const baseline = companyNumbers(model, ctx, NEUTRAL_LEVERS);
+  const neutral = calcCompany(model, ctx, NEUTRAL_LEVERS);
+  const y = youEconomics(model, ctx, result);
+  const status = accountsStatus(model, ctx);
+  return {
+    monthKey,
+    mode: model.mode,
+    model,
+    // What the numbers rest on: 'accounts' when the model was fitted to the stored accounts and still matches them.
+    basis: status.basis,
+    // The model (levers at 0) against the stored accounts: unknown without accounts, in another currency, or with no revenue.
+    accountsMatch: status.match,
+    // The quick setup's answers and flags ("Hurtigoppsett"), or null when it was never used.
+    quick: model.quick ?? null,
+    inputs: { ownGross: ctx.ownGross, salaryFromOverride: blob.employerSalaryOverride != null, hoursPerDay: ctx.hoursPerDay, year: ctx.year },
+    result,
+    breakEvenUtilization: breakEvenUtilization(model, ctx),
+    summary: now,
+    // What the company earns on you (the page's top card), with the current levers.
+    forYou: {
+      revenue: y.revenue,
+      keep: y.keep,
+      keepPct: y.keepPct,
+      fairGross: y.fairGross,
+      ceilingGross: y.ceilingGross,
+      salarySharePct: y.salarySharePct,
+      companySalarySharePct: y.companySalarySharePct,
+      raise: y.raise,
+      targetMarginPct: y.targetMarginPct,
+      targetIsCompanyPreBonus: y.targetIsCompany,
+      targetClampedToZero: y.targetClamped,
+      companyPreBonusMarginPct: y.companyPreBonusMarginPct,
+    },
+    // Ranges from the quick setup's guesses, and the guesses ranked by how much they move the fair salary.
+    ranges: companyRanges(model, ctx),
+    rangesUnavailable: rangesWhy(model),
+    // The levers at 0: the groups as saved. Delta is now minus baseline.
+    vsBaseline: { baseline, delta: companyDelta(baseline, now) },
+    // Where the money goes, the guess guide and your pay against what you bring in (the page's money blocks).
+    money: {
+      equation: revenueEquation(result),
+      ...companyFlow(model, ctx, result),
+      guide: guessGuide(model, ctx),
+      pay: payComparison(model, ctx, neutral),
+    },
+    notes: 'tax is an estimate: max(0, EBIT - net finance) x corporate tax %; payout = max(0, afterTax) x payoutPct; kept = afterTax - payout. '
+      + 'revenue = consultingRevenue + resaleRevenue (resold subcontractors: cost x (1 + mark-up)); resale cost and depreciation are costs before bonus. '
+      + 'share = overhead pool / delivery FTE; realCost = ownCost + share. '
+      + 'forYou: keep = your revenue (billable hours x rate x realization) - realCost; fairGross = the gross where keepPct = targetMarginPct '
+      + '(default: the consulting margin before bonus, without resale and depreciation); ceilingGross = the gross where keep = 0; null = no solution. salarySharePct = gross / your revenue; '
+      + 'companySalarySharePct = delivery salaries / delivery revenue. raise = employer cost of +100 000 kr gross and the bonus pool drop. '
+      + RANGES_NOTE + ' ' + MONEY_NOTE,
+  };
+}
+
+/**
+ * get_company_model's market: the SSB median for your occupation and the same
+ * moved to the model year (MARKET_WAGE_GROWTH_PCT a year), or null when the
+ * app had no usable answer.
+ */
+export function companyMarket(code: string, raw: unknown, modelYear: number) {
+  const m = marketWage(raw, modelYear);
+  return m ? { code, year: m.year, median: m.median, projected: m.projected.median } : null;
+}
+
+export type CompanyGroupPatch = { id?: string; remove?: boolean } & CompanyGroupFields;
+export type CompanyCostLinePatch = { id?: string; remove?: boolean } & CompanyCostLineFields;
+export interface CompanySimulation {
+  levers?: Partial<CompanyLevers>;
+  /** Subcontractors billed on to clients; null = none. */
+  resale?: { cost?: number; markupPct?: number } | null;
+  depreciation?: number | null;
+  financeNet?: number | null;
+  payoutPct?: number | null;
+  groups?: CompanyGroupPatch[];
+  costs?: CompanyCostLinePatch[];
+}
+
+/**
+ * The company model with lever values and group / cost-line patches applied,
+ * through the same builders and sanitizer the write tools use. Saves nothing.
+ * A patch without id adds a row (id `sim-group-N` / `sim-cost-N`, N its place
+ * in the list), with id and remove=true (and nothing else) removes it, and with
+ * id and fields changes it.
+ */
+export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, monthKey = osloMonthKey()) {
+  const ctx = companyContext(blob, monthKey);
+  const current = sanitizeCompanyModel(blob.companyModel);
+  // A scratch blob: the builders touch only companyModel.
+  const scratch = { companyModel: structuredClone(current) } as ExportPayload;
+  const noFieldsOnRemove = (fields: object, what: string) => {
+    if (Object.values(fields).some((v) => v !== undefined)) {
+      throw new Error(`a ${what} patch with remove=true takes only the id`);
+    }
+  };
+  // A change or remove targets a stored row only, never a row added in this call.
+  const stored = (rows: { id: string }[], id: string, what: string) => {
+    if (!rows.some((r) => r.id === id)) throw new Error(`no company ${what} with id "${id}"`);
+  };
+  (sim.groups ?? []).forEach(({ id, remove, ...fields }, i) => {
+    if (id) stored(current.groups, id, 'group');
+    if (remove) {
+      if (!id) throw new Error('remove needs the id of the group');
+      noFieldsOnRemove(fields, 'group');
+      deleteCompanyGroup(scratch, { id });
+    } else {
+      upsertCompanyGroup(scratch, { id: id ?? `sim-group-${i + 1}`, create: !id, ...fields });
+    }
+  });
+  (sim.costs ?? []).forEach(({ id, remove, ...fields }, i) => {
+    if (id) stored(current.costs, id, 'cost line');
+    if (remove) {
+      if (!id) throw new Error('remove needs the id of the cost line');
+      noFieldsOnRemove(fields, 'cost line');
+      deleteCompanyCostLine(scratch, { id });
+    } else {
+      upsertCompanyCostLine(scratch, { id: id ?? `sim-cost-${i + 1}`, create: !id, ...fields });
+    }
+  });
+  if (sim.levers) updateCompanySettings(scratch, { levers: sim.levers });
+  const money = { resale: sim.resale, depreciation: sim.depreciation, financeNet: sim.financeNet, payoutPct: sim.payoutPct };
+  if (Object.values(money).some((v) => v !== undefined)) updateCompanySettings(scratch, money);
+  const simulated = sanitizeCompanyModel(scratch.companyModel);
+  const before = companyNumbers(current, ctx, current.levers);
+  const after = companyNumbers(simulated, ctx, simulated.levers);
+  return {
+    monthKey,
+    saved: false,
+    current: before,
+    simulated: after,
+    delta: companyDelta(before, after),
+    ranges: {
+      current: companyRanges(current, ctx),
+      simulated: companyRanges(simulated, ctx),
+      currentUnavailable: rangesWhy(current),
+      simulatedUnavailable: rangesWhy(simulated),
+    },
+    notes: RANGES_NOTE,
+    simulatedModel: simulated,
   };
 }

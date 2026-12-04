@@ -15,6 +15,11 @@ import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
 import { setCategoryBudget, deleteTransaction } from './mutations';
 import { freePort } from './freePort';
+import { companyContext } from './derive';
+import { calcCompany, NEUTRAL_LEVERS } from '../src/lib/companyCost';
+import { buildModelFromAnswers } from '../src/lib/companySetup';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 let PORT: number;
 let BASE: string;
@@ -422,5 +427,135 @@ describe('a legacy mortgage balance is migrated on read, and saved only by a wri
     expect(stored.assets.houseDebt).toBe(2_500_000);
     expect(stored.homeowner).not.toHaveProperty('currentMortgageBalance');
     expect(stored.transition).not.toHaveProperty('currentMortgageBalance');
+  });
+});
+
+describe('company model tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+  const groupIds = async () =>
+    (await call<{ model: { groups: { id: string }[] } }>('get_company_model')).model.groups.map((g) => g.id);
+
+  // Compared with the stored blob, not the fixture: earlier tests leave bank rows
+  // that the server's reconcile keeps through a reseed.
+  it('a group added through MCP reads back, and undo_change removes it again', async () => {
+    const before = await getBlob();
+    const added = await call<{ rev: number; changed: { field: string }[] }>('upsert_company_group', {
+      name: 'Juniors', kind: 'delivery', count: 3, avgGross: 600000, billablePct: 80, hourlyRate: 1000,
+    });
+    const newId = added.changed[0].field.match(/groups\[(.+)\]/)![1];
+    expect(await groupIds()).toEqual(['cg1', 'cg2', 'cg3', newId]);
+    const stored = await getBlob();
+    expect({ ...stored, companyModel: before.companyModel }).toEqual(before);
+
+    const undone = await call<{ keys: string[] }>('undo_change', { rev: added.rev });
+    expect(undone.keys).toEqual(['companyModel']);
+    expect(await groupIds()).toEqual(['cg1', 'cg2', 'cg3']);
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('a first write with no stored model reports the whole model, and undo removes it again', async () => {
+    await client.applyMutation((b) => {
+      delete b.companyModel;
+      return b;
+    });
+    const before = await getBlob();
+    const out = await call<{ rev: number; changed: { field: string; before: unknown }[] }>('update_company_settings', { mode: 'advanced' });
+    expect(out.changed).toEqual([expect.objectContaining({ field: 'companyModel', before: null })]);
+    expect((await getBlob()).companyModel?.mode).toBe('advanced');
+    await call('undo_change', { rev: out.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('setup_company_quick touches only companyModel, returns ranges, refuses after a hand edit, and undo reverts it', async () => {
+    const before = await getBlob();
+    const out = await call<{ rev: number }>('setup_company_quick', { answers: { totalFte: 30, nonBilling: 3, onBench: 1 }, uncertain: ['salary', 'rateAverage'], confirmReplace: true });
+    const stored = await getBlob();
+    expect({ ...stored, companyModel: before.companyModel }).toEqual(before);
+    expect(stored.companyModel?.quick?.uncertain).toEqual(['salary', 'rateAverage']);
+    const s = await call<{ ranges: { guesses: number; drivers: { key: string }[] } }>('get_company_model');
+    expect(s.ranges.guesses).toBe(2);
+    expect(s.ranges.drivers).toHaveLength(2);
+
+    const edit = await call<{ rev: number }>('upsert_company_group', { id: 'kons', count: 10 });
+    const r = (await mcp.callTool({ name: 'setup_company_quick', arguments: { answers: { totalFte: 40 } } })) as { isError?: boolean; content: { text: string }[] };
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/confirmReplace/);
+    await call('undo_change', { rev: edit.rev });
+
+    await call('undo_change', { rev: out.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('calibrate_company_from_accounts fits the stored accounts in one undoable write, and refuses after a hand edit', async () => {
+    const before = await getBlob();
+    await call('setup_company_quick', { uncertain: ['salary', 'typicalBillablePct'], confirmReplace: true });
+    // Made-up accounts: the setup's own numbers at a lower billable share and a higher salary.
+    const blob = await getBlob();
+    const truth = buildModelFromAnswers({ ...blob.companyModel!.quick!.answers, typicalBillablePct: 78, salaryLow: 900_000, salaryHigh: 1_200_000 }, blob.companyModel!);
+    const r = calcCompany(truth, companyContext(blob), NEUTRAL_LEVERS);
+    blob.companyModel = {
+      ...blob.companyModel!,
+      accounts: {
+        orgnr: '999900003', name: 'Eksempel Konsulent AS', year: 2025, type: 'SELSKAP', currency: 'NOK',
+        revenue: Math.round(r.revenue), operatingResult: Math.round(r.ebit), employees: 40, formCode: 'AS', naceCode: '62.020',
+        hasParent: false, inGroup: false, fetchedAt: '2026-11-01T10:00:00.000Z',
+      },
+    };
+    const put = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(blob),
+    });
+    expect(put.ok).toBe(true);
+    const withAccounts = await getBlob();
+
+    const out = await call<{ rev: number }>('calibrate_company_from_accounts', {});
+    const stored = await getBlob();
+    expect({ ...stored, companyModel: withAccounts.companyModel }).toEqual(withAccounts);
+    expect(stored.companyModel!.quick!.answers.typicalBillablePct).toBeCloseTo(78, 0);
+    expect(stored.companyModel!.accounts).toEqual({ ...withAccounts.companyModel!.accounts, fittedAt: expect.any(String), fitMoves: expect.any(Array) });
+    await call('undo_change', { rev: out.rev });
+    expect(await getBlob()).toEqual(withAccounts);
+
+    // A bad org number is refused before any lookup.
+    const bad = (await mcp.callTool({ name: 'calibrate_company_from_accounts', arguments: { orgnr: '999900004' } })) as { isError?: boolean; content: { text: string }[] };
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/not a valid organisation number/);
+
+    await call('upsert_company_group', { id: 'kons', create: false, count: 3 });
+    const edited = (await mcp.callTool({ name: 'calibrate_company_from_accounts', arguments: {} })) as { isError?: boolean; content: { text: string }[] };
+    expect(edited.isError).toBe(true);
+    expect(edited.content[0].text).toMatch(/changed by hand/);
+
+    await reseed();
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('simulate_company saves nothing', async () => {
+    const before = await getBlob();
+    const r0 = await currentRev();
+    const sim = await call<{ saved: boolean; delta: { ebit: number } }>('simulate_company', { levers: { utilizationPp: -10 } });
+    expect(sim.saved).toBe(false);
+    expect(sim.delta.ebit).toBeLessThan(0);
+    expect(await currentRev()).toBe(r0);
+    expect(await getBlob()).toEqual(before);
   });
 });

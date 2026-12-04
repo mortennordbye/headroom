@@ -88,12 +88,42 @@ in git and the CHANGELOG, not here.
   `src/pages/PensionPage.tsx`.
 - **Not audited yet**: bank import and categorisation.
 
+- **Parental leave without full pay leaves out holiday pay.** With "full lønn" off, the company
+  model gives leave a salary cost of 0. It does not count the holiday pay the employer owes for the
+  first 12 (or 15) weeks of leave, so that cost is a little low. With full pay, holiday pay is in the
+  person cost. **Why deferred**: kept simple in the first version. **Unblock**: decide how many weeks
+  a leave FTE stands for, then add holiday pay on that part. **Where**: `calcCompany` in `src/lib/companyCost.ts`.
+- **Company money views: review leftovers from PR 436.** Three small points from the review were
+  left out of the merge. (1) Printing the shareable pay view can add blank pages, because the print
+  rule hides the rest of the page with `visibility: hidden`, which still takes up space. (2) The
+  dividend upward factor sits in `norwegianCalendar.ts`, not with the year-keyed tax values, and the
+  `ownersTaxNote` copy hard-codes "22 % × 1,72" beside a year-keyed rate. (3) The salary change %
+  and the per-100-kr split are computed in `CompanyPayBlock`, not in `payComparison`, so they have no
+  unit tests. **Why deferred**: none changes a stored value, and the PR was already large.
+  **Unblock**: nothing; each is a small change with a test. **Where**: `src/index.css`,
+  `src/lib/norwegianCalendar.ts`, `src/lib/norwegianTax.ts`, `src/i18n/translations.ts`,
+  `src/components/CompanyPayBlock.tsx`, `payComparison` in `src/lib/companyFlow.ts`.
+
 ## Income and salary
 
 - **Consultant features.** Commission entries (`CommissionEntry` aggregated in `compByYear`), a
   per-job billing rate with billed-hours snapshots, and a per-job stack in the Total comp chart
   (`compByYear` aggregates globally). **Where**: `src/context/FinanceContext.tsx`,
   `src/pages/SalaryPage.tsx`.
+- **Company model (Avansert employer cost): planned follow-ups.** PR 1 ships fixed pay, levers and
+  the one-year result, and the MCP tools are in. Next, each with its own plan picture first:
+  (1) commission pay per group, with a flag for what the % covers and full 12 % holiday pay;
+  (2) scenario presets on the levers and a key-client loss. **Why deferred**: split into PRs to
+  keep each one reviewable. **Unblock**: a plan picture approved for each. **Where**:
+  `src/lib/companyCost.ts`, `src/components/CompanyModelPanel.tsx`, `mcp/`.
+- **Company model: items left out of scope.** Monthly cash flow (holiday-pay month, bonus payout,
+  VAT and tax dates, invoiced vs paid, cash buffer, client debt), key person and new-hire ramp-up,
+  subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
+  monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
+  `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
+- **Public holidays after 2026.** `norwegianCalendar.ts` has 2026 only; later years fall back to
+  the 2026 count. **Unblock**: add each year's weekday holidays with a source. **Where**:
+  `src/lib/norwegianCalendar.ts`.
 - **2027 withholding tables aren't out yet.** `TREKK_PARAMS` only has 2026. The Trekk tables
   workflow opens a `tier:review` PR once Skatteetaten publishes (usually December). **Unblock**:
   review and merge that PR. **Where**: `.github/workflows/trekk-tables.yml`,

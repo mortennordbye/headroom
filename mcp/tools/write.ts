@@ -7,7 +7,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
-import { applyMutation, RevConflictError, restoreRevision, undoRevision } from '../client';
+import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg } from '../client';
+import { companyContext } from '../derive';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
   CATEGORY_KEYS,
@@ -47,8 +48,25 @@ import {
   BONUS_TYPES,
   addSalary,
   addBonus,
+  COMPANY_GROUP_KINDS,
+  COST_LINE_PERS,
+  upsertCompanyGroup,
+  deleteCompanyGroup,
+  upsertCompanyCostLine,
+  deleteCompanyCostLine,
+  updateCompanySettings,
+  setupCompanyQuick,
+  calibrateCompanyFromAccounts,
 } from '../mutations';
+import type { CompanyAccounts } from '../../src/lib/companyAccounts';
+import { isValidOrgnr } from '../../src/lib/validators';
+import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
+import { STYRK_CODES } from '../../src/lib/marketWage';
 import type { DebtType, SalaryChangeType, BonusType } from '../../src/context/FinanceContext';
+import {
+  LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT, MAX_OWNERS, MAX_MARKET_FIGURES, COMPANY_KR_MAX,
+  type CompanyGroupKind, type CostLinePer,
+} from '../../src/lib/companyCost';
 
 const readWrite = { readOnlyHint: false, openWorldHint: false } as const;
 const categoryEnum = z.enum(CATEGORY_KEYS as unknown as [CategoryKey, ...CategoryKey[]]);
@@ -62,6 +80,46 @@ const salaryChangeEnum = z.enum(SALARY_CHANGE_TYPES as unknown as [SalaryChangeT
 const bonusTypeEnum = z.enum(BONUS_TYPES as unknown as [BonusType, ...BonusType[]]);
 const kindEnum = z.enum(['expense', 'income']);
 const kr = z.number().min(0);
+const pct = z.number().min(0).max(100);
+
+/** Fields of a company role group; shared with simulate_company. */
+export const companyGroupFields = {
+  name: z.string().min(1).max(200).optional().describe("Role name, e.g. 'Konsulenter'."),
+  kind: z.enum(COMPANY_GROUP_KINDS as unknown as [CompanyGroupKind, ...CompanyGroupKind[]]).optional()
+    .describe('"delivery" bills clients and shares the overhead; "support" (management, HR) is overhead.'),
+  count: z.number().min(0).max(100_000).optional().describe('FTE, decimals allowed. Your own group counts you too.'),
+  avgGross: kr.optional().describe('Average fixed gross salary per FTE in kr per year.'),
+  billablePct: pct.optional().describe('Billable share of AVAILABLE hours (after holidays, sick and internal time), %.'),
+  hourlyRate: kr.optional().describe('List price per hour in kr.'),
+  realizationPct: pct.optional().describe('Share of the list price the client really pays, %. Default 100 on create.'),
+};
+
+/** Fields of a company cost line; shared with simulate_company. */
+export const companyCostLineFields = {
+  label: z.string().min(1).max(200).optional(),
+  amount: kr.optional().describe('kr per year (per="company"), kr per head per year (per="head"), or % of total salary (per="pctOfSalary", 100 or less).'),
+  per: z.enum(COST_LINE_PERS as unknown as [CostLinePer, ...CostLinePer[]]).optional().describe('Default "company" on create.'),
+};
+
+const leverFields = {
+  utilizationPp: z.number().optional().describe(`Delivery groups' billable share, percentage points (${LEVER_RANGES.utilizationPp.min} to ${LEVER_RANGES.utilizationPp.max}; clamped).`),
+  ratePct: z.number().optional().describe(`All hourly rates, % (${LEVER_RANGES.ratePct.min} to ${LEVER_RANGES.ratePct.max}; clamped).`),
+  salaryPct: z.number().optional().describe(`The groups' salaries, % (${LEVER_RANGES.salaryPct.min} to ${LEVER_RANGES.salaryPct.max}; clamped). Your own salary comes from the salary page.`),
+  realizationPp: z.number().optional().describe(`All realization, percentage points (${LEVER_RANGES.realizationPp.min} to ${LEVER_RANGES.realizationPp.max}; clamped).`),
+};
+export const companyLeversSchema = z.object(leverFields);
+
+/** The company-level money settings: resale, depreciation, net finance and the payout share. */
+export const companyMoneyFields = {
+  resale: z.object({
+    cost: z.number().min(0).max(COMPANY_KR_MAX).optional().describe('What the resold subcontractors cost, kr per year.'),
+    markupPct: z.number().min(0).max(RESALE_MARKUP_MAX_PCT).optional().describe(`What the client pays on top of that cost, % (0-${RESALE_MARKUP_MAX_PCT}).`),
+  }).nullable().optional()
+    .describe(`Subcontractors billed on to clients (videresalg): revenue = cost x (1 + mark-up), the cost is a cost before bonus. Only given fields change (a new one starts at mark-up ${DEFAULT_RESALE_MARKUP_PCT}); null removes it.`),
+  depreciation: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Depreciation (avskrivninger), kr per year: a cost before bonus. null removes it.'),
+  financeNet: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Net finance cost (interest paid less earned), kr per year, after the operating result and before tax. null removes it.'),
+  payoutPct: z.number().min(0).max(100).nullable().optional().describe('Share of the result after tax paid out as dividend, %. null removes it (0).'),
+};
 
 async function run(build: (blob: ExportPayload) => FieldChange[]) {
   try {
@@ -515,6 +573,200 @@ export function registerWriteTools(server: McpServer) {
       annotations: { title: 'Add a bonus', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
     (args) => run((blob) => addBonus(blob, { id: crypto.randomUUID(), ...args })),
+  );
+
+  // ── Company model (employer-cost page, Avansert) ──────────────────────────
+
+  server.registerTool(
+    'upsert_company_group',
+    {
+      title: 'Create or update a company role group',
+      description:
+        'Without id: add a role group to the company model (name, kind, count, avgGross required; billablePct and hourlyRate too for a delivery group). With id (from get_company_model model.groups): change only the provided fields. Your own group stays a delivery group: if it becomes support, your group moves to the first delivery group.',
+      inputSchema: { id: z.string().min(1).optional(), ...companyGroupFields },
+      annotations: { title: 'Create or update a company role group', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id, ...rest }) => run((blob) => upsertCompanyGroup(blob, { id: id ?? crypto.randomUUID(), create: !id, ...rest })),
+  );
+
+  server.registerTool(
+    'delete_company_group',
+    {
+      title: 'Delete a company role group',
+      description: 'Remove a role group (id from get_company_model model.groups). If it was your group, your group moves to the first delivery group.',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete a company role group', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => deleteCompanyGroup(blob, args)),
+  );
+
+  server.registerTool(
+    'upsert_company_cost_line',
+    {
+      title: 'Create or update a company cost line',
+      description:
+        'Without id: add a cost line to the company model (label and amount required, per defaults to "company"). With id (from get_company_model model.costs): change only the provided fields. Cost lines plus the support groups make the overhead pool.',
+      inputSchema: { id: z.string().min(1).optional(), ...companyCostLineFields },
+      annotations: { title: 'Create or update a company cost line', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id, ...rest }) => run((blob) => upsertCompanyCostLine(blob, { id: id ?? crypto.randomUUID(), create: !id, ...rest })),
+  );
+
+  server.registerTool(
+    'delete_company_cost_line',
+    {
+      title: 'Delete a company cost line',
+      description: 'Remove a cost line (id from get_company_model model.costs).',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete a company cost line', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => deleteCompanyCostLine(blob, args)),
+  );
+
+  server.registerTool(
+    'update_company_settings',
+    {
+      title: 'Update company model settings',
+      description:
+        'Change the company model settings. Only provided fields change. leave sets parental leave: count = FTE on leave over the year (they bill nothing and count as heads), fullPay = the company pays full salary and NAV refunds up to 6G (false: NAV pays the person, salary cost 0); null removes it. A leave change counts as a hand edit (quick.edited). targetMarginPct sets the target margin for the fair salary; null goes back to the consulting margin before bonus (without resale and depreciation). mode "advanced" makes the employer-cost page use the company model (Avansert), "simple" the flat overhead (Enkel). Levers are stored as the page sliders and are clamped to their range. self sets your own billable share and rate (null clears it). market.styrk is your STYRK-08 occupation for the SSB market pay on the page (null goes back to 2512). A change to selfGroupId, or applyLevers, counts as a hand edit of the groups (quick.edited). applyLevers=true is "Lagre som utgangspunkt": it writes the levers (after any given here) into the groups and sets them to 0, so the results stay the same. resale, depreciation, financeNet and payoutPct are the company-level money settings (a resale or depreciation change drops a fit to the accounts, like hours); owners and salaryTarget feed the owners view and "Your pay next to what you bring in". Try changes first with simulate_company.',
+      inputSchema: {
+        mode: z.enum(['simple', 'advanced']).optional(),
+        selfGroupId: z.string().min(1).optional().describe('Your group: the id of a delivery group (from get_company_model model.groups).'),
+        hours: z.object({
+          sickPct: pct.optional().describe('Sick leave, % of the hours left after holidays.'),
+          internalPct: pct.optional().describe('Internal (non-billable) time, % of the hours left after holidays.'),
+          holidayDays: z.number().min(0).max(366).optional().describe('Holiday (ferie) weekdays per year.'),
+        }).optional(),
+        bonus: z.object({
+          poolPct: z.number().min(0).max(BONUS_POOL_MAX_PCT).optional().describe(`Bonus pool, % of the result before bonus (0-${BONUS_POOL_MAX_PCT}).`),
+          includesHolidayPay: z.boolean().optional().describe('The bonus also earns holiday pay.'),
+        }).optional(),
+        levers: companyLeversSchema.optional(),
+        targetMarginPct: z.number().min(TARGET_MARGIN_RANGE.min).max(TARGET_MARGIN_RANGE.max).nullable().optional()
+          .describe(`Target margin on you for the fair salary ("Rimelig lønn"), % (${TARGET_MARGIN_RANGE.min}-${TARGET_MARGIN_RANGE.max}). null = the consulting margin before bonus, without resale and depreciation (the default).`),
+        self: z.object({
+          billablePct: pct.optional().describe('Your own billable share, % of available hours.'),
+          hourlyRate: z.number().min(0).max(100_000).optional().describe('Your own list rate, kr/hour.'),
+        }).nullable().optional()
+          .describe('Your own billable share and rate where they differ from your group. Only given fields change; null clears both, so you use your group\'s values.'),
+        market: z.object({
+          styrk: z.enum(STYRK_CODES).describe('STYRK-08 code: 25 IKT-rådgivere (all), 2511 system analysts/architects, 2512 software developers, 2513 web and multimedia developers, 2514 application programmers, 2519 other software developers, 2521 database designers/administrators, 2522 system administrators, 2529 security analysts etc.'),
+        }).nullable().optional()
+          .describe('Your occupation for the SSB market pay marker ("Marked"). null = the default, 2512.'),
+        leave: z.object({
+          count: z.number().min(0).max(100_000).optional().describe('FTE on parental leave over the year. 1 person for 49 weeks is about 1 FTE.'),
+          fullPay: z.boolean().optional().describe('true (default): the company pays full salary and gets NAV\'s refund up to 6G. false: NAV pays the person.'),
+        }).nullable().optional().describe('Parental leave (foreldrepermisjon). Only given fields change; null removes it.'),
+        applyLevers: z.boolean().optional().describe('true: write the levers into the groups and set them to 0.'),
+        ...companyMoneyFields,
+        owners: z.array(z.object({
+          name: z.string().max(120),
+          pct: z.number().min(0).max(100).describe('Share of this company, %.'),
+          kind: z.enum(['person', 'company']),
+          holdings: z.array(z.object({ name: z.string().max(120), pct: z.number().min(0).max(100) })).max(MAX_OWNERS).optional()
+            .describe('Other companies a company owner holds (sister companies), with its share in each.'),
+        })).max(MAX_OWNERS).nullable().optional()
+          .describe('Who owns the company, for the dividend split and the ownership tree. Replaces the list; null removes it. Shares above 100 % in total are scaled down to 100 % in the split. Owner names can identify the employer.'),
+        salaryTarget: z.object({
+          gross: z.number().min(0).max(COMPANY_KR_MAX).optional().describe('A yearly salary to compare with today\'s.'),
+          monthsOnAssignment: z.number().min(0).max(12).nullable().optional().describe('Months on assignment so far this year, for "billed so far"; null clears it.'),
+          market: z.array(z.object({ label: z.string().max(120), value: z.number().min(0).max(COMPANY_KR_MAX) })).max(MAX_MARKET_FIGURES).optional()
+            .describe('Market figures beside SSB\'s, e.g. a union\'s statistics (replaces the list).'),
+        }).nullable().optional()
+          .describe('"Your pay next to what you bring in": only given fields change; null removes it.'),
+      },
+      annotations: { title: 'Update company model settings', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    (fields) => run((blob) => updateCompanySettings(blob, fields)),
+  );
+
+  const guessKey = z.enum(QUICK_GUESS_KEYS as unknown as [QuickGuessKey, ...QuickGuessKey[]]);
+  server.registerTool(
+    'setup_company_quick',
+    {
+      title: 'Quick setup of the company model',
+      description:
+        'The employer-cost page\'s quick setup ("Hurtigoppsett"): build the company model\'s role groups (consultants, bench, leadership/HR/marketing), '
+        + 'cost lines and your own billable share and rate from a few plain answers, as the page\'s "Bruk svarene" button does. '
+        + 'Every answer is optional: a missing one keeps the stored answer (on a first setup: an industry default, your rate from the billing settings, and the parental leave already in the model). '
+        + 'uncertain and dontKnow mark answers that are a guess; get_company_model and simulate_company then give ranges and the "what matters most" list. '
+        + 'A dontKnow answer uses the industry value even when you pass a number for it. Hours, the target margin and the mode are kept; the levers go to 0. '
+        + 'When quick.edited is true (get_company_model), groups or cost lines were changed by hand and this replaces them: ask the user first, then pass confirmReplace: true. '
+        + 'One undoable write that touches only companyModel.',
+      inputSchema: {
+        answers: z.object({
+          totalFte: z.number().min(0).max(100_000).optional().describe('FTE (årsverk) in the company, everyone included.'),
+          nonBilling: z.number().min(0).max(100_000).optional().describe('FTE that never bill: leadership, HR, marketing.'),
+          onBench: z.number().min(0).max(100_000).optional().describe('Consultants without a client (the bench), average over the year.'),
+          onLeave: z.number().min(0).max(100_000).optional().describe('FTE on parental leave over the year. They come out of the consultants and bill nothing.'),
+          leaveFullPay: z.boolean().optional().describe('The company pays full salary on leave and gets NAV\'s refund up to 6G (default true).'),
+          salaryLow: kr.max(100_000_000).optional().describe('Consultants\' gross salary, low end, kr per year. The model uses the midpoint of low and high.'),
+          salaryHigh: kr.max(100_000_000).optional().describe('Consultants\' gross salary, high end, kr per year (not below salaryLow).'),
+          rateAverage: kr.max(100_000).optional().describe('Average list rate in the company, kr per hour.'),
+          rateYou: kr.max(100_000).optional().describe('Your own list rate, kr per hour.'),
+          ownBillablePct: pct.optional().describe('Your billable share of available hours, %.'),
+          typicalBillablePct: pct.optional().describe('A typical consultant\'s billable share of available hours, %.'),
+          realizationPct: pct.optional().describe('Share of the list price clients really pay, %.'),
+          bonusPct: z.number().min(0).max(BONUS_POOL_MAX_PCT).optional().describe(`Bonus pool, % of the result before bonus (0-${BONUS_POOL_MAX_PCT}).`),
+          officeMode: z.enum(['desks', 'rent']).optional().describe('"desks": office cost = desks x an industry price per desk; "rent": the yearly rent.'),
+          desks: z.number().min(0).max(100_000).optional().describe('Number of desks (officeMode "desks"). Missing: one per FTE.'),
+          annualRent: kr.max(1_000_000_000).optional().describe('Office rent, kr per year (officeMode "rent").'),
+          tripsPerYear: z.number().min(0).max(52).optional().describe('Company trips per year.'),
+          resaleSharePct: z.number().min(0).max(QUICK_RESALE_MAX_PCT).optional()
+            .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in calibrate_company_from_accounts and the accounts check, and is ignored once the model holds the resale itself (update_company_settings resale with a cost); the model is unchanged.`),
+        }).optional(),
+        uncertain: z.array(guessKey).max(QUICK_GUESS_KEYS.length).optional()
+          .describe('Answers that are a guess ("usikker"). salary ±10 %, rateAverage ±5 %, ownBillablePct and typicalBillablePct ±5 pp, realizationPct ±3 pp, office ±20 %. Omitted: the stored list.'),
+        dontKnow: z.array(guessKey).max(QUICK_GUESS_KEYS.length).optional()
+          .describe('Answers the user does not know ("vet ikke"): the industry value, with twice the "uncertain" swing. Omitted: the stored list, without keys answered in this call.'),
+        confirmReplace: z.boolean().optional().describe('true: replace groups and cost lines that were changed by hand (quick.edited). Only after the user said yes.'),
+      },
+      annotations: { title: 'Quick setup of the company model', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setupCompanyQuick(blob, args)),
+  );
+
+  server.registerTool(
+    'calibrate_company_from_accounts',
+    {
+      title: 'Fit the company model to the public accounts',
+      description:
+        'The accounts card\'s "Gjør modellen lik regnskapet" on the employer-cost page: mark salary and typicalBillablePct as uncertain '
+        + '(a dontKnow stays dontKnow), then move these two guesses so the model gives the revenue and '
+        + 'operating result in the company\'s public annual accounts (Brønnøysund). Only two answers move: '
+        + 'typicalBillablePct (fitted to revenue less the resold-subcontractor share quick.answers.resaleSharePct) and the consultants\' mean salary '
+        + '(salaryLow and salaryHigh move together, fitted to the operating result). A fitted dontKnow answer becomes uncertain. '
+        + 'The result is an estimate from the accounts ("anslått fra regnskapet"), not a proof: two unknowns fitted to two numbers always match. '
+        + 'Without orgnr it uses the accounts stored on the model (get_company_model model.accounts). With orgnr it fetches the newest accounts '
+        + 'through the app (cached 24 h) and stores them with the fit. The org number names the user\'s employer: pass it only when the user gave it. '
+        + 'It stores model.accounts.fittedAt and fitMoves; a later change of the answers or groups drops them, and get_company_model then says basis: guesses. '
+        + 'Refuses, saving nothing, when there is no quick setup, the model was edited by hand, the accounts are not in NOK, '
+        + 'or there is no solution. Check model.accounts in get_company_model for the year, type (KONSERN = group accounts) and employees (persons, not FTE). '
+        + 'One undoable write that touches only companyModel.',
+      inputSchema: {
+        orgnr: z.string().regex(/^\d{9}$/).optional().describe('9-digit organisation number to fetch the accounts for. Omitted: the stored accounts.'),
+      },
+      annotations: { title: 'Fit the company model to the public accounts', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    async ({ orgnr }) => {
+      let accounts: CompanyAccounts | undefined;
+      if (orgnr !== undefined) {
+        if (!isValidOrgnr(orgnr)) return errorResult('orgnr is not a valid organisation number (9 digits with the mod-11 check digit)');
+        try {
+          const lookup = await getBrreg(orgnr);
+          if (lookup.kind === 'notFound') return errorResult('Brønnøysund does not know this organisation number');
+          if (lookup.kind === 'invalid') return errorResult('orgnr is not a valid organisation number');
+          if (lookup.kind === 'noAccounts') {
+            return errorResult('no filed annual accounts for this organisation number: sole proprietorships (ENK) file none, and a new company has not filed yet');
+          }
+          if (lookup.kind === 'unavailable') return errorResult('Brønnøysund could not be reached and nothing is cached; try again later');
+          accounts = lookup.accounts;
+        } catch (e) {
+          return errorResult(String((e as Error).message));
+        }
+      }
+      return run((blob) => calibrateCompanyFromAccounts(blob, { ctx: companyContext(blob), accounts }));
+    },
   );
 
   server.registerTool(

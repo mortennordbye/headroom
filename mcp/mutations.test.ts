@@ -36,7 +36,40 @@ import {
   setMonthlyIncome,
   addSalary,
   addBonus,
+  upsertCompanyGroup,
+  deleteCompanyGroup,
+  upsertCompanyCostLine,
+  deleteCompanyCostLine,
+  updateCompanySettings,
+  setupCompanyQuick,
+  calibrateCompanyFromAccounts,
+  companyChanges,
 } from './mutations';
+import type { CompanyAccounts } from '../src/lib/companyAccounts';
+import { companyContext, companyModelSummary } from './derive';
+import {
+  calcCompany,
+  youEconomics,
+  sanitizeCompanyModel,
+  DEFAULT_COMPANY_MODEL,
+  LEVER_RANGES,
+  NEUTRAL_LEVERS,
+} from '../src/lib/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/companySetup';
+
+// Made-up public accounts for calibrate_company_from_accounts: the quick setup's
+// own revenue and EBIT at a typical billable share of 80 % and a mean salary of
+// 1 000 000 kr, so the fit has a solution.
+function madeUpAccounts(b: ExportPayload): CompanyAccounts {
+  const ctx = companyContext(b);
+  const truth = buildModelFromAnswers({ ...QUICK_DEFAULTS, typicalBillablePct: 80, salaryLow: 850_000, salaryHigh: 1_150_000 }, sanitizeCompanyModel(b.companyModel));
+  const r = calcCompany(truth, ctx, NEUTRAL_LEVERS);
+  return {
+    orgnr: '999900003', name: 'Eksempel Konsulent AS', year: 2025, type: 'SELSKAP', currency: 'NOK',
+    revenue: Math.round(r.revenue), operatingResult: Math.round(r.ebit), employees: 52, formCode: 'AS', naceCode: '62.020',
+    hasParent: false, inGroup: false, fetchedAt: '2026-11-01T10:00:00.000Z',
+  };
+}
 
 // Run a builder on a fresh clone; return the before-snapshot, the mutated blob, and the diff.
 function applyOn(mutate: (blob: ExportPayload) => FieldChange[]) {
@@ -378,6 +411,292 @@ const cases: {
       id: 'b-new', date: '2026-06-15', amount: 20000, type: 'performance', jobId: 'j1', includeInBudget: true,
     }),
   },
+  {
+    name: 'upsert_company_group (create delivery)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'Juniors', kind: 'delivery', count: 4, avgGross: 600000, billablePct: 80, hourlyRate: 1000 }),
+    assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toEqual({
+      id: 'cg-new', name: 'Juniors', kind: 'delivery', count: 4, avgGross: 600000, billablePct: 80, hourlyRate: 1000, realizationPct: 100,
+    }),
+  },
+  {
+    name: 'upsert_company_group (create support defaults billable and rate to 0)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'HR', kind: 'support', count: 1, avgGross: 650000 }),
+    assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toMatchObject({ billablePct: 0, hourlyRate: 0, realizationPct: 100 }),
+  },
+  {
+    name: 'upsert_company_group (update one field)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg2', create: false, count: 4 }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg2')).toMatchObject({ count: 4, avgGross: 950000 });
+      expect(changes).toEqual([{ field: 'companyModel.groups[cg2].count', before: 3, after: 4 }]);
+    },
+  },
+  {
+    name: 'upsert_company_group (your group made support moves your group)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg1', create: false, kind: 'support' }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.selfGroupId).toBe('cg2');
+      expect(changes).toContainEqual({ field: 'companyModel.selfGroupId', before: 'cg1', after: 'cg2' });
+    },
+  },
+  {
+    name: 'delete_company_group (your group)',
+    touched: ['companyModel'],
+    mutate: (b) => deleteCompanyGroup(b, { id: 'cg1' }),
+    assertChange: (b) => {
+      expect(b.companyModel?.groups.map((g) => g.id)).toEqual(['cg2', 'cg3']);
+      expect(b.companyModel?.selfGroupId).toBe('cg2');
+    },
+  },
+  {
+    name: 'upsert_company_cost_line (create, per defaults to company)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyCostLine(b, { id: 'cc-new', create: true, label: 'Travel', amount: 200000 }),
+    assertChange: (b) => expect(b.companyModel?.costs.at(-1)).toEqual({ id: 'cc-new', label: 'Travel', amount: 200000, per: 'company' }),
+  },
+  {
+    name: 'upsert_company_cost_line (update)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyCostLine(b, { id: 'cc2', create: false, amount: 30000, per: 'head' }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.costs.find((c) => c.id === 'cc2')).toEqual({ id: 'cc2', label: 'IT', amount: 30000, per: 'head' });
+      // per is unchanged, so only the amount is reported.
+      expect(changes).toEqual([{ field: 'companyModel.costs[cc2].amount', before: 25000, after: 30000 }]);
+    },
+  },
+  {
+    name: 'delete_company_cost_line',
+    touched: ['companyModel'],
+    mutate: (b) => deleteCompanyCostLine(b, { id: 'cc1' }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.costs.map((c) => c.id)).toEqual(['cc2', 'cc3']);
+      expect(changes).toEqual([{
+        field: 'companyModel.costs[cc1]', before: { id: 'cc1', label: 'Office', amount: 1500000, per: 'company' }, after: null,
+      }]);
+    },
+  },
+  {
+    name: 'upsert_company_group (support made delivery keeps its billable share and rate)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg3', create: false, kind: 'delivery' }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg3')).toMatchObject({ kind: 'delivery', billablePct: 10, hourlyRate: 1600 });
+      expect(changes).toEqual([{ field: 'companyModel.groups[cg3].kind', before: 'support', after: 'delivery' }]);
+    },
+  },
+  {
+    name: 'upsert_company_cost_line (pctOfSalary at 100)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyCostLine(b, { id: 'cc3', create: false, amount: 100 }),
+    assertChange: (b) => expect(b.companyModel?.costs.find((c) => c.id === 'cc3')?.amount).toBe(100),
+  },
+  {
+    name: 'update_company_settings (only given fields change)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { mode: 'simple', hours: { sickPct: 5 }, bonus: { poolPct: 20 } }),
+    assertChange: (b) => expect(b.companyModel).toMatchObject({
+      mode: 'simple',
+      hours: { sickPct: 5, internalPct: 5, holidayDays: 25 },
+      bonus: { poolPct: 20, includesHolidayPay: true },
+      levers: { utilizationPp: 2, ratePct: 3, salaryPct: 0, realizationPp: 0 },
+    }),
+  },
+  {
+    name: 'update_company_settings (levers clamp to the slider range)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { levers: { ratePct: 40, utilizationPp: -99 } }),
+    assertChange: (b) => expect(b.companyModel?.levers).toEqual({
+      utilizationPp: LEVER_RANGES.utilizationPp.min, ratePct: LEVER_RANGES.ratePct.max, salaryPct: 0, realizationPp: 0,
+    }),
+  },
+  {
+    name: 'update_company_settings (targetMarginPct is set, listed and reset to null)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { targetMarginPct: 18 }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.targetMarginPct).toBe(18);
+      expect(changes).toEqual([{ field: 'companyModel.targetMarginPct', before: null, after: 18 }]);
+      expect(updateCompanySettings(b, { targetMarginPct: null })).toEqual([{ field: 'companyModel.targetMarginPct', before: 18, after: null }]);
+      expect(b.companyModel?.targetMarginPct).toBeNull();
+    },
+  },
+  {
+    name: 'update_company_settings (leave is set, listed, patched and removed with null)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { leave: { count: 2 } }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.leave).toEqual({ count: 2, fullPay: true });
+      expect(changes).toContainEqual({ field: 'companyModel.leave', before: null, after: { count: 2, fullPay: true } });
+      updateCompanySettings(b, { leave: { fullPay: false } });
+      expect(b.companyModel?.leave).toEqual({ count: 2, fullPay: false });
+      updateCompanySettings(b, { leave: null });
+      expect(b.companyModel?.leave).toBeUndefined();
+    },
+  },
+  {
+    name: 'update_company_settings (market.styrk is set, listed and reset to null)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { market: { styrk: '2511' } }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.market).toEqual({ styrk: '2511' });
+      expect(changes).toEqual([{ field: 'companyModel.market.styrk', before: null, after: '2511' }]);
+      expect(updateCompanySettings(b, { market: null })).toEqual([{ field: 'companyModel.market.styrk', before: '2511', after: null }]);
+      expect(b.companyModel?.market).toBeUndefined();
+    },
+  },
+  {
+    name: 'update_company_settings (money settings, owners and the salary target are set, listed, patched and removed with null)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, {
+      resale: { cost: 1_000_000 }, depreciation: 200_000, financeNet: 50_000, payoutPct: 30,
+      owners: [{ name: 'Eier Holding AS', pct: 90, kind: 'company', holdings: [{ name: 'Søster AS', pct: 100 }] }],
+      salaryTarget: { gross: 900_000, monthsOnAssignment: 6 },
+    }),
+    assertChange: (b, changes) => {
+      const m = b.companyModel!;
+      expect(m.resale).toEqual({ cost: 1_000_000, markupPct: 10 });
+      expect(m).toMatchObject({ depreciation: 200_000, financeNet: 50_000, payoutPct: 30 });
+      expect(m.owners).toEqual([{ name: 'Eier Holding AS', pct: 90, kind: 'company', holdings: [{ name: 'Søster AS', pct: 100 }] }]);
+      expect(m.salaryTarget).toEqual({ gross: 900_000, monthsOnAssignment: 6 });
+      expect(changes).toContainEqual({ field: 'companyModel.payoutPct', before: null, after: 30 });
+      expect(changes).toContainEqual({ field: 'companyModel.resale', before: null, after: { cost: 1_000_000, markupPct: 10 } });
+      // Only given fields change.
+      updateCompanySettings(b, { resale: { markupPct: 15 }, salaryTarget: { monthsOnAssignment: null, market: [{ label: 'Fagforening', value: 950_000 }] } });
+      expect(b.companyModel!.resale).toEqual({ cost: 1_000_000, markupPct: 15 });
+      expect(b.companyModel!.salaryTarget).toEqual({ gross: 900_000, market: [{ label: 'Fagforening', value: 950_000 }] });
+      updateCompanySettings(b, { resale: null, depreciation: null, financeNet: null, payoutPct: null, owners: null, salaryTarget: null });
+      for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget'] as const) expect(b.companyModel![k]).toBeUndefined();
+    },
+  },
+  {
+    name: 'update_company_settings (selfGroupId)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { selfGroupId: 'cg2' }),
+    assertChange: (b) => expect(b.companyModel?.selfGroupId).toBe('cg2'),
+  },
+  {
+    name: 'setup_company_quick (first setup builds the model from the answers)',
+    touched: ['companyModel'],
+    mutate: (b) => setupCompanyQuick(b, { answers: { totalFte: 20, nonBilling: 2, onBench: 1 }, uncertain: ['salary'], confirmReplace: true }),
+    assertChange: (b, changes) => {
+      const m = b.companyModel!;
+      expect(m.groups.find((g) => g.id === 'kons')?.count).toBe(17);
+      expect(m.quick).toMatchObject({ uncertain: ['salary'], dontKnow: [], edited: false });
+      expect(m.levers).toEqual(NEUTRAL_LEVERS);
+      expect(sanitizeCompanyModel(m)).toEqual(m);
+      expect(changes).toContainEqual(expect.objectContaining({ field: 'companyModel.quick', before: null }));
+    },
+  },
+  {
+    name: 'setup_company_quick (a first setup keeps the parental leave already in the model)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      updateCompanySettings(b, { leave: { count: 2, fullPay: false } });
+      return setupCompanyQuick(b, { answers: { rateAverage: 1500 }, confirmReplace: true });
+    },
+    assertChange: (b) => {
+      const m = b.companyModel!;
+      expect(m.leave).toEqual({ count: 2, fullPay: false });
+      expect(m.quick?.answers).toMatchObject({ onLeave: 2, leaveFullPay: false, rateAverage: 1500 });
+    },
+  },
+  {
+    name: 'setup_company_quick (dontKnow uses the industry value)',
+    touched: ['companyModel'],
+    mutate: (b) => setupCompanyQuick(b, { answers: { realizationPct: 80 }, dontKnow: ['realizationPct'], confirmReplace: true }),
+    assertChange: (b) => {
+      expect(b.companyModel?.quick?.answers.realizationPct).toBe(QUICK_DEFAULTS.realizationPct);
+      expect(b.companyModel?.quick?.dontKnow).toEqual(['realizationPct']);
+    },
+  },
+  {
+    name: 'calibrate_company_from_accounts (stores the accounts and fits the guesses)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      setupCompanyQuick(b, { uncertain: ['salary'], dontKnow: ['typicalBillablePct'], confirmReplace: true });
+      return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: madeUpAccounts(b) });
+    },
+    assertChange: (b, changes) => {
+      const m = b.companyModel!;
+      expect(m.accounts).toMatchObject({ orgnr: '999900003', year: 2025, type: 'SELSKAP' });
+      expect(m.quick!.answers.typicalBillablePct).toBeCloseTo(80, 0);
+      expect(Math.abs((m.quick!.answers.salaryLow + m.quick!.answers.salaryHigh) / 2 - 1_000_000)).toBeLessThan(2_000);
+      expect(m.quick!.dontKnow).toEqual([]);
+      expect(sanitizeCompanyModel(m)).toEqual(m);
+      expect(changes).toContainEqual(expect.objectContaining({ field: 'companyModel.accounts', before: null }));
+      expect(changes).toContainEqual(expect.objectContaining({ field: 'companyModel.quick.answers.typicalBillablePct' }));
+      expect(m.accounts!.fittedAt).toEqual(expect.any(String));
+      expect(m.accounts!.fitMoves!.map((x) => x.key)).toEqual(['typicalBillablePct', 'salary']);
+      expect(companyModelSummary(b)).toMatchObject({ basis: 'accounts', accountsMatch: 'match' });
+    },
+  },
+  {
+    name: 'update_company_settings (hours or bonus holiday pay drop the accounts fit, not a hand edit)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
+      calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: madeUpAccounts(b) });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      return updateCompanySettings(b, { hours: { holidayDays: 30 } });
+    },
+    assertChange: (b, changes) => {
+      const m = b.companyModel!;
+      expect(m.accounts!.fittedAt).toBeUndefined();
+      expect(m.quick!.edited).toBe(false);
+      expect(changes).toContainEqual(expect.objectContaining({ field: 'companyModel.accounts.fittedAt', after: null }));
+      expect(companyModelSummary(b).basis).toBe('guesses');
+      // The bonus holiday-pay setting does the same.
+      calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      updateCompanySettings(b, { bonus: { includesHolidayPay: !b.companyModel!.bonus.includesHolidayPay } });
+      expect(b.companyModel!.accounts!.fittedAt).toBeUndefined();
+      expect(b.companyModel!.quick!.edited).toBe(false);
+      // So do resale and depreciation; the payout share does not touch the operating result, so it keeps the fit.
+      calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
+      updateCompanySettings(b, { payoutPct: 40 });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      // A mark-up with no resale cost moves nothing either.
+      updateCompanySettings(b, { resale: { markupPct: 15 } });
+      expect(b.companyModel!.resale).toEqual({ cost: 0, markupPct: 15 });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      updateCompanySettings(b, { depreciation: 100_000 });
+      expect(b.companyModel!.accounts!.fittedAt).toBeUndefined();
+      expect(b.companyModel!.quick!.edited).toBe(false);
+    },
+  },
+  {
+    name: 'calibrate_company_from_accounts (marks salary and the typical share as guesses itself)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      setupCompanyQuick(b, { uncertain: ['rateAverage'], dontKnow: [], confirmReplace: true });
+      b.companyModel = { ...b.companyModel!, accounts: madeUpAccounts(b) };
+      expect(companyModelSummary(b)).toMatchObject({ basis: 'guesses' });
+      return calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
+    },
+    assertChange: (b, changes) => {
+      const m = b.companyModel!;
+      expect(m.quick!.uncertain).toEqual(expect.arrayContaining(['rateAverage', 'salary', 'typicalBillablePct']));
+      expect(changes).toContainEqual(expect.objectContaining({ field: 'companyModel.accounts.fittedAt', before: null }));
+      // A later hand edit drops the fit marker, and the diff says so.
+      const later = upsertCompanyGroup(b, { id: 'kons', create: false, count: 3 });
+      expect(b.companyModel!.accounts!.fittedAt).toBeUndefined();
+      expect(later).toContainEqual(expect.objectContaining({ field: 'companyModel.accounts.fittedAt', after: null }));
+      expect(companyModelSummary(b).basis).toBe('guesses');
+    },
+  },
+  {
+    name: 'update_company_settings (applyLevers writes them into the groups)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { applyLevers: true }),
+    assertChange: (b) => {
+      expect(b.companyModel?.levers).toEqual(NEUTRAL_LEVERS);
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg1')).toMatchObject({ billablePct: 87, hourlyRate: 1287.5 });
+    },
+  },
 ];
 
 describe('write builders preserve all other data', () => {
@@ -455,6 +774,55 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['set_monthly_income (clear missing)', () => setMonthlyIncome(fresh(), { month: '2020-01', clear: true }), /no income override/],
     ['add_salary (unknown job)', () => addSalary(fresh(), { id: 'x', jobId: 'nope', effectiveDate: '2026-07', grossAnnual: 1, changeType: 'raise' }), /no job/],
     ['add_bonus (unknown job)', () => addBonus(fresh(), { id: 'x', date: '2026-07-01', amount: 1, type: 'other', jobId: 'nope' }), /no job/],
+    ['upsert_company_group (unknown id)', () => upsertCompanyGroup(fresh(), { id: 'nope', create: false, count: 1 }), /no company group/],
+    ['upsert_company_group (no fields)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: false }), /no company group fields/],
+    ['upsert_company_group (create with a taken id)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: true, name: 'A', kind: 'support', count: 1, avgGross: 1 }), /already exists/],
+    ['upsert_company_group (create without avgGross)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'support', count: 1 }), /required/],
+    ['upsert_company_group (delivery without rate)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, avgGross: 1, billablePct: 80 }), /billablePct and hourlyRate/],
+    ['delete_company_group', () => deleteCompanyGroup(fresh(), { id: 'nope' }), /no company group/],
+    ['upsert_company_cost_line (unknown id)', () => upsertCompanyCostLine(fresh(), { id: 'nope', create: false, amount: 1 }), /no company cost line/],
+    ['upsert_company_cost_line (create without amount)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A' }), /required/],
+    ['delete_company_cost_line', () => deleteCompanyCostLine(fresh(), { id: 'nope' }), /no company cost line/],
+    ['upsert_company_cost_line (create pctOfSalary over 100)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A', amount: 101, per: 'pctOfSalary' }), /100 or less/],
+    ['upsert_company_cost_line (update amount of a pctOfSalary line over 100)', () => upsertCompanyCostLine(fresh(), { id: 'cc3', create: false, amount: 150 }), /100 or less/],
+    ['upsert_company_cost_line (update per to pctOfSalary on a kr line)', () => upsertCompanyCostLine(fresh(), { id: 'cc2', create: false, per: 'pctOfSalary' }), /100 or less/],
+    ['upsert_company_group (support made delivery without a rate)', () => {
+      const b = fresh();
+      upsertCompanyGroup(b, { id: 'hr', create: true, name: 'HR', kind: 'support', count: 1, avgGross: 1 });
+      return upsertCompanyGroup(b, { id: 'hr', create: false, kind: 'delivery', billablePct: 50 });
+    }, /billablePct and hourlyRate/],
+    ['update_company_settings (no fields)', () => updateCompanySettings(fresh(), {}), /no company settings/],
+    ['setup_company_quick (after a hand edit, without confirmReplace)', () => {
+      const b = fresh();
+      setupCompanyQuick(b, { confirmReplace: true });
+      upsertCompanyGroup(b, { id: 'kons', create: false, count: 3 });
+      return setupCompanyQuick(b, { answers: { totalFte: 10 } });
+    }, /changed by hand.*confirmReplace: true/],
+    ['setup_company_quick (no quick setup, groups differ from the example, without confirmReplace)', () => setupCompanyQuick(fresh(), {}), /changed by hand.*confirmReplace: true/],
+    ['calibrate_company_from_accounts (no accounts stored or given)', () => {
+      const b = fresh();
+      setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
+      return calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
+    }, /no accounts are stored/],
+    ['calibrate_company_from_accounts (accounts not in NOK)', () => {
+      const b = fresh();
+      setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
+      return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: { ...madeUpAccounts(b), currency: 'SEK' } });
+    }, /not in NOK/],
+    ['calibrate_company_from_accounts (no solution)', () => {
+      const b = fresh();
+      setupCompanyQuick(b, { uncertain: ['salary', 'typicalBillablePct'], confirmReplace: true });
+      const a = madeUpAccounts(b);
+      return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: { ...a, revenue: a.revenue * 10 } });
+    }, /no solution.*Nothing was saved/],
+    ['calibrate_company_from_accounts (hand edited)', () => {
+      const b = fresh();
+      setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
+      upsertCompanyGroup(b, { id: 'kons', create: false, count: 3 });
+      return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: madeUpAccounts(b) });
+    }, /changed by hand/],
+    ['update_company_settings (support group as yours)', () => updateCompanySettings(fresh(), { selfGroupId: 'cg3' }), /no delivery group/],
+    ['update_company_settings (unknown group as yours)', () => updateCompanySettings(fresh(), { selfGroupId: 'nope' }), /no delivery group/],
   ] as const)('%s throws', (_name, call, msg) => {
     expect(call).toThrow(msg);
   });
@@ -559,5 +927,180 @@ describe('delete_fixed_expense on a paydown expense', () => {
     deleteFixedExpense(blob, { id: 'f1' });
     expect(blob.assets.departedPaydowns).toBeUndefined();
     expect('departedPaydowns' in blob.assets).toBe(false);
+  });
+});
+
+describe('company model writes store a sanitized model', () => {
+  const ctx = companyContext(fullFixture(), '2026-06');
+
+  it('the fixture model is already sanitized, so a write changes only what it names', () => {
+    expect(sanitizeCompanyModel(fullFixture().companyModel)).toEqual(fullFixture().companyModel);
+  });
+
+  it('repairs a broken stored model while writing', () => {
+    const blob = structuredClone(fullFixture());
+    (blob as unknown as { companyModel: unknown }).companyModel = {
+      ...blob.companyModel, hours: { sickPct: 'x', internalPct: 500 }, levers: { ratePct: 99 },
+    };
+    upsertCompanyCostLine(blob, { id: 'cc1', create: false, amount: 1 });
+    expect(blob.companyModel).toEqual(sanitizeCompanyModel(blob.companyModel));
+    expect(blob.companyModel?.hours).toEqual({ sickPct: 4, internalPct: 100, holidayDays: 25 });
+    expect(blob.companyModel?.levers.ratePct).toBe(LEVER_RANGES.ratePct.max);
+  });
+
+  it('writes the default model plus the change when none is stored, and reports the whole model', () => {
+    const blob = structuredClone(fullFixture());
+    delete blob.companyModel;
+    const changes = updateCompanySettings(blob, { mode: 'advanced' });
+    expect(blob.companyModel).toEqual({ ...DEFAULT_COMPANY_MODEL, mode: 'advanced' });
+    expect(changes).toEqual([{ field: 'companyModel', before: null, after: blob.companyModel }]);
+  });
+
+  it('applyLevers keeps every result the same, also with your own share and rate', () => {
+    const blob = structuredClone(fullFixture());
+    blob.companyModel = { ...blob.companyModel!, self: { billablePct: 90, hourlyRate: 1400 } };
+    const before = calcCompany(blob.companyModel, ctx);
+    const yBefore = youEconomics(blob.companyModel, ctx, before);
+    updateCompanySettings(blob, { applyLevers: true });
+    const after = calcCompany(blob.companyModel, ctx);
+    const yAfter = youEconomics(blob.companyModel, ctx, after);
+    expect(after.ebit).toBeCloseTo(before.ebit, 6);
+    expect(after.you.realCost).toBeCloseTo(before.you.realCost, 6);
+    expect(after.revenue).toBeCloseTo(before.revenue, 6);
+    expect(after.you.billableHours).toBeCloseTo(before.you.billableHours, 6);
+    expect(after.you.listRate).toBeCloseTo(before.you.listRate, 6);
+    expect(yAfter.keep).toBeCloseTo(yBefore.keep, 4);
+  });
+
+  it('self: given fields change, null clears, bounds hold, and the change list says so', () => {
+    const blob = structuredClone(fullFixture());
+    const set = updateCompanySettings(blob, { self: { billablePct: 92 } });
+    expect(blob.companyModel?.self).toEqual({ billablePct: 92 });
+    expect(set).toEqual([{ field: 'companyModel.self.billablePct', before: null, after: 92 }]);
+    updateCompanySettings(blob, { self: { hourlyRate: 1600 } });
+    expect(blob.companyModel?.self).toEqual({ billablePct: 92, hourlyRate: 1600 });
+    updateCompanySettings(blob, { self: { billablePct: 140 } });
+    expect(blob.companyModel?.self?.billablePct).toBe(100);
+    const cleared = updateCompanySettings(blob, { self: null });
+    expect(blob.companyModel).not.toHaveProperty('self');
+    expect(cleared).toContainEqual({ field: 'companyModel.self.hourlyRate', before: 1600, after: null });
+  });
+
+  it('given levers are applied after they are set and clamped', () => {
+    const blob = structuredClone(fullFixture());
+    updateCompanySettings(blob, { levers: { ratePct: 50 }, applyLevers: true });
+    expect(blob.companyModel?.groups.find((g) => g.id === 'cg1')?.hourlyRate).toBeCloseTo(1250 * (1 + LEVER_RANGES.ratePct.max / 100), 6);
+    expect(blob.companyModel?.levers).toEqual(NEUTRAL_LEVERS);
+  });
+
+  describe('quick setup', () => {
+    const withQuick = () => {
+      const blob = structuredClone(fullFixture());
+      blob.companyModel = buildModelFromAnswers(QUICK_DEFAULTS, blob.companyModel!);
+      return blob;
+    };
+
+    it.each([
+      ['upsert_company_group', (b: ExportPayload) => upsertCompanyGroup(b, { id: 'kons', create: false, count: 30 })],
+      ['delete_company_group', (b: ExportPayload) => deleteCompanyGroup(b, { id: 'benk' })],
+      ['upsert_company_cost_line', (b: ExportPayload) => upsertCompanyCostLine(b, { id: 'office', create: false, amount: 1 })],
+      ['delete_company_cost_line', (b: ExportPayload) => deleteCompanyCostLine(b, { id: 'it' })],
+      ['update_company_settings applyLevers', (b: ExportPayload) => updateCompanySettings(b, { levers: { ratePct: 5 }, applyLevers: true })],
+    ])('%s marks the quick setup as hand-edited, and the change list says so', (_name, write) => {
+      const blob = withQuick();
+      const changes = write(blob);
+      expect(blob.companyModel?.quick?.edited).toBe(true);
+      expect(changes).toContainEqual({ field: 'companyModel.quick.edited', before: false, after: true });
+    });
+
+    it('a selfGroupId change marks the quick setup as hand-edited', () => {
+      const blob = withQuick();
+      upsertCompanyGroup(blob, { id: 'tl', create: true, name: 'Team leads', kind: 'delivery', count: 0, avgGross: 1, billablePct: 50, hourlyRate: 1 });
+      blob.companyModel = { ...blob.companyModel!, quick: { ...blob.companyModel!.quick!, edited: false } };
+      updateCompanySettings(blob, { selfGroupId: 'tl' });
+      expect(blob.companyModel?.quick?.edited).toBe(true);
+    });
+
+    it('an upsert that changes nothing, or applyLevers with the levers at 0, keeps edited false', () => {
+      const blob = withQuick();
+      const count = blob.companyModel!.groups[0].count;
+      upsertCompanyGroup(blob, { id: 'kons', create: false, count });
+      upsertCompanyCostLine(blob, { id: 'it', create: false, amount: blob.companyModel!.costs.find((c) => c.id === 'it')!.amount });
+      updateCompanySettings(blob, { applyLevers: true });
+      expect(blob.companyModel?.quick?.edited).toBe(false);
+    });
+
+    it('a settings change that does not touch groups or costs keeps edited false', () => {
+      const blob = withQuick();
+      updateCompanySettings(blob, { hours: { sickPct: 5 } });
+      expect(blob.companyModel?.quick?.edited).toBe(false);
+    });
+
+    it('setup_company_quick replaces hand edits only with confirmReplace, and keeps omitted answers and flags', () => {
+      const blob = withQuick();
+      setupCompanyQuick(blob, { uncertain: ['rateAverage'], dontKnow: ['office'], confirmReplace: false });
+      upsertCompanyGroup(blob, { id: 'kons', create: false, count: 30 });
+      expect(blob.companyModel?.quick?.edited).toBe(true);
+      const snap = structuredClone(blob);
+      expect(() => setupCompanyQuick(blob, { answers: { onBench: 4 }, confirmReplace: false })).toThrow(/confirmReplace/);
+      expect(blob).toEqual(snap);
+      const changes = setupCompanyQuick(blob, { answers: { onBench: 4, desks: 40 }, confirmReplace: true });
+      const q = blob.companyModel!.quick!;
+      expect(q.edited).toBe(false);
+      expect(q.answers).toMatchObject({ onBench: 4, desks: 40, totalFte: QUICK_DEFAULTS.totalFte });
+      expect(q.uncertain).toEqual(['rateAverage']);
+      // A typed office answer is no longer "vet ikke".
+      expect(q.dontKnow).toEqual([]);
+      expect(blob.companyModel!.groups.find((g) => g.id === 'kons')?.count).toBe(QUICK_DEFAULTS.totalFte - QUICK_DEFAULTS.nonBilling - 4);
+      expect(changes).toContainEqual({ field: 'companyModel.quick.edited', before: true, after: false });
+    });
+
+    it('setup_company_quick takes your rate from the billing settings on a first setup', () => {
+      const blob = structuredClone(fullFixture());
+      blob.billingConfig = { ...blob.billingConfig!, billedHourly: 1725 };
+      setupCompanyQuick(blob, { confirmReplace: true });
+      expect(blob.companyModel?.quick?.answers.rateYou).toBe(1725);
+      expect(blob.companyModel?.self?.hourlyRate).toBe(1725);
+    });
+
+    it('setup_company_quick needs no confirmReplace on the untouched example model', () => {
+      const { companyModel: _omit, ...rest } = structuredClone(fullFixture());
+      const blob = rest as ExportPayload;
+      expect(() => setupCompanyQuick(blob, {})).not.toThrow();
+      expect(blob.companyModel?.quick?.edited).toBe(false);
+      const b2 = structuredClone(fullFixture());
+      b2.companyModel = structuredClone(DEFAULT_COMPANY_MODEL);
+      expect(() => setupCompanyQuick(b2, {})).not.toThrow();
+    });
+
+    it('a real change to self or the bonus pool marks the quick setup as hand-edited; the same value does not', () => {
+      const same = withQuick();
+      updateCompanySettings(same, { bonus: { poolPct: same.companyModel!.bonus.poolPct }, self: { billablePct: same.companyModel!.self!.billablePct } });
+      expect(same.companyModel?.quick?.edited).toBe(false);
+      const pool = withQuick();
+      expect(updateCompanySettings(pool, { bonus: { poolPct: 20 } })).toContainEqual({ field: 'companyModel.quick.edited', before: false, after: true });
+      const self = withQuick();
+      updateCompanySettings(self, { self: { hourlyRate: 1999 } });
+      expect(self.companyModel?.quick?.edited).toBe(true);
+      const cleared = withQuick();
+      updateCompanySettings(cleared, { self: null });
+      expect(cleared.companyModel?.quick?.edited).toBe(true);
+    });
+
+    it('companyChanges lists quick and self changes', () => {
+      const plain = sanitizeCompanyModel(fullFixture().companyModel);
+      const built = buildModelFromAnswers(QUICK_DEFAULTS, plain, { uncertain: ['salary'] });
+      // No quick setup before: one change with the whole setup.
+      expect(companyChanges(plain, built)).toContainEqual({ field: 'companyModel.quick', before: null, after: built.quick });
+      expect(companyChanges(plain, built)).toContainEqual({ field: 'companyModel.self.billablePct', before: null, after: QUICK_DEFAULTS.ownBillablePct });
+      const next = buildModelFromAnswers({ ...QUICK_DEFAULTS, totalFte: 60 }, built, { dontKnow: ['office'] });
+      const changes = companyChanges(built, next);
+      expect(changes).toContainEqual({ field: 'companyModel.quick.answers.totalFte', before: 50, after: 60 });
+      expect(changes).toContainEqual({ field: 'companyModel.quick.uncertain', before: ['salary'], after: [] });
+      expect(changes).toContainEqual({ field: 'companyModel.quick.dontKnow', before: [], after: ['office'] });
+      // A write on a model without a quick setup says nothing about it.
+      const blob = structuredClone(fullFixture());
+      expect(upsertCompanyGroup(blob, { id: 'cg2', create: false, count: 4 }).some((c) => c.field.startsWith('companyModel.quick'))).toBe(false);
+    });
   });
 });

@@ -3,11 +3,13 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getData, listHistory, getHistoryRevision, getInflation } from '../client';
+import { getData, listHistory, getHistoryRevision, getInflation, getOccupationWage } from '../client';
+import { DEFAULT_STYRK } from '../../src/lib/marketWage';
 import { latestInflationPct, DEFAULT_INFLATION_PCT } from '../../src/lib/inflation';
 import { jsonResult, errorResult } from '../util';
 import * as derive from '../derive';
 import { CATEGORY_KEYS } from '../../src/lib/categories';
+import { companyGroupFields, companyCostLineFields, companyLeversSchema, companyMoneyFields } from './write';
 
 const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
 const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -312,7 +314,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Employer cost & billing',
       description:
-        'What the user costs their employer (salary, holiday pay, employer tax, pension, overhead), break-even and target hourly rates, the billed rate\'s margin, and the fair salary at the target margin. Follows the solve-for mode saved on the page.',
+        'What the user costs their employer (salary, holiday pay, employer tax, pension, overhead), break-even and target hourly rates, the billed rate\'s margin, and the fair salary at the target margin. Follows the solve-for mode saved on the page. It always gives the Enkel (simple) calculation; when companyModel.mode is "advanced" the page uses the real cost and the model\'s billable hours instead, so use get_company_model for those numbers.',
       inputSchema: {},
       annotations: { title: 'Employer cost & billing', ...readOnly },
     },
@@ -320,6 +322,63 @@ export function registerReadTools(server: McpServer) {
       try {
         const { blob } = await getData();
         return jsonResult(derive.employerCost(blob));
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_company_model',
+    {
+      title: 'Company model',
+      description:
+        'The company model behind the employer-cost page\'s Avansert mode: role groups, cost lines, hours, bonus and levers (with ids for the company write tools), and its results. summary has your own cost, your share of the overhead, your real cost, break-even hourly rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin and an estimated tax; result has every line (groups, cost lines, hours, KPIs). vsBaseline is the change against the levers at 0. forYou is the top card on the page: keep and keepPct (what the company keeps on you), fairGross (gross where keepPct = targetMarginPct, default the consulting margin before bonus, without resale and depreciation) and ceilingGross (keep = 0), null when there is no solution; salarySharePct and companySalarySharePct (lønnsandel); raise (employer cost of +100 000 kr gross and the bonus-pool drop). Your gross comes from the salary page (or its override on the employer-cost page), as in get_employer_cost. model.self is your own billable share and list rate where they differ from your group. quick is the page\'s quick setup (answers, uncertain and dontKnow keys, edited = groups or cost lines were changed by hand after it), or null when it was never used. mode says which mode the page shows. model.market.styrk is your STYRK-08 occupation (missing: 2512). market is SSB table 11418 for that code (private sector, full time, agreed monthly wage without bonus, × 12): year is the SSB year, median its median, projected the median moved to the model year at 4 % a year; null when the app has not loaded it yet (open the Avansert page once) or the region is not Norway. It is a median for all ages, not your own market pay. model.accounts (missing until fetched) is the company\'s newest public annual accounts from Brønnøysund: orgnr, name, year, type (SELSKAP = the company, KONSERN = the group), currency, revenue (sum operating income), operatingResult, netFinance, resultBeforeTax, annualResult and equity when filed, employees (persons, not FTE), formCode, naceCode, hasParent, inGroup, fetchedAt. model.accounts.fittedAt (with fitMoves) is set when the model was fitted to these accounts and dropped when the answers or groups change after. quick.answers.resaleSharePct is the share of revenue that is resold subcontractors. accountsMatch is the model (levers at 0) against the accounts: mismatch when the operating result or the revenue (less resale) differs by more than 10 % of the accounts\' revenue, unknown without accounts, in another currency or with no revenue. basis is "accounts" when the model was fitted and still matches, else "guesses" (the page then says the numbers about you rest on guesses). calibrate_company_from_accounts fits the guesses to the accounts. model.resale, depreciation, financeNet, payoutPct, owners and salaryTarget are optional company-level settings (see update_company_settings); money is where the revenue goes, the guess guide and your pay against what you bring in (see notes).',
+      inputSchema: {},
+      annotations: { title: 'Company model', ...readOnly },
+    },
+    async () => {
+      try {
+        const { blob } = await getData();
+        const summary = derive.companyModelSummary(blob);
+        // SSB market pay is Norwegian statistics, so only for region "no", as on the page.
+        const code = summary.model.market?.styrk ?? DEFAULT_STYRK;
+        const market = (blob.region ?? 'no') === 'no'
+          ? derive.companyMarket(code, await getOccupationWage(code), summary.inputs.year)
+          : null;
+        return jsonResult({ ...summary, market });
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'simulate_company',
+    {
+      title: 'Simulate the company model',
+      description:
+        'Try changes to the company model without saving anything. levers replace the given stored lever values (clamped to their range). groups and costs are patches: without id adds a row (same required fields as upsert_company_group / upsert_company_cost_line; an add must not pass an id), with id and remove=true (and no other fields) removes it, with id and fields changes those fields. Added rows get the ids sim-group-N / sim-cost-N (N = the patch\'s place in its list, from 1); they cannot be changed or removed in the same call. resale, depreciation, financeNet and payoutPct are tried as update_company_settings would set them. Returns current, simulated and delta (simulated minus current) for the main numbers, and the simulated model. Save with the company write tools.',
+      inputSchema: {
+        levers: companyLeversSchema.optional(),
+        groups: z.array(z.object({
+          id: z.string().min(1).optional().describe('An existing group id to change or remove. Omit to add a group.'),
+          remove: z.boolean().optional().describe('true removes the group with this id; pass no other fields.'),
+          ...companyGroupFields,
+        })).max(100).optional(),
+        costs: z.array(z.object({
+          id: z.string().min(1).optional().describe('An existing cost line id to change or remove. Omit to add a cost line.'),
+          remove: z.boolean().optional().describe('true removes the cost line with this id; pass no other fields.'),
+          ...companyCostLineFields,
+        })).max(100).optional(),
+        ...companyMoneyFields,
+      },
+      annotations: { title: 'Simulate the company model', ...readOnly },
+    },
+    async (sim) => {
+      try {
+        const { blob } = await getData();
+        return jsonResult(derive.simulateCompany(blob, sim));
       } catch (e) {
         return errorResult(String((e as Error).message));
       }

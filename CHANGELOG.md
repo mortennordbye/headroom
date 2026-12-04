@@ -1,5 +1,85 @@
 # Changelog
 
+## [3.25.0](https://github.com/mortennordbye/headroom/compare/v3.24.2...v3.25.0) (2026-12-04)
+
+
+### Features
+
+* show where the money goes in the company model ([#436](https://github.com/mortennordbye/headroom/issues/436)) ([9fc4c42](https://github.com/mortennordbye/headroom/commit/9fc4c42619876e68e13a7a66d735903b373a54af))
+
+## [3.24.2](https://github.com/mortennordbye/headroom/compare/v3.24.1...v3.24.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump the security group across 1 directory with 2 updates ([#432](https://github.com/mortennordbye/headroom/issues/432)) ([ec4a9c4](https://github.com/mortennordbye/headroom/commit/ec4a9c401e6bb467ee05d694f0c56a0b9e070373))
+
+## [3.24.1](https://github.com/mortennordbye/headroom/compare/v3.24.0...v3.24.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group with 9 updates ([#431](https://github.com/mortennordbye/headroom/issues/431)) ([dd5ba3d](https://github.com/mortennordbye/headroom/commit/dd5ba3dff4f67865542fc29dac3d470ec1fce85d))
+* **deps:** bump the server-desktop group across 2 directories with 2 updates ([#429](https://github.com/mortennordbye/headroom/issues/429)) ([8e766e9](https://github.com/mortennordbye/headroom/commit/8e766e98cc88cf8e0860d06c6f1f912d04f4aced))
+* keep parental leave in a first quick setup from chat ([#425](https://github.com/mortennordbye/headroom/issues/425)) ([e94b58a](https://github.com/mortennordbye/headroom/commit/e94b58afed4907767c6a8e20776d25eef443c59c))
+
+## [3.24.0](https://github.com/mortennordbye/headroom/compare/v3.23.0...v3.24.0) (2026-11-26)
+
+
+### Features
+
+* add parental leave and a clearer layout to the company model ([#424](https://github.com/mortennordbye/headroom/issues/424)) ([d7c93d4](https://github.com/mortennordbye/headroom/commit/d7c93d44ed4c2c973119d6c3eb6c0993bcacfd9c))
+* make real vs guessed numbers clear in the accounts check ([#422](https://github.com/mortennordbye/headroom/issues/422)) ([c7dca36](https://github.com/mortennordbye/headroom/commit/c7dca3662d8ad56cc4487e4e42ca5096e1138bed))
+
+## [3.23.0](https://github.com/mortennordbye/headroom/compare/v3.22.0...v3.23.0) (2026-11-25)
+
+
+### Features
+
+* compare the company model with public accounts ([#421](https://github.com/mortennordbye/headroom/issues/421)) ([6b12b9c](https://github.com/mortennordbye/headroom/commit/6b12b9c42886f007ed330152bf1422142fceba96))
+* show SSB market pay for IT occupations ([#419](https://github.com/mortennordbye/headroom/issues/419)) ([8d424cf](https://github.com/mortennordbye/headroom/commit/8d424cfd30555a88f38ec3cdcb14d6f2db3caad4))
+
+## [3.22.0](https://github.com/mortennordbye/headroom/compare/v3.21.0...v3.22.0) (2026-11-25)
+
+
+### Features
+
+* add ranges and chat setup for the company model ([#417](https://github.com/mortennordbye/headroom/issues/417)) ([2bc595c](https://github.com/mortennordbye/headroom/commit/2bc595c1a0761c87fe73e3ee83d7fdc06907d0b3))
+
+## [3.21.0](https://github.com/mortennordbye/headroom/compare/v3.20.0...v3.21.0) (2026-11-25)
+
+
+### Features
+
+* add quick setup for the company model ([#416](https://github.com/mortennordbye/headroom/issues/416)) ([9d2063a](https://github.com/mortennordbye/headroom/commit/9d2063a68634e3229d3d84ad033257615efcad46))
+* show what the company earns on you in Avansert ([#414](https://github.com/mortennordbye/headroom/issues/414)) ([57ceb8f](https://github.com/mortennordbye/headroom/commit/57ceb8f49153d2cde6bcf8fa9b6941dfc30359f0))
+
+## [3.20.0](https://github.com/mortennordbye/headroom/compare/v3.19.3...v3.20.0) (2026-11-25)
+
+
+### Features
+
+* add Avansert company model to employer cost ([#411](https://github.com/mortennordbye/headroom/issues/411)) ([50679a6](https://github.com/mortennordbye/headroom/commit/50679a66165d9b681ea7aacdbce61178af95e76a))
+* **mcp:** add company model tools ([#413](https://github.com/mortennordbye/headroom/issues/413)) ([0496b81](https://github.com/mortennordbye/headroom/commit/0496b81f3f2945d7cc1bee55072872a2bdd9ff59))
+
+## [3.19.3](https://github.com/mortennordbye/headroom/compare/v3.19.2...v3.19.3) (2026-11-25)
+
+
+### Bug Fixes
+
+* **deps:** bump node from `c6ad9e9` to `6bd9ab4` ([#407](https://github.com/mortennordbye/headroom/issues/407)) ([13283f7](https://github.com/mortennordbye/headroom/commit/13283f7004f60d3b74cefb99422a7df00f9c7e65))
+* **deps:** bump the npm-minor-patch group with 7 updates ([#405](https://github.com/mortennordbye/headroom/issues/405)) ([d32106c](https://github.com/mortennordbye/headroom/commit/d32106cd5d37692eb2f8013135a5ebd009307563))
+* **deps:** bump the npm-minor-patch group with 8 updates ([#410](https://github.com/mortennordbye/headroom/issues/410)) ([5a6cd85](https://github.com/mortennordbye/headroom/commit/5a6cd85d75d44e29aed6ff424a084775512957c7))
+* **deps:** bump the server-desktop group across 2 directories with 3 updates ([#408](https://github.com/mortennordbye/headroom/issues/408)) ([5f431a2](https://github.com/mortennordbye/headroom/commit/5f431a20c7687facc6610c84e63b7fa0b4ae6e4c))
+
+## [3.19.2](https://github.com/mortennordbye/headroom/compare/v3.19.1...v3.19.2) (2026-11-11)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group with 7 updates ([#396](https://github.com/mortennordbye/headroom/issues/396)) ([d06eb23](https://github.com/mortennordbye/headroom/commit/d06eb235b7668e97b8cf770a97192b242f0ef12c))
+* **deps:** bump the server-desktop group across 2 directories with 2 updates ([#394](https://github.com/mortennordbye/headroom/issues/394)) ([57af6a3](https://github.com/mortennordbye/headroom/commit/57af6a393eab7d849122a984ac7ab592661d7e00))
+
 ## [3.19.1](https://github.com/mortennordbye/headroom/compare/v3.19.0...v3.19.1) (2026-11-09)
 
 
