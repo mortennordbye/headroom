@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.25.2](https://github.com/mortennordbye/headroom/compare/v3.25.1...v3.25.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* guard the transaction log against Infinity, stale saves and unquoted CSV categories ([#444](https://github.com/mortennordbye/headroom/issues/444)) ([8f7e865](https://github.com/mortennordbye/headroom/commit/8f7e865979c2b1cff178bf089077e7b914324636))
+* keep money labels safe on older engines and on NaN, and date bank sync in the app language ([#446](https://github.com/mortennordbye/headroom/issues/446)) ([c6de106](https://github.com/mortennordbye/headroom/commit/c6de106083636559d0794c43517c0153ff1946fc))
+
 ## [3.25.1](https://github.com/mortennordbye/headroom/compare/v3.25.0...v3.25.1) (2026-12-04)
 
 
