@@ -292,15 +292,6 @@ in git and the CHANGELOG, not here.
   hits today. **Unblock**: (1) changes visible text, so it needs a yes; the rest are free to do.
   **Where**: `formatMoney` in `src/lib/format.ts`, `src/lib/format.test.ts`, `money` in
   `src/context/FinanceContext.tsx`.
-- **Temporary tap log for the mobile "first tap does nothing" report.** The on-device log showed
-  iOS delivering touchstart and touchend but no click. `installTapRecovery` now clicks any button
-  or link whose tap got no click, app-wide. Emulation can't make iOS drop a click, so the log stays
-  until that is confirmed on the phone. It is turned on in Settings (About card) or with
-  `?debugtaps`. **Why deferred**: needs confirmation from the real phone. **Unblock**: the user
-  confirms taps work, then delete the component, its mount and the toggle. **Where**:
-  `src/components/TapDebugLog.tsx`, `src/lib/tapLog.ts`, `<TapDebugLog />` in
-  `src/components/Layout.tsx`, the toggle in the About card of `src/pages/SettingsPage.tsx`.
-
 - **`typescript` 7 is blocked upstream.** `typescript-eslint` peers `typescript <6.1.0`.
   **Unblock**: a release widening it. **Where**: `package.json`.
 - **Dev-only audit alerts with no usable fix.** minimatch GHSA-g3hv-75wg-m249 is fixed only in
