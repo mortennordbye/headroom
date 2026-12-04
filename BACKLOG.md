@@ -174,6 +174,13 @@ in git and the CHANGELOG, not here.
 
 ## Budget and savings UI
 
+- **`BudgetPage.tsx` is still about 1,200 lines.** The transaction log moved to
+  `src/pages/budget/TransactionLog.tsx`; the fixed-expenses card (`renderGroup`) and the savings
+  card (`renderSavings`) are the next candidates. **Why deferred**: they share the expense and
+  saving dialogs, the delete confirm, the read-only past-month state and the envelope figures with
+  the page, so a split needs many props and was kept out of the log change. **Unblock**: decide
+  whether those cards should read `useFinance()` themselves and own their dialogs. **Where**:
+  `renderGroup` and `renderSavings` in `src/pages/BudgetPage.tsx`.
 - **`SavingsAllocationPanel` is the one place that writes both `savings` and `fixedExpenses`.**
   Correct, but the likeliest spot for a future regression. **Where**: `createExpenses` in
   `src/components/SavingsAllocationPanel.tsx`.

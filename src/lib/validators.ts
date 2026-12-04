@@ -44,6 +44,13 @@ export function parseLocaleNumber(s: string): number {
   return parseFloat(cleaned);
 }
 
+/** A number ≥ 0 parsed with `parseLocaleNumber`, or null (accepts 0; rejects negatives and garbage). */
+export function parsePositiveNumber(val: string): number | null {
+  const n = parseLocaleNumber(val);
+  if (isNaN(n) || n < 0) return null;
+  return n;
+}
+
 /** A finite number ≥ 0 (accepts 0; rejects negatives and garbage). */
 export function isNonNegativeNumber(s: string): boolean {
   const n = parseLocaleNumber(s);
