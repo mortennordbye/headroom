@@ -22,7 +22,6 @@ import OnboardingTour from './onboarding/OnboardingTour';
 import HistoryManagerModal from './HistoryManagerModal';
 import GlossaryModal from './GlossaryModal';
 import RouteFallback from './RouteFallback';
-import TapDebugLog from './TapDebugLog';
 
 import { NAV_ITEMS, NAV_GROUPS, MORE_ROUTES, ALWAYS_VISIBLE_NAV, groupForPath, navKeyForPath, navIconForPath } from './navItems';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -542,8 +541,6 @@ const Layout: React.FC = () => {
           <span className="truncate max-w-full px-0.5">{t.nav.more}</span>
         </button>
       </nav>
-
-      <TapDebugLog />
 
       {/* First-run guided setup (renders only when active; portals to body) */}
       <OnboardingTour />
