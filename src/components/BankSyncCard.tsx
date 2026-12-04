@@ -5,6 +5,7 @@ import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
 import { accountToken } from '../lib/accountColor';
+import { callbackQuery } from '../lib/bankCallback';
 
 interface BankAccount {
   key?: string;
@@ -52,9 +53,14 @@ interface BankStatus {
   appId?: string;
   hasAppId?: boolean;
   appIdFromEnv?: boolean;
+  pendingLink?: boolean;
 }
 
-const defaultRedirect = () => `${window.location.origin}/api/bank/callback`;
+// Enable Banking and the server both need an https callback, so an http origin
+// (Docker on localhost) is offered as https. The user then finishes the link by
+// pasting the bank's answer from the browser's error page (see finishFromPaste).
+const defaultRedirect = () => `${window.location.origin.replace(/^http:/, 'https:')}/api/bank/callback`;
+const servedOverHttp = () => window.location.protocol === 'http:';
 
 // Warn this many days before a bank consent expires — early enough to re-link
 // before a nightly sync silently starts failing.
@@ -76,6 +82,7 @@ export function BankSyncCard() {
   const [savingCfg, setSavingCfg] = useState(false);
   const [redirectInput, setRedirectInput] = useState('');
   const [appIdInput, setAppIdInput] = useState('');
+  const [pastedCallback, setPastedCallback] = useState('');
   const [adding, setAdding] = useState(false);
   // Set when the picker was opened to re-link a legacy connection whose bank is
   // unknown (aspsp null); sent along so the server reuses that connection's
@@ -143,7 +150,25 @@ export function BankSyncCard() {
       setSavingCfg(false);
     }
   };
-  const saveRedirect = () => saveConfig({ redirectUrl: redirectInput.trim() });
+  const saveRedirect = () => {
+    const url = redirectInput.trim();
+    if (!/^https:\/\/.+/.test(url)) {
+      setMessage(b.redirectNeedsHttps);
+      return;
+    }
+    void saveConfig({ redirectUrl: url });
+  };
+
+  // Hand the pasted callback address to the existing callback route, which
+  // finishes the link and comes back to Settings with ?bank=linked or =error.
+  const finishFromPaste = () => {
+    const query = callbackQuery(pastedCallback);
+    if (!query) {
+      setMessage(b.finishInvalid);
+      return;
+    }
+    window.location.assign(`/api/bank/callback?${query}`);
+  };
   const saveAppId = () => saveConfig({ appId: appIdInput.trim() });
 
   const uploadKey = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -296,8 +321,32 @@ export function BankSyncCard() {
         </div>
       )}
       <div className={row} style={muted}>{b.redirectHint}</div>
+      {servedOverHttp() && <div className={row} style={{ color: 'var(--warning)' }}>{b.redirectHttpHint}</div>}
     </div>
   );
+
+  // Shown while a BankID link is started but not finished: the way back for an
+  // http install, whose browser can't load the bank's https redirect.
+  const finishBlock = status?.pendingLink ? (
+    <div className="mt-4 rounded-[8px] border p-3 space-y-2" style={{ borderColor: 'var(--warning)', background: 'var(--warning-bg)' }}>
+      <div className={`${row} font-medium`} style={{ color: 'var(--warning)' }}>{b.finishTitle}</div>
+      <div className={row} style={muted}>{b.finishHint}</div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="url"
+          value={pastedCallback}
+          onChange={(e) => setPastedCallback(e.target.value)}
+          placeholder={`${defaultRedirect()}?code=…&state=…`}
+          aria-label={b.finishTitle}
+          className="flex-1 min-w-[16rem] h-9 px-3 rounded-[6px] text-[13px] border font-mono"
+          style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
+        />
+        <Button variant="primary" size="sm" disabled={!pastedCallback.trim()} onClick={finishFromPaste}>
+          {b.finishButton}
+        </Button>
+      </div>
+    </div>
+  ) : null;
 
   // Application ID: env-provided (read-only) or an editable setting, like the
   // callback URL above.
@@ -495,6 +544,8 @@ export function BankSyncCard() {
           </a>
         </div>
       )}
+
+      {finishBlock}
 
       {status && !status.configured ? (
         <div className="mt-4 space-y-4">
