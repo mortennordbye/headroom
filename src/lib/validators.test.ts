@@ -107,5 +107,6 @@ describe('parsePositiveNumber', () => {
     expect(parsePositiveNumber('-1')).toBeNull();
     expect(parsePositiveNumber('')).toBeNull();
     expect(parsePositiveNumber('4,5kr')).toBeNull();
+    expect(parsePositiveNumber('9'.repeat(400))).toBeNull(); // overflows to Infinity
   });
 });

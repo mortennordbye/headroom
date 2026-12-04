@@ -649,8 +649,10 @@ const BudgetPage: React.FC = () => {
   );
 
   return (
-    // The bottom padding keeps the last card clear of the mobile quick-add
-    // button in TransactionLog, which only shows in the current month.
+    // The bottom padding keeps the layout the page had when TransactionLog's
+    // quick-add button (current month only) was its last child: the space-y gap
+    // above that button, on every width. On mobile it keeps the last card clear
+    // of the button.
     <div className={`space-y-6 md:space-y-7 ${isCurrentMonth ? 'pb-6 md:pb-7' : ''}`}>
       {/* Hero header */}
       <header className="max-w-4xl">
@@ -1015,7 +1017,7 @@ const BudgetPage: React.FC = () => {
 
       <FunBudget />
 
-      <TransactionLog onUndo={setUndo} />
+      <TransactionLog setUndo={setUndo} />
 
       {/* Savings rate — plan-only: income, fixed expenses and the savings
           target. No transactions, so it belongs above the bank divider. */}

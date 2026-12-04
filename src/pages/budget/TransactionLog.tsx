@@ -51,15 +51,18 @@ function catColor(category: string): string {
 // persisted (resets on reload).
 let lastAddDefaults: { category: string; kind: 'income' | 'expense' } = { category: '', kind: 'expense' };
 
+/** A CSV field in double quotes, with inner quotes doubled (RFC 4180). */
+const csvQuote = (s: string) => `"${s.replace(/"/g, '""')}"`;
+
 type ModalConfig = Omit<React.ComponentProps<typeof EditModal>, 'onCancel'>;
 type Undo = { message: string; onUndo: () => void };
 
 /**
  * The Budget page's transaction log ("Forbrukslogg"): the day-by-day ledger
  * with add, edit, delete, search, bulk select and CSV export, plus the mobile
- * quick-add button. Undo goes through the page's single toast via `onUndo`.
+ * quick-add button. Undo goes through the page's single toast via `setUndo`.
  */
-export function TransactionLog({ onUndo }: { onUndo: (undo: Undo | null) => void }) {
+export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => void }) {
   const {
     t, currentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
     reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency,
@@ -72,8 +75,8 @@ export function TransactionLog({ onUndo }: { onUndo: (undo: Undo | null) => void
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  // Latest transactions, so a queued undo re-adds a row to current state rather
-  // than the (stale) array captured when the delete happened.
+  // Latest transactions, so a queued undo or an open modal's save writes over
+  // current state rather than the (stale) array captured when it was created.
   const txRef = useRef(dailyTransactions);
   useEffect(() => { txRef.current = dailyTransactions; });
   // Latest templates, kept in a ref so the add-transaction modal (a captured
@@ -151,7 +154,7 @@ export function TransactionLog({ onUndo }: { onUndo: (undo: Undo | null) => void
         if (vals.description.trim() && amount !== null) {
           const kind = vals.kind === 'income' ? 'income' : 'expense';
           lastAddDefaults = { category: vals.category.trim(), kind };
-          setDailyTransactions([...dailyTransactions, {
+          setDailyTransactions([...txRef.current, {
             id: crypto.randomUUID(),
             date: dateStr,
             description: vals.description.trim(),
@@ -188,9 +191,9 @@ export function TransactionLog({ onUndo }: { onUndo: (undo: Undo | null) => void
     const tx = dailyTransactions.find(t => t.id === id);
     if (!tx) return;
     setDailyTransactions(dailyTransactions.filter(t => t.id !== id));
-    onUndo({
+    setUndo({
       message: t.budgetPage.txDeleted,
-      onUndo: () => { setDailyTransactions([...txRef.current, tx]); onUndo(null); },
+      onUndo: () => { setDailyTransactions([...txRef.current, tx]); setUndo(null); },
     });
   };
   // --- CSV Export ---
@@ -207,8 +210,8 @@ export function TransactionLog({ onUndo }: { onUndo: (undo: Undo | null) => void
       return [
         tx.date,
         t.days[date.getDay()],
-        `"${txDisplayName(tx, labelRules).replace(/"/g, '""')}"`,
-        tx.category ? `"${isCategoryKey(tx.category) ? t.categoryLabels[tx.category] : tx.category}"` : '',
+        csvQuote(txDisplayName(tx, labelRules)),
+        tx.category ? csvQuote(isCategoryKey(tx.category) ? t.categoryLabels[tx.category] : tx.category) : '',
         tx.amount.toString(),
       ];
     });
@@ -274,7 +277,7 @@ export function TransactionLog({ onUndo }: { onUndo: (undo: Undo | null) => void
     fields: [{ key: 'category', label: t.category, type: 'select', value: '', options: categoryOptions }],
     onSave: (vals) => {
       const cat = vals.category.trim();
-      setDailyTransactions(dailyTransactions.map(tx => selected.has(tx.id)
+      setDailyTransactions(txRef.current.map(tx => selected.has(tx.id)
         ? { ...tx, category: cat || undefined, categorySource: cat ? 'manual' : undefined }
         : tx));
       closeModal();
