@@ -54,6 +54,7 @@ import {
   quickReplacesHandEdits,
   ensureDeliverySelf,
   applyLevers,
+  DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel,
   type CompanyContext,
   type CompanyGroup,
@@ -61,6 +62,7 @@ import {
   type CompanyCostLine,
   type CostLinePer,
   type CompanyLevers,
+  type CompanyOwner,
 } from '../src/lib/companyCost';
 import {
   markQuickEdited,
@@ -731,6 +733,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
   field('self.hourlyRate', before.self?.hourlyRate ?? null, after.self?.hourlyRate ?? null);
   field('market.styrk', before.market?.styrk ?? null, after.market?.styrk ?? null);
   field('leave', before.leave ?? null, after.leave ?? null);
+  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget'] as const) field(k, before[k] ?? null, after[k] ?? null);
   const bq = before.quick;
   const aq = after.quick;
   if (!bq || !aq) field('quick', bq ?? null, aq ?? null);
@@ -763,8 +766,9 @@ function writeCompany(blob: ExportPayload, edit: (m: CompanyModel) => CompanyMod
   // A change to the groups, the cost lines, your group, your own share or the bonus pool is a hand edit: the quick setup
   // then asks before it builds the model again. A write that changes none of them leaves the flag alone.
   const shape = (m: CompanyModel) => JSON.stringify([m.groups, m.costs, m.selfGroupId, m.self ?? null, m.bonus.poolPct, m.leave ?? null]);
-  // Hours and the bonus holiday-pay setting are not hand edits, but they move the numbers the fit matched: drop the fit.
-  const numbers = (m: CompanyModel) => JSON.stringify([m.hours, m.bonus.includesHolidayPay]);
+  // Hours, the bonus holiday-pay setting, resale and depreciation are not hand edits, but they move the numbers the fit matched: drop the fit.
+  // A resale with no cost moves nothing, so its mark-up alone keeps the fit.
+  const numbers = (m: CompanyModel) => JSON.stringify([m.hours, m.bonus.includesHolidayPay, m.resale?.cost ? m.resale : null, m.depreciation ?? 0]);
   const after = shape(edited) !== shape(before) ? markQuickEdited(edited)
     : numbers(edited) !== numbers(before) ? clearAccountsFit(edited) : edited;
   // No stored model: the whole example model is stored now, so say so.
@@ -854,7 +858,7 @@ export interface CompanySettingsFields {
   hours?: Partial<CompanyModel['hours']>;
   bonus?: Partial<CompanyModel['bonus']>;
   levers?: Partial<CompanyLevers>;
-  /** Target margin on you for the fair salary, % (0-60); null = the company margin before bonus. */
+  /** Target margin on you for the fair salary, % (0-60); null = the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** Your own billable share and list rate where they differ from your group; null = use the group's. */
   self?: { billablePct?: number; hourlyRate?: number } | null;
@@ -864,6 +868,18 @@ export interface CompanySettingsFields {
   leave?: { count?: number; fullPay?: boolean } | null;
   /** "Lagre som utgangspunkt": write the levers (after `levers` above) into the groups and set them to 0. */
   applyLevers?: boolean;
+  /** Subcontractors billed on to clients: cost per year and mark-up %; null = none. */
+  resale?: { cost?: number; markupPct?: number } | null;
+  /** Depreciation, kr per year; null = none. */
+  depreciation?: number | null;
+  /** Net finance cost, kr per year; null = none. */
+  financeNet?: number | null;
+  /** Share of the result after tax paid out as dividend, %; null = none. */
+  payoutPct?: number | null;
+  /** Who owns the company (replaces the list); null = none entered. */
+  owners?: CompanyOwner[] | null;
+  /** A salary to compare with today's, months on assignment and extra market figures; only given fields change, null removes it. */
+  salaryTarget?: { gross?: number; monthsOnAssignment?: number | null; market?: Array<{ label: string; value: number }> } | null;
 }
 
 /** Only the defined fields of a patch, so an omitted field keeps its value. */
@@ -872,10 +888,14 @@ const definedOnly = <T extends object>(patch: Partial<T> | undefined): Partial<T
 
 /** Change the model's settings. Only given fields change; levers are clamped to their slider range. */
 export function updateCompanySettings(blob: ExportPayload, args: CompanySettingsFields): FieldChange[] {
-  const { mode, selfGroupId, hours, bonus, levers, targetMarginPct, self, market, leave, applyLevers: apply } = args;
+  const {
+    mode, selfGroupId, hours, bonus, levers, targetMarginPct, self, market, leave, applyLevers: apply,
+    resale, depreciation, financeNet, payoutPct, owners, salaryTarget,
+  } = args;
   if (mode === undefined && selfGroupId === undefined && hours === undefined && bonus === undefined
     && levers === undefined && targetMarginPct === undefined && self === undefined && market === undefined
-    && leave === undefined && !apply) {
+    && leave === undefined && !apply && resale === undefined && depreciation === undefined && financeNet === undefined
+    && payoutPct === undefined && owners === undefined && salaryTarget === undefined) {
     throw new Error('no company settings provided');
   }
   return writeCompany(blob, (m) => {
@@ -894,6 +914,16 @@ export function updateCompanySettings(blob: ExportPayload, args: CompanySettings
       self: self === null ? undefined : { ...m.self, ...definedOnly(self ?? {}) },
       market: market === null ? undefined : market ?? m.market,
       leave: leave === null ? undefined : leave === undefined ? m.leave : { count: 0, fullPay: true, ...m.leave, ...definedOnly(leave) },
+      resale: resale === null ? undefined : resale === undefined ? m.resale : { cost: 0, markupPct: DEFAULT_RESALE_MARKUP_PCT, ...m.resale, ...definedOnly(resale) },
+      depreciation: depreciation === null ? undefined : depreciation ?? m.depreciation,
+      financeNet: financeNet === null ? undefined : financeNet ?? m.financeNet,
+      payoutPct: payoutPct === null ? undefined : payoutPct ?? m.payoutPct,
+      owners: owners === null ? undefined : owners ?? m.owners,
+      salaryTarget: salaryTarget === null ? undefined : salaryTarget === undefined ? m.salaryTarget
+        : (({ monthsOnAssignment, ...rest }) => ({
+          gross: 0, ...m.salaryTarget, ...definedOnly(rest),
+          ...(monthsOnAssignment === null ? { monthsOnAssignment: undefined } : monthsOnAssignment !== undefined ? { monthsOnAssignment } : {}),
+        }))(salaryTarget),
     });
     return apply ? applyLevers(next) : next;
   });

@@ -29,6 +29,7 @@ import {
 } from '../src/lib/companyCost';
 import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/companySetup';
 import { companyRanges } from '../src/lib/companyRanges';
+import { companyFlow, revenueEquation } from '../src/lib/companyFlow';
 
 const MONTH = '2026-06';
 
@@ -780,6 +781,31 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
         targetMarginPct: y.targetMarginPct, targetIsCompanyPreBonus: true, targetClampedToZero: false, companyPreBonusMarginPct: y.companyPreBonusMarginPct,
       });
       expect(s.forYou.targetMarginPct).toBeCloseTo(r.preBonus / r.revenue * 100, 9);
+    });
+
+    it('get_company_model money: the flow, guide and pay are the page\'s', () => {
+      const withMoney = { ...blob, companyModel: { ...blob.companyModel!, resale: { cost: 1_000_000, markupPct: 10 }, payoutPct: 30, salaryTarget: { gross: 800_000 } } };
+      const s = derive.companyModelSummary(withMoney, MONTH);
+      const m = withMoney.companyModel;
+      const r = calcCompany(m, ctx);
+      expect(s.summary).toMatchObject({ resaleRevenue: r.resaleRevenue, payout: r.payout, kept: r.kept, interest: 0 });
+      expect(s.money.equation).toEqual(revenueEquation(r));
+      expect(s.money.parts).toEqual(companyFlow(m, ctx, r).parts);
+      expect(s.money.parts.reduce((a, p) => a + p.value, 0)).toBeCloseTo(r.revenue, 4);
+      expect(s.money.guide.map((g) => g.key)).toContain('markup');
+      expect(s.money.pay.target?.gross).toBe(800_000);
+      // Pay and the guide use your own figures: the what-if levers do not move them.
+      const moved = derive.companyModelSummary({ ...withMoney, companyModel: { ...m, levers: { utilizationPp: 5, ratePct: 10, salaryPct: 0, realizationPp: 0 } } }, MONTH);
+      expect(moved.money.pay).toEqual(s.money.pay);
+      expect(moved.money.guide).toEqual(s.money.guide);
+    });
+
+    it('simulate_company: tries the money settings without saving them', () => {
+      const sim = derive.simulateCompany(blob, { depreciation: 500_000, payoutPct: 50 }, MONTH);
+      expect(sim.simulatedModel).toMatchObject({ depreciation: 500_000, payoutPct: 50 });
+      expect(sim.delta.ebit).toBeLessThan(0);
+      expect(sim.simulated.payout).toBeGreaterThan(0);
+      expect(blob.companyModel).not.toHaveProperty('depreciation');
     });
 
     it('get_company_model: no stored model gives the default model, as the app shows it', () => {
