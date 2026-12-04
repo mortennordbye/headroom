@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.25.0](https://github.com/mortennordbye/headroom/compare/v3.24.2...v3.25.0) (2026-12-04)
+
+
+### Features
+
+* show where the money goes in the company model ([#436](https://github.com/mortennordbye/headroom/issues/436)) ([9fc4c42](https://github.com/mortennordbye/headroom/commit/9fc4c42619876e68e13a7a66d735903b373a54af))
+
 ## [3.24.2](https://github.com/mortennordbye/headroom/compare/v3.24.1...v3.24.2) (2026-12-02)
 
 
