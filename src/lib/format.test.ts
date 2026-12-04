@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatSignedPct, formatAxisInt, formatBytes, niceTicks } from './format';
+import { formatSignedPct, formatAxisInt, formatBytes, niceTicks, formatMoney, type MoneyDisplay } from './format';
 
 describe('formatSignedPct', () => {
   it('prefixes + for zero and positive values, nothing extra for negative', () => {
@@ -77,5 +77,60 @@ describe('niceTicks', () => {
   it('stays finite for an empty or broken range', () => {
     expect(niceTicks(0, 0)).toEqual([0]);
     expect(niceTicks(Number.NaN, Number.POSITIVE_INFINITY)).toEqual([0]);
+  });
+});
+
+// Expected strings were taken from the formatters this replaced (FinanceContext
+// formatCurrency / formatCurrencyShort). \u00a0 is a no-break space and \u2212
+// a minus sign: Intl output for nb-NO.
+describe('formatMoney', () => {
+  it('NOK nb', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: '', customCurrencyRate: 1, displayCurrency: 'NOK', locale: 'nb-NO'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('1\u00a0234\u00a0567,89\u00a0kr');
+    expect(formatMoney(1234567.891, s, 0)).toBe('1\u00a0234\u00a0568\u00a0kr');
+    expect(formatMoney(-1500.5, s, 2)).toBe('\u22121\u00a0500,50\u00a0kr');
+    expect(formatMoney(-1500.5, s, 0)).toBe('\u22121\u00a0501\u00a0kr');
+  });
+  it('NOK en', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: '', customCurrencyRate: 1, displayCurrency: 'NOK', locale: 'en-US'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('NOK\u00a01,234,567.89');
+    expect(formatMoney(1234567.891, s, 0)).toBe('NOK\u00a01,234,568');
+    expect(formatMoney(-1500.5, s, 2)).toBe('-NOK\u00a01,500.50');
+    expect(formatMoney(-1500.5, s, 0)).toBe('-NOK\u00a01,501');
+  });
+  it('USD', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: '', customCurrencyRate: 1, displayCurrency: 'USD', locale: 'nb-NO'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('$123,456.79');
+    expect(formatMoney(1234567.891, s, 0)).toBe('$123,457');
+    expect(formatMoney(-1500.5, s, 2)).toBe('-$150.05');
+    expect(formatMoney(-1500.5, s, 0)).toBe('-$150');
+  });
+  it('custom eur', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: 'eur', customCurrencyRate: 0.085, displayCurrency: 'custom', locale: 'nb-NO'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('\u20ac104,938.27');
+    expect(formatMoney(1234567.891, s, 0)).toBe('\u20ac104,938');
+    expect(formatMoney(-1500.5, s, 2)).toBe('-\u20ac127.54');
+    expect(formatMoney(-1500.5, s, 0)).toBe('-\u20ac128');
+  });
+  it('custom jpy', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: 'JPY', customCurrencyRate: 14, displayCurrency: 'custom', locale: 'en-US'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('\u00a517,283,950');
+    expect(formatMoney(1234567.891, s, 0)).toBe('\u00a517,283,950');
+    expect(formatMoney(-1500.5, s, 2)).toBe('-\u00a521,007');
+    expect(formatMoney(-1500.5, s, 0)).toBe('-\u00a521,007');
+  });
+  it('bad code', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: 'xx1', customCurrencyRate: 2, displayCurrency: 'custom', locale: 'en-US'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('XX1 2469135.78');
+    expect(formatMoney(1234567.891, s, 0)).toBe('XX1 2,469,136');
+    expect(formatMoney(-1500.5, s, 2)).toBe('XX1 -3001.00');
+    expect(formatMoney(-1500.5, s, 0)).toBe('XX1 -3,001');
+  });
+  it('custom empty code', () => {
+    const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: '', customCurrencyRate: 1, displayCurrency: 'custom', locale: 'nb-NO'};
+    expect(formatMoney(1234567.891, s, 2)).toBe('1\u00a0234\u00a0567,89\u00a0kr');
+    expect(formatMoney(1234567.891, s, 0)).toBe('1\u00a0234\u00a0568\u00a0kr');
+    expect(formatMoney(-1500.5, s, 2)).toBe('\u22121\u00a0500,50\u00a0kr');
+    expect(formatMoney(-1500.5, s, 0)).toBe('\u22121\u00a0501\u00a0kr');
   });
 });
