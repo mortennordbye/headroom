@@ -93,6 +93,16 @@ in git and the CHANGELOG, not here.
   first 12 (or 15) weeks of leave, so that cost is a little low. With full pay, holiday pay is in the
   person cost. **Why deferred**: kept simple in the first version. **Unblock**: decide how many weeks
   a leave FTE stands for, then add holiday pay on that part. **Where**: `calcCompany` in `src/lib/companyCost.ts`.
+- **Company money views: review leftovers from PR 436.** Three small points from the review were
+  left out of the merge. (1) Printing the shareable pay view can add blank pages, because the print
+  rule hides the rest of the page with `visibility: hidden`, which still takes up space. (2) The
+  dividend upward factor sits in `norwegianCalendar.ts`, not with the year-keyed tax values, and the
+  `ownersTaxNote` copy hard-codes "22 % × 1,72" beside a year-keyed rate. (3) The salary change %
+  and the per-100-kr split are computed in `CompanyPayBlock`, not in `payComparison`, so they have no
+  unit tests. **Why deferred**: none changes a stored value, and the PR was already large.
+  **Unblock**: nothing; each is a small change with a test. **Where**: `src/index.css`,
+  `src/lib/norwegianCalendar.ts`, `src/lib/norwegianTax.ts`, `src/i18n/translations.ts`,
+  `src/components/CompanyPayBlock.tsx`, `payComparison` in `src/lib/companyFlow.ts`.
 
 ## Income and salary
 
