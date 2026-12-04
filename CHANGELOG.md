@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.25.1](https://github.com/mortennordbye/headroom/compare/v3.25.0...v3.25.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* call Compose v2 (docker compose) from make targets and the README ([#392](https://github.com/mortennordbye/headroom/issues/392)) ([dbb3d90](https://github.com/mortennordbye/headroom/commit/dbb3d9078e3fcc942706c5387e9e8a7f133b3624))
+* count 2027's six weekday public holidays in the company model ([#428](https://github.com/mortennordbye/headroom/issues/428)) ([838cc65](https://github.com/mortennordbye/headroom/commit/838cc65ad5142d4c47058d2de8a463dd64c19e12))
+* let an http install finish the bank link after BankID ([#439](https://github.com/mortennordbye/headroom/issues/439)) ([44ae147](https://github.com/mortennordbye/headroom/commit/44ae1477fa192a8ba1e4a5f38f1e0bf3fdc5e14d)), closes [#402](https://github.com/mortennordbye/headroom/issues/402)
+* take formatMonths words from the translations table instead of branching on lang ([#393](https://github.com/mortennordbye/headroom/issues/393)) ([cb5e48f](https://github.com/mortennordbye/headroom/commit/cb5e48fccbed8f96e24e00766fd19a347507712e)), closes [#390](https://github.com/mortennordbye/headroom/issues/390)
+
 ## [3.25.0](https://github.com/mortennordbye/headroom/compare/v3.24.2...v3.25.0) (2026-12-04)
 
 
