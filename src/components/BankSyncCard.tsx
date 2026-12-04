@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type ChangeEvent } from 'react';
 import { Landmark, RefreshCw, KeyRound, ShieldCheck, Plus, Unlink, Pencil, AlertTriangle, BookOpen, ExternalLink, Trash2, ChevronRight } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { intlLocale } from '../i18n/locale';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -73,7 +74,7 @@ const accountLabel = (a: BankAccount, aspsp?: string | null) => a.name || a.prod
 // connect any number of banks with BankID, and sync them all. Backed by
 // /api/bank/* (server/bank.js).
 export function BankSyncCard() {
-  const { t, applyBankSync, accountLabels, setAccountLabel, dataAccounts, dailyTransactions, removeAccountData, formatCurrency } = useFinance();
+  const { t, lang, applyBankSync, accountLabels, setAccountLabel, dataAccounts, dailyTransactions, removeAccountData, formatCurrency } = useFinance();
   const b = t.settings.bank;
   const [status, setStatus] = useState<BankStatus | null>(null);
   const [openSync, setOpenSync] = useState<string | null>(null);
@@ -463,7 +464,7 @@ export function BankSyncCard() {
         </div>
       )}
       <div className={row} style={muted}>
-        {b.lastSync}: {c.lastSync ? new Date(c.lastSync).toLocaleString() : b.never}
+        {b.lastSync}: {c.lastSync ? new Date(c.lastSync).toLocaleString(intlLocale(lang)) : b.never}
       </div>
       <div
         className={row}
@@ -605,7 +606,7 @@ export function BankSyncCard() {
                   return (
                   <li key={key} className="text-[12px]" style={muted}>
                     <div className="flex items-baseline gap-2">
-                      <span className="tabular-nums">{new Date(e.at).toLocaleString()}</span>
+                      <span className="tabular-nums">{new Date(e.at).toLocaleString(intlLocale(lang))}</span>
                       {hasItems ? (
                         <button
                           type="button"
