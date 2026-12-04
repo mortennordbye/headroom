@@ -63,15 +63,21 @@ export interface MoneyDisplay {
  * Formats a NOK amount in the user's display currency. `decimals: 2` keeps the
  * currency's own default fraction digits; `0` drops them (chart labels). A
  * custom code that Intl rejects falls back to "CODE 12.50" / "CODE 1,235".
+ * A value that is not finite (a NaN leak upstream) renders as an em dash.
  */
 export function formatMoney(val: number, s: MoneyDisplay, decimals: 0 | 2): string {
-  const digits = decimals === 0 ? { maximumFractionDigits: 0 } : {};
+  if (!Number.isFinite(val)) return '—';
+  // The minimum is set too: engines before Intl.NumberFormat v3 throw a
+  // RangeError when the maximum is below the currency's default minimum of 2.
+  const digits = decimals === 0 ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {};
   if (s.displayCurrency === 'USD') {
+    if (!Number.isFinite(val * s.nokToUsd)) return '—';
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', ...digits }).format(val * s.nokToUsd);
   }
   if (s.displayCurrency === 'custom' && s.customCurrencyCode) {
     const code = s.customCurrencyCode.toUpperCase();
     const converted = val * s.customCurrencyRate;
+    if (!Number.isFinite(converted)) return '—';
     try {
       return new Intl.NumberFormat('en', { style: 'currency', currency: code, ...digits }).format(converted);
     } catch {

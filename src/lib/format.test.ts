@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { formatSignedPct, formatAxisInt, formatBytes, niceTicks, formatMoney, type MoneyDisplay } from './format';
 
 describe('formatSignedPct', () => {
@@ -132,5 +132,30 @@ describe('formatMoney', () => {
     expect(formatMoney(1234567.891, s, 0)).toBe('1\u00a0234\u00a0568\u00a0kr');
     expect(formatMoney(-1500.5, s, 2)).toBe('\u22121\u00a0500,50\u00a0kr');
     expect(formatMoney(-1500.5, s, 0)).toBe('\u22121\u00a0501\u00a0kr');
+  });
+});
+
+describe('formatMoney edge cases', () => {
+  const nok: MoneyDisplay = { displayCurrency: 'NOK', nokToUsd: 0.1, customCurrencyCode: '', customCurrencyRate: 1, locale: 'nb-NO' };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('renders an em dash for a value that is not finite', () => {
+    expect(formatMoney(NaN, nok, 2)).toBe('—');
+    expect(formatMoney(Infinity, nok, 0)).toBe('—');
+    expect(formatMoney(100, { ...nok, displayCurrency: 'USD', nokToUsd: NaN }, 2)).toBe('—');
+    expect(formatMoney(100, { ...nok, displayCurrency: 'custom', customCurrencyCode: 'EUR', customCurrencyRate: NaN }, 0)).toBe('—');
+  });
+
+  it('works on engines before Intl.NumberFormat v3 (max below the default min throws)', () => {
+    const Real = Intl.NumberFormat;
+    vi.spyOn(Intl, 'NumberFormat').mockImplementation((function (locale: string, o: Intl.NumberFormatOptions = {}) {
+      if (o.style === 'currency' && o.maximumFractionDigits !== undefined && o.maximumFractionDigits < (o.minimumFractionDigits ?? 2)) {
+        throw new RangeError('maximumFractionDigits value is out of range.');
+      }
+      return new Real(locale, o);
+    }) as unknown as typeof Intl.NumberFormat);
+    expect(formatMoney(1234.5, nok, 0)).toBe('1 235 kr');
+    expect(formatMoney(1234.5, { ...nok, displayCurrency: 'USD' }, 0)).toBe('$123');
+    expect(formatMoney(1234.5, { ...nok, displayCurrency: 'custom', customCurrencyCode: 'EUR' }, 0)).toBe('€1,235');
   });
 });
