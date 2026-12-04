@@ -44,10 +44,10 @@ export function parseLocaleNumber(s: string): number {
   return parseFloat(cleaned);
 }
 
-/** A number ≥ 0 parsed with `parseLocaleNumber`, or null (accepts 0; rejects negatives and garbage). */
+/** A finite number ≥ 0 parsed with `parseLocaleNumber`, or null (accepts 0; rejects negatives, garbage and overflow to Infinity). */
 export function parsePositiveNumber(val: string): number | null {
   const n = parseLocaleNumber(val);
-  if (isNaN(n) || n < 0) return null;
+  if (isNaN(n) || !isFinite(n) || n < 0) return null;
   return n;
 }
 
