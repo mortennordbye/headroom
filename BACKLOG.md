@@ -121,8 +121,8 @@ in git and the CHANGELOG, not here.
   subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
   monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
   `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
-- **Public holidays after 2026.** `norwegianCalendar.ts` has 2026 only; later years fall back to
-  the 2026 count. **Unblock**: add each year's weekday holidays with a source. **Where**:
+- **Public holidays after 2027.** `norwegianCalendar.ts` has 2026 and 2027; later years fall back
+  to the 2027 count. **Unblock**: add each year's weekday holidays with a source. **Where**:
   `src/lib/norwegianCalendar.ts`.
 - **2027 withholding tables aren't out yet.** `TREKK_PARAMS` only has 2026. The Trekk tables
   workflow opens a `tier:review` PR once Skatteetaten publishes (usually December). **Unblock**:

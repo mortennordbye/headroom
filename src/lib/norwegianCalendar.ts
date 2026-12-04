@@ -26,6 +26,21 @@ export const PUBLIC_HOLIDAYS: Record<number, string[]> = {
     '2026-12-25', // Første juledag (Fri)
     '2026-12-26', // Andre juledag (Sat)
   ],
+  // Easter Sunday 2027 is 28 March. Andre pinsedag falls on 17 May, so that
+  // date is listed once.
+  2027: [
+    '2027-01-01', // Første nyttårsdag (Fri)
+    '2027-03-25', // Skjærtorsdag (Thu)
+    '2027-03-26', // Langfredag (Fri)
+    '2027-03-28', // Første påskedag (Sun)
+    '2027-03-29', // Andre påskedag (Mon)
+    '2027-05-01', // Offentlig høytidsdag (Sat)
+    '2027-05-06', // Kristi himmelfartsdag (Thu)
+    '2027-05-16', // Første pinsedag (Sun)
+    '2027-05-17', // Andre pinsedag and Grunnlovsdag (Mon)
+    '2027-12-25', // Første juledag (Sat)
+    '2027-12-26', // Andre juledag (Sun)
+  ],
 };
 
 // Corporate income tax (skatt på alminnelig inntekt for selskap), percent.
