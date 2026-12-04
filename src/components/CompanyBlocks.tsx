@@ -15,14 +15,15 @@ export function BlockNavProvider({ children }: { children: ReactNode }) {
     if (on) next.add(id); else next.delete(id);
     return next;
   }), []);
-  const reveal = useCallback((id: string) => {
+  const reveal = useCallback((id: string, field?: string) => {
     setOpen(id, true);
     // After the block has opened, so the scroll lands on its real position.
     requestAnimationFrame(() => {
       const el = document.getElementById(blockDomId(id));
       el?.scrollIntoView({ block: 'start' });
-      // Keyboard users land on the block they asked for.
-      el?.querySelector('summary')?.focus({ preventScroll: true });
+      // Keyboard users land on the field, or the block, they asked for.
+      const input = field ? el?.querySelector<HTMLElement>(`[data-guide-field="${field}"] input, input[data-guide-field="${field}"]`) : null;
+      (input ?? el?.querySelector('summary'))?.focus({ preventScroll: !input });
     });
   }, [setOpen]);
   const value = useMemo<BlockNav>(() => ({ isOpen: (id) => open.has(id), setOpen, reveal }), [open, setOpen, reveal]);

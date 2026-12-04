@@ -61,12 +61,26 @@ describe('parseAccounts', () => {
       account('SELSKAP', 2024, 90, 9),
       account('SELSKAP', 2025, 100, 10),
     ];
-    expect(parseAccounts(rows)).toEqual({ year: 2025, type: 'SELSKAP', currency: 'NOK', revenue: 100, operatingResult: 10 });
+    expect(parseAccounts(rows)).toEqual({ year: 2025, type: 'SELSKAP', currency: 'NOK', revenue: 100, operatingResult: 10, annualResult: 1 });
   });
 
   it('uses KONSERN when that is all there is, and keeps the currency', () => {
     expect(parseAccounts([account('KONSERN', 2025, 200, 20, { valuta: 'USD' })]))
-      .toEqual({ year: 2025, type: 'KONSERN', currency: 'USD', revenue: 200, operatingResult: 20 });
+      .toEqual({ year: 2025, type: 'KONSERN', currency: 'USD', revenue: 200, operatingResult: 20, annualResult: 1 });
+  });
+
+  it('brings net finance, the result before tax, the årsresultat and the equity when they are finite', () => {
+    const resultatregnskapResultat = {
+      driftsresultat: { driftsresultat: 10, driftsinntekter: { sumDriftsinntekter: 100 } },
+      finansresultat: { nettoFinans: -2 },
+      ordinaertResultatFoerSkattekostnad: 8,
+      aarsresultat: 6,
+    };
+    expect(parseAccounts([account('SELSKAP', 2025, 100, 10, { resultatregnskapResultat, egenkapitalGjeld: { egenkapital: { sumEgenkapital: 40 } } })]))
+      .toEqual({ year: 2025, type: 'SELSKAP', currency: 'NOK', revenue: 100, operatingResult: 10, netFinance: -2, resultBeforeTax: 8, annualResult: 6, equity: 40 });
+    const odd = { ...resultatregnskapResultat, finansresultat: { nettoFinans: 'x' }, aarsresultat: Infinity };
+    expect(parseAccounts([account('SELSKAP', 2025, 100, 10, { resultatregnskapResultat: odd })]))
+      .toEqual({ year: 2025, type: 'SELSKAP', currency: 'NOK', revenue: 100, operatingResult: 10, resultBeforeTax: 8 });
   });
 
   it('skips rows with non-finite or missing numbers, a bad period or type, and returns only allowlisted fields', () => {
@@ -80,7 +94,7 @@ describe('parseAccounts', () => {
     ];
     expect(parseAccounts(bad)).toBeNull();
     const ok = parseAccounts([...bad, account('SELSKAP', 2023, 5, 1)]);
-    expect(Object.keys(ok).sort()).toEqual(['currency', 'operatingResult', 'revenue', 'type', 'year']);
+    expect(Object.keys(ok).sort()).toEqual(['annualResult', 'currency', 'operatingResult', 'revenue', 'type', 'year']);
     expect(ok.year).toBe(2023);
     expect(parseAccounts(null)).toBeNull();
     expect(parseAccounts({})).toBeNull();

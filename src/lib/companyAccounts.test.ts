@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { accountsMatch, accountsWarnings, compareWithAccounts, consultingRevenue, parseBrregResponse, sanitizeAccounts, withoutFit, type CompanyAccounts } from './companyAccounts';
+import { accountsMatch, accountsResaleSharePct, filedTax, resaleCostFromAccounts, accountsWarnings, compareWithAccounts, consultingRevenue, parseBrregResponse, sanitizeAccounts, withoutFit, type CompanyAccounts } from './companyAccounts';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { calibrateBlocker } from './companyCalibrate';
 import { buildModelFromAnswers, QUICK_DEFAULTS } from './companySetup';
@@ -23,6 +23,17 @@ const routeBody = (patch: Record<string, unknown> = {}) => ({
 describe('sanitizeAccounts', () => {
   it('keeps a valid record as it is', () => {
     expect(sanitizeAccounts(acc())).toEqual(acc());
+  });
+
+  it('keeps the filed figures below the operating result, and drops bad ones', () => {
+    const below = { netFinance: -700_000, resultBeforeTax: 8_300_000, annualResult: 6_500_000, equity: 10_000_000 };
+    expect(sanitizeAccounts(acc(below))).toEqual(acc(below));
+    const bad = sanitizeAccounts({ ...acc(), netFinance: 'x', annualResult: Infinity, equity: '10000000' })!;
+    expect('netFinance' in bad || 'annualResult' in bad).toBe(false);
+    expect(bad.equity).toBe(10_000_000);
+    // The route's answer carries them through.
+    const lookup = parseBrregResponse(200, routeBody({ accounts: { ...routeBody().accounts, ...below } }), ORG);
+    expect(lookup.kind === 'accounts' && lookup.accounts).toMatchObject(below);
   });
 
   it('drops a record with a bad org number, year or numbers', () => {
@@ -154,5 +165,38 @@ describe('accountsMatch', () => {
     expect(accountsMatch(m, acc({ currency: 'SEK' }))).toBe('unknown');
     expect(accountsMatch(m, acc({ revenue: 0 }))).toBe('unknown');
     expect(accountsMatch({ revenue: Number.NaN, ebit: 0 }, a)).toBe('unknown');
+  });
+});
+
+describe('accountsResaleSharePct', () => {
+  it('takes the quick setup\'s resale share, or none when the model holds the resale itself', () => {
+    const quick = { answers: { ...QUICK_DEFAULTS, resaleSharePct: 15 } };
+    expect(accountsResaleSharePct({ quick })).toBe(15);
+    expect(accountsResaleSharePct({})).toBe(0);
+    expect(accountsResaleSharePct({ quick, resale: { cost: 0 } })).toBe(15);
+    expect(accountsResaleSharePct({ quick, resale: { cost: 1_000_000 } })).toBe(0);
+  });
+});
+
+describe('resaleCostFromAccounts', () => {
+  it('backs the subcontractors\' cost out of the resold share of the revenue', () => {
+    expect(resaleCostFromAccounts(acc(), 11, 10)).toBeCloseTo(80_000_000 * 0.11 / 1.1, 6);
+    expect(resaleCostFromAccounts(acc(), 0, 10)).toBe(0);
+    expect(resaleCostFromAccounts(acc(), Number.NaN, Number.NaN)).toBe(0);
+    expect(resaleCostFromAccounts(acc(), 150, 0)).toBe(80_000_000);
+  });
+});
+
+describe('filedTax', () => {
+  it('is the result before tax less the year\'s result', () => {
+    expect(filedTax({ resultBeforeTax: 10_000_000, annualResult: 7_800_000 })).toBe(2_200_000);
+    // A tax income (a loss carried forward) gives a negative tax.
+    expect(filedTax({ resultBeforeTax: -1_000_000, annualResult: -780_000 })).toBe(-220_000);
+  });
+
+  it('is null when either figure is not filed', () => {
+    expect(filedTax({ resultBeforeTax: 10_000_000 })).toBeNull();
+    expect(filedTax({ annualResult: 7_800_000 })).toBeNull();
+    expect(filedTax({})).toBeNull();
   });
 });

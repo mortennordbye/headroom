@@ -264,3 +264,20 @@ textarea,
     padding: 0 !important;
   }
 }
+
+/* "Print" in the company model's shareable pay view prints only that view. */
+@media print {
+  body.print-company-pay main * {
+    visibility: hidden;
+  }
+  body.print-company-pay .company-pay-print,
+  body.print-company-pay .company-pay-print * {
+    visibility: visible;
+  }
+  body.print-company-pay .company-pay-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+}

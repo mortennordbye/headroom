@@ -549,6 +549,30 @@ const cases: {
     },
   },
   {
+    name: 'update_company_settings (money settings, owners and the salary target are set, listed, patched and removed with null)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, {
+      resale: { cost: 1_000_000 }, depreciation: 200_000, financeNet: 50_000, payoutPct: 30,
+      owners: [{ name: 'Eier Holding AS', pct: 90, kind: 'company', holdings: [{ name: 'Søster AS', pct: 100 }] }],
+      salaryTarget: { gross: 900_000, monthsOnAssignment: 6 },
+    }),
+    assertChange: (b, changes) => {
+      const m = b.companyModel!;
+      expect(m.resale).toEqual({ cost: 1_000_000, markupPct: 10 });
+      expect(m).toMatchObject({ depreciation: 200_000, financeNet: 50_000, payoutPct: 30 });
+      expect(m.owners).toEqual([{ name: 'Eier Holding AS', pct: 90, kind: 'company', holdings: [{ name: 'Søster AS', pct: 100 }] }]);
+      expect(m.salaryTarget).toEqual({ gross: 900_000, monthsOnAssignment: 6 });
+      expect(changes).toContainEqual({ field: 'companyModel.payoutPct', before: null, after: 30 });
+      expect(changes).toContainEqual({ field: 'companyModel.resale', before: null, after: { cost: 1_000_000, markupPct: 10 } });
+      // Only given fields change.
+      updateCompanySettings(b, { resale: { markupPct: 15 }, salaryTarget: { monthsOnAssignment: null, market: [{ label: 'Fagforening', value: 950_000 }] } });
+      expect(b.companyModel!.resale).toEqual({ cost: 1_000_000, markupPct: 15 });
+      expect(b.companyModel!.salaryTarget).toEqual({ gross: 900_000, market: [{ label: 'Fagforening', value: 950_000 }] });
+      updateCompanySettings(b, { resale: null, depreciation: null, financeNet: null, payoutPct: null, owners: null, salaryTarget: null });
+      for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget'] as const) expect(b.companyModel![k]).toBeUndefined();
+    },
+  },
+  {
     name: 'update_company_settings (selfGroupId)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { selfGroupId: 'cg2' }),
@@ -629,6 +653,17 @@ const cases: {
       calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
       expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
       updateCompanySettings(b, { bonus: { includesHolidayPay: !b.companyModel!.bonus.includesHolidayPay } });
+      expect(b.companyModel!.accounts!.fittedAt).toBeUndefined();
+      expect(b.companyModel!.quick!.edited).toBe(false);
+      // So do resale and depreciation; the payout share does not touch the operating result, so it keeps the fit.
+      calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
+      updateCompanySettings(b, { payoutPct: 40 });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      // A mark-up with no resale cost moves nothing either.
+      updateCompanySettings(b, { resale: { markupPct: 15 } });
+      expect(b.companyModel!.resale).toEqual({ cost: 0, markupPct: 15 });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      updateCompanySettings(b, { depreciation: 100_000 });
       expect(b.companyModel!.accounts!.fittedAt).toBeUndefined();
       expect(b.companyModel!.quick!.edited).toBe(false);
     },

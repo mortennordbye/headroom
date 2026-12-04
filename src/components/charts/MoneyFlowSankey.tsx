@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { Sankey, Tooltip, Layer, Rectangle } from 'recharts';
+import { Sankey, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
+import { SankeyNodeShape } from './SankeyNodeShape';
 import { useFinance, calcActiveGrossAnnual } from '../../context/FinanceContext';
 import { monthKeyFromDate } from '../../lib/date';
 import { calcTaxByRegion } from '../../lib/norwegianTax';
@@ -30,19 +31,7 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
   // the flow side instead of overflowing off the left edge.
   const isLeft = containerWidth ? x < containerWidth / 2 : index === 0;
   return (
-    <Layer key={`node-${index}`}>
-      <Rectangle x={x} y={y} width={width} height={height} fill={payload.color} fillOpacity={0.9} radius={2} />
-      <text
-        x={isLeft ? x + width + 6 : x - 6}
-        y={y + height / 2}
-        textAnchor={isLeft ? 'start' : 'end'}
-        dominantBaseline="middle"
-        fontSize={11}
-        fill={CHART.textSoft}
-      >
-        {payload.label}
-      </text>
-    </Layer>
+    <SankeyNodeShape x={x} y={y} width={width} height={height} index={index} color={payload.color} label={payload.label} labelSide={isLeft ? 'right' : 'left'} />
   );
 }
 

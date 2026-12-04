@@ -1,30 +1,38 @@
-import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { BarChart3, Pencil, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { BarChart3, Pencil, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  calcCompany, hourWaterfall, breakEvenUtilization, utilizationCurve, applyLevers, ensureDeliverySelf,
-  NEUTRAL_LEVERS, LEVER_RANGES, BONUS_POOL_MAX_PCT,
+  calcCompany, hourWaterfall, breakEvenUtilization, utilizationCurve, applyLevers, ensureDeliverySelf, youEconomics,
+  NEUTRAL_LEVERS, LEVER_RANGES, BONUS_POOL_MAX_PCT, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel, type CompanyContext, type CompanyResult, type CompanyGroup, type CompanyCostLine,
   type CompanyLevers, type CostLinePer, type CompanyLeave, leaveRefundCap,
 } from '../lib/companyCost';
 import { clearAccountsFit, markQuickEdited } from '../lib/companySetup';
 import { weekdayHolidays, corporateTaxPct } from '../lib/norwegianCalendar';
-import { parseLocaleNumber } from '../lib/validators';
 import { SectionLabel } from './ui/SectionLabel';
+import { AddButton, Badge, FlexBar, IconButton, InlineNumber, Row, Stat, TextRow } from './companyPieces';
 import { SummaryTile } from './ui/SummaryTile';
 import { SliderRow } from './ui/SliderRow';
 import { NumberRow } from './ui/NumberRow';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
-import { FitText } from './ui/FitText';
 import { HourWaterfallChart, UtilizationCurveChart } from './CompanyModelCharts';
 import { CompanyMeCard, CompanyExplainers, COMPANY_TOP_ANCHOR } from './CompanyMeCard';
 import { BlockChip, BlockIndex, BlockNavProvider, FoldBlock, Gives, GivesNum, Key, StageHeading, type IndexStage } from './CompanyBlocks';
 import { fill } from './companyBlockNav';
 import { accountsStatus } from '../lib/companyCalibrate';
+import { accountsResaleSharePct, resaleCostFromAccounts } from '../lib/companyAccounts';
 import { CompanyQuickSetup } from './CompanyQuickSetup';
 import { ACCOUNTS_CARD_ANCHOR, CompanyAccountsCard } from './CompanyAccountsCard';
 import { CompanyChatPill } from './CompanyChatPill';
+import { companyFlow, guessGuide, guideCounts, payComparison, revenueEquation } from '../lib/companyFlow';
+import { useMarketWage } from '../hooks/useMarketWage';
+import { CostsAndLeft, RecipientBar, StartHere } from './CompanyMoneyBlocks';
+import { CompanyMoneyFlow } from './CompanyMoneyFlow';
+import { CompanyOwners } from './CompanyOwners';
+import { CompanyGuessGuide } from './CompanyGuessGuide';
+import { CompanyPayBlock } from './CompanyPayBlock';
+import { useCompanyFormat } from './companyFormat';
 
 const LEVERS: Array<{ key: keyof CompanyLevers; unit: string }> = [
   { key: 'utilizationPp', unit: 'pp' },
@@ -49,14 +57,12 @@ export function CompanyModelPanel({
   calculator: ReactNode;
   calculatorSummary: ReactNode;
 }) {
-  const { t, lang, region, formatCurrencyShort } = useFinance();
+  const { t, region } = useFinance();
   const c = t.companyModel;
   // "Svar på spørsmålet om videresalg" on the accounts card opens that question in the quick setup.
   const [askResale, setAskResale] = useState(0);
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
-  const nf = (v: number, d = 0) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
-  const kr = formatCurrencyShort;
-  const perHour = (v: number) => `${kr(v)}/${t.common.hourUnit}`;
+  const f = useCompanyFormat();
+  const { locale, nf, kr, perHour, short } = f;
   const r = result;
   const y = r.you;
 
@@ -64,6 +70,37 @@ export function CompanyModelPanel({
   const curve = useMemo(() => utilizationCurve(model, ctx), [model, ctx]);
   const breakEven = useMemo(() => breakEvenUtilization(model, ctx), [model, ctx]);
   const waterfall = hourWaterfall(r);
+  const flow = useMemo(() => companyFlow(model, ctx, r), [model, ctx, r]);
+  const eq = useMemo(() => revenueEquation(r), [r]);
+  const atNow = useMemo(() => youEconomics(model, ctx, r), [model, ctx, r]);
+  // Your pay against what you bring in uses your own figures, so the what-if levers stay out of it.
+  const payNow = useMemo(() => youEconomics(model, ctx, baseline), [model, ctx, baseline]);
+  const pay = useMemo(() => payComparison(model, ctx, baseline, payNow), [model, ctx, baseline, payNow]);
+  const market = useMarketWage(model, ctx.year);
+  const bandLow = market.band?.low;
+  const bandHigh = market.band?.high;
+  const guide = useMemo(
+    () => guessGuide(model, ctx, { marketBand: bandLow != null && bandHigh != null ? { low: bandLow, high: bandHigh } : null }),
+    [model, ctx, bandLow, bandHigh],
+  );
+  const guideN = guideCounts(guide);
+  const [hundredBy, setHundredBy] = useState<'type' | 'who'>('type');
+  // A resale or depreciation edit changes the operating result, so a fit to the accounts no longer holds.
+  // An unchanged value (a blur) changes nothing. A mark-up while there is no resale cost is saved,
+  // but it does not move the operating result, so the fit stays.
+  const setResale = (patch: Partial<NonNullable<CompanyModel['resale']>>) => setModel((m) => {
+    const cost = m.resale?.cost ?? 0;
+    const markupPct = m.resale?.markupPct ?? DEFAULT_RESALE_MARKUP_PCT;
+    const next = { cost, markupPct, ...patch };
+    if (next.cost === cost && next.markupPct === markupPct) return m;
+    return next.cost === 0 && cost === 0 ? { ...m, resale: next } : clearAccountsFit({ ...m, resale: next });
+  });
+  const setDepreciation = (v: number) => setModel((m) => (v === (m.depreciation ?? 0) ? m : clearAccountsFit({ ...m, depreciation: v })));
+  // The quick setup's resale share of the accounts' revenue, offered as the resale cost while the model has none.
+  const resaleShare = accountsResaleSharePct(model);
+  const resaleSuggestion = model.accounts && model.accounts.currency === 'NOK' && resaleShare > 0
+    ? resaleCostFromAccounts(model.accounts, resaleShare, model.resale?.markupPct ?? DEFAULT_RESALE_MARKUP_PCT)
+    : null;
 
   const update = (patch: Partial<CompanyModel>) => setModel((m) => ({ ...m, ...patch }));
   // An hours edit changes the model's numbers, so a fit to the accounts no longer holds (not a hand edit of groups).
@@ -95,7 +132,7 @@ export function CompanyModelPanel({
     { key: 'bench', label: c.segBench, value: bench, color: 'var(--rust)', hint: c.segBenchHint },
     {
       key: 'free', label: c.segFree, value: free, color: 'var(--teal)',
-      hint: c.segFreeHint.replace('{days}', nf(model.hours.holidayDays, 1).replace(/[,.]0$/, '')).replace('{holidays}', String(weekdayHolidays(ctx.year))),
+      hint: c.segFreeHint.replace('{days}', short(model.hours.holidayDays)).replace('{holidays}', String(weekdayHolidays(ctx.year))),
     },
     { key: 'sick', label: c.segSick, value: h.sick, color: 'var(--slate)', hint: `${nf(model.hours.sickPct, 1)} %` },
     { key: 'internal', label: c.segInternal, value: h.internal, color: 'var(--slate)', hint: `${nf(model.hours.internalPct, 1)} %` },
@@ -106,6 +143,8 @@ export function CompanyModelPanel({
   const revenueSegs = [
     { key: 'people', label: c.segPeople, value: per100(r.peopleCost), color: 'var(--teal)', hint: c.plPeopleSub },
     { key: 'other', label: c.segOther, value: per100(r.linesTotal), color: 'var(--slate)', hint: c.plOther },
+    ...(r.resaleCost > 0 ? [{ key: 'sub', label: c.segSub, value: per100(r.resaleCost), color: 'var(--text-2)', hint: c.plSubCost }] : []),
+    ...(r.depreciation > 0 ? [{ key: 'dep', label: c.segDep, value: per100(r.depreciation), color: 'var(--text-3)', hint: c.plDep }] : []),
     { key: 'bonus', label: c.segBonus, value: per100(r.bonus), color: 'var(--brass-dim)', hint: c.plBonusSub },
     { key: 'result', label: c.segResult, value: per100(r.ebit), color: 'var(--forest-light)', hint: c.plEbit },
   ];
@@ -116,24 +155,26 @@ export function CompanyModelPanel({
   // Index dots: a mismatch with the accounts, and guesses in the quick setup.
   const status = useMemo(() => (region === 'no' ? accountsStatus(model, ctx) : null), [region, model, ctx]);
   const guesses = model.quick ? new Set([...model.quick.uncertain, ...model.quick.dontKnow]).size : 0;
-  const fte = (v: number) => nf(v, 1).replace(/[,.]0$/, '');
 
   const stages: IndexStage[] = [
     {
       id: 'check', label: c.stageCheck, items: [
         ...(region === 'no' ? [{ id: ACCOUNTS_CARD_ANCHOR, n: 1, title: c.accountsTitle, dot: status?.match === 'mismatch' ? 'negative' as const : undefined }] : []),
         { id: 'quick', n: 2, title: c.quickTitle, dot: guesses > 0 ? 'warning' as const : undefined },
+        { id: 'guide', n: 3, title: c.guideTitle },
       ],
     },
     {
       id: 'inputs', label: c.stageInputs, items: [
-        { id: 'people', n: 3, title: c.peopleTitle }, { id: 'hours', n: 4, title: c.hoursTitle }, { id: 'costs', n: 5, title: c.costsTitle },
+        { id: 'people', n: 4, title: c.peopleTitle }, { id: 'hours', n: 5, title: c.hoursTitle }, { id: 'costs', n: 6, title: c.costsTitle },
       ],
     },
     {
       id: 'explore', label: c.stageExplore, items: [
-        { id: 'result', n: 6, title: c.resultTitle }, { id: 'yourHour', n: 7, title: c.youTimeTitle },
-        { id: 'whatIf', n: 8, title: c.whatIfTitle }, { id: 'calc', n: 9, title: c.calcFolded },
+        { id: 'start', n: 7, title: c.startTitle }, { id: 'result', n: 8, title: c.resultTitle },
+        { id: 'flow', n: 9, title: c.flowTitle }, { id: 'money', n: 10, title: c.moneyTitle }, { id: 'owners', n: 11, title: c.ownersTitle },
+        { id: 'yourHour', n: 12, title: c.youTimeTitle }, { id: 'whatIf', n: 13, title: c.whatIfTitle },
+        { id: 'pay', n: 14, title: c.payTitle }, { id: 'calc', n: 15, title: c.calcFolded },
       ],
     },
   ];
@@ -143,42 +184,45 @@ export function CompanyModelPanel({
     <div className="space-y-4 md:space-y-5">
       <BlockIndex ariaLabel={c.indexAria} top={{ id: COMPANY_TOP_ANCHOR, label: c.indexTop }} stages={stages} extra={{ id: 'readMore', label: c.readMore }} />
       <CompanyChatPill model={model} />
-      <CompanyMeCard model={model} setModel={setModel} ctx={ctx} result={r} />
+      <CompanyMeCard model={model} setModel={setModel} ctx={ctx} result={r} atNow={atNow} market={market} />
 
       <StageHeading id="check" title={c.stageCheck} sub={c.stageCheckSub} />
       {/* Brønnøysund is Norwegian, so the accounts card is for region Norway only, as the market pay. */}
       {region === 'no' && <CompanyAccountsCard model={model} setModel={setModel} ctx={ctx} onAskResale={() => setAskResale((n) => n + 1)} />}
       <CompanyQuickSetup model={model} setModel={setModel} ctx={ctx} askResale={askResale} />
+      <FoldBlock id="guide" n={3} title={c.guideTitle} summary={fill(c.guideSum, { typical: <Key>{guideN.typical}</Key>, off: guideN.off })}>
+        <CompanyGuessGuide rows={guide} />
+      </FoldBlock>
 
       <StageHeading id="inputs" title={c.stageInputs} sub={c.stageInputsSub} />
       <FoldBlock
         id="people"
-        n={3}
+        n={4}
         title={c.peopleTitle}
-        summary={fill(c.peopleSummary, { heads: fte(r.heads), fte: <Key>{fte(r.deliveryFte)}</Key> })}
+        summary={fill(c.peopleSummary, { heads: short(r.heads), fte: <Key>{short(r.deliveryFte)}</Key> })}
       >
         <p className="mb-4 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.peopleWhy}</p>
         <PeopleEditor model={model} setModel={setModel} ctx={ctx} result={r} />
       </FoldBlock>
 
-      <FoldBlock id="hours" n={4} title={c.hoursTitle} summary={fill(c.hoursSummary, { hours: <Key>{nf(y.billableHours)}</Key> })}>
+      <FoldBlock id="hours" n={5} title={c.hoursTitle} summary={fill(c.hoursSummary, { hours: <Key>{nf(y.billableHours)}</Key> })}>
         <p className="mb-4 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.hoursWhy.replace('{paid}', nf(h.paid))}</p>
         <FlexBar segs={hourSegs} fmt={(v) => `${nf(v)} ${t.common.hourUnit}`} />
         <div className="mt-4">
           <Row label={c.rowWeekdays.replace('{year}', String(ctx.year)).replace('{hpd}', nf(ctx.hoursPerDay, 1))} value={`${nf(h.paid, 1)} ${t.common.hourUnit}`} />
           <Row
             label={c.rowFree.replace('{holidays}', String(weekdayHolidays(ctx.year)))}
-            sub={<InlineNumber value={model.hours.holidayDays} onCommit={(v) => updateHours({ holidayDays: Math.min(366, Math.max(0, v)) })} suffix={c.rowHolidayDays} ariaLabel={c.rowHolidayDays} />}
+            sub={<span data-guide-field="holidayDays"><InlineNumber value={model.hours.holidayDays} onCommit={(v) => updateHours({ holidayDays: Math.min(366, Math.max(0, v)) })} suffix={c.rowHolidayDays} ariaLabel={c.rowHolidayDays} /></span>}
             value={`−${nf(free, 1)} ${t.common.hourUnit}`}
           />
           <Row
             label={c.rowSick}
-            sub={<InlineNumber value={model.hours.sickPct} onCommit={(v) => updateHours({ sickPct: Math.min(100, Math.max(0, v)) })} suffix={c.unitPctWorkTime} ariaLabel={c.segSick} />}
+            sub={<span data-guide-field="sick"><InlineNumber value={model.hours.sickPct} onCommit={(v) => updateHours({ sickPct: Math.min(100, Math.max(0, v)) })} suffix={c.unitPctWorkTime} ariaLabel={c.segSick} /></span>}
             value={`−${nf(h.sick)} ${t.common.hourUnit}`}
           />
           <Row
             label={c.rowInternal}
-            sub={<InlineNumber value={model.hours.internalPct} onCommit={(v) => updateHours({ internalPct: Math.min(100, Math.max(0, v)) })} suffix={c.unitPctWorkTime} ariaLabel={c.segInternal} />}
+            sub={<span data-guide-field="internal"><InlineNumber value={model.hours.internalPct} onCommit={(v) => updateHours({ internalPct: Math.min(100, Math.max(0, v)) })} suffix={c.unitPctWorkTime} ariaLabel={c.segInternal} /></span>}
             value={`−${nf(h.internal)} ${t.common.hourUnit}`}
           />
           <Row label={c.rowAvailable} value={`${nf(h.available)} ${t.common.hourUnit}`} muted />
@@ -198,7 +242,7 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="costs"
-        n={5}
+        n={6}
         title={c.costsTitle}
         summary={fill(c.costsSum, { total: <Key>{kr(r.linesTotal)}</Key>, perHour: kr(r.overheadPerBillableHour) })}
       >
@@ -207,32 +251,79 @@ export function CompanyModelPanel({
         <Row
           label={c.bonusPool}
           sub={c.bonusPoolSub}
-          value={<InlineNumber value={model.bonus.poolPct} onCommit={(v) => setModel((m) => {
+          value={<span data-guide-field="bonus"><InlineNumber value={model.bonus.poolPct} onCommit={(v) => setModel((m) => {
             const poolPct = Math.min(BONUS_POOL_MAX_PCT, Math.max(0, v));
             // A changed pool is a hand edit: the quick setup's bonus answer no longer holds.
             return poolPct === m.bonus.poolPct ? m : markQuickEdited({ ...m, bonus: { ...m.bonus, poolPct } });
-          })} suffix="%" ariaLabel={c.bonusPool} />}
+          })} suffix="%" ariaLabel={c.bonusPool} /></span>}
         />
         <Gives>{c.givesPrefix} {fill(c.givesBonus, { bonus: <GivesNum>{kr(r.bonus)}</GivesNum> })}</Gives>
         <div className="mt-2"><Row label={c.sumYear} sub={c.sumYearSub} value={kr(r.linesTotal)} emphasis /></div>
+        <div className="mt-5 pt-4 border-t grid grid-cols-1 sm:grid-cols-2 gap-5" style={{ borderColor: 'var(--border)' }}>
+          <div data-guide-field="resale">
+            <NumberRow label={c.resaleCost} value={model.resale?.cost ?? 0} suffix={c.unitPerCompany}
+              onCommit={(v) => setResale({ cost: Math.max(0, v) })} />
+            <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.resaleCostHint}</p>
+            {resaleSuggestion != null && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]" style={{ color: 'var(--text-2)' }}>
+                <span>{c.resaleFromAccounts.replace('{pct}', short(resaleShare))
+                  .replace('{year}', String(model.accounts?.year ?? '')).replace('{cost}', kr(resaleSuggestion))}</span>
+                <Button size="sm" variant="secondary" onClick={() => setResale({ cost: Math.round(resaleSuggestion) })}>
+                  {c.resaleUse}
+                </Button>
+              </div>
+            )}
+          </div>
+          <div data-guide-field="markup">
+            <NumberRow label={c.resaleMarkup} value={model.resale?.markupPct ?? DEFAULT_RESALE_MARKUP_PCT} suffix="%"
+              onCommit={(v) => setResale({ markupPct: Math.min(RESALE_MARKUP_MAX_PCT, Math.max(0, v)) })} />
+            {r.resaleCost > 0 && (
+              <Gives>{c.givesPrefix} {fill(c.givesResale, { revenue: <GivesNum>{kr(r.resaleRevenue)}</GivesNum>, margin: <GivesNum>{kr(r.resaleRevenue - r.resaleCost)}</GivesNum> })}</Gives>
+            )}
+          </div>
+          <div>
+            <NumberRow label={c.depreciationLabel} value={model.depreciation ?? 0} suffix={c.unitPerCompany}
+              onCommit={(v) => setDepreciation(Math.max(0, v))} />
+            <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.depreciationHint}</p>
+          </div>
+        </div>
       </FoldBlock>
 
       <StageHeading id="explore" title={c.stageExplore} sub={c.stageExploreSub} />
+      <FoldBlock id="start" n={7} title={c.startTitle} summary={fill(c.startSum, { revenue: <Key>{kr(r.revenue)}</Key> })}>
+        <StartHere eq={eq} />
+      </FoldBlock>
       <FoldBlock
         id="result"
-        n={6}
+        n={8}
         title={c.resultTitle}
         summary={fill(c.resultSum, { ebit: <Key>{kr(r.ebit)}</Key>, pct: nf(r.marginPct, 1) })}
       >
-        <Row label={c.plRevenue} sub={c.plRevenueSub} value={kr(r.revenue)} />
+        <Row label={c.plRevenue} sub={c.plRevenueSub} value={kr(r.consultingRevenue)} />
+        {r.resaleRevenue > 0 && (
+          <Row label={c.plResale} sub={c.plResaleSub.replace('{pct}', short(model.resale?.markupPct ?? 0))} value={kr(r.resaleRevenue)} />
+        )}
         <Row label={c.plPeople} sub={c.plPeopleSub} value={`− ${kr(r.peopleCost)}`} />
         <Row label={c.plOther} value={`− ${kr(r.linesTotal)}`} />
+        {r.resaleCost > 0 && <Row label={c.plSubCost} value={`− ${kr(r.resaleCost)}`} />}
+        {r.depreciation > 0 && <Row label={c.plDep} value={`− ${kr(r.depreciation)}`} />}
         <Row label={c.plBonus} sub={c.plBonusSub} value={`− ${kr(r.bonus)}`} />
         <Row label={c.plEbit} value={<span style={{ color: r.ebit < 0 ? 'var(--negative)' : 'var(--positive)' }}>{kr(r.ebit)}</span>} emphasis />
-        <Row label={c.plTax.replace('{pct}', String(corporateTaxPct(ctx.year)))} value={kr(r.afterTax)} muted />
+        {r.interest > 0 && <Row label={c.plInterest} value={`− ${kr(r.interest)}`} muted />}
+        <Row label={(r.payout > 0 ? c.plKept : c.plTax).replace('{pct}', String(corporateTaxPct(ctx.year)))} value={kr(r.kept)} muted />
         <div className="mt-5">
-          <SectionLabel className="mb-2">{c.hundredTitle}</SectionLabel>
-          <FlexBar segs={revenueSegs} fmt={(v) => `${nf(v, 1)} kr`} legendFmt={(v) => `${nf(v)} kr`} />
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <SectionLabel>{c.hundredTitle}</SectionLabel>
+            <SegmentedControl<'type' | 'who'>
+              ariaLabel={c.hundredTitle}
+              value={hundredBy}
+              onChange={setHundredBy}
+              items={[{ value: 'type', label: c.hundredByType }, { value: 'who', label: c.hundredByWho }]}
+            />
+          </div>
+          {hundredBy === 'type'
+            ? <FlexBar segs={revenueSegs} fmt={(v) => f.per100(v)} legendFmt={(v) => f.per100(v, 0)} />
+            : <RecipientBar flow={flow} ebit={r.ebit} />}
         </div>
         <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Stat label={c.kpiRevenuePerFte} value={kr(r.kpis.revenuePerFte)} />
@@ -242,15 +333,34 @@ export function CompanyModelPanel({
         </div>
       </FoldBlock>
 
+      <FoldBlock id="flow" n={9} title={c.flowTitle} summary={fill(c.flowSum, { owners: kr(r.payout), kept: <Key>{kr(r.kept)}</Key> })}>
+        <CompanyMoneyFlow flow={flow} eq={eq} />
+      </FoldBlock>
+
+      <FoldBlock id="money" n={10} title={c.moneyTitle} summary={fill(c.moneySum, { costs: <Key>{kr(r.revenue - r.ebit)}</Key>, left: kr(r.ebit) })}>
+        <CostsAndLeft model={model} ctx={ctx} r={r} flow={flow} eq={eq} />
+      </FoldBlock>
+
+      <FoldBlock
+        id="owners"
+        n={11}
+        title={c.ownersTitle}
+        summary={(model.owners ?? []).length
+          ? fill(c.ownersSum, { n: String((model.owners ?? []).length), payout: <Key>{kr(r.payout)}</Key> })
+          : fill(c.ownersSumNone, { payout: <Key>{kr(r.payout)}</Key> })}
+      >
+        <CompanyOwners model={model} setModel={setModel} ctx={ctx} r={r} flow={flow} />
+      </FoldBlock>
+
       <FoldBlock
         id="yourHour"
-        n={7}
+        n={12}
         title={c.youTimeTitle}
         summary={fill(c.youTimeSum, { rate: <Key>{perHour(y.breakEvenRate)}</Key>, cost: kr(y.realCost) })}
       >
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
           <SummaryTile label={c.tileOwn} value={kr(y.ownCost)} sub={c.tileOwnSub} color="var(--teal)" />
-          <SummaryTile label={c.tileShare} value={`${y.share >= 0 ? '+' : '−'}${kr(Math.abs(y.share))}`} sub={c.tileShareSub.replace('{fte}', fte(r.deliveryFte))} />
+          <SummaryTile label={c.tileShare} value={`${y.share >= 0 ? '+' : '−'}${kr(Math.abs(y.share))}`} sub={c.tileShareSub.replace('{fte}', short(r.deliveryFte))} />
           <SummaryTile
             label={c.tileReal}
             value={kr(y.realCost)}
@@ -281,7 +391,7 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="whatIf"
-        n={8}
+        n={13}
         title={c.whatIfTitle}
         summary={<>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero}{breakEven && <> · {fill(c.whatIfBreakEven, { pct: <Key>{nf(breakEven.utilizationPct)}</Key> })}</>}</>}
       >
@@ -346,8 +456,19 @@ export function CompanyModelPanel({
       </FoldBlock>
 
       <FoldBlock
+        id="pay"
+        n={14}
+        title={c.payTitle}
+        summary={pay.target && pay.change
+          ? fill(c.paySum, { target: <Key>{kr(pay.target.gross)}</Key>, cost: kr(pay.change.cost) })
+          : c.paySumNone}
+      >
+        <CompanyPayBlock model={model} setModel={setModel} p={pay} y={payNow} market={market} />
+      </FoldBlock>
+
+      <FoldBlock
         id="calc"
-        n={9}
+        n={15}
         title={c.calcFolded}
         chip={<BlockChip tone="positive">{c.usesRealCost}</BlockChip>}
         summary={calculatorSummary}
@@ -371,10 +492,9 @@ function PeopleEditor({ model, setModel, ctx, result }: {
   ctx: CompanyContext;
   result: CompanyResult;
 }) {
-  const { t, lang, formatCurrencyShort: kr } = useFinance();
+  const { t } = useFinance();
   const c = t.companyModel;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
-  const nf = (v: number) => Math.round(v).toLocaleString(locale);
+  const { locale, nf, kr } = useCompanyFormat();
   const [editing, setEditing] = useState<string | null>(null);
 
   // Your group must stay a delivery group, also after a kind change or a removal.
@@ -576,141 +696,5 @@ function CostEditor({
       ))}
       <div className="py-2"><AddButton onClick={add}>{c.addCost}</AddButton></div>
     </div>
-  );
-}
-
-// ─── Small pieces ─────────────────────────────────────────────────────
-
-function Row({ label, sub, value, muted, emphasis }: { label: string; sub?: ReactNode; value: ReactNode; muted?: boolean; emphasis?: boolean }) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-2 border-t first:border-t-0" style={{ borderColor: 'var(--border)' }}>
-      <span className={`text-[13px] min-w-0 [overflow-wrap:anywhere] ${emphasis ? 'font-semibold' : ''}`} style={{ color: muted ? 'var(--text-3)' : emphasis ? 'var(--text-1)' : 'var(--text-2)' }}>
-        {label}
-        {sub != null && <span className="ml-2 text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>{sub}</span>}
-      </span>
-      <span className={`font-mono tabular-nums shrink-0 ${emphasis ? 'text-[15px] font-semibold' : 'text-[13px]'}`} style={{ color: muted ? 'var(--text-3)' : 'var(--text-1)' }}>
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function Stat({ label, value, sub, color }: { label: string; value: string; sub?: ReactNode; color?: string }) {
-  return (
-    <div className="rounded-[8px] px-3 py-2.5" style={{ background: 'var(--surface-2)' }}>
-      <div className="text-[10px] font-medium uppercase tracking-[0.1em] [overflow-wrap:anywhere]" style={{ color: 'var(--text-3)' }}>{label}</div>
-      <FitText className="text-[16px] md:text-[18px] leading-tight font-semibold font-mono tabular-nums mt-1" style={{ color: color ?? 'var(--text-1)' }}>
-        {value}
-      </FitText>
-      {sub && <div className="text-[10px] font-mono mt-0.5" style={{ color: 'var(--text-3)' }}>{sub}</div>}
-    </div>
-  );
-}
-
-function FlexBar({
-  segs, fmt, legendFmt = fmt,
-}: {
-  segs: Array<{ key: string; label: string; value: number; color: string; hint: string }>;
-  fmt: (v: number) => string;
-  legendFmt?: (v: number) => string;
-}) {
-  const shown = segs.filter((s) => s.value > 0);
-  return (
-    <div>
-      <div className="h-3 rounded-[3px] overflow-hidden flex gap-[2px]" style={{ background: 'var(--bg-elev)' }}>
-        {shown.map((s) => (
-          <div key={s.key} style={{ flex: s.value, background: s.color }} title={`${s.label}: ${fmt(s.value)} · ${s.hint}`} />
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px]" style={{ color: 'var(--text-2)' }}>
-        {segs.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-[2px] shrink-0" style={{ background: s.color }} />
-            {s.label} <span className="tabular-nums font-mono font-medium" style={{ color: 'var(--text-1)' }}>{legendFmt(s.value)}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Badge({ children, tone }: { children: ReactNode; tone?: 'brass' }) {
-  return (
-    <span
-      className="text-[10px] font-medium px-1.5 py-0.5 rounded"
-      style={tone === 'brass'
-        ? { background: 'var(--warning-bg)', color: 'var(--brass)' }
-        : { background: 'var(--surface-5)', color: 'var(--text-3)' }}
-    >
-      {children}
-    </span>
-  );
-}
-
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className="inline-flex items-center justify-center w-7 h-7 rounded-[6px] hover:bg-[var(--bg-2)] [&_svg]:w-3.5 [&_svg]:h-3.5"
-      style={{ color: 'var(--text-3)' }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function AddButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--accent)' }}>
-      <Plus size={13} strokeWidth={2.5} />
-      {children}
-    </button>
-  );
-}
-
-/** Small inline number field with a local draft, committed on blur or Enter. */
-function InlineNumber({ value, onCommit, suffix, ariaLabel }: { value: number; onCommit: (v: number) => void; suffix: string; ariaLabel: string }) {
-  const [draft, setDraft] = useState(String(value));
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setDraft(String(value)); }, [value]);
-  const commit = () => { const n = parseLocaleNumber(draft); if (Number.isFinite(n)) onCommit(n); else setDraft(String(value)); };
-  return (
-    <span className="inline-flex items-center gap-1">
-      <input
-        type="text"
-        inputMode="decimal"
-        aria-label={ariaLabel}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
-        className="w-12 h-6 px-1.5 rounded-[4px] text-[12px] font-mono text-right outline-none border"
-        style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
-      />
-      <span>{suffix}</span>
-    </span>
-  );
-}
-
-/** Labelled text field with a local draft, committed on blur. */
-function TextRow({ label, value, onCommit }: { label: string; value: string; onCommit: (v: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setDraft(value); }, [value]);
-  return (
-    <label className="block">
-      <span className="block mb-2 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{label}</span>
-      <input
-        type="text"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => onCommit(draft.trim())}
-        className="w-full h-10 px-3 rounded-[8px] text-[14px] outline-none border"
-        style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
-      />
-    </label>
   );
 }

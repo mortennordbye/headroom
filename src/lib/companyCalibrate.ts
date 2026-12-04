@@ -18,7 +18,7 @@
 
 import { calcCompany, NEUTRAL_LEVERS, type CompanyContext, type CompanyModel } from './companyCost';
 import { buildModelFromAnswers, quickMeanSalary, type QuickAnswers, type QuickGuessKey, type QuickLabels } from './companySetup';
-import { accountsMatch, consultingRevenue, withoutFit, type AccountsMatch, type CompanyAccounts } from './companyAccounts';
+import { accountsMatch, accountsResaleSharePct, consultingRevenue, withoutFit, type AccountsMatch, type CompanyAccounts } from './companyAccounts';
 
 /** The answers the fit may move. */
 export type CalibrateKey = Extract<QuickGuessKey, 'typicalBillablePct' | 'salary'>;
@@ -126,7 +126,7 @@ export function calibrateToAccounts(
   const run = (a: QuickAnswers) => calcCompany(build(a), ctx, NEUTRAL_LEVERS);
 
   const target = {
-    revenue: consultingRevenue(accounts, q.answers.resaleSharePct ?? 0),
+    revenue: consultingRevenue(accounts, accountsResaleSharePct(model)),
     operatingResult: accounts.operatingResult,
   };
   let a: QuickAnswers = { ...q.answers };
@@ -204,7 +204,7 @@ export interface AccountsStatus {
 export function accountsStatus(model: CompanyModel, ctx: CompanyContext): AccountsStatus {
   const acc = model.accounts;
   const r = calcCompany(model, ctx, NEUTRAL_LEVERS);
-  const match = accountsMatch(r, acc, model.quick?.answers.resaleSharePct ?? 0);
+  const match = accountsMatch(r, acc, accountsResaleSharePct(model));
   const fittedAt = acc?.fittedAt ?? null;
   return { match, basis: fittedAt && match === 'match' ? 'accounts' : 'guesses', fittedAt };
 }
