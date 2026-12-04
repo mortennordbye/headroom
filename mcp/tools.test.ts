@@ -17,6 +17,19 @@ import { DEFAULT_FORECAST_ASSUMPTIONS, EMPTY_SCENARIO } from '../src/lib/forecas
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { buildActivation, sizeAllocation } from '../src/lib/allocationSync';
 import type { SavingsAllocation } from '../src/lib/savingsAllocation';
+import {
+  calcCompany,
+  breakEvenUtilization,
+  sanitizeCompanyModel,
+  youEconomics,
+  DEFAULT_COMPANY_MODEL,
+  LEVER_RANGES,
+  NEUTRAL_LEVERS,
+  type CompanyContext,
+} from '../src/lib/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/companySetup';
+import { companyRanges } from '../src/lib/companyRanges';
+import { companyFlow, revenueEquation } from '../src/lib/companyFlow';
 
 const MONTH = '2026-06';
 
@@ -266,6 +279,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     mortgage: (b: ExportPayload) => derive.mortgage(b, MONTH),
     housing: (b: ExportPayload) => derive.housing(b, MONTH),
     employerCost: (b: ExportPayload) => derive.employerCost(b, MONTH),
+    companyModel: (b: ExportPayload) => derive.companyModelSummary(b, MONTH),
+    simulateCompany: (b: ExportPayload) => derive.simulateCompany(b, { levers: { utilizationPp: -5 } }, MONTH),
     assetsAndDebts: (b: ExportPayload) => derive.assetsAndDebts(b),
     queryTransactions: (b: ExportPayload) => derive.queryTransactions(b, {}),
   };
@@ -730,6 +745,159 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(e.grossAnnual).toBe(720000);
     expect(e.billableHoursPerYear).toBe(1560); // 1950 * 80%
     expect(e.billed.marginPct).toBeCloseTo(20, 0);
+  });
+
+  describe('company model', () => {
+    const ctx: CompanyContext = {
+      year: TAX_YEAR, hoursPerDay: 7.5, ownGross: 720000, otpPct: 5,
+      costConfig: { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig },
+      holidayPayInSalary: true, otpCap: true,
+    };
+
+    it('builds the page\'s inputs: gross from the salary system, else the page override', () => {
+      expect(derive.companyContext(blob, MONTH)).toEqual(ctx);
+      expect(derive.companyContext({ ...blob, employerSalaryOverride: 900000 }, MONTH).ownGross).toBe(900000);
+    });
+
+    it('get_company_model: the numbers are calcCompany\'s on the stored model', () => {
+      const s = derive.companyModelSummary(blob, MONTH);
+      const r = calcCompany(blob.companyModel!, ctx);
+      expect(s.mode).toBe('advanced');
+      expect(s.model).toEqual(blob.companyModel);
+      expect(s.result).toEqual(r);
+      expect(s.summary).toMatchObject({
+        realCost: r.you.realCost, ownCost: r.you.ownCost, share: r.you.share, breakEvenRate: r.you.breakEvenRate,
+        overheadPerBillableHour: r.overheadPerBillableHour, revenue: r.revenue, peopleCost: r.peopleCost,
+        bonus: r.bonus, ebit: r.ebit, marginPct: r.marginPct, tax: r.tax,
+        breakEvenUtilizationPct: breakEvenUtilization(blob.companyModel!, ctx)!.utilizationPct,
+      });
+      const base = calcCompany(blob.companyModel!, ctx, NEUTRAL_LEVERS);
+      expect(s.vsBaseline.delta.ebit).toBeCloseTo(r.ebit - base.ebit, 6);
+      expect(s.vsBaseline.delta.ebit).not.toBe(0); // the fixture's levers are off 0
+      const y = youEconomics(blob.companyModel!, ctx, r);
+      expect(s.forYou).toEqual({
+        revenue: y.revenue, keep: y.keep, keepPct: y.keepPct, fairGross: y.fairGross, ceilingGross: y.ceilingGross,
+        salarySharePct: y.salarySharePct, companySalarySharePct: y.companySalarySharePct, raise: y.raise,
+        targetMarginPct: y.targetMarginPct, targetIsCompanyPreBonus: true, targetClampedToZero: false, companyPreBonusMarginPct: y.companyPreBonusMarginPct,
+      });
+      expect(s.forYou.targetMarginPct).toBeCloseTo(r.preBonus / r.revenue * 100, 9);
+    });
+
+    it('get_company_model money: the flow, guide and pay are the page\'s', () => {
+      const withMoney = { ...blob, companyModel: { ...blob.companyModel!, resale: { cost: 1_000_000, markupPct: 10 }, payoutPct: 30, salaryTarget: { gross: 800_000 } } };
+      const s = derive.companyModelSummary(withMoney, MONTH);
+      const m = withMoney.companyModel;
+      const r = calcCompany(m, ctx);
+      expect(s.summary).toMatchObject({ resaleRevenue: r.resaleRevenue, payout: r.payout, kept: r.kept, interest: 0 });
+      expect(s.money.equation).toEqual(revenueEquation(r));
+      expect(s.money.parts).toEqual(companyFlow(m, ctx, r).parts);
+      expect(s.money.parts.reduce((a, p) => a + p.value, 0)).toBeCloseTo(r.revenue, 4);
+      expect(s.money.guide.map((g) => g.key)).toContain('markup');
+      expect(s.money.pay.target?.gross).toBe(800_000);
+      // Pay and the guide use your own figures: the what-if levers do not move them.
+      const moved = derive.companyModelSummary({ ...withMoney, companyModel: { ...m, levers: { utilizationPp: 5, ratePct: 10, salaryPct: 0, realizationPp: 0 } } }, MONTH);
+      expect(moved.money.pay).toEqual(s.money.pay);
+      expect(moved.money.guide).toEqual(s.money.guide);
+    });
+
+    it('simulate_company: tries the money settings without saving them', () => {
+      const sim = derive.simulateCompany(blob, { depreciation: 500_000, payoutPct: 50 }, MONTH);
+      expect(sim.simulatedModel).toMatchObject({ depreciation: 500_000, payoutPct: 50 });
+      expect(sim.delta.ebit).toBeLessThan(0);
+      expect(sim.simulated.payout).toBeGreaterThan(0);
+      expect(blob.companyModel).not.toHaveProperty('depreciation');
+    });
+
+    it('get_company_model: no stored model gives the default model, as the app shows it', () => {
+      const { companyModel: _omit, ...rest } = blob;
+      expect(derive.companyModelSummary(rest as ExportPayload, MONTH).model).toEqual(DEFAULT_COMPANY_MODEL);
+    });
+
+    it('get_company_model market: the SSB median moved to the model year, or null', () => {
+      const raw = { code: '2512', available: true, label: 'Programvareutviklere', year: 2025, median: 912_720, p25: 751_920, p75: 1_089_240, measure: 'AvtaltManedslonn', source: 'ssb-cache' };
+      expect(derive.companyMarket('2512', raw, 2026)).toEqual({ code: '2512', year: 2025, median: 912_720, projected: 949_229 });
+      expect(derive.companyMarket('2512', null, 2026)).toBeNull();
+      expect(derive.companyMarket('2512', { code: '2512', available: false }, 2026)).toBeNull();
+    });
+
+    it('simulate_company: matches calcCompany on the same model and saves nothing', () => {
+      const input = structuredClone(blob);
+      const sim = derive.simulateCompany(input, {
+        levers: { ratePct: 5, utilizationPp: 99 },
+        groups: [
+          { id: 'cg3', remove: true },
+          { id: 'cg2', count: 5 },
+          { name: 'Juniors', kind: 'delivery', count: 2, avgGross: 600000, billablePct: 80, hourlyRate: 1000 },
+        ],
+        costs: [{ id: 'cc1', amount: 1_000_000 }, { label: 'Travel', amount: 100000, per: 'company' }],
+      }, MONTH);
+      expect(input).toEqual(blob); // nothing written to the blob
+
+      const m = sanitizeCompanyModel({
+        ...blob.companyModel,
+        groups: [
+          { ...blob.companyModel!.groups[0] },
+          { ...blob.companyModel!.groups[1], count: 5 },
+          { id: 'sim-group-3', name: 'Juniors', kind: 'delivery', count: 2, avgGross: 600000, billablePct: 80, hourlyRate: 1000, realizationPct: 100 },
+        ],
+        costs: [
+          { ...blob.companyModel!.costs[0], amount: 1_000_000 },
+          ...blob.companyModel!.costs.slice(1),
+          { id: 'sim-cost-2', label: 'Travel', amount: 100000, per: 'company' },
+        ],
+        levers: { ...blob.companyModel!.levers, ratePct: 5, utilizationPp: 99 }, // clamped by the sanitizer
+      });
+      expect(sim.simulatedModel).toEqual(m);
+      expect(m.levers.utilizationPp).toBe(LEVER_RANGES.utilizationPp.max);
+      const r = calcCompany(m, ctx);
+      expect(sim.simulated).toMatchObject({ realCost: r.you.realCost, ebit: r.ebit, revenue: r.revenue, overheadPerBillableHour: r.overheadPerBillableHour });
+      expect(sim.current.ebit).toBe(calcCompany(blob.companyModel!, ctx).ebit);
+      expect(sim.delta.ebit).toBeCloseTo(sim.simulated.ebit - sim.current.ebit, 6);
+    });
+
+    it('get_company_model and simulate_company give the ranges of the quick setup\'s guesses', () => {
+      expect(derive.companyModelSummary(blob, MONTH).ranges).toBeNull();
+      const withQuick = {
+        ...blob,
+        companyModel: buildModelFromAnswers(QUICK_DEFAULTS, sanitizeCompanyModel(blob.companyModel), { uncertain: ['salary'], dontKnow: ['office'] }),
+      };
+      const s = derive.companyModelSummary(withQuick, MONTH);
+      expect(s.ranges).toEqual(companyRanges(withQuick.companyModel, derive.companyContext(withQuick, MONTH)));
+      expect(s.ranges!.guesses).toBe(2);
+      expect(s.ranges!.drivers.map((d) => d.key).sort()).toEqual(['office', 'salary']);
+      expect(s.ranges!.fairGross.low!).toBeLessThan(s.ranges!.fairGross.high!);
+      const sim = derive.simulateCompany(withQuick, {}, MONTH);
+      expect(sim.ranges.current).toEqual(s.ranges);
+      expect(sim.ranges.simulated).toEqual(s.ranges);
+      expect(s.rangesUnavailable).toBeNull();
+      expect(derive.companyModelSummary(blob, MONTH).rangesUnavailable).toMatch(/no quick setup/);
+    });
+
+    it('get_company_model and simulate_company give no ranges after a hand edit, and say why', () => {
+      const built = buildModelFromAnswers(QUICK_DEFAULTS, sanitizeCompanyModel(blob.companyModel), { uncertain: ['salary'] });
+      const edited = { ...blob, companyModel: { ...built, quick: { ...built.quick!, edited: true } } };
+      const s = derive.companyModelSummary(edited, MONTH);
+      expect(s.ranges).toBeNull();
+      expect(s.rangesUnavailable).toMatch(/changed by hand/);
+      // A simulated group change marks the simulated model as hand-edited too.
+      const sim = derive.simulateCompany({ ...blob, companyModel: built }, { groups: [{ id: 'kons', count: 10 }] }, MONTH);
+      expect(sim.ranges.current).not.toBeNull();
+      expect(sim.ranges.simulated).toBeNull();
+      expect(sim.ranges.simulatedUnavailable).toMatch(/changed by hand/);
+    });
+
+    it('simulate_company: no changes give a zero delta, and a bad id errors', () => {
+      const sim = derive.simulateCompany(blob, {}, MONTH);
+      expect(sim.simulated).toEqual(sim.current);
+      expect(() => derive.simulateCompany(blob, { groups: [{ id: 'nope', count: 1 }] }, MONTH)).toThrow(/no company group/);
+      expect(() => derive.simulateCompany(blob, { costs: [{ remove: true }] }, MONTH)).toThrow(/needs the id/);
+      expect(() => derive.simulateCompany(blob, { groups: [{ id: 'cg1', remove: true, count: 2 }] }, MONTH)).toThrow(/takes only the id/);
+      expect(() => derive.simulateCompany(blob, { costs: [{ id: 'cc1', remove: true, amount: 1 }] }, MONTH)).toThrow(/takes only the id/);
+      // An added row cannot be targeted in the same call: its id does not exist yet.
+      expect(() => derive.simulateCompany(blob, {
+        costs: [{ label: 'Travel', amount: 1 }, { id: 'sim-cost-1', amount: 2 }],
+      }, MONTH)).toThrow(/no company cost line/);
+    });
   });
 
   it('query transactions: filters combine and totals cover all matches', () => {
