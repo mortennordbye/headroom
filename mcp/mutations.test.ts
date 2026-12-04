@@ -659,6 +659,10 @@ const cases: {
       calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
       updateCompanySettings(b, { payoutPct: 40 });
       expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
+      // A mark-up with no resale cost moves nothing either.
+      updateCompanySettings(b, { resale: { markupPct: 15 } });
+      expect(b.companyModel!.resale).toEqual({ cost: 0, markupPct: 15 });
+      expect(b.companyModel!.accounts!.fittedAt).toEqual(expect.any(String));
       updateCompanySettings(b, { depreciation: 100_000 });
       expect(b.companyModel!.accounts!.fittedAt).toBeUndefined();
       expect(b.companyModel!.quick!.edited).toBe(false);

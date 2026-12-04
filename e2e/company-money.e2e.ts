@@ -98,7 +98,8 @@ test('a blur without a change, or a mark-up with no resale cost, keeps the fit t
   await page.locator('[data-guide-field="payout"] input').blur();
   await expect.poll(async () => (await getBlob(request)).blob.companyModel as Record<string, unknown>)
     .toMatchObject({ payoutPct: 30, accounts: { fittedAt: '2026-11-02T10:00:00.000Z' } });
-  expect('resale' in ((await getBlob(request)).blob.companyModel as Record<string, unknown>)).toBe(false);
+  // The mark-up is kept for when a resale cost is added, so the field and the model agree.
+  expect((await getBlob(request)).blob.companyModel).toMatchObject({ resale: { cost: 0, markupPct: 15 } });
 });
 
 test('clearing the target salary keeps the months and the market figures', async ({ page, request }) => {

@@ -73,7 +73,9 @@ export function CompanyModelPanel({
   const flow = useMemo(() => companyFlow(model, ctx, r), [model, ctx, r]);
   const eq = useMemo(() => revenueEquation(r), [r]);
   const atNow = useMemo(() => youEconomics(model, ctx, r), [model, ctx, r]);
-  const pay = useMemo(() => payComparison(model, ctx, r, atNow), [model, ctx, r, atNow]);
+  // Your pay against what you bring in uses your own figures, so the what-if levers stay out of it.
+  const payNow = useMemo(() => youEconomics(model, ctx, baseline), [model, ctx, baseline]);
+  const pay = useMemo(() => payComparison(model, ctx, baseline, payNow), [model, ctx, baseline, payNow]);
   const market = useMarketWage(model, ctx.year);
   const bandLow = market.band?.low;
   const bandHigh = market.band?.high;
@@ -84,14 +86,14 @@ export function CompanyModelPanel({
   const guideN = guideCounts(guide);
   const [hundredBy, setHundredBy] = useState<'type' | 'who'>('type');
   // A resale or depreciation edit changes the operating result, so a fit to the accounts no longer holds.
-  // An unchanged value (a blur) changes nothing, and nor does a mark-up while there is no resale cost:
-  // those keep the fit and save nothing.
+  // An unchanged value (a blur) changes nothing. A mark-up while there is no resale cost is saved,
+  // but it does not move the operating result, so the fit stays.
   const setResale = (patch: Partial<NonNullable<CompanyModel['resale']>>) => setModel((m) => {
     const cost = m.resale?.cost ?? 0;
     const markupPct = m.resale?.markupPct ?? DEFAULT_RESALE_MARKUP_PCT;
     const next = { cost, markupPct, ...patch };
-    if (next.cost === cost && (next.markupPct === markupPct || cost === 0)) return m;
-    return clearAccountsFit({ ...m, resale: next });
+    if (next.cost === cost && next.markupPct === markupPct) return m;
+    return next.cost === 0 && cost === 0 ? { ...m, resale: next } : clearAccountsFit({ ...m, resale: next });
   });
   const setDepreciation = (v: number) => setModel((m) => (v === (m.depreciation ?? 0) ? m : clearAccountsFit({ ...m, depreciation: v })));
   // The quick setup's resale share of the accounts' revenue, offered as the resale cost while the model has none.
@@ -461,7 +463,7 @@ export function CompanyModelPanel({
           ? fill(c.paySum, { target: <Key>{kr(pay.target.gross)}</Key>, cost: kr(pay.change.cost) })
           : c.paySumNone}
       >
-        <CompanyPayBlock model={model} setModel={setModel} p={pay} y={atNow} market={market} />
+        <CompanyPayBlock model={model} setModel={setModel} p={pay} y={payNow} market={market} />
       </FoldBlock>
 
       <FoldBlock

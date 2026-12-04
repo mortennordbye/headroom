@@ -1348,6 +1348,7 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
   const result = calcCompany(model, ctx);
   const now = companyNumbers(model, ctx, model.levers);
   const baseline = companyNumbers(model, ctx, NEUTRAL_LEVERS);
+  const neutral = calcCompany(model, ctx, NEUTRAL_LEVERS);
   const y = youEconomics(model, ctx, result);
   const status = accountsStatus(model, ctx);
   return {
@@ -1389,7 +1390,7 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
       equation: revenueEquation(result),
       ...companyFlow(model, ctx, result),
       guide: guessGuide(model, ctx),
-      pay: payComparison(model, ctx, result, y),
+      pay: payComparison(model, ctx, neutral),
     },
     notes: 'tax is an estimate: max(0, EBIT - net finance) x corporate tax %; payout = max(0, afterTax) x payoutPct; kept = afterTax - payout. '
       + 'revenue = consultingRevenue + resaleRevenue (resold subcontractors: cost x (1 + mark-up)); resale cost and depreciation are costs before bonus. '

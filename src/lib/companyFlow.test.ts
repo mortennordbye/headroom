@@ -246,6 +246,22 @@ describe('guessGuide', () => {
     expect(n.typical).toBe(rows.filter((x) => x.verdict === 'typical').length);
   });
 
+  it('judges the inputs as saved, not with the what-if levers', () => {
+    const plain = guessGuide(model(), ctx);
+    const moved = guessGuide(model({ levers: { utilizationPp: 5, ratePct: 10, salaryPct: 5, realizationPp: 2 } }), ctx);
+    for (const key of ['rate', 'billable', 'realization']) {
+      expect(row(moved, key).value).toBe(row(plain, key).value);
+      expect(row(moved, key).nudge).toEqual(row(plain, key).nudge);
+    }
+  });
+
+  it('has no band for the bench when the model has no bench group', () => {
+    const groups = [{ id: 'kons', name: 'Konsulenter', kind: 'delivery' as const, count: 9, avgGross: 900_000, billablePct: 90, hourlyRate: 1500, realizationPct: 96 }];
+    const bench = row(guessGuide(model({ groups, selfGroupId: 'kons' }), ctx), 'bench');
+    expect(bench.band).toBeNull();
+    expect(bench.verdict).toBe('yours');
+  });
+
   it('is finite for an empty model', () => {
     const rows = guessGuide(model({ groups: [], selfGroupId: null, costs: [] }), ctx);
     expect(rows.every((x) => Number.isFinite(x.value) && Number.isFinite(x.compared) && (x.nudge == null || Number.isFinite(x.nudge.ebitDelta)))).toBe(true);

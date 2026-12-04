@@ -767,7 +767,8 @@ function writeCompany(blob: ExportPayload, edit: (m: CompanyModel) => CompanyMod
   // then asks before it builds the model again. A write that changes none of them leaves the flag alone.
   const shape = (m: CompanyModel) => JSON.stringify([m.groups, m.costs, m.selfGroupId, m.self ?? null, m.bonus.poolPct, m.leave ?? null]);
   // Hours, the bonus holiday-pay setting, resale and depreciation are not hand edits, but they move the numbers the fit matched: drop the fit.
-  const numbers = (m: CompanyModel) => JSON.stringify([m.hours, m.bonus.includesHolidayPay, m.resale ?? null, m.depreciation ?? 0]);
+  // A resale with no cost moves nothing, so its mark-up alone keeps the fit.
+  const numbers = (m: CompanyModel) => JSON.stringify([m.hours, m.bonus.includesHolidayPay, m.resale?.cost ? m.resale : null, m.depreciation ?? 0]);
   const after = shape(edited) !== shape(before) ? markQuickEdited(edited)
     : numbers(edited) !== numbers(before) ? clearAccountsFit(edited) : edited;
   // No stored model: the whole example model is stored now, so say so.

@@ -794,6 +794,10 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(s.money.parts.reduce((a, p) => a + p.value, 0)).toBeCloseTo(r.revenue, 4);
       expect(s.money.guide.map((g) => g.key)).toContain('markup');
       expect(s.money.pay.target?.gross).toBe(800_000);
+      // Pay and the guide use your own figures: the what-if levers do not move them.
+      const moved = derive.companyModelSummary({ ...withMoney, companyModel: { ...m, levers: { utilizationPp: 5, ratePct: 10, salaryPct: 0, realizationPp: 0 } } }, MONTH);
+      expect(moved.money.pay).toEqual(s.money.pay);
+      expect(moved.money.guide).toEqual(s.money.guide);
     });
 
     it('simulate_company: tries the money settings without saving them', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { Printer, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import type { CompanyModel, CompanySalaryTarget, YouEconomics } from '../lib/companyCost';
+import { MAX_MARKET_FIGURES, type CompanyModel, type CompanySalaryTarget, type YouEconomics } from '../lib/companyCost';
 import type { PayComparison, PaySide } from '../lib/companyFlow';
 import { salaryAxis } from '../lib/salaryAxis';
 import { AddButton, FlexBar, IconButton, TextRow } from './companyPieces';
@@ -180,7 +180,7 @@ function MarketFigures({ figures, onChange }: { figures: Array<{ label: string; 
           </div>
         ))}
       </div>
-      <div className="mt-2"><AddButton onClick={() => onChange([...figures, { label: c.payNewMarket, value: 0 }])}>{c.payAddMarket}</AddButton></div>
+      {figures.length < MAX_MARKET_FIGURES && <div className="mt-2"><AddButton onClick={() => onChange([...figures, { label: c.payNewMarket, value: 0 }])}>{c.payAddMarket}</AddButton></div>}
     </div>
   );
 }

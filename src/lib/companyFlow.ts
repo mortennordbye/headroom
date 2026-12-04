@@ -11,7 +11,7 @@
  */
 
 import {
-  calcCompany, isBenchGroup, personCostParts, youEconomics,
+  calcCompany, isBenchGroup, personCostParts, youEconomics, NEUTRAL_LEVERS,
   type CompanyContext, type CompanyModel, type CompanyResult, type YouEconomics, BONUS_POOL_MAX_PCT, DEFAULT_COMPANY_MODEL,
 } from './companyCost';
 import { buildModelFromAnswers, QUICK_DEFAULTS, type QuickGuessKey } from './companySetup';
@@ -302,7 +302,8 @@ export function guessGuide(
   ctx: CompanyContext,
   opts: { marketBand?: { low: number; high: number } | null } = {},
 ): GuideRow[] {
-  const r = calcCompany(model, ctx);
+  // The guide judges the inputs as saved, so the what-if levers stay out of it.
+  const r = calcCompany(model, ctx, NEUTRAL_LEVERS);
   const eq = revenueEquation(r);
   const del = r.groups.filter((g) => g.kind === 'delivery');
   const bench = r.groups.filter((g) => g.kind === 'support' && isBenchGroup(g));
@@ -321,7 +322,7 @@ export function guessGuide(
   const nudge = (step: number, mut: (m: CompanyModel) => void, c: CompanyContext = ctx) => {
     const m = structuredClone(model);
     mut(m);
-    return { step, ebitDelta: calcCompany(m, c).ebit - r.ebit };
+    return { step, ebitDelta: calcCompany(m, c, NEUTRAL_LEVERS).ebit - r.ebit };
   };
   const delivery = (m: CompanyModel, f: (g: CompanyModel['groups'][number]) => void) => m.groups.forEach((g) => { if (g.kind === 'delivery') f(g); });
 
@@ -354,7 +355,8 @@ export function guessGuide(
     const benchBase = r.deliveryFte + benchFte;
     add({
       key: 'bench', unit: 'fte', value: benchFte, source: 'answer', edit: 'people',
-      band: [benchBase * GUIDE_BANDS.benchShare[0] / 100, benchBase * GUIDE_BANDS.benchShare[1] / 100],
+      // Without a bench group there is nothing to compare or change here.
+      band: bench.length ? [benchBase * GUIDE_BANDS.benchShare[0] / 100, benchBase * GUIDE_BANDS.benchShare[1] / 100] : null,
       nudge: bench.length ? nudge(1, (m) => { const g = m.groups.find((x) => x.id === bench[0].id); if (g) g.count += 1; }) : null,
     });
   }

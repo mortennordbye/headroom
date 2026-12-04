@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calcCompany, companyHours, hourWaterfall, breakEvenUtilization, utilizationCurve, applyLevers,
-  sanitizeCompanyModel, ensureDeliverySelf, calculatorInputs, youEconomics, isOfficeLine, isBenchGroup, DEFAULT_COMPANY_MODEL, NEUTRAL_LEVERS, COMPANY_KR_MAX, RESALE_MARKUP_MAX_PCT,
+  sanitizeCompanyModel, ensureDeliverySelf, calculatorInputs, youEconomics, isOfficeLine, isBenchGroup, DEFAULT_COMPANY_MODEL, NEUTRAL_LEVERS, COMPANY_KR_MAX, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel, type CompanyContext, type CompanyResult,
 } from './companyCost';
 import {
@@ -749,6 +749,9 @@ describe('calcCompany: subcontractors, depreciation, finance and payout', () => 
       salaryTarget: { gross: '1000000', monthsOnAssignment: 14, market: [{ label: 'Fagforening', value: 1_100_000 }, null] },
     });
     expect(m.resale).toEqual({ cost: 0, markupPct: 200 });
+    // A resale without a mark-up gets the same default as every writer.
+    expect(sanitizeCompanyModel({ ...structuredClone(DEFAULT_COMPANY_MODEL), resale: { cost: 1_000_000 } }).resale)
+      .toEqual({ cost: 1_000_000, markupPct: DEFAULT_RESALE_MARKUP_PCT });
     expect('depreciation' in m).toBe(false);
     expect(m.financeNet).toBe(0);
     expect(m.payoutPct).toBe(100);

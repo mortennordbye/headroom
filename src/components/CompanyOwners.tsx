@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import type { CompanyContext, CompanyModel, CompanyOwner, CompanyResult } from '../lib/companyCost';
+import { MAX_OWNERS, type CompanyContext, type CompanyModel, type CompanyOwner, type CompanyResult } from '../lib/companyCost';
 import { filedTax } from '../lib/companyAccounts';
 import { ownersPctTotal, type CompanyFlow } from '../lib/companyFlow';
 import { corporateTaxPct } from '../lib/norwegianCalendar';
@@ -44,12 +44,12 @@ export function CompanyOwners({ model, setModel, ctx, r, flow }: {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
         <div>
           <NumberRow label={c.financeNet} value={model.financeNet ?? 0} suffix={c.unitPerCompany}
-            onCommit={(v) => setModel((m) => ({ ...m, financeNet: Math.max(0, v) }))} />
+            onCommit={(v) => setModel((m) => (Math.max(0, v) === (m.financeNet ?? 0) ? m : { ...m, financeNet: Math.max(0, v) }))} />
           <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.financeNetHint}</p>
         </div>
         <div data-guide-field="payout">
           <NumberRow label={c.payoutPct} value={payoutPct} suffix={c.payoutPctUnit}
-            onCommit={(v) => setModel((m) => ({ ...m, payoutPct: Math.min(100, Math.max(0, v)) }))} />
+            onCommit={(v) => setModel((m) => { const p = Math.min(100, Math.max(0, v)); return p === (m.payoutPct ?? 0) ? m : { ...m, payoutPct: p }; })} />
         </div>
       </div>
 
@@ -196,7 +196,7 @@ function OwnersEditor({ model, setModel }: { model: CompanyModel; setModel: Disp
           {c.ownersOver100.replace('{pct}', f.short(total))}
         </p>
       )}
-      <div className="py-1"><AddButton onClick={add}>{c.addOwner}</AddButton></div>
+      {owners.length < MAX_OWNERS && <div className="py-1"><AddButton onClick={add}>{c.addOwner}</AddButton></div>}
     </div>
   );
 }
@@ -217,7 +217,7 @@ function HoldingsEditor({ holdings, onChange }: { holdings: Array<{ name: string
           </div>
         ))}
       </div>
-      <div className="mt-2"><AddButton onClick={() => onChange([...holdings, { name: '', pct: 100 }])}>{c.addHolding}</AddButton></div>
+      {holdings.length < MAX_OWNERS && <div className="mt-2"><AddButton onClick={() => onChange([...holdings, { name: '', pct: 100 }])}>{c.addHolding}</AddButton></div>}
     </div>
   );
 }

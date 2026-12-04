@@ -828,7 +828,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
     ...(isObj(v.market) && isStyrkCode(v.market.styrk) ? { market: { styrk: v.market.styrk } } : {}),
     ...(accounts ? { accounts } : {}),
     ...(lv ? { leave: { count: num(lv.count, 0, 0, 100_000), fullPay: typeof lv.fullPay === 'boolean' ? lv.fullPay : true } } : {}),
-    ...(rs ? { resale: { cost: num(rs.cost, 0, 0, COMPANY_KR_MAX), markupPct: num(rs.markupPct, 0, 0, RESALE_MARKUP_MAX_PCT) } } : {}),
+    ...(rs ? { resale: { cost: num(rs.cost, 0, 0, COMPANY_KR_MAX), markupPct: num(rs.markupPct, DEFAULT_RESALE_MARKUP_PCT, 0, RESALE_MARKUP_MAX_PCT) } } : {}),
     ...optional('depreciation'),
     ...optional('financeNet'),
     ...optional('payoutPct', 100),
