@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { History, RotateCcw, Undo2 } from 'lucide-react';
 import { useFinanceSettings } from '../context/FinanceContext';
 import { formatBytes } from '../lib/format';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
+import { dateFnsLocale } from '../i18n/locale';
 
 type RevisionSource = 'ui' | 'mcp' | 'import' | 'bank-sync' | 'restore' | 'undo';
 
@@ -79,7 +79,7 @@ export function RestorePointsCard() {
     if (status !== 'loading' && window.location.hash === `#${RESTORE_POINTS_ANCHOR}`) ref.current?.scrollIntoView({ block: 'start' });
   }, [status]);
 
-  const locale = lang === 'nb' ? nb : enUS;
+  const locale = dateFnsLocale(lang);
   const fmtTime = (ts: string) => format(new Date(ts), 'd MMM yyyy HH:mm', { locale });
 
   const run = async (rev: number, action: Action) => {

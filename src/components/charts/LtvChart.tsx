@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { calcAmortizationSchedule } from '../../lib/calculations';
@@ -10,6 +9,7 @@ import { effectiveRemainingMonths } from '../../lib/loanTerm';
 import { currentMortgage } from '../../lib/existingMortgage';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
+import { dateFnsLocale } from '../../i18n/locale';
 
 interface LtvRow {
   label: string;
@@ -27,7 +27,7 @@ export default function LtvChart() {
   const { t, lang, homeowner, assets, houseGrowthRate, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const c = t.charts;
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const data = useMemo<LtvRow[]>(() => {
     const round1 = (v: number) => Math.round(v * 10) / 10;

@@ -1,6 +1,7 @@
 import { useFinance } from '../context/FinanceContext';
 import { CHART } from '../lib/chartColors';
 import type { FlowPart, Recipient } from '../lib/companyFlow';
+import { intlLocale } from '../i18n/locale';
 
 /** Colour per recipient: CSS tokens for HTML, their chart mirrors for SVG. Costs and money flow use the same ones. */
 export const RECIPIENT_COLOR: Record<Recipient, string> = {
@@ -24,7 +25,7 @@ export const RECIPIENT_CHART: Record<Recipient, string> = {
 export function useCompanyFormat() {
   const { t, lang, formatCurrencyShort } = useFinance();
   const c = t.companyModel;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   const kr = formatCurrencyShort;
   const nf = (v: number, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
   /** One decimal, without a trailing zero: 2,5 and 3 (FTE, %, days). */

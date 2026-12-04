@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
@@ -10,6 +9,7 @@ import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColo
 import { lastNMonthKeys } from '../../lib/date';
 import { CATEGORIES } from '../../lib/categories';
 import { monthlyCategoryTotals } from '../../lib/categoryStats';
+import { dateFnsLocale } from '../../i18n/locale';
 
 const MONTHS = 6;
 
@@ -19,7 +19,7 @@ const MONTHS = 6;
 export default function CategoryTrendChart() {
   const { t, lang, currentMonth, visibleBudgetTransactions: dailyTransactions, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const { data, series } = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, MONTHS);

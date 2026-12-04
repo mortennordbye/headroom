@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../context/FinanceContext';
 import { equitySeriesFrom } from '../lib/equity';
 import { CHART } from '../lib/chartColors';
+import { dateFnsLocale } from '../i18n/locale';
 
 const MAX_ROWS = 12;
 
@@ -16,7 +16,7 @@ const MAX_ROWS = 12;
 export default function EquityHistoryTable() {
   const { t, lang, formatCurrencyShort, balanceSnapshots } = useFinance();
   const c = t.charts;
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const rows = useMemo(() => {
     const series = equitySeriesFrom(balanceSnapshots);

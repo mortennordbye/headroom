@@ -28,6 +28,7 @@ import { formatAxisInt } from '../lib/format';
 import { useBalanceHistory } from '../hooks/useBalanceHistory';
 import ChartTooltip from '../components/ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
+import { intlLocale } from '../i18n/locale';
 
 const PensionHistoryChart = lazy(() => import('../components/charts/PensionHistoryChart'));
 
@@ -314,7 +315,7 @@ const PensionPage: React.FC = () => {
                 sub={t.pensionPage.inTodaysKroner}
               />
             </div>
-            <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>{t.pensionPage.folketrygdNote.replace('{inflation}', () => inflationPct.toLocaleString(lang === 'nb' ? 'nb-NO' : 'en-US'))}</p>
+            <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>{t.pensionPage.folketrygdNote.replace('{inflation}', () => inflationPct.toLocaleString(intlLocale(lang)))}</p>
           </>
         ) : (
           <div className="h-[120px] grid place-items-center text-[13px]" style={{ color: 'var(--text-3)' }}>{t.setBirthYearHint}</div>

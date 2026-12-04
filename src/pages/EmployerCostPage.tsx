@@ -23,6 +23,7 @@ import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/compa
 import { CompanyModelPanel } from '../components/CompanyModelPanel';
 import { Key } from '../components/CompanyBlocks';
 import { fill } from '../components/companyBlockNav';
+import { intlLocale } from '../i18n/locale';
 
 const EmployerCostPage: React.FC = () => {
   const {
@@ -222,7 +223,7 @@ const EmployerCostPage: React.FC = () => {
               color={result.employerProfit < 0 ? 'var(--negative)' : 'var(--warning)'}
             />
             <StatBlock label={ec.dailyRate} value={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`} />
-            <StatBlock label={ec.billableHours} value={`${Math.round(hours).toLocaleString(lang === 'nb' ? 'nb-NO' : 'en-US')} t`} />
+            <StatBlock label={ec.billableHours} value={`${Math.round(hours).toLocaleString(intlLocale(lang))} t`} />
             <StatBlock label={ec.breakEven} value={`${formatCurrency(billing.breakEvenHourly)}/t`} />
             <StatBlock label={ec.markupOnCost} value={`${markupPct >= 0 ? '+' : ''}${markupPct.toFixed(0)}%`} />
           </div>
@@ -282,7 +283,7 @@ const EmployerCostPage: React.FC = () => {
           ctx={companyCtx}
           result={company}
           calculator={calculator}
-          calculatorSummary={fill(cm.calcSum, { pct: <Key>{margin.toLocaleString(lang === 'nb' ? 'nb-NO' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</Key> })}
+          calculatorSummary={fill(cm.calcSum, { pct: <Key>{margin.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</Key> })}
         />
       )}
 

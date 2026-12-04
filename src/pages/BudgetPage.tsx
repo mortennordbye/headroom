@@ -38,7 +38,6 @@ import { totalMinPayments } from '../lib/debt';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance, type TransactionTemplate, type ExpenseType, type DailyTransaction, type FixedExpense, type Saving } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ExpenseDialog from '../components/ExpenseDialog';
@@ -72,6 +71,7 @@ import { UndoToast } from '../components/ui/UndoToast';
 import { StatCard } from '../components/ui/StatCard';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
+import { dateFnsLocale } from '../i18n/locale';
 
 // Recharts (~150 KB gz) is lazy-loaded so it stays off the first-paint critical
 // path of the default (Budget) route; it's precached after the first visit.
@@ -613,7 +613,7 @@ const BudgetPage: React.FC = () => {
     return env.name ?? fixedExpenses.find(e => e.id === env.expenseIds[0])?.name;
   };
 
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
   const monthLabel = format(currentMonth, 'MMMM yyyy', { locale: dateLocale });
   const monthKey = format(currentMonth, 'yyyy-MM');
   const monthPayslip = payslips[monthKey];

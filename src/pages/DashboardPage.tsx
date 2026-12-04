@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { format, parse, format as fmtDate, subMonths } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance, DEFAULT_GROWTH_RATES, DEFAULT_TAX_RATES, type DailyTransaction } from '../context/FinanceContext';
 import EditTransactionModal from '../components/EditTransactionModal';
 import { Card } from '../components/ui/Card';
@@ -44,6 +43,7 @@ import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct } from '../lib/income';
 import { categoryMoM } from '../lib/categoryStats';
 import { isCategoryKey } from '../lib/categories';
+import { dateFnsLocale } from '../i18n/locale';
 
 const CashflowChart = lazy(() => import('../components/charts/CashflowChart'));
 const EmergencyFundGauge = lazy(() => import('../components/charts/EmergencyFundGauge'));
@@ -108,7 +108,7 @@ const DashboardPage: React.FC = () => {
     savingsAllocations,
   } = useFinance();
   // Month names must follow the UI language (BudgetPage does the same).
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   // ─── Derived numbers ───
   // Discretionary spend, not raw spend: envelope-covered spend (food, etc.) is

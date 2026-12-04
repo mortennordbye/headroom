@@ -2,13 +2,13 @@ import { useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { pensionSeriesFrom } from '../../lib/snapshotSeries';
 import { fillMonthGaps } from '../../lib/monthGrid';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
+import { dateFnsLocale } from '../../i18n/locale';
 
 /**
  * OTP/IPS pension balance over recorded months (HISTORY_PLAN §6.5), so "projected
@@ -18,7 +18,7 @@ export default function PensionHistoryChart() {
   const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const c = t.charts;
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const rows = useMemo(() => pensionSeriesFrom(balanceSnapshots), [balanceSnapshots]);
   const data = useMemo(() => {
