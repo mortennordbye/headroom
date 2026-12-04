@@ -71,6 +71,7 @@ import {
 } from '../lib/payloadRegistry';
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
+import { formatMoney } from '../lib/format';
 
 // --- Types ---
 
@@ -3343,53 +3344,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBillingConfig(DEFAULT_BILLING_CONFIG);
   }, []);
 
-  const formatCurrency = useCallback((val: number) => {
-    if (displayCurrency === 'USD') {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD',
-      }).format(val * nokToUsd);
-    }
-    if (displayCurrency === 'custom' && customCurrencyCode) {
-      const converted = val * customCurrencyRate;
-      try {
-        return new Intl.NumberFormat('en', {
-          style: 'currency',
-          currency: customCurrencyCode.toUpperCase(),
-        }).format(converted);
-      } catch {
-        return `${customCurrencyCode.toUpperCase()} ${converted.toFixed(2)}`;
-      }
-    }
-    return new Intl.NumberFormat(intlLocale(lang), {
-      style: 'currency',
-      currency: 'NOK',
-    }).format(val);
-  }, [displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, lang]);
-
+  const money = useMemo(() => ({
+    displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, locale: intlLocale(lang),
+  }), [displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, lang]);
+  const formatCurrency = useCallback((val: number) => formatMoney(val, money, 2), [money]);
   // Like formatCurrency but without decimals — for chart labels/legends where
   // 2-decimal precision is noise. Respects the user's display currency so
   // converted values (USD/custom) stay correct.
-  const formatCurrencyShort = useCallback((val: number) => {
-    if (displayCurrency === 'USD') {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency', currency: 'USD', maximumFractionDigits: 0,
-      }).format(val * nokToUsd);
-    }
-    if (displayCurrency === 'custom' && customCurrencyCode) {
-      const converted = val * customCurrencyRate;
-      try {
-        return new Intl.NumberFormat('en', {
-          style: 'currency', currency: customCurrencyCode.toUpperCase(), maximumFractionDigits: 0,
-        }).format(converted);
-      } catch {
-        return `${customCurrencyCode.toUpperCase()} ${Math.round(converted).toLocaleString('en-US')}`;
-      }
-    }
-    return new Intl.NumberFormat(intlLocale(lang), {
-      style: 'currency', currency: 'NOK', maximumFractionDigits: 0,
-    }).format(val);
-  }, [displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, lang]);
+  const formatCurrencyShort = useCallback((val: number) => formatMoney(val, money, 0), [money]);
 
   const dismissDataReloaded = useCallback(() => setDataReloaded(false), []);
 

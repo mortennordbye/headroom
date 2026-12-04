@@ -49,3 +49,36 @@ export function niceTicks(lo: number, hi: number, maxTicks = 6): number[] {
   }
   return ticks;
 }
+
+export interface MoneyDisplay {
+  displayCurrency: 'NOK' | 'USD' | 'custom';
+  nokToUsd: number;
+  customCurrencyCode: string;
+  customCurrencyRate: number;
+  /** Intl locale for NOK amounts (USD and custom amounts use English). */
+  locale: string;
+}
+
+/**
+ * Formats a NOK amount in the user's display currency. `decimals: 2` keeps the
+ * currency's own default fraction digits; `0` drops them (chart labels). A
+ * custom code that Intl rejects falls back to "CODE 12.50" / "CODE 1,235".
+ */
+export function formatMoney(val: number, s: MoneyDisplay, decimals: 0 | 2): string {
+  const digits = decimals === 0 ? { maximumFractionDigits: 0 } : {};
+  if (s.displayCurrency === 'USD') {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', ...digits }).format(val * s.nokToUsd);
+  }
+  if (s.displayCurrency === 'custom' && s.customCurrencyCode) {
+    const code = s.customCurrencyCode.toUpperCase();
+    const converted = val * s.customCurrencyRate;
+    try {
+      return new Intl.NumberFormat('en', { style: 'currency', currency: code, ...digits }).format(converted);
+    } catch {
+      return decimals === 0
+        ? `${code} ${Math.round(converted).toLocaleString('en-US')}`
+        : `${code} ${converted.toFixed(2)}`;
+    }
+  }
+  return new Intl.NumberFormat(s.locale, { style: 'currency', currency: 'NOK', ...digits }).format(val);
+}
