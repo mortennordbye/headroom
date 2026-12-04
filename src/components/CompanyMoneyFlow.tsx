@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { Sankey, Tooltip, Layer, Rectangle, type SankeyLinkProps, type SankeyNodeProps } from 'recharts';
+import { Sankey, Tooltip, type SankeyLinkProps, type SankeyNodeProps } from 'recharts';
 import { ResponsiveContainer } from './charts/ResponsiveContainer';
+import { SankeyNodeShape } from './charts/SankeyNodeShape';
 import ChartTooltip from './ChartTooltip';
 import { useFinance } from '../context/FinanceContext';
 import { CHART } from '../lib/chartColors';
@@ -8,29 +9,13 @@ import { flowGraph, RECIPIENTS, type CompanyFlow, type FlowNode, type RevenueEqu
 import { RECIPIENT_CHART, useCompanyFormat } from './companyFormat';
 import { Legend } from './CompanyMoneyBlocks';
 
-/** A node with its name and amount, on the side away from the flow's middle. */
+/** A node with its name and amount: the first column labelled on its left, the rest on their right. */
 function FlowNodeShape({ x, y, width, height, index, payload, maxDepth }: SankeyNodeProps & { maxDepth: number }) {
   const node = payload as unknown as { name: string; color: string; depth: number };
-  const right = node.depth === maxDepth;
-  const left = node.depth === 0;
+  const end = node.depth === 0 || node.depth === maxDepth;
   return (
-    <Layer key={`node-${index}`}>
-      <Rectangle x={x} y={y} width={width} height={height} fill={node.color} fillOpacity={0.9} radius={2} />
-      <text
-        x={left ? x - 6 : x + width + 6}
-        y={y + height / 2}
-        textAnchor={left ? 'end' : 'start'}
-        dominantBaseline="middle"
-        fontSize={11}
-        fill={right || left ? CHART.textSoft : CHART.text1}
-        paintOrder="stroke"
-        stroke={CHART.bgCard}
-        strokeWidth={3}
-        strokeLinejoin="round"
-      >
-        {node.name}
-      </text>
-    </Layer>
+    <SankeyNodeShape x={x} y={y} width={width} height={height} index={index} color={node.color} label={node.name}
+      labelSide={node.depth === 0 ? 'left' : 'right'} textColor={end ? CHART.textSoft : CHART.text1} halo />
   );
 }
 
@@ -80,6 +65,7 @@ export function CompanyMoneyFlow({ flow, eq }: { flow: CompanyFlow; eq: RevenueE
   }, [flow, eq, c, f]);
 
   if (!data) {
+    if (!flow.loss) return <p className="text-[13px]" style={{ color: 'var(--text-3)' }} data-testid="flow-empty">{c.flowEmpty}</p>;
     const loss = eq.ebit < 0 ? c.flowLoss.replace('{v}', f.mill(-eq.ebit)) : c.flowLossAfterInterest.replace('{v}', f.mill(Math.abs(flow.byRecipient.kept)));
     return <p className="text-[13px]" style={{ color: 'var(--negative)' }} data-testid="flow-loss">{loss}</p>;
   }

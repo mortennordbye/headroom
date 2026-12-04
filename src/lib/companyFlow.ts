@@ -11,11 +11,10 @@
  */
 
 import {
-  calcCompany, isBenchGroup, personCostParts,
-  type CompanyContext, type CompanyModel, type CompanyResult, BONUS_POOL_MAX_PCT,
+  calcCompany, isBenchGroup, personCostParts, youEconomics,
+  type CompanyContext, type CompanyModel, type CompanyResult, type YouEconomics, BONUS_POOL_MAX_PCT, DEFAULT_COMPANY_MODEL,
 } from './companyCost';
-import { QUICK_DEFAULTS, QUICK_KR_COURSES, QUICK_KR_EVENTS, QUICK_KR_INSURANCE, QUICK_KR_IT, QUICK_KR_PER_DESK, QUICK_KR_PER_TRIP,
-  QUICK_KR_SERVICES, QUICK_OTP_ADMIN_PCT, quickMeanSalary, type QuickGuessKey } from './companySetup';
+import { buildModelFromAnswers, QUICK_DEFAULTS, type QuickGuessKey } from './companySetup';
 import { corporateTaxPct, personalDividendTaxPct } from './norwegianCalendar';
 
 const fin = (v: number) => (Number.isFinite(v) ? v : 0);
@@ -110,19 +109,29 @@ export interface CompanyFlow {
   personalDividendTaxPct: number;
 }
 
-/** The owners' shares of the dividend, and the part no listed owner gets. */
+/** The owners' shares together, %. Above 100 the dividend is split as if they were scaled down to 100. */
+export function ownersPctTotal(model: Pick<CompanyModel, 'owners'>): number {
+  return sum(model.owners ?? [], (o) => o.pct);
+}
+
+/**
+ * The owners' shares of the dividend, and the part no listed owner gets.
+ * Shares that add up to more than 100 % are scaled down to 100 %, so the
+ * owners never get more than the dividend.
+ */
 export function ownerShares(model: CompanyModel, r: CompanyResult, year: number) {
   const tax = personalDividendTaxPct(year);
+  const total = ownersPctTotal(model);
+  const scale = total > 100 ? 100 / total : 1;
   const owners: OwnerShare[] = (model.owners ?? []).map((o) => {
-    const amount = r.payout * o.pct / 100;
+    const amount = r.payout * (o.pct * scale / 100);
     return {
       name: o.name, kind: o.kind, pct: o.pct, amount,
       afterTax: o.kind === 'person' ? amount * (1 - tax / 100) : null,
       holdings: o.holdings ?? [],
     };
   });
-  const listed = Math.min(100, sum(owners, (o) => o.pct));
-  return { owners, ownersUnlisted: r.payout * (100 - listed) / 100, personalDividendTaxPct: tax };
+  return { owners, ownersUnlisted: r.payout * ((100 - Math.min(100, total)) / 100), personalDividendTaxPct: tax };
 }
 
 export function companyFlow(model: CompanyModel, ctx: CompanyContext, r: CompanyResult): CompanyFlow {
@@ -249,10 +258,10 @@ export const GUIDE_BANDS = {
 /** Holiday days per year by law (ferieloven); 25 is common. */
 export const LAW_HOLIDAY_DAYS = 21;
 
-/** The quick setup's running costs for one person: a desk and the per-person lines. */
-export function runningCostReference(): number {
-  return QUICK_KR_PER_DESK + QUICK_KR_IT + QUICK_KR_INSURANCE + 2 * QUICK_KR_PER_TRIP + QUICK_KR_EVENTS + QUICK_KR_COURSES + QUICK_KR_SERVICES
-    + quickMeanSalary(QUICK_DEFAULTS) * QUICK_OTP_ADMIN_PCT / 100;
+/** The running costs per person of the model the quick setup builds from its defaults. */
+export function runningCostReference(ctx: CompanyContext): number {
+  const r = calcCompany(buildModelFromAnswers(QUICK_DEFAULTS, DEFAULT_COMPANY_MODEL), ctx);
+  return div(r.linesTotal, r.heads);
 }
 
 export type GuideKey =
@@ -365,7 +374,7 @@ export function guessGuide(
     key: 'pension', unit: 'pct', value: ctx.otpPct, band: GUIDE_BANDS.pension, source: 'settings', edit: null,
     nudge: nudge(1, () => {}, { ...ctx, otpPct: ctx.otpPct + 1 }),
   });
-  const ref = runningCostReference();
+  const ref = runningCostReference(ctx);
   add({
     key: 'running', unit: 'kr', value: div(r.linesTotal, r.heads), band: [ref * GUIDE_BANDS.runningFactor[0], ref * GUIDE_BANDS.runningFactor[1]],
     source: source('running'), edit: 'costs',
@@ -429,16 +438,26 @@ export interface PayComparison {
   billedSoFar: number | null;
 }
 
-/** Your pay today and at the target salary, against what the client pays for you. */
-export function payComparison(model: CompanyModel, ctx: CompanyContext, r: CompanyResult): PayComparison {
+/**
+ * Your pay today and at the target salary, against what the client pays for
+ * you. Built on `youEconomics`: pass the page's result for today (`atNow`) so
+ * it is not solved again.
+ */
+export function payComparison(
+  model: CompanyModel,
+  ctx: CompanyContext,
+  r: CompanyResult,
+  atNow: YouEconomics = youEconomics(model, ctx, r),
+): PayComparison {
   const hours = r.you.billableHours;
   const billedPerHour = r.you.listRate * r.you.realizationPct / 100;
-  const revenue = hours * billedPerHour;
+  const revenue = atNow.revenue;
   const side = (gross: number): PaySide => {
-    const p = personCostParts(gross, ctx);
-    return { gross: p.gross, pay: p.gross + p.holiday + p.pension, aga: p.aga, cost: p.total, left: revenue - p.total, per100: div(p.gross, revenue) * 100 };
+    const y = gross === atNow.gross ? atNow : youEconomics(model, ctx, r, gross, atNow);
+    const p = personCostParts(y.gross, ctx);
+    return { gross: y.gross, pay: p.gross + p.holiday + p.pension, aga: p.aga, cost: y.ownCost, left: y.revenue - y.ownCost, per100: y.salarySharePct };
   };
-  const now = side(r.you.gross);
+  const now = side(atNow.gross);
   const t = model.salaryTarget;
   const target = t && t.gross > 0 ? side(t.gross) : null;
   const change = target ? (() => {

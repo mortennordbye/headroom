@@ -199,6 +199,14 @@ export function resaleCostFromAccounts(a: Pick<CompanyAccounts, 'revenue'>, resa
   return Math.max(0, a.revenue) * pct / 100 / (1 + markup / 100);
 }
 
+/**
+ * The tax the filed accounts imply: result before tax less the year's result
+ * (tax cost, skattekostnad). Null when either is not filed.
+ */
+export function filedTax(a: Pick<CompanyAccounts, 'resultBeforeTax' | 'annualResult'>): number | null {
+  return a.resultBeforeTax != null && a.annualResult != null ? a.resultBeforeTax - a.annualResult : null;
+}
+
 /** The revenue the model can be compared with: the accounts' revenue less resold subcontractors. */
 export function consultingRevenue(a: Pick<CompanyAccounts, 'revenue'>, resaleSharePct: number): number {
   const pct = Number.isFinite(resaleSharePct) ? Math.min(100, Math.max(0, resaleSharePct)) : 0;

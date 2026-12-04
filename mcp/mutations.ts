@@ -54,6 +54,7 @@ import {
   quickReplacesHandEdits,
   ensureDeliverySelf,
   applyLevers,
+  DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel,
   type CompanyContext,
   type CompanyGroup,
@@ -856,7 +857,7 @@ export interface CompanySettingsFields {
   hours?: Partial<CompanyModel['hours']>;
   bonus?: Partial<CompanyModel['bonus']>;
   levers?: Partial<CompanyLevers>;
-  /** Target margin on you for the fair salary, % (0-60); null = the company margin before bonus. */
+  /** Target margin on you for the fair salary, % (0-60); null = the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** Your own billable share and list rate where they differ from your group; null = use the group's. */
   self?: { billablePct?: number; hourlyRate?: number } | null;
@@ -912,7 +913,7 @@ export function updateCompanySettings(blob: ExportPayload, args: CompanySettings
       self: self === null ? undefined : { ...m.self, ...definedOnly(self ?? {}) },
       market: market === null ? undefined : market ?? m.market,
       leave: leave === null ? undefined : leave === undefined ? m.leave : { count: 0, fullPay: true, ...m.leave, ...definedOnly(leave) },
-      resale: resale === null ? undefined : resale === undefined ? m.resale : { cost: 0, markupPct: 10, ...m.resale, ...definedOnly(resale) },
+      resale: resale === null ? undefined : resale === undefined ? m.resale : { cost: 0, markupPct: DEFAULT_RESALE_MARKUP_PCT, ...m.resale, ...definedOnly(resale) },
       depreciation: depreciation === null ? undefined : depreciation ?? m.depreciation,
       financeNet: financeNet === null ? undefined : financeNet ?? m.financeNet,
       payoutPct: payoutPct === null ? undefined : payoutPct ?? m.payoutPct,

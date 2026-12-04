@@ -14,6 +14,7 @@ import { BlockChip, FoldBlock } from './CompanyBlocks';
 import { Button } from './ui/Button';
 import ConfirmModal from './ConfirmModal';
 import { RESTORE_POINTS_ANCHOR } from './RestorePointsCard';
+import { useCompanyFormat } from './companyFormat';
 
 type Notice = { kind: Exclude<BrregLookup['kind'], 'accounts' | 'invalid'> | 'stale'; name?: string; date?: string };
 
@@ -51,11 +52,9 @@ export function CompanyAccountsCard({
   /** Open the quick setup's resale question. */
   onAskResale: () => void;
 }) {
-  const { t, lang, demoMode, formatCurrencyShort } = useFinance();
+  const { t, demoMode } = useFinance();
   const c = t.companyModel;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
-  const nf = (v: number, d = 0) => v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
-  const kr = formatCurrencyShort;
+  const { locale, nf, kr } = useCompanyFormat();
 
   const acc = model.accounts;
   const [input, setInput] = useState(acc?.orgnr ?? '');

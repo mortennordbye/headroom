@@ -59,7 +59,7 @@ export function StartHere({ eq }: { eq: RevenueEquation }) {
   return (
     <div className="space-y-3" data-testid="start-here">
       <div className={row}>
-        <Factor value={f.fte(eq.fte)} label={c.startFte} onClick={go('people')} changeLabel={change(c.startFte)} />
+        <Factor value={f.short(eq.fte)} label={c.startFte} onClick={go('people')} changeLabel={change(c.startFte)} />
         <Op>×</Op>
         <Factor value={f.nf(eq.hoursEach)} label={c.startHours} onClick={go('hours')} changeLabel={change(c.startHours)} />
         <Op>×</Op>
@@ -106,12 +106,12 @@ export function RecipientBar({ flow, ebit }: { flow: CompanyFlow; ebit: number }
     color: RECIPIENT_COLOR[k],
     hint: c.recipientHints[k],
   }));
-  return <FlexBar segs={segs} fmt={(v) => `${f.nf(v, 1)} kr`} legendFmt={(v) => `${f.nf(v)} kr`} />;
+  return <FlexBar segs={segs} fmt={(v) => f.per100(v)} legendFmt={(v) => f.per100(v, 0)} />;
 }
 
 // ─── Where the costs go, and what is left ───────────────────────────────
 
-export function CostsAndLeft({ model, ctx, r, flow }: { model: CompanyModel; ctx: CompanyContext; r: CompanyResult; flow: CompanyFlow }) {
+export function CostsAndLeft({ model, ctx, r, flow, eq }: { model: CompanyModel; ctx: CompanyContext; r: CompanyResult; flow: CompanyFlow; eq: RevenueEquation }) {
   const { t } = useFinance();
   const c = t.companyModel;
   const f = useCompanyFormat();
@@ -123,12 +123,12 @@ export function CostsAndLeft({ model, ctx, r, flow }: { model: CompanyModel; ctx
     if (p.kind === 'line') {
       const l = r.lines.find((x) => `line-${x.id}` === p.key);
       if (!l) return '';
-      return l.per === 'head' ? c.lineHead.replace('{amount}', f.kr(l.amount)).replace('{heads}', f.fte(r.heads))
+      return l.per === 'head' ? c.lineHead.replace('{amount}', f.kr(l.amount)).replace('{heads}', f.short(r.heads))
         : l.per === 'pctOfSalary' ? c.linePct.replace('{amount}', f.nf(l.amount, 1))
           : c.lineCompany;
     }
     return c.partHints[p.kind]
-      .replace('{pct}', f.nf(p.kind === 'companyTax' ? corporateTaxPct(ctx.year) : model.payoutPct ?? 0, 1).replace(/[,.]0$/, ''));
+      .replace('{pct}', f.short(p.kind === 'companyTax' ? corporateTaxPct(ctx.year) : model.payoutPct ?? 0));
   };
   const row = (p: FlowPart) => (
     <BarRow key={p.key} label={f.partLabel(p)} sub={sub(p)} value={p.value} max={max} color={RECIPIENT_COLOR[p.recipient]}
@@ -156,7 +156,7 @@ export function CostsAndLeft({ model, ctx, r, flow }: { model: CompanyModel; ctx
           <>
             <p className="text-[13px] mb-2 leading-[1.6]" style={{ color: 'var(--text-2)' }}>
               {fill(c.leftLede, {
-                costs: <b className="font-mono font-medium" style={{ color: 'var(--text-1)' }}>{f.mill(r.revenue - r.ebit)}</b>,
+                costs: <b className="font-mono font-medium" style={{ color: 'var(--text-1)' }}>{f.mill(eq.costs)}</b>,
                 revenue: <b className="font-mono font-medium" style={{ color: 'var(--text-1)' }}>{f.mill(r.revenue)}</b>,
                 left: <b className="font-mono font-medium" style={{ color: 'var(--text-1)' }}>{f.mill(r.ebit)}</b>,
                 pct: f.pct(r.ebit, r.revenue),
@@ -170,7 +170,7 @@ export function CostsAndLeft({ model, ctx, r, flow }: { model: CompanyModel; ctx
             )}
           </>
         ) : (
-          <p className="text-[13px]" style={{ color: 'var(--negative)' }}>{c.leftNone.replace('{costs}', f.mill(r.revenue - r.ebit)).replace('{revenue}', f.mill(r.revenue))}</p>
+          <p className="text-[13px]" style={{ color: 'var(--negative)' }}>{c.leftNone.replace('{costs}', f.mill(eq.costs)).replace('{revenue}', f.mill(r.revenue))}</p>
         )}
         <p className="mt-2 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.leftEstimate.replace('{year}', String(ctx.year))}</p>
       </div>

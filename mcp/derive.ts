@@ -1336,7 +1336,7 @@ const MONEY_NOTE = 'money: where the revenue goes. equation is the revenue as on
   + 'fromConsultants; + otherBilling by support groups + resale = revenue; costs = revenue - ebit). parts split every krone by recipient '
   + '(employees, state, suppliers, accounting = depreciation and interest, kept, owners); cost=true parts come before the operating result. '
   + 'byRecipient sums them; loss=true means the result after tax is below 0, and the parts then do not add up. owners is the dividend per owner '
-  + '(afterTax: for a person, after the personal dividend tax %, before the shielding deduction); ownersUnlisted is the part no entered owner gets. '
+  + '(afterTax: for a person, after the personal dividend tax %, before the shielding deduction); ownersUnlisted is the part no entered owner gets; shares above 100 % in total are scaled down to 100 %. '
   + 'guide is every input with a typical band (rules of thumb; salary has no band here, the page uses SSB\'s middle half), verdict '
   + '(typical/low/high/yours/law), source and the change in the operating result (after bonus) of a small step. pay is your pay today and at '
   + 'model.salaryTarget against what the client pays for you (pay = salary + holiday pay + pension; left = revenue - your cost, before shared costs).';
@@ -1389,13 +1389,13 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
       equation: revenueEquation(result),
       ...companyFlow(model, ctx, result),
       guide: guessGuide(model, ctx),
-      pay: payComparison(model, ctx, result),
+      pay: payComparison(model, ctx, result, y),
     },
     notes: 'tax is an estimate: max(0, EBIT - net finance) x corporate tax %; payout = max(0, afterTax) x payoutPct; kept = afterTax - payout. '
       + 'revenue = consultingRevenue + resaleRevenue (resold subcontractors: cost x (1 + mark-up)); resale cost and depreciation are costs before bonus. '
       + 'share = overhead pool / delivery FTE; realCost = ownCost + share. '
       + 'forYou: keep = your revenue (billable hours x rate x realization) - realCost; fairGross = the gross where keepPct = targetMarginPct '
-      + '(default: the company margin before bonus); ceilingGross = the gross where keep = 0; null = no solution. salarySharePct = gross / your revenue; '
+      + '(default: the consulting margin before bonus, without resale and depreciation); ceilingGross = the gross where keep = 0; null = no solution. salarySharePct = gross / your revenue; '
       + 'companySalarySharePct = delivery salaries / delivery revenue. raise = employer cost of +100 000 kr gross and the bonus pool drop. '
       + RANGES_NOTE + ' ' + MONEY_NOTE,
   };

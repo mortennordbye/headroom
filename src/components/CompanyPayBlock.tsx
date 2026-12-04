@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { Printer, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import type { CompanyContext, CompanyModel, CompanyResult, CompanySalaryTarget, YouEconomics } from '../lib/companyCost';
-import { payComparison, type PaySide } from '../lib/companyFlow';
+import type { CompanyModel, CompanySalaryTarget, YouEconomics } from '../lib/companyCost';
+import type { PayComparison, PaySide } from '../lib/companyFlow';
+import { salaryAxis } from '../lib/salaryAxis';
 import { AddButton, FlexBar, IconButton, TextRow } from './companyPieces';
 import { useCompanyFormat } from './companyFormat';
 import { BlockChip } from './CompanyBlocks';
@@ -24,11 +25,12 @@ const PRINT_CLASS = 'print-company-pay';
  * timesheet numbers and public market figures; the model's estimates (fair
  * salary, ceiling) are for preparing and stay out of it.
  */
-export function CompanyPayBlock({ model, setModel, ctx, r, y, market }: {
+export function CompanyPayBlock({ model, setModel, p, y, market }: {
   model: CompanyModel;
   setModel: Dispatch<SetStateAction<CompanyModel>>;
-  ctx: CompanyContext;
-  r: CompanyResult;
+  /** payComparison, from the panel. */
+  p: PayComparison;
+  /** youEconomics today, from the panel. */
   y: YouEconomics;
   market: { median: number | null; band: { low: number; high: number } | null };
 }) {
@@ -36,10 +38,15 @@ export function CompanyPayBlock({ model, setModel, ctx, r, y, market }: {
   const c = t.companyModel;
   const f = useCompanyFormat();
   const [view, setView] = useState<View>('prepare');
-  const p = useMemo(() => payComparison(model, ctx, r), [model, ctx, r]);
   const target = model.salaryTarget;
   const setTarget = (patch: Partial<CompanySalaryTarget>) =>
     setModel((m) => ({ ...m, salaryTarget: { gross: 0, ...m.salaryTarget, ...patch } }));
+  // Clearing the target salary keeps the months and market figures; the target goes when nothing is left in it.
+  const clearTargetGross = () => setModel((m) => {
+    const { salaryTarget: st, ...rest } = m;
+    if (!st) return m;
+    return st.monthsOnAssignment == null && !st.market?.length ? rest : { ...rest, salaryTarget: { ...st, gross: 0 } };
+  });
   const share = view === 'share';
 
   // Printing from the shareable view prints only that view.
@@ -75,7 +82,7 @@ export function CompanyPayBlock({ model, setModel, ctx, r, y, market }: {
           <div data-guide-field="target">
             <NumberRow label={c.payTarget} value={target?.gross ? target.gross : null} suffix={t.common.krPerYear}
               onCommit={(v) => setTarget({ gross: Math.max(0, v) })}
-              onBlank={() => setModel((m) => { const { salaryTarget: _t, ...rest } = m; return rest; })} />
+              onBlank={clearTargetGross} />
           </div>
           <div>
             <NumberRow label={c.payMonths} value={target?.monthsOnAssignment ?? null}
@@ -107,18 +114,18 @@ export function CompanyPayBlock({ model, setModel, ctx, r, y, market }: {
             )}
             {p.billedSoFar != null && (
               <SummaryTile label={c.paySoFar} value={f.kr(p.billedSoFar)}
-                sub={c.paySoFarSub.replace('{months}', f.nf(target?.monthsOnAssignment ?? 0, 1).replace(/[,.]0$/, ''))} />
+                sub={c.paySoFarSub.replace('{months}', f.short(target?.monthsOnAssignment ?? 0))} />
             )}
           </div>
           <div className="mt-4 space-y-3">
             <div>
               <div className="text-[12px] mb-1" style={{ color: 'var(--text-2)' }}>{c.payBarNow}</div>
-              <FlexBar segs={bar(p.now)} fmt={(v) => `${f.nf(v, 1)} kr`} legendFmt={(v) => `${f.nf(v)} kr`} />
+              <FlexBar segs={bar(p.now)} fmt={(v) => f.per100(v)} legendFmt={(v) => f.per100(v, 0)} />
             </div>
             {p.target && (
               <div>
                 <div className="text-[12px] mb-1" style={{ color: 'var(--text-2)' }}>{c.payBarTarget}</div>
-                <FlexBar segs={bar(p.target)} fmt={(v) => `${f.nf(v, 1)} kr`} legendFmt={(v) => `${f.nf(v)} kr`} />
+                <FlexBar segs={bar(p.target)} fmt={(v) => f.per100(v)} legendFmt={(v) => f.per100(v, 0)} />
               </div>
             )}
           </div>
@@ -195,7 +202,6 @@ function SalaryScale({ now, target, market, extra, estimates }: {
   const { t } = useFinance();
   const c = t.companyModel;
   const f = useCompanyFormat();
-  const k = (v: number) => `${f.nf(v / 1000)}k`;
   const marks: Mark[] = [
     { key: 'now', value: now, label: c.axisNow, color: 'var(--brass)', strong: true },
     ...(target ? [{ key: 'target', value: target, label: c.payScaleTarget, color: 'var(--teal)', strong: true }] : []),
@@ -204,19 +210,15 @@ function SalaryScale({ now, target, market, extra, estimates }: {
     ...(estimates?.fair != null ? [{ key: 'fair', value: estimates.fair, label: c.axisFair, color: 'var(--forest-light)', estimate: true }] : []),
     ...(estimates?.ceiling != null ? [{ key: 'ceiling', value: estimates.ceiling, label: c.axisCeiling, color: 'var(--rust)', estimate: true }] : []),
   ].filter((m) => m.value > 0);
-  const values = [...marks.map((m) => m.value), ...(market.band ? [market.band.low, market.band.high] : [])];
-  const lo0 = Math.min(...values);
-  const hi0 = Math.max(...values);
-  const pad = Math.max(50_000, (hi0 - lo0) * 0.15);
-  const lo = Math.max(0, Math.floor((lo0 - pad) / 50_000) * 50_000);
-  const hi = Math.ceil((hi0 + pad) / 50_000) * 50_000;
-  const x = (v: number) => (hi > lo ? (v - lo) / (hi - lo) * 100 : 50);
+  // Nothing to place: no salary on the salary page, no target and no market figure.
+  if (!marks.length) return null;
+  const { lo, hi, x } = salaryAxis([...marks.map((m) => m.value), market.band?.low, market.band?.high]);
   // Rows: a label takes about 1 % per 1.6 characters of a 640 px wide axis.
   const sorted = [...marks].sort((a, b) => a.value - b.value);
   const ends: number[] = [];
   const row = new Map<string, number>();
   for (const m of sorted) {
-    const text = `${m.label} ${k(m.value)}`;
+    const text = `${m.label} ${f.k(m.value)}`;
     const w = text.length * 1.15 + 3;
     const start = x(m.value) - w / 2;
     let r = 0;
@@ -243,13 +245,13 @@ function SalaryScale({ now, target, market, extra, estimates }: {
           <div key={m.key}>
             <div className="absolute w-0 -translate-x-1/2" style={{ left: `${x(m.value)}%`, top: top + 14, height: axisTop - top - 12, borderLeft: `${m.estimate ? '1.5px dashed' : '1.5px solid'} ${m.color}` }} />
             <div data-testid={`pay-mark-${m.key}`} className="absolute -translate-x-1/2 whitespace-nowrap text-[12px] flex items-center gap-1" style={{ left: `${Math.min(92, Math.max(8, x(m.value)))}%`, top, color: m.color, fontWeight: m.strong ? 600 : 400 }}>
-              {m.label} {k(m.value)}{m.estimate && <BlockChip>◌</BlockChip>}
+              {m.label} {f.k(m.value)}{m.estimate && <BlockChip>◌</BlockChip>}
             </div>
           </div>
         );
       })}
-      <div className="absolute left-0 text-[11px] font-mono" style={{ top: axisTop + 10, color: 'var(--text-3)' }}>{c.millions.replace('{v}', f.nf(lo / 1e6, 2))}</div>
-      <div className="absolute right-0 text-[11px] font-mono" style={{ top: axisTop + 10, color: 'var(--text-3)' }}>{c.millions.replace('{v}', f.nf(hi / 1e6, 2))}</div>
+      <div className="absolute left-0 text-[11px] font-mono" style={{ top: axisTop + 10, color: 'var(--text-3)' }}>{f.mill(lo, 2)}</div>
+      <div className="absolute right-0 text-[11px] font-mono" style={{ top: axisTop + 10, color: 'var(--text-3)' }}>{f.mill(hi, 2)}</div>
     </div>
   );
 }

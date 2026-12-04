@@ -3,11 +3,12 @@ import { RotateCcw } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   youEconomics, TARGET_MARGIN_RANGE,
-  type CompanyModel, type CompanyContext, type CompanyResult, type YouBreakdownPart,
+  type CompanyModel, type CompanyContext, type CompanyResult, type YouBreakdownPart, type YouEconomics,
 } from '../lib/companyCost';
 import { companyRanges, SMALL_SWING_KR, type Range } from '../lib/companyRanges';
 import { MARKET_WAGE_GROWTH_PCT, STYRK_CODES, isStyrkCode } from '../lib/marketWage';
 import type { MarketWageState } from '../hooks/useMarketWage';
+import { salaryAxis } from '../lib/salaryAxis';
 import { accountsStatus } from '../lib/companyCalibrate';
 import { ACCOUNTS_CARD_ANCHOR, BasisTag } from './CompanyAccountsCard';
 import { Card } from './ui/Card';
@@ -15,6 +16,7 @@ import { SectionLabel } from './ui/SectionLabel';
 import { NumberRow } from './ui/NumberRow';
 import { Button } from './ui/Button';
 import { useBlockNav } from './companyBlockNav';
+import { useCompanyFormat } from './companyFormat';
 
 /** Fill `{key}` slots in a translated string with React nodes. */
 function fill(template: string, values: Record<string, ReactNode>): ReactNode[] {
@@ -48,11 +50,6 @@ interface AxisMarker {
   labelTop?: number;
 }
 
-/** Round tick step for a salary axis span: at most 5 intervals. */
-function tickStep(span: number): number {
-  return [50_000, 100_000, 200_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000].find((s) => span / s <= 5) ?? 10_000_000;
-}
-
 /**
  * The top card of Avansert: what the company keeps on you, the fair salary, the
  * one-year kroner bar and the salary axis with a "what if" slider. All numbers
@@ -64,30 +61,27 @@ function tickStep(span: number): number {
 export const COMPANY_TOP_ANCHOR = 'company-top';
 
 export function CompanyMeCard({
-  model, setModel, ctx, result, market: marketPay,
+  model, setModel, ctx, result, atNow, market: marketPay,
 }: {
   model: CompanyModel;
   setModel: Dispatch<SetStateAction<CompanyModel>>;
   ctx: CompanyContext;
   result: CompanyResult;
+  /** youEconomics at your real salary, from the panel. Fair salary, ceiling and the ranges do not depend on the "what if" salary. */
+  atNow: YouEconomics;
   /** SSB market pay for the model's occupation (useMarketWage), fetched once by the panel. */
   market: MarketWageState;
 }) {
-  const { t, lang, region, formatCurrencyShort } = useFinance();
+  const { t, region } = useFinance();
   const nav = useBlockNav();
   const c = t.companyModel;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
-  const nf = (v: number, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
-  const kr = formatCurrencyShort;
-  const k = (v: number) => `${v < 0 ? '−' : ''}${nf(Math.abs(v) / 1000)}k`;
-  const mill = (v: number) => c.millions.replace('{v}', `${v < 0 ? '−' : ''}${nf(Math.abs(v) / 1e6, 2)}`);
+  const { nf, kr, k, ...f } = useCompanyFormat();
+  const mill = (v: number) => f.mill(v, 2);
   const b = (v: ReactNode) => <b className="font-mono font-medium" style={{ color: 'var(--text-1)' }}>{v}</b>;
 
   const now = result.you.gross;
   const [whatIf, setWhatIf] = useState<number | null>(null);
   const gross = whatIf ?? now;
-  // Fair salary, ceiling and the ranges do not depend on the "what if" salary: solve them once per model.
-  const atNow = useMemo(() => youEconomics(model, ctx, result), [model, ctx, result]);
   const y = whatIf == null ? atNow : youEconomics(model, ctx, result, whatIf, atNow);
   const fair = y.fairGross;
   const ceiling = y.ceilingGross;
@@ -143,15 +137,7 @@ export function CompanyMeCard({
 
   // ── Salary axis: its range comes from now, fair, ceiling and market (not the slider) ──
   const band = hasWidth(fairRange) ? fairRange : null;
-  const anchors = [now, fair, ceiling, band?.low, band?.high, mkt].filter((v): v is number => v != null && v > 0);
-  const span0 = anchors.length ? Math.max(...anchors) - Math.min(...anchors) : 0;
-  const pad = Math.max(100_000, span0 * 0.25);
-  const step = tickStep(anchors.length ? span0 + 2 * pad : 1_000_000);
-  const lo = anchors.length ? Math.max(0, Math.floor((Math.min(...anchors) - pad) / step) * step) : 0;
-  const hi = anchors.length ? Math.ceil((Math.max(...anchors) + pad) / step) * step : 1_000_000;
-  const x = (v: number) => (hi > lo ? (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * 100 : 0);
-  const ticks: number[] = [];
-  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(v);
+  const { lo, hi, ticks, x } = salaryAxis([now, fair, ceiling, band?.low, band?.high, mkt]);
   // One marker per line. "Marked" sits above with "Tak"; its label moves up a row when the two would overlap.
   const mktShown = mkt != null ? round10k(mkt) : null;
   const marketStacked = mkt != null && ceiling != null && Math.abs(x(mkt) - x(ceiling)) < 22;
@@ -334,7 +320,7 @@ export function CompanyMeCard({
             {/* Every other label on a phone, so they do not overlap. */}
             <div
               className={`absolute top-[10px] -translate-x-1/2 text-[11px] font-mono whitespace-nowrap ${i % 2 ? 'hidden sm:block' : ''} ${
-                i === 0 ? 'max-sm:translate-x-0' : i === ticks.length - 1 ? 'max-sm:-translate-x-full' : ''}`} style={{ color: 'var(--text-3)' }}>{c.millions.replace('{v}', nf(v / 1e6, 1))}</div>
+                i === 0 ? 'max-sm:translate-x-0' : i === ticks.length - 1 ? 'max-sm:-translate-x-full' : ''}`} style={{ color: 'var(--text-3)' }}>{f.mill(v)}</div>
           </div>
         ))}
         {markers.map((m) => (

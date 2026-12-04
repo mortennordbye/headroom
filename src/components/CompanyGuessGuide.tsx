@@ -28,14 +28,16 @@ export function CompanyGuessGuide({ rows }: { rows: GuideRow[] }) {
   const f = useCompanyFormat();
   const nav = useBlockNav();
 
-  const bare = (row: GuideRow, v: number) => (row.unit === 'kr' ? f.nf(Math.round(v / 1000) * 1000) : row.unit === 'krPerHour' ? f.nf(v) : f.nf(v, 1).replace(/[,.]0$/, ''));
+  const round1000 = (v: number) => Math.round(v / 1000) * 1000;
+  // A band's low end without its unit; the high end carries it.
+  const bare = (row: GuideRow, v: number) => (row.unit === 'kr' ? f.nf(round1000(v)) : row.unit === 'krPerHour' ? f.nf(v) : f.short(v));
   const show = (row: GuideRow, v: number) => {
     switch (row.unit) {
-      case 'krPerHour': return `${f.nf(v)} kr/${t.common.hourUnit}`;
+      case 'krPerHour': return f.perHour(v);
       case 'kr': return f.kr(v);
-      case 'fte': return `${f.fte(v)} ${c.unitFte}`;
-      case 'days': return f.nf(v, 1).replace(/[,.]0$/, '');
-      default: return `${f.nf(v, 1).replace(/[,.]0$/, '')} %`;
+      case 'fte': return `${f.short(v)} ${c.unitFte}`;
+      case 'days': return f.short(v);
+      default: return `${f.short(v)} %`;
     }
   };
 
@@ -58,10 +60,10 @@ export function CompanyGuessGuide({ rows }: { rows: GuideRow[] }) {
               <div className="font-mono tabular-nums">
                 <div className="text-[16px] font-semibold" style={{ color: 'var(--text-1)' }}>{show(row, row.value)}</div>
                 {row.key === 'billable' && (
-                  <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{c.guideBenchCounted.replace('{v}', f.nf(row.compared, 1).replace(/[,.]0$/, ''))}</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{c.guideBenchCounted.replace('{v}', f.short(row.compared))}</div>
                 )}
               </div>
-              <div>{row.band && <RangeBar row={row} caption={c.guideBand.replace('{lo}', bare(row, row.band[0])).replace('{hi}', row.unit === 'kr' ? `${bare(row, row.band[1])} kr` : show(row, row.band[1]))} />}</div>
+              <div>{row.band && <RangeBar row={row} caption={c.guideBand.replace('{lo}', bare(row, row.band[0])).replace('{hi}', row.unit === 'kr' ? f.kr(round1000(row.band[1])) : show(row, row.band[1]))} />}</div>
               <div className="min-w-0">
                 <BlockChip tone={VERDICT_TONE[row.verdict]}>{c.guideVerdicts[row.verdict]}</BlockChip>
                 <p className="mt-1 text-[12px]" style={{ color: 'var(--text-2)' }}>{text.rule}</p>

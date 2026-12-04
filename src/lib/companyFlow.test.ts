@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { calcCompany, personCostParts, DEFAULT_COMPANY_MODEL, type CompanyContext, type CompanyModel } from './companyCost';
+import { calcCompany, personCostParts, youEconomics, DEFAULT_COMPANY_MODEL, type CompanyContext, type CompanyModel } from './companyCost';
 import {
-  companyFlow, costParts, flowGraph, guessGuide, guideCounts, ownerShares, payComparison, revenueEquation, runningCostReference, GUIDE_BANDS, RECIPIENTS,
+  companyFlow, costParts, flowGraph, guessGuide, guideCounts, ownerShares, ownersPctTotal, payComparison, revenueEquation, runningCostReference, GUIDE_BANDS, RECIPIENTS,
 } from './companyFlow';
 import { DEFAULT_EMPLOYER_COST_CONFIG } from './employerCost';
-import { QUICK_DEFAULTS } from './companySetup';
+import {
+  buildModelFromAnswers, QUICK_DEFAULTS, QUICK_KR_COURSES, QUICK_KR_EVENTS, QUICK_KR_INSURANCE, QUICK_KR_IT, QUICK_KR_PER_DESK,
+  QUICK_KR_PER_TRIP, QUICK_KR_SERVICES, QUICK_OTP_ADMIN_PCT,
+} from './companySetup';
 import type { CompanyAccounts } from './companyAccounts';
 
 const ctx: CompanyContext = {
@@ -138,9 +141,19 @@ describe('ownerShares', () => {
     expect(o.ownersUnlisted).toBeCloseTo(r.payout * 0.05, 6);
   });
 
-  it('gives no unlisted part when the shares add up to more than 100 %', () => {
-    const m = model({ payoutPct: 50, owners: [{ name: 'A', pct: 80, kind: 'company' }, { name: 'B', pct: 40, kind: 'company' }] });
-    expect(ownerShares(m, calcCompany(m, ctx), 2026).ownersUnlisted).toBe(0);
+  it('scales shares that add up to more than 100 % down to 100 %, so the owners get the dividend and no more', () => {
+    const m = model({ payoutPct: 50, owners: [{ name: 'A', pct: 60, kind: 'company' }, { name: 'B', pct: 60, kind: 'company' }] });
+    const r = calcCompany(m, ctx);
+    const o = ownerShares(m, r, 2026);
+    expect(ownersPctTotal(m)).toBe(120);
+    expect(o.ownersUnlisted).toBe(0);
+    expect(o.owners[0].pct).toBe(60);
+    expect(o.owners[0].amount).toBeCloseTo(r.payout / 2, 6);
+    expect(total(o.owners.map((x) => ({ value: x.amount })))).toBeCloseTo(r.payout, 6);
+    // The flow still balances: the owners' node holds the dividend exactly.
+    const g = flowGraph(companyFlow(m, ctx, r), revenueEquation(r))!;
+    const owners = g.nodes.findIndex((n) => n.id === 'recipient-owners');
+    expect(total(g.links.filter((l) => l.source === owners))).toBeCloseTo(r.payout, 4);
   });
 });
 
@@ -212,8 +225,17 @@ describe('guessGuide', () => {
     expect(guessGuide(model(), ctx).some((x) => x.key === 'markup')).toBe(false);
     const rows = guessGuide(model({ resale: { cost: 1_000_000, markupPct: 25 } }), ctx);
     expect(row(rows, 'markup').verdict).toBe('high');
-    const ref = runningCostReference();
+    const ref = runningCostReference(ctx);
     expect(row(rows, 'running').band).toEqual([ref * GUIDE_BANDS.runningFactor[0], ref * GUIDE_BANDS.runningFactor[1]]);
+  });
+
+  it('takes the running-cost reference from the model the quick setup builds, trips included', () => {
+    const r = calcCompany(buildModelFromAnswers(QUICK_DEFAULTS, DEFAULT_COMPANY_MODEL), ctx);
+    expect(runningCostReference(ctx)).toBeCloseTo(r.linesTotal / r.heads, 6);
+    // One desk, the per-head lines with the default trips, and the OTP admin share of the salaries.
+    const perHead = QUICK_KR_PER_DESK + QUICK_KR_IT + QUICK_KR_INSURANCE + QUICK_DEFAULTS.tripsPerYear * QUICK_KR_PER_TRIP
+      + QUICK_KR_EVENTS + QUICK_KR_COURSES + QUICK_KR_SERVICES;
+    expect(runningCostReference(ctx)).toBeCloseTo(perHead + r.salaryTotal / r.heads * QUICK_OTP_ADMIN_PCT / 100, 6);
   });
 
   it('counts typical values and values outside their band', () => {
@@ -247,6 +269,18 @@ describe('payComparison', () => {
     expect(p.change!.hours).toBeCloseTo(p.change!.cost / p.billedPerHour, 6);
     expect(p.change!.weeks).toBeCloseTo(p.change!.hours / 37.5, 6);
     expect(p.billedSoFar).toBeCloseTo(p.revenue / 2, 6);
+  });
+
+  it('reads today from youEconomics, and gives the same with or without it passed in', () => {
+    const m = model({ salaryTarget: { gross: 868_000 } });
+    const r = calcCompany(m, ctx);
+    const y = youEconomics(m, ctx, r);
+    const p = payComparison(m, ctx, r, y);
+    expect(p).toEqual(payComparison(m, ctx, r));
+    expect(p.revenue).toBe(y.revenue);
+    expect(p.now.cost).toBe(y.ownCost);
+    expect(p.now.per100).toBe(y.salarySharePct);
+    expect(p.target!.per100).toBeCloseTo(youEconomics(m, ctx, r, 868_000).salarySharePct, 9);
   });
 
   it('has no target and no "so far" without them', () => {

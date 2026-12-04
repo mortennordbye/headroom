@@ -82,7 +82,7 @@ export interface CompanyModel {
   costs: CompanyCostLine[];
   bonus: { poolPct: number; includesHolidayPay: boolean };
   levers: CompanyLevers;
-  /** Target margin on you for "Rimelig lønn", %. Null or missing: the company margin before bonus. */
+  /** Target margin on you for "Rimelig lønn", %. Null or missing: the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** You, where you differ from your group: billable share (of available hours) and list rate. */
   self?: CompanySelf;
@@ -170,8 +170,15 @@ export const BONUS_POOL_MAX_PCT = 50;
 /** Range of a stored target margin on you, %. */
 export const TARGET_MARGIN_RANGE = { min: 0, max: 60 } as const;
 
-/** Upper limit of the mark-up on resold subcontractors, %. */
+/** Upper limit of the mark-up on resold subcontractors, %, and the mark-up a new resale starts at. */
 export const RESALE_MARKUP_MAX_PCT = 200;
+export const DEFAULT_RESALE_MARKUP_PCT = 10;
+/**
+ * Ceiling on a company-level amount in kr (resale cost, depreciation, net
+ * finance, a target salary, a market figure): far above any real company, and
+ * low enough that the sums stay finite.
+ */
+export const COMPANY_KR_MAX = 1e12;
 /** Most owners (and holdings per owner) and extra market figures the model keeps; longest name. */
 export const MAX_OWNERS = 20;
 export const MAX_MARKET_FIGURES = 10;
@@ -383,7 +390,7 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
   const pretax = ebit - interest;
   const tax = Math.max(0, pretax) * corporateTaxPct(ctx.year) / 100;
   const afterTax = pretax - tax;
-  const payout = Math.max(0, afterTax) * clamp(model.payoutPct ?? 0, 0, 100) / 100;
+  const payout = Math.max(0, afterTax) * (clamp(model.payoutPct ?? 0, 0, 100) / 100);
 
   const self = groups.find((g) => g.id === model.selfGroupId);
   // You: your group, with your own billable share and rate where set, and the same levers.
@@ -453,10 +460,11 @@ export interface YouEconomics {
   share: number;          // your share of the overhead pool
   keep: number;           // revenue − own cost − share
   keepPct: number;        // keep / revenue
+  /** The consulting margin before bonus: without resale and depreciation, which are not in `share`. */
   companyPreBonusMarginPct: number;
   targetMarginPct: number;
   targetIsCompany: boolean;
-  /** The company margin before bonus is 0 or below, so the default target is 0 (fair salary = ceiling). */
+  /** The consulting margin before bonus is 0 or below, so the default target is 0 (fair salary = ceiling). */
   targetClamped: boolean;
   fairGross: number | null;     // gross where keep % = target
   ceilingGross: number | null;  // gross where keep = 0
@@ -491,9 +499,10 @@ function solveGross(f: (g: number) => number): number | null {
  *
  * Keep = your revenue − (own cost + your share of the pool). Your salary is
  * not in the groups, so revenue and share do not change with it. Fair salary
- * is the gross where keep / revenue = the target margin (default: the company
- * margin before bonus, so an average consultant's fair salary is the group's
- * average salary). Ceiling is the gross where keep = 0.
+ * is the gross where keep / revenue = the target margin (default: the consulting
+ * margin before bonus, without resale and depreciation, so an average
+ * consultant's fair salary is the group's average salary). Ceiling is the gross
+ * where keep = 0.
  *
  * `solved` passes fair salary and ceiling from an earlier call on the same
  * model and context, so a "what if" salary does not solve them again.
@@ -511,7 +520,10 @@ export function youEconomics(
   const ownCost = personCost(g0, ctx);
   const keep = revenue - ownCost - share;
 
-  const companyPreBonusMarginPct = div(r.preBonus, r.revenue) * 100;
+  // The default target is the consulting margin before bonus. Resale and depreciation are not in your
+  // share of the pool, so with them in the margin they would move the fair salary but not your keep.
+  const consultingPreBonus = r.preBonus - (r.resaleRevenue - r.resaleCost) + r.depreciation;
+  const companyPreBonusMarginPct = div(consultingPreBonus, r.consultingRevenue) * 100;
   const stored = model.targetMarginPct;
   const targetIsCompany = stored == null || !Number.isFinite(stored);
   // A target below 0 would put the fair salary above the ceiling, so the default stops at 0.
@@ -776,7 +788,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
   const lv = isObj(v.leave) ? v.leave : null;
   const rs = isObj(v.resale) ? v.resale : null;
   const st = isObj(v.salaryTarget) ? v.salaryTarget : null;
-  const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = Infinity) => {
+  const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = COMPANY_KR_MAX) => {
     const n = coerceNumber(v[key]);
     return n === undefined ? {} : { [key]: clamp(n, 0, hi) };
   };
@@ -790,7 +802,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
     : null;
   const months = st ? coerceNumber(st.monthsOnAssignment) : undefined;
   const market = st && Array.isArray(st.market)
-    ? st.market.filter(isObj).slice(0, MAX_MARKET_FIGURES).map((x) => ({ label: str(x.label, '').slice(0, MAX_NAME), value: num(x.value, 0, 0) }))
+    ? st.market.filter(isObj).slice(0, MAX_MARKET_FIGURES).map((x) => ({ label: str(x.label, '').slice(0, MAX_NAME), value: num(x.value, 0, 0, COMPANY_KR_MAX) }))
     : [];
   return {
     mode: v.mode === 'advanced' ? 'advanced' : 'simple',
@@ -816,14 +828,14 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
     ...(isObj(v.market) && isStyrkCode(v.market.styrk) ? { market: { styrk: v.market.styrk } } : {}),
     ...(accounts ? { accounts } : {}),
     ...(lv ? { leave: { count: num(lv.count, 0, 0, 100_000), fullPay: typeof lv.fullPay === 'boolean' ? lv.fullPay : true } } : {}),
-    ...(rs ? { resale: { cost: num(rs.cost, 0, 0), markupPct: num(rs.markupPct, 0, 0, RESALE_MARKUP_MAX_PCT) } } : {}),
+    ...(rs ? { resale: { cost: num(rs.cost, 0, 0, COMPANY_KR_MAX), markupPct: num(rs.markupPct, 0, 0, RESALE_MARKUP_MAX_PCT) } } : {}),
     ...optional('depreciation'),
     ...optional('financeNet'),
     ...optional('payoutPct', 100),
     ...(owners ? { owners } : {}),
     ...(st ? {
       salaryTarget: {
-        gross: num(st.gross, 0, 0),
+        gross: num(st.gross, 0, 0, COMPANY_KR_MAX),
         ...(months !== undefined ? { monthsOnAssignment: clamp(months, 0, 12) } : {}),
         ...(market.length ? { market } : {}),
       },

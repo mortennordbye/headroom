@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calcCompany, companyHours, hourWaterfall, breakEvenUtilization, utilizationCurve, applyLevers,
-  sanitizeCompanyModel, ensureDeliverySelf, calculatorInputs, youEconomics, isOfficeLine, isBenchGroup, DEFAULT_COMPANY_MODEL, NEUTRAL_LEVERS,
+  sanitizeCompanyModel, ensureDeliverySelf, calculatorInputs, youEconomics, isOfficeLine, isBenchGroup, DEFAULT_COMPANY_MODEL, NEUTRAL_LEVERS, COMPANY_KR_MAX, RESALE_MARKUP_MAX_PCT,
   type CompanyModel, type CompanyContext, type CompanyResult,
 } from './companyCost';
 import {
@@ -404,6 +404,17 @@ describe('youEconomics: what the company earns on you', () => {
     expect(Math.abs(y.fairGross! - 820_000)).toBeLessThan(1);
   });
 
+  it('depreciation and resold subcontractors do not move the default fair salary', () => {
+    const y0 = run(avgModel());
+    for (const patch of [{ depreciation: 2_000_000 }, { resale: { cost: 5_000_000, markupPct: 10 } }, { resale: { cost: 5_000_000, markupPct: 0 } }]) {
+      const y = run(avgModel(patch));
+      // Neither is in your share of the pool, so neither moves your keep or the target margin.
+      expect(y.keep).toBeCloseTo(y0.keep, 6);
+      expect(y.companyPreBonusMarginPct).toBeCloseTo(y0.companyPreBonusMarginPct, 9);
+      expect(y.fairGross!).toBeCloseTo(y0.fairGross!, 3);
+    }
+  });
+
   it('the fair salary and the pool do not depend on your own gross', () => {
     const avg = calcCompany(avgModel(), avgCtx);
     for (const ownGross of [600_000, 1_100_000]) {
@@ -749,5 +760,23 @@ describe('calcCompany: subcontractors, depreciation, finance and payout', () => 
     expect(m.salaryTarget).toEqual({ gross: 1_000_000, monthsOnAssignment: 12, market: [{ label: 'Fagforening', value: 1_100_000 }] });
     expect(sanitizeCompanyModel(m)).toEqual(m);
     expect(allFinite(calcCompany(m, ctx))).toBe(true);
+  });
+
+  it('the sanitizer caps the kr amounts, so even the highest mark-up keeps the result finite', () => {
+    const huge = 1e308;
+    const m = sanitizeCompanyModel({
+      ...structuredClone(DEFAULT_COMPANY_MODEL),
+      resale: { cost: huge, markupPct: RESALE_MARKUP_MAX_PCT },
+      depreciation: huge,
+      financeNet: huge,
+      payoutPct: 100,
+      salaryTarget: { gross: huge, market: [{ label: 'X', value: huge }] },
+    });
+    expect(m.resale!.cost).toBe(COMPANY_KR_MAX);
+    expect(m.depreciation).toBe(COMPANY_KR_MAX);
+    expect(m.financeNet).toBe(COMPANY_KR_MAX);
+    expect(m.salaryTarget).toEqual({ gross: COMPANY_KR_MAX, market: [{ label: 'X', value: COMPANY_KR_MAX }] });
+    expect(allFinite(calcCompany(m, ctx))).toBe(true);
+    expect(allFinite(calcCompany({ ...m, financeNet: 0, depreciation: 0 }, ctx))).toBe(true);
   });
 });

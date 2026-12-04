@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { accountsMatch, accountsResaleSharePct, resaleCostFromAccounts, accountsWarnings, compareWithAccounts, consultingRevenue, parseBrregResponse, sanitizeAccounts, withoutFit, type CompanyAccounts } from './companyAccounts';
+import { accountsMatch, accountsResaleSharePct, filedTax, resaleCostFromAccounts, accountsWarnings, compareWithAccounts, consultingRevenue, parseBrregResponse, sanitizeAccounts, withoutFit, type CompanyAccounts } from './companyAccounts';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { calibrateBlocker } from './companyCalibrate';
 import { buildModelFromAnswers, QUICK_DEFAULTS } from './companySetup';
@@ -184,5 +184,19 @@ describe('resaleCostFromAccounts', () => {
     expect(resaleCostFromAccounts(acc(), 0, 10)).toBe(0);
     expect(resaleCostFromAccounts(acc(), Number.NaN, Number.NaN)).toBe(0);
     expect(resaleCostFromAccounts(acc(), 150, 0)).toBe(80_000_000);
+  });
+});
+
+describe('filedTax', () => {
+  it('is the result before tax less the year\'s result', () => {
+    expect(filedTax({ resultBeforeTax: 10_000_000, annualResult: 7_800_000 })).toBe(2_200_000);
+    // A tax income (a loss carried forward) gives a negative tax.
+    expect(filedTax({ resultBeforeTax: -1_000_000, annualResult: -780_000 })).toBe(-220_000);
+  });
+
+  it('is null when either figure is not filed', () => {
+    expect(filedTax({ resultBeforeTax: 10_000_000 })).toBeNull();
+    expect(filedTax({ annualResult: 7_800_000 })).toBeNull();
+    expect(filedTax({})).toBeNull();
   });
 });
