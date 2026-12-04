@@ -3,6 +3,7 @@ import { isValidOrgnr as serverIsValidOrgnr } from '../../server/brreg.js';
 import {
   isValidOrgnr,
   parseLocaleNumber,
+  parsePositiveNumber,
   isNonNegativeNumber,
   isFiniteNumber,
   isValidYearMonth,
@@ -93,5 +94,18 @@ describe('isValidOrgnr', () => {
         expect(serverIsValidOrgnr(s), s).toBe(isValidOrgnr(s));
       }
     }
+  });
+});
+
+describe('parsePositiveNumber', () => {
+  it('returns the number for zero and positive input, with a decimal comma', () => {
+    expect(parsePositiveNumber('0')).toBe(0);
+    expect(parsePositiveNumber('123')).toBe(123);
+    expect(parsePositiveNumber('4,5')).toBe(4.5);
+  });
+  it('returns null for negative or non-numeric input', () => {
+    expect(parsePositiveNumber('-1')).toBeNull();
+    expect(parsePositiveNumber('')).toBeNull();
+    expect(parsePositiveNumber('4,5kr')).toBeNull();
   });
 });
