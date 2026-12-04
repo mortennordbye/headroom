@@ -25,6 +25,7 @@ import { DeltaChip } from '../../components/ui/DeltaChip';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import EditModal from '../../components/EditModal';
 import ConfirmModal from '../../components/ConfirmModal';
+import { intlLocale } from '../../i18n/locale';
 
 // Rows shown before "Show all" in each table.
 const PREVIEW_ROWS = 10;
@@ -246,7 +247,7 @@ const MarketPanel: React.FC = () => {
   const confidence = valuation ? valuationConfidence(valuation, asOfDay) : null;
   const chartData = history.map((p) => ({ ...p, range: [p.low, p.high] as [number, number] }));
   const monthLabel = (m: string) =>
-    new Date(`${m}-01T00:00:00`).toLocaleDateString(lang === 'nb' ? 'nb-NO' : 'en-GB', { month: 'short', year: '2-digit' });
+    new Date(`${m}-01T00:00:00`).toLocaleDateString(intlLocale(lang), { month: 'short', year: '2-digit' });
   const weightOf = new Map(valuation?.comps.map((c) => [saleKey(c), c.weight]) ?? []);
   const used = new Set(weightOf.keys());
   const ssbEstimate = estimatedPropertyValue(size, kvmpris?.latestPrice);
@@ -409,7 +410,7 @@ const MarketPanel: React.FC = () => {
               {confidence && (
                 <p className="text-[12px] -mt-1" style={{ color: 'var(--text-3)' }}>
                   {mk.confidenceDetail
-                    .replace('{count}', confidence.effectiveCount.toLocaleString(lang === 'nb' ? 'nb-NO' : 'en-GB'))
+                    .replace('{count}', confidence.effectiveCount.toLocaleString(intlLocale(lang)))
                     .replace('{months}', String(Math.round(confidence.newestMonths)))
                     .replace('{spread}', String(Math.round(confidence.spreadPct)))}
                 </p>

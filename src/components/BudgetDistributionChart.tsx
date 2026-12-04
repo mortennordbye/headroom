@@ -3,6 +3,7 @@ import { useFinance } from '../context/FinanceContext';
 import type { ExpenseType, FixedExpense } from '../context/FinanceContext';
 import { calcExpenseDistribution, formatShare } from '../lib/expenseDistribution';
 import { ProgressBar } from './ui';
+import { intlLocale } from '../i18n/locale';
 
 interface Props {
   expenses: FixedExpense[];
@@ -26,7 +27,7 @@ export default function BudgetDistributionChart({ expenses, expenseColor }: Prop
     return <p className="py-8 text-center text-[13px]" style={{ color: 'var(--text-3)' }}>{copy.empty}</p>;
   }
 
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   // With nothing to divide by, a dash says "no share" where 0 % would read as a figure.
   const share = (value: number) => (d.total > 0 ? formatShare(value, locale) : '–');
   const canFold = d.hiddenRows.length > 0;

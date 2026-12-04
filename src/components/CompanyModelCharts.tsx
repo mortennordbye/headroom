@@ -9,6 +9,7 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { niceTicks } from '../lib/format';
 import type { HourWaterfall, CurvePoint } from '../lib/companyCost';
+import { intlLocale } from '../i18n/locale';
 
 const NARROW = '(max-width: 639px)';
 const subscribeNarrow = (cb: () => void) => {
@@ -36,7 +37,7 @@ export function HourWaterfallChart({ w, salaryHint, realizationPct }: { w: HourW
   const c = t.companyModel;
   const reduced = useReducedMotion();
   const narrow = useNarrow();
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   const nf = (v: number) => Math.round(Math.abs(v)).toLocaleString(locale);
   const signed = (v: number) => `${v < 0 ? '−' : '+'}${nf(v)}`;
 
@@ -132,7 +133,7 @@ export function UtilizationCurveChart({
   const { t, lang, formatCurrencyShort } = useFinance();
   const c = t.companyModel;
   const reduced = useReducedMotion();
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   const values = points.flatMap((p) => [p.ebit, p.baselineEbit]);
   const yTicks = niceTicks(Math.min(...values), Math.max(...values));
   const lo = yTicks[0];

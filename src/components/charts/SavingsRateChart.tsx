@@ -2,13 +2,13 @@ import { useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
 import { lastNMonthKeys } from '../../lib/date';
 import { targetRateOfIncome, planSavingsRateSeries } from '../../lib/savingsRate';
+import { dateFnsLocale } from '../../i18n/locale';
 
 /**
  * Monthly savings capacity as a rate: the share of income left after the
@@ -26,7 +26,7 @@ export default function SavingsRateChart() {
     savingsTargetPercent, savingsContributions, planSavingsContributions, paydownPrincipal,
   } = useFinance();
   const reduced = useReducedMotion();
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const data = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, 12);

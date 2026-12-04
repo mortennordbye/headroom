@@ -1,7 +1,6 @@
 import { useState, createElement } from 'react';
 import { Link } from 'react-router';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { Home, Plus, Edit2, Trash2, Clock, Building2, Building, Warehouse, TreePine, MapPin, type LucideIcon } from 'lucide-react';
 import { useFinance, type Residence, type PropertyType, type DwellingType } from '../context/FinanceContext';
 import EditModal, { type ModalField } from './EditModal';
@@ -10,6 +9,7 @@ import { normalizeMonthOrDay } from '../lib/dateInput';
 import { currentResidence, residenceMetrics, sortResidences } from '../lib/property';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
+import { dateFnsLocale } from '../i18n/locale';
 
 const num = (s: string): number | undefined => {
   const n = parseLocaleNumber(s);
@@ -19,7 +19,7 @@ const num = (s: string): number | undefined => {
 /** Format a 'YYYY-MM' or 'YYYY-MM-DD' key for display, showing the day when set. */
 function useDateFormatter() {
   const { lang } = useFinance();
-  const locale = lang === 'nb' ? nb : enUS;
+  const locale = dateFnsLocale(lang);
   return (key?: string | null): string => {
     if (!key) return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return format(parse(key, 'yyyy-MM-dd', new Date()), 'd. MMM yyyy', { locale });

@@ -75,7 +75,7 @@ import { SectionLabel } from '../components/ui/SectionLabel';
 import SecondHomePanel from './bolig/SecondHomePanel';
 import MarketPanel from './bolig/MarketPanel';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
+import { dateFnsLocale } from '../i18n/locale';
 
 interface ModalConfig {
   title: string;
@@ -427,7 +427,7 @@ const BoligPage: React.FC = () => {
   const fmtNum = (n: number) => formatCurrency(Math.round(n));
   const fmtPct = (n: number) => `${n.toFixed(2)}%`;
   const fmtMonthKey = (key?: string | null) =>
-    key ? format(parse(key.slice(0, 7), 'yyyy-MM', new Date()), 'MMM yyyy', { locale: lang === 'nb' ? nb : enUS }) : '';
+    key ? format(parse(key.slice(0, 7), 'yyyy-MM', new Date()), 'MMM yyyy', { locale: dateFnsLocale(lang) }) : '';
 
   // Payoff date + term elapsed/remaining, derived from the loan's start month.
   const loanTL = loanTimeline(homeowner.startDate, remainingMonths / 12, hist.activeKey);

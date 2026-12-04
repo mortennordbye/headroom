@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDistanceToNow } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { MessageSquare } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import type { CompanyModel } from '../lib/companyCost';
 import { RESTORE_POINTS_ANCHOR, type Revision } from './RestorePointsCard';
+import { dateFnsLocale } from '../i18n/locale';
 
 /**
  * "Endret fra chat": a small pill when the newest revision that changed
@@ -55,7 +55,7 @@ export function CompanyChatPill({ model }: { model: CompanyModel }) {
   }, [model, demoMode, read]);
 
   if (!ts || demoMode) return null;
-  const time = formatDistanceToNow(new Date(ts), { addSuffix: true, locale: lang === 'nb' ? nb : enUS });
+  const time = formatDistanceToNow(new Date(ts), { addSuffix: true, locale: dateFnsLocale(lang) });
   return (
     <div
       className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[16px] border px-3 py-1.5 text-[12px]"

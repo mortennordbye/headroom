@@ -70,6 +70,7 @@ import {
   type PayloadSetters,
 } from '../lib/payloadRegistry';
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
+import { intlLocale } from '../i18n/locale';
 
 // --- Types ---
 
@@ -3360,7 +3361,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return `${customCurrencyCode.toUpperCase()} ${converted.toFixed(2)}`;
       }
     }
-    return new Intl.NumberFormat(lang === 'nb' ? 'nb-NO' : 'en-US', {
+    return new Intl.NumberFormat(intlLocale(lang), {
       style: 'currency',
       currency: 'NOK',
     }).format(val);
@@ -3385,7 +3386,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return `${customCurrencyCode.toUpperCase()} ${Math.round(converted).toLocaleString('en-US')}`;
       }
     }
-    return new Intl.NumberFormat(lang === 'nb' ? 'nb-NO' : 'en-US', {
+    return new Intl.NumberFormat(intlLocale(lang), {
       style: 'currency', currency: 'NOK', maximumFractionDigits: 0,
     }).format(val);
   }, [displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, lang]);

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Printer, PieChart, CalendarRange } from 'lucide-react';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../context/FinanceContext';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
@@ -11,6 +10,7 @@ import { isCategoryKey, categoryMeta } from '../lib/categories';
 import { monthsBetween, yearOf, currentMonthKey } from '../lib/date';
 import { fixedExpensesForMonth } from '../lib/snapshots';
 import { cashflowSavingsForMonth } from '../lib/savingsMatch';
+import { dateFnsLocale } from '../i18n/locale';
 
 const YearReviewPage: React.FC = () => {
   const {
@@ -19,7 +19,7 @@ const YearReviewPage: React.FC = () => {
     fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, netWorth,
   } = useFinance();
   const ty = t.yearReview;
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
   const nowMonthKey = currentMonthKey();
 
   const years = useMemo(

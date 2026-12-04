@@ -33,6 +33,7 @@ import { CompanyOwners } from './CompanyOwners';
 import { CompanyGuessGuide } from './CompanyGuessGuide';
 import { CompanyPayBlock } from './CompanyPayBlock';
 import { useCompanyFormat } from './companyFormat';
+import { intlLocale } from '../i18n/locale';
 
 const LEVERS: Array<{ key: keyof CompanyLevers; unit: string }> = [
   { key: 'utilizationPp', unit: 'pp' },
@@ -636,7 +637,7 @@ function CostEditor({
 }) {
   const { t, lang, formatCurrencyShort } = useFinance();
   const c = t.companyModel;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   const [editing, setEditing] = useState<string | null>(null);
 
   const patch = (id: string, p: Partial<CompanyCostLine>) =>

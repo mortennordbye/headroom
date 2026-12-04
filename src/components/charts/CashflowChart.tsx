@@ -5,7 +5,6 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
@@ -15,6 +14,7 @@ import { formatAxisInt } from '../../lib/format';
 import { monthlyCashflow } from '../../lib/monthlyCashflow';
 import { fixedExpensesForMonth } from '../../lib/snapshots';
 import { cashflowSavingsForMonth } from '../../lib/savingsMatch';
+import { dateFnsLocale } from '../../i18n/locale';
 
 /**
  * Monthly cashflow for the last 12 months: money in (income) vs money out,
@@ -39,7 +39,7 @@ export default function CashflowChart() {
     dailyTransactions: allTransactions, internalTransferIds,
   } = useFinance();
   const reduced = useReducedMotion();
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const data = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, 12);

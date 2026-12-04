@@ -14,7 +14,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { format, parse, subMonths, addMonths, startOfMonth, isSameMonth } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinanceSettings } from '../context/FinanceContext';
 import { PROJECTION_HORIZON_MONTHS } from '../lib/snapshots';
 import { useBalanceHistory } from '../hooks/useBalanceHistory';
@@ -27,6 +26,7 @@ import TapDebugLog from './TapDebugLog';
 
 import { NAV_ITEMS, NAV_GROUPS, MORE_ROUTES, ALWAYS_VISIBLE_NAV, groupForPath, navKeyForPath, navIconForPath } from './navItems';
 import { SegmentedControl } from './ui/SegmentedControl';
+import { dateFnsLocale } from '../i18n/locale';
 
 // Pages whose data is scoped to the selected month get the interactive month picker.
 const MONTH_SCOPED_ROUTES = ['/', '/budget'];
@@ -39,7 +39,7 @@ const HIDE_TIME_MARKER_ROUTES = ['/settings', '/year'];
 const Layout: React.FC = () => {
   const { t, lang, currentMonth, setCurrentMonth, projectionIncludeGrowth, setProjectionIncludeGrowth, dataLoadFailed, saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, hiddenNavItems, demoMode, toggleDemoMode, demoLocked, startOnboarding } = useFinanceSettings();
   const hist = useBalanceHistory();
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();

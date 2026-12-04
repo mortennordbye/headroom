@@ -12,6 +12,7 @@ import { fill, useBlockNav } from './companyBlockNav';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import ConfirmModal from './ConfirmModal';
+import { intlLocale } from '../i18n/locale';
 
 interface Draft {
   answers: QuickAnswers;
@@ -55,7 +56,7 @@ export function CompanyQuickSetup({ model, setModel, ctx, askResale = 0 }: {
   const { t, lang, billingConfig, formatCurrencyShort: kr } = useFinance();
   const nav = useBlockNav();
   const c = t.companyModel;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   const nf = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 1 });
 
   const saved = model.quick;
