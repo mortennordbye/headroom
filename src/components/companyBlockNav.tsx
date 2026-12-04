@@ -5,8 +5,8 @@ import { Fragment, createContext, useContext, type ReactNode } from 'react';
 export interface BlockNav {
   isOpen: (id: string) => boolean;
   setOpen: (id: string, open: boolean) => void;
-  /** Open a block and bring it into view. */
-  reveal: (id: string) => void;
+  /** Open a block and bring it into view; with `field`, focus the input marked data-guide-field={field} in it. */
+  reveal: (id: string, field?: string) => void;
 }
 
 export const BlockNavContext = createContext<BlockNav | null>(null);

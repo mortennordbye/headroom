@@ -63,7 +63,10 @@ import { isValidOrgnr } from '../../src/lib/validators';
 import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
 import { STYRK_CODES } from '../../src/lib/marketWage';
 import type { DebtType, SalaryChangeType, BonusType } from '../../src/context/FinanceContext';
-import { LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, type CompanyGroupKind, type CostLinePer } from '../../src/lib/companyCost';
+import {
+  LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT, MAX_OWNERS, MAX_MARKET_FIGURES, COMPANY_KR_MAX,
+  type CompanyGroupKind, type CostLinePer,
+} from '../../src/lib/companyCost';
 
 const readWrite = { readOnlyHint: false, openWorldHint: false } as const;
 const categoryEnum = z.enum(CATEGORY_KEYS as unknown as [CategoryKey, ...CategoryKey[]]);
@@ -105,6 +108,18 @@ const leverFields = {
   realizationPp: z.number().optional().describe(`All realization, percentage points (${LEVER_RANGES.realizationPp.min} to ${LEVER_RANGES.realizationPp.max}; clamped).`),
 };
 export const companyLeversSchema = z.object(leverFields);
+
+/** The company-level money settings: resale, depreciation, net finance and the payout share. */
+export const companyMoneyFields = {
+  resale: z.object({
+    cost: z.number().min(0).max(COMPANY_KR_MAX).optional().describe('What the resold subcontractors cost, kr per year.'),
+    markupPct: z.number().min(0).max(RESALE_MARKUP_MAX_PCT).optional().describe(`What the client pays on top of that cost, % (0-${RESALE_MARKUP_MAX_PCT}).`),
+  }).nullable().optional()
+    .describe(`Subcontractors billed on to clients (videresalg): revenue = cost x (1 + mark-up), the cost is a cost before bonus. Only given fields change (a new one starts at mark-up ${DEFAULT_RESALE_MARKUP_PCT}); null removes it.`),
+  depreciation: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Depreciation (avskrivninger), kr per year: a cost before bonus. null removes it.'),
+  financeNet: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Net finance cost (interest paid less earned), kr per year, after the operating result and before tax. null removes it.'),
+  payoutPct: z.number().min(0).max(100).nullable().optional().describe('Share of the result after tax paid out as dividend, %. null removes it (0).'),
+};
 
 async function run(build: (blob: ExportPayload) => FieldChange[]) {
   try {
@@ -613,7 +628,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update company model settings',
       description:
-        'Change the company model settings. Only provided fields change. leave sets parental leave: count = FTE on leave over the year (they bill nothing and count as heads), fullPay = the company pays full salary and NAV refunds up to 6G (false: NAV pays the person, salary cost 0); null removes it. A leave change counts as a hand edit (quick.edited). targetMarginPct sets the target margin for the fair salary; null goes back to the company margin before bonus. mode "advanced" makes the employer-cost page use the company model (Avansert), "simple" the flat overhead (Enkel). Levers are stored as the page sliders and are clamped to their range. self sets your own billable share and rate (null clears it). market.styrk is your STYRK-08 occupation for the SSB market pay on the page (null goes back to 2512). A change to selfGroupId, or applyLevers, counts as a hand edit of the groups (quick.edited). applyLevers=true is "Lagre som utgangspunkt": it writes the levers (after any given here) into the groups and sets them to 0, so the results stay the same. Try changes first with simulate_company.',
+        'Change the company model settings. Only provided fields change. leave sets parental leave: count = FTE on leave over the year (they bill nothing and count as heads), fullPay = the company pays full salary and NAV refunds up to 6G (false: NAV pays the person, salary cost 0); null removes it. A leave change counts as a hand edit (quick.edited). targetMarginPct sets the target margin for the fair salary; null goes back to the consulting margin before bonus (without resale and depreciation). mode "advanced" makes the employer-cost page use the company model (Avansert), "simple" the flat overhead (Enkel). Levers are stored as the page sliders and are clamped to their range. self sets your own billable share and rate (null clears it). market.styrk is your STYRK-08 occupation for the SSB market pay on the page (null goes back to 2512). A change to selfGroupId, or applyLevers, counts as a hand edit of the groups (quick.edited). applyLevers=true is "Lagre som utgangspunkt": it writes the levers (after any given here) into the groups and sets them to 0, so the results stay the same. resale, depreciation, financeNet and payoutPct are the company-level money settings (a resale or depreciation change drops a fit to the accounts, like hours); owners and salaryTarget feed the owners view and "Your pay next to what you bring in". Try changes first with simulate_company.',
       inputSchema: {
         mode: z.enum(['simple', 'advanced']).optional(),
         selfGroupId: z.string().min(1).optional().describe('Your group: the id of a delivery group (from get_company_model model.groups).'),
@@ -628,7 +643,7 @@ export function registerWriteTools(server: McpServer) {
         }).optional(),
         levers: companyLeversSchema.optional(),
         targetMarginPct: z.number().min(TARGET_MARGIN_RANGE.min).max(TARGET_MARGIN_RANGE.max).nullable().optional()
-          .describe(`Target margin on you for the fair salary ("Rimelig lønn"), % (${TARGET_MARGIN_RANGE.min}-${TARGET_MARGIN_RANGE.max}). null = the company margin before bonus (the default).`),
+          .describe(`Target margin on you for the fair salary ("Rimelig lønn"), % (${TARGET_MARGIN_RANGE.min}-${TARGET_MARGIN_RANGE.max}). null = the consulting margin before bonus, without resale and depreciation (the default).`),
         self: z.object({
           billablePct: pct.optional().describe('Your own billable share, % of available hours.'),
           hourlyRate: z.number().min(0).max(100_000).optional().describe('Your own list rate, kr/hour.'),
@@ -643,6 +658,22 @@ export function registerWriteTools(server: McpServer) {
           fullPay: z.boolean().optional().describe('true (default): the company pays full salary and gets NAV\'s refund up to 6G. false: NAV pays the person.'),
         }).nullable().optional().describe('Parental leave (foreldrepermisjon). Only given fields change; null removes it.'),
         applyLevers: z.boolean().optional().describe('true: write the levers into the groups and set them to 0.'),
+        ...companyMoneyFields,
+        owners: z.array(z.object({
+          name: z.string().max(120),
+          pct: z.number().min(0).max(100).describe('Share of this company, %.'),
+          kind: z.enum(['person', 'company']),
+          holdings: z.array(z.object({ name: z.string().max(120), pct: z.number().min(0).max(100) })).max(MAX_OWNERS).optional()
+            .describe('Other companies a company owner holds (sister companies), with its share in each.'),
+        })).max(MAX_OWNERS).nullable().optional()
+          .describe('Who owns the company, for the dividend split and the ownership tree. Replaces the list; null removes it. Shares above 100 % in total are scaled down to 100 % in the split. Owner names can identify the employer.'),
+        salaryTarget: z.object({
+          gross: z.number().min(0).max(COMPANY_KR_MAX).optional().describe('A yearly salary to compare with today\'s.'),
+          monthsOnAssignment: z.number().min(0).max(12).nullable().optional().describe('Months on assignment so far this year, for "billed so far"; null clears it.'),
+          market: z.array(z.object({ label: z.string().max(120), value: z.number().min(0).max(COMPANY_KR_MAX) })).max(MAX_MARKET_FIGURES).optional()
+            .describe('Market figures beside SSB\'s, e.g. a union\'s statistics (replaces the list).'),
+        }).nullable().optional()
+          .describe('"Your pay next to what you bring in": only given fields change; null removes it.'),
       },
       annotations: { title: 'Update company model settings', ...readWrite, destructiveHint: true, idempotentHint: false },
     },
@@ -682,7 +713,7 @@ export function registerWriteTools(server: McpServer) {
           annualRent: kr.max(1_000_000_000).optional().describe('Office rent, kr per year (officeMode "rent").'),
           tripsPerYear: z.number().min(0).max(52).optional().describe('Company trips per year.'),
           resaleSharePct: z.number().min(0).max(QUICK_RESALE_MAX_PCT).optional()
-            .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in calibrate_company_from_accounts; the model is unchanged.`),
+            .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in calibrate_company_from_accounts and the accounts check, and is ignored once the model holds the resale itself (update_company_settings resale with a cost); the model is unchanged.`),
         }).optional(),
         uncertain: z.array(guessKey).max(QUICK_GUESS_KEYS.length).optional()
           .describe('Answers that are a guess ("usikker"). salary ±10 %, rateAverage ±5 %, ownBillablePct and typicalBillablePct ±5 pp, realizationPct ±3 pp, office ±20 %. Omitted: the stored list.'),

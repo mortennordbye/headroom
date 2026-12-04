@@ -123,7 +123,8 @@ function parseEntity(data) {
 /**
  * The newest filed accounts with finite revenue and operating result; for that
  * year the company's own accounts (SELSKAP) win over the group's (KONSERN).
- * Null when there is none.
+ * Net finance, the result before tax, the årsresultat and the equity come
+ * along when they are finite. Null when there is none.
  */
 function parseAccounts(data) {
   if (!Array.isArray(data)) return null;
@@ -138,7 +139,13 @@ function parseAccounts(data) {
     const operatingResult = finite(drift?.driftsresultat);
     const currency = /^[A-Z]{3}$/.test(r.valuta ?? '') ? r.valuta : '';
     if (!type || year == null || revenue == null || operatingResult == null || !currency) continue;
-    rows.push({ year, type, currency, revenue, operatingResult });
+    const below = {
+      netFinance: finite(r.resultatregnskapResultat?.finansresultat?.nettoFinans),
+      resultBeforeTax: finite(r.resultatregnskapResultat?.ordinaertResultatFoerSkattekostnad),
+      annualResult: finite(r.resultatregnskapResultat?.aarsresultat),
+      equity: finite(r.egenkapitalGjeld?.egenkapital?.sumEgenkapital),
+    };
+    rows.push({ year, type, currency, revenue, operatingResult, ...Object.fromEntries(Object.entries(below).filter(([, v]) => v != null)) });
   }
   if (!rows.length) return null;
   rows.sort((a, b) => b.year - a.year || (a.type === 'SELSKAP' ? -1 : 1) - (b.type === 'SELSKAP' ? -1 : 1));

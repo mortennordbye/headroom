@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.25.0](https://github.com/mortennordbye/headroom/compare/v3.24.2...v3.25.0) (2026-12-04)
+
+
+### Features
+
+* show where the money goes in the company model ([#436](https://github.com/mortennordbye/headroom/issues/436)) ([9fc4c42](https://github.com/mortennordbye/headroom/commit/9fc4c42619876e68e13a7a66d735903b373a54af))
+
+## [3.24.2](https://github.com/mortennordbye/headroom/compare/v3.24.1...v3.24.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump the security group across 1 directory with 2 updates ([#432](https://github.com/mortennordbye/headroom/issues/432)) ([ec4a9c4](https://github.com/mortennordbye/headroom/commit/ec4a9c401e6bb467ee05d694f0c56a0b9e070373))
+
+## [3.24.1](https://github.com/mortennordbye/headroom/compare/v3.24.0...v3.24.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group with 9 updates ([#431](https://github.com/mortennordbye/headroom/issues/431)) ([dd5ba3d](https://github.com/mortennordbye/headroom/commit/dd5ba3dff4f67865542fc29dac3d470ec1fce85d))
+* **deps:** bump the server-desktop group across 2 directories with 2 updates ([#429](https://github.com/mortennordbye/headroom/issues/429)) ([8e766e9](https://github.com/mortennordbye/headroom/commit/8e766e98cc88cf8e0860d06c6f1f912d04f4aced))
+* keep parental leave in a first quick setup from chat ([#425](https://github.com/mortennordbye/headroom/issues/425)) ([e94b58a](https://github.com/mortennordbye/headroom/commit/e94b58afed4907767c6a8e20776d25eef443c59c))
+
 ## [3.24.0](https://github.com/mortennordbye/headroom/compare/v3.23.0...v3.24.0) (2026-11-26)
 
 

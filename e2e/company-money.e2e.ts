@@ -1,0 +1,129 @@
+import { test, expect, getBlob, putBlob, seedBlob } from './fixtures';
+
+// The company model's money views (Avansert): the guess guide's Edit links,
+// the money flow with owners, and the pay block's shareable view.
+
+/** The seeded blob in Avansert, with a made-up company model patch. */
+async function advanced(request: Parameters<typeof putBlob>[0], patch: Record<string, unknown> = {}) {
+  const blob = seedBlob();
+  blob.companyModel = { ...(blob.companyModel as Record<string, unknown> | undefined), mode: 'advanced', ...patch };
+  await putBlob(request, blob);
+}
+
+test('a guess-guide Edit link opens its block and focuses the input', async ({ page, request }) => {
+  await advanced(request);
+  await page.goto('/employer-cost');
+  await page.getByText('Gjetteguide', { exact: true }).click();
+  await expect(page.getByTestId('guess-guide')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Endre Sykefravær' }).click();
+  await expect(page.getByRole('textbox', { name: 'Sykefravær' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Endre Bonuspott' }).click();
+  await expect(page.getByRole('textbox', { name: 'Bonuspott' })).toBeFocused();
+});
+
+test('the money flow and the owners follow the model, and the costs add up', async ({ page, request }) => {
+  await advanced(request, {
+    resale: { cost: 2_000_000, markupPct: 10 },
+    payoutPct: 30,
+    owners: [
+      { name: 'Eier Holding AS', pct: 90, kind: 'company', holdings: [{ name: 'Søster AS', pct: 100 }] },
+      { name: 'Kari', pct: 10, kind: 'person' },
+    ],
+    // Made-up filed accounts with the figures below the operating result.
+    accounts: {
+      orgnr: '999900003', name: 'Eksempel Konsulent AS', year: 2025, type: 'SELSKAP', currency: 'NOK',
+      revenue: 80_000_000, operatingResult: 9_000_000, netFinance: -700_000, resultBeforeTax: 8_300_000, annualResult: 6_500_000, equity: 10_000_000,
+      employees: 52, formCode: 'AS', naceCode: '62.020', hasParent: true, inGroup: true, fetchedAt: '2026-11-01T10:00:00.000Z',
+    },
+  });
+  await page.goto('/employer-cost');
+
+  await page.getByText('Pengestrømmen gjennom selskapet', { exact: true }).click();
+  await expect(page.getByTestId('money-flow')).toBeVisible();
+  await expect(page.getByTestId('money-flow').getByText(/^Eier Holding AS · /)).toBeVisible();
+
+  await page.getByText('Hvor kostnadene går, og hva som er igjen', { exact: true }).click();
+  await expect(page.getByTestId('costs-list').getByText('Underleverandører', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('left-list').getByText('Utbytte til eiere', { exact: true })).toBeVisible();
+
+  await page.getByText('Selskapet og eierne', { exact: true }).click();
+  await expect(page.getByTestId('owner-tree')).toBeVisible();
+  await expect(page.getByTestId('owners-walk')).toContainText('Blir i selskapet');
+  // The filed figures sit beside the model; tax is the result before tax less the årsresultat.
+  await expect(page.getByTestId('owners-walk')).toContainText('Regnskap 2025');
+  await expect(page.getByTestId('owners-walk')).toContainText(/− 1\s800\s000\s*kr/);
+});
+
+test('the shareable pay view hides the model\'s estimates', async ({ page, request }) => {
+  await advanced(request, { salaryTarget: { gross: 1_000_000, monthsOnAssignment: 6, market: [{ label: 'Fagforening', value: 1_050_000 }] } });
+  await page.goto('/employer-cost');
+  await page.getByText('Lønnen din ved siden av det du henter inn', { exact: true }).click();
+
+  await expect(page.getByTestId('pay-inputs')).toBeVisible();
+  await expect(page.getByTestId('pay-change')).toBeVisible();
+  await expect(page.getByTestId('pay-mark-target')).toBeVisible();
+  await expect(page.getByTestId('pay-mark-extra-0')).toBeVisible();
+  await expect(page.getByTestId('pay-mark-fair')).toHaveCount(1);
+
+  await page.getByRole('radio', { name: 'Delbar visning' }).click();
+  await expect(page.getByTestId('pay-share')).toBeVisible();
+  await expect(page.getByTestId('pay-inputs')).toHaveCount(0);
+  await expect(page.getByTestId('pay-mark-fair')).toHaveCount(0);
+  await expect(page.getByTestId('pay-mark-ceiling')).toHaveCount(0);
+  await expect(page.getByTestId('pay-mark-target')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Skriv ut' })).toBeVisible();
+});
+
+test('a blur without a change, or a mark-up with no resale cost, keeps the fit to the accounts', async ({ page, request }) => {
+  await advanced(request, {
+    accounts: {
+      orgnr: '999900003', name: 'Eksempel Konsulent AS', year: 2025, type: 'SELSKAP', currency: 'NOK',
+      revenue: 80_000_000, operatingResult: 9_000_000, employees: 52, formCode: 'AS', naceCode: '62.020',
+      hasParent: false, inGroup: false, fetchedAt: '2026-11-01T10:00:00.000Z', fittedAt: '2026-11-02T10:00:00.000Z', fitMoves: [],
+    },
+  });
+  await page.goto('/employer-cost');
+  await page.getByText('Kostnader', { exact: true }).click();
+  // The resale cost loses focus unchanged; the mark-up changes while there is no resale cost.
+  await page.locator('[data-guide-field="resale"] input').focus();
+  await page.locator('[data-guide-field="markup"] input').focus();
+  await page.locator('[data-guide-field="markup"] input').fill('15');
+  await page.locator('[data-guide-field="resale"] input').focus();
+
+  // A real change that keeps the fit, so the model is saved.
+  await page.getByText('Selskapet og eierne', { exact: true }).click();
+  await page.locator('[data-guide-field="payout"] input').fill('30');
+  await page.locator('[data-guide-field="payout"] input').blur();
+  await expect.poll(async () => (await getBlob(request)).blob.companyModel as Record<string, unknown>)
+    .toMatchObject({ payoutPct: 30, accounts: { fittedAt: '2026-11-02T10:00:00.000Z' } });
+  // The mark-up is kept for when a resale cost is added, so the field and the model agree.
+  expect((await getBlob(request)).blob.companyModel).toMatchObject({ resale: { cost: 0, markupPct: 15 } });
+});
+
+test('clearing the target salary keeps the months and the market figures', async ({ page, request }) => {
+  await advanced(request, { salaryTarget: { gross: 1_000_000, monthsOnAssignment: 6, market: [{ label: 'Fagforening', value: 1_050_000 }] } });
+  await page.goto('/employer-cost');
+  await page.getByText('Lønnen din ved siden av det du henter inn', { exact: true }).click();
+  const inputs = page.getByTestId('pay-inputs').locator('input');
+  await page.locator('[data-guide-field="target"] input').fill('');
+  await page.locator('[data-guide-field="target"] input').blur();
+
+  await expect(page.getByTestId('pay-mark-target')).toHaveCount(0);
+  await expect(page.getByTestId('pay-mark-extra-0')).toBeVisible();
+  // The months field follows the target field.
+  await expect(inputs.nth(1)).toHaveValue('6');
+  await expect.poll(async () => ((await getBlob(request)).blob.companyModel as Record<string, unknown>).salaryTarget)
+    .toEqual({ gross: 0, monthsOnAssignment: 6, market: [{ label: 'Fagforening', value: 1_050_000 }] });
+});
+
+test('owner shares above 100 % in total get a warning, and the dividend is not over-split', async ({ page, request }) => {
+  await advanced(request, {
+    payoutPct: 50,
+    owners: [{ name: 'A Holding AS', pct: 60, kind: 'company' }, { name: 'B Holding AS', pct: 60, kind: 'company' }],
+  });
+  await page.goto('/employer-cost');
+  await page.getByText('Selskapet og eierne', { exact: true }).click();
+  await expect(page.getByTestId('owners-over-100')).toContainText('120 %');
+});

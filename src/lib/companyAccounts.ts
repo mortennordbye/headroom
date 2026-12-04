@@ -27,6 +27,14 @@ export interface CompanyAccounts {
   revenue: number;
   /** Operating result (driftsresultat), kr. */
   operatingResult: number;
+  /** Net finance (nettoFinans: finance income less finance costs), kr; missing when not filed. */
+  netFinance?: number;
+  /** Result before tax (ordinært resultat før skattekostnad), kr; missing when not filed. */
+  resultBeforeTax?: number;
+  /** Result after tax (årsresultat), kr; missing when not filed. */
+  annualResult?: number;
+  /** Equity at the end of the year (sum egenkapital), kr; missing when not filed. */
+  equity?: number;
   /** Persons registered as employees (not FTE), or null when not registered. */
   employees: number | null;
   /** Organisation form code, e.g. AS, ASA, ENK. */
@@ -93,6 +101,8 @@ export function sanitizeAccounts(v: unknown): CompanyAccounts | undefined {
   if (!isValidOrgnr(orgnr) || year === undefined || !Number.isInteger(year) || year < 1900 || year > 2200
     || revenue === undefined || operatingResult === undefined) return undefined;
   const employees = coerceNumber(v.employees);
+  const below = Object.fromEntries((['netFinance', 'resultBeforeTax', 'annualResult', 'equity'] as const)
+    .map((k) => [k, coerceNumber(v[k])] as const).filter(([, n]) => n !== undefined));
   const fittedAt = typeof v.fittedAt === 'string' && !Number.isNaN(Date.parse(v.fittedAt)) ? v.fittedAt : undefined;
   return {
     orgnr,
@@ -103,6 +113,7 @@ export function sanitizeAccounts(v: unknown): CompanyAccounts | undefined {
     currency: typeof v.currency === 'string' && /^[A-Z]{3}$/.test(v.currency) ? v.currency : '',
     revenue,
     operatingResult,
+    ...below,
     employees: employees !== undefined && employees >= 0 ? Math.round(employees) : null,
     formCode: str(v.formCode, 10),
     naceCode: str(v.naceCode, 10),
@@ -133,6 +144,10 @@ export function parseBrregResponse(status: number, data: unknown, orgnr: string)
     currency: a.currency,
     revenue: a.revenue,
     operatingResult: a.operatingResult,
+    netFinance: a.netFinance,
+    resultBeforeTax: a.resultBeforeTax,
+    annualResult: a.annualResult,
+    equity: a.equity,
     employees: e.employees ?? null,
     formCode: e.formCode,
     naceCode: e.naceCode,
@@ -163,6 +178,33 @@ export function accountsWarnings(a: CompanyAccounts): AccountsWarning[] {
   if (a.employees != null) out.push('persons');
   if (a.currency !== 'NOK') out.push('currency');
   return out;
+}
+
+/**
+ * The share of the accounts' revenue to take off as resold subcontractors: none
+ * when the model holds the resale itself (`resale` with a cost), else the quick
+ * setup's answer.
+ */
+export function accountsResaleSharePct(model: { resale?: { cost: number }; quick?: { answers: { resaleSharePct?: number } } }): number {
+  return (model.resale?.cost ?? 0) > 0 ? 0 : model.quick?.answers.resaleSharePct ?? 0;
+}
+
+/**
+ * What the resold subcontractors cost, from the accounts' revenue and the quick
+ * setup's resale share: the resold part of the revenue is cost × (1 + mark-up).
+ */
+export function resaleCostFromAccounts(a: Pick<CompanyAccounts, 'revenue'>, resaleSharePct: number, markupPct: number): number {
+  const pct = Number.isFinite(resaleSharePct) ? Math.min(100, Math.max(0, resaleSharePct)) : 0;
+  const markup = Number.isFinite(markupPct) ? Math.max(0, markupPct) : 0;
+  return Math.max(0, a.revenue) * pct / 100 / (1 + markup / 100);
+}
+
+/**
+ * The tax the filed accounts imply: result before tax less the year's result
+ * (tax cost, skattekostnad). Null when either is not filed.
+ */
+export function filedTax(a: Pick<CompanyAccounts, 'resultBeforeTax' | 'annualResult'>): number | null {
+  return a.resultBeforeTax != null && a.annualResult != null ? a.resultBeforeTax - a.annualResult : null;
 }
 
 /** The revenue the model can be compared with: the accounts' revenue less resold subcontractors. */
