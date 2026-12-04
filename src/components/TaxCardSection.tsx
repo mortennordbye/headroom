@@ -8,6 +8,7 @@ import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { FitText } from './ui/FitText';
 import { SegmentedControl } from './ui/SegmentedControl';
+import { intlLocale } from '../i18n/locale';
 
 type Mode = 'none' | 'table' | 'percent';
 
@@ -30,7 +31,7 @@ export function TaxCardSection() {
   const inputId = useId();
   const year = new Date().getFullYear();
   const currentMonth = new Date().getMonth() + 1;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
   const [mode, setMode] = useState<Mode>(taxCard?.kind ?? 'none');
   const [draft, setDraft] = useState(draftFor(taxCard, locale));
   const [error, setError] = useState<string | null>(null);

@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../context/FinanceContext';
 import { lastNMonthKeys } from '../lib/date';
 import { accountMonthlyTotals, monthlyColumnTotals } from '../lib/monthlySpend';
 import { accountToken } from '../lib/accountColor';
+import { dateFnsLocale } from '../i18n/locale';
 
 const MONTHS = 6;
 
@@ -12,7 +12,7 @@ const MONTHS = 6;
 // data (internal transfers netted out). Hidden when no account-tagged spend.
 export function MonthlyAccountSpend() {
   const { t, lang, currentMonth, nonTransferTransactions, accountLabels, formatCurrency } = useFinance();
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const { months, rows, colTotals } = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, MONTHS);

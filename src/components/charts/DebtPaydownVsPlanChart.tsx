@@ -2,13 +2,13 @@ import { useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { debtPaydownVsPlan } from '../../lib/debt';
 import { fillMonthGaps } from '../../lib/monthGrid';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
+import { dateFnsLocale } from '../../i18n/locale';
 
 /**
  * Non-mortgage debt payoff plan-vs-actual (HISTORY_PLAN §6.4). Actual = each
@@ -20,7 +20,7 @@ export default function DebtPaydownVsPlanChart() {
   const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const d = t.debt;
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const result = useMemo(() => debtPaydownVsPlan(balanceSnapshots), [balanceSnapshots]);
 

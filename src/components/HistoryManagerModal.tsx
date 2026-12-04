@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { Plus, Pencil, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
 import { useFinance, type BalanceSnapshot, type CoOwner } from '../context/FinanceContext';
 import { ModalShell } from './ui/ModalShell';
@@ -17,6 +16,7 @@ import {
   assumptionsToSave,
   type SnapshotBalances,
 } from '../lib/snapshots';
+import { dateFnsLocale } from '../i18n/locale';
 
 interface HistoryManagerModalProps {
   onClose: () => void;
@@ -58,7 +58,7 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
     savingsTargetPercent, growthReturnRate, houseGrowthRate,
   } = useFinance();
   const hm = t.historyManager;
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
   const nowKey = currentMonthKey();
 
   const [monthsBefore, setMonthsBefore] = useState(0);

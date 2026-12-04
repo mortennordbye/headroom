@@ -4,6 +4,7 @@ import { Card, SectionLabel, SegmentedControl } from './ui';
 import { useFinanceSettings } from '../context/FinanceContext';
 import { parseLocaleNumber } from '../lib/validators';
 import { fromAnnual, toAnnual, WAGE_UNIT_ORDER, type WageUnit } from '../lib/wageUnits';
+import { intlLocale } from '../i18n/locale';
 
 type Mode = 'current' | 'custom';
 
@@ -26,7 +27,7 @@ const UNIT_DECIMALS: Record<WageUnit, number> = {
 export function WageCalculator({ currentAnnual }: { currentAnnual: number }) {
   const { t, lang } = useFinanceSettings();
   const c = t.wageCalc;
-  const locale = lang === 'nb' ? 'nb-NO' : 'en-US';
+  const locale = intlLocale(lang);
 
   const hasCurrent = currentAnnual > 0;
   const [mode, setMode] = useState<Mode>(hasCurrent ? 'current' : 'custom');

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type Ref, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { format } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
 import { normalizeMonthOrDay } from '../../lib/dateInput';
+import { dateFnsLocale } from '../../i18n/locale';
 
 type PickerMode = 'month' | 'day';
 
@@ -34,7 +34,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export function MonthPicker({ id, value, onChange, placeholder, mode = 'month', inputRef, onKeyDown }: MonthPickerProps) {
   const { lang, t } = useFinance();
   const c = t.common;
-  const locale = lang === 'nb' ? nb : enUS;
+  const locale = dateFnsLocale(lang);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 

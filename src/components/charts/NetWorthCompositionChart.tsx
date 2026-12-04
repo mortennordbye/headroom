@@ -2,12 +2,12 @@ import { useMemo } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
 import { format, parse } from 'date-fns';
-import { nb, enUS } from 'date-fns/locale';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { computeEquityBreakdown } from '../../lib/equity';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
+import { dateFnsLocale } from '../../i18n/locale';
 
 /**
  * How net-worth composition (stocks / house equity / crypto / cash) has shifted
@@ -18,7 +18,7 @@ import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColo
 export default function NetWorthCompositionChart() {
   const { t, lang, balanceSnapshots, assets, currentMonth, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
-  const dateLocale = lang === 'nb' ? nb : enUS;
+  const dateLocale = dateFnsLocale(lang);
 
   const data = useMemo(() => {
     const curKey = format(currentMonth, 'yyyy-MM');
