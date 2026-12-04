@@ -22,6 +22,10 @@ const SESSION_PATH = path.join(DATA_DIR, 'eb-session.json');
 const PENDING_PATH = path.join(DATA_DIR, 'eb-pending.json');
 const CONFIG_PATH = path.join(DATA_DIR, 'eb-config.json');
 const MASTER_KEY_PATH = path.join(DATA_DIR, 'eb-master.key');
+// A started BankID link counts as open this long. Settings then offers to finish
+// it from a pasted callback address (an http-only install can't receive the
+// bank's https redirect itself).
+const PENDING_MAX_AGE_MS = 60 * 60 * 1000;
 
 // Encryption secret for the stored key. If EB_KEY_SECRET is set (env / mounted
 // secret), it's used — that lives OUTSIDE the data, so a leaked volume is safe.
@@ -835,6 +839,18 @@ function removeConnection(id) {
   return { removed: before - store.connections.length };
 }
 
+function isFreshPending(mtimeMs, now = Date.now()) {
+  return Number.isFinite(mtimeMs) && now - mtimeMs >= 0 && now - mtimeMs < PENDING_MAX_AGE_MS;
+}
+
+function pendingLinkOpen() {
+  try {
+    return isFreshPending(fs.statSync(PENDING_PATH).mtimeMs);
+  } catch {
+    return false;
+  }
+}
+
 /** Status for the Settings card. Never throws. */
 function getStatus() {
   const redirectUrl = getRedirect();
@@ -852,6 +868,7 @@ function getStatus() {
     hasAppId: Boolean(appId),
     appIdFromEnv: Boolean(ENV_APP_ID),
     configured: hasRedirect && keyPresent && Boolean(appId),
+    pendingLink: pendingLinkOpen(),
   };
   const store = readStore();
   const connections = store.connections.map((c) => {
@@ -1091,6 +1108,7 @@ module.exports = {
   startLink,
   finishLink,
   getStatus,
+  isFreshPending,
   fetchMappedTransactions,
   recordSync,
   makeSyncEntry,

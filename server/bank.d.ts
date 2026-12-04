@@ -63,6 +63,7 @@ export function startLink(bankName?: string, connectionId?: string): Promise<{ u
 export function finishLink(code: string, state: string): Promise<{ accounts: number }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function getStatus(): Record<string, any>;
+export function isFreshPending(mtimeMs: number, now?: number): boolean;
 export interface SyncedConnection { connectionId: string; sessionId: string; complete: boolean }
 export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[] }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -29,6 +29,19 @@ Mapping + dedup-merge are unit-tested in `src/lib/bank.test.ts`.
      out via the API.
    - **Connect Bank Norwegian** → BankID.
 
+### Headroom on plain http (Docker on localhost)
+
+Enable Banking and Headroom both need an `https://` callback, but a default
+Docker install serves `http://localhost:8080`. Register
+`https://localhost:8080/api/bank/callback` anyway. After BankID the browser goes
+to that https address and shows an error page, because Headroom does not answer
+on https. That is expected: the bank's answer (`code` and `state`) is in the
+address bar. Copy the full address, open **Settings → Bank sync**, paste it into
+**Finish linking** and click **Finish**. Headroom passes it to
+`/api/bank/callback` on the http origin and completes the link. The box shows
+for one hour after a link is started. The code is useless without the app's
+private key, which never leaves the server.
+
 ### Key encryption
 
 The stored key is always AES-256-GCM encrypted. By default the app manages its
