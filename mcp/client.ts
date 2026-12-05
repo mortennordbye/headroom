@@ -357,3 +357,39 @@ export async function getBrreg(orgnr: string): Promise<BrregLookup> {
   }
   return parseBrregResponse(res.status, res.json, orgnr);
 }
+
+/** The bank-sync status the Settings card shows (GET /api/bank/status). */
+export interface BankStatus {
+  linked: boolean;
+  autoSyncDaily: boolean;
+  connections: {
+    id: string;
+    aspsp: string | null;
+    accounts: { key: string; name?: string; product?: string; currency?: string; iban?: string | null }[];
+    lastSync: string | null;
+    validUntil: string | null;
+    daysLeft: number;
+    needsRelink: boolean;
+  }[];
+  syncLog: { at: string; ok: boolean; added?: number; fetched?: number; total?: number; error?: string }[];
+}
+
+export function getBankStatus(): Promise<BankStatus> {
+  return requestJson<BankStatus>('GET', '/api/bank/status');
+}
+
+/** Turn the daily bank sync on or off (POST /api/bank/config). Returns the new status. */
+export function setBankAutoSync(enabled: boolean): Promise<BankStatus> {
+  return requestJson<BankStatus>('POST', '/api/bank/config', { autoSyncDaily: enabled });
+}
+
+/**
+ * "Synkroniser nå": POST /api/bank/sync. The server fetches new rows from every
+ * connected bank and merges them into the stored data itself (the same path the
+ * daily sync takes), so nothing is written from here. Returns the counts, not
+ * the whole transaction list the route also sends.
+ */
+export async function syncBank(): Promise<{ added: number; fetched: number; total: number; rev: number }> {
+  const r = await requestJson<{ added: number; fetched: number; total: number; rev: number }>('POST', '/api/bank/sync', {});
+  return { added: r.added, fetched: r.fetched, total: r.total, rev: r.rev };
+}

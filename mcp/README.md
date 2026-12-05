@@ -110,6 +110,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `list_history` | Recent saved revisions (newest first) with timestamps and sizes |
 | `get_history_revision` | The full dataset as it was at a past revision |
 | `get_raw_data` | The full app-state blob (escape hatch) |
+| `get_bank_status` | Connected banks and accounts (key, name), last sync, consent days left, re-link needed, recent syncs, and `autoSyncDaily` |
 
 **Write (guarded; each does a rev-checked read-modify-write and returns a before/after diff):**
 
@@ -123,6 +124,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Income | `set_monthly_income`, `add_salary`, `add_bonus` |
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
 | Settings | `update_assumptions`, `set_ai_context`, `set_profile` |
+| Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
 | Undo | `restore_revision` |
 
 Notes on a few of them:

@@ -121,7 +121,7 @@ export const companyMoneyFields = {
   payoutPct: z.number().min(0).max(100).nullable().optional().describe('Share of the result after tax paid out as dividend, %. null removes it (0).'),
 };
 
-async function run(build: (blob: ExportPayload) => FieldChange[]) {
+export async function run(build: (blob: ExportPayload) => FieldChange[]) {
   try {
     let changes: FieldChange[] = [];
     const { rev, unchanged } = await applyMutation(

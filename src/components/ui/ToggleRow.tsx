@@ -15,9 +15,12 @@ interface Props {
   detail?: string;
   /** Greys the control out and blocks the click (e.g. no salary recorded yet). */
   disabled?: boolean;
+  /** Blocks the click while a save runs, but keeps the button focusable
+   *  (aria-disabled, not disabled), so keyboard focus is not lost. */
+  busy?: boolean;
 }
 
-export const ToggleRow: React.FC<Props> = ({ label, checked, onChange, hint, detail, disabled }) => (
+export const ToggleRow: React.FC<Props> = ({ label, checked, onChange, hint, detail, disabled, busy }) => (
   <div className="flex items-start justify-between gap-4" style={{ opacity: disabled ? 0.55 : 1 }}>
     <div className="min-w-0">
       <span className="block text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{label}</span>
@@ -30,7 +33,8 @@ export const ToggleRow: React.FC<Props> = ({ label, checked, onChange, hint, det
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
+      aria-disabled={busy || undefined}
+      onClick={() => { if (!busy) onChange(!checked); }}
       className="relative shrink-0 w-[42px] h-[24px] rounded-full transition-colors disabled:cursor-not-allowed"
       style={{
         background: checked ? 'var(--forest)' : 'var(--bg-raised)',
