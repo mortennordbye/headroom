@@ -3,8 +3,8 @@ import { runInNewContext, Script } from 'node:vm';
 import { createHash } from 'node:crypto';
 import {
   accountLabel, allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsFlows, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
-  returnSinceStart, sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
-  type HoldingsAccount, type HoldingsImport,
+  estimateHoldings, returnSinceStart, sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
+  type Holding, type HoldingsAccount, type HoldingsImport,
 } from './model';
 import {
   accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles, parseNordnetHoldingsCsv, parseNordnetNumber,
@@ -297,6 +297,28 @@ describe('Nordnet bookmark payload', () => {
     expect(imp.accounts.map(a => [a.name, a.target])).toEqual([['EPK Aktiv', 'otp'], ['PKB', 'pkb'], [undefined, 'pkb']]);
     expect(accountLabel(imp.accounts[0], 'Konto {id}')).toBe('EPK Aktiv');
     expect(accountLabel(imp.accounts[2], 'Konto {id}')).toBe('Pensjonskapitalbevis');
+  });
+  it('estimates value at the latest price only when the price is newer and in the same currency', () => {
+    const h = (patch: Partial<Holding>): Holding => ({ name: 'F', kind: 'fund', isin: 'NO0000000001', currency: 'NOK', value: 1000, cost: 800, lastPrice: 100, quantity: 10, ...patch });
+    const acc = (holdings: Holding[]): HoldingsAccount => ({ id: '1', type: 'Aksjesparekonto', target: 'portfolio', holdings });
+    const q = (price: number, at = '2026-12-06T15:00:00.000Z', currency = 'NOK') => ({ NO0000000001: { price, currency, at } });
+    const one = (holding: Holding, quotes: ReturnType<typeof q>, imported = '2026-12-05') => {
+      const e = estimateHoldings([acc([holding])], quotes, imported);
+      return { h: e.accounts[0].holdings[0], priced: e.priced.size, at: e.at };
+    };
+    expect(one(h({}), q(110))).toMatchObject({ h: { value: 1100, cost: 800, lastPrice: 110, quantity: 10 }, priced: 1, at: '2026-12-06T15:00:00.000Z' });
+    // A foreign fund: the import's currency rate carries over (value in NOK, price in USD).
+    expect(one(h({ currency: 'USD', value: 10_500, lastPrice: 105 }), q(110, undefined, 'USD')).h.value).toBe(11_000);
+    expect(one(h({}), q(110, undefined, 'USD')).priced).toBe(0);
+    expect(one(h({}), q(110, '2026-12-04T15:00:00.000Z')).priced).toBe(0);
+    expect(one(h({}), q(100, '2026-12-05T15:00:00.000Z')).priced).toBe(0);
+    expect(one(h({}), q(101, '2026-12-05T15:00:00.000Z')).h.value).toBeCloseTo(1010);
+    for (const patch of [{ isin: undefined }, { lastPrice: undefined }, { lastPrice: 0 }, { currency: undefined }, { kind: 'cash' as const }]) {
+      expect(one(h(patch), q(110)).priced).toBe(0);
+    }
+    expect(estimateHoldings([acc([h({})])], q(110), undefined).priced.size).toBe(0);
+    expect(one(h({}), q(Number.NaN)).priced).toBe(0);
+    expect(estimateHoldings([acc([h({})])], {}, '2026-12-05')).toMatchObject({ priced: new Set(), at: null });
   });
   it('labels a share account by its type, since Nordnet names it after the owner', () => {
     expect(accountLabel({ id: '1', type: 'Aksjesparekonto', name: 'OLA NORDMANN' }, 'Konto {id}')).toBe('Aksjesparekonto');
