@@ -16,8 +16,9 @@ import { calcTaxByRegion, calcPensionIncomeTax, IPS_MAX_DEDUCTION, TAX_YEAR } fr
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { prepayVsInvestFor } from '../lib/prepayVsInvest';
-import { netWorthBands, BAND_DELTA_PP } from '../lib/scenarioBands';
-import { projectForecast, forecastMortgage, type EffectiveScenario, type ForecastScenario, type ForecastInputs } from '../lib/forecastProjection';
+import { forecastBands } from '../lib/scenarioBands';
+import { fireFigures } from '../lib/fire';
+import { projectForecast, forecastMortgage, scenarioOver, type EffectiveScenario, type ForecastScenario, type ForecastInputs } from '../lib/forecastProjection';
 import { otpAnnualContribution, otpCountedPay, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, pensionFutureValue, privatePensionBalance } from '../lib/pension';
 import { sumSavings } from '../lib/equity';
 import { myHouseValue, ownershipShares } from '../lib/ownership';
@@ -155,14 +156,7 @@ const ForecastPage: React.FC = () => {
     years: fa.a.years ?? 15,
     extraMonthly: fa.a.extraMonthly ?? 5000,
   };
-  const effB: EffectiveScenario = {
-    raisePct: fa.b.raisePct ?? effA.raisePct,
-    savingsPct: fa.b.savingsPct ?? effA.savingsPct,
-    returnPct: fa.b.returnPct ?? effA.returnPct,
-    inflationPct: fa.b.inflationPct ?? effA.inflationPct,
-    years: fa.b.years ?? effA.years,
-    extraMonthly: fa.b.extraMonthly ?? effA.extraMonthly,
-  };
+  const effB = scenarioOver(fa.b, effA);
   // Scenario A drives every existing tile/chart/memo below under the original names.
   const { returnPct, years, extraMonthly } = effA;
 
@@ -218,44 +212,23 @@ const ForecastPage: React.FC = () => {
   // across scenarios (it depends on income/savings/tax, not the return), so the
   // band base still equals the netWorth line and only the growth rate varies.
   const chartData = useMemo(() => {
-    const bands = netWorthBands(projection[0]?.financial ?? 0, projection.map(p => p.contribution - p.wealthTax), returnPct, BAND_DELTA_PP, years);
-    return projection.map((p, i) => {
-      const nonFinancial = p.netWorth - p.financial;
-      return {
-        ...p,
-        band: [(bands[i]?.bear ?? p.financial) + nonFinancial, (bands[i]?.bull ?? p.financial) + nonFinancial] as [number, number],
-        netWorthB: projectionB ? (projectionB[i]?.netWorth ?? null) : null,
-      };
-    });
+    const bands = forecastBands(projection, returnPct, years);
+    return projection.map((p, i) => ({
+      ...p,
+      band: bands[i],
+      netWorthB: projectionB ? (projectionB[i]?.netWorth ?? null) : null,
+    }));
   }, [projection, projectionB, returnPct, years]);
 
   // Financial independence (4% rule): FI number = 25× annual essential spend.
   // The FI year is the first projected year whose real (today's-kroner) net worth
   // clears that number, so it stays comparable to today's expenses. Only shown
   // when there are essential expenses to anchor the target on.
-  const fire = useMemo(() => {
-    // Consumption only. The 4% rule sizes a pot against what you SPEND, and a
-    // savings transfer is not spend — you stop making it the day you stop
-    // earning, so funding it forever inflates the target by 25x a cost that
-    // will not exist (4,2 mkr on a 13 944 kr/mo plan).
-    //
-    // Deliberately NOT `essentialMonthlyExpenses`: that helper also drops
-    // subscriptions, which is right for an emergency runway (you cancel them)
-    // and wrong here (you keep paying for them in retirement).
-    const annualEssential = Math.max(0, totalFixedExpenses - savingsContributions) * 12;
-    const fiNumber = 25 * annualEssential;
-    if (fiNumber <= 0) return null;
-    // Net worth (debt included), the same basis as the projection the FI year reads.
-    const progressPct = Math.max(0, Math.min(100, (netWorth / fiNumber) * 100));
-    const hit = projection.find((p) => p.netWorthReal >= fiNumber);
-    return {
-      annualEssential,
-      fiNumber,
-      progressPct,
-      fiYear: hit ? hit.yearLabel : null,
-      yearsToFi: hit ? hit.yearIndex : null,
-    };
-  }, [totalFixedExpenses, savingsContributions, netWorth, projection]);
+  // Consumption only: see fireFigures.
+  const fire = useMemo(
+    () => fireFigures(totalFixedExpenses - savingsContributions, netWorth, projection),
+    [totalFixedExpenses, savingsContributions, netWorth, projection],
+  );
 
   // Prepay mortgage vs invest: the extra krone earns the after-tax mortgage rate
   // if it pays down deductible debt, or the after-tax expected return if
