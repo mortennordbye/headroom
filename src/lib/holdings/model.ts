@@ -87,6 +87,8 @@ export interface HoldingsImport {
   accounts: HoldingsAccount[];
   /** Per-account summaries from a transactions export, when one was given. */
   transactions?: TransactionsSummary[];
+  /** Bookmark imports only: the version of the bookmark that sent it (0 when it sent none). Never stored. */
+  bookmarkVersion?: number;
   /** CSV only: the kinds each account's files hold (a stock table, a fund
    *  table). `withKnownAccounts` uses it and drops it; it is never stored. */
   covers?: { id: string; kinds: HoldingKind[] }[];

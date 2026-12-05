@@ -19,6 +19,13 @@ import { defaultTarget, MAX_ACCOUNTS, MAX_HOLDINGS, sanitizeHoldingsAccount, typ
 
 export const HOLDINGS_IMPORT_HASH = 'holdings-import=';
 
+/**
+ * Raise this whenever the bookmark's code changes, so an import from an older
+ * bookmark asks the user to make a new one. A test holds a fingerprint of the
+ * code per version and fails when the code changes without a new version.
+ */
+export const BOOKMARK_VERSION = 2;
+
 /** Messages the bookmark shows on nordnet.no (alert boxes). */
 export interface BookmarkletMessages {
   notNordnet: string;
@@ -56,7 +63,7 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     `q:x.qty,p:x.main_market_price&&x.main_market_price.value,a:x.acq_price&&x.acq_price.value,` +
     `v:x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
     `}` +
-    `const d=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,src:'nordnet',acc}))));` +
+    `const d=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,bv:${BOOKMARK_VERSION},src:'nordnet',acc}))));` +
     // Safari (and Chrome after a slow fetch) blocks a popup that is not tied to
     // the click; then open Headroom in this tab instead.
     `const u=${JSON.stringify(target)}+'#${HOLDINGS_IMPORT_HASH}'+d;if(!window.open(u,'_blank'))location.href=u` +
@@ -134,5 +141,6 @@ export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
     });
     if (acc) accounts.push(acc);
   }
-  return accounts.length > 0 ? { provider: 'nordnet', accounts } : null;
+  const bv = num(r.bv);
+  return accounts.length > 0 ? { provider: 'nordnet', accounts, bookmarkVersion: bv !== undefined && bv > 0 ? Math.floor(bv) : 0 } : null;
 }
