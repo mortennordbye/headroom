@@ -125,7 +125,7 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
     // Skipping a Beløp that has digits but does not parse would change the sums.
     if (amount === undefined && /\d/.test(amountCell)) throw new NordnetCsvError('bad-number');
     const key = [date, type, amount ?? amountCell, cell(cells, iIsin), cell(cells, iVerification)]
-      .join('\u0000').slice(0, MAX_FLOW_KEY);
+      .join('|').slice(0, MAX_FLOW_KEY);
     (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, key });
   }
   return { rows: out, cancelled };

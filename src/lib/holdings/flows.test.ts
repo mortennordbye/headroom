@@ -351,7 +351,7 @@ describe('nextHoldingsAfterImport', () => {
     flows: { a: flowsA, b: flowsB },
   };
   const tx = { id: 'a', read: 1, ignored: 0, flows: fl('2026-12-02', '2026-12-04', [['2026-12-03', 'in', 1]]) };
-  const merged = mergeAccountFlows(flowsA, tx.flows);
+  const merged = mergeAccountFlows(flowsA, { ...tx.flows, asOf: '2026-12-05' });
   it('a transactions-only import changes only the flows of that account', () => {
     const next = nextHoldingsAfterImport(prev, { provider: 'nordnet', accounts: [], transactions: [tx] }, '2026-12-05');
     expect(next).toEqual({ ...prev, flows: { a: merged, b: flowsB } });
@@ -520,5 +520,31 @@ describe('a transactions file without an account number', () => {
   it('takes the konto number from the file name', () => {
     const imp = parseNordnetExportFiles([{ name: 'transaksjoner_konto-55512345.csv', text: noAccount }]);
     expect(imp.transactions?.map(t => t.id)).toEqual(['55512345']);
+  });
+});
+
+describe('final review fixes', () => {
+  const r = (d: string, a: number) => ({ d, k: 'in' as const, a, key: `${d}|INNSKUDD|${a}` });
+
+  it('the saving average stops at the last import, not at today', () => {
+    // 2 500 a month Jan–May 2026, imported in June; viewed in December.
+    const f: AccountFlows = {
+      from: '2026-01-05', to: '2026-05-05', asOf: '2026-06-10', cancelled: [],
+      rows: ['01', '02', '03', '04', '05'].map(m => r(`2026-${m}-05`, 2500)),
+    };
+    expect(avgMonthlySaving({ x: f }, ['x'], new Date(2026, 11, 5))).toBe(2500);
+  });
+
+  it('the import stamps the day on the flows', () => {
+    const tx = { id: 'x', read: 1, ignored: 0, flows: { from: '2026-01-05', to: '2026-01-05', rows: [r('2026-01-05', 1)], cancelled: [] } };
+    expect(nextHoldingsFlows({ accounts: [], history: [] }, { transactions: [tx] }, '2026-06-10').flows?.x.asOf).toBe('2026-06-10');
+  });
+
+  it('"since" moves forward when old rows are capped away', () => {
+    const rows = Array.from({ length: 5001 }, (_, i) => r(`2000-01-01`, i + 1));
+    rows[5000] = r('2026-01-01', 1);
+    const out = sanitizeFlows({ x: { from: '1999-01-01', to: '2026-01-01', rows, cancelled: [] } });
+    expect(out.x.rows).toHaveLength(5000);
+    expect(out.x.from).toBe('2000-01-01');
   });
 });

@@ -175,3 +175,24 @@ describe('a bookmark import keeps the stored target of a known account', () => {
     expect(withKnownAccounts(csvLike, moved).accounts[0]).toMatchObject({ type: 'Investeringskonto', target: 'ips' });
   });
 });
+
+describe('final review fixes: CSV snapshots and numbers', () => {
+  const stocks = (rows: [string, string][]) => [
+    'Navn\tValuta\tAntall\tGAV\tSiste kurs\tVerdi NOK\tAvkast. NOK\tISIN',
+    ...rows.map(([n, v]) => `${n}\tNOK\t1\t1\t1\t${v}\t0\tNO${n}`),
+  ].join('\n');
+
+  it('two snapshots of one table use only the newest', () => {
+    const imp = parseNordnetCsvFiles([
+      { name: 'aksjelister_konto-123_2026-12-01.csv', text: stocks([['Y', '120 000'], ['Z', '30 000']]) },
+      { name: 'aksjelister_konto-123_2026-11-01.csv', text: stocks([['X', '50 000'], ['Y', '100 000']]) },
+    ]);
+    expect(imp.accounts[0].holdings.map(h => [h.name, h.value])).toEqual([['Y', 120000], ['Z', 30000]]);
+  });
+
+  it('reads a dot thousands separator without a decimal part', () => {
+    expect(parseNordnetNumber('12.345')).toBe(12345);
+    expect(parseNordnetNumber('1.234.567,5')).toBe(1234567.5);
+    expect(parseNordnetNumber('1,5')).toBe(1.5);
+  });
+});

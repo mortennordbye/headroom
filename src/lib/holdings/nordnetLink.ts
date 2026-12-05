@@ -9,7 +9,7 @@
 //
 // This is not a public Nordnet API, so it can change without notice; the CSV
 // import is the fallback.
-import { defaultTarget, sanitizeHoldingsAccount, type Holding, type HoldingKind, type HoldingsAccount, type HoldingsImport } from './model';
+import { defaultTarget, MAX_ACCOUNTS, MAX_HOLDINGS, sanitizeHoldingsAccount, type Holding, type HoldingKind, type HoldingsAccount, type HoldingsImport } from './model';
 
 export const HOLDINGS_IMPORT_HASH = 'holdings-import=';
 
@@ -85,14 +85,17 @@ export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (r.v !== 1 || r.src !== 'nordnet' || !Array.isArray(r.acc)) return null;
+  // Never cut data: a shorter list would write a total that is too low.
+  if (r.acc.length > MAX_ACCOUNTS) return null;
   const accounts: HoldingsAccount[] = [];
-  for (const a of r.acc.slice(0, 50)) {
+  for (const a of r.acc) {
     if (!a || typeof a !== 'object') continue;
     const ar = a as Record<string, unknown>;
     const type = str(ar.type) ?? '';
     const holdings: Holding[] = [];
     if (!Array.isArray(ar.pos)) return 'changed';
-    for (const p of ar.pos.slice(0, 500)) {
+    if (ar.pos.length > MAX_HOLDINGS) return null;
+    for (const p of ar.pos) {
       if (!p || typeof p !== 'object') return 'changed';
       const pr = p as Record<string, unknown>;
       const value = num(pr.v);

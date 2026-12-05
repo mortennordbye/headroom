@@ -87,8 +87,8 @@ export interface HoldingsImport {
   covers?: { id: string; kinds: HoldingKind[] }[];
 }
 
-const MAX_ACCOUNTS = 50;
-const MAX_HOLDINGS = 500;
+export const MAX_ACCOUNTS = 200;
+export const MAX_HOLDINGS = 2000;
 const MAX_HISTORY = 240;
 const MAX_TEXT = 200;
 
@@ -405,13 +405,14 @@ export function returnPct(holdings: Holding[]): number | null {
  * Nothing else changes, so a transactions-only import leaves the holdings and
  * figures as they were.
  */
-export function nextHoldingsFlows(prev: HoldingsState, imp: Pick<HoldingsImport, 'transactions'>): HoldingsState {
+export function nextHoldingsFlows(prev: HoldingsState, imp: Pick<HoldingsImport, 'transactions'>, date?: string): HoldingsState {
   if (!imp.transactions || imp.transactions.length === 0) return prev;
   // fromEntries keeps an id like "__proto__" as plain data.
   const byId = new Map(Object.entries(prev.flows ?? {}));
   for (const tx of imp.transactions) {
+    const flows = date ? { ...tx.flows, asOf: date } : tx.flows;
     const stored = byId.get(tx.id);
-    byId.set(tx.id, stored ? mergeAccountFlows(stored, tx.flows) : tx.flows);
+    byId.set(tx.id, stored ? mergeAccountFlows(stored, flows) : flows);
   }
   return { ...prev, flows: Object.fromEntries(byId) };
 }
@@ -422,5 +423,5 @@ export function nextHoldingsFlows(prev: HoldingsState, imp: Pick<HoldingsImport,
  */
 export function nextHoldingsAfterImport(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
   const base = imp.accounts.length > 0 ? nextHoldingsState(prev, imp, date) : prev;
-  return nextHoldingsFlows(base, imp);
+  return nextHoldingsFlows(base, imp, date);
 }

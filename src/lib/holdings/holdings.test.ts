@@ -418,3 +418,12 @@ describe('stored dates must be real days', () => {
     expect(out.history.map(p => p.date)).toEqual(['2026-02-28']);
   });
 });
+
+describe('the link payload is never cut', () => {
+  it('fails instead of dropping accounts or positions over the limit', () => {
+    const pos = Array.from({ length: 2001 }, () => ({ n: 'F', g: 'FND', v: 1, k: 1 }));
+    expect(parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [{ id: 1, type: 'ASK', cash: 0, pos }] })).toBeNull();
+    const acc = Array.from({ length: 201 }, (_, i) => ({ id: i, type: 'ASK', cash: 0, pos: [] }));
+    expect(parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc })).toBeNull();
+  });
+});

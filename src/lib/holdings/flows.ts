@@ -34,6 +34,8 @@ export interface AccountFlows {
   rows: FlowRow[];
   /** Keys of cancelled rows, one entry per cancelled row; the newest MAX_FLOW_CANCELLED kept. */
   cancelled: string[];
+  /** The day of the last import that carried this account. The rows are complete up to it. */
+  asOf?: string;
 }
 
 export type FlowsByAccount = Record<string, AccountFlows>;
@@ -59,12 +61,17 @@ const KINDS: readonly FlowKind[] = ['in', 'out', 'div'];
 
 /** Rows sorted by day with the newest MAX_FLOW_ROWS kept, and the newest MAX_FLOW_CANCELLED cancelled keys. */
 export function capAccountFlows(f: AccountFlows): AccountFlows {
+  const sorted = [...f.rows].sort((x, y) => x.d.localeCompare(y.d));
+  const rows = sorted.slice(-MAX_FLOW_ROWS);
+  // When old rows are dropped, "since {from}" must move with them.
+  const from = rows.length < sorted.length && rows[0].d > f.from ? rows[0].d : f.from;
   return {
-    from: f.from,
+    from,
     to: f.to,
-    rows: [...f.rows].sort((x, y) => x.d.localeCompare(y.d)).slice(-MAX_FLOW_ROWS),
+    rows,
     // A key starts with its day, so key order is day order.
     cancelled: [...f.cancelled].sort().slice(-MAX_FLOW_CANCELLED),
+    ...(f.asOf ? { asOf: f.asOf } : {}),
   };
 }
 
@@ -94,7 +101,7 @@ export function sanitizeAccountFlows(v: unknown): AccountFlows | null {
   const rows = f.rows.map(sanitizeRow).filter((r): r is FlowRow => r !== null);
   const cancelled = Array.isArray(f.cancelled) ? f.cancelled.filter(validKey) : [];
   const [from, to] = f.from <= f.to ? [f.from, f.to] : [f.to, f.from];
-  return capAccountFlows({ from, to, rows, cancelled });
+  return capAccountFlows({ from, to, rows, cancelled, ...(isIsoDay(f.asOf) ? { asOf: f.asOf } : {}) });
 }
 
 /** Repair a stored flows map: hostile input, so keep only well-formed accounts. */
@@ -155,6 +162,8 @@ export function mergeTransactionFiles<R extends { key: string }, C extends { key
  * both have counts once, a row only one has is kept, and a cancellation from
  * either side removes the row. So the order of imports does not matter.
  */
+const latest = (a?: string, b?: string) => (a && b ? (a > b ? a : b) : a ?? b);
+
 export function mergeAccountFlows(stored: AccountFlows, newer: AccountFlows): AccountFlows {
   const asFile = (f: AccountFlows) => ({ rows: f.rows, cancelled: f.cancelled.map(key => ({ key })) });
   const m = mergeTransactionFiles([asFile(stored), asFile(newer)]);
@@ -163,6 +172,7 @@ export function mergeAccountFlows(stored: AccountFlows, newer: AccountFlows): Ac
     to: stored.to > newer.to ? stored.to : newer.to,
     rows: m.rows,
     cancelled: m.cancelled.map(c => c.key),
+    ...(latest(stored.asOf, newer.asOf) ? { asOf: latest(stored.asOf, newer.asOf) } : {}),
   });
 }
 
@@ -220,10 +230,11 @@ const monthKey = (y: number, m0: number) => {
 };
 
 /**
- * Average net deposits per month over the last 12 full months before `today`.
- * Months before the first booking day are left out, so a young account is not
- * averaged down. Months after the last booking count as 0: no booking means
- * nothing was saved. Null when no month is covered.
+ * Average net deposits per month over the last 12 full months the transactions
+ * are complete for: before the month of the last import (`asOf`), or before
+ * `today` when that is earlier or unknown. Months before the first booking day
+ * are left out, so a young account is not averaged down. A covered month with
+ * no booking counts as 0. Null when no month is covered.
  */
 export function avgMonthlySaving(flows: FlowsByAccount, ids: string[], today: Date): number | null {
   const list = pick(flows, ids);
@@ -237,10 +248,15 @@ export function avgMonthlySaving(flows: FlowsByAccount, ids: string[], today: Da
       netByMonth.set(m, (netByMonth.get(m) ?? 0) + (r.k === 'in' ? finite(r.a) : -finite(r.a)));
     }
   }
+  // Months after the last import are not known yet, so they must not count as 0.
+  const asOf = list.reduce<string | undefined>((m, f) => latest(m, f.asOf), undefined);
+  const ref = asOf && asOf < monthKey(today.getFullYear(), today.getMonth()) + '-01'
+    ? new Date(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, 1)
+    : today;
   let sum = 0;
   let months = 0;
   for (let k = 1; k <= 12; k++) {
-    const key = monthKey(today.getFullYear(), today.getMonth() - k);
+    const key = monthKey(ref.getFullYear(), ref.getMonth() - k);
     if (key < firstMonth) continue;
     months++;
     sum += netByMonth.get(key) ?? 0;

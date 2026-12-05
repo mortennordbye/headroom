@@ -34,14 +34,15 @@ export function decodeCsvBytes(bytes: Uint8Array): string {
 }
 
 /**
- * "1 234,56" / "12.345,67" / "-12,3" / "" → number or undefined. Spaces of any
- * kind are thousands separators; so is '.' when the value also has a decimal comma.
+ * "1 234,56" / "12.345,67" / "12.345" / "-12,3" / "" → number or undefined.
+ * Spaces of any kind and '.' between groups of three digits are thousands separators.
  */
 export function parseNordnetNumber(s: string | undefined): number | undefined {
   if (s == null) return undefined;
   let cleaned = s.replace(/[\s\u00a0\u202f]/g, '').replace(/\u2212/g, '-');
   if (cleaned === '' || cleaned === '-') return undefined;
-  if (/^[+-]?\d{1,3}(\.\d{3})+,\d*$/.test(cleaned)) cleaned = cleaned.replace(/\./g, '');
+  // Nordnet writes a decimal comma, so a dot between groups of three is a thousands separator.
+  if (/^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/.test(cleaned)) cleaned = cleaned.replace(/\./g, '');
   const n = parseLocaleNumber(cleaned);
   return Number.isFinite(n) ? n : undefined;
 }
@@ -118,27 +119,37 @@ function readHoldingsCsv(text: string): { kind: HoldingKind; holdings: Holding[]
   return { kind: isFund ? 'fund' : 'stock', holdings: out };
 }
 
+/** The export date in a Nordnet file name ("…_2026-12-05.csv"), or '' when there is none. */
+const exportDate = (name: string) => /(\d{4}-\d{2}-\d{2})/.exec(name)?.[1] ?? '';
+
 /**
  * Parse several Nordnet CSV files into one import. Files from the same account
- * (its stock table and its fund table) merge into one account. `covers` records
- * which kinds each account's files hold, so a re-import of one table keeps the rest.
+ * (its stock table and its fund table) merge into one account. Two files with
+ * the same table for the same account are two snapshots, not two halves: only
+ * the newest (by the date in the file name; the later file on a tie) is used,
+ * so the same export dropped twice does not count twice and an old snapshot
+ * does not mix into a new one. `covers` records which kinds each account's
+ * files hold, so a re-import of one table keeps the rest.
  */
-const positionKey = (h: Holding) => `${h.kind}|${h.isin ?? ''}|${h.name}`;
-
 export function parseNordnetCsvFiles(files: { name: string; text: string }[]): HoldingsImport {
-  const byId = new Map<string, HoldingsAccount>();
-  const covers = new Map<string, Set<HoldingKind>>();
+  const tables = new Map<string, { id: string; kind: HoldingKind; date: string; holdings: Holding[] }>();
   for (const f of files) {
     const { kind, holdings } = readHoldingsCsv(f.text);
     // Without the number the same export saved twice ("fondslister.csv",
     // "fondslister (1).csv") would become two accounts and count twice.
     const id = accountIdFromFileName(f.name);
     if (!id) throw new NordnetCsvError('no-account');
+    const date = exportDate(f.name);
+    const k = `${id}|${kind}`;
+    const prev = tables.get(k);
+    if (!prev || date >= prev.date) tables.set(k, { id, kind, date, holdings });
+  }
+  const byId = new Map<string, HoldingsAccount>();
+  const covers = new Map<string, Set<HoldingKind>>();
+  for (const { id, kind, holdings } of tables.values()) {
     covers.set(id, (covers.get(id) ?? new Set<HoldingKind>()).add(kind));
     const acc = byId.get(id) ?? { id, type: '', target: 'portfolio' as const, holdings: [] };
-    // The same export dropped twice ("…csv" and "… (1).csv") must not count twice.
-    const seen = new Set(acc.holdings.map(positionKey));
-    acc.holdings.push(...holdings.filter(h => !seen.has(positionKey(h))));
+    acc.holdings.push(...holdings);
     byId.set(id, acc);
   }
   return {

@@ -7,7 +7,7 @@ import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import {
-  accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, withKnownAccounts,
+  accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, PROVIDER_NAME, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
 import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles } from '../../lib/holdings/nordnetCsv';
@@ -33,7 +33,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   initial?: HoldingsImport | null;
   initialError?: string | null;
 }) {
-  const { t, lang, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport } = useFinance();
+  const { t, lang, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport, dataReady } = useFinance();
   const h = t.holdings;
   const m = h.modal;
 
@@ -136,9 +136,9 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       className="w-full flex items-center gap-3 px-3 py-3 rounded-[6px] border text-left transition-colors hover:bg-[var(--bg-raised)]"
       style={{ borderColor: 'color-mix(in srgb, var(--accent) 45%, transparent)', background: 'var(--bg-elev)' }}
     >
-      <span className="grid place-items-center w-8 h-8 rounded-[6px] text-[14px] font-semibold shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>N</span>
+      <span className="grid place-items-center w-8 h-8 rounded-[6px] text-[14px] font-semibold shrink-0" style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}>{PROVIDER_NAME.nordnet.charAt(0)}</span>
       <span className="flex-1 min-w-0">
-        <span className="block text-[13px] font-semibold text-[var(--text-1)]">Nordnet</span>
+        <span className="block text-[13px] font-semibold text-[var(--text-1)]">{PROVIDER_NAME.nordnet}</span>
         <span className="block text-[12px]" style={{ color: 'var(--text-3)' }}>{m.nordnetSub}</span>
       </span>
       <ChevronRight size={16} className="text-[var(--accent)]" />
@@ -314,7 +314,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
           {!txOnly && <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{m.reviewNote}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setStep('fetch')}>{m.back}</Button>
-            <Button variant="primary" size="sm" onClick={apply} disabled={changes.length === 0 && transactions.length === 0}>{m.apply}</Button>
+            <Button variant="primary" size="sm" onClick={apply} disabled={!dataReady || (changes.length === 0 && transactions.length === 0)}>{m.apply}</Button>
           </div>
         </>
       )}

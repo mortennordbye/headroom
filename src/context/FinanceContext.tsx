@@ -902,6 +902,8 @@ interface FinanceSettingsContextType {
   retrySave: () => void;
   /** True after a newer server version was adopted (concurrent write elsewhere). */
   dataReloaded: boolean;
+  /** True once the stored data (or the demo data) is in state. Before that, state holds empty defaults. */
+  dataReady: boolean;
   /** Dismiss the "data reloaded" banner. */
   dismissDataReloaded: () => void;
 }
@@ -1505,6 +1507,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // True after we adopted a newer server version (another tab/device or the bank
   // cron wrote in between) — surfaced as a dismissable banner.
   const [dataReloaded, setDataReloaded] = useState(false);
+  const [dataReady, setDataReady] = useState(false);
 
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
   // removed, remember its id in `deletedBankIds` so the server won't re-add it on
@@ -1670,6 +1673,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setDemoLocked(true);
       setDemoMode(true);
       applyPayload(getDemoData(), false);
+      setDataReady(true);
       return true;
     };
 
@@ -1694,6 +1698,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           lastSyncedRef.current = data === null ? null : stableStringify(data);
           applyPayload(data, true);
           loaded.current = true;
+          setDataReady(true);
           // Launch the first-run guided setup for a brand-new user (empty DB →
           // data === null) or one who reloaded mid-tour (flag explicitly false).
           // First-run always opens the gentle essentials-first welcome.
@@ -3433,7 +3438,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
     dataLoadFailed, authRequired, authEnabled, authSource, login, logout, setAuthConfig,
-    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded,
+    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataReady,
   }), [
     lang, t, displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     currentMonth, projectionIncludeGrowth, savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate,
@@ -3451,7 +3456,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
     dataLoadFailed, authRequired, authEnabled, authSource, login, logout, setAuthConfig,
-    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded,
+    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataReady,
   ]);
 
   const dataValue = useMemo<FinanceDataContextType>(() => ({
