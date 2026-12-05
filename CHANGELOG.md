@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.34.0](https://github.com/mortennordbye/headroom/compare/v3.33.0...v3.34.0) (2026-12-05)
+
+
+### Features
+
+* close outlays from a payslip's refund lines ([#478](https://github.com/mortennordbye/headroom/issues/478)) ([3378d69](https://github.com/mortennordbye/headroom/commit/3378d695ffe03d9d40e9225485898f59fded4290))
+* MCP tools for the settings that change the maths ([#479](https://github.com/mortennordbye/headroom/issues/479)) ([6b89790](https://github.com/mortennordbye/headroom/commit/6b897900da459275c3dd6d221b056116cc649469))
+
 ## [3.33.0](https://github.com/mortennordbye/headroom/compare/v3.32.0...v3.33.0) (2026-12-05)
 
 
