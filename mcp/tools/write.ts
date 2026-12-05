@@ -1384,10 +1384,18 @@ export function registerWriteTools(server: McpServer) {
         tax: kr.optional().describe('Tax withheld for the period (Forskuddstrekk), as a positive number. Default 0.'),
         base: kr.optional().describe('Base monthly salary (Månedslønn). Default 0.'),
         holidayPay: kr.optional().describe('Holiday pay (feriepenger) accrued so far this year, as the payslip shows it. Omit if not on the payslip.'),
+        reimbursements: z.array(z.object({
+          ref: z.string().min(1).max(100).describe('The line\'s reference, e.g. the claim number «318-2026».'),
+          amount: z.number().positive().describe('Kr paid back on the line.'),
+        })).max(100).optional().describe(
+          'Expense refund lines on the payslip (Tripletex «Ansattutlegg nummer …»), all part of net. Stored on the payslip; the budget then takes exactly their total out of the month\'s income. ' +
+          'Each line is matched to open outlays paid on or before the payday (one of the same amount, else the smallest set that adds up), which are marked refunded; the result lists matched and unmatched lines. ' +
+          'Omit when the payslip has no such lines; [] says it has none.',
+        ),
       },
       annotations: { title: 'Set a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (args) => run((blob) => setPayslip(blob, args)),
+    (args) => runReport((blob) => setPayslip(blob, args)),
   );
 
   server.registerTool(

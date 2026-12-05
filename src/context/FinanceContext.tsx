@@ -32,6 +32,7 @@ import { autoCategorizeRows, type CategoryRule } from '../lib/categorize';
 import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
 import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
+import type { PayslipReimbursement } from '../lib/payslip/types';
 import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, type Reconciliation } from '../lib/envelopes';
@@ -615,6 +616,12 @@ export interface MonthlyPayslip {
   tax: number;          // period tax withheld (Forskuddstrekk), positive
   base: number;         // base monthly salary (Månedslønn)
   holidayPay?: number;  // holiday pay accrued this year (period column)
+  /**
+   * Expense reimbursements the slip lists, all part of `net`. Absent when the
+   * slip's provider has no such lines (or it was imported before they were
+   * read); then the budget falls back to the outlays refunded in the month.
+   */
+  reimbursements?: PayslipReimbursement[];
 }
 
 export interface InflationPoint {

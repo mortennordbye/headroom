@@ -1,4 +1,4 @@
-import type { ParsedPayslip } from './types';
+import type { ParsedPayslip, PayslipReimbursement } from './types';
 import { parsePayslipAmount } from './parsePayslipAmount';
 
 /**
@@ -47,6 +47,27 @@ function amount(raw: string | undefined): number | null {
 function parseEmployer(line: string): string {
   const m = /((?:[^\s\p{Ll}]+\s+)*(?:AS|ASA|DA|ANS|BA|ENK|NUF|SA))$/u.exec(line);
   return m && m[1].includes(' ') ? m[1] : line;
+}
+
+/**
+ * Expense reimbursements in the period section: each «Ansattutlegg nummer X,
+ * <name>» line names the claim, and the next «Gjeld til ansatte … amount» line
+ * holds what is paid back. A claim line with no amount line after it is skipped.
+ */
+function parseReimbursements(period: string[]): PayslipReimbursement[] {
+  const claim = /^Ansattutlegg nummer (\S+?),?(?:\s|$)/;
+  const paid = new RegExp(String.raw`^Gjeld til ansatte\b.*?(${AMOUNT})$`);
+  const out: PayslipReimbursement[] = [];
+  for (let i = 0; i < period.length; i++) {
+    const c = claim.exec(period[i]);
+    if (!c) continue;
+    const a = paid.exec(period[i + 1] ?? '');
+    const n = amount(a?.[1]);
+    if (n == null || !(n > 0)) continue;
+    out.push({ ref: c[1], amount: n });
+    i++;
+  }
+  return out;
 }
 
 export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
@@ -103,5 +124,6 @@ export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
     net: amount(h?.[6]),
     taxWithheld: taxWithheld == null ? null : Math.abs(taxWithheld),
     holidayPayThisYear: holidayPay,
+    reimbursements: parseReimbursements(period),
   };
 }

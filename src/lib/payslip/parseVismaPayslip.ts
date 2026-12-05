@@ -89,5 +89,6 @@ export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
       return n == null ? null : Math.abs(n);
     })(),
     holidayPayThisYear: amount(firstMatch(lines, new RegExp(String.raw`Feriepenger årets\s+(${AMOUNT})`))),
+    reimbursements: null,
   };
 }

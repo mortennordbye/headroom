@@ -430,3 +430,25 @@ describe('outlays: segment, refunded mark and outlay rules', () => {
     }
   });
 });
+
+// A payslip's reimbursement lines decide how much of its net the budget cuts as
+// refunded outlays. Losing them on a backup round trip would bring back the old
+// cut (refunded outlays of the month) and change the month's income.
+describe('payslips: reimbursement lines', () => {
+  const blob = fullBlob({
+    payslips: {
+      '2026-10': { gross: 60_000, net: 41_000, tax: 20_000, base: 55_000, reimbursements: [{ ref: '12-2026', amount: 812.4 }] },
+      '2026-09': { gross: 60_000, net: 40_000, tax: 20_000, base: 55_000 },
+    },
+  });
+
+  it('survives load, autosave and a second load', () => {
+    const saved = loadAndSave(blob);
+    expect(saved.payslips).toEqual(blob.payslips);
+    expect(loadAndSave(saved)).toEqual(saved);
+  });
+
+  it('survives import', () => {
+    expect(importAndSave(FULL, blob).payslips).toEqual(blob.payslips);
+  });
+});

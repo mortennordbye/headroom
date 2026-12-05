@@ -84,7 +84,8 @@ import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
 import {
-  applyOutlayRule, clearOutlayRefund, markOutlaysRefunded as markRefunded, outlayBackApplySince, outlayRuleTargets,
+  applyOutlayRule, applyPayslipRefunds, clearOutlayRefund, markOutlaysRefunded as markRefunded, outlayBackApplySince, outlayRuleTargets,
+  type PayslipRefundResult,
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
@@ -1973,21 +1974,41 @@ export function setPayday(blob: ExportPayload, args: { day: number }): FieldChan
  * Store one month's payslip figures as PayslipImportModal does, and set that
  * month's income override to the net pay (writes `monthlyIncomes`), as the
  * import does. gross, tax and base default to 0; holidayPay is left out when not given.
+ * `reimbursements` (the slip's expense refund lines) are stored on the payslip
+ * and matched to open outlays paid on or before the payday of the month (the
+ * month's end without a payday), which are marked refunded with source
+ * 'payslip', as the import does. The report lists matched and unmatched lines.
  */
 export function setPayslip(
   blob: ExportPayload,
-  args: { month: string; net: number; gross?: number; tax?: number; base?: number; holidayPay?: number },
-): FieldChange[] {
+  args: {
+    month: string; net: number; gross?: number; tax?: number; base?: number; holidayPay?: number;
+    reimbursements?: { ref: string; amount: number }[];
+  },
+): { changes: FieldChange[]; report: { refunds: PayslipRefundResult | null } } {
   requireMonth(args.month, 'month');
   const payslip: MonthlyPayslip = {
     gross: args.gross ?? 0, net: args.net, tax: args.tax ?? 0, base: args.base ?? 0,
     ...(args.holidayPay !== undefined ? { holidayPay: args.holidayPay } : {}),
+    ...(args.reimbursements ? { reimbursements: args.reimbursements.map(({ ref, amount }) => ({ ref, amount })) } : {}),
   };
   const before = blob.payslips?.[args.month] ?? null;
   blob.payslips = { ...(blob.payslips ?? {}), [args.month]: payslip };
   const incomeBefore = blob.monthlyIncomes?.[args.month] ?? null;
   blob.monthlyIncomes = { ...(blob.monthlyIncomes ?? {}), [args.month]: args.net };
-  return [diff(`payslips.${args.month}`, before, payslip), diff(`monthlyIncomes.${args.month}`, incomeBefore, args.net)];
+  const changes = [diff(`payslips.${args.month}`, before, payslip), diff(`monthlyIncomes.${args.month}`, incomeBefore, args.net)];
+  if (!payslip.reimbursements) return { changes, report: { refunds: null } };
+
+  const day = blob.payday && blob.payday >= 1 && blob.payday <= 31 ? String(blob.payday).padStart(2, '0') : '31';
+  const txBefore = blob.dailyTransactions ?? [];
+  const { txs, result } = applyPayslipRefunds(txBefore, payslip.reimbursements, args.month, `${args.month}-${day}`);
+  if (txs !== txBefore) {
+    blob.dailyTransactions = txs;
+    txs.forEach((tx, i) => {
+      if (tx !== txBefore[i]) changes.push(...rowChanges('dailyTransactions', tx.id, txBefore[i], tx));
+    });
+  }
+  return { changes, report: { refunds: result } };
 }
 
 /** Remove one month's payslip, as the Budget page does. The month's income override stays. */

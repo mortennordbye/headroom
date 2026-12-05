@@ -159,6 +159,10 @@ describe('parseVismaPayslip', () => {
     expect(p.holidayPayThisYear).toBeCloseTo(4529.39, 2);
   });
 
+  it('does not read reimbursement lines', () => {
+    expect(p.reimbursements).toBeNull();
+  });
+
   it('returns null for non-Visma text', () => {
     expect(parseVismaPayslip(['Some random PDF', 'Invoice #42', 'Total 100,00'])).toBeNull();
   });
@@ -229,6 +233,23 @@ describe('parseTripletexPayslip', () => {
   it('falls back to the whole first line when no employer name is found', () => {
     const lines = ['Kari Nordmann Eksempel Konsult', ...TRIPLETEX_LINES.slice(1)];
     expect(parseTripletexPayslip(lines)!.employer).toBe('Kari Nordmann Eksempel Konsult');
+  });
+
+  it('reads each expense reimbursement line of the period', () => {
+    expect(p.reimbursements).toEqual([
+      { ref: '12-2026', amount: 812.4 },
+      { ref: '13-2026', amount: 1150 },
+    ]);
+  });
+
+  it('does not read the year-to-date «Gjeld til ansatte» total as a reimbursement', () => {
+    const lines = TRIPLETEX_LINES.filter(l => !l.startsWith('Ansattutlegg') && !l.includes('Private utlegg'));
+    expect(parseTripletexPayslip(lines)!.reimbursements).toEqual([]);
+  });
+
+  it('skips a claim line with no amount line after it', () => {
+    const lines = TRIPLETEX_LINES.filter(l => l !== 'Gjeld til ansatte Private utlegg 812,40');
+    expect(parseTripletexPayslip(lines)!.reimbursements).toEqual([{ ref: '13-2026', amount: 1150 }]);
   });
 
   it('does not claim a Visma payslip, and Visma does not claim it', () => {

@@ -2,20 +2,22 @@
 // next salary. A row marked `segment: 'outlay'` leaves spend, cashflow and the
 // savings rate (src/lib/segments.ts). It stays "open" until it is marked
 // refunded: `outlayRefund` records the month the money came back and where that
-// mark came from ('manual' today; a payslip import can call the same helper).
+// mark came from ('manual', or 'payslip' when a payslip's reimbursement lines
+// were matched to it by `matchPayslipRefunds`).
 //
 // The refund usually arrives inside the salary payment. When that month's budget
 // income comes from an imported payslip, the payslip's net («utbetalt») includes
-// the refund, so `outlayAdjustedIncomes` takes the refunded outlays of the month
-// back out, less any refund that came as its own deposit that month (that money
-// is not in the payslip). Income the user typed, or the salary estimate, is left
-// alone.
+// the refund, so `outlayAdjustedIncomes` takes it back out: the payslip's own
+// reimbursement lines when it lists them, else the refunded outlays of the month
+// less any refund that came as its own deposit that month (that money is not in
+// the payslip). Income the user typed, or the salary estimate, is left alone.
 //
 // A refund comes with a salary, so it counts in the month of the last payday
 // (`outlayRefundMonth`). A row the user sets back from outlay to ordinary gets
 // `outlayOptOut`, so an "always outlay" rule never marks it again.
 // Pure + unit-tested.
 import type { DailyTransaction, MonthlyPayslip } from '../context/FinanceContext';
+import type { PayslipReimbursement } from './payslip/types';
 import { isOutlay, resolveSegment, type TransactionSegment } from './segments';
 import { isSpend } from './spend';
 import { buildMatchHaystack, normalizeMatchText } from './text';
@@ -282,12 +284,25 @@ export function isPayslipIncome(
 }
 
 /**
+ * Kroner of reimbursements a stored payslip lists, or null when it carries no
+ * reimbursement data. A broken or negative line amount counts as 0.
+ */
+export function payslipReimbursementTotal(payslip: MonthlyPayslip | undefined): number | null {
+  const lines = payslip?.reimbursements;
+  if (!Array.isArray(lines)) return null;
+  return lines.reduce((sum, l) => sum + (l && Number.isFinite(l.amount) && l.amount > 0 ? l.amount : 0), 0);
+}
+
+/**
  * The month-income overrides with each payslip-derived month reduced by the
- * outlays refunded in that month, never below 0. A refund that came as its own
- * deposit in that month is not in the payslip, so it is taken off the cut (cut
- * floored at 0). Months whose income the user typed (it differs from the
- * payslip net) or that have no override are left as they are. Returns the same
- * object when nothing changes.
+ * refunds inside the payslip's net, never below 0. When the stored payslip
+ * lists its reimbursement lines, the cut is exactly their total: matched or
+ * not, and whatever was marked refunded by hand that month. Otherwise the cut
+ * is the outlays refunded in that month, less any refund that came as its own
+ * deposit in that month (it is not in the payslip; cut floored at 0). Months
+ * whose income the user typed (it differs from the payslip net) or that have
+ * no override are left as they are. Returns the same object when nothing
+ * changes.
  */
 export function outlayAdjustedIncomes(
   monthlyIncomes: Record<string, number>,
@@ -296,9 +311,11 @@ export function outlayAdjustedIncomes(
 ): Record<string, number> {
   const refunded = refundedOutlaysByMonth(txs);
   const deposits = refundDepositsByMonth(txs);
+  const months = new Set([...Object.keys(refunded), ...Object.keys(payslips)]);
   let out: Record<string, number> | null = null;
-  for (const [month, refundedKr] of Object.entries(refunded)) {
-    const kr = refundedKr - (deposits[month] ?? 0);
+  for (const month of months) {
+    const listed = payslipReimbursementTotal(payslips[month]);
+    const kr = listed ?? (refunded[month] ?? 0) - (deposits[month] ?? 0);
     if (!(kr > 0) || !isPayslipIncome(monthlyIncomes, payslips, month)) continue;
     out ??= { ...monthlyIncomes };
     out[month] = Math.max(0, monthlyIncomes[month] - kr);
@@ -323,4 +340,131 @@ export function outlayIncomeCut(
  */
 export function incomeEditValue(storedIncomes: Record<string, number>, month: string, effective: number): number {
   return storedIncomes[month] ?? effective;
+}
+
+/** One reimbursement line of a payslip and the open outlays it pays back. */
+export interface PayslipRefundMatch {
+  ref: string;
+  amount: number;
+  ids: string[];
+}
+
+export interface PayslipRefundResult {
+  matched: PayslipRefundMatch[];
+  unmatched: PayslipReimbursement[];
+}
+
+/** Most open outlays a line is matched against as a sum; with more, the line is left for the user. */
+export const MAX_COMBO_CANDIDATES = 20;
+
+const ore = (kr: number) => Math.round(kr * 100);
+
+/**
+ * The open outlays each payslip reimbursement line pays back. Only open
+ * outlays dated on or before `payDate` ('YYYY-MM-DD') count, and each row is
+ * used once. First every line takes an outlay of the same amount (to the øre),
+ * oldest first. A line still without one then takes the smallest set of the
+ * rows left whose amounts add up to it exactly: rows of one merchant first,
+ * then the oldest. With more than MAX_COMBO_CANDIDATES rows that could fit,
+ * the line is left unmatched. Lines with no match come back in `unmatched`.
+ */
+export function matchPayslipRefunds(
+  txs: DailyTransaction[],
+  lines: PayslipReimbursement[],
+  payDate: string,
+): PayslipRefundResult {
+  const pool = openOutlays(txs).filter((tx) => typeof tx.date === 'string' && tx.date.slice(0, 10) <= payDate && amountOf(tx) > 0);
+  const used = new Set<string>();
+  const ids: (string[] | null)[] = lines.map(() => null);
+  const valid = (line: PayslipReimbursement) => Number.isFinite(line.amount) && line.amount > 0;
+
+  lines.forEach((line, i) => {
+    if (!valid(line)) return;
+    const hit = pool.find((tx) => !used.has(tx.id) && ore(amountOf(tx)) === ore(line.amount));
+    if (!hit) return;
+    used.add(hit.id);
+    ids[i] = [hit.id];
+  });
+
+  lines.forEach((line, i) => {
+    if (ids[i] || !valid(line)) return;
+    const target = ore(line.amount);
+    const fits = pool.filter((tx) => !used.has(tx.id) && ore(amountOf(tx)) < target);
+    if (fits.length < 2 || fits.length > MAX_COMBO_CANDIDATES) return;
+    const set = smallestExactSet(fits, target);
+    if (!set) return;
+    for (const tx of set) used.add(tx.id);
+    ids[i] = set.map((tx) => tx.id);
+  });
+
+  const matched: PayslipRefundMatch[] = [];
+  const unmatched: PayslipReimbursement[] = [];
+  lines.forEach((line, i) => {
+    const hit = ids[i];
+    if (hit) matched.push({ ref: line.ref, amount: line.amount, ids: hit });
+    else unmatched.push(line);
+  });
+  return { matched, unmatched };
+}
+
+/**
+ * A payslip for `month` applied to the ledger: the outlays an earlier import of
+ * that month marked refunded are opened again (a re-import starts over), then
+ * the lines are matched (`matchPayslipRefunds`) and the matched rows marked
+ * refunded in `month` with source 'payslip'. Returns the same array when
+ * nothing changes.
+ */
+export function applyPayslipRefunds(
+  txs: DailyTransaction[],
+  lines: PayslipReimbursement[],
+  month: string,
+  payDate: string,
+): { txs: DailyTransaction[]; result: PayslipRefundResult } {
+  const earlier = txs
+    .filter((tx) => isRefundedOutlay(tx) && tx.outlayRefund.month === month && tx.outlayRefund.source === 'payslip')
+    .map((tx) => tx.id);
+  const reopened = clearOutlayRefund(txs, earlier);
+  const result = matchPayslipRefunds(reopened, lines, payDate);
+  const marked = markOutlaysRefunded(reopened, result.matched.flatMap((m) => m.ids), month, 'payslip');
+  const same = marked.length === txs.length && marked.every((tx, i) => {
+    const before = txs[i].outlayRefund;
+    return tx.id === txs[i].id && tx.outlayRefund?.month === before?.month && tx.outlayRefund?.source === before?.source;
+  });
+  return { txs: same ? txs : marked, result };
+}
+
+const merchantKey = (tx: DailyTransaction) => normalizeMatchText(tx.merchant || tx.description || '');
+
+/**
+ * The smallest set of `rows` (oldest first) whose øre add up to `target`: among
+ * sets of that size, the first whose rows share one merchant, else the first
+ * found (the oldest rows). Null when no set adds up.
+ */
+function smallestExactSet(rows: DailyTransaction[], target: number): DailyTransaction[] | null {
+  const amounts = rows.map((tx) => ore(amountOf(tx)));
+  for (let size = 2; size <= rows.length; size++) {
+    const found: { first?: number[]; sameMerchant?: number[] } = {};
+    const pick: number[] = [];
+    const walk = (start: number, sum: number): boolean => {
+      if (pick.length === size) {
+        if (sum !== target) return false;
+        found.first ??= [...pick];
+        const key = merchantKey(rows[pick[0]]);
+        if (pick.every((j) => merchantKey(rows[j]) === key)) { found.sameMerchant = [...pick]; return true; }
+        return false;
+      }
+      for (let j = start; j <= rows.length - (size - pick.length); j++) {
+        if (sum + amounts[j] > target) continue;
+        pick.push(j);
+        const done = walk(j + 1, sum + amounts[j]);
+        pick.pop();
+        if (done) return true;
+      }
+      return false;
+    };
+    walk(0, 0);
+    const best = found.sameMerchant ?? found.first;
+    if (best) return best.map((j) => rows[j]);
+  }
+  return null;
 }

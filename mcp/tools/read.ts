@@ -261,7 +261,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Payslips',
       description:
-        'Every stored payslip, newest month first: month, gross, net, tax withheld, base salary, holiday pay (when stored), and the month\'s income override (`incomeOverride`, null = none). Change one with set_payslip, remove one with delete_payslip.',
+        'Every stored payslip, newest month first: month, gross, net, tax withheld, base salary, holiday pay (when stored), expense refund lines (`reimbursements`, when stored: ref and amount, part of net), and the month\'s income override (`incomeOverride`, null = none). Change one with set_payslip, remove one with delete_payslip.',
       inputSchema: {},
       annotations: { title: 'Payslips', ...readOnly },
     },
