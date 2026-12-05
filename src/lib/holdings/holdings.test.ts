@@ -302,6 +302,39 @@ describe('Nordnet bookmark payload', () => {
     const csv = withKnownAccounts({ provider: 'nordnet', accounts: [{ id: '1', type: '', target: 'portfolio', holdings: [] }] }, { ...stored, accounts: [{ id: '1', type: 'Pensjonskapitalbevis', name: 'EPK Aktiv', target: 'otp', holdings: [] }] });
     expect(csv.accounts[0]).toMatchObject({ name: 'EPK Aktiv', target: 'otp', type: 'Pensjonskapitalbevis' });
   });
+  it('takes an aksjesparekonto\'s gain from the net deposits the bookmark sends', () => {
+    const imp = parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [
+      { id: '1', type: 'Aksjesparekonto', dep: 225_000, pos: [{ n: 'F', g: 'FND', v: 292_000, k: 262_000 }] },
+      { id: '2', type: 'Aksje- og fondskonto', dep: 1, pos: [{ n: 'G', g: 'FND', v: 50_000, k: 40_000 }] },
+    ] }) as HoldingsImport;
+    expect(imp.accounts[0].netDeposits).toBe(225_000);
+    // No transactions and no date needed; the depot keeps value minus cost.
+    expect(planHoldingsImport(imp.accounts)).toEqual({ portfolio: 342_000, unrealizedGain: 77_000, askDeposits: 225_000 });
+    // Withdrawals above the deposits floor the basis at 0.
+    expect(planHoldingsImport([{ ...imp.accounts[0], netDeposits: -30_000 }])).toMatchObject({ unrealizedGain: 292_000, askDeposits: 0 });
+  });
+  it('a bookmark without the deposits, or with a bad one, falls back to the transactions', () => {
+    const imp = parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [
+      { id: '1', type: 'Aksjesparekonto', dep: 'x', pos: [{ n: 'F', g: 'FND', v: 292_000, k: 262_000 }] },
+    ] }) as HoldingsImport;
+    expect(imp.accounts[0].netDeposits).toBeUndefined();
+    expect(planHoldingsImport(imp.accounts)).toMatchObject({ gainUnknown: true });
+  });
+  it('a CSV re-import of the account drops the deposits sent with the older holdings', () => {
+    const stored = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [
+      { id: '1', type: 'Aksjesparekonto', target: 'portfolio', netDeposits: 225_000, holdings: [{ name: 'F', kind: 'fund', value: 292_000, cost: 262_000 }] },
+    ] }, '2026-12-01');
+    expect(stored.accounts[0].netDeposits).toBe(225_000);
+    const csv = withKnownAccounts({ provider: 'nordnet', accounts: [{ id: '1', type: '', target: 'portfolio', holdings: [{ name: 'F', kind: 'fund', value: 300_000, cost: 262_000 }] }] }, stored);
+    expect(csv.accounts[0].netDeposits).toBeUndefined();
+  });
+  it('the bookmark reads the deposits only for an aksjesparekonto and never stops on them', () => {
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' }).slice('javascript:'.length));
+    expect(src).toContain("a.type!=='Aksjesparekonto'");
+    expect(src).toContain('/nnxapi/authorization/v1/tokens');
+    expect(src).toMatch(/catch\{return\}/);
+    expect(() => new Script(src)).not.toThrow();
+  });
   it('round-trips through the base64 fragment, including non-ASCII names', () => {
     const p = { v: 1, src: 'nordnet', acc: [{ id: '1', type: 'Aksjesparekonto', pos: [{ n: 'Næringsbygg ÆØÅ', g: 'EQ', v: 10, k: 5 }] }] };
     const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(p))));
@@ -379,8 +412,9 @@ describe('a Nordnet change fails loudly', () => {
     expect(r.alerts).toEqual([]);
     expect(decodeNordnetLinkPayload(r.href.split('#holdings-import=')[1])).toBeNull(); // Headroom shows the link error
   });
+  // Browsers take far longer javascript: bookmarks; this only catches runaway growth.
   it('stays short enough to drag to the bookmarks bar', () => {
-    expect(buildNordnetBookmarklet('https://headroom.example.com/assets', translations.nb.holdings.bookmarklet).length).toBeLessThan(2500);
+    expect(buildNordnetBookmarklet('https://headroom.example.com/assets', translations.nb.holdings.bookmarklet).length).toBeLessThan(3500);
   });
 });
 

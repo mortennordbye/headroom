@@ -7,6 +7,12 @@
 // the browser never sends to a server. Headroom decodes it, shows the import
 // preview, and nothing is saved until the user confirms.
 //
+// For an aksjesparekonto it also reads the net deposits from the return graph
+// Nordnet's own account page shows (api.prod.nntech.io, with a short-lived
+// token from /nnxapi/authorization/v1/tokens, as the page gets it). The token
+// stays on nordnet.no; only the amount goes to Headroom. When this read fails,
+// the import goes on without it.
+//
 // This is not a public Nordnet API, so it can change without notice; the CSV
 // import is the fallback.
 import { defaultTarget, MAX_ACCOUNTS, MAX_HOLDINGS, sanitizeHoldingsAccount, type Holding, type HoldingKind, type HoldingsAccount, type HoldingsImport } from './model';
@@ -36,10 +42,16 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     `const H={'client-id':'NEXT',accept:'application/json'};` +
     `const g=async u=>{const r=await fetch('/api/2/'+u,{headers:H,credentials:'include'});if(r.status===204)return[];if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};` +
     `const A=await g('accounts');ok(Array.isArray(A)&&A.every(a=>a&&a.accid!=null&&a.accno!=null));const acc=[];` +
+    // Net deposits (cNF: cumulative net flow) of an aksjesparekonto, or undefined.
+    `const P=(u,b,h)=>fetch(u,{method:'POST',headers:{'content-type':'application/json',...h},body:JSON.stringify(b),credentials:'include'}).then(r=>r.json());` +
+    `const D=async a=>{if(a.type!=='Aksjesparekonto'||!a.account_id)return;try{` +
+    `const T=(await P('/nnxapi/authorization/v1/tokens',{})).jwt;` +
+    `const L=(await P('https://api.prod.nntech.io/holdings/historical-returns/v2/own-capital/graph',{accountIds:[a.account_id],fromDate:'1970-01-01',toDate:new Date().toISOString().slice(0,10)},{authorization:'Bearer '+T})).returns;` +
+    `const l=L[L.length-1];return typeof l.cNF==='number'?l.cNF:undefined}catch{return}};` +
     `for(const a of A){` +
     `const p=await g('accounts/'+a.accid+'/positions'),I=await g('accounts/'+a.accid+'/info');` +
     `ok(Array.isArray(p)&&Array.isArray(I)&&p.every(x=>x&&x.market_value_acc&&typeof x.market_value_acc.value==='number'));const i=I[0]||{};` +
-    `acc.push({id:String(a.accno),type:a.type||'',name:a.alias||'',cash:i.account_sum?i.account_sum.value:0,` +
+    `acc.push({id:String(a.accno),type:a.type||'',name:a.alias||'',dep:await D(a),cash:i.account_sum?i.account_sum.value:0,` +
     `pos:p.map(x=>{const n=x.instrument||{};return{n:n.name,i:n.isin_code,g:n.instrument_group_type,c:n.currency,` +
     `q:x.qty,p:x.main_market_price&&x.main_market_price.value,a:x.acq_price&&x.acq_price.value,` +
     `v:x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
@@ -117,7 +129,9 @@ export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
     const cash = num(ar.cash);
     if (cash !== undefined && Math.abs(cash) >= 0.5) holdings.push({ name: '', kind: 'cash', value: cash, cost: cash });
     const name = str(ar.name);
-    const acc = sanitizeHoldingsAccount({ id: typeof ar.id === 'number' ? String(ar.id) : str(ar.id) ?? '', type, name, target: defaultTarget(type, name), holdings });
+    const acc = sanitizeHoldingsAccount({
+      id: typeof ar.id === 'number' ? String(ar.id) : str(ar.id) ?? '', type, name, target: defaultTarget(type, name), holdings, netDeposits: num(ar.dep),
+    });
     if (acc) accounts.push(acc);
   }
   return accounts.length > 0 ? { provider: 'nordnet', accounts } : null;
