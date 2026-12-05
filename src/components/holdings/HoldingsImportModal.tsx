@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
 import { dateFnsLocale } from '../../i18n/locale';
@@ -15,7 +15,7 @@ import { accountTotals } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
-import { buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
+import { BOOKMARK_VERSION, buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
 
 type Step = 'pick' | 'fetch' | 'review';
 type Method = 'link' | 'csv';
@@ -260,6 +260,15 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       {step === 'review' && imp && (
         <>
           {stepLabel(3, imp.accounts.length > 0 ? `${m.reviewTitle} · ${m.accountsRead.replace('{n}', String(imp.accounts.length))}` : m.reviewTitle)}
+          {!fromCsv && (imp.bookmarkVersion ?? 0) < BOOKMARK_VERSION && (
+            <div className="flex items-center gap-2 border bg-[var(--warning-bg)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] rounded-[6px] px-3 py-2.5 text-[12px] text-[var(--warning)]">
+              <AlertTriangle size={14} className="shrink-0" aria-hidden />
+              <p className="flex-1 font-medium">{m.bookmarkOutdated}</p>
+              <button type="button" onClick={() => { setMethod('link'); setStep('fetch'); }} className="underline underline-offset-2 font-semibold">
+                {m.bookmarkRenew}
+              </button>
+            </div>
+          )}
           {fromCsv && imp.accounts.length > 0 && <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.csvTypeHint}</p>}
           <div className="space-y-2">
             {imp.accounts.map(a => {
