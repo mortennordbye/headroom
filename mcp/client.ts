@@ -276,7 +276,7 @@ function normalizeSavings(blob: ExportPayload): ExportPayload {
 }
 
 /** JSON request to the app with its status, whatever the status is. Logs in once on 401. */
-async function requestWithStatus(method: 'GET' | 'POST', path: string, body?: unknown, retryOnAuth = true): Promise<{ status: number; json: unknown }> {
+async function requestWithStatus(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, retryOnAuth = true): Promise<{ status: number; json: unknown }> {
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
     headers: authHeaders(body === undefined ? {} : { 'content-type': 'application/json', 'x-headroom-source': 'mcp' }),
@@ -294,7 +294,7 @@ async function requestWithStatus(method: 'GET' | 'POST', path: string, body?: un
  * in once on 401. Surfaces the server's own error message (and validation
  * details) so the model can correct an import and retry.
  */
-async function requestJson<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function requestJson<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const { status, json: raw } = await requestWithStatus(method, path, body);
   const json = (raw ?? {}) as { error?: string; details?: string[] };
   if (status < 200 || status > 299) {
@@ -392,4 +392,30 @@ export function setBankAutoSync(enabled: boolean): Promise<BankStatus> {
 export async function syncBank(): Promise<{ added: number; fetched: number; total: number; rev: number }> {
   const r = await requestJson<{ added: number; fetched: number; total: number; rev: number }>('POST', '/api/bank/sync', {});
   return { added: r.added, fetched: r.fetched, total: r.total, rev: r.rev };
+}
+
+/**
+ * «Koble fra»: DELETE /api/bank/connection/:id. The server forgets the bank
+ * connection (its session and accounts); the stored transactions stay. Not a
+ * write to the finance data, so it is not in the revision history.
+ */
+export async function disconnectBank(id: string): Promise<{ removed: number; status: BankStatus }> {
+  const r = await requestJson<BankStatus & { removed: number }>('DELETE', `/api/bank/connection/${encodeURIComponent(id)}`);
+  const { removed, ...status } = r;
+  return { removed, status };
+}
+
+/**
+ * The Norges Bank policy rate in percent, as the app loads it (GET
+ * /api/policyrate), or null when unknown. Best-effort, like the app: a failure
+ * gives null (the server bounds its own Norges Bank fetch with a timeout).
+ */
+export async function getPolicyRate(): Promise<number | null> {
+  try {
+    const { status, json } = await requestWithStatus('GET', '/api/policyrate');
+    const current = (json as { current?: unknown } | null)?.current;
+    return status === 200 && typeof current === 'number' && Number.isFinite(current) ? current : null;
+  } catch {
+    return null;
+  }
 }

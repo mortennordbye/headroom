@@ -281,13 +281,13 @@ export interface ExpenseLinkFields {
 }
 
 /** Set `key` on a row, or remove it when the value is undefined (no undefined in the blob). */
-function setOpt<T extends object, K extends keyof T>(row: T, key: K, value: T[K] | undefined): void {
+export function setOpt<T extends object, K extends keyof T>(row: T, key: K, value: T[K] | undefined): void {
   if (value === undefined) delete row[key];
   else row[key] = value;
 }
 
 /** Every top-level field of a row that differs between before and after. */
-function rowChanges<T extends object>(path: string, id: string, before: T, after: T): FieldChange[] {
+export function rowChanges<T extends object>(path: string, id: string, before: T, after: T): FieldChange[] {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])] as (keyof T)[];
   return keys
     .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
@@ -758,7 +758,7 @@ function patchById<T extends { id: string }>(
 }
 
 /** Remove one element (by id); throws when it does not exist. */
-function removeById<T extends { id: string }>(
+export function removeById<T extends { id: string }>(
   list: T[],
   id: string,
   path: string,
