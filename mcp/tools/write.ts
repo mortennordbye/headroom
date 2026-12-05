@@ -510,7 +510,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update planning assumptions',
       description:
         'Change the Settings page\'s "Growth & savings" card. Only given fields change; ranges are the card\'s own. Rates are percent per year. The current values are in get_settings assumptions. ' +
-        'savingsTargetPercent sizes "rest" savings transfers, so a change to it is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first. The growth rates are always allowed.',
+        'savingsTargetPercent sizes "rest" savings transfers, so a change to it is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first. A call that changes only growth rates is always allowed; a call that also changes savingsTargetPercent is refused as a whole.',
       inputSchema: {
         savingsTargetPercent: assumption('savingsTargetPercent').optional().describe('Savings target, % of net income (0-100). Default 20.'),
         growthReturnRate: assumption('growthReturnRate').optional().describe('Expected yearly investment return, % (0-30). Default 7.'),
