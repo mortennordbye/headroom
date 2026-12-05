@@ -23,7 +23,7 @@ export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
   ],
   budget: [
     'fixedExpenses', 'savings', 'savingsMonthOverrides', 'dailyTransactions', 'deletedBankIds', 'deletedBankTombstones',
-    'accountLabels', 'categoryRules', 'labelRules', 'transferRules', 'categoryBudgets', 'recurringTemplates',
+    'accountLabels', 'categoryRules', 'labelRules', 'transferRules', 'outlayRules', 'categoryBudgets', 'recurringTemplates',
   ],
   assetsDebt: [
     'debts', 'netWorthHistory', 'balanceSnapshots', 'goals', 'savingsAllocations', 'residences', 'secondHomeScenarios',

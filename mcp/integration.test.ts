@@ -712,6 +712,23 @@ describe('budget tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
+  it('an outlay leaves the spending, shows as open, is marked refunded, and undo reverts it', async () => {
+    const before = await getBlob();
+    const seg = await call<{ rev: number }>('update_transaction', { id: 't2', segment: 'outlay' });
+    type Spending = { byCategory: { category: string }[]; openOutlays: { total: number; rows: { id: string }[] } };
+    const open = await call<Spending>('get_spending_analysis');
+    expect(open.openOutlays.rows.map((r) => r.id)).toEqual(['t2']);
+    expect(open.openOutlays.total).toBe(before.dailyTransactions.find((t) => t.id === 't2')!.amount);
+    await expect(call('mark_outlays_refunded', { ids: ['t1'] })).rejects.toThrow(/not an outlay/);
+    const mark = await call<{ rev: number }>('mark_outlays_refunded', { ids: ['t2'], month: '2026-06' });
+    const t2 = (await getBlob()).dailyTransactions.find((t) => t.id === 't2')!;
+    expect(t2.outlayRefund).toEqual({ month: '2026-06', source: 'manual' });
+    expect((await call<Spending>('get_spending_analysis')).openOutlays).toEqual({ total: 0, rows: [] });
+    await call('undo_change', { rev: mark.rev });
+    await call('undo_change', { rev: seg.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
   it('allocation rows and month adjustments are listed by the read tools', async () => {
     await call('update_savings_allocation', { id: 'a2', destinationKind: 'bufferAccount' });
     await expect(call('set_savings_month_override', { month: '2098-13', amount: 0 })).rejects.toThrow();

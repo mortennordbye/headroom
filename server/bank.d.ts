@@ -21,7 +21,11 @@ export interface MappedTransaction {
   category?: string;
   categorySource?: 'auto' | 'manual';
   // Set client-side too (src/lib/segments.ts); carried forward the same way.
-  segment?: 'transfer' | 'oneOff';
+  segment?: 'transfer' | 'oneOff' | 'outlay';
+  // On an outlay: refunded month and source (src/lib/outlays.ts); carried forward the same way.
+  outlayRefund?: { month: string; source: 'manual' | 'payslip' };
+  // The user set this row back from outlay; rules never mark it again.
+  outlayOptOut?: true;
   // Provisional (not yet booked). Present only when pending import is enabled;
   // a booked twin later evicts it (see evictSupersededPending).
   pending?: boolean;
@@ -49,6 +53,7 @@ export function mapEBTransactions(txs: any[], opts?: MapOptions): MappedTransact
 export type DeletedRowFingerprint = Pick<MappedTransaction, 'id' | 'date' | 'amount' | 'description'>
   & Partial<Pick<MappedTransaction, 'account' | 'kind' | 'pending'>>;
 export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[]): MappedTransaction[];
+export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];
 export function evictSupersededPending(txs: MappedTransaction[]): MappedTransaction[];
 export function dropStaleBareTwins(txs: MappedTransaction[], connectionPrefixes?: string[]): MappedTransaction[];

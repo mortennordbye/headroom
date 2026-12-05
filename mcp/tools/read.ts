@@ -59,7 +59,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Spending analysis',
       description:
-        'Spend by category for the current month, month-over-month deltas, budget-vs-actual, the top spending insight, and untracked recurring merchants.',
+        'Spend by category for the current month, month-over-month deltas, budget-vs-actual, the top spending insight, untracked recurring merchants, and openOutlays: outlays paid for the employer that wait for their refund (any month; not part of the spending figures), with their total.',
       inputSchema: {},
       annotations: { title: 'Spending analysis', ...readOnly },
     },
@@ -429,7 +429,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Query transactions',
       description:
-        'Search transactions, newest first. All filters are optional and combine. Amounts are positive; direction is `kind` (rows categorised income count as income). Totals and per-category sums cover every match, not just the returned rows. Own-account transfers are excluded unless excludeTransfers=false.',
+        'Search transactions, newest first. All filters are optional and combine. Amounts are positive; direction is `kind` (rows categorised income count as income). Totals and per-category sums cover every match, not just the returned rows. Own-account transfers, outlays for the employer and their refunds are excluded unless excludeTransfers=false.',
       inputSchema: {
         from: monthOrDay.optional().describe("Inclusive start, 'YYYY-MM' or 'YYYY-MM-DD'."),
         to: monthOrDay.optional().describe("Inclusive end, 'YYYY-MM' or 'YYYY-MM-DD'."),
@@ -438,7 +438,7 @@ export function registerReadTools(server: McpServer) {
         minAmount: z.number().optional(),
         maxAmount: z.number().optional(),
         kind: z.enum(['income', 'expense']).optional(),
-        excludeTransfers: z.boolean().optional().describe('Default true.'),
+        excludeTransfers: z.boolean().optional().describe('Default true: hides own-account transfers, and outlays for the employer and their refunds. false shows every row.'),
         limit: z.number().int().min(1).max(1000).optional().describe('Rows to return (default 100).'),
       },
       annotations: { title: 'Query transactions', ...readOnly },

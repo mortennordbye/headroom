@@ -53,6 +53,9 @@ export function excludedTransferIds(
   for (const tx of txs) if (tx.segment === 'transfer') ids.add(tx.id);
   if (rules && rules.length) {
     for (const tx of txs) {
+      // A row the user marked as an outlay keeps that meaning: a rule is a
+      // default per merchant, the row's own segment is the user's choice for it.
+      if (tx.segment === 'outlay') continue;
       if (isSpend(tx) && matchesTransferRule(tx, rules)) ids.add(tx.id);
     }
   }

@@ -25,6 +25,7 @@ import {
   deleteTransaction,
   addRule,
   deleteRule,
+  markOutlaysRefunded,
   updateAsset,
   upsertSavingsAccount,
   deleteSavingsAccount,
@@ -290,6 +291,21 @@ const cases: {
     touched: ['transferRules'],
     mutate: (b) => addRule(b, { id: 'tr-new', type: 'transfer', match: 'Sparekonto' }),
     assertChange: (b) => expect(b.transferRules?.at(-1)).toEqual({ id: 'tr-new', match: 'Sparekonto' }),
+  },
+  {
+    name: 'add_rule (outlay)',
+    touched: ['outlayRules'],
+    mutate: (b) => addRule(b, { id: 'or-new', type: 'outlay', match: 'Lunsjkollektivet' }),
+    assertChange: (b) => expect(b.outlayRules?.at(-1)).toEqual({ id: 'or-new', match: 'Lunsjkollektivet' }),
+  },
+  {
+    name: 'mark_outlays_refunded',
+    touched: ['dailyTransactions'],
+    mutate: (b) => {
+      b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't2' ? { ...t, segment: 'outlay' as const } : t));
+      return markOutlaysRefunded(b, { ids: ['t2'], month: '2026-06' });
+    },
+    assertChange: (b) => expect(b.dailyTransactions.find((t) => t.id === 't2')?.outlayRefund).toEqual({ month: '2026-06', source: 'manual' }),
   },
   {
     name: 'delete_rule (label)',
@@ -1286,6 +1302,69 @@ describe('transactions: segment and category clearing', () => {
     updateTransaction(blob, { id: 't1', segment: 'transfer' });
     updateTransaction(blob, { id: 't1', segment: null });
     expect(blob.dailyTransactions[0]).toEqual(fresh().dailyTransactions[0]);
+  });
+});
+
+describe('transactions: outlays', () => {
+  const fresh = () => structuredClone(fullFixture());
+  const withOutlay = () => {
+    const blob = fresh();
+    updateTransaction(blob, { id: 't2', segment: 'outlay' });
+    return blob;
+  };
+  const row = (b: ExportPayload, id: string) => b.dailyTransactions.find((t) => t.id === id)!;
+
+  it('an income row can be marked as the refund of an outlay', () => {
+    const blob = fresh();
+    addTransaction(blob, { id: 'r', date: '2026-06-25', description: 'Refusjon', amount: 400, kind: 'income', segment: 'outlay' });
+    expect(row(blob, 'r').segment).toBe('outlay');
+  });
+
+  it('marks refunded, moves the month on a second mark, and clear opens it again', () => {
+    const blob = withOutlay();
+    const changes = markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    expect(changes.map((c) => c.field)).toEqual(['dailyTransactions[t2].outlayRefund']);
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07' });
+    expect(row(blob, 't2').outlayRefund?.month).toBe('2026-07');
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', clear: true });
+    expect('outlayRefund' in row(blob, 't2')).toBe(false);
+  });
+
+  it('refuses an unknown id or a row that is not an outlay expense', () => {
+    expect(() => markOutlaysRefunded(withOutlay(), { ids: ['nope'], month: '2026-06' })).toThrow(/no transaction/);
+    expect(() => markOutlaysRefunded(withOutlay(), { ids: ['t1'], month: '2026-06' })).toThrow(/not an outlay/);
+    expect(() => markOutlaysRefunded(withOutlay(), { ids: [], month: '2026-06' })).toThrow(/empty/);
+  });
+
+  it('setting the row back to ordinary drops the segment and the refunded mark, and opts it out of rules', () => {
+    const blob = withOutlay();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    updateTransaction(blob, { id: 't2', segment: null });
+    expect(row(blob, 't2')).toEqual({ ...row(fresh(), 't2'), outlayOptOut: true });
+    // Made an outlay again, the opt-out goes.
+    updateTransaction(blob, { id: 't2', segment: 'outlay' });
+    expect('outlayOptOut' in row(blob, 't2')).toBe(false);
+  });
+
+  it('add_rule outlay marks the unmarked rows after the last payday, not earlier or opted-out ones', () => {
+    const blob = fresh();
+    blob.payday = 25;
+    blob.dailyTransactions = [
+      { id: 'a', date: '2026-06-26', description: 'Lunsj AS', amount: 400, kind: 'expense' },
+      { id: 'b', date: '2026-06-24', description: 'Lunsj AS', amount: 300, kind: 'expense' },
+      { id: 'c', date: '2026-07-01', description: 'Lunsj AS', amount: 200, kind: 'expense', outlayOptOut: true },
+    ];
+    const changes = addRule(blob, { id: 'or', type: 'outlay', match: 'lunsj' }, new Date(2026, 6, 3));
+    expect(changes.map((c) => c.field)).toEqual(['outlayRules[or]', 'dailyTransactions[a].segment']);
+    expect(blob.dailyTransactions.map((t) => t.segment)).toEqual(['outlay', undefined, undefined]);
+  });
+
+  it('an outlay turned into income loses the mark', () => {
+    const blob = withOutlay();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    updateTransaction(blob, { id: 't2', kind: 'income' });
+    expect('segment' in row(blob, 't2')).toBe(false);
+    expect('outlayRefund' in row(blob, 't2')).toBe(false);
   });
 });
 

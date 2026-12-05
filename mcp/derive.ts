@@ -42,7 +42,8 @@ import { goalPace } from '../src/lib/goalPace';
 import { activeJobBreakdown } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
-import { withoutOneOffs } from '../src/lib/segments';
+import { isOutlay, withoutOneOffs } from '../src/lib/segments';
+import { openOutlays, outlayAdjustedIncomes, outlayTotal } from '../src/lib/outlays';
 import { yearReview, availableReportYears } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
@@ -227,9 +228,15 @@ export function netMonthlyFor(blob: ExportPayload, monthKey: string): number {
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
 }
 
+/** The month-income overrides the budget uses: a payslip month less the outlays
+ *  refunded in it (src/lib/outlays.ts). Mirrors FinanceContext `budgetMonthlyIncomes`. */
+function budgetIncomes(blob: ExportPayload): Record<string, number> {
+  return outlayAdjustedIncomes(blob.monthlyIncomes ?? {}, blob.payslips ?? {}, blob.dailyTransactions ?? []);
+}
+
 /** The month's net income: its manual override, else the derived figure. Mirrors `effectiveIncome`. */
 export function effectiveIncome(blob: ExportPayload, monthKey: string): number {
-  return blob.monthlyIncomes?.[monthKey] ?? netMonthlyFor(blob, monthKey);
+  return budgetIncomes(blob)[monthKey] ?? netMonthlyFor(blob, monthKey);
 }
 
 /**
@@ -268,7 +275,7 @@ export function savingsView(blob: ExportPayload, monthKey: string) {
 /** Last-12-month net income series, its mean and volatility. Mirrors `incomeSeries`/`averageIncome`/`incomeVolatility`. */
 function incomeStats(blob: ExportPayload, monthKey: string) {
   const values = lastNMonthKeys(monthAnchor(monthKey), 12).map(
-    (m) => blob.monthlyIncomes?.[m] ?? netMonthlyFor(blob, m),
+    (m) => budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m),
   );
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
   const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length;
@@ -413,7 +420,7 @@ function savingsRateHealth(blob: ExportPayload, monthKey: string, v: ReturnType<
   const months = lastNMonthKeys(monthAnchor(monthKey), 12);
   const principal = paydownPrincipal(blob, monthKey);
   const targetRateOfIncomePct = targetRateOfIncome(v.income, v.fixedTotal + v.planContributions, v.planContributions + principal, v.target);
-  const rows = planSavingsRateSeries(months, blob.monthlyIncomes ?? {}, Math.round(v.income), v.fixedTotal - principal, seasonalConfig(blob, monthKey));
+  const rows = planSavingsRateSeries(months, budgetIncomes(blob), Math.round(v.income), v.fixedTotal - principal, seasonalConfig(blob, monthKey));
   return { targetRateOfIncomePct, status: savingsRateStatus(rows, targetRateOfIncomePct) };
 }
 
@@ -429,7 +436,7 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
   const rows = monthlyCashflow(
     months,
     nonTransferTransactions(blob),
-    blob.monthlyIncomes ?? {},
+    budgetIncomes(blob),
     income,
     fixedTotalFor,
     seasonal,
@@ -492,11 +499,20 @@ function perMonthFixed(blob: ExportPayload, nowKey: string) {
 }
 
 /** Transactions with internal (own-account) transfers netted out, mirroring the
- *  app's `nonTransferTransactions` (two-legged pairs + transferRule matches). */
+ *  app's `nonTransferTransactions` (two-legged pairs + transferRule matches).
+ *  Outlays for the employer and their refunds are left out too. */
 function nonTransferTransactions(blob: ExportPayload) {
   const txs = blob.dailyTransactions ?? [];
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
-  return txs.filter((tx) => !excluded.has(tx.id));
+  return txs.filter((tx) => !excluded.has(tx.id) && !isOutlay(tx));
+}
+
+function openOutlaysSummary(blob: ExportPayload) {
+  const open = openOutlays(blob.dailyTransactions ?? []);
+  return {
+    total: Math.round(outlayTotal(open) * 100) / 100,
+    rows: open.map((tx) => ({ id: tx.id, date: tx.date, description: tx.description, merchant: tx.merchant, amount: tx.amount })),
+  };
 }
 
 export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey()) {
@@ -513,6 +529,9 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey())
     budgetProgress: budgetProgress(txs, monthKey, blob.categoryBudgets ?? {}),
     headline: topSpendInsight(txs, monthKey, prior6),
     recurringUntracked: detectRecurring(txs, blob.fixedExpenses ?? [], monthKey),
+    // Outlays paid for the employer, from any month, not refunded yet. Not part
+    // of the spending above; mark them with mark_outlays_refunded.
+    openOutlays: openOutlaysSummary(blob),
   };
 }
 
@@ -539,7 +558,7 @@ export function yearReviewSummary(
 
   const incomeByMonth: Record<string, number> = {};
   for (const m of monthsBetween(`${targetYear}-01`, `${targetYear}-12`)) {
-    incomeByMonth[m] = blob.monthlyIncomes?.[m] ?? netMonthlyFor(blob, m);
+    incomeByMonth[m] = budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m);
   }
 
   const { fixedFor, fixedTotalFor, savings } = perMonthFixed(blob, monthKey);

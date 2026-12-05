@@ -389,3 +389,44 @@ describe('allocationId on savings and fixed expenses', () => {
     expect(ids(importAndSave(FULL, blob))).toEqual(['al-1', 'al-2']);
   });
 });
+
+// An outlay's segment and refunded mark live on the row, and the outlay rules at
+// the top level. Losing either on a backup round trip would put a refunded
+// outlay back in the open list, or a rule-marked merchant back into spending.
+describe('outlays: segment, refunded mark and outlay rules', () => {
+  const blob = fullBlob({
+    dailyTransactions: [
+      { id: 'eb-1', date: '2026-09-24', description: 'Lunsj', amount: 400, kind: 'expense', segment: 'outlay', outlayRefund: { month: '2026-10', source: 'manual' } },
+      { id: 'eb-2', date: '2026-10-02', description: 'Lunsj', amount: 350, kind: 'expense', segment: 'outlay' },
+    ],
+    outlayRules: [{ id: 'or-1', match: 'Lunsj' }],
+  });
+
+  it('survives load, autosave and a second load', () => {
+    const saved = loadAndSave(blob);
+    expect(saved.dailyTransactions).toEqual(blob.dailyTransactions);
+    expect(saved.outlayRules).toEqual([{ id: 'or-1', match: 'Lunsj' }]);
+    expect(loadAndSave(saved)).toEqual(saved);
+  });
+
+  it('survives import', () => {
+    const saved = importAndSave(FULL, blob);
+    expect(saved.dailyTransactions).toEqual(blob.dailyTransactions);
+    expect(saved.outlayRules).toEqual([{ id: 'or-1', match: 'Lunsj' }]);
+  });
+
+  it('keeps an outlay opt-out, and drops a malformed refunded mark on load and import', () => {
+    const odd = fullBlob({
+      dailyTransactions: [
+        { id: 'eb-3', date: '2026-10-03', description: 'Lunsj', amount: 300, kind: 'expense', outlayOptOut: true },
+        { id: 'eb-4', date: '2026-10-04', description: 'Lunsj', amount: 200, kind: 'expense', segment: 'outlay', outlayRefund: { month: 'soon' } },
+      ],
+    });
+    for (const saved of [loadAndSave(odd), importAndSave(FULL, odd)]) {
+      const rows = saved.dailyTransactions as Blob[];
+      expect(rows[0].outlayOptOut).toBe(true);
+      expect('outlayRefund' in rows[1]).toBe(false);
+      expect(rows[1].segment).toBe('outlay');
+    }
+  });
+});

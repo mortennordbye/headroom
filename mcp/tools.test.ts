@@ -145,6 +145,45 @@ describe('derive (pure, no server)', () => {
     expect(s.byCategory.find((c) => c.category === 'transfers')).toBeUndefined();
   });
 
+  it('spending: leaves outlays out and lists the open ones from any month', () => {
+    const withOutlays: ExportPayload = {
+      ...blob,
+      dailyTransactions: [
+        ...blob.dailyTransactions,
+        { id: 'o1', date: '2026-06-24', description: 'Lunsj', amount: 400, category: 'dining', kind: 'expense', segment: 'outlay' },
+        { id: 'o2', date: '2026-04-02', description: 'Konferanse', amount: 2500.5, category: 'other', kind: 'expense', segment: 'outlay' },
+        { id: 'o3', date: '2026-06-01', description: 'Lunsj', amount: 300, kind: 'expense', segment: 'outlay', outlayRefund: { month: '2026-06', source: 'manual' } },
+      ],
+    };
+    const s = derive.spendingAnalysis(withOutlays, MONTH);
+    expect(s.byCategory).toEqual(derive.spendingAnalysis(blob, MONTH).byCategory);
+    expect(s.openOutlays).toEqual({
+      total: 2900.5,
+      rows: [
+        { id: 'o2', date: '2026-04-02', description: 'Konferanse', merchant: undefined, amount: 2500.5 },
+        { id: 'o1', date: '2026-06-24', description: 'Lunsj', merchant: undefined, amount: 400 },
+      ],
+    });
+  });
+
+  it('income: a payslip month is reduced by the outlays refunded in it, a typed month is not', () => {
+    const refunded = (month: string) => ({
+      id: `r-${month}`, date: '2026-04-02', description: 'Lunsj', amount: 1500, kind: 'expense' as const,
+      segment: 'outlay' as const, outlayRefund: { month, source: 'manual' as const },
+    });
+    const payslipMonth: ExportPayload = {
+      ...blob,
+      monthlyIncomes: { '2026-05': 61000, '2026-06': 52000 },
+      payslips: { '2026-06': { gross: 78000, net: 52000, tax: 26000, base: 78000 } },
+      dailyTransactions: [...blob.dailyTransactions, refunded('2026-06'), refunded('2026-05')],
+    };
+    expect(derive.effectiveIncome(payslipMonth, '2026-06')).toBe(50500);
+    // 2026-05 has no payslip: its typed income stays.
+    expect(derive.effectiveIncome(payslipMonth, '2026-05')).toBe(61000);
+    // A typed 2026-06 income (it differs from the payslip net) is left alone.
+    expect(derive.effectiveIncome({ ...payslipMonth, monthlyIncomes: { '2026-06': 60000 } }, '2026-06')).toBe(60000);
+  });
+
   it('year review: caps at the current month, nets transfers, ranks top categories', () => {
     const r = derive.yearReviewSummary(blob, 2026, MONTH);
     expect(r.year).toBe(2026);

@@ -11,6 +11,14 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts outlay rows (segment and refunded mark) and outlay rules', () => {
+    const rows = [
+      { id: 'a', date: '2026-11-24', description: 'Lunsj', amount: 400, segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual' } },
+      { id: 'b', date: '2026-11-25', description: 'Refusjon', amount: 400, kind: 'income', segment: 'outlay' },
+    ];
+    expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

@@ -69,7 +69,10 @@ import { sizeAllocation } from '../src/lib/allocationSync';
 import { planPaydownTotal, type SavingsAllocation } from '../src/lib/savingsAllocation';
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
-import type { TransactionSegment } from '../src/lib/segments';
+import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
+import {
+  applyOutlayRule, clearOutlayRefund, markOutlaysRefunded as markRefunded, outlayBackApplySince, outlayRuleTargets,
+} from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
@@ -452,7 +455,8 @@ export function deleteFixedExpense(blob: ExportPayload, args: { id: string }): F
 export const BANK_ID_PREFIX = 'eb-';
 export type TransactionKind = NonNullable<DailyTransaction['kind']>;
 
-/** A one-off only makes sense for money going out (EditTransactionModal). */
+/** A one-off only makes sense for money going out (EditTransactionModal). An
+ *  "outlay" on income is the refund of an outlay (src/lib/segments.ts). */
 function checkSegment(kind: TransactionKind, segment: TransactionSegment | undefined) {
   if (kind === 'income' && segment === 'oneOff') throw new Error('segment "oneOff" is only for expenses, not income');
 }
@@ -484,7 +488,9 @@ export function addTransaction(
  * Change a transaction as the edit modal does. A category set by hand is marked
  * manual so re-sync and the rule engine never overwrite it; category null makes
  * the row uncategorized again (and drops the manual mark). segment null makes it
- * ordinary spending again; a row turned into income loses a "oneOff" segment.
+ * ordinary spending again; a row turned into income loses a "oneOff" segment,
+ * and an "outlay" whose direction flips loses it too. A row that stops being an
+ * outlay of money out loses its refunded mark.
  */
 export function updateTransaction(
   blob: ExportPayload,
@@ -513,12 +519,44 @@ export function updateTransaction(
   if (args.segment !== undefined) {
     checkSegment(kind, args.segment ?? undefined);
     setOpt(after, 'segment', args.segment ?? undefined);
-  } else if (kind === 'income' && after.segment === 'oneOff') {
-    delete after.segment;
+  } else {
+    // A row turned into income loses a one-off; an outlay whose direction flips
+    // loses the mark rather than turning into a refund (or back).
+    setOpt(after, 'segment', resolveSegment(before, kind, before.segment));
   }
+  // The refunded mark only lives on an outlay of money out. A row that stops
+  // being an outlay is opted out of outlay rules, as the edit modal does.
+  if (after.outlayRefund && (after.segment !== 'outlay' || kind === 'income')) delete after.outlayRefund;
+  if (after.segment === 'outlay') delete after.outlayOptOut;
+  else if (before.segment === 'outlay') after.outlayOptOut = true;
   list[idx] = after;
   blob.dailyTransactions = list;
   return rowChanges('dailyTransactions', id, before, after);
+}
+
+/**
+ * Mark outlays as refunded in `month` (the month the refund counts in), or with
+ * `clear` make them open again. Every id must be an outlay of money out; marking
+ * one already refunded moves it to the new month. Same helpers as the Budget
+ * page's «Utlegg» box (src/lib/outlays.ts).
+ */
+export function markOutlaysRefunded(
+  blob: ExportPayload,
+  args: { ids: string[]; month: string; clear?: boolean },
+): FieldChange[] {
+  if (!args.ids.length) throw new Error('ids must not be empty');
+  const before = blob.dailyTransactions ?? [];
+  const byId = new Map(before.map((t) => [t.id, t]));
+  for (const id of args.ids) {
+    const tx = byId.get(id);
+    if (!tx) throw new Error(`no transaction with id "${id}"`);
+    if (!isOutlay(tx) || tx.kind === 'income') throw new Error(`transaction "${id}" is not an outlay (segment "outlay" on an expense)`);
+  }
+  const cleared = clearOutlayRefund(before, args.ids);
+  const after = args.clear ? cleared : markRefunded(cleared, args.ids, args.month, 'manual');
+  blob.dailyTransactions = after;
+  const afterById = new Map(after.map((t) => [t.id, t]));
+  return args.ids.flatMap((id) => rowChanges('dailyTransactions', id, byId.get(id)!, afterById.get(id)!));
 }
 
 /**
@@ -941,9 +979,9 @@ export function deleteSavingsAllocation(blob: ExportPayload, args: { id: string 
 
 // ── Rules (category / label / transfer) ─────────────────────────────────────
 
-export type RuleType = 'category' | 'label' | 'transfer';
-export const RULE_TYPES: readonly RuleType[] = ['category', 'label', 'transfer'];
-const RULE_KEY = { category: 'categoryRules', label: 'labelRules', transfer: 'transferRules' } as const;
+export type RuleType = 'category' | 'label' | 'transfer' | 'outlay';
+export const RULE_TYPES: readonly RuleType[] = ['category', 'label', 'transfer', 'outlay'];
+const RULE_KEY = { category: 'categoryRules', label: 'labelRules', transfer: 'transferRules', outlay: 'outlayRules' } as const;
 
 /**
  * Add a rule. Mirrors FinanceContext.add*Rule: the match is trimmed, and an
@@ -952,6 +990,7 @@ const RULE_KEY = { category: 'categoryRules', label: 'labelRules', transfer: 'tr
 export function addRule(
   blob: ExportPayload,
   args: { id: string; type: RuleType; match: string; category?: CategoryKey; label?: string },
+  today: Date = new Date(),
 ): FieldChange[] {
   const match = args.match.trim();
   if (!match) throw new Error('match must not be blank');
@@ -967,6 +1006,21 @@ export function addRule(
     if (!label) throw new Error('label is required for a label rule');
     rule = { id: args.id, match, label };
     blob.labelRules = [...keep(blob.labelRules ?? []), rule];
+  } else if (args.type === 'outlay') {
+    // Marks new bank rows at sync (server/bank.js applyOutlayRules) and, as the
+    // edit modal does, the matching unmarked rows after the last payday.
+    rule = { id: args.id, match };
+    blob.outlayRules = [...keep(blob.outlayRules ?? []), rule];
+    const before = blob.dailyTransactions ?? [];
+    const since = outlayBackApplySince(blob.payday ?? 0, today);
+    const marked = outlayRuleTargets(before, rule, blob.transferRules ?? [], since);
+    if (marked.length) {
+      blob.dailyTransactions = applyOutlayRule(before, rule, blob.transferRules ?? [], since);
+      return [
+        diff(`${RULE_KEY[args.type]}[${args.id}]`, null, rule),
+        ...marked.map((id) => diff(`dailyTransactions[${id}].segment`, null, 'outlay')),
+      ];
+    }
   } else {
     rule = { id: args.id, match };
     blob.transferRules = [...keep(blob.transferRules ?? []), rule];

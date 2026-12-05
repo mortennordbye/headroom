@@ -201,6 +201,17 @@ in git and the CHANGELOG, not here.
 
 ## Budget and savings UI
 
+- **Outlays: no partial refund.** An outlay is open or refunded as a whole. When the employer
+  refuses part of it, the user sets the row back to «Vanlig» (or splits it by hand into two rows).
+  **Why deferred**: v1 of outlays keeps one refunded mark per row. **Unblock**: a refunded amount
+  on the mark (`outlayRefund.amount`), with the open remainder in the box and in
+  `outlayAdjustedIncomes`. **Where**: `src/lib/outlays.ts`, `src/components/OutlayBox.tsx`.
+- **Outlays are closed by hand only.** The refund comes with the salary, so the user presses
+  «Marker som refundert». **Why deferred**: v1 scope. **Unblock**: read the refund lines of an
+  imported payslip and call `markOutlaysRefunded(txs, ids, month, 'payslip')` (the mark already
+  stores its source); later perhaps suggest it from the salary deposit. **Where**:
+  `src/lib/outlays.ts`, `src/components/PayslipImportModal.tsx`.
+
 - **Two small transaction-log issues from the #443 review.** (1) With no days in `dailyData`
   the end-of-period balance shows 0 in the negative colour (`undefined >= 0`), at both footers.
   (2) CSV export revokes the blob URL right after `a.click()`, which some browsers may do before
