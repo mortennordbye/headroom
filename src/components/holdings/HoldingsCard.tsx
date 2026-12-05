@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Briefcase, Download } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Line, Tooltip, XAxis, YAxis } from 'recharts';
-import { format, parseISO } from 'date-fns';
+import { format, isToday, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -13,7 +13,7 @@ import { AXIS_PROPS, AXIS_PROPS_Y, CHART, GRID_PROPS } from '../../lib/chartColo
 import { dateFnsLocale, intlLocale } from '../../i18n/locale';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
-  accountLabel, changeSinceLastImport, holdingsFor, PROVIDER_NAME, returnPct, returnSinceStart, shareOfTotal, sumHoldings, yearlyFundFee,
+  accountLabel, changeSinceLastImport, estimateHoldings, holdingsFor, PROVIDER_NAME, type PriceQuote, returnPct, returnSinceStart, shareOfTotal, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
 import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
@@ -28,7 +28,7 @@ const toneColor = (v: number | null | undefined) =>
  * a portfolio import exists. Prices are from the import date.
  */
 export default function HoldingsCard({ onImport }: { onImport: () => void }) {
-  const { t, lang, holdings, formatCurrencyShort } = useFinance();
+  const { t, lang, holdings, demoMode, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
   const c = t.holdings.card;
   const dateLocale = dateFnsLocale(lang);
@@ -37,7 +37,25 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   const signedPct = (v: number | null) => (v === null || !Number.isFinite(v) ? '—' : `${pctFmt.format(v)} %`);
   const shortDate = (d: string) => format(parseISO(d), 'd. MMM', { locale: dateLocale });
 
-  const items = useMemo(() => holdingsFor(holdings, 'portfolio'), [holdings]);
+  // Today's prices for the portfolio's ISINs (GET /api/prices). Display only:
+  // the estimate is never stored. On failure the card keeps the imported prices.
+  const isinKey = useMemo(() => [...new Set(holdingsFor(holdings, 'portfolio').map(i => i.holding.isin).filter(Boolean))].sort().join(','), [holdings]);
+  const [quotes, setQuotes] = useState<Record<string, PriceQuote>>({});
+  useEffect(() => {
+    if (demoMode || !isinKey) return;
+    let cancelled = false;
+    fetch(`/api/prices?isin=${encodeURIComponent(isinKey)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d && typeof d.prices === 'object') setQuotes(d.prices); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isinKey, demoMode]);
+  const estimate = useMemo(() => estimateHoldings(holdings.accounts, quotes, holdings.importedAt), [holdings.accounts, quotes, holdings.importedAt]);
+  const estimated = estimate.priced.size > 0;
+  const shown = useMemo(() => ({ ...holdings, accounts: estimate.accounts }), [holdings, estimate.accounts]);
+
+  const items = useMemo(() => holdingsFor(shown, 'portfolio'), [shown]);
+  const importedValue = useMemo(() => sumHoldings(holdingsFor(holdings, 'portfolio').map(i => i.holding)).value, [holdings]);
   const totals = useMemo(() => sumHoldings(items.map(i => i.holding)), [items]);
   const fee = useMemo(() => yearlyFundFee(items.map(i => i.holding)), [items]);
   const change = useMemo(() => changeSinceLastImport(holdings.history), [holdings.history]);
@@ -48,11 +66,11 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   );
   const rows = useMemo(() => [...items].sort((a, b) => b.holding.value - a.holding.value), [items]);
   // Value minus the provider's net deposits: the gain since the account opened.
-  const sinceStart = useMemo(() => returnSinceStart(holdings.accounts), [holdings.accounts]);
+  const sinceStart = useMemo(() => returnSinceStart(shown.accounts), [shown.accounts]);
   // Cash-flow tiles, over the portfolio accounts a transactions import covers.
   const flowTiles = useMemo(() => {
     const flows = holdings.flows ?? {};
-    const accounts = holdings.accounts.filter(a => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
+    const accounts = shown.accounts.filter(a => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
     const ids = accounts.map(a => a.id);
     const net = netDeposits(flows, ids);
     if (!net) return null;
@@ -64,7 +82,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
       dividends: dividendsInYear(flows, ids, now.getFullYear()),
       saving: avgMonthlySaving(flows, ids, now),
     };
-  }, [holdings.flows, holdings.accounts]);
+  }, [holdings.flows, shown.accounts]);
 
   if (items.length === 0) return null;
 
@@ -72,6 +90,9 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   const gainPct = returnPct(items.map(i => i.holding));
   const signed = (v: number) => `${v >= 0 ? '+' : '−'}${formatCurrencyShort(Math.abs(v))}`;
   const provider = PROVIDER_NAME[holdings.provider ?? ''] ?? holdings.provider ?? '';
+  const approx = (s: string) => (estimated ? `≈ ${s}` : s);
+  const priceDay = (at: string) => (isToday(parseISO(at)) ? c.today : shortDate(at.slice(0, 10)));
+  const pricesAt = estimate.at ? ` · ${c.pricesAt.replace('{when}', `${priceDay(estimate.at)} ${format(parseISO(estimate.at), 'HH:mm')}`)}` : '';
 
   return (
     <Card padding="none" className="p-5 md:p-7 space-y-6">
@@ -83,7 +104,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
         <div className="flex items-center gap-3">
           {holdings.importedAt && (
             <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-              {c.lastImport.replace('{date}', format(parseISO(holdings.importedAt), 'd. MMM yyyy', { locale: dateLocale })).replace('{provider}', provider)}
+              {c.lastImport.replace('{date}', format(parseISO(holdings.importedAt), 'd. MMM yyyy', { locale: dateLocale })).replace('{provider}', provider)}{estimated && pricesAt}
             </span>
           )}
           <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={onImport}>{c.reimport}</Button>
@@ -116,13 +137,15 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
         <div className={`grid gap-3 content-start ${chartData.length >= 2 ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
           <SummaryTile
             label={c.marketValue}
-            value={formatCurrencyShort(totals.value)}
-            sub={c.marketValueSub.replace('{cost}', formatCurrencyShort(totals.cost)).replace('{n}', String(positionCount))}
+            value={approx(formatCurrencyShort(totals.value))}
+            sub={estimated
+              ? c.estimatedSub.replace('{value}', formatCurrencyShort(importedValue))
+              : c.marketValueSub.replace('{cost}', formatCurrencyShort(totals.cost)).replace('{n}', String(positionCount))}
           />
           {sinceStart !== null ? (
             <SummaryTile
               label={c.sinceStart}
-              value={signed(sinceStart)}
+              value={approx(signed(sinceStart))}
               sub={c.sinceStartSub.replace('{gain}', signed(totals.gain)).replace('{pct}', signedPct(gainPct))}
               color={toneColor(sinceStart)}
               subColor={toneColor(sinceStart)}
@@ -130,7 +153,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
           ) : (
             <SummaryTile
               label={c.unrealized}
-              value={signed(totals.gain)}
+              value={approx(signed(totals.gain))}
               sub={signedPct(gainPct)}
               color={toneColor(totals.gain)}
               subColor={toneColor(totals.gain)}
@@ -190,6 +213,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
                 const name = hd.kind === 'cash' ? t.holdings.kinds.cash : hd.name || t.holdings.kindSingular[hd.kind];
                 const sub = [t.holdings.kindSingular[hd.kind], hd.market ?? hd.currency].filter(Boolean).join(' · ');
                 const dash = <span style={{ color: 'var(--text-3)' }}>–</span>;
+                const live = estimate.priced.has(hd);
                 return (
                   <tr key={`${account.id}-${i}`} className="border-b border-[var(--border)] last:border-0">
                     <td className="py-2.5 pr-3">
@@ -204,8 +228,11 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
                     <td className="py-2.5 pr-3" style={{ color: 'var(--text-2)' }}>{accountLabel(account, t.holdings.modal.accountFallback)}</td>
                     <td className="py-2.5 text-right font-mono">{hd.quantity !== undefined ? numberFmt.format(hd.quantity) : dash}</td>
                     <td className="py-2.5 text-right font-mono">{hd.avgPrice !== undefined ? numberFmt.format(hd.avgPrice) : dash}</td>
-                    <td className="py-2.5 text-right font-mono">{hd.lastPrice !== undefined ? numberFmt.format(hd.lastPrice) : dash}</td>
-                    <td className="py-2.5 text-right font-mono text-[var(--text-1)]">{formatCurrencyShort(hd.value)}</td>
+                    <td className="py-2.5 text-right font-mono">
+                      {hd.lastPrice !== undefined ? numberFmt.format(hd.lastPrice) : dash}
+                      {live && estimate.at && <span className="block text-[10px]" style={{ color: 'var(--accent)' }}>{priceDay(quotes[hd.isin ?? '']?.at ?? estimate.at)}</span>}
+                    </td>
+                    <td className="py-2.5 text-right font-mono text-[var(--text-1)] whitespace-nowrap">{live ? `≈ ${formatCurrencyShort(hd.value)}` : formatCurrencyShort(hd.value)}</td>
                     <td className="py-2.5 text-right font-mono whitespace-nowrap">
                       <span className="inline-block w-10 h-1 rounded-full mr-2 align-middle overflow-hidden" style={{ background: 'var(--bg-raised)' }}>
                         <span className="block h-full" style={{ width: `${share * 100}%`, background: 'var(--forest-light)' }} />
@@ -226,7 +253,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
             </tbody>
           </table>
         </div>
-        <p className="text-[11px] mt-3" style={{ color: 'var(--text-3)' }}>{c.staleNote}</p>
+        <p className="text-[11px] mt-3" style={{ color: 'var(--text-3)' }}>{estimated ? c.estimatedNote : c.staleNote}</p>
       </div>
     </Card>
   );
