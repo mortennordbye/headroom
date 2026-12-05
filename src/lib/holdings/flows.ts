@@ -36,6 +36,9 @@ export interface AccountFlows {
   cancelled: string[];
   /** The day of the last import that carried this account. The rows are complete up to it. */
   asOf?: string;
+  /** First booking day of the file in that last import. When it is not later
+   *  than `from`, that one file alone covers every stored row: no gap between files. */
+  fileFrom?: string;
 }
 
 export type FlowsByAccount = Record<string, AccountFlows>;
@@ -72,6 +75,7 @@ export function capAccountFlows(f: AccountFlows): AccountFlows {
     // A key starts with its day, so key order is day order.
     cancelled: [...f.cancelled].sort().slice(-MAX_FLOW_CANCELLED),
     ...(f.asOf ? { asOf: f.asOf } : {}),
+    ...(f.fileFrom ? { fileFrom: f.fileFrom } : {}),
   };
 }
 
@@ -101,7 +105,11 @@ export function sanitizeAccountFlows(v: unknown): AccountFlows | null {
   const rows = f.rows.map(sanitizeRow).filter((r): r is FlowRow => r !== null);
   const cancelled = Array.isArray(f.cancelled) ? f.cancelled.filter(validKey) : [];
   const [from, to] = f.from <= f.to ? [f.from, f.to] : [f.to, f.from];
-  return capAccountFlows({ from, to, rows, cancelled, ...(isIsoDay(f.asOf) ? { asOf: f.asOf } : {}) });
+  return capAccountFlows({
+    from, to, rows, cancelled,
+    ...(isIsoDay(f.asOf) ? { asOf: f.asOf } : {}),
+    ...(isIsoDay(f.fileFrom) ? { fileFrom: f.fileFrom } : {}),
+  });
 }
 
 /** Repair a stored flows map: hostile input, so keep only well-formed accounts. */
@@ -173,6 +181,8 @@ export function mergeAccountFlows(stored: AccountFlows, newer: AccountFlows): Ac
     rows: m.rows,
     cancelled: m.cancelled.map(c => c.key),
     ...(latest(stored.asOf, newer.asOf) ? { asOf: latest(stored.asOf, newer.asOf) } : {}),
+    // The newer import's file: a stored file that ended before it leaves a gap.
+    ...((newer.fileFrom ?? stored.fileFrom) ? { fileFrom: newer.fileFrom ?? stored.fileFrom } : {}),
   });
 }
 

@@ -187,7 +187,7 @@ export function defaultTarget(type: string, name = ''): HoldingTarget {
   const n = name.toLowerCase();
   const t = type.toLowerCase();
   // Only a pension account: a share account named "… EPK" stays a portfolio.
-  if ((t === '' || t.includes('pensjon')) && (/\bepk\b/.test(n) || n.includes('egen pensjonskonto'))) return 'otp';
+  if (t.includes('pensjon') && (/\bepk\b/.test(n) || n.includes('egen pensjonskonto'))) return 'otp';
   if (t.includes('pensjonskapitalbevis') || t.includes('fripolise')) return 'pkb';
   if (t.includes('individuell pensjon') || /\bips\b/.test(t)) return 'ips';
   if (t.includes('egen pensjonskonto')) return 'otp';
@@ -238,21 +238,17 @@ export interface HoldingsPlan {
 
 export const isAksjesparekonto = (a: Pick<HoldingsAccount, 'type'>): boolean => a.type.toLowerCase().includes('aksjesparekonto');
 
-/** Days from `a` to `b` (both YYYY-MM-DD). */
-const daysBetween = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / 86_400_000;
-
-/** A file whose last booking is older than this is taken as an old export. */
-const MAX_FLOWS_AGE_DAYS = 31;
-
 /**
  * Net deposits of an account, or null when its transactions can't be trusted
  * to hold every deposit up to `date`: they must be imported on `date` itself
- * (a deposit after an earlier import would count as gain) and end with a
- * booking in the last month (an old export misses the newer deposits).
+ * (a deposit after an earlier import would count as gain), and that import's
+ * file must reach back to the first stored booking (an older file that ended
+ * before it leaves a gap). The review shows the period, so an export that
+ * starts after the account was opened can be seen.
  * Floored at 0: the deposit basis of an aksjesparekonto can't go below 0.
  */
 function currentNetDeposits(f: AccountFlows, date: string | undefined): number | null {
-  if (!date || f.asOf !== date || !(daysBetween(f.to, date) <= MAX_FLOWS_AGE_DAYS)) return null;
+  if (!date || f.asOf !== date || !f.fileFrom || f.fileFrom > f.from) return null;
   const t = accountTotals(f);
   return Math.max(0, t.deposits - t.withdrawals);
 }
@@ -279,8 +275,9 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
     if (f === undefined || net === null) return null;
     gain += t.value - net;
     askDeposits = (askDeposits ?? 0) + net;
+    // The weakest coverage: the latest start and the earliest end.
     askPeriod = askPeriod
-      ? { from: f.from < askPeriod.from ? f.from : askPeriod.from, to: f.to < askPeriod.to ? f.to : askPeriod.to }
+      ? { from: f.from > askPeriod.from ? f.from : askPeriod.from, to: f.to < askPeriod.to ? f.to : askPeriod.to }
       : { from: f.from, to: f.to };
   }
   return { gain, askDeposits, askPeriod };
@@ -500,7 +497,7 @@ export function nextHoldingsFlows(prev: HoldingsState, imp: Pick<HoldingsImport,
   // fromEntries keeps an id like "__proto__" as plain data.
   const byId = new Map(Object.entries(prev.flows ?? {}));
   for (const tx of imp.transactions) {
-    const flows = date ? { ...tx.flows, asOf: date } : tx.flows;
+    const flows = date ? { ...tx.flows, asOf: date, fileFrom: tx.flows.from } : tx.flows;
     const stored = byId.get(tx.id);
     byId.set(tx.id, stored ? mergeAccountFlows(stored, flows) : flows);
   }

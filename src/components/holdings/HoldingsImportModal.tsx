@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
@@ -97,7 +97,12 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
   const setTarget = (id: string, target: HoldingTarget) => setPicked(prev => ({ ...prev, [id]: target }));
 
-  const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp, format(new Date(), 'yyyy-MM-dd')) : {}), [imp, holdings]);
+  // One day for the preview and the apply, so a review left open past midnight
+  // applies what it showed.
+  const [today] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const dateLocale = dateFnsLocale(lang);
+  const longDate = useCallback((d: string) => format(parseISO(d), 'd. MMM yyyy', { locale: dateLocale }), [dateLocale]);
+  const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp, today) : {}), [imp, holdings, today]);
   const changes = useMemo(() => {
     // `to` null: the figure stays as it is; `note` explains a row.
     const rows: { label: string; from: number; to: number | null; note?: string }[] = [];
@@ -110,8 +115,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
           note: plan.askDeposits !== undefined && plan.askPeriod
             ? m.gainFromDeposits
               .replace('{amount}', formatCurrencyShort(plan.askDeposits))
-              .replace('{from}', format(parseISO(plan.askPeriod.from), 'd. MMM yyyy', { locale: dateFnsLocale(lang) }))
-              .replace('{to}', format(parseISO(plan.askPeriod.to), 'd. MMM yyyy', { locale: dateFnsLocale(lang) }))
+              .replace('{from}', longDate(plan.askPeriod.from))
+              .replace('{to}', longDate(plan.askPeriod.to))
             : undefined,
         });
     }
@@ -119,12 +124,10 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, formatCurrencyShort, lang]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, formatCurrencyShort, longDate]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
-  const dateLocale = dateFnsLocale(lang);
-  const longDate = (d: string) => format(parseISO(d), 'd. MMM yyyy', { locale: dateLocale });
   const txLabel = (id: string) => {
     const known = imp?.accounts.find(a => a.id === id) ?? holdings.accounts.find(a => a.id === id);
     return accountLabel(known ?? { id, type: '' }, m.accountFallback);
@@ -132,7 +135,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
   const apply = () => {
     if (!imp) return;
-    applyHoldingsImport(imp);
+    applyHoldingsImport(imp, today);
     onClose();
   };
 
