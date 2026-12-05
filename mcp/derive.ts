@@ -66,6 +66,7 @@ import { netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION } from '../src/lib/appDefaults';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
+import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
@@ -946,9 +947,14 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
   const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidayPay, region, customRate, ipsAnnualContribution, 0).netAnnual;
   const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.netAnnual / currentNetAnnual) * 1000) / 10 : 0;
+  const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
+  // The auto-post toggles: what each posts a month, and why the page disables it.
+  const otpMonthly = otpContribution(pensionableIncome, p.otpEmployerPct + p.otpEmployeePct, TAX_YEAR) / 12;
   return {
     configured: true as const,
     settings: p,
+    // When the profile has a birth date, the birth year follows it (set_profile).
+    birthYearFromProfile: Boolean(blob.profile?.birthDate),
     hasBirthYear,
     yearsToRetire,
     pensionableIncome: Math.round(pensionableIncome),
@@ -980,7 +986,36 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
       net: Math.round(pensionTax.netAnnual),
     },
     netPensionMonthly: Math.round(pensionTax.netAnnual / 12),
+    pensionTaxAnnual: Math.round(pensionTax.totalTax),
     replacementRatePct,
+    folketrygd: {
+      // The NAV beholdning used today: the stored one, else the estimate.
+      beholdningNow: Math.round(currentBeholdning),
+      beholdningIsEstimate: !(p.folketrygdBeholdning > 0),
+      // The page's "use estimate" figure (from age and income).
+      beholdningEstimate: Math.round(beholdningEstimate),
+      beholdningAtRetirement: Math.round(beholdningAtRetire),
+      annual: Math.round(folketrygd.annual),
+      delingstall: folketrygd.delingstall,
+    },
+    autoPost: {
+      // When false, nothing posts even with a switch on.
+      automationEnabled: blob.automationEnabled ?? true,
+      otp: {
+        on: p.otpAutoPost,
+        lastPostedMonth: p.otpLastPostedMonth ?? null,
+        monthly: Math.round(otpMonthly),
+        blockedReason: otpAnnualContribution > 0 ? null : 'needs a recorded salary and an OTP rate above 0',
+      },
+      ips: {
+        on: p.ipsAutoPost,
+        lastPostedMonth: p.ipsLastPostedMonth ?? null,
+        monthly: Math.round(ipsAnnualContribution / 12),
+        blockedReason: ipsAnnualContribution > 0 ? null : 'needs a yearly IPS contribution above 0',
+      },
+    },
+    // Recorded OTP/IPS/PKB balances per month (the page's balance history chart).
+    balanceHistory: pensionSeriesFrom(blob.balanceSnapshots ?? {}),
     // Kept for existing consumers: the same today's-kroner figures as above.
     inTodaysKroner: {
       inflationPct,

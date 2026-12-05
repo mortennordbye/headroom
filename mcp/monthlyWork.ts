@@ -347,3 +347,26 @@ export function answerCatchUp(
   }
   return { changes: changedKeys(before, blob), answered };
 }
+
+/** The update_pension fields that change what the pension auto-post posts. */
+export const PENSION_POSTING_FIELDS = [
+  'otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId',
+  'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults',
+] as const;
+
+/**
+ * Refuse a change to how the pension posts while a posting is due for `month`
+ * (any rule due for one month, or a pension rule waiting as a catch-up). The
+ * app posts those when it opens, before the Pension page can be touched, so
+ * they post with the settings in force before the change.
+ */
+export function assertPensionPostingsSettled(blob: ExportPayload, fields: object, month: string): void {
+  const given = PENSION_POSTING_FIELDS.filter((k) => (fields as Record<string, unknown>)[k] !== undefined);
+  if (given.length === 0) return;
+  const { rules, state } = automationInputs(blob, month);
+  const { pending, immediate } = planMonthlyRun(rules, state, month, blob.automationEnabled ?? true);
+  const pensionWaits = pending.some((p) => p.targetKind === 'pensionOtp' || p.targetKind === 'pensionIps');
+  if (immediate.length > 0 || pensionWaits) {
+    throw new Error(`${given.join(', ')} can only change once this month's automatic postings are done: call run_monthly_work${pensionWaits ? ' and answer_catch_up' : ''} first`);
+  }
+}

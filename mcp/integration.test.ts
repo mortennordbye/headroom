@@ -818,6 +818,35 @@ describe('salary tools through the MCP protocol', () => {
     await expect(call('add_fixed_expense', { name: 'Zero', amount: 0 })).rejects.toThrow();
     await expect(call('update_fixed_expense', { id: 'f1', amount: 0 })).rejects.toThrow();
   });
+
+  type PensionRead = {
+    settings: { otpEmployerPct: number; ipsAnnualContribution: number; otpAutoPost: boolean; otpLastPostedMonth?: string; afpEligible: boolean };
+    birthYearFromProfile: boolean;
+    folketrygd: { beholdningIsEstimate: boolean; beholdningEstimate: number; delingstall: number };
+    autoPost: { otp: { on: boolean; lastPostedMonth: string | null; monthly: number; blockedReason: string | null }; ips: { blockedReason: string | null } };
+    balanceHistory: { month: string }[];
+  };
+
+  it('update_pension writes the Pension page settings, get_pension reads them back, and undo reverts it', async () => {
+    const before = await getBlob();
+    const r = await call<{ rev: number }>('update_pension', { otpEmployerPct: 6, afpEligible: true, otpAutoPost: true });
+    const read = await call<PensionRead>('get_pension');
+    expect(read.settings).toMatchObject({ otpEmployerPct: 6, afpEligible: true, otpAutoPost: true, otpLastPostedMonth: osloMonthKey() });
+    expect(read.autoPost.otp).toMatchObject({ on: true, lastPostedMonth: osloMonthKey(), blockedReason: null });
+    expect(read.autoPost.otp.monthly).toBeGreaterThan(0);
+    expect(read.birthYearFromProfile).toBe(true);
+    expect(read.folketrygd.beholdningIsEstimate).toBe(true);
+    expect(read.folketrygd.delingstall).toBeGreaterThan(0);
+    expect(read.balanceHistory.length).toBeGreaterThan(0);
+    const stored = await getBlob();
+    expect({ ...stored, pension: before.pension }).toEqual(before);
+    // Out of the page's range, or the birth year the profile owns: refused, nothing saved.
+    await expect(call('update_pension', { otpEmployerPct: 11 })).rejects.toThrow();
+    await expect(call('update_pension', { birthYear: 1980 })).rejects.toThrow(/set_profile/);
+    expect(await getBlob()).toEqual(stored);
+    await call('undo_change', { rev: r.rev });
+    expect(await getBlob()).toEqual(before);
+  });
 });
 
 describe('monthly work through the MCP protocol', () => {
@@ -893,6 +922,16 @@ describe('monthly work through the MCP protocol', () => {
     await call('answer_catch_up', { ruleId: 's1', choice: 'one' });
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);
     expect((await call<{ catchUps: unknown[] }>('get_pending_questions')).catchUps).toEqual([]);
+  });
+
+  it('update_pension refuses a posting setting while a posting is due, and allows it after run_monthly_work', async () => {
+    await storeDue(1);
+    await expect(call('update_pension', { otpEmployerPct: 6 })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_pension', { ipsAutoPost: true })).rejects.toThrow(/run_monthly_work/);
+    await call('update_pension', { otpBalance: 260000 });
+    await call('run_monthly_work');
+    await call('update_pension', { otpEmployerPct: 6 });
+    expect((await getBlob()).pension).toMatchObject({ otpBalance: 260000, otpEmployerPct: 6 });
   });
 
   it('a write that loses the rev race twice saves nothing', async () => {

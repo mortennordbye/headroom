@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
-import { runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs } from './monthlyWork';
+import { runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled } from './monthlyWork';
 import { createPlanTransfers, syncPlanAmounts, resolveGainReview, type PlanMonth } from './mutations';
 import { computeAutomationPostings } from '../src/lib/automation';
 import { addMonthsKey } from '../src/lib/date';
@@ -282,5 +282,33 @@ describe('savings plan buttons', () => {
     }
     expect(b.savings.find((s) => s.id === 's1')).toEqual(hand);
     expect(() => syncPlanAmounts(b, month())).toThrow(/nothing to sync/);
+  });
+});
+
+describe('assertPensionPostingsSettled (update_pension)', () => {
+  it('refuses the posting fields while a posting is due, allows plain fields, and allows both after the run', () => {
+    const b = due(1);
+    for (const field of ['otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId', 'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults']) {
+      expect(() => assertPensionPostingsSettled(b, { [field]: field === 'otpJobId' ? null : 1 }, M)).toThrow(/call run_monthly_work first/);
+    }
+    expect(() => assertPensionPostingsSettled(b, { otpBalance: 1, retirementAge: 70, folketrygdBeholdning: 1 }, M)).not.toThrow();
+    runMonthlyWork(b, M);
+    expect(() => assertPensionPostingsSettled(b, { otpEmployerPct: 6 }, M)).not.toThrow();
+  });
+
+  it('a pension catch-up question blocks until it is answered; other catch-ups do not', () => {
+    const other = due(3);
+    expect(() => assertPensionPostingsSettled(other, { otpEmployerPct: 6 }, M)).not.toThrow();
+    const b = fullFixture();
+    b.pension = { ...b.pension!, ipsAutoPost: true, ipsLastPostedMonth: addMonthsKey(M, -3) };
+    runMonthlyWork(b, M);
+    expect(() => assertPensionPostingsSettled(b, { ipsAutoPost: false }, M)).toThrow(/run_monthly_work and answer_catch_up/);
+    answerCatchUp(b, { ruleId: 'pension:ips', choice: 'one' }, M);
+    expect(() => assertPensionPostingsSettled(b, { ipsAutoPost: false }, M)).not.toThrow();
+  });
+
+  it('with automation off nothing is due, so nothing is refused', () => {
+    const b = { ...due(1), automationEnabled: false };
+    expect(() => assertPensionPostingsSettled(b, { otpEmployerPct: 6 }, M)).not.toThrow();
   });
 });
