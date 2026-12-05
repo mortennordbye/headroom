@@ -802,7 +802,7 @@ export function payslipList(blob: ExportPayload) {
  * merges a stored pension over it on load, so a partial object never reaches the
  * math; this does the same.
  */
-const DEFAULT_PENSION: Pension = {
+export const DEFAULT_PENSION: Pension = {
   otpBalance: 0, otpEmployerPct: 5, otpEmployeePct: 0, otpGrowthRate: 5, otpIncludesBonuses: false, otpIncludesOvertime: false,
   ipsBalance: 0, pkbBalance: 0, ipsAnnualContribution: 0, ipsGrowthRate: 7,
   birthYear: 0, retirementAge: 67, folketrygdBeholdning: 0, folketrygdSingle: true,

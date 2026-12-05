@@ -8,6 +8,8 @@ import { DEFAULT_STYRK } from '../../src/lib/marketWage';
 import { latestInflationPct, DEFAULT_INFLATION_PCT } from '../../src/lib/inflation';
 import { jsonResult, errorResult } from '../util';
 import * as derive from '../derive';
+import { monthlyWorkDue, pendingQuestions } from '../monthlyWork';
+import { osloMonthKey } from '../../src/lib/date';
 import { CATEGORY_KEYS } from '../../src/lib/categories';
 import { companyGroupFields, companyCostLineFields, companyLeversSchema, companyMoneyFields } from './write';
 
@@ -15,20 +17,28 @@ const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
 const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const monthOrDay = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/);
 
+/** Read-only check whether run_monthly_work would change something; never writes. */
+function workFlag(blob: Parameters<typeof monthlyWorkDue>[0]) {
+  const { due, reasons } = monthlyWorkDue(blob, osloMonthKey());
+  return due ? { monthlyWorkDue: true, monthlyWorkReason: reasons.join('; ') } : { monthlyWorkDue: false };
+}
+const WORK_DUE_HELP =
+  ' monthlyWorkDue true means the work the app does when it is opened (bank-row categories, this month\'s automatic transfers, snapshots, open questions) has not run on the stored data: call run_monthly_work first, then read again. monthlyWorkReason says why.';
+
 export function registerReadTools(server: McpServer) {
   server.registerTool(
     'get_overview',
     {
       title: 'Financial overview',
       description:
-        'Net worth, gross annual income, equity breakdown, debt-to-income, and mortgage status.',
+        'Net worth, gross annual income, equity breakdown, debt-to-income, and mortgage status.' + WORK_DUE_HELP,
       inputSchema: {},
       annotations: { title: 'Financial overview', ...readOnly },
     },
     async () => {
       try {
         const { blob } = await getData();
-        return jsonResult(derive.overview(blob));
+        return jsonResult({ ...derive.overview(blob), ...workFlag(blob) });
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
@@ -40,14 +50,14 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Budget summary',
       description:
-        'Monthly net income vs fixed/variable expenses, per-type fixed totals, this month\'s savings transfers as monthlySavings (transfers only; any one-month adjustment applies to them; monthAdjustment is this month\'s, savingsMonthAdjustments lists every adjusted month) and the allocation plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), last-12-month cashflow (each row reports savings transfers as `saved`, apart from `expenses`; net = income - expenses - saved), and plan-based savings-rate health. savingsRate.trailingRate is a share of income: compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (which is a share of what is left after expenses).',
+        'Monthly net income vs fixed/variable expenses, per-type fixed totals, this month\'s savings transfers as monthlySavings (transfers only; any one-month adjustment applies to them; monthAdjustment is this month\'s, savingsMonthAdjustments lists every adjusted month) and the allocation plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), last-12-month cashflow (each row reports savings transfers as `saved`, apart from `expenses`; net = income - expenses - saved), and plan-based savings-rate health. savingsRate.trailingRate is a share of income: compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (which is a share of what is left after expenses).' + WORK_DUE_HELP,
       inputSchema: {},
       annotations: { title: 'Budget summary', ...readOnly },
     },
     async () => {
       try {
         const { blob } = await getData();
-        return jsonResult(derive.budgetSummary(blob));
+        return jsonResult({ ...derive.budgetSummary(blob), ...workFlag(blob) });
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
@@ -59,14 +69,34 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Spending analysis',
       description:
-        'Spend by category for the current month, month-over-month deltas, budget-vs-actual, the top spending insight, untracked recurring merchants, and openOutlays: outlays paid for the employer that wait for their refund (any month; not part of the spending figures), with their total.',
+        'Spend by category for the current month, month-over-month deltas, budget-vs-actual, the top spending insight, untracked recurring merchants, and openOutlays: outlays paid for the employer that wait for their refund (any month; not part of the spending figures), with their total.' + WORK_DUE_HELP,
       inputSchema: {},
       annotations: { title: 'Spending analysis', ...readOnly },
     },
     async () => {
       try {
         const { blob } = await getData();
-        return jsonResult(derive.spendingAnalysis(blob));
+        return jsonResult({ ...derive.spendingAnalysis(blob), ...workFlag(blob) });
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_pending_questions',
+    {
+      title: 'Pending questions',
+      description:
+        'The questions the app would ask the user now. catchUps: automatic transfers or loan paydowns two months or more behind (ruleId, name, targetKind, monthsDue, amountAll = what answering "all" moves on the target, kr, monthsShort = months whose loan interest the payment cannot cover); answer with answer_catch_up. ' +
+        'gainReview: after a transfer into the fund portfolio, the month and amount whose real gain the user should read off the broker (null when none); answer with resolve_gain_review.' + WORK_DUE_HELP,
+      inputSchema: {},
+      annotations: { title: 'Pending questions', ...readOnly },
+    },
+    async () => {
+      try {
+        const { blob } = await getData();
+        return jsonResult({ ...pendingQuestions(blob, osloMonthKey()), ...workFlag(blob) });
       } catch (e) {
         return errorResult(String((e as Error).message));
       }

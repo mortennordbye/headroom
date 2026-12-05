@@ -4,7 +4,8 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getBankStatus, getData, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { applyMutation, getBankStatus, getData, RevConflictError, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { categorizeRows } from '../monthlyWork';
 import { renameBankAccount } from '../mutations';
 import { jsonResult, errorResult } from '../util';
 import { run } from './write';
@@ -76,16 +77,29 @@ export function registerBankTools(server: McpServer) {
     {
       title: 'Sync the banks now',
       description:
-        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does. The server stores them without a category; the app gives them categories the next time it loads the data (when it opens, or when an open tab comes back into view). Returns how many rows were new. Fails with a message when a bank needs a re-link with BankID.',
+        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does, then give the rows without a category one with the app\'s own categorizer (category rules first; rows the user labelled by hand never change). ' +
+        'Returns how many rows were new and how many got a category (rowsCategorized; the categorizing is its own undoable write, categorizeRev). Fails with a message when a bank needs a re-link with BankID.',
       inputSchema: {},
       annotations: { title: 'Sync the banks now', readOnlyHint: false, openWorldHint: true, destructiveHint: false, idempotentHint: false },
     },
     async () => {
+      let r: Awaited<ReturnType<typeof syncBank>>;
       try {
-        const r = await syncBank();
-        return jsonResult({ ok: true, ...r });
+        r = await syncBank();
       } catch (e) {
         return errorResult(String((e as Error).message));
+      }
+      // The server stores new rows without a category; categorize them as the app does on load.
+      try {
+        let rowsCategorized = 0;
+        const { rev, unchanged } = await applyMutation((blob) => {
+          rowsCategorized = categorizeRows(blob).rowsCategorized;
+          return blob;
+        }, () => 'dailyTransactions');
+        return jsonResult({ ok: true, ...r, rowsCategorized, ...(unchanged ? {} : { categorizeRev: rev }) });
+      } catch (e) {
+        const reason = e instanceof RevConflictError ? 'the data changed during the write' : String((e as Error).message);
+        return jsonResult({ ok: true, ...r, rowsCategorized: 0, categorizeError: `${reason}; run run_monthly_work to categorize the new rows` });
       }
     },
   );

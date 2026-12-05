@@ -5,7 +5,8 @@
 // rewritten.
 import type { FixedExpense, HousingMode, Saving } from '../context/FinanceContext';
 import {
-  destinationKey, governingRow, planPaydownRow, resolveAllocation, type AllocationPlan, type AllocationRow, type PaydownDebts, type SavingsAllocation,
+  destinationKey, governingRow, isCreatableRow, planPaydownRow, resolveAllocation,
+  type AllocationPlan, type AllocationRow, type PaydownDebts, type SavingsAllocation,
 } from './savingsAllocation';
 import { unpaidStampMonths } from './automation';
 import { percentOfSavingsBase, savingsBase, savingsTargetAmount } from './savingsRate';
@@ -195,4 +196,44 @@ export function allocationSyncPlan(
     }
   }
   return out;
+}
+
+/**
+ * What each destination already moves every month, from the month's savings
+ * and expenses. It stops a second "create" duplicating a transfer, and lets
+ * each plan row show what is running rather than only what is planned.
+ */
+export function committedByDestination(
+  savings: Saving[],
+  fixedExpenses: FixedExpense[],
+  housingMode: HousingMode,
+): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const sv of savings) {
+    if (sv.paused) continue;
+    const k = destinationKey({ destinationKind: sv.destinationKind, savingsAccountId: sv.savingsAccountId });
+    m.set(k, (m.get(k) ?? 0) + sv.amount);
+  }
+  // A plan row may also point at the mortgage or a debt; those activate as
+  // fixed expenses, so they are committed there rather than in `savings`.
+  for (const e of fixedExpenses) {
+    if (!e.destinationKind || e.automationPaused) continue;
+    // The runner posts nothing to a mortgage a first-time buyer doesn't have.
+    if (e.destinationKind === 'mortgage' && housingMode === 'first_buyer') continue;
+    const k = destinationKey({ destinationKind: e.destinationKind, debtId: e.debtId });
+    m.set(k, (m.get(k) ?? 0) + e.amount);
+  }
+  return m;
+}
+
+/** The plan rows "create transfers" activates: counted, with a valid target nothing moves to yet. */
+export function creatableRows(
+  plan: AllocationPlan,
+  savingsAccountIds: string[],
+  debtIds: string[],
+  committed: Map<string, number>,
+): AllocationRow[] {
+  return plan.rows.filter(
+    r => !r.excluded && isCreatableRow(r, savingsAccountIds, debtIds) && !committed.has(destinationKey(r)),
+  );
 }

@@ -7,10 +7,10 @@ import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
 import { SavingsModeToggle } from './SavingsModeToggle';
 import ConfirmModal from './ConfirmModal';
-import { isCreatableRow, destinationKey, type AllocationRow } from '../lib/savingsAllocation';
+import { allocationTargetOptions, destinationKey, type AllocationRow } from '../lib/savingsAllocation';
 import { savingsBase, isPercentSavings, isRestSavings, percentOfSavingsBase } from '../lib/savingsRate';
 import { currentMonthKey } from '../lib/date';
-import { allocationSyncPlan, buildActivation, sizeAllocation } from '../lib/allocationSync';
+import { allocationSyncPlan, buildActivation, committedByDestination, creatableRows, sizeAllocation } from '../lib/allocationSync';
 
 // Turns the savings target (residual × savingsTargetPercent) into a per-destination
 // plan, and — on an explicit click — into the fixed expenses that make it real.
@@ -58,32 +58,9 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
 
   // One flat option list; the value encodes both kind and target id, matching the
   // `debt:<id>` / `savingsAccount:<id>` convention in destinationKey().
-  const options = useMemo<{ v: string; l: string; invalid?: boolean }[]>(() => [
-    { v: 'bufferAccount', l: t.expenseDestination.buffer },
-    { v: 'portfolio', l: t.expenseDestination.portfolio },
-    // A used BSU is closed. A row that still points at it keeps the option, marked invalid.
-    ...(!assets.bsuUsed ? [{ v: 'bsu', l: t.expenseDestination.bsu }]
-      : savingsAllocations.some(a => a.destinationKind === 'bsu') ? [{ v: 'bsu', l: t.expenseDestination.bsuUsed, invalid: true }] : []),
-    ...savingsAccounts.map(s => ({ v: `savingsAccount:${s.id}`, l: `${t.expenseDestination.savings}: ${s.name}` })),
-    // A first-time buyer has no mortgage. A row that still points at one (set
-    // up as a homeowner) keeps the option, marked invalid, like a revolving debt.
-    ...(housingMode !== 'first_buyer'
-      ? [{ v: 'mortgage', l: t.expenseDestination.mortgage }]
-      : savingsAllocations.some(a => a.destinationKind === 'mortgage')
-        ? [{ v: 'mortgage', l: `${t.expenseDestination.mortgage} (${t.savingsAllocation.notCountedFirstBuyer})`, invalid: true }]
-        : []),
-    // A revolving balance is cleared every month: paying it is spending, not
-    // principal, so it is no place to send savings (see planPaydownRow). A row
-    // that already points at one keeps it, marked invalid, so the select shows
-    // the real target instead of falling back on the first option.
-    ...debts
-      .filter(d => !d.revolving || savingsAllocations.some(a => a.destinationKind === 'debt' && a.debtId === d.id))
-      .map(d => ({
-        v: `debt:${d.id}`,
-        l: `${t.expenseDestination.debt}: ${d.name}${d.revolving ? ` (${t.savingsAllocation.notCountedRevolving})` : ''}`,
-        invalid: !!d.revolving,
-      })),
-  ], [t, savingsAccounts, debts, housingMode, savingsAllocations, assets.bsuUsed]);
+  const options = useMemo(() => allocationTargetOptions(t, {
+    savingsAccounts, debts, housingMode, allocations: savingsAllocations, bsuUsed: assets.bsuUsed,
+  }), [t, savingsAccounts, debts, housingMode, savingsAllocations, assets.bsuUsed]);
 
   // The pot is the WHOLE savings target, not the slice still uncommitted.
   // `recommendedInvestment` is the target minus what is already automated, so
@@ -110,29 +87,13 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   //
   // The header's second line reports the same total, so "of the target above,
   // this much is already running" is answerable without adding the chips up.
-  const committedByKey = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const sv of viewSavings) {
-      if (sv.paused) continue;
-      const k = destinationKey({ destinationKind: sv.destinationKind, savingsAccountId: sv.savingsAccountId });
-      m.set(k, (m.get(k) ?? 0) + sv.amount);
-    }
-    // A plan row may also point at the mortgage or a debt; those activate as
-    // fixed expenses, so they are committed there rather than in `savings`.
-    for (const e of viewFixedExpenses) {
-      if (!e.destinationKind || e.automationPaused) continue;
-      // The runner posts nothing to a mortgage a first-time buyer doesn't have.
-      if (e.destinationKind === 'mortgage' && housingMode === 'first_buyer') continue;
-      const k = destinationKey({ destinationKind: e.destinationKind, debtId: e.debtId });
-      m.set(k, (m.get(k) ?? 0) + e.amount);
-    }
-    return m;
-  }, [viewSavings, viewFixedExpenses, housingMode]);
+  const committedByKey = useMemo(
+    () => committedByDestination(viewSavings, viewFixedExpenses, housingMode),
+    [viewSavings, viewFixedExpenses, housingMode],
+  );
   const committedTotal = [...committedByKey.values()].reduce((s, n) => s + n, 0);
 
-  const creatable = plan.rows.filter(
-    r => !r.excluded && isCreatableRow(r, savingsIds, debtIds) && !committedByKey.has(destinationKey(r)),
-  );
+  const creatable = creatableRows(plan, savingsIds, debtIds, committedByKey);
 
   // Live savings rows that no plan row covers. Without these the panel is only
   // half the picture — it would show what you intend and hide what is already
