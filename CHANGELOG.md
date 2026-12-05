@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.26.0](https://github.com/mortennordbye/headroom/compare/v3.25.2...v3.26.0) (2026-12-05)
+
+
+### Features
+
+* mark the BSU as used ([#448](https://github.com/mortennordbye/headroom/issues/448)) ([40fb63c](https://github.com/mortennordbye/headroom/commit/40fb63cda5b4ca8a2249dff5202624a4a3272651))
+
 ## [3.25.2](https://github.com/mortennordbye/headroom/compare/v3.25.1...v3.25.2) (2026-12-04)
 
 
