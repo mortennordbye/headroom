@@ -320,26 +320,25 @@ in git and the CHANGELOG, not here.
   `mcp/derive.ts`.
 - **Data the MCP does not return.** Found while helping with a holiday-pay and a self-employment
   question. Each gap made the assistant guess or ask:
-  (1) `get_salary_and_tax` gives the employer only for active jobs, so a past job in
-  `salaryHistory` shows as a bare `jobId`;
-  (2) without a holdings import, `get_assets_and_debts` gives the portfolio value and gain, but not
+  (1) without a holdings import, `get_assets_and_debts` gives the portfolio value and gain, but not
   the account type (ASK or plain depot) or the deposits, so the tax-free ASK withdrawal room is a
   guess;
-  (3) part of the buffer account cannot be marked as set aside for a known cost (for example holiday
+  (2) part of the buffer account cannot be marked as set aside for a known cost (for example holiday
   pay saved for next year's holiday deduction), so the buffer looks larger than it is;
-  (4) `get_savings_and_goals` gives months covered but not the monthly total-fixed and essential
+  (3) `get_savings_and_goals` gives months covered but not the monthly total-fixed and essential
   amounts behind them;
-  (5) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
+  (4) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
   when that period ends, and a credit card paid in full every month looks like debt;
-  (6) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
+  (5) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
-  savings plan rows) has tools now; the savings plan's "create transfers" and "sync amounts"
+  savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
+  payday, payslips) have tools now; the savings plan's "create transfers" and "sync amounts"
   buttons do not (`buildActivation`, `allocationSyncPlan` in `src/lib/allocationSync.ts`). The
   goal is parity: every edit the UI can make has an MCP tool.
-  **Why deferred**: each needs its own small change, and (3) and (5) add persisted state.
-  **Unblock**: (1) and (4) are read-only additions to `mcp/derive.ts`; (2) needs a way to enter the
-  account type and deposits by hand; (3) and (5) need a plan picture; (6) is a check of each
-  other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**: `salaryAndTax`,
+  **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
+  **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
+  account type and deposits by hand; (2) and (4) need a plan picture; (5) is a check of each
+  other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**:
   `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
   `mcp/tools/write.ts`, `src/lib/allocationSync.ts`, `src/context/FinanceContext.tsx`.
 

@@ -725,3 +725,78 @@ describe('budget tools through the MCP protocol', () => {
     expect(budget.savingsMonthAdjustments).toEqual({ '2099-01': 1000, '2098-12': 0 });
   });
 });
+
+describe('salary tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+
+  type SalaryRead = {
+    jobs: { id: string; employer: string; role: string; startDate: string; endDate: string | null }[];
+    salaryHistory: { jobId: string; grossAnnual: number; changeType: string }[];
+    hoursSnapshots: { id: string; jobId?: string }[];
+    taxCard: unknown;
+    payday: number;
+  };
+
+  it('a new job ends the previous one, the read lists both with employer, and undo reverts it', async () => {
+    const before = await getBlob();
+    const r = await call<{ rev: number }>('add_job', { employer: 'Beta', role: 'Lead', startDate: '2099-03', initialSalary: 900000 });
+    const read = await call<SalaryRead>('get_salary_and_tax');
+    expect(read.jobs.map((j) => [j.employer, j.startDate, j.endDate])).toEqual([['Acme', '2020-01', '2099-02'], ['Beta', '2099-03', null]]);
+    const beta = read.jobs[1];
+    expect(read.salaryHistory.at(-1)).toMatchObject({ jobId: beta.id, grossAnnual: 900000, changeType: 'initial' });
+    const stored = await getBlob();
+    expect({ ...stored, jobs: before.jobs, salaries: before.salaries }).toEqual(before);
+    await call('undo_change', { rev: r.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('tax card, payday and payslips are written and read back', async () => {
+    await call('set_tax_card', { kind: 'table', table: '8000', period: 'week', year: 2026 });
+    await call('set_payday', { day: 20 });
+    let read = await call<SalaryRead>('get_salary_and_tax');
+    expect(read.taxCard).toEqual({ kind: 'table', table: '8000', period: 'week', year: 2026 });
+    expect(read.payday).toBe(20);
+    await call('set_tax_card', { kind: 'none' });
+    read = await call<SalaryRead>('get_salary_and_tax');
+    expect(read.taxCard).toBeNull();
+
+    await expect(call('set_payslip', { month: '2099-13', net: 1 })).rejects.toThrow();
+    await call('set_payslip', { month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000 });
+    const slips = await call<{ month: string; net: number; incomeOverride: number | null }[]>('list_payslips');
+    expect(slips[0]).toEqual({ month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000, incomeOverride: 1500 });
+    expect(slips.map((s) => s.month)).toEqual(['2099-01', '2026-06']);
+    await call('delete_payslip', { month: '2099-01' });
+    const stored = await getBlob();
+    expect(stored.payslips?.['2099-01']).toBeUndefined();
+    expect(stored.monthlyIncomes?.['2099-01']).toBe(1500);
+  });
+
+  it('rows can be unassigned and assigned again; a fixed expense of 0 is refused', async () => {
+    await call('update_hours_snapshot', { id: 'hs1', jobId: null });
+    let read = await call<SalaryRead>('get_salary_and_tax');
+    expect(read.hoursSnapshots[0].jobId).toBeUndefined();
+    await call('update_hours_snapshot', { id: 'hs1', jobId: 'j1' });
+    read = await call<SalaryRead>('get_salary_and_tax');
+    expect(read.hoursSnapshots[0].jobId).toBe('j1');
+    await expect(call('add_fixed_expense', { name: 'Zero', amount: 0 })).rejects.toThrow();
+    await expect(call('update_fixed_expense', { id: 'f1', amount: 0 })).rejects.toThrow();
+  });
+});

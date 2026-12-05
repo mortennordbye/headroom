@@ -52,6 +52,23 @@ import {
   addSavingsAllocation,
   updateSavingsAllocation,
   deleteSavingsAllocation,
+  addJob,
+  updateJob,
+  deleteJob,
+  updateSalary,
+  deleteSalary,
+  updateBonus,
+  deleteBonus,
+  addOvertime,
+  updateOvertime,
+  deleteOvertime,
+  addHoursSnapshot,
+  updateHoursSnapshot,
+  deleteHoursSnapshot,
+  setTaxCard,
+  setPayday,
+  setPayslip,
+  deletePayslip,
   type SavingsMonth,
 } from './mutations';
 
@@ -817,6 +834,144 @@ const cases: {
     touched: ['savingsAllocations'],
     mutate: (b) => deleteSavingsAllocation(b, { id: 'a1' }),
     assertChange: (b) => expect(b.savingsAllocations?.map((a) => a.id)).toEqual(['a2']),
+  },
+  {
+    name: 'add_job (ends the earlier current job the month before)',
+    touched: ['jobs'],
+    mutate: (b) => addJob(b, { id: 'j2', employer: ' Beta ', role: 'Lead', startDate: '2026-09' }),
+    assertChange: (b) => expect(b.jobs).toEqual([
+      { id: 'j1', startDate: '2020-01', endDate: '2026-08', employer: 'Acme', role: 'Engineer', contractedHoursPerWeek: 37.5, onCallAnnual: 0 },
+      { id: 'j2', startDate: '2026-09', endDate: null, employer: 'Beta', role: 'Lead', contractedHoursPerWeek: 37.5, onCallAnnual: null },
+    ]),
+  },
+  {
+    name: 'add_job (concurrent, with an initial salary)',
+    touched: ['jobs', 'salaries'],
+    mutate: (b) => addJob(b, {
+      id: 'j2', employer: 'Beta', startDate: '2026-09', contractedHoursPerWeek: 20, onCallAnnual: 12000,
+      endPreviousJobs: false, initialSalary: { id: 'sal-j2', grossAnnual: 400000 },
+    }),
+    assertChange: (b) => {
+      expect(b.jobs?.[0].endDate).toBeNull();
+      expect(b.jobs?.[1]).toMatchObject({ id: 'j2', role: '', contractedHoursPerWeek: 20, onCallAnnual: 12000 });
+      expect(b.salaries?.at(-1)).toEqual({ id: 'sal-j2', jobId: 'j2', effectiveDate: '2026-09', grossAnnual: 400000, changeType: 'initial' });
+    },
+  },
+  {
+    name: 'update_job (end it)',
+    touched: ['jobs'],
+    mutate: (b) => updateJob(b, { id: 'j1', endDate: '2026-11', onCallAnnual: null }),
+    assertChange: (b, changes) => {
+      expect(b.jobs?.[0]).toMatchObject({ endDate: '2026-11', onCallAnnual: null });
+      expect(changes.map((c) => c.field)).toEqual(['jobs[j1].endDate', 'jobs[j1].onCallAnnual']);
+    },
+  },
+  {
+    name: 'delete_job (its salaries go too)',
+    touched: ['jobs', 'salaries'],
+    mutate: (b) => deleteJob(b, { id: 'j1' }, JUNE),
+    assertChange: (b) => {
+      expect(b.jobs).toEqual([]);
+      expect(b.salaries).toEqual([]);
+      // Bonuses, overtime and hours keep their jobId, as the app does.
+      expect(b.bonuses?.[0].jobId).toBe('j1');
+    },
+  },
+  {
+    name: 'update_salary',
+    touched: ['salaries'],
+    mutate: (b) => updateSalary(b, { id: 'sal1', grossAnnual: 730000, changeType: 'adjustment', notes: ' fixed ' }),
+    assertChange: (b) => expect(b.salaries?.[0]).toEqual({
+      id: 'sal1', jobId: 'j1', effectiveDate: '2020-01', grossAnnual: 730000, changeType: 'adjustment', notes: 'fixed',
+    }),
+  },
+  {
+    name: 'delete_salary',
+    touched: ['salaries'],
+    mutate: (b) => deleteSalary(b, { id: 'sal1' }),
+    assertChange: (b) => expect(b.salaries).toEqual([]),
+  },
+  {
+    name: 'update_bonus (unassign, count in budget)',
+    touched: ['bonuses'],
+    mutate: (b) => updateBonus(b, { id: 'b1', jobId: null, includeInBudget: true, amount: 31000 }),
+    assertChange: (b) => expect(b.bonuses?.[0]).toEqual({ id: 'b1', date: '2026-03-15', amount: 31000, type: 'annual', includeInBudget: true }),
+  },
+  {
+    name: 'delete_bonus',
+    touched: ['bonuses'],
+    mutate: (b) => deleteBonus(b, { id: 'b1' }),
+    assertChange: (b) => expect(b.bonuses).toEqual([]),
+  },
+  {
+    name: 'add_overtime',
+    touched: ['overtime'],
+    mutate: (b) => addOvertime(b, { id: 'ot-new', date: '2026-07-31', hours: 5, amount: 2500, includeInBudget: true, notes: '  ' }),
+    assertChange: (b) => expect(b.overtime?.at(-1)).toEqual({ id: 'ot-new', date: '2026-07-31', hours: 5, amount: 2500, includeInBudget: true }),
+  },
+  {
+    name: 'update_overtime (includeInBudget false is stored as absent)',
+    touched: ['overtime'],
+    mutate: (b) => updateOvertime(b, { id: 'ot1', hours: 12, includeInBudget: false }),
+    assertChange: (b) => expect(b.overtime?.[0]).toEqual({ id: 'ot1', date: '2026-06-01', hours: 12, amount: 5000, jobId: 'j1' }),
+  },
+  {
+    name: 'delete_overtime',
+    touched: ['overtime'],
+    mutate: (b) => deleteOvertime(b, { id: 'ot1' }),
+    assertChange: (b) => expect(b.overtime).toEqual([]),
+  },
+  {
+    name: 'add_hours_snapshot',
+    touched: ['hoursSnapshots'],
+    mutate: (b) => addHoursSnapshot(b, { id: 'hs-new', periodMonth: '2026-08', actualHoursPerWeek: 42.5, jobId: 'j1', notes: 'busy' }),
+    assertChange: (b) => expect(b.hoursSnapshots?.at(-1)).toEqual({ id: 'hs-new', periodMonth: '2026-08', actualHoursPerWeek: 42.5, jobId: 'j1', notes: 'busy' }),
+  },
+  {
+    name: 'update_hours_snapshot',
+    touched: ['hoursSnapshots'],
+    mutate: (b) => updateHoursSnapshot(b, { id: 'hs1', actualHoursPerWeek: 38, periodMonth: '2026-07' }),
+    assertChange: (b) => expect(b.hoursSnapshots?.[0]).toEqual({ id: 'hs1', periodMonth: '2026-07', actualHoursPerWeek: 38, jobId: 'j1' }),
+  },
+  {
+    name: 'delete_hours_snapshot',
+    touched: ['hoursSnapshots'],
+    mutate: (b) => deleteHoursSnapshot(b, { id: 'hs1' }),
+    assertChange: (b) => expect(b.hoursSnapshots).toEqual([]),
+  },
+  {
+    name: 'set_tax_card (table, monthly pay by default)',
+    touched: ['taxCard'],
+    mutate: (b) => setTaxCard(b, { kind: 'table', table: '8000' }, 2026),
+    assertChange: (b) => expect(b.taxCard).toEqual({ kind: 'table', table: '8000', period: 'month', year: 2026 }),
+  },
+  {
+    name: 'set_tax_card (percent)',
+    touched: ['taxCard'],
+    mutate: (b) => setTaxCard(b, { kind: 'percent', pct: 32.5, year: 2027 }, 2026),
+    assertChange: (b) => expect(b.taxCard).toEqual({ kind: 'percent', pct: 32.5, year: 2027 }),
+  },
+  {
+    name: 'set_payday',
+    touched: ['payday'],
+    mutate: (b) => setPayday(b, { day: 12 }),
+    assertChange: (b) => expect(b.payday).toBe(12),
+  },
+  {
+    name: 'set_payslip (also sets the month income to the net pay)',
+    touched: ['payslips', 'monthlyIncomes'],
+    mutate: (b) => setPayslip(b, { month: '2026-07', gross: 80000, net: 53000, tax: 27000, base: 78000 }),
+    assertChange: (b) => {
+      expect(b.payslips?.['2026-07']).toEqual({ gross: 80000, net: 53000, tax: 27000, base: 78000 });
+      expect(b.payslips?.['2026-06']).toBeDefined();
+      expect(b.monthlyIncomes?.['2026-07']).toBe(53000);
+    },
+  },
+  {
+    name: 'delete_payslip (the income override stays)',
+    touched: ['payslips'],
+    mutate: (b) => deletePayslip(b, { month: '2026-06' }),
+    assertChange: (b) => expect(b.payslips).toEqual({}),
   },
 ];
 
@@ -1601,5 +1756,120 @@ describe('renameBankAccount', () => {
     const { before, after, changes } = applyOn((b) => renameBankAccount(b, { key: '1234.56.78901', name: 'Everyday account' }));
     expect(changes).toEqual([]);
     expect(after).toEqual(before);
+  });
+});
+
+describe('salary page writes mirror the app', () => {
+  const fresh = () => structuredClone(fullFixture());
+
+  it('add_job only ends current jobs that started before the new one', () => {
+    const b = fresh();
+    b.jobs!.push({ id: 'jp', startDate: '2018-01', endDate: '2019-12', employer: 'Old', role: '', contractedHoursPerWeek: 37.5 });
+    b.jobs!.push({ id: 'jl', startDate: '2027-01', endDate: null, employer: 'Later', role: '', contractedHoursPerWeek: 37.5 });
+    addJob(b, { id: 'j2', employer: 'Beta', startDate: '2026-09' });
+    expect(b.jobs!.map((j) => [j.id, j.endDate])).toEqual([['j1', '2026-08'], ['jp', '2019-12'], ['jl', null], ['j2', null]]);
+  });
+
+  it('add_job with an end date ends no other job', () => {
+    const b = fresh();
+    addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });
+    expect(b.jobs![0].endDate).toBeNull();
+  });
+
+  it('delete_job clears an OTP scheme linked to the job, as removeJob does', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, otpJobId: 'j1' };
+    const changes = deleteJob(b, { id: 'j1' }, JUNE);
+    expect(b.pension.otpJobId).toBeUndefined();
+    expect(changes.map((c) => c.field)).toContain('pension.otpJobId');
+  });
+
+  it('update_bonus with notes "" removes the notes', () => {
+    const b = fresh();
+    updateBonus(b, { id: 'b1', notes: 'kept' });
+    updateBonus(b, { id: 'b1', notes: '' });
+    expect('notes' in b.bonuses![0]).toBe(false);
+  });
+
+  it('update_job edits an imported current job stored without null', () => {
+    const b = fresh();
+    for (const end of [undefined, ''] as const) {
+      (b.jobs![0] as { endDate?: string | null }).endDate = end;
+      updateJob(b, { id: 'j1', role: 'Lead' });
+      expect(b.jobs![0].role).toBe('Lead');
+    }
+  });
+
+  it('update_job can make an ended job current again', () => {
+    const b = fresh();
+    updateJob(b, { id: 'j1', endDate: '2025-12' });
+    updateJob(b, { id: 'j1', endDate: null });
+    expect(b.jobs![0].endDate).toBeNull();
+  });
+
+  it('assigning an unassigned row sets its jobId; null unassigns it again', () => {
+    const b = fresh();
+    updateHoursSnapshot(b, { id: 'hs1', jobId: null });
+    expect('jobId' in b.hoursSnapshots![0]).toBe(false);
+    updateHoursSnapshot(b, { id: 'hs1', jobId: 'j1' });
+    expect(b.hoursSnapshots![0].jobId).toBe('j1');
+  });
+
+  it('set_tax_card keeps the stored pay period when a table changes, and none removes the card', () => {
+    const b = fresh();
+    setTaxCard(b, { kind: 'table', table: '8000', period: '14d' }, 2026);
+    setTaxCard(b, { kind: 'table', table: '8130' }, 2026);
+    expect(b.taxCard).toEqual({ kind: 'table', table: '8130', period: '14d', year: 2026 });
+    setTaxCard(b, { kind: 'none' }, 2026);
+    expect(b.taxCard).toBeNull();
+  });
+
+  it('set_payslip keeps holidayPay when given and replaces the month', () => {
+    const b = fresh();
+    setPayslip(b, { month: '2026-06', net: 50000, holidayPay: 1200 });
+    expect(b.payslips!['2026-06']).toEqual({ gross: 0, net: 50000, tax: 0, base: 0, holidayPay: 1200 });
+    expect(b.monthlyIncomes!['2026-06']).toBe(50000);
+  });
+
+  it.each([
+    ['add_job (blank employer)', () => addJob(fresh(), { id: 'x', employer: '  ', startDate: '2026-01' }), /employer/],
+    ['add_job (month 13)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-13' }), /01-12/],
+    ['add_job (end before start)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-05', endDate: '2026-04' }), /before startDate/],
+    ['add_job (initial salary 0)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-05', initialSalary: { id: 's', grossAnnual: 0 } }), /above 0/],
+    ['update_job (unknown id)', () => updateJob(fresh(), { id: 'nope', role: 'A' }), /no job/],
+    ['update_job (no fields)', () => updateJob(fresh(), { id: 'j1' }), /no job fields/],
+    ['update_job (end before start)', () => updateJob(fresh(), { id: 'j1', endDate: '2019-12' }), /before startDate/],
+    ['delete_job (unknown id)', () => deleteJob(fresh(), { id: 'nope' }, JUNE), /no job/],
+    ['add_salary (month 00)', () => addSalary(fresh(), { id: 'x', jobId: 'j1', effectiveDate: '2026-00', grossAnnual: 1, changeType: 'raise' }), /01-12/],
+    ['update_salary (unknown job)', () => updateSalary(fresh(), { id: 'sal1', jobId: 'nope' }), /no job/],
+    ['update_salary (unknown id)', () => updateSalary(fresh(), { id: 'nope', grossAnnual: 1 }), /no salary entry/],
+    ['update_salary (no fields)', () => updateSalary(fresh(), { id: 'sal1' }), /no salary fields/],
+    ['delete_salary', () => deleteSalary(fresh(), { id: 'nope' }), /no salary entry/],
+    ['add_bonus (31 February)', () => addBonus(fresh(), { id: 'x', date: '2026-02-31', amount: 1, type: 'other' }), /real date/],
+    ['update_bonus (unknown job)', () => updateBonus(fresh(), { id: 'b1', jobId: 'nope' }), /no job/],
+    ['update_bonus (unknown id)', () => updateBonus(fresh(), { id: 'nope', amount: 1 }), /no bonus/],
+    ['delete_bonus', () => deleteBonus(fresh(), { id: 'nope' }), /no bonus/],
+    ['add_overtime (bad date)', () => addOvertime(fresh(), { id: 'x', date: '2026-13-01', hours: 1, amount: 1 }), /real date/],
+    ['add_overtime (unknown job)', () => addOvertime(fresh(), { id: 'x', date: '2026-07-01', hours: 1, amount: 1, jobId: 'nope' }), /no job/],
+    ['update_overtime (no fields)', () => updateOvertime(fresh(), { id: 'ot1' }), /no overtime fields/],
+    ['delete_overtime', () => deleteOvertime(fresh(), { id: 'nope' }), /no overtime row/],
+    ['add_hours_snapshot (month 13)', () => addHoursSnapshot(fresh(), { id: 'x', periodMonth: '2026-13', actualHoursPerWeek: 1 }), /01-12/],
+    ['update_hours_snapshot (unknown id)', () => updateHoursSnapshot(fresh(), { id: 'nope', actualHoursPerWeek: 1 }), /no hours row/],
+    ['delete_hours_snapshot', () => deleteHoursSnapshot(fresh(), { id: 'nope' }), /no hours row/],
+    ['set_tax_card (table without number)', () => setTaxCard(fresh(), { kind: 'table' }, 2026), /tax table number/],
+    ['set_tax_card (table not published)', () => setTaxCard(fresh(), { kind: 'table', table: '7100' }, 2026), /tax table number/],
+    ['set_tax_card (table with pct)', () => setTaxCard(fresh(), { kind: 'table', table: '8000', pct: 30 }, 2026), /only for kind "percent"/],
+    ['set_tax_card (percent without pct)', () => setTaxCard(fresh(), { kind: 'percent' }, 2026), /pct is required/],
+    ['set_tax_card (percent with period)', () => setTaxCard(fresh(), { kind: 'percent', pct: 30, period: 'week' }, 2026), /only for kind "table"/],
+    ['set_tax_card (percent over 100)', () => setTaxCard(fresh(), { kind: 'percent', pct: 101 }, 2026), /not a valid tax card/],
+    ['set_tax_card (none with fields)', () => setTaxCard(fresh(), { kind: 'none', pct: 1 }, 2026), /no other fields/],
+    ['set_payday (32)', () => setPayday(fresh(), { day: 32 }), /0-31/],
+    ['set_payday (fraction)', () => setPayday(fresh(), { day: 1.5 }), /0-31/],
+    ['set_payslip (month 13)', () => setPayslip(fresh(), { month: '2026-13', net: 1 }), /01-12/],
+    ['delete_payslip (none stored)', () => deletePayslip(fresh(), { month: '2020-01' }), /no payslip/],
+    ['add_fixed_expense (amount 0)', () => addFixedExpense(fresh(), { id: 'x', name: 'A', amount: 0 }), /above 0/],
+    ['update_fixed_expense (amount 0)', () => updateFixedExpense(fresh(), { id: 'f1', amount: 0 }), /above 0/],
+  ])('%s throws', (_name, fn, re) => {
+    expect(fn).toThrow(re);
   });
 });
