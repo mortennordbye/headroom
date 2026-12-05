@@ -1324,7 +1324,9 @@ export interface JobFields {
 function checkJob(job: JobEntry): void {
   if (!job.employer.trim()) throw new Error('employer must not be blank');
   requireMonth(job.startDate, 'startDate');
-  if (job.endDate !== null) {
+  // Imported data may store a current job's end as undefined or '' (the app
+  // writes null); treat those as current so the job stays editable.
+  if (job.endDate != null && job.endDate !== '') {
     requireMonth(job.endDate, 'endDate');
     if (job.endDate < job.startDate) throw new Error(`endDate ${job.endDate} is before startDate ${job.startDate}`);
   }

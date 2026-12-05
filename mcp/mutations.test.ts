@@ -1784,6 +1784,22 @@ describe('salary page writes mirror the app', () => {
     expect(changes.map((c) => c.field)).toContain('pension.otpJobId');
   });
 
+  it('update_bonus with notes "" removes the notes', () => {
+    const b = fresh();
+    updateBonus(b, { id: 'b1', notes: 'kept' });
+    updateBonus(b, { id: 'b1', notes: '' });
+    expect('notes' in b.bonuses![0]).toBe(false);
+  });
+
+  it('update_job edits an imported current job stored without null', () => {
+    const b = fresh();
+    for (const end of [undefined, ''] as const) {
+      (b.jobs![0] as { endDate?: string | null }).endDate = end;
+      updateJob(b, { id: 'j1', role: 'Lead' });
+      expect(b.jobs![0].role).toBe('Lead');
+    }
+  });
+
   it('update_job can make an ended job current again', () => {
     const b = fresh();
     updateJob(b, { id: 'j1', endDate: '2025-12' });

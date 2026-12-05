@@ -841,7 +841,7 @@ export function registerWriteTools(server: McpServer) {
         `Delete a job (${jobIdHelp}) as the Salary page does: its salary entries are deleted too, and an OTP pension scheme linked to the job falls back to the pay of every job from the next unposted month. ` +
         'Its bonuses, overtime and hours rows are kept with their old jobId, as in the app. To record that you left a job, use update_job with endDate instead.',
       inputSchema: { id: z.string().min(1).describe(jobIdHelp) },
-      annotations: { title: 'Delete a job', ...readWrite, destructiveHint: true, idempotentHint: false },
+      annotations: { title: 'Delete a job', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     ({ id }) => run((blob) => deleteJob(blob, { id })),
   );
@@ -870,7 +870,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a salary entry',
       description: 'Delete one salary entry (id from get_salary_and_tax salaryHistory).',
       inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a salary entry', ...readWrite, destructiveHint: true, idempotentHint: false },
+      annotations: { title: 'Delete a salary entry', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     ({ id }) => run((blob) => deleteSalary(blob, { id })),
   );
@@ -901,7 +901,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a bonus',
       description: 'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses).',
       inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a bonus', ...readWrite, destructiveHint: true, idempotentHint: false },
+      annotations: { title: 'Delete a bonus', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     ({ id }) => run((blob) => deleteBonus(blob, { id })),
   );
@@ -954,7 +954,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete overtime',
       description: 'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime).',
       inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete overtime', ...readWrite, destructiveHint: true, idempotentHint: false },
+      annotations: { title: 'Delete overtime', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     ({ id }) => run((blob) => deleteOvertime(blob, { id })),
   );
@@ -969,7 +969,7 @@ export function registerWriteTools(server: McpServer) {
         periodMonth: month12.describe("'YYYY-MM' the hours apply from."),
         actualHoursPerWeek: z.number().min(0).max(168).describe('Hours actually worked per week.'),
         jobId: z.string().min(1).optional().describe(`${jobIdHelp} Omit for unassigned.`),
-        notes: z.string().max(1000).optional(),
+        notes: z.string().max(1000).optional().describe(notesHelp),
       },
       annotations: { title: 'Record actual hours', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
@@ -1000,7 +1000,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete actual hours',
       description: 'Delete one hours row (id from get_salary_and_tax hoursSnapshots).',
       inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete actual hours', ...readWrite, destructiveHint: true, idempotentHint: false },
+      annotations: { title: 'Delete actual hours', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     ({ id }) => run((blob) => deleteHoursSnapshot(blob, { id })),
   );
@@ -1062,7 +1062,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a month\'s payslip',
       description: 'Remove one month\'s stored payslip, as the Budget page does. The month\'s income override stays; remove it with set_monthly_income clear=true.',
       inputSchema: { month: month12.describe("'YYYY-MM'.") },
-      annotations: { title: 'Delete a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: false },
+      annotations: { title: 'Delete a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => deletePayslip(blob, args)),
   );
