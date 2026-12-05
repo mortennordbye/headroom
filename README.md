@@ -451,6 +451,7 @@ The app is a thin JSON API over the single-blob store (no per-field endpoints). 
 | `GET /api/wage-stats` | Curated national median-wage series. |
 | `GET /api/kvmpris?postnr=####&type=…` | Average m²-price + sale count for the kommune a postnummer belongs to, by dwelling type (SSB) — backs the Loan page's estimated property value. Same cache/cooldown/serve-stale shape as inflation. |
 | `GET /api/policyrate` | Norges Bank key policy rate series — backs the Loan page's compare-rate card. Same cache/cooldown/serve-stale shape as inflation. |
+| `GET /api/prices?isin=…` | Latest price per ISIN (at most 50) from Yahoo Finance, for the holdings card's estimate. Only the ISINs leave the server. The ticker is looked up once, a price is kept 1 hour, and the last price is served with `stale` when Yahoo fails. Unofficial endpoint: the card falls back to the imported prices. Returns no prices on a demo instance. |
 | `GET/POST/DELETE /api/bank/*` | Enable Banking transaction sync (`status`, `aspsps`, `link`, `callback`, `sync`, `config`, `key`, `connection/:id`) — see `scripts/enable-banking/`. |
 
 ## Tech stack
