@@ -127,6 +127,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
 | Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
 | Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
+| Pension | `update_pension` (balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
 | Settings | `update_assumptions`, `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
@@ -186,6 +187,14 @@ Notes on a few of them:
 - `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
   year defaults to this year. `add_fixed_expense` / `update_fixed_expense`
   refuse an amount of 0, as the expense dialog does.
+- `update_pension` takes the Pension page's ranges (rates in percent, IPS up to
+  the yearly cap). A change to which pay the OTP counts applies from the next
+  unposted month, so the auto-post record is rebased, as on the page. Switching
+  an auto-post on stamps this month: the first contribution posts next month and
+  the months it was off are not caught up. It is refused when the page disables
+  the switch (no salary or OTP rate, no IPS contribution). The birth year is
+  refused when the profile has a birth date (use `set_profile`). `get_pension`
+  returns the stored settings, the auto-post state and the folketrygd estimate.
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes
   support or is deleted, it moves to the first delivery group. Levers are clamped

@@ -71,6 +71,9 @@ import {
   setPayday,
   setPayslip,
   deletePayslip,
+  PENSION_NUMBER_RANGES,
+  type PensionNumberKey,
+  updatePension,
   COMPANY_GROUP_KINDS,
   COST_LINE_PERS,
   upsertCompanyGroup,
@@ -1231,6 +1234,50 @@ export function registerWriteTools(server: McpServer) {
       annotations: { title: 'Delete a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => deletePayslip(blob, args)),
+  );
+
+  // ── Pension page ──────────────────────────────────────────────────────────
+
+  const pensionRange = (key: PensionNumberKey) => z.number().min(PENSION_NUMBER_RANGES[key][0]).max(PENSION_NUMBER_RANGES[key][1]);
+  server.registerTool(
+    'update_pension',
+    {
+      title: 'Update the pension settings',
+      description:
+        'Change what the Pension page can edit. Only given fields change; ranges are the page\'s own. The current values are in get_pension settings. ' +
+        'Rates are percent (5 = 5 %). Changing which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page. ' +
+        'Switching an auto-post on starts from this month: the first contribution posts next month and the months it was off are not caught up; it is refused when there is nothing to post (see get_pension autoPost). Switching it off keeps the balances. ' +
+        'Order in one call: plain fields, then the OTP base, then the auto-posts, so a new IPS contribution and ipsAutoPost can go together.',
+      inputSchema: {
+        otpBalance: z.number().optional().describe('OTP (employer pension) balance today, kr.'),
+        pkbBalance: kr.optional().describe('Pensjonskapitalbevis (paid-up OTP from earlier jobs), kr.'),
+        otpEmployerPct: pensionRange('otpEmployerPct').optional().describe('Employer OTP rate, % of pay (0-10). Default 5.'),
+        otpEmployeePct: pensionRange('otpEmployeePct').optional().describe('Your own OTP top-up, % of pay (0-5). Default 0.'),
+        otpGrowthRate: pensionRange('otpGrowthRate').optional().describe('Expected yearly OTP return, % (0-12). Default 5.'),
+        otpIncludesBonuses: z.boolean().optional().describe('The scheme counts bonuses in the OTP base.'),
+        otpIncludesOvertime: z.boolean().optional().describe('The scheme counts overtime in the OTP base.'),
+        otpJobId: z.string().min(1).nullable().optional()
+          .describe(`The job whose employer runs the scheme: only its bonuses and overtime count. ${jobIdHelp} null = every job.`),
+        otpAutoPost: z.boolean().optional().describe('Post the OTP contribution into otpBalance each month.'),
+        ipsBalance: z.number().optional().describe('IPS balance today, kr.'),
+        ipsAnnualContribution: pensionRange('ipsAnnualContribution').optional()
+          .describe(`Yearly IPS contribution, kr (0-${PENSION_NUMBER_RANGES.ipsAnnualContribution[1]}, the yearly tax-deductible cap).`),
+        ipsGrowthRate: pensionRange('ipsGrowthRate').optional().describe('Expected yearly IPS return, % (0-12). Default 7.'),
+        ipsAutoPost: z.boolean().optional().describe('Post the IPS contribution into ipsBalance each month.'),
+        folketrygdBeholdning: kr.optional()
+          .describe('Pensjonsbeholdning in folketrygden from NAV today, kr. 0 = estimate it from age and income (get_pension folketrygd.beholdningEstimate is the estimate the page offers).'),
+        folketrygdSingle: z.boolean().optional().describe('true = single (enslig), false = married or cohabiting. Sets the garantipensjon rate.'),
+        pensionPayoutYears: pensionRange('pensionPayoutYears').int().optional().describe('Years OTP and IPS are paid out over (5-30). Default 10.'),
+        afpEligible: z.boolean().optional().describe('Qualifies for private AFP (self-certified).'),
+        birthYear: pensionRange('birthYear').int().optional()
+          .describe('Birth year, 0 = unset. Refused when the profile has a birth date: then change it with set_profile.'),
+        retirementAge: pensionRange('retirementAge').int().optional().describe('Retirement age (62-75). Default 67.'),
+        restoreAssumptionDefaults: z.boolean().optional()
+          .describe('true = the OTP card\'s "restore defaults" button: otpEmployerPct, otpEmployeePct, otpGrowthRate, ipsGrowthRate and retirementAge go back to their defaults. Not together with those fields.'),
+      },
+      annotations: { title: 'Update the pension settings', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updatePension(blob, args)),
   );
 
   // ── Company model (employer-cost page, Avansert) ──────────────────────────

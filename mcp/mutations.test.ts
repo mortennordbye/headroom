@@ -70,8 +70,12 @@ import {
   setPayday,
   setPayslip,
   deletePayslip,
+  updatePension,
   type SavingsMonth,
 } from './mutations';
+import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import { changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
+import { otpSchemeFor } from '../src/lib/pension';
 
 // The month the savings and paydown builders stamp, and its net income (the
 // fixture's June override), so the tests never depend on today's date.
@@ -988,6 +992,24 @@ const cases: {
     touched: ['payslips'],
     mutate: (b) => deletePayslip(b, { month: '2026-06' }),
     assertChange: (b) => expect(b.payslips).toEqual({}),
+  },
+  {
+    name: 'update_pension (plain fields)',
+    touched: ['pension'],
+    mutate: (b) => updatePension(b, { otpBalance: 260000, otpEmployerPct: 6, ipsAnnualContribution: 10000, retirementAge: 70, afpEligible: true, folketrygdSingle: false }, JUNE),
+    assertChange: (b, changes) => {
+      expect(b.pension).toMatchObject({ otpBalance: 260000, otpEmployerPct: 6, ipsAnnualContribution: 10000, retirementAge: 70, afpEligible: true, folketrygdSingle: false });
+      expect(b.pension?.ipsBalance).toBe(40000);
+      expect(changes.map((c) => c.field)).toEqual([
+        'pension.otpBalance', 'pension.otpEmployerPct', 'pension.ipsAnnualContribution', 'pension.retirementAge', 'pension.folketrygdSingle', 'pension.afpEligible',
+      ]);
+    },
+  },
+  {
+    name: 'update_pension (auto-post on stamps the month)',
+    touched: ['pension'],
+    mutate: (b) => updatePension(b, { otpAutoPost: true, ipsAutoPost: true }, JUNE),
+    assertChange: (b) => expect(b.pension).toMatchObject({ otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: JUNE, ipsLastPostedMonth: JUNE }),
   },
 ];
 
@@ -1950,5 +1972,121 @@ describe('salary page writes mirror the app', () => {
     ['update_fixed_expense (amount 0)', () => updateFixedExpense(fresh(), { id: 'f1', amount: 0 }), /above 0/],
   ])('%s throws', (_name, fn, re) => {
     expect(fn).toThrow(re);
+  });
+});
+
+describe('update_pension mirrors the Pension page', () => {
+  const fresh = () => structuredClone(fullFixture());
+
+  it('switching OTP auto-post on stamps the month and the bonus baseline, as the toggle does', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, otpIncludesBonuses: true };
+    const expected = switchAutoPostOn(otpSchemeFor(b.pension, b.jobs!), 'otp', 720000, b.bonuses!, JUNE, b.overtime);
+    updatePension(b, { otpAutoPost: true }, JUNE);
+    expect(b.pension.otpAutoPost).toBe(true);
+    expect(b.pension.otpLastPostedMonth).toBe(JUNE);
+    expect(b.pension.otpBonusPostedByYear).toEqual(expected.otpBonusPostedByYear);
+    expect(b.pension.otpBonusPostedByYear?.['2026']).toBeGreaterThan(0);
+  });
+
+  it('an auto-post already on is not stamped again; switching off keeps the stamps', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, otpAutoPost: true, otpLastPostedMonth: '2026-04', ipsAutoPost: true, ipsLastPostedMonth: '2026-04' };
+    const before = structuredClone(b);
+    expect(updatePension(b, { otpAutoPost: true, ipsAutoPost: true }, JUNE)).toEqual([]);
+    expect(b).toEqual(before);
+    updatePension(b, { otpAutoPost: false, ipsAutoPost: false }, JUNE);
+    expect(b.pension).toMatchObject({ otpAutoPost: false, ipsAutoPost: false, otpLastPostedMonth: '2026-04', ipsLastPostedMonth: '2026-04' });
+  });
+
+  it('switching on again in a later month starts from that month (no catch-up)', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, ipsAutoPost: false, ipsLastPostedMonth: '2026-02' };
+    updatePension(b, { ipsAutoPost: true }, JUNE);
+    expect(b.pension.ipsLastPostedMonth).toBe(JUNE);
+  });
+
+  it('OTP base changes rebase the auto-post record one control at a time, as changeOtpScheme does', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, otpAutoPost: true, otpLastPostedMonth: JUNE, otpBonusPostedByYear: { 2026: 0 } };
+    const step1 = changeOtpScheme(b.pension, { otpIncludesBonuses: true }, 720000, b.bonuses!, b.overtime!, b.jobs!, JUNE);
+    const step2 = changeOtpScheme(step1, { otpIncludesOvertime: true }, 720000, b.bonuses!, b.overtime!, b.jobs!, JUNE);
+    const changes = updatePension(b, { otpIncludesBonuses: true, otpIncludesOvertime: true }, JUNE);
+    expect(b.pension).toEqual(step2);
+    expect(changes.map((c) => c.field)).toContain('pension.otpBonusPostedByYear');
+  });
+
+  it('the job link takes a job id or null; an unknown id is refused and a link to a removed job reads as every job', () => {
+    const b = fresh();
+    updatePension(b, { otpJobId: 'j1' }, JUNE);
+    expect(b.pension?.otpJobId).toBe('j1');
+    updatePension(b, { otpJobId: null }, JUNE);
+    expect('otpJobId' in b.pension!).toBe(false);
+    expect(() => updatePension(b, { otpJobId: 'nope' }, JUNE)).toThrow(/no job/);
+    b.pension = { ...b.pension!, otpJobId: 'gone' };
+    expect(updatePension(b, { otpJobId: null }, JUNE)).toEqual([]);
+  });
+
+  it('an IPS contribution and its auto-post can be set in one call', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, ipsAnnualContribution: 0 };
+    expect(() => updatePension(b, { ipsAutoPost: true }, JUNE)).toThrow(/IPS contribution above 0/);
+    updatePension(b, { ipsAnnualContribution: 12000, ipsAutoPost: true }, JUNE);
+    expect(b.pension).toMatchObject({ ipsAnnualContribution: 12000, ipsAutoPost: true, ipsLastPostedMonth: JUNE });
+  });
+
+  it('OTP auto-post is refused without a salary or with a rate of 0, as the page disables it', () => {
+    const b = fresh();
+    b.salaries = [];
+    expect(() => updatePension(b, { otpAutoPost: true }, JUNE)).toThrow(/recorded salary/);
+    expect(() => updatePension(fresh(), { otpEmployerPct: 0, otpAutoPost: true }, JUNE)).toThrow(/OTP rate above 0/);
+  });
+
+  it('the birth year follows the profile when it has a birth date', () => {
+    const b = fresh();
+    expect(() => updatePension(b, { birthYear: 1980 }, JUNE)).toThrow(/set_profile/);
+    delete b.profile!.birthDate;
+    updatePension(b, { birthYear: 1980 }, JUNE);
+    expect(b.pension?.birthYear).toBe(1980);
+    updatePension(b, { birthYear: 0 }, JUNE);
+    expect(b.pension?.birthYear).toBe(0);
+    expect(() => updatePension(b, { birthYear: 1850 }, JUNE)).toThrow(/1900-2100/);
+  });
+
+  it('restoreAssumptionDefaults is the restore-defaults button', () => {
+    const b = fresh();
+    updatePension(b, { otpEmployerPct: 7, otpEmployeePct: 2, otpGrowthRate: 3, ipsGrowthRate: 9, retirementAge: 70 }, JUNE);
+    updatePension(b, { restoreAssumptionDefaults: true }, JUNE);
+    expect(b.pension).toMatchObject({
+      otpEmployerPct: DEFAULT_PENSION.otpEmployerPct, otpEmployeePct: DEFAULT_PENSION.otpEmployeePct, otpGrowthRate: DEFAULT_PENSION.otpGrowthRate,
+      ipsGrowthRate: DEFAULT_PENSION.ipsGrowthRate, retirementAge: DEFAULT_PENSION.retirementAge,
+    });
+  });
+
+  it('a blob without a pension slice gets the defaults with the change', () => {
+    const b = fresh();
+    delete b.pension;
+    updatePension(b, { ipsBalance: 1000 }, JUNE);
+    expect(b.pension).toEqual({ ...DEFAULT_PENSION, ipsBalance: 1000 });
+  });
+
+  it.each([
+    ['no fields', {}, /no pension fields/],
+    ['employer rate over 10', { otpEmployerPct: 11 }, /otpEmployerPct must be 0-10/],
+    ['employee rate over 5', { otpEmployeePct: 6 }, /0-5/],
+    ['growth over 12', { ipsGrowthRate: 13 }, /0-12/],
+    ['IPS over the cap', { ipsAnnualContribution: 15001 }, /0-15000/],
+    ['negative PKB', { pkbBalance: -1 }, /0 or more/],
+    ['negative beholdning', { folketrygdBeholdning: -1 }, /0 or more/],
+    ['retirement age 61', { retirementAge: 61 }, /62-75/],
+    ['retirement age 67.5', { retirementAge: 67.5 }, /whole number/],
+    ['payout years 4', { pensionPayoutYears: 4 }, /5-30/],
+    ['NaN balance', { otpBalance: NaN }, /finite/],
+    ['defaults with a rate', { restoreAssumptionDefaults: true, otpGrowthRate: 4 }, /not also give them/],
+  ])('%s is refused before anything is written', (_name, args, re) => {
+    const b = fresh();
+    const before = structuredClone(b);
+    expect(() => updatePension(b, args, JUNE)).toThrow(re);
+    expect(b).toEqual(before);
   });
 });

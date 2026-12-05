@@ -120,7 +120,11 @@ import { sanitizeAccounts, type CompanyAccounts } from '../src/lib/companyAccoun
 import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/companyCalibrate';
 import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
-import { pensionAfterJobRemoved } from '../src/lib/pensionAccrual';
+import { pensionAfterJobRemoved, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
+import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
+import { IPS_MAX_DEDUCTION, TAX_YEAR } from '../src/lib/norwegianTax';
+import { activeJobBreakdown } from '../src/lib/salary';
+import { DEFAULT_PENSION } from '../src/lib/appDefaults';
 import { parseTableNumber, sanitizeTaxCard, type TaxCard, type PayPeriod } from '../src/lib/forskuddstrekk';
 
 // The app's own category list, so every category the UI offers is writable here.
@@ -1698,6 +1702,133 @@ export function deletePayslip(blob: ExportPayload, args: { month: string }): Fie
   delete payslips[args.month];
   blob.payslips = payslips;
   return [diff(`payslips.${args.month}`, before, null)];
+}
+
+// ── Pension page ────────────────────────────────────────────────────────────
+
+/** The Pension page fields stored as given, with the range its inputs allow. */
+export const PENSION_NUMBER_RANGES = {
+  otpBalance: [-Infinity, Infinity],
+  pkbBalance: [0, Infinity],
+  otpEmployerPct: [0, 10],
+  otpEmployeePct: [0, 5],
+  otpGrowthRate: [0, 12],
+  ipsBalance: [-Infinity, Infinity],
+  ipsAnnualContribution: [0, IPS_MAX_DEDUCTION],
+  ipsGrowthRate: [0, 12],
+  folketrygdBeholdning: [0, Infinity],
+  pensionPayoutYears: [5, 30],
+  retirementAge: [62, 75],
+  birthYear: [0, 2100],
+} as const satisfies Partial<Record<keyof Pension, readonly [number, number]>>;
+export type PensionNumberKey = keyof typeof PENSION_NUMBER_RANGES;
+const PENSION_WHOLE: readonly PensionNumberKey[] = ['pensionPayoutYears', 'retirementAge', 'birthYear'];
+
+/** What the OTP card's restore-defaults button sets back (restorePensionAssumptionDefaults). */
+export const PENSION_ASSUMPTION_KEYS = [
+  'otpEmployerPct', 'otpEmployeePct', 'otpGrowthRate', 'ipsGrowthRate', 'retirementAge',
+] as const satisfies readonly PensionNumberKey[];
+
+export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
+  folketrygdSingle?: boolean;
+  afpEligible?: boolean;
+  otpIncludesBonuses?: boolean;
+  otpIncludesOvertime?: boolean;
+  /** A job id, or null for every job's pay. */
+  otpJobId?: string | null;
+  otpAutoPost?: boolean;
+  ipsAutoPost?: boolean;
+  restoreAssumptionDefaults?: boolean;
+};
+
+/**
+ * Change the Pension page's settings as the page does. Plain fields are stored
+ * as given, in the page's ranges. The OTP base switches (bonuses, overtime, the
+ * job link) go through changeOtpScheme one at a time, as the page's controls do,
+ * so the auto-post record is rebased. Switching an auto-post on stamps the month
+ * (and, for OTP, the bonus baseline) as the page's toggle does, and is refused
+ * when the page disables the toggle (nothing to post). Order: plain fields, then
+ * the OTP base, then the auto-posts. Touches only `pension`.
+ */
+export function updatePension(blob: ExportPayload, args: PensionFields, monthKey = osloMonthKey()): FieldChange[] {
+  if (Object.values(args).every((v) => v === undefined)) throw new Error('no pension fields provided');
+  const cur: Pension = { ...DEFAULT_PENSION, ...blob.pension };
+  let p: Pension = { ...cur };
+  if (args.restoreAssumptionDefaults) {
+    const both = PENSION_ASSUMPTION_KEYS.filter((k) => args[k] !== undefined);
+    if (both.length > 0) throw new Error(`restoreAssumptionDefaults sets ${both.join(', ')} to the default; do not also give them`);
+    for (const k of PENSION_ASSUMPTION_KEYS) p = { ...p, [k]: DEFAULT_PENSION[k] };
+  }
+  for (const key of Object.keys(PENSION_NUMBER_RANGES) as PensionNumberKey[]) {
+    const v = args[key];
+    if (v === undefined) continue;
+    const [min, max] = PENSION_NUMBER_RANGES[key];
+    const whole = PENSION_WHOLE.includes(key);
+    if (!Number.isFinite(v) || v < min || v > max || (whole && !Number.isInteger(v))) {
+      const range = min === -Infinity ? 'a finite number' : max === Infinity ? `${min} or more` : `${min}-${max}`;
+      throw new Error(`${key} must be ${whole ? 'a whole number ' : ''}${range}`);
+    }
+    p = { ...p, [key]: v };
+  }
+  if (args.birthYear !== undefined) {
+    // The page shows the year read-only when the profile has a birth date.
+    if (blob.profile?.birthDate) throw new Error('the birth year comes from the profile birth date; change it with set_profile');
+    if (args.birthYear !== 0 && args.birthYear < 1900) throw new Error('birthYear must be 0 (unset) or 1900-2100');
+  }
+  if (args.folketrygdSingle !== undefined) p = { ...p, folketrygdSingle: args.folketrygdSingle };
+  if (args.afpEligible !== undefined) p = { ...p, afpEligible: args.afpEligible };
+
+  const jobs = blob.jobs ?? [];
+  const bonuses = blob.bonuses ?? [];
+  const overtime = blob.overtime ?? [];
+  const fixedGross = activeJobBreakdown(blob.salaries ?? [], jobs, monthKey).reduce((s, c) => s + c.gross, 0);
+  if (args.otpJobId && !jobs.some((j) => j.id === args.otpJobId)) throw new Error(`no job with id "${args.otpJobId}"`);
+  const scheme: OtpBaseScheme[] = [];
+  if (args.otpIncludesBonuses !== undefined && args.otpIncludesBonuses !== (p.otpIncludesBonuses === true)) {
+    scheme.push({ otpIncludesBonuses: args.otpIncludesBonuses });
+  }
+  if (args.otpIncludesOvertime !== undefined && args.otpIncludesOvertime !== (p.otpIncludesOvertime === true)) {
+    scheme.push({ otpIncludesOvertime: args.otpIncludesOvertime });
+  }
+  // The page's select shows the resolved link: a link to a job that is gone reads as every job.
+  if (args.otpJobId !== undefined && (args.otpJobId || undefined) !== otpSchemeFor(p, jobs).otpJobId) {
+    scheme.push({ otpJobId: args.otpJobId || undefined });
+  }
+  for (const patch of scheme) p = changeOtpScheme(p, patch, fixedGross, bonuses, overtime, jobs, monthKey);
+
+  if (args.otpAutoPost !== undefined && args.otpAutoPost !== p.otpAutoPost) {
+    if (args.otpAutoPost) {
+      const pay = otpCountedPay(bonuses, overtime, otpSchemeFor(p, jobs));
+      const yearly = otpAnnualContribution(
+        otpPensionableIncome(fixedGross, pay, Number(monthKey.slice(0, 4))), p.otpEmployerPct + p.otpEmployeePct, TAX_YEAR);
+      if (!(yearly > 0)) throw new Error('OTP auto-post needs a recorded salary and an OTP rate above 0');
+      const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', fixedGross, bonuses, monthKey, overtime);
+      p = { ...p, otpAutoPost: true, otpLastPostedMonth: next.otpLastPostedMonth, otpBonusPostedByYear: next.otpBonusPostedByYear };
+    } else {
+      p = { ...p, otpAutoPost: false };
+    }
+  }
+  if (args.ipsAutoPost !== undefined && args.ipsAutoPost !== p.ipsAutoPost) {
+    if (args.ipsAutoPost) {
+      if (!(Math.min(p.ipsAnnualContribution, IPS_MAX_DEDUCTION) > 0)) throw new Error('IPS auto-post needs a yearly IPS contribution above 0');
+      p = { ...p, ipsAutoPost: true, ipsLastPostedMonth: switchAutoPostOn(p, 'ips', fixedGross, bonuses, monthKey).ipsLastPostedMonth };
+    } else {
+      p = { ...p, ipsAutoPost: false };
+    }
+  }
+
+  // Store only the fields that changed, on the slice as it was stored.
+  const changes: FieldChange[] = [];
+  const out: Record<string, unknown> = { ...(blob.pension ?? DEFAULT_PENSION) };
+  const keys = [...new Set([...Object.keys(cur), ...Object.keys(p)])] as (keyof Pension)[];
+  for (const k of keys) {
+    if (JSON.stringify(cur[k]) === JSON.stringify(p[k])) continue;
+    changes.push(diff(`pension.${k}`, cur[k] ?? null, p[k] ?? null));
+    if (p[k] === undefined) delete out[k];
+    else out[k] = p[k];
+  }
+  if (changes.length > 0) blob.pension = out as unknown as Pension;
+  return changes;
 }
 
 // ── Company model (employer-cost page, Avansert) ────────────────────────────
