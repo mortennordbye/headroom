@@ -49,7 +49,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const [paused, setPaused] = useState(!!expense?.automationPaused);
 
   const debtOptions = [
-    ...(housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: t.expenseDestination.mortgage }] : []),
+    ...(housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: t.expenseDestination.mortgagePayment }] : []),
     ...debts.map(d => ({ v: `debt:${d.id}`, l: `${t.expenseDestination.debt}: ${d.name}` })),
   ];
   const [debtTarget, setDebtTarget] = useState(
