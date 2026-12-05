@@ -355,8 +355,10 @@ in git and the CHANGELOG, not here.
   payday, payslips), the Pension page (`update_pension`), the savings plan's two buttons
   (`create_plan_transfers`, `sync_plan_amounts`), the Bolig page (housing mode, current-loan
   fields, sale and bridge-loan costs, capacity overrides), goals (account link, clearing deadline
-  and notes), the BSU used mark and the history manager (backfill, correct, delete, clear) have
-  tools now. The goal is parity: every edit the UI can make has an MCP tool.
+  and notes), the BSU used mark, the history manager (backfill, correct, delete, clear) and the
+  settings that change a number (region, flat tax rate, automation switch, language, display
+  currency, growth and savings assumptions, employer-cost settings and salary override, forecast
+  scenarios) have tools now. The goal is parity: every edit the UI can make has an MCP tool.
   **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
   **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
   account type and deposits by hand; (2) and (4) need a plan picture; (5) is a check of each

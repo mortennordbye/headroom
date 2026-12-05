@@ -8,8 +8,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg, getData } from '../client';
-import { companyContext, effectiveIncome, netMonthlyFor } from '../derive';
-import { runMonthlyWork, answerCatchUp, assertPensionPostingsSettled, assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
+import { companyContext, effectiveIncome, employerCost, netMonthlyFor } from '../derive';
+import {
+  runMonthlyWork, answerCatchUp, assertPensionPostingsSettled, assertPostingsSettled, assertSettingsSettled, MORTGAGE_POSTING_FIELDS,
+} from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
@@ -27,6 +29,21 @@ import {
   addFixedExpense,
   updateFixedExpense,
   updateAssumptions,
+  ASSUMPTION_RANGES,
+  type AssumptionKey,
+  updateSettings,
+  REGIONS,
+  LANGUAGES,
+  DISPLAY_CURRENCIES,
+  CUSTOM_TAX_RATE_RANGE,
+  CURRENCY_CODE_MAX,
+  DEFAULT_NOK_TO_USD,
+  updateEmployerCost,
+  EMPLOYER_COST_RANGES,
+  BILLING_RANGES,
+  SOLVE_FOR,
+  updateForecastScenarios,
+  FORECAST_RANGES,
   setAiContext,
   setProfile,
   deleteGoal,
@@ -115,6 +132,9 @@ import { isValidOrgnr } from '../../src/lib/validators';
 import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
 import { STYRK_CODES } from '../../src/lib/marketWage';
 import type { PayPeriod } from '../../src/lib/forskuddstrekk';
+import type { Region } from '../../src/lib/norwegianTax';
+import type { Language } from '../../src/i18n/translations';
+import type { SolveFor } from '../../src/lib/employerCost';
 import type {
   DebtType, SalaryChangeType, BonusType, ExpenseDestinationKind, SavingDestinationKind, SavingMode, AllocationDestinationKind, HousingMode,
 } from '../../src/context/FinanceContext';
@@ -260,6 +280,19 @@ export async function runReport<R extends object>(build: (blob: ExportPayload) =
     return errorResult(String((e as Error).message));
   }
 }
+
+type DisplayCurrency = NonNullable<ExportPayload['displayCurrency']>;
+
+/**
+ * Wrap a settings builder: refuse it (nothing saved) when it changes a setting
+ * that decides what posts this month while a posting or catch-up waits.
+ */
+const settled = (build: (blob: ExportPayload) => FieldChange[]) => (blob: ExportPayload): FieldChange[] => {
+  const before = structuredClone(blob);
+  const changes = build(blob);
+  assertSettingsSettled(before, changes, osloMonthKey());
+  return changes;
+};
 
 /** The current month as the allocation panel sizes it (see PlanMonth). */
 const planMonth = (blob: ExportPayload): PlanMonth => {
@@ -470,21 +503,118 @@ export function registerWriteTools(server: McpServer) {
     (args) => run((blob) => updateFixedExpense(blob, args)),
   );
 
+  const assumption = (key: AssumptionKey) => z.number().min(ASSUMPTION_RANGES[key][0]).max(ASSUMPTION_RANGES[key][1]);
   server.registerTool(
     'update_assumptions',
     {
       title: 'Update planning assumptions',
-      description: 'Change forecast/savings assumptions. Only provided fields change.',
+      description:
+        'Change the Settings page\'s "Growth & savings" card. Only given fields change; ranges are the card\'s own. Rates are percent per year. The current values are in get_settings assumptions. ' +
+        'savingsTargetPercent sizes "rest" savings transfers, so a change to it is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first. A call that changes only growth rates is always allowed; a call that also changes savingsTargetPercent is refused as a whole.',
       inputSchema: {
-        savingsTargetPercent: z.number().min(0).max(100).optional(),
-        growthReturnRate: z.number().optional().describe('Expected annual investment return %.'),
-        houseGrowthRate: z.number().optional(),
-        cashGrowthRate: z.number().optional(),
-        cryptoGrowthRate: z.number().optional(),
+        savingsTargetPercent: assumption('savingsTargetPercent').optional().describe('Savings target, % of net income (0-100). Default 20.'),
+        growthReturnRate: assumption('growthReturnRate').optional().describe('Expected yearly investment return, % (0-30). Default 7.'),
+        houseGrowthRate: assumption('houseGrowthRate').optional().describe('Expected yearly house price growth, % (0-20). Default 3.'),
+        cashGrowthRate: assumption('cashGrowthRate').optional().describe('Expected yearly interest on cash, % (0-15). Default 1.'),
+        cryptoGrowthRate: assumption('cryptoGrowthRate').optional().describe('Expected yearly crypto growth, % (0-100). Default 0.'),
+        restoreDefaults: z.boolean().optional()
+          .describe('true = the card\'s "restore defaults" button: every growth rate and the savings target go back to the default. Not together with those fields.'),
       },
       annotations: { title: 'Update planning assumptions', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (fields) => run((blob) => updateAssumptions(blob, fields)),
+    (fields) => run(settled((blob) => updateAssumptions(blob, fields))),
+  );
+
+  server.registerTool(
+    'update_settings',
+    {
+      title: 'Update the app settings',
+      description:
+        'Change the Settings page\'s region, flat tax rate, balance-automation switch, language and display currency. Only given fields change. The current values are in get_settings. ' +
+        'region, customTaxRatePct and automationEnabled change what posts this month, so a change to them is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first. ' +
+        'Turning automationEnabled off stops every automatic transfer, loan paydown and pension post; balances stay. Turning it on posts nothing by itself: run_monthly_work then posts the rules due for one month and asks a catch-up question (answer_catch_up) for rules due two months or more, as the app does when the switch is turned on. ' +
+        'lang and the currency settings only change how the app shows text and amounts; the MCP always reports kr.',
+      inputSchema: {
+        region: z.enum(REGIONS as unknown as [Region, ...Region[]]).optional()
+          .describe('"no" = Norway (Norwegian tax rules, SSB data, holiday pay), "generic" = a flat tax rate (customTaxRatePct) and no Norway-only data. Default "no".'),
+        customTaxRatePct: z.number().int().min(CUSTOM_TAX_RATE_RANGE[0]).max(CUSTOM_TAX_RATE_RANGE[1]).optional()
+          .describe(`Flat income tax, whole % (${CUSTOM_TAX_RATE_RANGE[0]}-${CUSTOM_TAX_RATE_RANGE[1]}). Default 30. Only in region "generic" (it can be set in the same call as region).`),
+        automationEnabled: z.boolean().optional().describe('The balance-automation master switch. Default true.'),
+        lang: z.enum(LANGUAGES as unknown as [Language, ...Language[]]).optional().describe('App language: "nb" (Norwegian, default) or "en".'),
+        displayCurrency: z.enum(DISPLAY_CURRENCIES as unknown as [DisplayCurrency, ...DisplayCurrency[]]).optional()
+          .describe('Currency the app shows amounts in: "NOK" (default), "USD" (at nokToUsd) or "custom" (needs a custom currency, stored or given as customCurrency).'),
+        nokToUsd: z.number().positive().optional().describe(`USD for 1 NOK, above 0. Default ${DEFAULT_NOK_TO_USD}.`),
+        customCurrency: z.object({
+          code: z.string().min(1).max(CURRENCY_CODE_MAX).describe(`Currency code, up to ${CURRENCY_CODE_MAX} characters (stored in capitals), e.g. "EUR".`),
+          rate: z.number().positive().describe('Units of that currency for 1 NOK, above 0.'),
+        }).optional().describe('The custom currency card\'s OK button: stores the code and rate and switches the display to it.'),
+      },
+      annotations: { title: 'Update the app settings', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run(settled((blob) => updateSettings(blob, args))),
+  );
+
+  const pageRange = ([min, max]: readonly [number, number]) => (max === Infinity ? z.number().min(min) : z.number().min(min).max(max));
+  server.registerTool(
+    'update_employer_cost',
+    {
+      title: 'Update the employer-cost settings',
+      description:
+        'Change the employer-cost page\'s settings: the cost assumptions (holiday pay, employer tax, overhead), the billing assumptions (hours, utilization, margin, billed rate), what the calculator solves for, and the salary override. Only given fields change; ranges are the page\'s own. The current values are in get_settings employerCost (get_employer_cost has the results). ' +
+        'A solveFor switch first stores the value that was solved for, as the page does in Enkel: from "rate" the hourly rate goes into billedHourly, from "salary" the salary into salaryOverride, from "margin" the margin into targetMarginPct. Then the given fields apply, so a value given in the same call wins. In Avansert (companyModel.mode "advanced") the switch stores nothing, and the company model supplies the overhead and the billable hours. ' +
+        'feriepengesatsPct is also the holiday-pay rate of the budget\'s net income, so a change to it is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first.',
+      inputSchema: {
+        feriepengesatsPct: pageRange(EMPLOYER_COST_RANGES.feriepengesatsPct).optional().describe('Holiday pay (feriepenger), % of gross (0-16). In region "generic": benefits and leave %. Default 12.'),
+        payrollTaxPct: pageRange(EMPLOYER_COST_RANGES.payrollTaxPct).optional().describe('Employer tax (arbeidsgiveravgift), % (0-20). Default 14.1.'),
+        overheadAnnual: pageRange(EMPLOYER_COST_RANGES.overheadAnnual).optional().describe('Flat overhead (equipment, software, office, insurance), kr per year, 0 or more. Default 90000.'),
+        overheadPct: pageRange(EMPLOYER_COST_RANGES.overheadPct).optional().describe('Extra overhead, % of gross (0-50). Default 0.'),
+        workHoursPerYear: pageRange(BILLING_RANGES.workHoursPerYear).optional().describe('Contracted work hours per year, 0 or more. Default 1950.'),
+        utilizationPct: pageRange(BILLING_RANGES.utilizationPct).optional().describe('Billable share of the work hours, % (0-100). Default 80.'),
+        billableHoursOverride: z.number().positive().nullable().optional().describe('Billable hours per year in place of work hours x utilization, above 0. null = derived.'),
+        targetMarginPct: pageRange(BILLING_RANGES.targetMarginPct).optional().describe('Target margin, % of revenue (0-95). Default 30.'),
+        hoursPerDay: pageRange(BILLING_RANGES.hoursPerDay).optional().describe('Hours per day, for the day rate, 0 or more. Default 7.5.'),
+        billedHourly: kr.nullable().optional().describe('What the client is billed per hour for the user, kr. null = not known.'),
+        solveFor: z.enum(SOLVE_FOR as unknown as [SolveFor, ...SolveFor[]]).optional()
+          .describe('What the calculator derives from the other two: "rate" (default), "salary" or "margin".'),
+        salaryOverride: kr.nullable().optional().describe('Gross salary per year for this page and the company model in place of the salary page\'s. null = follow the salary page.'),
+        restoreDefaults: z.boolean().optional()
+          .describe('true = the assumptions card\'s "restore defaults" button: every cost and billing setting (solveFor and billedHourly too) goes back to the default; the salary override stays. Not together with those fields.'),
+      },
+      annotations: { title: 'Update the employer-cost settings', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run(settled((blob) => updateEmployerCost(blob, args, employerCost(blob, osloMonthKey())))),
+  );
+
+  const lever = (key: keyof typeof FORECAST_RANGES, what: string) => {
+    const [min, max] = FORECAST_RANGES[key];
+    const n = z.number().min(min).max(max);
+    return (key === 'years' ? n.int() : n).nullable().optional().describe(`${what} (${min} to ${max}). null = follow the page's seed again.`);
+  };
+  const scenarioLevers = {
+    raisePct: lever('raisePct', 'Yearly pay raise, %'),
+    savingsPct: lever('savingsPct', 'Share of net income saved, %'),
+    returnPct: lever('returnPct', 'Yearly return on savings, %'),
+    inflationPct: lever('inflationPct', 'Yearly inflation, %'),
+    years: lever('years', 'Years to project, whole'),
+  };
+  server.registerTool(
+    'update_forecast_scenarios',
+    {
+      title: 'Update the forecast scenarios',
+      description:
+        'Change the Forecast page\'s saved scenarios: scenario a (what get_forecast and what_if use), the compare scenario b, and whether compare is on. Only given levers change; ranges are the page\'s sliders. ' +
+        'A lever that was never set follows a seed: in a, the live data (raise from the salary history, savings share from the savings plan, return from the growthReturnRate assumption, inflation from SSB; 15 years; 5000 kr extra); in b, the value in a. null sets a lever back to its seed. The current values are in get_settings forecastScenarios (null = seed).',
+      inputSchema: {
+        a: z.object({
+          ...scenarioLevers,
+          extraMonthly: lever('extraMonthly', 'Extra mortgage payment per month in the prepay-or-invest card, kr'),
+        }).optional().describe('Scenario a.'),
+        b: z.object(scenarioLevers).strict().optional().describe('Compare scenario b. It has no extraMonthly: it uses a\'s.'),
+        compareOn: z.boolean().optional().describe('Show scenario b next to a.'),
+      },
+      annotations: { title: 'Update the forecast scenarios', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updateForecastScenarios(blob, args)),
   );
 
   server.registerTool(
