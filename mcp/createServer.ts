@@ -4,6 +4,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerReadTools } from './tools/read';
+import { registerReadExtraTools } from './tools/readExtra';
 import { registerWriteTools } from './tools/write';
 import { registerMarketTools, syncMarketTools } from './tools/market';
 import { registerBankTools } from './tools/bank';
@@ -17,6 +18,7 @@ import { registerRestTools } from './tools/rest';
 export function createServer(): { server: McpServer; syncOptIn: () => Promise<void> } {
   const server = new McpServer({ name: 'headroom', version: '1.0.0' });
   registerReadTools(server);
+  registerReadExtraTools(server);
   registerWriteTools(server);
   registerBankTools(server);
   registerHoldingsTools(server);

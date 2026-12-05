@@ -276,7 +276,7 @@ export function savingsView(blob: ExportPayload, monthKey: string) {
 }
 
 /** Last-12-month net income series, its mean and volatility. Mirrors `incomeSeries`/`averageIncome`/`incomeVolatility`. */
-function incomeStats(blob: ExportPayload, monthKey: string) {
+export function incomeStats(blob: ExportPayload, monthKey: string) {
   const values = lastNMonthKeys(monthAnchor(monthKey), 12).map(
     (m) => budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m),
   );
@@ -289,7 +289,7 @@ function incomeStats(blob: ExportPayload, monthKey: string) {
  * The budget plan for a month plus the whole month's planned saving. Mirrors
  * FinanceContext calcRecommendations / plannedMonthlySaving / planMonthlySaving.
  */
-function budgetPlan(blob: ExportPayload, monthKey: string) {
+export function budgetPlan(blob: ExportPayload, monthKey: string) {
   const v = savingsView(blob, monthKey);
   const { average, volatility } = incomeStats(blob, monthKey);
   const targetPool = v.pool + v.planPaydown;

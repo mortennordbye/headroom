@@ -8,6 +8,7 @@ import { DEFAULT_STYRK } from '../../src/lib/marketWage';
 import { latestInflationPct, DEFAULT_INFLATION_PCT } from '../../src/lib/inflation';
 import { jsonResult, errorResult } from '../util';
 import * as derive from '../derive';
+import * as extra from '../deriveExtra';
 import { monthlyWorkStatus, readFlags, statusFlags } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { CATEGORY_KEYS } from '../../src/lib/categories';
@@ -48,14 +49,17 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Budget summary',
       description:
-        'Monthly net income vs fixed/variable expenses, per-type fixed totals, this month\'s savings transfers as monthlySavings (transfers only; any one-month adjustment applies to them; monthAdjustment is this month\'s, savingsMonthAdjustments lists every adjusted month) and the allocation plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), last-12-month cashflow (each row reports savings transfers as `saved`, apart from `expenses`; net = income - expenses - saved), and plan-based savings-rate health. savingsRate.trailingRate is a share of income: compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (which is a share of what is left after expenses).' + WORK_DUE_HELP,
-      inputSchema: {},
+        'Monthly net income vs fixed/variable expenses, per-type fixed totals, this month\'s savings transfers as monthlySavings (transfers only; any one-month adjustment applies to them; monthAdjustment is this month\'s, savingsMonthAdjustments lists every adjusted month) and the allocation plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), last-12-month cashflow up to the month (each row reports savings transfers as `saved`, apart from `expenses`; net = income - expenses - saved), and plan-based savings-rate health. savingsRate.trailingRate is a share of income: compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (which is a share of what is left after expenses).' +
+        ' With month, the plan figures (totalFixedExpenses, monthlySavings, planLoanPaydown) use today\'s fixed expenses and savings plan with that month\'s income; canSpend and fixedExpenseStatus read a recorded past month\'s own snapshot, as the Budget page does.' +
+        ' canSpend is the Budget page\'s "Kan bruke" for the month: canSpend (what the plan leaves to spend), perDay, spentSoFar (spend outside the fixed-expense envelopes, plus what overran an envelope) and leftToSpend (canSpend - spentSoFar, negative = over). fixedExpenseStatus lists the month\'s fixed expenses (a recorded past month reads its snapshot: fixedExpensesFromSnapshot) with status: manual (no automatic paydown), paused, posted (the paydown stamp covers the month), uncovered (stamped, but the payment did not cover the month\'s interest) or due (after the stamp; the monthly work posts it); envelope is the month\'s category or match envelope (budgeted, spent, left, status under/near/over; shared = several expenses feed it), or null.' + WORK_DUE_HELP,
+      inputSchema: { month: yearMonth.optional().describe("'YYYY-MM'; defaults to the current month.") },
       annotations: { title: 'Budget summary', ...readOnly },
     },
-    async () => {
+    async ({ month }) => {
       try {
         const { blob } = await getData();
-        return jsonResult({ ...derive.budgetSummary(blob), ...workFlag(blob) });
+        const monthKey = month ?? osloMonthKey();
+        return jsonResult({ ...derive.budgetSummary(blob, monthKey), ...extra.budgetMonth(blob, monthKey), ...workFlag(blob) });
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
@@ -302,20 +306,25 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Net-worth forecast',
       description:
-        'Year-by-year projection of gross, net, savings, net worth (nominal and real), mortgage and wealth tax, plus recorded net-worth history. Each lever defaults to the user\'s saved forecast assumption, else the app\'s data-driven seed; pass a lever to run a what-if.',
+        'Year-by-year projection of gross, net, savings, net worth (nominal and real), mortgage and wealth tax, plus recorded net-worth history. Each lever defaults to the user\'s saved forecast assumption, else the app\'s data-driven seed; pass a lever to run a what-if. ' +
+        'bands gives the chart\'s bear/bull band per year (net worth with the return 3 points lower and higher). scenarioB is the page\'s compare scenario: its saved levers, the unset ones following scenario A (what-if levers included), its projection and the final net worth of A and B (compareOn says whether the page shows it). fire is the FIRE tile: annualEssential (fixed expenses without savings transfers, a year), fiNumber (25 x that), progressPct (net worth today against it) and fiYear / yearsToFi (first year the real net worth reaches it; null = not within the years); null without fixed expenses.',
       inputSchema: {
         years: z.number().int().min(1).max(60).optional(),
         raisePct: z.number().min(-20).max(30).optional().describe('Annual salary growth %.'),
         savingsPct: z.number().min(0).max(100).optional().describe('Share of net income saved, %.'),
         returnPct: z.number().min(-20).max(30).optional().describe('Annual investment return %.'),
-        inflationPct: z.number().min(-5).max(20).optional().describe('Annual inflation %; defaults to 3 (live CPI is not available here).'),
+        inflationPct: z.number().min(-5).max(20).optional().describe('Annual inflation %; defaults to the saved assumption, else the latest 12-month CPI change (Norway), else 3.'),
       },
       annotations: { title: 'Net-worth forecast', ...readOnly },
     },
     async (overrides) => {
       try {
         const { blob } = await getData();
-        return jsonResult(derive.forecast(blob, overrides));
+        // The page's inflation seed: the latest CPI change (it only loads CPI for Norway).
+        const inflationPct = overrides.inflationPct ?? blob.forecastAssumptions?.a?.inflationPct
+          ?? ((blob.region ?? 'no') === 'no' ? latestInflationPct(await getInflation()) : DEFAULT_INFLATION_PCT);
+        const a = derive.forecast(blob, { ...overrides, inflationPct });
+        return jsonResult({ ...a, ...extra.forecastExtras(blob, a) });
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
