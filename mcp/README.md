@@ -141,7 +141,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Residences | `add_residence`, `update_residence`, `delete_residence` |
 | Second home | `add_second_home_scenario`, `update_second_home_scenario`, `delete_second_home_scenario`, `update_borrowing_check` |
 | Templates | `add_transaction_template`, `update_transaction_template`, `delete_transaction_template` |
-| Bulk | `set_transactions_category` (`ids`, `category` or null), `delete_transactions` (`ids`) |
+| Bulk | `set_transactions_category` (`ids`, `category` or null), `delete_transactions` (`ids`, at most 1000; `confirm: true` for more than 20) |
 | Undo | `restore_revision` |
 
 Notes on a few of them:
@@ -158,7 +158,8 @@ Notes on a few of them:
   (0-1) and is clamped, as in the panel.
 - `set_transactions_category` and `delete_transactions` are the transaction
   log's bulk actions: every id must exist, or nothing changes. The category
-  marks the rows as a manual choice; bank rows deleted are remembered as deleted.
+  marks the rows as a manual choice; bank rows deleted are remembered as deleted,
+  and the reply gives the sizes of the deleted-row lists, not the lists.
 - `delete_transaction` on a bank-imported row (`eb-` id) also adds the id to
   `deletedBankIds` and its date, amount, account and description to
   `deletedBankTombstones`, as the app does, so neither the server's bank reconcile

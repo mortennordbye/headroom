@@ -173,6 +173,21 @@ describe('templates and bulk transaction actions', () => {
     expect((await callRaw('delete_transactions', { ids: ['t1', 'nope'] })).isError).toBe(true);
     expect(await rev()).toBe(r0);
   });
+
+  it('delete_transactions needs confirm for more than 20 ids, and undo_change reverts it', async () => {
+    const before = await getBlob();
+    const many = Array.from({ length: 21 }, (_, i) => ({ id: `bulk-${i}`, date: '2026-06-15', description: 'Kaffe', amount: 40, kind: 'expense' as const }));
+    const seeded = { ...before, dailyTransactions: [...before.dailyTransactions, ...many] };
+    await fetch(`${BASE}/api/data`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-data-rev': String(await rev()) }, body: JSON.stringify(seeded) });
+    const ids = many.map((t) => t.id);
+    const r0 = await rev();
+    expect((await callRaw('delete_transactions', { ids })).content[0].text).toMatch(/confirm: true/);
+    expect(await rev()).toBe(r0);
+    const out = await call<{ rev: number }>('delete_transactions', { ids, confirm: true });
+    expect((await getBlob()).dailyTransactions).toEqual(before.dailyTransactions);
+    await call('undo_change', { rev: out.rev });
+    expect((await getBlob()).dailyTransactions).toEqual(seeded.dailyTransactions);
+  });
 });
 
 describe('bank: remove an old account and disconnect', () => {

@@ -9,7 +9,7 @@
 // FinanceContext.removeAccountData does.
 
 import type {
-  ExportPayload, Residence, PropertyType, DwellingType, TransactionTemplate,
+  ExportPayload, Residence, PropertyType, DwellingType, TransactionTemplate, DailyTransaction,
 } from '../src/context/FinanceContext';
 import {
   DEFAULT_SECOND_HOME_SCENARIO, DEFAULT_BOLIG_ASSUMPTIONS, type SecondHomeScenario, type SecondHomeStrategy, type BoligAssumptions,
@@ -20,7 +20,7 @@ import { makeId } from '../src/lib/savingsMigration';
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
 import { diff, type FieldChange } from './util';
-import { deleteTransaction, removeById, rowChanges, setOpt } from './mutations';
+import { removeById, rowChanges, setOpt } from './mutations';
 
 // ── Residences (Bolig page: «Boligen din» and the home history) ─────────────
 
@@ -327,10 +327,41 @@ export function setTransactionsCategory(blob: ExportPayload, args: { ids: string
   return changes;
 }
 
-/** «Slett» on the selected rows: each as delete_transaction (bank rows are remembered as deleted). */
+/**
+ * Record removed bank-imported rows in `deletedBankIds` and
+ * `deletedBankTombstones`, as the app's tracked setter does, so a sync cannot
+ * bring them back. The diff gives the list sizes, not the whole lists: a bulk
+ * delete would otherwise repeat thousands of entries in the reply.
+ */
+function rememberDeletedBankRows(blob: ExportPayload, removed: DailyTransaction[]): FieldChange[] {
+  const bankRows = removed.filter((t) => t.id.startsWith('eb-'));
+  const changes: FieldChange[] = [];
+  const idsBefore = blob.deletedBankIds ?? [];
+  const idsAfter = [...new Set([...idsBefore, ...bankRows.map((t) => t.id)])];
+  if (idsAfter.length !== idsBefore.length) {
+    blob.deletedBankIds = idsAfter;
+    changes.push(diff('deletedBankIds', { count: idsBefore.length }, { count: idsAfter.length }));
+  }
+  const tombBefore = blob.deletedBankTombstones ?? [];
+  const tombAfter = addDeletedBankTombstones(tombBefore, bankRows);
+  if (tombAfter !== tombBefore) {
+    blob.deletedBankTombstones = tombAfter;
+    changes.push(diff('deletedBankTombstones', { count: tombBefore.length }, { count: tombAfter.length }));
+  }
+  return changes;
+}
+
+/** «Slett» on the selected rows, as delete_transaction does for each (bank rows are remembered as deleted). */
 export function deleteTransactions(blob: ExportPayload, args: { ids: string[] }): FieldChange[] {
   checkIds(blob, args.ids);
-  return [...new Set(args.ids)].flatMap((id) => deleteTransaction(blob, { id }));
+  const ids = new Set(args.ids);
+  const before = blob.dailyTransactions ?? [];
+  const removed = before.filter((t) => ids.has(t.id));
+  blob.dailyTransactions = before.filter((t) => !ids.has(t.id));
+  return [
+    ...removed.map((t) => diff(`dailyTransactions[${t.id}]`, t, null)),
+    ...rememberDeletedBankRows(blob, removed),
+  ];
 }
 
 // ── Remove an old account's data (Settings › bank: «Tidligere kontoer») ─────
@@ -349,20 +380,7 @@ export function removeAccountData(blob: ExportPayload, args: { key: string; conn
   const removed = before.filter((t) => t.account === args.key);
   if (removed.length === 0) throw new Error(`no transactions on account "${args.key}"`);
   blob.dailyTransactions = before.filter((t) => t.account !== args.key);
-  const changes = [diff(`dailyTransactions[account ${args.key}]`, removed.map((t) => t.id), [])];
-  const bankRows = removed.filter((t) => t.id.startsWith('eb-'));
-  const idsBefore = blob.deletedBankIds ?? [];
-  const idsAfter = [...new Set([...idsBefore, ...bankRows.map((t) => t.id)])];
-  if (idsAfter.length !== idsBefore.length) {
-    blob.deletedBankIds = idsAfter;
-    changes.push(diff('deletedBankIds', idsBefore, idsAfter));
-  }
-  const tombBefore = blob.deletedBankTombstones ?? [];
-  const tombAfter = addDeletedBankTombstones(tombBefore, bankRows);
-  if (tombAfter !== tombBefore) {
-    blob.deletedBankTombstones = tombAfter;
-    changes.push(diff('deletedBankTombstones', tombBefore, tombAfter));
-  }
+  const changes = [diff(`dailyTransactions[account ${args.key}]`, removed.map((t) => t.id), []), ...rememberDeletedBankRows(blob, removed)];
   const labels = blob.accountLabels ?? {};
   if (args.key in labels) {
     const { [args.key]: name, ...rest } = labels;

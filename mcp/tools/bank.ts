@@ -135,7 +135,7 @@ export function registerBankTools(server: McpServer) {
         'This is a server action, not a change to the finance data: it is not in the revision history and undo_change cannot revert it. Linking the bank again needs the user to sign in with BankID in the app. ' +
         'Set confirm to true only after the user has agreed.',
       inputSchema: { id: z.string().min(1), confirm: z.literal(true).describe('Must be true: the user has agreed to disconnect the bank.') },
-      annotations: { title: 'Disconnect a bank', readOnlyHint: false, openWorldHint: false, destructiveHint: true, idempotentHint: true },
+      annotations: { title: 'Disconnect a bank', readOnlyHint: false, openWorldHint: false, destructiveHint: true, idempotentHint: false },
     },
     async ({ id }) => {
       try {

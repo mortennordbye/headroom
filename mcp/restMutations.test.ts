@@ -158,6 +158,23 @@ describe('bulk transaction actions', () => {
     expect(blob.deletedBankIds).toEqual(['eb-old-1', 'eb-x-1']);
     expect(blob.deletedBankTombstones?.map((t) => t.id)).toEqual(['eb-old-1', 'eb-x-1']);
   });
+
+  it('a large bank-row delete gives one diff per row and only the counts of the deleted-row lists', () => {
+    const blob = fullFixture();
+    blob.deletedBankIds = Array.from({ length: 1000 }, (_, i) => `eb-gone-${i}`);
+    blob.deletedBankTombstones = blob.deletedBankIds.map((id) => ({ id, date: '2026-01-01', amount: 1, description: 'x', kind: 'expense' as const }));
+    const ids = Array.from({ length: 300 }, (_, i) => `eb-bulk-${i}`);
+    for (const id of ids) blob.dailyTransactions.push({ id, date: '2026-06-20', description: 'Kiwi', amount: 300, kind: 'expense', account: 'acc' });
+    const changes = deleteTransactions(blob, { ids });
+    expect(changes).toHaveLength(302);
+    expect(changes.slice(-2)).toEqual([
+      { field: 'deletedBankIds', before: { count: 1000 }, after: { count: 1300 } },
+      { field: 'deletedBankTombstones', before: { count: 1000 }, after: { count: 1300 } },
+    ]);
+    // About 150 bytes per row; the full lists would be several hundred kB.
+    expect(JSON.stringify(changes).length).toBeLessThan(300 * 200);
+    expect(blob.deletedBankIds).toHaveLength(1300);
+  });
 });
 
 describe('remove an old account\'s data', () => {
@@ -175,7 +192,13 @@ describe('remove an old account\'s data', () => {
   it('deletes the account\'s rows and its name, and remembers its bank rows', () => {
     const blob = withAccount();
     const before = structuredClone(blob);
-    removeAccountData(blob, { key: 'old', connectedKeys: ['new'] });
+    const changes = removeAccountData(blob, { key: 'old', connectedKeys: ['new'] });
+    expect(changes).toEqual([
+      { field: 'dailyTransactions[account old]', before: ['eb-old-acc-1', 'm1'], after: [] },
+      { field: 'deletedBankIds', before: { count: 1 }, after: { count: 2 } },
+      { field: 'deletedBankTombstones', before: { count: 1 }, after: { count: 2 } },
+      { field: 'accountLabels[old]', before: 'Gammel konto', after: null },
+    ]);
     expect(blob.dailyTransactions.map((t) => t.id)).toEqual(['t1', 't2', 't3', 'eb-new-1']);
     expect(blob.accountLabels).toEqual(fullFixture().accountLabels);
     expect(blob.deletedBankIds).toEqual(['eb-old-1', 'eb-old-acc-1']);

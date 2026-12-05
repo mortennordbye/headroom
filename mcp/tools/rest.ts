@@ -35,7 +35,9 @@ const dwellingTypeEnum = z.enum(DWELLING_TYPES as unknown as [DwellingType, ...D
 const strategyEnum = z.enum(SECOND_HOME_STRATEGIES as unknown as [SecondHomeStrategy, ...SecondHomeStrategy[]]);
 /** The categories the transaction log offers: income is set by the kind, not chosen. */
 const spendCategoryEnum = z.enum(CATEGORY_KEYS.filter((k) => k !== 'income') as unknown as [CategoryKey, ...CategoryKey[]]);
-const ids = z.array(z.string().min(1)).min(1);
+const ids = z.array(z.string().min(1)).min(1).max(1000);
+/** More rows than this need confirm: true on delete_transactions. */
+const BULK_DELETE_CONFIRM_OVER = 20;
 
 const residenceFields = {
   address: z.string().max(300).optional().describe('Street address; required on add.'),
@@ -297,11 +299,20 @@ export function registerRestTools(server: McpServer) {
     {
       title: 'Delete many transactions',
       description:
-        'The transaction log\'s bulk «Slett»: remove every listed transaction (ids from query_transactions). Bank-imported rows are remembered as deleted, so a sync does not bring them back. Every id must exist, or nothing changes.',
-      inputSchema: { ids },
-      annotations: { title: 'Delete many transactions', ...readWrite, destructiveHint: true, idempotentHint: true },
+        'The transaction log\'s bulk «Slett»: remove every listed transaction (ids from query_transactions). Bank-imported rows are remembered as deleted, so a sync does not bring them back. Every id must exist, or nothing changes. ' +
+        `More than ${BULK_DELETE_CONFIRM_OVER} ids need confirm: true, as the log asks before a delete. undo_change reverts it.`,
+      inputSchema: {
+        ids,
+        confirm: z.literal(true).optional().describe(`Required when more than ${BULK_DELETE_CONFIRM_OVER} ids: the user has agreed to the delete.`),
+      },
+      annotations: { title: 'Delete many transactions', ...readWrite, destructiveHint: true, idempotentHint: false },
     },
-    (args) => run((blob) => deleteTransactions(blob, args)),
+    async ({ ids: list, confirm }) => {
+      if (list.length > BULK_DELETE_CONFIRM_OVER && confirm !== true) {
+        return errorResult(`deleting ${list.length} transactions needs confirm: true, after the user has agreed`);
+      }
+      return run((blob) => deleteTransactions(blob, { ids: list }));
+    },
   );
 
   // ── Remove an old account's rows ──────────────────────────────────────────
@@ -313,7 +324,7 @@ export function registerRestTools(server: McpServer) {
       description:
         'Settings › bank, «Tidligere kontoer» › «Slett kontoens data»: delete every transaction of an account that is no longer in a bank connection (key = a transaction\'s account; get_bank_status lists the connected ones, which are refused), and the account\'s name. Bank-imported rows are remembered as deleted, so a sync does not bring them back. Set confirm to true after the user has agreed; undo_change brings it all back.',
       inputSchema: { key: z.string().min(1), confirm: z.literal(true).describe('Must be true: the user has agreed to delete the rows.') },
-      annotations: { title: 'Delete an old account\'s transactions', ...readWrite, destructiveHint: true, idempotentHint: true },
+      annotations: { title: 'Delete an old account\'s transactions', ...readWrite, destructiveHint: true, idempotentHint: false },
     },
     async ({ key }) => {
       let connectedKeys: string[];
