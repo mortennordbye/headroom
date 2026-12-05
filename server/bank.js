@@ -494,6 +494,27 @@ function mapEBTransactions(txs, opts = {}) {
 // `connectionPrefixes` (see connectionPrefixes() below), or one seen in a row's
 // account key (`<conn8>:<uid>`, stamped on every row a prefixed connection
 // imports). Otherwise the id is bare.
+// The survivor keeps a segment of its own; it takes the dropped twin's segment
+// when it has none, and the twin's refunded mark when both are open outlays.
+// The twin's opt-out (the user set it back from outlay) wins over an open
+// outlay a rule set on the survivor.
+// TWIN: `withSegmentMark` in src/lib/bankDedup.ts.
+function withSegmentMark(row, mark) {
+  let out = row;
+  if (mark.outlayOptOut && !out.outlayOptOut) {
+    if (out.segment === 'outlay' && !out.outlayRefund) {
+      const { segment: _s, ...rest } = out;
+      out = rest;
+    }
+    out = { ...out, outlayOptOut: true };
+  }
+  if (mark.segment && !out.segment) out = { ...out, segment: mark.segment };
+  if (mark.outlayRefund && !out.outlayRefund && out.segment === 'outlay' && mark.segment === 'outlay') {
+    out = { ...out, outlayRefund: mark.outlayRefund };
+  }
+  return out;
+}
+
 function dropStaleBareTwins(txs, connectionPrefixes = []) {
   const PREFIXED = /^eb-([0-9a-f]{8})-(.+)$/i;
   const BARE = /^eb-(.+)$/i;
@@ -528,7 +549,7 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     const br = bareRef(t.id);
     if (br && prefixedRefs.has(br)) {
       if (t.categorySource === 'manual' && t.category != null) rescue.set(br, { category: t.category, categorySource: t.categorySource });
-      if (t.segment) segmentRescue.set(br, t.segment);
+      if (t.segment || t.outlayOptOut) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
       continue;
     }
     out.push(t);
@@ -539,7 +560,7 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     const resc = r && rescue.get(r);
     const s = r && segmentRescue.get(r);
     let row = resc && t.categorySource !== 'manual' ? { ...t, ...resc } : t;
-    if (s && !t.segment) row = { ...row, segment: s };
+    if (s) row = withSegmentMark(row, s);
     return row;
   });
 }
@@ -583,7 +604,7 @@ function evictSupersededPending(txs) {
     if (match) {
       dropped.add(p.id);
       if (p.categorySource === 'manual' && p.category != null) rescue.set(match.id, { category: p.category, categorySource: p.categorySource });
-      if (p.segment) segmentRescue.set(match.id, p.segment);
+      if (p.segment || p.outlayOptOut) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut });
     }
   }
   if (dropped.size === 0) return txs;
@@ -593,7 +614,7 @@ function evictSupersededPending(txs) {
       const r = rescue.get(t.id);
       const s = segmentRescue.get(t.id);
       let row = r && t.categorySource !== 'manual' ? { ...t, ...r } : t;
-      if (s && !t.segment) row = { ...row, segment: s };
+      if (s) row = withSegmentMark(row, s);
       return row;
     });
 }
@@ -673,9 +694,39 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
     let row = t;
     if (prior && prior.category != null) row = { ...row, category: prior.category, categorySource: prior.categorySource };
     if (prior && prior.segment) row = { ...row, segment: prior.segment };
+    if (prior && prior.outlayRefund) row = { ...row, outlayRefund: prior.outlayRefund };
+    if (prior && prior.outlayOptOut) row = { ...row, outlayOptOut: true };
     byId.set(t.id, row);
   }
   return evictSupersededPending(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes));
+}
+
+// "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
+// new payment to a matching merchant is marked `segment: 'outlay'`. Only money
+// out with no segment yet, and a transfer rule wins (a payment to an own account
+// is never an outlay), and a row with `outlayOptOut` (the user set it back from
+// outlay, possibly on a pending or bare twin) is skipped. Rows already in the
+// ledger are left alone. Pure.
+// TWIN: `outlayRuleApplies` in src/lib/outlays.ts and `normalizeMatchText` /
+// `buildMatchHaystack` in src/lib/text.ts; keep them equal.
+function normalizeMatchText(raw) {
+  return String(raw == null ? '' : raw).toLowerCase().replace(/[*_]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function matchesAnyRule(tx, rules) {
+  if (!Array.isArray(rules) || rules.length === 0) return false;
+  const hay = ` ${normalizeMatchText(`${tx.merchant || ''} ${tx.description || ''}`)} `;
+  return rules.some((r) => {
+    const m = r && typeof r.match === 'string' ? normalizeMatchText(r.match) : '';
+    return !!m && hay.includes(m);
+  });
+}
+function outlayRuleApplies(tx, outlayRules, transferRules) {
+  const spend = tx.kind !== 'income' && tx.category !== 'income';
+  return spend && !tx.segment && !tx.outlayOptOut && matchesAnyRule(tx, outlayRules) && !matchesAnyRule(tx, transferRules);
+}
+function applyOutlayRules(txs, newIds, outlayRules, transferRules) {
+  if (!Array.isArray(outlayRules) || outlayRules.length === 0) return txs;
+  return txs.map((t) => (newIds.has(t.id) && outlayRuleApplies(t, outlayRules, transferRules) ? { ...t, segment: 'outlay' } : t));
 }
 
 // --- high-level flow used by the routes -------------------------------------
@@ -1125,6 +1176,7 @@ module.exports = {
   mapEBTransaction,
   mapEBTransactions,
   mergeTransactions,
+  applyOutlayRules,
   dropRelinkFormatTwins,
   evictSupersededPending,
   dropStaleBareTwins,

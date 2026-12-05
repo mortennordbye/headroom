@@ -11,6 +11,7 @@ import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrre
 import { companyContext, effectiveIncome } from '../derive';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
+import { outlayRefundMonth } from '../../src/lib/outlays';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
   CATEGORY_KEYS,
@@ -36,6 +37,7 @@ import {
   type RuleType,
   addRule,
   deleteRule,
+  markOutlaysRefunded,
   updateAsset,
   upsertSavingsAccount,
   deleteSavingsAccount,
@@ -123,7 +125,7 @@ const kr = z.number().min(0);
 const pct = z.number().min(0).max(100);
 const segmentEnum = z.enum(TRANSACTION_SEGMENTS as unknown as [TransactionSegment, ...TransactionSegment[]]);
 const segmentHelp =
-  'How the row counts: "transfer" = a move between your own accounts (not spending, not income), "oneOff" = spending outside the normal month (expenses only). Absent = ordinary.';
+  'How the row counts: "transfer" = a move between your own accounts (not spending, not income), "oneOff" = spending outside the normal month (expenses only), "outlay" = paid for the employer and paid back (on an expense: an outlay, open until mark_outlays_refunded; on income: the refund of one). Outlays count as neither spending nor income. Absent = ordinary.';
 const expenseDestinationEnum = z.enum(EXPENSE_DESTINATIONS as unknown as [ExpenseDestinationKind, ...ExpenseDestinationKind[]]);
 const savingDestinationEnum = z.enum(SAVING_DESTINATIONS as unknown as [SavingDestinationKind, ...SavingDestinationKind[]]);
 const savingModeEnum = z.enum(SAVING_MODES as unknown as [SavingMode, ...SavingMode[]]);
@@ -395,7 +397,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update a transaction',
       description:
-        'Change fields of a transaction (id from query_transactions or get_raw_data). Only provided fields change. Setting category marks it as a manual choice, so bank sync and rules leave it alone; category null makes it uncategorized. A row changed to income loses a "oneOff" segment.',
+        'Change fields of a transaction (id from query_transactions or get_raw_data). Only provided fields change. Setting category marks it as a manual choice, so bank sync and rules leave it alone; category null makes it uncategorized. A row changed to income loses a "oneOff" segment; an "outlay" whose kind flips loses it too. A row that stops being an outlay expense loses its refunded mark.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional(),
@@ -553,7 +555,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Add a transaction rule',
       description:
-        'Add a rule that matches transaction text (case-insensitive substring of merchant/description). type "category" sets a category (needs category), "label" sets a display name (needs label), "transfer" marks matches as own-account transfers (not spending). An existing rule of the same type with the same match is replaced.',
+        'Add a rule that matches transaction text (case-insensitive substring of merchant/description). type "category" sets a category (needs category), "label" sets a display name (needs label), "transfer" marks matches as own-account transfers (not spending), "outlay" marks matching rows as outlays for the employer: new bank rows at sync, and stored unmarked expense rows dated after the last payday (a transfer rule wins; a row the user set back from outlay is never marked). An existing rule of the same type with the same match is replaced.',
       inputSchema: {
         type: ruleTypeEnum,
         match: z.string().min(1).describe('Text to match, e.g. a merchant name.'),
@@ -569,11 +571,31 @@ export function registerWriteTools(server: McpServer) {
     'delete_rule',
     {
       title: 'Delete a transaction rule',
-      description: 'Remove a category, label or transfer rule (id from get_raw_data: categoryRules / labelRules / transferRules).',
+      description: 'Remove a category, label, transfer or outlay rule (id from get_raw_data: categoryRules / labelRules / transferRules / outlayRules).',
       inputSchema: { type: ruleTypeEnum, id: z.string().min(1) },
       annotations: { title: 'Delete a transaction rule', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => deleteRule(blob, args)),
+  );
+
+  // ── Outlays ───────────────────────────────────────────────────────────────
+
+  server.registerTool(
+    'mark_outlays_refunded',
+    {
+      title: 'Mark outlays as refunded',
+      description:
+        'Mark outlays (transactions with segment "outlay", money out) as refunded by the employer, or with clear=true make them open again. ids from get_spending_analysis openOutlays, or query_transactions with excludeTransfers=false (by default it hides outlays). The refund counts in `month` (default: the month of the last payday, since the refund came with that salary): when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it, since the payslip includes the refund.',
+      inputSchema: {
+        ids: z.array(z.string().min(1)).min(1),
+        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
+        clear: z.boolean().optional().describe('true = undo: the outlays are open again.'),
+      },
+      annotations: { title: 'Mark outlays as refunded', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => markOutlaysRefunded(blob, {
+      ids: args.ids, month: args.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()), clear: args.clear,
+    })),
   );
 
   // ── Balances ──────────────────────────────────────────────────────────────

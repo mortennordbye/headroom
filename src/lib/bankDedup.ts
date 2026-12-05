@@ -50,6 +50,34 @@ function bareRef(id: string, known: Set<string>): string | null {
   return m && prefixedRef(id, known) == null ? m[1] : null;
 }
 
+// A dropped twin's segment, its refunded mark when it is an outlay, and its
+// outlay opt-out (the user set it back from outlay).
+interface SegmentMark {
+  segment?: TransactionSegment;
+  outlayRefund?: DailyTransaction['outlayRefund'];
+  outlayOptOut?: true;
+}
+
+// The survivor keeps a segment of its own; it takes the dropped twin's segment
+// when it has none, and the twin's refunded mark when both are open outlays.
+// The twin's opt-out wins over an open outlay a rule set on the survivor.
+// TWIN: `withSegmentMark` in server/bank.js.
+function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransaction {
+  let out = row;
+  if (mark.outlayOptOut && !out.outlayOptOut) {
+    if (out.segment === 'outlay' && !out.outlayRefund) {
+      const { segment: _s, ...rest } = out;
+      out = rest;
+    }
+    out = { ...out, outlayOptOut: true };
+  }
+  if (mark.segment && !out.segment) out = { ...out, segment: mark.segment };
+  if (mark.outlayRefund && !out.outlayRefund && out.segment === 'outlay' && mark.segment === 'outlay') {
+    out = { ...out, outlayRefund: mark.outlayRefund };
+  }
+  return out;
+}
+
 // Idempotent: with no legacy twins it returns the list unchanged.
 export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefixes: string[] = []): DailyTransaction[] {
   const known = knownPrefixes(txs, connectionPrefixes);
@@ -61,7 +89,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
   // A manual category or segment on a dropped bare twin is rescued onto its prefixed
   // survivor so cleanup never loses a hand-set category.
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
-  const segmentRescue = new Map<string, TransactionSegment>();
+  const segmentRescue = new Map<string, SegmentMark>();
   const out: DailyTransaction[] = [];
   for (const t of txs) {
     const br = bareRef(t.id, known);
@@ -69,7 +97,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
       if (t.categorySource === 'manual' && t.category != null) {
         rescue.set(br, { category: t.category, categorySource: t.categorySource });
       }
-      if (t.segment) segmentRescue.set(br, t.segment);
+      if (t.segment || t.outlayOptOut) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
       continue; // stale legacy twin — its prefixed row survives
     }
     out.push(t);
@@ -80,7 +108,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
     const resc = r ? rescue.get(r) : undefined;
     const seg = r ? segmentRescue.get(r) : undefined;
     let row = resc && t.categorySource !== 'manual' ? { ...t, ...resc } : t;
-    if (seg && !t.segment) row = { ...row, segment: seg };
+    if (seg) row = withSegmentMark(row, seg);
     return row;
   });
 }
@@ -97,7 +125,7 @@ export function evictSupersededPending(txs: DailyTransaction[]): DailyTransactio
   const booked = txs.filter((t) => !t.pending);
   const dropped = new Set<string>();
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
-  const segmentRescue = new Map<string, TransactionSegment>();
+  const segmentRescue = new Map<string, SegmentMark>();
   for (const p of pendings) {
     const match = booked.find(
       (b) => (b.account || '') === (p.account || '')
@@ -108,7 +136,7 @@ export function evictSupersededPending(txs: DailyTransaction[]): DailyTransactio
     if (match) {
       dropped.add(p.id);
       if (p.categorySource === 'manual' && p.category != null) rescue.set(match.id, { category: p.category, categorySource: p.categorySource });
-      if (p.segment) segmentRescue.set(match.id, p.segment);
+      if (p.segment || p.outlayOptOut) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut });
     }
   }
   if (dropped.size === 0) return txs;
@@ -118,7 +146,7 @@ export function evictSupersededPending(txs: DailyTransaction[]): DailyTransactio
       const r = rescue.get(t.id);
       const s = segmentRescue.get(t.id);
       let row = r && t.categorySource !== 'manual' ? { ...t, ...r } : t;
-      if (s && !t.segment) row = { ...row, segment: s };
+      if (s) row = withSegmentMark(row, s);
       return row;
     });
 }

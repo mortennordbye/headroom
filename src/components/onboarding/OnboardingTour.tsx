@@ -326,7 +326,7 @@ function StepView({ topic, copy, step, total, isLast, canProceed, canSkip, onBac
 function FieldsForm({ fields }: { fields: OnboardingField[] }) {
   const {
     t, lang, setLang, region, setRegion,
-    currentMonth, effectiveIncome, setMonthlyIncomeForMonth,
+    currentMonth, effectiveIncome, storedMonthlyIncomes, setMonthlyIncomeForMonth,
     savingsTargetPercent, setSavingsTargetPercent,
     assets, updateAsset, setCoOwners, residences, pension, updatePension,
     growthReturnRate, setGrowthReturnRate, houseGrowthRate, setHouseGrowthRate,
@@ -382,7 +382,8 @@ function FieldsForm({ fields }: { fields: OnboardingField[] }) {
     switch (f.writer) {
       case 'lang': return lang;
       case 'region': return region;
-      case 'income': return String(Math.round(effectiveIncome));
+      // The stored figure, so an imported payslip's net stays as it is (src/lib/outlays.ts).
+      case 'income': return String(storedMonthlyIncomes[monthKey] ?? Math.round(effectiveIncome));
       case 'savingsTarget': return String(savingsTargetPercent);
       case 'asset': return String(assets[f.key as NumericAssetKey] ?? 0);
       case 'pension': return String(pension[f.key as NumericPensionKey] ?? 0);

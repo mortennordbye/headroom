@@ -597,7 +597,7 @@ function preserveUserFields(incoming) {
   if (!blob) return incoming;
   const stored = blob.content;
   const out = { ...incoming };
-  for (const field of ['accountLabels', 'categoryRules', 'labelRules', 'transferRules', 'categoryBudgets', 'deletedBankIds', 'deletedBankTombstones']) {
+  for (const field of ['accountLabels', 'categoryRules', 'labelRules', 'transferRules', 'outlayRules', 'categoryBudgets', 'deletedBankIds', 'deletedBankTombstones']) {
     const hasStored = stored[field] && (Array.isArray(stored[field]) ? stored[field].length : Object.keys(stored[field]).length);
     if (incoming[field] === undefined && hasStored) {
       console.log(`[data] preserving stored ${field} (incoming payload omitted it)`);
@@ -1340,7 +1340,11 @@ async function runBankSyncUnlocked() {
     const existingIds = new Set(existing.map((tx) => tx.id));
     const deletedIds = Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [];
     const tombstones = Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [];
-    blob.dailyTransactions = bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes());
+    const merged = bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes());
+    // New rows to a merchant the user marked "always outlay" become outlays.
+    blob.dailyTransactions = bank.applyOutlayRules(
+      merged, new Set(merged.filter((tx) => !existingIds.has(tx.id)).map((tx) => tx.id)), blob.outlayRules, blob.transferRules,
+    );
     // Bump rev so *other* open tabs see the change and refetch the freshly-synced
     // rows. The caller returns the new rev so the tab that triggered the sync can
     // adopt it and not treat its own sync as a conflicting external change.

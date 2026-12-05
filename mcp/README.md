@@ -120,8 +120,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Budget | `set_category_budget`, `add_fixed_expense`, `update_fixed_expense`, `delete_fixed_expense` |
 | Savings | `add_savings_transfer`, `update_savings_transfer`, `delete_savings_transfer`, `set_savings_month_override`, `add_savings_allocation`, `update_savings_allocation`, `delete_savings_allocation` |
 | Goals | `add_goal`, `update_goal`, `delete_goal` |
-| Transactions | `add_transaction`, `update_transaction`, `delete_transaction` |
-| Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer`) |
+| Transactions | `add_transaction`, `update_transaction`, `delete_transaction`, `mark_outlays_refunded` (`ids`, `month`, `clear`) |
+| Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer` / `outlay`) |
 | Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
 | Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
 | Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
@@ -152,6 +152,17 @@ Notes on a few of them:
 - `upsert_savings_account` / `upsert_debt` create when called without `id` and
   update only the provided fields when called with one.
 - `add_rule` replaces an existing rule of the same type with the same match text.
+  An `outlay` rule marks new bank rows at sync, and the stored unmarked expense rows
+  dated after the last payday (as the app does). A row the user set back from
+  outlay (`outlayOptOut`) is never marked again.
+- Outlays: `segment: "outlay"` on an expense is money paid for the employer, open
+  until `mark_outlays_refunded`; on income it is the refund of one. Both leave
+  spending, cashflow and the savings rate. `get_spending_analysis` lists the open
+  ones (`openOutlays`). A refund counts in its `month` (default: the month of the
+  last payday): when that month's income is an imported payslip's net (the stored
+  income equals the payslip net), the refunded total, less refunds that came as
+  their own deposit that month, is taken out of it, because the payslip includes
+  the refund.
 - A fixed expense linked to a loan (`destinationKind` `mortgage` or `debt`) and a
   savings transfer stamp the current month when the link or destination is new,
   or when they resume from a pause, as the app's dialogs do: the first move is

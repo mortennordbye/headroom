@@ -5,6 +5,7 @@ import { parseLocaleNumber } from '../lib/validators';
 import { isCategoryKey, CATEGORIES } from '../lib/categories';
 import { matchesTransferRule } from '../lib/transferRules';
 import { isTransactionSegment } from '../lib/segments';
+import { matchesOutlayRule, withSegment } from '../lib/outlays';
 
 /**
  * The single transaction editor, shared by the Budget ledger and the Dashboard
@@ -13,10 +14,16 @@ import { isTransactionSegment } from '../lib/segments';
  * row from anywhere behaves identically. Reads everything it needs from context;
  * the caller only supplies the transaction and a close handler.
  */
-export default function EditTransactionModal({ tx, onClose }: { tx: DailyTransaction; onClose: () => void }) {
+export default function EditTransactionModal({ tx, onClose, setUndo }: {
+  tx: DailyTransaction;
+  onClose: () => void;
+  /** The page's undo toast, for the payments an "always outlay" rule marked. */
+  setUndo?: (undo: { message: string; onUndo: () => void } | null) => void;
+}) {
   const {
     t, fixedExpenses, setFixedExpenses, dailyTransactions, setDailyTransactions,
     addCategoryRule, addLabelRule, transferRules, addTransferRule, removeTransferRule,
+    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule,
   } = useFinance();
   const [error, setError] = useState<string | undefined>();
 
@@ -43,6 +50,9 @@ export default function EditTransactionModal({ tx, onClose }: { tx: DailyTransac
     return m && hay.includes(m);
   });
   const isOwnAccount = matchesTransferRule(tx, transferRules);
+  // The same for "always an outlay" (new payments to this merchant).
+  const matchingOutlayRules = outlayRules.filter(r => matchesOutlayRule(tx, [r]));
+  const isAlwaysOutlay = matchingOutlayRules.length > 0;
 
   const fields: ModalField[] = [
     { key: 'description', label: t.editDescription, type: 'text', value: description },
@@ -52,12 +62,18 @@ export default function EditTransactionModal({ tx, onClose }: { tx: DailyTransac
       { value: 'expense', label: t.txExpense },
       { value: 'income', label: t.txIncome },
     ] },
-    // Per-row override; a one-off only makes sense for money going out.
-    { key: 'segment', label: t.budgetPage.segment, type: 'select', value: segment ?? '', hint: t.budgetPage.segmentHint, options: [
-      { value: '', label: t.budgetPage.segmentNormal },
-      { value: 'transfer', label: t.budgetPage.segmentTransfer },
-      ...(kind === 'income' ? [] : [{ value: 'oneOff', label: t.budgetPage.segmentOneOff }]),
-    ] },
+    // Per-row override; a one-off only makes sense for money going out. An
+    // outlay on money in is the refund of one (src/lib/segments.ts). Options and
+    // hint follow the kind chosen in the form.
+    { key: 'segment', label: t.budgetPage.segment, type: 'select', value: segment ?? '',
+      hintFor: (v) => `${t.budgetPage.segmentHint} ${v.kind === 'income' ? t.budgetPage.segmentOutlayRefundHint : t.budgetPage.segmentOutlayHint}`,
+      optionsFor: (v) => [
+        { value: '', label: t.budgetPage.segmentNormal },
+        { value: 'transfer', label: t.budgetPage.segmentTransfer },
+        ...(v.kind === 'income' ? [] : [{ value: 'oneOff', label: t.budgetPage.segmentOneOff }]),
+        { value: 'outlay', label: v.kind === 'income' ? t.budgetPage.segmentOutlayRefund : t.budgetPage.segmentOutlay },
+      ] },
+    { key: 'alwaysOutlay', label: t.budgetPage.alwaysOutlay.replace('{merchant}', merchant || description), type: 'checkbox', value: isAlwaysOutlay ? 'true' : 'false', hint: t.budgetPage.alwaysOutlayHint, showWhen: (v) => v.kind !== 'income' },
     { key: 'mapExpense', label: t.budgetPage.mapToFixedExpense, type: 'select', value: prevMapped?.id ?? '', options: expenseOptions, hint: t.budgetPage.mapToFixedExpenseHint },
     // Own-account transfer: only meaningful for an outflow (money leaving to one
     // of your accounts). Hidden on income rows, which never count as spend anyway.
@@ -73,11 +89,26 @@ export default function EditTransactionModal({ tx, onClose }: { tx: DailyTransac
       return;
     }
     const newKind = vals.kind === 'income' ? 'income' : 'expense';
-    const newSegment = isTransactionSegment(vals.segment) && !(newKind === 'income' && vals.segment === 'oneOff') ? vals.segment : undefined;
+    const nowAlwaysOutlay = vals.alwaysOutlay === 'true' && newKind === 'expense';
+    // Unticking "always an outlay" removes the rule and makes this payment ordinary.
+    const untickedAlways = newKind === 'expense' && !nowAlwaysOutlay && isAlwaysOutlay;
+    const chosen = isTransactionSegment(vals.segment) ? vals.segment : undefined;
+    const requested = untickedAlways && chosen === 'outlay' ? undefined : chosen;
     setDailyTransactions(dailyTransactions.map(x => x.id === id
-      ? { ...x, description: vals.description.trim(), amount: newAmount, category: vals.category.trim() || undefined, categorySource: vals.category.trim() ? 'manual' : undefined, kind: newKind, segment: newSegment }
+      ? withSegment({ ...x, description: vals.description.trim(), amount: newAmount, category: vals.category.trim() || undefined, categorySource: vals.category.trim() ? 'manual' : undefined }, newKind, requested)
       : x
     ));
+    // "Always an outlay": add a rule when newly ticked (it also marks this
+    // merchant's unmarked payments since the last payday, with an undo toast).
+    if (nowAlwaysOutlay && !isAlwaysOutlay && vals.ruleMatch.trim()) {
+      const marked = addOutlayRule(vals.ruleMatch.trim()).filter(x => x !== id);
+      if (marked.length && setUndo) {
+        setUndo({
+          message: t.budgetPage.outlayBackApplied.replace('{n}', String(marked.length)),
+          onUndo: () => { unmarkOutlays(marked); setUndo(null); },
+        });
+      }
+    } else if (untickedAlways) matchingOutlayRules.forEach(r => removeOutlayRule(r.id));
     // Remember: create rules so matching rows (past + future) inherit only what
     // you actually changed here — the category and/or the custom name.
     if (vals.rememberRule === 'true' && vals.ruleMatch.trim()) {
@@ -106,5 +137,13 @@ export default function EditTransactionModal({ tx, onClose }: { tx: DailyTransac
     onClose();
   };
 
-  return <EditModal title={description} fields={fields} error={error} onSave={onSave} onCancel={onClose} />;
+  // Ticking "always an outlay" shows this payment as an outlay in the select,
+  // and an income row cannot keep a one-off.
+  const transform = (v: Record<string, string>, key: string) => {
+    if (key === 'alwaysOutlay' && v.alwaysOutlay === 'true') return { ...v, segment: 'outlay' };
+    if (key === 'kind' && v.kind === 'income' && v.segment === 'oneOff') return { ...v, segment: '' };
+    return v;
+  };
+
+  return <EditModal title={description} fields={fields} error={error} onSave={onSave} onCancel={onClose} transform={transform} />;
 }

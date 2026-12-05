@@ -24,6 +24,10 @@ export interface ModalField {
    *  (e.g. a manual-amount field that's irrelevant once a source is picked).
    *  Hidden fields keep their value in state; they're just not rendered. */
   showWhen?: (values: Record<string, string>) => boolean;
+  /** Options that follow the current values (select fields); wins over `options`. */
+  optionsFor?: (values: Record<string, string>) => ModalFieldOption[];
+  /** A hint that follows the current values; wins over `hint`. */
+  hintFor?: (values: Record<string, string>) => string;
 }
 
 interface EditModalProps {
@@ -36,9 +40,11 @@ interface EditModalProps {
   error?: string;
   /** Optional content rendered above the fields (e.g. a quick-pick chip row). */
   header?: ReactNode;
+  /** Adjust the other values when one field changes (e.g. a checkbox that implies a select value). */
+  transform?: (values: Record<string, string>, changedKey: string) => Record<string, string>;
 }
 
-export default function EditModal({ title, fields, onSave, onCancel, cancelLabel, saveLabel, error, header }: EditModalProps) {
+export default function EditModal({ title, fields, onSave, onCancel, cancelLabel, saveLabel, error, header, transform }: EditModalProps) {
   const { t } = useFinance();
   const [values, setValues] = useState<Record<string, string>>(
     () => Object.fromEntries(fields.map(f => [f.key, f.value]))
@@ -56,6 +62,10 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
   // Fields can conditionally hide based on the current values (e.g. a manual
   // field that's moot once a source is selected). Hidden fields keep their value.
   const visibleFields = fields.filter(f => !f.showWhen || f.showWhen(values));
+  const setValue = (key: string, v: string) => setValues(prev => {
+    const next = { ...prev, [key]: v };
+    return transform ? transform(next, key) : next;
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,13 +119,13 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
                   id={fieldId(field.key)}
                   type="checkbox"
                   checked={values[field.key] === 'true'}
-                  onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.checked ? 'true' : 'false' }))}
+                  onChange={(e) => setValue(field.key, e.target.checked ? 'true' : 'false')}
                   className="h-4 w-4 accent-[var(--accent)]"
                 />
                 <span className="text-[13px] text-[var(--text-1)]">{field.label}</span>
               </label>
-              {field.hint && (
-                <p className="text-[11px] leading-snug text-[var(--text-2)] normal-case tracking-normal pl-6">{field.hint}</p>
+              {(field.hintFor ? field.hintFor(values) : field.hint) && (
+                <p className="text-[11px] leading-snug text-[var(--text-2)] normal-case tracking-normal pl-6">{field.hintFor ? field.hintFor(values) : field.hint}</p>
               )}
             </div>
           ) : (
@@ -128,10 +138,10 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
                   id={fieldId(field.key)}
                   ref={idx === 0 ? (firstInputRef as Ref<HTMLSelectElement>) : undefined}
                   value={values[field.key]}
-                  onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.value }))}
+                  onChange={(e) => setValue(field.key, e.target.value)}
                   className="w-full bg-[var(--bg-raised)] border border-[var(--border)] rounded-[6px] px-4 py-3 text-[14px] text-[var(--text-1)] focus:outline-none focus:ring-2 focus:ring-[var(--positive)]"
                 >
-                  {(field.options ?? []).map(opt => (
+                  {(field.optionsFor ? field.optionsFor(values) : field.options ?? []).map(opt => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}
                 </select>
@@ -142,7 +152,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
                   value={values[field.key]}
                   placeholder={field.placeholder}
                   mode={field.pickerMode ?? 'month'}
-                  onChange={(v) => setValues(prev => ({ ...prev, [field.key]: v }))}
+                  onChange={(v) => setValue(field.key, v)}
                 />
               ) : (
                 <>
@@ -154,7 +164,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
                     value={values[field.key]}
                     placeholder={field.placeholder}
                     autoComplete={field.suggestions ? 'off' : undefined}
-                    onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.value }))}
+                    onChange={(e) => setValue(field.key, e.target.value)}
                     className="w-full bg-[var(--bg-raised)] border border-[var(--border)] rounded-[6px] px-4 py-3 text-[14px] font-mono text-[var(--text-1)] focus:outline-none focus:ring-2 focus:ring-[var(--positive)] placeholder:text-[var(--text-2)] placeholder:font-sans"
                   />
                   {field.suggestions && field.suggestions.length > 0 && (
@@ -165,7 +175,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
                           <button
                             key={s}
                             type="button"
-                            onClick={() => setValues(prev => ({ ...prev, [field.key]: s }))}
+                            onClick={() => setValue(field.key, s)}
                             className="px-2 py-1 rounded-[4px] text-[11px] font-medium transition-colors border"
                             style={{
                               background: active ? 'var(--accent-bg)' : 'transparent',
@@ -181,8 +191,8 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
                   )}
                 </>
               )}
-              {field.hint && (
-                <p className="text-[11px] leading-snug text-[var(--text-2)] normal-case tracking-normal">{field.hint}</p>
+              {(field.hintFor ? field.hintFor(values) : field.hint) && (
+                <p className="text-[11px] leading-snug text-[var(--text-2)] normal-case tracking-normal">{field.hintFor ? field.hintFor(values) : field.hint}</p>
               )}
             </div>
           ))}

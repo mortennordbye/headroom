@@ -45,6 +45,20 @@ describe('dedupeBankTransactions', () => {
     expect(out[0].segment).toBe('oneOff');
   });
 
+  it("carries an outlay opt-out from the dropped bare twin, and it wins over a rule's open outlay", () => {
+    const [plain] = dedupeBankTransactions([
+      tx({ id: 'eb-999', outlayOptOut: true }),
+      tx({ id: 'eb-aaaaaaaa-999', account: 'aaaaaaaa:acc' }),
+    ]);
+    expect(plain.outlayOptOut).toBe(true);
+    const [ruled] = dedupeBankTransactions([
+      tx({ id: 'eb-999', outlayOptOut: true }),
+      tx({ id: 'eb-aaaaaaaa-999', account: 'aaaaaaaa:acc', segment: 'outlay' }),
+    ]);
+    expect(ruled.segment).toBeUndefined();
+    expect(ruled.outlayOptOut).toBe(true);
+  });
+
   it('keeps a legacy bare row that has no prefixed twin', () => {
     const out = dedupeBankTransactions([
       tx({ id: 'eb-onlylegacy' }),
@@ -111,6 +125,27 @@ describe('evictSupersededPending', () => {
   it("rescues a pending row's segment onto the booked twin, never over the twin's own", () => {
     expect(evictSupersededPending([p({ segment: 'transfer' }), b({})])[0].segment).toBe('transfer');
     expect(evictSupersededPending([p({ segment: 'transfer' }), b({ segment: 'oneOff' })])[0].segment).toBe('oneOff');
+  });
+
+  it('carries an outlay opt-out from the pending row to its booked twin', () => {
+    const [row] = evictSupersededPending([p({ outlayOptOut: true }), b({ segment: 'outlay' })]);
+    expect(row.id).toBe('b');
+    expect(row.segment).toBeUndefined();
+    expect(row.outlayOptOut).toBe(true);
+    // A refunded outlay on the twin is the user's too: kept.
+    const refund = { month: '2026-04', source: 'manual' as const };
+    expect(evictSupersededPending([p({ outlayOptOut: true }), b({ segment: 'outlay', outlayRefund: refund })])[0].segment).toBe('outlay');
+  });
+
+  it("carries an outlay's refunded mark from the pending row to its booked twin", () => {
+    const refund = { month: '2026-04', source: 'manual' as const };
+    const [row] = evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({})]);
+    expect(row.segment).toBe('outlay');
+    expect(row.outlayRefund).toEqual(refund);
+    // The booked twin already an outlay (an outlay rule at sync) still takes the mark.
+    expect(evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({ segment: 'outlay' })])[0].outlayRefund).toEqual(refund);
+    // A twin the user set to something else keeps its own segment and gets no mark.
+    expect(evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({ segment: 'oneOff' })])[0].outlayRefund).toBeUndefined();
   });
 
   it('keeps a pending row with no booked twin, and is a no-op without pending rows', () => {
