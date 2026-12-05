@@ -33,6 +33,8 @@ export const TRANSACTION_KEYWORDS: { keyword: string; kind: TransactionKind }[] 
   { keyword: 'OVERFØRING INN', kind: 'deposit' },
   { keyword: 'OVERFØRING UT', kind: 'withdrawal' },
   { keyword: 'INNSKUDD', kind: 'deposit' },
+  // "INNLØSN. UTTAK VP" is a fund redemption (a sale), not cash taken out.
+  { keyword: 'INNLØSN', kind: 'other' },
   { keyword: 'UTTAK', kind: 'withdrawal' },
   { keyword: 'OVERFØRING', kind: 'transfer' },
 ];
@@ -77,6 +79,8 @@ interface TxRow {
   date: string;
   type: string;
   amount: number | undefined;
+  /** The row names a security (Verdipapir or ISIN): a trade or a corporate action, not money in or out. */
+  security: boolean;
   /** Same transaction in two files → same key. */
   key: string;
 }
@@ -108,7 +112,9 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
   const iAccount = col('Portefølje');
   const iCancelled = col('Makuleringsdato');
   const iIsin = col('ISIN');
-  const iVerification = col('Verifikasjonsnummer');
+  const iSecurity = col('Verdipapir');
+  // The real export spells it "Verifikationsnummer".
+  const iVerification = col('Verifikationsnummer', 'Verifikasjonsnummer');
   const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] ?? '').trim() : '');
 
   const out: TxRow[] = [];
@@ -126,7 +132,8 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
     if (amount === undefined && /\d/.test(amountCell)) throw new NordnetCsvError('bad-number');
     const key = [date, type, amount ?? amountCell, cell(cells, iIsin), cell(cells, iVerification)]
       .join('|').slice(0, MAX_FLOW_KEY);
-    (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, key });
+    const security = cell(cells, iSecurity) !== '' || cell(cells, iIsin) !== '';
+    (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, security, key });
   }
   return { rows: out, cancelled };
 }
@@ -137,6 +144,9 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
  */
 function flowRow(r: TxRow): FlowRow | null {
   const kind = classifyTransaction(r.type);
+  // Money in and out has no security. A row with one (a redemption, securities
+  // moved in from another broker) is not a deposit or withdrawal, whatever its type.
+  if (r.security && kind !== 'dividend') return null;
   if (kind === 'other' || r.amount === undefined || r.amount === 0 || Math.abs(r.amount) > MAX_FLOW_AMOUNT) return null;
   const a = Math.round(r.amount * 100) / 100;
   // Signed: a reversal (INNSKUDD −10 000) undoes its deposit instead of adding one.

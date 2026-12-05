@@ -548,3 +548,41 @@ describe('final review fixes', () => {
     expect(out.x.from).toBe('2000-01-01');
   });
 });
+
+describe('the real Nordnet export layout (synthetic values)', () => {
+  // Column names and type names as in a real 2026 export; every value here is made up.
+  const REAL = HEADER.map(h => (h === 'Verifikasjonsnummer' ? 'Verifikationsnummer' : h));
+  const line = (type: string, amount: string, security = '', verif = '') => {
+    const c = REAL.map(() => '');
+    const set = (n: string, v: string) => { c[REAL.indexOf(n)] = v; };
+    set('Id', '1'); set('Bokføringsdag', '2026-03-02'); set('Portefølje', '12345678');
+    set('Transaksjonstype', type); set('Beløp', amount); set('Verdipapir', security); set('Verifikationsnummer', verif);
+    return c.join('\t');
+  };
+  const parse = (...rows: string[]) =>
+    parseNordnetExportFiles([{ name: 'transactions-and-notes-export.csv', text: [REAL.join('\t'), ...rows].join('\r\n') }]).transactions![0];
+
+  it('counts deposits, Trustly, internal withdrawals and dividends, and nothing else', () => {
+    const tx = parse(
+      line('INNSKUDD', '1000'), line('Overføring via Trustly', '500'), line('UTTAK INTERNT', '-200'),
+      line('UTBYTTE', '30', 'Fond A'), line('KJØPT', '-900', 'Fond A'), line('SALG', '400', 'Fond A'),
+      line('PLATTFORMAVGIFT', '-9'), line('PLATTFORMAVG KORR', '9'), line('TILBAKEBET. FOND AVG', '3', 'Fond A'),
+      line('TILBAKEBETALING', '4', 'Fond A'), line('INNLØSN. UTTAK VP', '700', 'Fond B'), line('INNL. VP LIKVID', '700', 'Fond B'),
+    );
+    expect(accountTotals(tx.flows)).toEqual({ deposits: 1500, withdrawals: 200, dividends: 30 });
+    expect(tx.read).toBe(12);
+  });
+
+  it('a fund redemption is never a withdrawal', () => {
+    expect(classifyTransaction('INNLØSN. UTTAK VP')).toBe('other');
+  });
+
+  it('securities moved in (a row with a security) are not deposits', () => {
+    expect(accountTotals(parse(line('INNSKUDD', '5000', 'Fond C')).flows).deposits).toBe(0);
+  });
+
+  it('the real spelling Verifikationsnummer is part of the match key', () => {
+    const tx = parse(line('INNSKUDD', '100', '', 'V1'), line('INNSKUDD', '100', '', 'V2'));
+    expect(accountTotals(tx.flows).deposits).toBe(200);
+  });
+});

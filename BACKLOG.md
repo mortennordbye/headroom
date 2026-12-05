@@ -283,12 +283,6 @@ in git and the CHANGELOG, not here.
 
 ## Holdings import
 
-- **Check the transactions parser against a real Nordnet export.** The header names, the sign
-  of Beløp and the type keywords come from public descriptions, not a real file. Securities
-  moved in from another broker (Beløp 0) do not count as deposits, so "Total avkastning" is too
-  high for such an account. **Why deferred**: no real file was available. **Unblock**: one real
-  "Eksporter CSV" file from Transaksjoner; adjust `TRANSACTION_KEYWORDS` and the column names.
-  **Where**: `src/lib/holdings/nordnetTransactions.ts`.
 - **More providers.** Only Nordnet is supported; the picker shows "Annen leverandør" as coming.
   **Unblock**: a sample export from another broker, then a parser that returns a
   `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,
