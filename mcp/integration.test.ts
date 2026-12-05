@@ -694,20 +694,27 @@ describe('budget tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
-  it('null clears a fixed-expense category and a transaction category', async () => {
-    await call('update_fixed_expense', { id: 'f4', category: null, destinationKind: 'debt', debtId: 'd1' });
-    await call('update_transaction', { id: 't1', category: null, segment: 'oneOff' });
+  it('null clears a fixed-expense category and a transaction category, and undo reverts both', async () => {
+    const before = await getBlob();
+    const fx = await call<{ rev: number }>('update_fixed_expense', { id: 'f4', category: null, destinationKind: 'debt', debtId: 'd1' });
+    const tx = await call<{ rev: number }>('update_transaction', { id: 't1', category: null, segment: 'oneOff' });
     const stored = await getBlob();
     const f4 = stored.fixedExpenses.find((e) => e.id === 'f4')!;
     expect(f4).toMatchObject({ destinationKind: 'debt', debtId: 'd1' });
+    // A new link stamps the current month, so the first move is next month.
+    expect(f4.lastPostedMonth).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
     expect('category' in f4).toBe(false);
     const t1 = stored.dailyTransactions.find((t) => t.id === 't1')!;
     expect(t1.segment).toBe('oneOff');
     expect('category' in t1).toBe(false);
+    await call('undo_change', { rev: tx.rev });
+    await call('undo_change', { rev: fx.rev });
+    expect(await getBlob()).toEqual(before);
   });
 
   it('allocation rows and month adjustments are listed by the read tools', async () => {
     await call('update_savings_allocation', { id: 'a2', destinationKind: 'bufferAccount' });
+    await expect(call('set_savings_month_override', { month: '2098-13', amount: 0 })).rejects.toThrow();
     await call('set_savings_month_override', { month: '2098-12', amount: 0 });
     const read = await call<{ savingsAllocations: unknown[] }>('get_assets_and_debts');
     expect(read.savingsAllocations).toEqual([

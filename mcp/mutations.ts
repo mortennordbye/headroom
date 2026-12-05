@@ -52,14 +52,17 @@ import type {
 import { diff, type FieldChange } from './util';
 import { birthYearFrom } from '../src/lib/profile';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
-import { resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase } from '../src/lib/savingsRate';
+import {
+  resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows,
+} from '../src/lib/savingsRate';
+import { sizeAllocation } from '../src/lib/allocationSync';
 import { planPaydownTotal, type SavingsAllocation } from '../src/lib/savingsAllocation';
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
 import type { TransactionSegment } from '../src/lib/segments';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
-import { rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
+import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import {
@@ -247,7 +250,11 @@ function applyExpenseLink(
   }
 
   const paused = kind ? (args.automationPaused ?? !!prev?.automationPaused) : false;
-  const scope = kind === 'mortgage' ? (args.mortgagePaymentScope ?? prev?.mortgagePaymentScope) : undefined;
+  // The dialog offers the scope only while co-owners carry part of the loan;
+  // without them it keeps whatever the expense had.
+  const scopeShown = ownershipShares(blob.assets).debt < 1;
+  const scope = kind !== 'mortgage' ? undefined
+    : scopeShown ? (args.mortgagePaymentScope ?? prev?.mortgagePaymentScope) : prev?.mortgagePaymentScope;
   const stamp = paydownStampOnSave(
     prev, { destinationKind: kind, debtId, automationPaused: paused || undefined }, monthKey, blob.fixedExpenses ?? [],
   );
@@ -608,8 +615,14 @@ function buildSaving(
   const name = (args.name ?? prev?.name ?? '').trim();
   if (!name) throw new Error('name must not be blank');
   const mode = args.mode ?? prev?.mode ?? 'amount';
-  // What the saving moves now, carried across a change of unit as the dialog does.
-  const nowAmount = prev ? (resolveSavings(blob, savings, month).find((s) => s.id === id)?.amount ?? prev.amount) : 0;
+  const paused = args.paused ?? !!prev?.paused;
+  // What the saving moves now, carried across a change of unit as the dialog
+  // does: sized with the new pause state (draftSavingsRows), so a resumed rest
+  // row carries what it will move, not the stale kroner of its pause.
+  const nowAmount = prev
+    ? (resolveSavings(blob, draftSavingsRows(savings, prev, id, { ...prev, paused }), month)
+      .find((s) => s.id === id)?.amount ?? prev.amount)
+    : 0;
 
   let amount = args.amount ?? (prev ? nowAmount : undefined);
   let percent = args.percent ?? (mode === 'percent' && prev?.mode === 'percent' ? prev.percent : undefined);
@@ -630,7 +643,6 @@ function buildSaving(
   checkDestination(blob, { destinationKind, savingsAccountId }, prev);
   if (destinationKind !== 'savingsAccount') savingsAccountId = undefined;
 
-  const paused = args.paused ?? !!prev?.paused;
   // A new destination, a new saving or a resume stamps the current month, so
   // the first move is next month and paused months are never back-posted. A
   // restamp moved nothing, so there is no posted amount to correct later.
@@ -833,10 +845,16 @@ export function addSavingsAllocation(
 
 /**
  * Change an allocation row as the panel does: a new destination replaces the
- * old ids; leaving mode "amount" drops the kroner (the stored percent stays, and
- * is the share again when the row goes back to "percent").
+ * old ids. A mode change keeps what the row moves now: to "amount" it pins the
+ * row's current kroner, to "percent" it takes the share that moves the same
+ * kroner, and leaving "amount" drops the kroner. An explicit amount or percent
+ * wins. A row that is not counted (sized at 0 kr) only changes its mode.
  */
-export function updateSavingsAllocation(blob: ExportPayload, args: AllocationFields & { id: string }): FieldChange[] {
+export function updateSavingsAllocation(
+  blob: ExportPayload,
+  args: AllocationFields & { id: string },
+  month: SavingsMonth,
+): FieldChange[] {
   const { id, ...fields } = args;
   if (Object.values(fields).every((v) => v === undefined)) throw new Error('no savings allocation fields provided');
   const list = [...(blob.savingsAllocations ?? [])];
@@ -863,19 +881,33 @@ export function updateSavingsAllocation(blob: ExportPayload, args: AllocationFie
     setOpt(after, 'debtId', dest.debtId);
   }
   const mode = args.mode ?? before.mode ?? 'percent';
-  if (args.mode !== undefined) after.mode = args.mode;
-  if (mode === 'amount') {
-    const amount = args.amount ?? before.amount;
-    if (amount === undefined) throw new Error('amount is required when mode is "amount"');
-    after.amount = amount;
-  } else {
-    if (args.amount !== undefined) throw new Error('amount is only set when mode is "amount"');
-    delete after.amount;
+  if (mode !== 'amount' && args.amount !== undefined) throw new Error('amount is only set when mode is "amount"');
+  if (mode === 'rest' && args.percent !== undefined) throw new Error('a "rest" row takes no percent');
+  if (args.mode !== undefined) {
+    // As the panel's mode toggle: carry the row's current figure across, so
+    // switching unit never changes what is saved. The row as sized now, with
+    // the same sizing the panel shows (this month's income, the live fixed
+    // expenses, the base target percent).
+    const plan = sizeAllocation(
+      blob.savingsAllocations ?? [], month.income, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
+      undefined, blob.debts, blob.housingMode ?? 'first_buyer',
+    ).plan;
+    const row = plan.rows.find((r) => r.id === id);
+    after.mode = args.mode;
+    if (row && !row.excluded) {
+      // A row sized at 0 kr because it isn't counted keeps its stored figures.
+      setOpt(after, 'amount', args.mode === 'amount' ? row.amount : undefined);
+      if (args.mode === 'percent' && args.mode !== (before.mode ?? 'percent')) {
+        // A fixed row's own kroner were taken off the top, so they rejoin the
+        // pool it becomes a share of (the panel's percentFor).
+        const pool = plan.shareTarget + (before.mode === 'amount' ? row.amount : 0);
+        if (pool > 0) after.percent = Math.round((row.amount / pool) * 1000) / 10;
+      }
+    }
   }
-  if (args.percent !== undefined) {
-    if (mode === 'rest') throw new Error('a "rest" row takes no percent');
-    after.percent = args.percent;
-  }
+  if (args.amount !== undefined) after.amount = args.amount;
+  if (args.percent !== undefined) after.percent = args.percent;
+  if (mode === 'amount' && after.amount === undefined) throw new Error('amount is required when mode is "amount"');
   list[idx] = after;
   blob.savingsAllocations = list;
   return rowChanges('savingsAllocations', id, before, after);

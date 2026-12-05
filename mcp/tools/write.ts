@@ -116,7 +116,7 @@ const expenseLinkFields = {
     .describe('"mortgage" or "debt" (with debtId): the payment brings that loan balance down each month by its principal part. The mortgage is only offered when housingMode is not "first_buyer".'),
   debtId: z.string().min(1).optional().describe('The debt this expense pays, from get_assets_and_debts debts. Only with destinationKind "debt".'),
   mortgagePaymentScope: z.enum(['whole', 'myShare']).optional()
-    .describe('Mortgage with co-owners only: "whole" (default) = amount is the whole joint instalment, "myShare" = amount is only your share of it.'),
+    .describe('Mortgage with co-owners only: "whole" (default) = amount is the whole joint instalment, "myShare" = amount is only your share of it. Without co-owners carrying part of the loan it is ignored and the stored value is kept, as in the app.'),
   automationPaused: z.boolean().optional()
     .describe('true keeps the loan link but stops moving the balance. Setting it back to false resumes from next month; paused months are never back-posted.'),
 };
@@ -341,7 +341,7 @@ export function registerWriteTools(server: McpServer) {
     'delete_fixed_expense',
     {
       title: 'Delete a fixed expense',
-      description: 'Remove a recurring budget line (id from get_raw_data).',
+      description: 'Remove a recurring budget line (id from get_assets_and_debts fixedExpenses).',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete a fixed expense', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -469,7 +469,7 @@ export function registerWriteTools(server: McpServer) {
         'Only the current or a later month; a past month is recorded. The plan\'s loan paydowns are fixed expenses and come on top. ' +
         'If this month\'s transfers already posted, the balances they moved are corrected by the difference. The months set now are in get_budget_summary savingsMonthAdjustments.',
       inputSchema: {
-        month: yearMonth.describe("'YYYY-MM', the current month or later."),
+        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("'YYYY-MM' (month 01-12), the current month or later."),
         amount: z.number().min(0).nullable().describe('kr the transfers move that month (rounded to whole kr); null clears the adjustment.'),
       },
       annotations: { title: 'Adjust one month\'s saving', ...readWrite, destructiveHint: true, idempotentHint: true },
@@ -505,11 +505,12 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update a savings-plan row',
       description:
-        'Change a savings-plan row (id from get_assets_and_debts savingsAllocations). Only provided fields change. A new destination replaces the old account or debt id. Leaving mode "amount" drops its kr; the stored percent is the share again in mode "percent".',
+        'Change a savings-plan row (id from get_assets_and_debts savingsAllocations). Only provided fields change. A new destination replaces the old account or debt id. ' +
+        'A mode change keeps what the row moves now, as the app does: to "amount" without amount pins its current kr, to "percent" without percent takes the share of the target that moves the same kr, leaving "amount" drops its kr. A given amount or percent wins. A row that is not counted (paused, revolving debt, no mortgage) only changes its mode.',
       inputSchema: { id: z.string().min(1), ...allocationFields, destinationKind: allocationFields.destinationKind.optional() },
       annotations: { title: 'Update a savings-plan row', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (args) => run((blob) => updateSavingsAllocation(blob, args)),
+    (args) => run((blob) => updateSavingsAllocation(blob, args, savingsMonth(blob))),
   );
 
   server.registerTool(

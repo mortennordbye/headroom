@@ -809,7 +809,7 @@ const cases: {
   {
     name: 'update_savings_allocation (new destination drops the old account id)',
     touched: ['savingsAllocations'],
-    mutate: (b) => updateSavingsAllocation(b, { id: 'a2', destinationKind: 'bufferAccount', percent: 30 }),
+    mutate: (b) => updateSavingsAllocation(b, { id: 'a2', destinationKind: 'bufferAccount', percent: 30 }, JUNE_MONTH),
     assertChange: (b) => expect(b.savingsAllocations?.[1]).toEqual({ id: 'a2', percent: 30, destinationKind: 'bufferAccount' }),
   },
   {
@@ -1033,9 +1033,44 @@ describe('fixed expenses: the loan link mirrors the edit dialog', () => {
   it('a new expense on a loan another expense is behind on records the unpaid months', () => {
     const blob = fresh();
     blob.fixedExpenses[0] = { ...blob.fixedExpenses[0], destinationKind: 'mortgage', lastPostedMonth: '2026-04' };
+    blob.assets.coOwners = [{ id: 'c1', name: 'Partner', ownershipPct: 50 }];
     addFixedExpense(blob, { id: 'fx', name: 'Extra', amount: 1000, destinationKind: 'mortgage', mortgagePaymentScope: 'myShare' }, JUNE);
     expect(blob.fixedExpenses.at(-1)).toMatchObject({
       lastPostedMonth: JUNE, mortgagePaymentScope: 'myShare', uncoveredMonths: { '2026-05': 0, '2026-06': 0 },
+    });
+  });
+
+  it('without co-owners the scope is not offered, so the stored value is kept, as in the dialog', () => {
+    const blob = fresh();
+    addFixedExpense(blob, { id: 'fx', name: 'Loan', amount: 1000, destinationKind: 'mortgage', mortgagePaymentScope: 'myShare' }, JUNE);
+    expect('mortgagePaymentScope' in blob.fixedExpenses.at(-1)!).toBe(false);
+    blob.fixedExpenses[0] = { ...blob.fixedExpenses[0], destinationKind: 'mortgage', mortgagePaymentScope: 'myShare' };
+    updateFixedExpense(blob, { id: 'f1', mortgagePaymentScope: 'whole' }, JUNE);
+    expect(blob.fixedExpenses[0].mortgagePaymentScope).toBe('myShare');
+  });
+
+  describe('moving a loan link', () => {
+    // f1 pays d1 up to May; f2 on the same debt is behind it (April).
+    const onDebt = () => {
+      const blob = fresh();
+      blob.fixedExpenses[0] = { ...blob.fixedExpenses[0], destinationKind: 'debt', debtId: 'd1', lastPostedMonth: '2026-05' };
+      blob.fixedExpenses[1] = { ...blob.fixedExpenses[1], destinationKind: 'debt', debtId: 'd1', lastPostedMonth: '2026-04' };
+      return blob;
+    };
+
+    it.each([
+      ['to the mortgage', { destinationKind: 'mortgage' as const }, { destinationKind: 'mortgage' }],
+      ['to another debt', { destinationKind: 'debt' as const, debtId: 'd2' }, { destinationKind: 'debt', debtId: 'd2' }],
+      ['to another debt by debtId alone', { debtId: 'd2' }, { destinationKind: 'debt', debtId: 'd2' }],
+    ])('%s restamps and leaves its stamp on the old loan', (_, args, link) => {
+      const blob = onDebt();
+      const before = structuredClone(blob);
+      const changes = updateFixedExpense(blob, { id: 'f1', ...args }, JUNE);
+      expect(blob.fixedExpenses[0]).toEqual({ id: 'f1', name: 'Mortgage', amount: 14000, type: 'fixed', ...link, lastPostedMonth: JUNE });
+      expect(blob.assets.departedPaydowns).toEqual({ 'debt:d1': { lastPostedMonth: '2026-05' } });
+      expect(changes.at(-1)?.field).toBe('assets.departedPaydowns');
+      expectPreserved(before, blob, ['fixedExpenses', 'assets']);
+      expectJsonStable(blob);
     });
   });
 
@@ -1122,6 +1157,23 @@ describe('savings transfers mirror the saving dialog', () => {
     });
   });
 
+  it('moving to another savings account by savingsAccountId alone restamps', () => {
+    const blob = posted();
+    blob.assets.savingsAccounts = [...blob.assets.savingsAccounts!, { id: 's2', name: 'Other', balance: 0 }];
+    blob.savings[0] = { ...blob.savings[0], destinationKind: 'savingsAccount', savingsAccountId: 's1', lastPostedMonth: '2026-05' };
+    updateSavingsTransfer(blob, { id: 's1', savingsAccountId: 's2' }, JUNE_MONTH);
+    expect(blob.savings[0]).toMatchObject({ savingsAccountId: 's2', lastPostedMonth: JUNE });
+    expect('postedAmount' in blob.savings[0]).toBe(false);
+  });
+
+  it('a resume with a mode change carries what the row will move, not its paused kroner', () => {
+    const blob = fresh();
+    blob.savings = [...blob.savings, { id: 'r', name: 'Rest', amount: 111, mode: 'rest', destinationKind: 'portfolio', paused: true }];
+    // Target 9 663 less the 2 000 the buffer transfer claims.
+    updateSavingsTransfer(blob, { id: 'r', paused: false, mode: 'amount' }, JUNE_MONTH);
+    expect(blob.savings[1]).toMatchObject({ mode: 'amount', amount: 7663, lastPostedMonth: JUNE });
+  });
+
   it('resuming from a pause restamps; pausing keeps the stamp', () => {
     const blob = posted();
     blob.savings[0].lastPostedMonth = '2026-03';
@@ -1200,6 +1252,35 @@ describe('set_savings_month_override mirrors FinanceContext.setSavingsMonthOverr
     expect(blob.assets).toMatchObject({ portfolio: 498000, gainReviewMonth: JUNE, gainReviewAmount: -2000 });
   });
 
+  it('this month: a savings-account transfer corrects that account only', () => {
+    const blob = fresh();
+    blob.assets.savingsAccounts = [...blob.assets.savingsAccounts!, { id: 's2', name: 'Other', balance: 1000 }];
+    blob.savings = [{ ...blob.savings[0], destinationKind: 'savingsAccount', savingsAccountId: 's1', lastPostedMonth: JUNE, postedAmount: 2000 }];
+    setSavingsMonthOverride(blob, { month: JUNE, amount: 500 }, JUNE_MONTH);
+    expect(blob.assets.savingsAccounts).toEqual([
+      { id: 's1', name: 'Rainy day', balance: 78500 },
+      { id: 's2', name: 'Other', balance: 1000 },
+    ]);
+    expect(blob.assets.bufferAccount).toBe(120000);
+    expect(blob.savings[0].postedAmount).toBe(500);
+  });
+
+  it('this month: a BSU correction moves the balance and the tracked deposit total', () => {
+    const blob = fresh();
+    blob.assets.bsuTotalDeposited = 25000;
+    blob.savings = [{ ...blob.savings[0], destinationKind: 'bsu', lastPostedMonth: JUNE, postedAmount: 2000 }];
+    setSavingsMonthOverride(blob, { month: JUNE, amount: 0 }, JUNE_MONTH);
+    expect(blob.assets).toMatchObject({ bsu: 28000, bsuTotalDeposited: 23000 });
+  });
+
+  it('this month: a paused transfer is skipped, even when it posted', () => {
+    const blob = fresh();
+    blob.savings = [{ ...blob.savings[0], paused: true, lastPostedMonth: JUNE, postedAmount: 2000 }];
+    const before = structuredClone(blob);
+    setSavingsMonthOverride(blob, { month: JUNE, amount: 0 }, JUNE_MONTH);
+    expectPreserved(before, blob, ['savingsMonthOverrides']);
+  });
+
   it('this month: nothing posted yet means no balance moves', () => {
     const blob = fresh();
     const before = structuredClone(blob);
@@ -1211,29 +1292,60 @@ describe('set_savings_month_override mirrors FinanceContext.setSavingsMonthOverr
 describe('savings allocations mirror the allocation panel', () => {
   const fresh = () => structuredClone(fullFixture());
 
+  // Fixture sizing: base 60 000 - 21 350 = 38 650, target 25 % = 9 663.
+  it('switching to amount without an amount pins the row\'s current kroner', () => {
+    const blob = fresh();
+    blob.savingsAllocations = [blob.savingsAllocations![0], { ...blob.savingsAllocations![1], mode: 'rest' }];
+    // a1 takes 60 % = 5 798 kr; the rest row a2 takes the other 3 865 kr.
+    updateSavingsAllocation(blob, { id: 'a2', mode: 'amount' }, JUNE_MONTH);
+    expect(blob.savingsAllocations[1]).toEqual({ id: 'a2', percent: 40, mode: 'amount', amount: 3865, destinationKind: 'savingsAccount', savingsAccountId: 's1' });
+  });
+
+  it('switching amount to percent converts the kroner, not a stale stored percent', () => {
+    const blob = fresh();
+    blob.savingsAllocations = [{ id: 'a1', percent: 0, mode: 'amount', amount: 3000, destinationKind: 'portfolio' }, blob.savingsAllocations![1]];
+    // 3 000 of the 9 663 pool it rejoins = 31 %.
+    updateSavingsAllocation(blob, { id: 'a1', mode: 'percent' }, JUNE_MONTH);
+    expect(blob.savingsAllocations[0]).toEqual({ id: 'a1', percent: 31, mode: 'percent', destinationKind: 'portfolio' });
+  });
+
+  it('a given amount or percent wins over the carried figure', () => {
+    const blob = fresh();
+    updateSavingsAllocation(blob, { id: 'a1', mode: 'amount', amount: 1234 }, JUNE_MONTH);
+    expect(blob.savingsAllocations![0]).toMatchObject({ mode: 'amount', amount: 1234 });
+    updateSavingsAllocation(blob, { id: 'a1', mode: 'percent', percent: 45 }, JUNE_MONTH);
+    expect(blob.savingsAllocations![0]).toEqual({ id: 'a1', percent: 45, mode: 'percent', destinationKind: 'portfolio' });
+  });
+
+  it('a row that is not counted only changes its mode', () => {
+    const blob = fresh();
+    blob.savingsAllocations = [{ id: 'a9', percent: 10, mode: 'amount', amount: 500, destinationKind: 'debt', debtId: 'd2' }];
+    updateSavingsAllocation(blob, { id: 'a9', mode: 'percent' }, JUNE_MONTH);
+    expect(blob.savingsAllocations[0]).toEqual({ id: 'a9', percent: 10, mode: 'percent', amount: 500, destinationKind: 'debt', debtId: 'd2' });
+  });
+
   it('leaving mode amount drops the kroner and keeps the stored percent', () => {
     const blob = fresh();
-    updateSavingsAllocation(blob, { id: 'a1', mode: 'amount', amount: 3000 });
+    updateSavingsAllocation(blob, { id: 'a1', mode: 'amount', amount: 3000 }, JUNE_MONTH);
     expect(blob.savingsAllocations![0]).toEqual({ id: 'a1', percent: 60, mode: 'amount', amount: 3000, destinationKind: 'portfolio' });
-    updateSavingsAllocation(blob, { id: 'a1', mode: 'rest' });
+    updateSavingsAllocation(blob, { id: 'a1', mode: 'rest' }, JUNE_MONTH);
     expect(blob.savingsAllocations![0]).toEqual({ id: 'a1', percent: 60, mode: 'rest', destinationKind: 'portfolio' });
   });
 
   it.each([
     ['a revolving debt', { destinationKind: 'debt' as const, debtId: 'd2' }, /revolving/],
     ['an unknown account', { destinationKind: 'savingsAccount' as const, savingsAccountId: 'nope' }, /no savings account/],
-    ['mode amount without amount', { mode: 'amount' as const }, /amount is required/],
     ['a percent on a rest row', { mode: 'rest' as const, percent: 5 }, /rest/],
     ['no fields', {}, /no savings allocation fields/],
     ['an unknown id', { id: 'nope', percent: 5 }, /no savings allocation/],
   ])('rejects %s', (_, args, err) => {
-    expect(() => updateSavingsAllocation(fresh(), { id: 'a1', ...args })).toThrow(err);
+    expect(() => updateSavingsAllocation(fresh(), { id: 'a1', ...args }, JUNE_MONTH)).toThrow(err);
   });
 
   it('a row that already points at a revolving debt keeps it on other edits', () => {
     const blob = fresh();
     blob.savingsAllocations = [{ id: 'a9', percent: 10, destinationKind: 'debt', debtId: 'd2' }];
-    updateSavingsAllocation(blob, { id: 'a9', percent: 20 });
+    updateSavingsAllocation(blob, { id: 'a9', percent: 20 }, JUNE_MONTH);
     expect(blob.savingsAllocations[0]).toEqual({ id: 'a9', percent: 20, destinationKind: 'debt', debtId: 'd2' });
   });
 
