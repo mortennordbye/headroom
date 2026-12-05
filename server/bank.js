@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { effectiveIntervalHours } = require('./bankSync');
 
 const API_BASE = 'https://api.enablebanking.com';
 // Required config: every install registers its own Enable Banking application
@@ -326,6 +327,31 @@ function setAppId(id) {
   }
   const cfg = readJson(CONFIG_PATH) || {};
   cfg.appId = v;
+  writeJsonAtomic(CONFIG_PATH, cfg);
+}
+
+// Daily auto-sync, a UI setting. `null` when it was never set, so the caller
+// can fall back to BANK_SYNC_INTERVAL_HOURS (see bankSync.js).
+function getAutoSyncDaily() {
+  const v = (readJson(CONFIG_PATH) || {}).autoSyncDaily;
+  return typeof v === 'boolean' ? v : null;
+}
+
+// Whether any connected bank has a consent that has not expired. The scheduled
+// sync skips its tick without one, so a schedule left on after the last bank was
+// removed, or with every consent expired, makes no bank call and logs no failure
+// on each tick or cold start. A connection flagged needs_relink but still valid
+// is not skipped: the flag is also set by a passing 401/403, and only a later
+// successful fetch clears it, the same as "Sync now" (which checks only
+// sessionValid).
+function hasSyncableConnection() {
+  return readStore().connections.some((c) => sessionValid(c));
+}
+
+function setAutoSyncDaily(on) {
+  if (typeof on !== 'boolean') throw new Error('autoSyncDaily must be true or false');
+  const cfg = readJson(CONFIG_PATH) || {};
+  cfg.autoSyncDaily = on;
   writeJsonAtomic(CONFIG_PATH, cfg);
 }
 
@@ -869,6 +895,9 @@ function getStatus() {
     appIdFromEnv: Boolean(ENV_APP_ID),
     configured: hasRedirect && keyPresent && Boolean(appId),
     pendingLink: pendingLinkOpen(),
+    // What really runs: the saved setting, or before it was saved, the env
+    // interval (parsed as index.js does). Read per call, so tests can set it.
+    autoSyncDaily: effectiveIntervalHours(getAutoSyncDaily(), parseInt(process.env.BANK_SYNC_INTERVAL_HOURS, 10)) > 0,
   };
   const store = readStore();
   const connections = store.connections.map((c) => {
@@ -1122,4 +1151,7 @@ module.exports = {
   setRedirect,
   getAppId,
   setAppId,
+  getAutoSyncDaily,
+  setAutoSyncDaily,
+  hasSyncableConnection,
 };

@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExportPayload } from '../src/context/FinanceContext';
@@ -23,6 +23,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 let PORT: number;
 let BASE: string;
+// The spawned server's DATA_DIR (throwaway).
+let dir: string;
 
 let proc: ChildProcess;
 let client: typeof import('./client');
@@ -63,10 +65,12 @@ beforeAll(async () => {
   PORT = await freePort();
   BASE = `http://localhost:${PORT}`;
   process.env.HEADROOM_URL = BASE;
-  const dir = mkdtempSync(join(tmpdir(), 'hr-mcp-'));
+  dir = mkdtempSync(join(tmpdir(), 'hr-mcp-'));
   proc = spawn('node', ['server/index.js'], {
     cwd: join(import.meta.dirname, '..'),
-    env: { ...process.env, DATA_DIR: dir, PORT: String(PORT) },
+    // BANK_SYNC_INTERVAL_HOURS pinned to 0 so a value in the shell can't start a
+    // schedule the bank tests don't expect.
+    env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), BANK_SYNC_INTERVAL_HOURS: '0' },
     stdio: 'ignore',
   });
   await waitForHealth();
@@ -557,5 +561,100 @@ describe('company model tools through the MCP protocol', () => {
     expect(sim.delta.ebit).toBeLessThan(0);
     expect(await currentRev()).toBe(r0);
     expect(await getBlob()).toEqual(before);
+  });
+});
+
+describe('bank tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function callRaw(name: string, args: Record<string, unknown> = {}) {
+    return (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+  }
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = await callRaw(name, args);
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+  const bankStatus = async () =>
+    (await (await fetch(`${BASE}/api/bank/status`)).json()) as { autoSyncDaily: boolean; redirectUrl: string; syncLog: unknown[] };
+
+  it('set_bank_auto_sync turns the daily sync on and off, and get_bank_status shows it', async () => {
+    expect((await call<{ autoSyncDaily: boolean }>('get_bank_status')).autoSyncDaily).toBe(false);
+    const logBefore = (await bankStatus()).syncLog.length;
+    expect(await call('set_bank_auto_sync', { enabled: true })).toEqual({ ok: true, autoSyncDaily: true });
+    // Turning it on starts the real schedule, whose first tick is due at once
+    // (nothing ever synced). With no bank connected that tick is skipped: no
+    // sync attempt, so no failed entry lands in the sync log.
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await bankStatus()).syncLog.length).toBe(logBefore);
+    expect((await bankStatus()).autoSyncDaily).toBe(true);
+    expect((await call<{ autoSyncDaily: boolean }>('get_bank_status')).autoSyncDaily).toBe(true);
+    expect(await call('set_bank_auto_sync', { enabled: false })).toEqual({ ok: true, autoSyncDaily: false });
+    expect((await bankStatus()).autoSyncDaily).toBe(false);
+  });
+
+  it('the config route refuses a value that is not a boolean, and saves nothing', async () => {
+    for (const bad of ['true', 1, null]) {
+      const res = await fetch(`${BASE}/api/bank/config`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ autoSyncDaily: bad, redirectUrl: 'https://example.test/api/bank/callback' }),
+      });
+      expect(res.status).toBe(400);
+    }
+    const status = await bankStatus();
+    expect(status.autoSyncDaily).toBe(false);
+    expect(status.redirectUrl).toBe('');
+  });
+
+  it('sync_bank reports the server error when no bank is connected, and changes no data', async () => {
+    const r0 = await currentRev();
+    const r = await callRaw('sync_bank');
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/not linked/);
+    expect(await currentRev()).toBe(r0);
+  });
+
+  it('rename_bank_account sets the label in the stored data, and undo_change removes it again', async () => {
+    const before = await getBlob();
+    const out = await call<{ rev: number }>('rename_bank_account', { key: '1234.56.78901', name: 'Brukskonto' });
+    const after = await getBlob();
+    expect(after.accountLabels).toEqual({ '1234.56.78901': 'Brukskonto' });
+    expect({ ...after, accountLabels: before.accountLabels }).toEqual(before);
+    await call('undo_change', { rev: out.rev });
+    expect((await getBlob()).accountLabels).toEqual(before.accountLabels);
+    expect((await callRaw('rename_bank_account', { key: 'nope', name: 'X' })).isError).toBe(true);
+  });
+
+  it('get_bank_status shows the user\'s own name (label) next to the bank\'s name', async () => {
+    // A fake connection, removed again at the end. The daily sync is off here,
+    // so nothing tries to reach a bank.
+    const sessionPath = join(dir, 'eb-session.json');
+    writeFileSync(sessionPath, JSON.stringify({ connections: [{
+      id: 'cccc3333-test', idPrefix: 'eb-cccc3333-', aspsp: 'Test Bank', session_id: 's',
+      valid_until: new Date(Date.now() + 864e5).toISOString(), accounts: [{ uid: 'acc1', name: 'Brukskonto' }],
+    }] }));
+    try {
+      type Status = { connections: { accounts: { key: string; label: string | null; name: string | null }[] }[] };
+      const account = async () => (await call<Status>('get_bank_status')).connections[0].accounts[0];
+      expect(await account()).toMatchObject({ key: 'cccc3333:acc1', label: null, name: 'Brukskonto' });
+      const out = await call<{ rev: number }>('rename_bank_account', { key: 'cccc3333:acc1', name: 'Felles' });
+      expect(await account()).toMatchObject({ key: 'cccc3333:acc1', label: 'Felles', name: 'Brukskonto' });
+      await call('undo_change', { rev: out.rev });
+    } finally {
+      rmSync(sessionPath, { force: true });
+    }
   });
 });

@@ -69,3 +69,6 @@ export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function recordSync(outcome?: { ok?: boolean; synced?: SyncedConnection[]; [k: string]: any }): void;
 export function removeConnection(id: string): { removed: number };
+export function getAutoSyncDaily(): boolean | null;
+export function setAutoSyncDaily(on: boolean): void;
+export function hasSyncableConnection(): boolean;

@@ -44,6 +44,7 @@ import {
   setupCompanyQuick,
   calibrateCompanyFromAccounts,
   companyChanges,
+  renameBankAccount,
 } from './mutations';
 import type { CompanyAccounts } from '../src/lib/companyAccounts';
 import { companyContext, companyModelSummary } from './derive';
@@ -1102,5 +1103,44 @@ describe('company model writes store a sanitized model', () => {
       const blob = structuredClone(fullFixture());
       expect(upsertCompanyGroup(blob, { id: 'cg2', create: false, count: 4 }).some((c) => c.field.startsWith('companyModel.quick'))).toBe(false);
     });
+  });
+});
+
+describe('renameBankAccount', () => {
+  it('renames a named account, trims the name, and touches only accountLabels', () => {
+    const { before, after, changes } = applyOn((b) => renameBankAccount(b, { key: '1234.56.78901', name: '  Brukskonto  ' }));
+    expect(after.accountLabels).toEqual({ '1234.56.78901': 'Brukskonto' });
+    expect(changes).toEqual([{ field: 'accountLabels[1234.56.78901]', before: 'Everyday account', after: 'Brukskonto' }]);
+    expectPreserved(before, after, ['accountLabels']);
+    expectValidShape(after);
+    expectJsonStable(after);
+  });
+
+  it('names an account seen on a transaction or in the connected banks', () => {
+    const fromTx = applyOn((b) => {
+      b.dailyTransactions = [...b.dailyTransactions, { id: 'eb-x', date: '2026-06-01', description: 'Shop', amount: 10, kind: 'expense', account: 'aaaa1111:acc' }];
+      return renameBankAccount(b, { key: 'aaaa1111:acc', name: 'Felles' });
+    });
+    expect(fromTx.after.accountLabels?.['aaaa1111:acc']).toBe('Felles');
+    const fromStatus = applyOn((b) => renameBankAccount(b, { key: 'bbbb2222:acc', name: 'Sparing', knownKeys: ['bbbb2222:acc'] }));
+    expect(fromStatus.after.accountLabels?.['bbbb2222:acc']).toBe('Sparing');
+  });
+
+  it('an empty name removes the label, as in the app', () => {
+    const { after, changes } = applyOn((b) => renameBankAccount(b, { key: '1234.56.78901', name: '   ' }));
+    expect(after.accountLabels).toEqual({});
+    expect(changes).toEqual([{ field: 'accountLabels[1234.56.78901]', before: 'Everyday account', after: null }]);
+  });
+
+  it('refuses an unknown key and changes nothing', () => {
+    const blob = structuredClone(fullFixture());
+    expect(() => renameBankAccount(blob, { key: 'nope', name: 'X' })).toThrow(/no bank account/);
+    expect(blob).toEqual(fullFixture());
+  });
+
+  it('the same name again is no change', () => {
+    const { before, after, changes } = applyOn((b) => renameBankAccount(b, { key: '1234.56.78901', name: 'Everyday account' }));
+    expect(changes).toEqual([]);
+    expect(after).toEqual(before);
   });
 });

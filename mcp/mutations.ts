@@ -1025,3 +1025,32 @@ export function calibrateCompanyFromAccounts(blob: ExportPayload, args: Calibrat
   blob.companyModel = after;
   return changes;
 }
+
+// ── Bank account names ──────────────────────────────────────────────────────
+
+/**
+ * Give a bank account a custom name, or clear it with an empty name. Mirrors
+ * FinanceContext.setAccountLabel: the name is trimmed, and a blank one removes
+ * the label so the bank's own name shows again. The key must be an account the
+ * app knows: one already named, one on a transaction, or one of `knownKeys`
+ * (the connected accounts from the bank status). Touches only `accountLabels`.
+ */
+export function renameBankAccount(
+  blob: ExportPayload,
+  args: { key: string; name: string; knownKeys?: string[] },
+): FieldChange[] {
+  const before = blob.accountLabels ?? {};
+  const known = new Set([
+    ...Object.keys(before),
+    ...(blob.dailyTransactions ?? []).map((t) => t.account).filter((a): a is string => !!a),
+    ...(args.knownKeys ?? []),
+  ]);
+  if (!known.has(args.key)) throw new Error(`no bank account with key "${args.key}" (see get_bank_status)`);
+  const name = args.name.trim();
+  const next = { ...before };
+  if (name) next[args.key] = name;
+  else delete next[args.key];
+  if (before[args.key] === next[args.key]) return [];
+  blob.accountLabels = next;
+  return [diff(`accountLabels[${args.key}]`, before[args.key] ?? null, next[args.key] ?? null)];
+}
