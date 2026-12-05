@@ -5,7 +5,7 @@ import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import {
-  accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsImport,
+  accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
 import { decodeCsvBytes, parseNordnetCsvFiles, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
@@ -27,7 +27,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   initial?: HoldingsImport | null;
   initialError?: string | null;
 }) {
-  const { t, assets, pension, formatCurrencyShort, applyHoldingsImport } = useFinance();
+  const { t, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport } = useFinance();
   const h = t.holdings;
   const m = h.modal;
 
@@ -65,7 +65,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       }
       read.push({ name: f.name, text });
     }
-    setImp(parseNordnetCsvFiles(read));
+    setImp(withKnownAccounts(parseNordnetCsvFiles(read), holdings));
     setFromCsv(true);
     setStep('review');
   };
@@ -79,7 +79,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   const setTarget = (id: string, target: HoldingTarget) =>
     setImp(prev => prev && { ...prev, accounts: prev.accounts.map(a => (a.id === id ? { ...a, target } : a)) });
 
-  const plan = useMemo(() => (imp ? planHoldingsImport(imp.accounts) : {}), [imp]);
+  const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp) : {}), [imp, holdings]);
   const changes = useMemo(() => {
     const rows: { label: string; from: number; to: number }[] = [];
     if (plan.portfolio !== undefined) {

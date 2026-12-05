@@ -39,7 +39,9 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     `v:x.market_value_acc&&x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
     `}` +
     `const d=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,src:'nordnet',acc}))));` +
-    `window.open(${JSON.stringify(target)}+'#${HOLDINGS_IMPORT_HASH}'+d,'_blank')` +
+    // Safari (and Chrome after a slow fetch) blocks a popup that is not tied to
+    // the click; then open Headroom in this tab instead.
+    `const u=${JSON.stringify(target)}+'#${HOLDINGS_IMPORT_HASH}'+d;if(!window.open(u,'_blank'))location.href=u` +
     `}catch(e){alert(${JSON.stringify(msg.failed)}+' ('+e.message+')')}})()`;
   return `javascript:${encodeURIComponent(src)}`;
 }

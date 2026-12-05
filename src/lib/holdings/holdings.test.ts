@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Script } from 'node:vm';
 import {
-  allocationByKind, defaultTarget, nextHoldingsState, planHoldingsImport, sanitizeHoldings, yearlyFundFee,
+  allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
+  sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
   type HoldingsAccount, type HoldingsImport,
 } from './model';
 import {
@@ -228,5 +229,72 @@ describe('returnPct', () => {
       { name: '', kind: 'cash', value: 1000, cost: 1000 },
     ])).toBe(50);
     expect(returnPct([{ name: '', kind: 'cash', value: 5, cost: 5 }])).toBeNull();
+  });
+});
+
+describe('imports merge by account', () => {
+  const fund = (value: number, cost = value) => ({ name: 'F', kind: 'fund' as const, value, cost });
+  const full: HoldingsImport = { provider: 'nordnet', accounts: [
+    { id: '1', type: 'ASK', target: 'portfolio', holdings: [fund(100, 80)] },
+    { id: '2', type: 'Investeringskonto', target: 'portfolio', holdings: [fund(50, 50)] },
+    { id: '3', type: 'Pensjonskapitalbevis', target: 'pkb', holdings: [fund(30)] },
+  ] };
+  const base = nextHoldingsState(EMPTY_HOLDINGS, full, '2026-12-01');
+
+  it('one account by CSV keeps the others in the portfolio total', () => {
+    const one: HoldingsImport = { provider: 'nordnet', accounts: [{ id: '1', type: '', target: 'portfolio', holdings: [fund(120, 80)] }] };
+    expect(planHoldingsMerge(base, one)).toEqual({ portfolio: 170, unrealizedGain: 40 });
+    const next = nextHoldingsState(base, one, '2026-12-05');
+    expect(next.accounts.map(a => a.id).sort()).toEqual(['1', '2', '3']);
+    expect(next.history.at(-1)).toEqual({ date: '2026-12-05', value: 170, cost: 130 });
+    expect(next.applied).toEqual({ portfolio: 170, unrealizedGain: 40, pkb: 30 });
+  });
+
+  it('a pension-only import leaves the portfolio, its history point and its marker alone', () => {
+    const pkb: HoldingsImport = { provider: 'nordnet', accounts: [{ id: '3', type: '', target: 'pkb', holdings: [fund(35)] }] };
+    expect(planHoldingsMerge(base, pkb)).toEqual({ pkb: 35 });
+    const next = nextHoldingsState(base, pkb, '2026-12-01');
+    expect(next.history).toEqual(base.history);
+    expect(next.applied?.portfolio).toBe(150);
+    expect(holdingsFor(next, 'portfolio')).toHaveLength(2);
+  });
+
+  it('a skipped account is removed and its old target recomputed', () => {
+    const skip: HoldingsImport = { provider: 'nordnet', accounts: [{ id: '2', type: 'Investeringskonto', target: 'skip', holdings: [fund(50)] }] };
+    expect(planHoldingsMerge(base, skip)).toEqual({ portfolio: 100, unrealizedGain: 20 });
+    expect(nextHoldingsState(base, skip, '2026-12-05').accounts.map(a => a.id)).toEqual(['1', '3']);
+  });
+
+  it('a CSV account gets the stored type and target', () => {
+    const csv: HoldingsImport = { provider: 'nordnet', accounts: [{ id: '3', type: '', target: 'portfolio', holdings: [fund(35)] }] };
+    expect(withKnownAccounts(csv, base).accounts[0]).toMatchObject({ type: 'Pensjonskapitalbevis', target: 'pkb' });
+  });
+});
+
+describe('hostile amounts', () => {
+  it('drops values that would sum to Infinity and fees outside 0–100', () => {
+    const acc = sanitizeHoldingsAccount({ id: '1', target: 'portfolio', holdings: [
+      { name: 'x', kind: 'fund', value: 1e308, cost: 1 },
+      { name: 'y', kind: 'fund', value: 10, cost: 1e308, feePct: 1e9 },
+    ] });
+    expect(acc?.holdings).toEqual([{ name: 'y', kind: 'fund', value: 10, cost: 10 }]);
+  });
+});
+
+describe('duplicate CSV files', () => {
+  it('count each position once', () => {
+    const text = 'Navn\tValuta\tAntall\tGAV\tSiste kurs\tVerdi NOK\tAvkast. NOK\tISIN\r\nA\tNOK\t1\t1\t1\t100\t10\tNO1\r\n';
+    const imp = parseNordnetCsvFiles([
+      { name: 'aksjelister_konto-9_2026-12-05.csv', text },
+      { name: 'aksjelister_konto-9_2026-12-05 (1).csv', text },
+    ]);
+    expect(imp.accounts[0].holdings).toHaveLength(1);
+  });
+});
+
+describe('bookmark popup fallback', () => {
+  it('opens in the same tab when the popup is blocked', () => {
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b' }).slice('javascript:'.length));
+    expect(src).toContain("if(!window.open(u,'_blank'))location.href=u");
   });
 });

@@ -118,14 +118,18 @@ const AssetPage: React.FC = () => {
 
   // Holdings import. The one-click bookmark opens /assets#holdings-import=…;
   // read that once, drop it from the address, and open the review step.
-  const [holdingsImport, setHoldingsImport] = useState<{ initial?: HoldingsImport | null; error?: string | null } | null>(null);
+  // `seq` changes on every open, so a second link arriving while the modal is
+  // open remounts it with the new data instead of keeping the old review.
+  const [holdingsImport, setHoldingsImport] = useState<{ seq: number; initial?: HoldingsImport | null; error?: string | null } | null>(null);
+  const openHoldingsImport = (v: { initial?: HoldingsImport | null; error?: string | null } = {}) =>
+    setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
   useEffect(() => {
     const readHash = () => {
       const hash = window.location.hash;
       if (!hash.startsWith(`#${HOLDINGS_IMPORT_HASH}`)) return;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       const parsed = decodeNordnetLinkPayload(hash.slice(1 + HOLDINGS_IMPORT_HASH.length));
-      setHoldingsImport(parsed ? { initial: parsed } : { error: t.holdings.modal.linkError });
+      setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...(parsed ? { initial: parsed } : { error: t.holdings.modal.linkError }) }));
     };
     readHash();
     window.addEventListener('hashchange', readHash);
@@ -398,7 +402,7 @@ const AssetPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-1 flex-wrap justify-end">
                 {hist.isLive && (
-                  <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={() => setHoldingsImport({})}>
+                  <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={() => openHoldingsImport()}>
                     {t.holdings.importButton}
                   </Button>
                 )}
@@ -737,7 +741,7 @@ const AssetPage: React.FC = () => {
         </div>
       </div>
 
-      {hist.isLive && <HoldingsCard onImport={() => setHoldingsImport({})} />}
+      {hist.isLive && <HoldingsCard onImport={() => openHoldingsImport()} />}
 
       {/* Savings-target split + wealth tax, paired so neither stretches across the
           full width on a wide screen. Falls back to a single column when only one
@@ -965,6 +969,7 @@ const AssetPage: React.FC = () => {
       {holdingsImport && (
         <Suspense fallback={null}>
           <HoldingsImportModal
+            key={holdingsImport.seq}
             onClose={() => setHoldingsImport(null)}
             initial={holdingsImport.initial}
             initialError={holdingsImport.error}

@@ -78,21 +78,30 @@ const finiteOr = (v: unknown, d: number): number => (typeof v === 'number' && Nu
 const optFinite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const text = (v: unknown): string => (typeof v === 'string' ? v.slice(0, MAX_TEXT) : '');
 const optText = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v.slice(0, MAX_TEXT) : undefined);
+// A crafted import link could carry 1e308; two of those sum to Infinity, which
+// saves as null. No real holding is near these bounds.
+const MAX_AMOUNT = 1e12;
+const amount = (v: unknown): number | undefined => {
+  const n = optFinite(v);
+  return n !== undefined && Math.abs(n) <= MAX_AMOUNT ? n : undefined;
+};
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 function sanitizeHolding(v: unknown): Holding | null {
   if (!v || typeof v !== 'object') return null;
   const h = v as Record<string, unknown>;
-  const value = optFinite(h.value);
+  const value = amount(h.value);
   if (value === undefined) return null;
   const kind = KINDS.includes(h.kind as HoldingKind) ? (h.kind as HoldingKind) : 'other';
-  const out: Holding = { name: text(h.name), kind, value, cost: finiteOr(h.cost, value) };
+  const out: Holding = { name: text(h.name), kind, value, cost: amount(h.cost) ?? value };
   const isin = optText(h.isin); if (isin) out.isin = isin;
   const currency = optText(h.currency); if (currency) out.currency = currency;
   const market = optText(h.market); if (market) out.market = market;
-  for (const k of ['quantity', 'avgPrice', 'lastPrice', 'feePct'] as const) {
-    const n = optFinite(h[k]); if (n !== undefined) out[k] = n;
+  for (const k of ['quantity', 'avgPrice', 'lastPrice'] as const) {
+    const n = amount(h[k]); if (n !== undefined) out[k] = n;
   }
+  const fee = optFinite(h.feePct);
+  if (fee !== undefined && fee >= 0 && fee <= 100) out.feePct = fee;
   return out;
 }
 
@@ -192,28 +201,81 @@ export function planHoldingsImport(accounts: HoldingsAccount[]): HoldingsPlan {
 }
 
 /**
- * The holdings state after an import on `date` (YYYY-MM-DD). Accounts are
- * replaced by the import's own (skipped and empty ones dropped). When the import
- * carries portfolio accounts, a history point is written for the day, replacing
- * an earlier one from the same day.
+ * Fill what a CSV import cannot know from the accounts already stored: the
+ * account type, and the target the user chose last time. Bookmark imports carry
+ * the type and keep their own default target.
+ */
+export function withKnownAccounts(imp: HoldingsImport, prev: HoldingsState): HoldingsImport {
+  if (prev.provider && prev.provider !== imp.provider) return imp;
+  const known = new Map(prev.accounts.map(a => [a.id, a]));
+  return {
+    ...imp,
+    accounts: imp.accounts.map(a => {
+      const k = known.get(a.id);
+      return k && !a.type ? { ...a, type: k.type, target: k.target } : a;
+    }),
+  };
+}
+
+interface Merged { accounts: HoldingsAccount[]; touched: Set<Exclude<HoldingTarget, 'skip'>> }
+
+/**
+ * The stored accounts with the import laid over them by account id. An account
+ * the import carries replaces the stored one (or removes it, when skipped or
+ * empty); accounts the import does not carry stay. `touched` is every target
+ * whose total the import can change, so one account's CSV never rewrites the
+ * pension figures, and a pension-only import never rewrites the portfolio.
+ */
+function mergeImport(prev: HoldingsState, imp: HoldingsImport): Merged {
+  const sameProvider = !prev.provider || prev.provider === imp.provider;
+  const kept = sameProvider ? prev.accounts : [];
+  const incoming = new Set(imp.accounts.map(a => a.id));
+  const touched = new Set<Exclude<HoldingTarget, 'skip'>>();
+  for (const a of imp.accounts) if (a.target !== 'skip') touched.add(a.target);
+  for (const a of kept) if (incoming.has(a.id) && a.target !== 'skip') touched.add(a.target);
+  const accounts = [
+    ...kept.filter(a => !incoming.has(a.id)),
+    ...imp.accounts.filter(a => a.target !== 'skip' && !isEmptyAccount(a)),
+  ].slice(0, MAX_ACCOUNTS);
+  return { accounts, touched };
+}
+
+/** What an import would set, given the accounts already stored. Untouched targets are left out. */
+export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport): HoldingsPlan {
+  const { accounts, touched } = mergeImport(prev, imp);
+  const plan = planHoldingsImport(accounts);
+  const out: HoldingsPlan = {};
+  if (touched.has('portfolio') && plan.portfolio !== undefined) { out.portfolio = plan.portfolio; out.unrealizedGain = plan.unrealizedGain; }
+  if (touched.has('pkb') && plan.pkb !== undefined) out.pkb = plan.pkb;
+  if (touched.has('ips') && plan.ips !== undefined) out.ips = plan.ips;
+  if (touched.has('otp') && plan.otp !== undefined) out.otp = plan.otp;
+  return out;
+}
+
+/**
+ * The holdings state after an import on `date` (YYYY-MM-DD), merged by account
+ * id with what is stored. When the import changes the portfolio, a history
+ * point for the day is written over the merged portfolio, replacing an earlier
+ * one from the same day. `applied` keeps the markers of figures the import did
+ * not touch.
  */
 export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
-  const accounts = imp.accounts.filter(a => a.target !== 'skip' && !isEmptyAccount(a));
-  const plan = planHoldingsImport(accounts);
+  const { accounts } = mergeImport(prev, imp);
+  const plan = planHoldingsMerge(prev, imp);
   const totals = totalsByTarget(accounts);
-  let history = prev.history.filter(p => p.date !== date);
-  if (totals.portfolio) {
-    history = [...history, { date, value: Math.round(totals.portfolio.value), cost: Math.round(totals.portfolio.cost) }]
+  let history = prev.history;
+  if (plan.portfolio !== undefined && totals.portfolio) {
+    history = [...history.filter(p => p.date !== date), { date, value: Math.round(totals.portfolio.value), cost: Math.round(totals.portfolio.cost) }]
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(-MAX_HISTORY);
   }
   const { portfolio, unrealizedGain, pkb, ips, otp } = plan;
-  const applied: HoldingsState['applied'] = {};
+  const applied: HoldingsState['applied'] = { ...prev.applied };
   if (portfolio !== undefined) { applied.portfolio = portfolio; applied.unrealizedGain = unrealizedGain; }
   if (pkb !== undefined) applied.pkb = pkb;
   if (ips !== undefined) applied.ips = ips;
   if (otp !== undefined) applied.otp = otp;
-  return { provider: imp.provider, importedAt: date, accounts, history, applied };
+  return { ...prev, provider: imp.provider, importedAt: date, accounts, history, applied };
 }
 
 /** Holdings of the accounts that feed a target, for the cards. */

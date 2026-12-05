@@ -18,7 +18,7 @@ import { markGainReview } from '../lib/gainReview';
 import { calcTaxByRegion, IPS_MAX_DEDUCTION } from '../lib/norwegianTax';
 import { cardNetForMonth, type TaxCard } from '../lib/forskuddstrekk';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
-import { EMPTY_HOLDINGS, nextHoldingsState, planHoldingsImport, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
+import { EMPTY_HOLDINGS, nextHoldingsState, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { feriepengerSurplus } from '../lib/feriepenger';
 import { calcBsuTaxCredit, bsuDepositedAfterPosting } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
@@ -2642,7 +2642,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // A confirmed holdings import. Only the figures the import carries change: an
   // import with just pension accounts leaves the portfolio as it was.
   const applyHoldingsImport = useCallback((imp: HoldingsImport) => {
-    const plan = planHoldingsImport(imp.accounts);
+    const plan = planHoldingsMerge(holdings, imp);
     setHoldings(prev => nextHoldingsState(prev, imp, format(new Date(), 'yyyy-MM-dd')));
     if (plan.portfolio !== undefined) {
       setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
@@ -2655,7 +2655,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ...(plan.otp !== undefined ? { otpBalance: plan.otp } : {}),
       }));
     }
-  }, []);
+  }, [holdings]);
 
   // Profile is the single source for the pension birth year: setting the birthday
   // writes the derived year through to `pension.birthYear`, so every existing

@@ -94,13 +94,17 @@ export function parseNordnetHoldingsCsv(text: string): Holding[] {
  * Parse several Nordnet CSV files into one import. Files from the same account
  * (its stock table and its fund table) merge into one account.
  */
+const positionKey = (h: Holding) => `${h.kind}|${h.isin ?? ''}|${h.name}`;
+
 export function parseNordnetCsvFiles(files: { name: string; text: string }[]): HoldingsImport {
   const byId = new Map<string, HoldingsAccount>();
   for (const f of files) {
     const holdings = parseNordnetHoldingsCsv(f.text);
     const id = accountIdFromFileName(f.name) ?? f.name;
     const acc = byId.get(id) ?? { id, type: '', target: 'portfolio' as const, holdings: [] };
-    acc.holdings.push(...holdings);
+    // The same export dropped twice ("…csv" and "… (1).csv") must not count twice.
+    const seen = new Set(acc.holdings.map(positionKey));
+    acc.holdings.push(...holdings.filter(h => !seen.has(positionKey(h))));
     byId.set(id, acc);
   }
   return { provider: 'nordnet', accounts: [...byId.values()] };
