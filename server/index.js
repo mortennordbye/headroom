@@ -11,6 +11,7 @@ const { lookupPostnr } = require('./postnummer');
 const { isValidOrgnr, fetchBrreg } = require('./brreg');
 const { createMarketStore, makeMarketGate, parseBatch, parseListing, parseSale, isPastDay } = require('./market');
 const { fetchPolicyRate } = require('./norgesBank');
+const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
 const { startBankSyncSchedule, singleFlight } = require('./bankSync');
@@ -153,6 +154,15 @@ db.exec(`
     p75 REAL,
     fetched_at TEXT NOT NULL,
     PRIMARY KEY (code, year)
+  );
+  CREATE TABLE IF NOT EXISTS price_cache (
+    isin TEXT PRIMARY KEY,
+    symbol TEXT,
+    price REAL,
+    currency TEXT,
+    quote_at TEXT,
+    fetched_at INTEGER,
+    attempt_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS brreg_cache (
     orgnr TEXT PRIMARY KEY,
@@ -1114,6 +1124,66 @@ app.get('/api/brreg/:orgnr', brregLimiter, async (req, res) => {
   const base = { available: true, orgnr, entity: result.entity, fetchedAt: new Date(row.fetchedAt).toISOString(), stale };
   if (!result.accounts) return res.json({ ...base, noAccounts: true });
   res.json({ ...base, accounts: result.accounts });
+});
+
+// Latest prices for the holdings card, by ISIN (server/prices.js). One row per
+// ISIN: the Yahoo ticker (looked up once) and the last price. A price is kept
+// for an hour; when Yahoo fails, the last one is served. A demo instance never
+// calls out and returns no prices.
+const PRICE_TTL_MS = 60 * 60 * 1000;
+const PRICE_COOLDOWN_MS = 15 * 60 * 1000;
+const PRICE_KEEP_MS = 30 * ONE_DAY_MS;
+const MAX_PRICE_ISINS = 50;
+const pricesLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, keyGenerator: globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+const priceGet = db.prepare('SELECT symbol, price, currency, quote_at AS quoteAt, fetched_at AS fetchedAt, attempt_at AS attemptAt FROM price_cache WHERE isin = ?');
+const priceAttempt = db.prepare(
+  'INSERT INTO price_cache (isin, attempt_at) VALUES (?, ?) ON CONFLICT(isin) DO UPDATE SET attempt_at = excluded.attempt_at'
+);
+const priceSymbol = db.prepare('UPDATE price_cache SET symbol = ? WHERE isin = ?');
+const priceStore = db.prepare('UPDATE price_cache SET price = ?, currency = ?, quote_at = ?, fetched_at = ? WHERE isin = ?');
+const priceMiss = db.prepare('UPDATE price_cache SET fetched_at = ? WHERE isin = ?');
+const pricePrune = db.prepare('DELETE FROM price_cache WHERE attempt_at < ?');
+
+/** Refresh one ISIN when its price is old. Returns true when Yahoo failed. */
+async function refreshPrice(isin, now) {
+  const row = priceGet.get(isin);
+  if (row?.fetchedAt != null && now - row.fetchedAt < PRICE_TTL_MS) return false;
+  if (row && now - row.attemptAt < PRICE_COOLDOWN_MS) return true;
+  priceAttempt.run(isin, now);
+  try {
+    let symbol = row?.symbol ?? null;
+    if (!symbol) {
+      symbol = await lookupSymbol(isin);
+      if (!symbol) { priceMiss.run(now, isin); return false; }
+      priceSymbol.run(symbol, isin);
+    }
+    const q = await fetchQuote(symbol);
+    priceStore.run(q.price, q.currency, q.at, now, isin);
+    return false;
+  } catch (err) {
+    // err.reason is a fixed word (timeout, status 503, …), never the ISIN.
+    console.warn('[prices] fetch failed (%s), serving the last price when there is one', String(err?.reason ?? 'error'));
+    return true;
+  }
+}
+
+app.get('/api/prices', pricesLimiter, async (req, res) => {
+  const raw = typeof req.query.isin === 'string' ? req.query.isin : '';
+  const isins = [...new Set(raw.split(',').filter(Boolean))];
+  if (isins.length === 0 || isins.length > MAX_PRICE_ISINS || !isins.every(isValidIsin)) {
+    return res.status(400).json({ error: 'invalid isin list' });
+  }
+  res.set('Cache-Control', 'no-store');
+  if (DEMO_MODE) return res.json({ prices: {}, stale: false });
+  const now = Date.now();
+  const failed = await Promise.all(isins.map((isin) => refreshPrice(isin, now)));
+  pricePrune.run(now - PRICE_KEEP_MS);
+  const prices = {};
+  for (const isin of isins) {
+    const row = priceGet.get(isin);
+    if (row?.price != null) prices[isin] = { price: row.price, currency: row.currency, at: row.quoteAt };
+  }
+  res.json({ prices, stale: failed.some(Boolean) });
 });
 
 // ── Housing-market data (opt-in) ─────────────────────────────────

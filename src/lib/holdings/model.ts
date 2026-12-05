@@ -434,6 +434,46 @@ export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date
 export const holdingsFor = (state: HoldingsState, target: HoldingTarget): { account: HoldingsAccount; holding: Holding }[] =>
   state.accounts.filter(a => a.target === target).flatMap(account => account.holdings.map(holding => ({ account, holding })));
 
+/** A latest price from GET /api/prices: price in `currency`, `at` an ISO time. */
+export interface PriceQuote { price: number; currency: string; at: string }
+
+/** Accounts with today's prices applied, which holdings got one, and the newest price time. */
+export interface HoldingsEstimate {
+  accounts: HoldingsAccount[];
+  priced: ReadonlySet<Holding>;
+  at: string | null;
+}
+
+/**
+ * Value each holding at its latest price: value × latest price / imported
+ * price, so the import's currency rate carries over. A holding keeps its
+ * imported value when it has no ISIN or imported price, the currency differs,
+ * or the price is not newer than the import (older day, or the import day with
+ * the same price). Cost, quantity and cash never change. Display only: never stored.
+ */
+export function estimateHoldings(accounts: HoldingsAccount[], quotes: Record<string, PriceQuote>, importedAt: string | undefined): HoldingsEstimate {
+  const priced = new Set<Holding>();
+  let at: string | null = null;
+  const out = accounts.map(a => ({
+    ...a,
+    holdings: a.holdings.map(h => {
+      const q = h.isin ? quotes[h.isin] : undefined;
+      const last = h.lastPrice;
+      if (!q || h.kind === 'cash' || !importedAt || !h.currency || q.currency !== h.currency) return h;
+      if (!(last !== undefined && last > 0) || !(q.price > 0) || !Number.isFinite(q.price)) return h;
+      const day = q.at.slice(0, 10);
+      if (day < importedAt || (day === importedAt && q.price === last)) return h;
+      const value = h.value * q.price / last;
+      if (!Number.isFinite(value)) return h;
+      const next: Holding = { ...h, value, lastPrice: q.price };
+      priced.add(next);
+      if (!at || q.at > at) at = q.at;
+      return next;
+    }),
+  }));
+  return { accounts: out, priced, at };
+}
+
 /** Value-weighted yearly fund fee in kr and the average percent over funds with a known fee. */
 export function yearlyFundFee(holdings: Holding[]): { kr: number; avgPct: number } | null {
   let kr = 0;

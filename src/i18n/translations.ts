@@ -1691,6 +1691,10 @@ export const translations = {
         colShare: 'Andel',
         colReturn: 'Avkastning',
         staleNote: 'Kursene er fra importdatoen. De oppdateres ikke av seg selv: importer på nytt for ferske tall.',
+        pricesAt: 'kurser {when}',
+        today: 'i dag',
+        estimatedSub: 'Beregnet med dagens kurser · importert {value}',
+        estimatedNote: 'Verdien er beregnet: antall fra siste import × kurs i dag. Kjøp og salg etter importen er ikke med. Importer på nytt for nøyaktige tall.',
       },
       allocation: {
         title: 'Fordeling av investeringer',
@@ -4657,6 +4661,10 @@ export const translations = {
         colShare: 'Share',
         colReturn: 'Return',
         staleNote: 'Prices are from the import date. They do not update by themselves: import again for fresh figures.',
+        pricesAt: 'prices {when}',
+        today: 'today',
+        estimatedSub: 'Estimated at today\'s prices · imported {value}',
+        estimatedNote: 'The value is estimated: units from the last import × today\'s price. Purchases and sales after the import are not included. Import again for exact figures.',
       },
       allocation: {
         title: 'Investment split',
