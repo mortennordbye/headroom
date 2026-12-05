@@ -185,8 +185,9 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
  */
 export function defaultTarget(type: string, name = ''): HoldingTarget {
   const n = name.toLowerCase();
-  if (/\bepk\b/.test(n) || n.includes('egen pensjonskonto')) return 'otp';
   const t = type.toLowerCase();
+  // Only a pension account: a share account named "… EPK" stays a portfolio.
+  if ((t === '' || t.includes('pensjon')) && (/\bepk\b/.test(n) || n.includes('egen pensjonskonto'))) return 'otp';
   if (t.includes('pensjonskapitalbevis') || t.includes('fripolise')) return 'pkb';
   if (t.includes('individuell pensjon') || /\bips\b/.test(t)) return 'ips';
   if (t.includes('egen pensjonskonto')) return 'otp';
@@ -224,8 +225,10 @@ export interface HoldingsPlan {
   portfolio?: number;
   /** Absent with a portfolio when an aksjesparekonto's net deposits are unknown: the gain is then left as it is. */
   unrealizedGain?: number;
-  /** Net deposits of the aksjesparekontoer the gain was taken from, in kr. */
+  /** Net deposits of the aksjesparekontoer the gain was taken from, in kr, and the
+   *  first and last booking day of the transactions they come from. */
   askDeposits?: number;
+  askPeriod?: { from: string; to: string };
   /** True when the gain is left as it is because an aksjesparekonto's net deposits are unknown. */
   gainUnknown?: boolean;
   pkb?: number;
@@ -235,11 +238,23 @@ export interface HoldingsPlan {
 
 export const isAksjesparekonto = (a: Pick<HoldingsAccount, 'type'>): boolean => a.type.toLowerCase().includes('aksjesparekonto');
 
-/** Net deposits of an account, when its transactions are complete up to a day in the month of `date`. */
-function currentNetDeposits(f: AccountFlows | undefined, date: string | undefined): number | null {
-  if (!f || !date || !f.asOf || f.asOf.slice(0, 7) !== date.slice(0, 7)) return null;
+/** Days from `a` to `b` (both YYYY-MM-DD). */
+const daysBetween = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+
+/** A file whose last booking is older than this is taken as an old export. */
+const MAX_FLOWS_AGE_DAYS = 31;
+
+/**
+ * Net deposits of an account, or null when its transactions can't be trusted
+ * to hold every deposit up to `date`: they must be imported on `date` itself
+ * (a deposit after an earlier import would count as gain) and end with a
+ * booking in the last month (an old export misses the newer deposits).
+ * Floored at 0: the deposit basis of an aksjesparekonto can't go below 0.
+ */
+function currentNetDeposits(f: AccountFlows, date: string | undefined): number | null {
+  if (!date || f.asOf !== date || !(daysBetween(f.to, date) <= MAX_FLOWS_AGE_DAYS)) return null;
   const t = accountTotals(f);
-  return t.deposits - t.withdrawals;
+  return Math.max(0, t.deposits - t.withdrawals);
 }
 
 /**
@@ -250,20 +265,25 @@ function currentNetDeposits(f: AccountFlows | undefined, date: string | undefine
  * Other accounts use value minus cost. Null when an aksjesparekonto's net
  * deposits are unknown.
  */
-function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined): { gain: number; askDeposits?: number } | null {
+function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined):
+  { gain: number; askDeposits?: number; askPeriod?: { from: string; to: string } } | null {
   let gain = 0;
   let askDeposits: number | undefined;
+  let askPeriod: { from: string; to: string } | undefined;
   for (const a of accounts) {
     if (a.target !== 'portfolio' || isEmptyAccount(a)) continue;
     const t = sumHoldings(a.holdings);
     if (!isAksjesparekonto(a)) { gain += t.gain; continue; }
     const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
-    const net = currentNetDeposits(f, date);
-    if (net === null) return null;
+    const net = f ? currentNetDeposits(f, date) : null;
+    if (f === undefined || net === null) return null;
     gain += t.value - net;
     askDeposits = (askDeposits ?? 0) + net;
+    askPeriod = askPeriod
+      ? { from: f.from < askPeriod.from ? f.from : askPeriod.from, to: f.to < askPeriod.to ? f.to : askPeriod.to }
+      : { from: f.from, to: f.to };
   }
-  return { gain, askDeposits };
+  return { gain, askDeposits, askPeriod };
 }
 
 export function planHoldingsImport(accounts: HoldingsAccount[], flows: FlowsByAccount = {}, date?: string): HoldingsPlan {
@@ -276,6 +296,7 @@ export function planHoldingsImport(accounts: HoldingsAccount[], flows: FlowsByAc
     else {
       plan.unrealizedGain = Math.round(g.gain);
       if (g.askDeposits !== undefined) plan.askDeposits = Math.round(g.askDeposits);
+      if (g.askPeriod) plan.askPeriod = g.askPeriod;
     }
   }
   if (t.pkb) plan.pkb = Math.round(t.pkb.value);
@@ -355,6 +376,7 @@ export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport, date
     if (plan.gainUnknown) out.gainUnknown = true;
     else out.unrealizedGain = plan.unrealizedGain ?? 0;
     if (plan.askDeposits !== undefined) out.askDeposits = plan.askDeposits;
+    if (plan.askPeriod) out.askPeriod = plan.askPeriod;
   }
   if (touched.has('pkb')) out.pkb = plan.pkb ?? 0;
   if (touched.has('ips')) out.ips = plan.ips ?? 0;

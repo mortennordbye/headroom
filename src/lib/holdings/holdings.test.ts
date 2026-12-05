@@ -99,6 +99,8 @@ describe('defaultTarget', () => {
     expect(defaultTarget('Pensjonskapitalbevis', 'epk passiv')).toBe('otp');
     expect(defaultTarget('Pensjonskapitalbevis', 'PKB')).toBe('pkb');
     expect(defaultTarget('Aksjesparekonto', 'Depot')).toBe('portfolio');
+    expect(defaultTarget('Aksjesparekonto', 'Sparing ved siden av EPK')).toBe('portfolio');
+    expect(defaultTarget('', 'EPK')).toBe('otp');
   });
 });
 
@@ -107,8 +109,8 @@ describe('gain on an aksjesparekonto', () => {
   // Value 292 000, cost 262 000 after a fund switch inside the account.
   const ask: HoldingsAccount = { id: 'ask', type: 'Aksjesparekonto', target: 'portfolio', holdings: [fund(200_000, 180_000), fund(92_000, 82_000)] };
   const depot: HoldingsAccount = { id: 'dep', type: 'Aksje- og fondskonto', target: 'portfolio', holdings: [fund(50_000, 40_000)] };
-  const flows = (asOf: string) => ({ ask: {
-    from: '2021-01-04', to: '2026-12-01', asOf, cancelled: [],
+  const flows = (asOf: string, to = '2026-12-01') => ({ ask: {
+    from: '2021-01-04', to, asOf, cancelled: [],
     rows: [
       { d: '2021-01-04', k: 'in' as const, a: 200_000, key: 'a' },
       { d: '2024-03-01', k: 'in' as const, a: 40_000, key: 'b' },
@@ -118,16 +120,27 @@ describe('gain on an aksjesparekonto', () => {
   } });
 
   it('is value minus net deposits, not value minus cost', () => {
-    expect(planHoldingsImport([ask], flows('2026-12-02'), '2026-12-05'))
-      .toEqual({ portfolio: 292_000, unrealizedGain: 67_000, askDeposits: 225_000 });
+    expect(planHoldingsImport([ask], flows('2026-12-05'), '2026-12-05')).toEqual({
+      portfolio: 292_000, unrealizedGain: 67_000, askDeposits: 225_000, askPeriod: { from: '2021-01-04', to: '2026-12-01' },
+    });
   });
-  it('is unknown without transactions, or with transactions from an earlier month', () => {
-    expect(planHoldingsImport([ask], {}, '2026-12-05')).toEqual({ portfolio: 292_000, gainUnknown: true });
-    expect(planHoldingsImport([ask], flows('2026-11-28'), '2026-12-05')).toEqual({ portfolio: 292_000, gainUnknown: true });
+  it('is unknown without transactions, with transactions imported on an earlier day, or from an old export', () => {
+    const unknown = { portfolio: 292_000, gainUnknown: true };
+    expect(planHoldingsImport([ask], {}, '2026-12-05')).toEqual(unknown);
+    // A deposit after 1 Dec would count as gain.
+    expect(planHoldingsImport([ask], flows('2026-12-01'), '2026-12-05')).toEqual(unknown);
+    // Imported today, but the export ends in June: later deposits are missing.
+    expect(planHoldingsImport([ask], flows('2026-12-05', '2026-06-30'), '2026-12-05')).toEqual(unknown);
+    expect(planHoldingsImport([ask], flows('2026-12-05', '2026-11-04'), '2026-12-05')).toMatchObject({ unrealizedGain: 67_000 });
+  });
+  it('never takes the net deposits below 0', () => {
+    const f = flows('2026-12-05');
+    f.ask.rows.push({ d: '2026-11-20', k: 'out' as const, a: 300_000, key: 'e' });
+    expect(planHoldingsImport([ask], f, '2026-12-05')).toMatchObject({ unrealizedGain: 292_000, askDeposits: 0 });
   });
   it('adds value minus cost for other accounts', () => {
-    expect(planHoldingsImport([ask, depot], flows('2026-12-01'), '2026-12-05'))
-      .toEqual({ portfolio: 342_000, unrealizedGain: 77_000, askDeposits: 225_000 });
+    expect(planHoldingsImport([ask, depot], flows('2026-12-05'), '2026-12-05'))
+      .toMatchObject({ portfolio: 342_000, unrealizedGain: 77_000, askDeposits: 225_000 });
     expect(planHoldingsImport([depot])).toEqual({ portfolio: 50_000, unrealizedGain: 10_000 });
   });
   it('counts the transactions that come in the same import', () => {
