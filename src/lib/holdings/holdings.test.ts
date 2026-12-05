@@ -144,6 +144,23 @@ describe('sanitizeHoldings', () => {
     expect(s.applied).toEqual({ pkb: 3 });
     expect(sanitizeHoldings(null)).toEqual({ accounts: [], history: [] });
   });
+
+  it('keeps valid per-figure dates and drops hostile ones', () => {
+    const s = sanitizeHoldings({
+      accounts: [], history: [],
+      appliedAt: { portfolio: '2026-12-05', pkb: 'yesterday', ips: 5, otp: null, unrealizedGain: '2026-12-05', evil: '2026-01-01' },
+    });
+    expect(s.appliedAt).toEqual({ portfolio: '2026-12-05', unrealizedGain: '2026-12-05' });
+    expect(sanitizeHoldings({ accounts: [], history: [], appliedAt: 'x' }).appliedAt).toBeUndefined();
+    expect(sanitizeHoldings({ accounts: [], history: [], appliedAt: { pkb: 'bad' } }).appliedAt).toBeUndefined();
+  });
+
+  it('reads an old blob without appliedAt', () => {
+    const s = sanitizeHoldings({ provider: 'nordnet', importedAt: '2026-11-01', accounts: [], history: [], applied: { pkb: 3 } });
+    expect(s.applied).toEqual({ pkb: 3 });
+    expect(s.appliedAt).toBeUndefined();
+    expect(s.importedAt).toBe('2026-11-01');
+  });
 });
 
 describe('fees and allocation', () => {
@@ -257,6 +274,21 @@ describe('imports merge by account', () => {
     expect(next.history).toEqual(base.history);
     expect(next.applied?.portfolio).toBe(150);
     expect(holdingsFor(next, 'portfolio')).toHaveLength(2);
+  });
+
+  it('a portfolio-only import after a full import keeps the PKB date', () => {
+    const one: HoldingsImport = { provider: 'nordnet', accounts: [{ id: '1', type: '', target: 'portfolio', holdings: [fund(120, 80)] }] };
+    expect(base.appliedAt).toEqual({ portfolio: '2026-12-01', unrealizedGain: '2026-12-01', pkb: '2026-12-01' });
+    const next = nextHoldingsState(base, one, '2026-12-05');
+    expect(next.importedAt).toBe('2026-12-05');
+    expect(next.appliedAt).toEqual({ portfolio: '2026-12-05', unrealizedGain: '2026-12-05', pkb: '2026-12-01' });
+  });
+
+  it('an old blob without appliedAt gives its figures the old import date on the next import', () => {
+    const old = { ...base, appliedAt: undefined };
+    const one: HoldingsImport = { provider: 'nordnet', accounts: [{ id: '1', type: '', target: 'portfolio', holdings: [fund(120, 80)] }] };
+    const next = nextHoldingsState(sanitizeHoldings(old), one, '2026-12-05');
+    expect(next.appliedAt).toEqual({ portfolio: '2026-12-05', unrealizedGain: '2026-12-05', pkb: '2026-12-01' });
   });
 
   it('a skipped account is removed and its old target recomputed', () => {

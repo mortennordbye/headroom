@@ -204,6 +204,7 @@ function fullPayload(): ExportPayload {
       ] }],
       history: [{ date: '2026-12-05', value: 300, cost: 250 }],
       applied: { portfolio: 300, unrealizedGain: 50 },
+      appliedAt: { portfolio: '2026-12-05', unrealizedGain: '2026-12-05' },
       flows: { '111': {
         from: '2019-03-03', to: '2026-12-01', deposits: 260, withdrawals: 10,
         dividendsByYear: { 2026: 4 }, netDepositsByMonth: { '2026-11': 20 },

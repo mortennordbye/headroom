@@ -60,9 +60,15 @@ export interface HoldingsState {
   history: HoldingsHistoryPoint[];
   /** The figures the last import wrote, so the UI can tell if they still hold. */
   applied?: Partial<Record<Exclude<HoldingTarget, 'skip'>, number>> & { unrealizedGain?: number };
+  /** YYYY-MM-DD of the import that wrote each `applied` figure. Absent in
+   *  blobs saved before it existed; readers then fall back to `importedAt`. */
+  appliedAt?: Partial<Record<AppliedKey, string>>;
   /** Cash-flow summary per account id, from a transactions import. */
   flows?: FlowsByAccount;
 }
+
+export type AppliedKey = keyof NonNullable<HoldingsState['applied']>;
+const APPLIED_KEYS: AppliedKey[] = ['portfolio', 'pkb', 'ips', 'otp', 'unrealizedGain'];
 
 export const EMPTY_HOLDINGS: HoldingsState = { accounts: [], history: [] };
 
@@ -143,10 +149,17 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
   if (isDate(s.importedAt)) out.importedAt = s.importedAt;
   if (s.applied && typeof s.applied === 'object') {
     const applied: HoldingsState['applied'] = {};
-    for (const k of ['portfolio', 'pkb', 'ips', 'otp', 'unrealizedGain'] as const) {
+    for (const k of APPLIED_KEYS) {
       const n = optFinite((s.applied as Record<string, unknown>)[k]); if (n !== undefined) applied[k] = n;
     }
     out.applied = applied;
+  }
+  if (s.appliedAt && typeof s.appliedAt === 'object') {
+    const appliedAt: HoldingsState['appliedAt'] = {};
+    for (const k of APPLIED_KEYS) {
+      const d = (s.appliedAt as Record<string, unknown>)[k]; if (isDate(d)) appliedAt[k] = d;
+    }
+    if (Object.keys(appliedAt).length > 0) out.appliedAt = appliedAt;
   }
   if (s.flows !== undefined) {
     const flows = sanitizeFlows(s.flows);
@@ -267,8 +280,8 @@ export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport): Hol
  * The holdings state after an import on `date` (YYYY-MM-DD), merged by account
  * id with what is stored. When the import changes the portfolio, a history
  * point for the day is written over the merged portfolio, replacing an earlier
- * one from the same day. `applied` keeps the markers of figures the import did
- * not touch.
+ * one from the same day. `applied` and `appliedAt` keep the markers and dates
+ * of figures the import did not touch.
  */
 export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
   const { accounts } = mergeImport(prev, imp);
@@ -286,7 +299,11 @@ export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date
   if (pkb !== undefined) applied.pkb = pkb;
   if (ips !== undefined) applied.ips = ips;
   if (otp !== undefined) applied.otp = otp;
-  return { ...prev, provider: imp.provider, importedAt: date, accounts, history, applied };
+  // A blob from before appliedAt existed: its old figures carry the last import date.
+  const appliedAt: HoldingsState['appliedAt'] = { ...prev.appliedAt };
+  if (prev.importedAt) for (const k of APPLIED_KEYS) if (prev.applied?.[k] !== undefined && !appliedAt[k]) appliedAt[k] = prev.importedAt;
+  for (const k of APPLIED_KEYS) if (plan[k] !== undefined) appliedAt[k] = date;
+  return { ...prev, provider: imp.provider, importedAt: date, accounts, history, applied, appliedAt };
 }
 
 /** Holdings of the accounts that feed a target, for the cards. */

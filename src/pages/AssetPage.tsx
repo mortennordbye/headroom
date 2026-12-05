@@ -415,14 +415,14 @@ const AssetPage: React.FC = () => {
                 value={assets.portfolio}
                 onEdit={() => openAssetEdit(t.portfolio, assets.portfolio, 'portfolio')}
                 formatCurrency={formatCurrency}
-                badge={hist.isLive && <ImportSourceBadge applied={holdings.applied?.portfolio} current={assets.portfolio} />}
+                badge={hist.isLive && <ImportSourceBadge field="portfolio" current={assets.portfolio} />}
               />
               <AssetRow
                 label={t.unrealizedGain}
                 value={assets.unrealizedGain}
                 onEdit={() => openAssetEdit(t.unrealizedGain, assets.unrealizedGain, 'unrealizedGain', true)}
                 formatCurrency={formatCurrency}
-                badge={hist.isLive && <ImportSourceBadge applied={holdings.applied?.unrealizedGain} current={assets.unrealizedGain} />}
+                badge={hist.isLive && <ImportSourceBadge field="unrealizedGain" current={assets.unrealizedGain} />}
               />
               <AssetRow
                 label={t.shieldingDeduction}
@@ -511,7 +511,7 @@ const AssetPage: React.FC = () => {
                     value={pension.pkbBalance ?? 0}
                     onEdit={() => openPensionEdit(t.pkbBalance, pension.pkbBalance ?? 0, 'pkbBalance')}
                     formatCurrency={formatCurrency}
-                    badge={hist.isLive && <ImportSourceBadge applied={holdings.applied?.pkb} current={pension.pkbBalance ?? 0} />}
+                    badge={hist.isLive && <ImportSourceBadge field="pkb" current={pension.pkbBalance ?? 0} />}
                   />
                   {hist.isLive && holdingsFor(holdings, 'pkb').map(({ account, holding }, i) => (
                     <div key={`${account.id}-${i}`} className="flex justify-between gap-3 py-1.5 pl-4 text-[12px] border-b border-[var(--border)]" style={{ color: 'var(--text-2)' }}>
