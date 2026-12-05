@@ -351,7 +351,7 @@ describe('nextHoldingsAfterImport', () => {
     flows: { a: flowsA, b: flowsB },
   };
   const tx = { id: 'a', read: 1, ignored: 0, flows: fl('2026-12-02', '2026-12-04', [['2026-12-03', 'in', 1]]) };
-  const merged = mergeAccountFlows(flowsA, { ...tx.flows, asOf: '2026-12-05' });
+  const merged = mergeAccountFlows(flowsA, { ...tx.flows, asOf: '2026-12-05', fileFrom: tx.flows.from });
   it('a transactions-only import changes only the flows of that account', () => {
     const next = nextHoldingsAfterImport(prev, { provider: 'nordnet', accounts: [], transactions: [tx] }, '2026-12-05');
     expect(next).toEqual({ ...prev, flows: { a: merged, b: flowsB } });
