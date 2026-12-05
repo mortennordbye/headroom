@@ -45,7 +45,7 @@ export default function PensionHistoryChart() {
           <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis dataKey="month" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
-            <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={52} domain={['auto', 'auto']} />
+            <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={64} domain={['auto', 'auto']} />
             <Tooltip content={<ChartTooltip valueFormatter={formatCurrency} labelFormatter={(l) => String(l)} />} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Line isAnimationActive={!reduced} name={c.otpLine} type="monotone" dataKey="otp" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} />

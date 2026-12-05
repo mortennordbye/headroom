@@ -174,6 +174,12 @@ in git and the CHANGELOG, not here.
 
 ## Budget and savings UI
 
+- **Y-axis labels cut off on six-digit charts.** `formatCurrencyShort` writes "220 000 kr", which
+  does not fit `width={52}`, so the first digit is lost. Fixed on the pension history chart
+  (64). **Why deferred**: found during the holdings import; the other charts were not in that
+  change. **Unblock**: widen them, or measure the widest tick. **Where**:
+  `src/components/charts/SavingsHistoryChart.tsx`, `PaydownVsPlanChart.tsx`,
+  `DebtPaydownVsPlanChart.tsx`.
 - **Two small transaction-log issues from the #443 review.** (1) With no days in `dailyData`
   the end-of-period balance shows 0 in the negative colour (`undefined >= 0`), at both footers.
   (2) CSV export revokes the blob URL right after `a.click()`, which some browsers may do before
