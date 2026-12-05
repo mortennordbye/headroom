@@ -35,7 +35,7 @@ export function parseNordnetNumber(s: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-function splitRow(line: string, sep: string): string[] {
+export function splitRow(line: string, sep: string): string[] {
   // Nordnet does not quote fields, but strip a pair of quotes if one appears.
   return line.split(sep).map(c => {
     const t = c.trim();

@@ -2,6 +2,7 @@
 // sanitizer for it, and the pure step that turns an import into new figures.
 // Provider parsers (nordnetCsv, nordnetLink) produce a `HoldingsImport`; the
 // import modal shows it, and `planHoldingsImport` computes what changes.
+import { sanitizeFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
 
 export type HoldingKind = 'fund' | 'stock' | 'cash' | 'other';
 
@@ -59,6 +60,8 @@ export interface HoldingsState {
   history: HoldingsHistoryPoint[];
   /** The figures the last import wrote, so the UI can tell if they still hold. */
   applied?: Partial<Record<Exclude<HoldingTarget, 'skip'>, number>> & { unrealizedGain?: number };
+  /** Cash-flow summary per account id, from a transactions import. */
+  flows?: FlowsByAccount;
 }
 
 export const EMPTY_HOLDINGS: HoldingsState = { accounts: [], history: [] };
@@ -67,6 +70,8 @@ export const EMPTY_HOLDINGS: HoldingsState = { accounts: [], history: [] };
 export interface HoldingsImport {
   provider: string;
   accounts: HoldingsAccount[];
+  /** Per-account summaries from a transactions export, when one was given. */
+  transactions?: TransactionsSummary[];
 }
 
 const MAX_ACCOUNTS = 50;
@@ -142,6 +147,10 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
       const n = optFinite((s.applied as Record<string, unknown>)[k]); if (n !== undefined) applied[k] = n;
     }
     out.applied = applied;
+  }
+  if (s.flows !== undefined) {
+    const flows = sanitizeFlows(s.flows);
+    if (Object.keys(flows).length > 0) out.flows = flows;
   }
   return out;
 }
@@ -332,4 +341,29 @@ export function returnPct(holdings: Holding[]): number | null {
   const invested = holdings.filter(h => h.kind !== 'cash');
   const { cost, gain } = sumHoldings(invested);
   return cost > 0 ? (gain / cost) * 100 : null;
+}
+
+/**
+ * The holdings state with an import's transaction summaries stored. A later
+ * summary for an account replaces the earlier one; other accounts keep theirs.
+ * Nothing else changes, so a transactions-only import leaves the holdings and
+ * figures as they were.
+ */
+export function nextHoldingsFlows(prev: HoldingsState, imp: Pick<HoldingsImport, 'transactions'>): HoldingsState {
+  if (!imp.transactions || imp.transactions.length === 0) return prev;
+  // fromEntries keeps an id like "__proto__" as plain data.
+  const flows = Object.fromEntries([
+    ...Object.entries(prev.flows ?? {}),
+    ...imp.transactions.map(tx => [tx.id, tx.flows] as const),
+  ]);
+  return { ...prev, flows };
+}
+
+/**
+ * The full step for a confirmed import: holdings (when the import has accounts)
+ * and then the transaction summaries. Stored flows survive a holdings-only import.
+ */
+export function nextHoldingsAfterImport(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
+  const base = imp.accounts.length > 0 ? nextHoldingsState(prev, imp, date) : prev;
+  return nextHoldingsFlows(base, imp);
 }

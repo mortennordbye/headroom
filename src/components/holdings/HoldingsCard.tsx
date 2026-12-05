@@ -14,6 +14,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
   accountLabel, changeSinceLastImport, holdingsFor, returnPct, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
+import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
 
 const PROVIDER_NAME: Record<string, string> = { nordnet: 'Nordnet' };
@@ -54,6 +55,22 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
     [holdings.history, dateLocale],
   );
   const rows = useMemo(() => [...items].sort((a, b) => b.holding.value - a.holding.value), [items]);
+  // Cash-flow tiles, over the portfolio accounts a transactions import covers.
+  const flowTiles = useMemo(() => {
+    const flows = holdings.flows ?? {};
+    const accounts = holdings.accounts.filter(a => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
+    const ids = accounts.map(a => a.id);
+    const net = netDeposits(flows, ids);
+    if (!net) return null;
+    const value = sumHoldings(accounts.flatMap(a => a.holdings)).value;
+    const now = new Date();
+    return {
+      net,
+      total: totalReturn(value, net.amount),
+      dividends: dividendsInYear(flows, ids, now.getFullYear()),
+      saving: avgMonthlySaving(flows, ids, now),
+    };
+  }, [holdings.flows, holdings.accounts]);
 
   if (items.length === 0) return null;
 
@@ -127,6 +144,20 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
           />
         </div>
       </div>
+
+      {flowTiles && (
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          <Tile label={c.netDeposits} value={formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
+          <Tile
+            label={c.totalReturn}
+            value={flowTiles.total === null ? '—' : signed(flowTiles.total)}
+            sub={c.totalReturnSub.replace('{date}', format(parseISO(flowTiles.net.from), 'd. MMMM yyyy', { locale: dateLocale }))}
+            tone={flowTiles.total === null ? undefined : flowTiles.total >= 0 ? 'positive' : 'negative'}
+          />
+          <Tile label={c.dividends} value={formatCurrencyShort(flowTiles.dividends ?? 0)} sub={c.dividendsSub} />
+          <Tile label={c.saving} value={flowTiles.saving === null ? '—' : formatCurrencyShort(flowTiles.saving)} sub={c.savingSub} />
+        </div>
+      )}
 
       <div>
         <div className="text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>{c.positionsTitle}</div>

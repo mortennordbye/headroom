@@ -18,7 +18,7 @@ import { markGainReview } from '../lib/gainReview';
 import { calcTaxByRegion, IPS_MAX_DEDUCTION } from '../lib/norwegianTax';
 import { cardNetForMonth, type TaxCard } from '../lib/forskuddstrekk';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
-import { EMPTY_HOLDINGS, nextHoldingsState, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
+import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { feriepengerSurplus } from '../lib/feriepenger';
 import { calcBsuTaxCredit, bsuDepositedAfterPosting } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
@@ -2643,7 +2643,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // import with just pension accounts leaves the portfolio as it was.
   const applyHoldingsImport = useCallback((imp: HoldingsImport) => {
     const plan = planHoldingsMerge(holdings, imp);
-    setHoldings(prev => nextHoldingsState(prev, imp, format(new Date(), 'yyyy-MM-dd')));
+    setHoldings(prev => nextHoldingsAfterImport(prev, imp, format(new Date(), 'yyyy-MM-dd')));
     if (plan.portfolio !== undefined) {
       setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
     }

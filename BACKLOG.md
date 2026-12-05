@@ -289,11 +289,12 @@ in git and the CHANGELOG, not here.
 
 ## Holdings import
 
-- **Nordnet transactions (step 2).** The transactions CSV (Transaksjoner, Eksporter CSV) gives
-  deposits, buys, sales and dividends, for net deposits, total return and dividends this year.
-  **Why deferred**: holdings first, agreed in the plan. **Unblock**: a parser for the 30-column
-  transactions export (UTF-16, tab, decimal comma) and the four tiles from the mockup.
-  **Where**: `src/lib/holdings/`, `src/components/holdings/HoldingsCard.tsx`.
+- **Check the transactions parser against a real Nordnet export.** The header names, the sign
+  of Beløp and the type keywords come from public descriptions, not a real file. Securities
+  moved in from another broker (Beløp 0) do not count as deposits, so "Total avkastning" is too
+  high for such an account. **Why deferred**: no real file was available. **Unblock**: one real
+  "Eksporter CSV" file from Transaksjoner; adjust `TRANSACTION_KEYWORDS` and the column names.
+  **Where**: `src/lib/holdings/nordnetTransactions.ts`.
 - **More providers.** Only Nordnet is supported; the picker shows "Annen leverandør" as coming.
   **Unblock**: a sample export from another broker, then a parser that returns a
   `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,

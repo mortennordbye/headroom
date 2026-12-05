@@ -3,6 +3,7 @@ import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_COMPANY_MODEL } from './companyCost';
 import type { HoldingsState } from './holdings/model';
+import type { AccountFlows } from './holdings/flows';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 
 /**
@@ -483,7 +484,8 @@ export function getDemoData(): Partial<ExportPayload> {
 }
 
 // Broker holdings that add up to the demo portfolio (285 000 kr, gain 62 000 kr)
-// and the demo PKB balance, with one import a month for the last half year.
+// and the demo PKB balance, with one import a month for the last half year, and
+// a transactions summary for the portfolio account (net deposits 221 000 kr).
 function demoHoldings(now: Date): HoldingsState {
   const day = (monthsBack: number) => {
     const d = new Date(now.getFullYear(), now.getMonth() - monthsBack, Math.min(now.getDate(), 28));
@@ -519,5 +521,20 @@ function demoHoldings(now: Date): HoldingsState {
     ],
     history,
     applied: { portfolio: 285000, unrealizedGain: 62000, pkb: 74300 },
+    flows: { 'demo-ask': demoFlows(now, day(0)) },
   };
+}
+
+// A monthly saving of 2 500 kr for two years, one extra deposit and one
+// withdrawal, and dividends that grow a little each year.
+function demoFlows(now: Date, to: string): AccountFlows {
+  const netDepositsByMonth: Record<string, number> = {};
+  for (let k = 1; k <= 24; k++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    netDepositsByMonth[key] = k === 4 ? 5000 : k === 9 ? -3000 : 2500;
+  }
+  const dividendsByYear: Record<string, number> = {};
+  for (let y = 2019; y <= now.getFullYear(); y++) dividendsByYear[String(y)] = 800 + 300 * (y - 2019);
+  return { from: '2019-03-03', to, deposits: 236000, withdrawals: 15000, dividendsByYear, netDepositsByMonth };
 }

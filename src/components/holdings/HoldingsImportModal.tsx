@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
+import { dateFnsLocale } from '../../i18n/locale';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -8,7 +10,10 @@ import {
   accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
-import { decodeCsvBytes, parseNordnetCsvFiles, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
+import { decodeCsvBytes, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
+import {
+  isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
+} from '../../lib/holdings/nordnetTransactions';
 import { buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
 
 type Step = 'pick' | 'fetch' | 'review';
@@ -27,7 +32,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   initial?: HoldingsImport | null;
   initialError?: string | null;
 }) {
-  const { t, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport } = useFinance();
+  const { t, lang, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport } = useFinance();
   const h = t.holdings;
   const m = h.modal;
 
@@ -58,14 +63,15 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     for (const f of list) {
       const text = decodeCsvBytes(new Uint8Array(await f.arrayBuffer()));
       try {
-        parseNordnetHoldingsCsv(text);
+        if (isNordnetTransactionsCsv(text)) parseNordnetTransactionsCsv(text, f.name);
+        else parseNordnetHoldingsCsv(text);
       } catch {
         setError(m.csvError.replace('{file}', f.name));
         return;
       }
       read.push({ name: f.name, text });
     }
-    setImp(withKnownAccounts(parseNordnetCsvFiles(read), holdings));
+    setImp(withKnownAccounts(parseNordnetExportFiles(read), holdings));
     setFromCsv(true);
     setStep('review');
   };
@@ -91,6 +97,15 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
   }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain]);
+
+  const transactions = imp?.transactions ?? [];
+  const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
+  const dateLocale = dateFnsLocale(lang);
+  const longDate = (d: string) => format(parseISO(d), 'd. MMM yyyy', { locale: dateLocale });
+  const txLabel = (id: string) => {
+    const known = imp?.accounts.find(a => a.id === id) ?? holdings.accounts.find(a => a.id === id);
+    return accountLabel(known ?? { id, type: '' }, m.accountFallback);
+  };
 
   const apply = () => {
     if (!imp) return;
@@ -188,6 +203,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
                 <li>{m.csvStep1}</li>
                 <li>{m.csvStep2}</li>
                 <li>{m.csvStep3}</li>
+                <li>{m.csvStep4}</li>
               </ol>
               <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" multiple className="hidden" onChange={(e) => { if (e.target.files) void readFiles(e.target.files); e.target.value = ''; }} />
               <button
@@ -216,8 +232,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
       {step === 'review' && imp && (
         <>
-          {stepLabel(3, `${m.reviewTitle} · ${m.accountsRead.replace('{n}', String(imp.accounts.length))}`)}
-          {fromCsv && <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.csvTypeHint}</p>}
+          {stepLabel(3, imp.accounts.length > 0 ? `${m.reviewTitle} · ${m.accountsRead.replace('{n}', String(imp.accounts.length))}` : m.reviewTitle)}
+          {fromCsv && imp.accounts.length > 0 && <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.csvTypeHint}</p>}
           <div className="space-y-2">
             {imp.accounts.map(a => {
               const empty = isEmptyAccount(a);
@@ -248,9 +264,31 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
             })}
           </div>
 
+          {transactions.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.transactionsTitle}</div>
+              {transactions.map(tx => {
+                const div = Object.values(tx.flows.dividendsByYear).reduce((s, v) => s + v, 0);
+                return (
+                  <div key={tx.id} className="rounded-[6px] border px-3 py-2.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-card)' }}>
+                    <span className="block text-[13px] font-semibold text-[var(--text-1)] [overflow-wrap:anywhere]">{txLabel(tx.id)}</span>
+                    <span className="block text-[11px]" style={{ color: 'var(--text-3)' }}>
+                      {m.txRead.replace('{n}', String(tx.read)).replace('{from}', longDate(tx.flows.from)).replace('{to}', longDate(tx.flows.to))}
+                    </span>
+                    <span className="block text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
+                      {m.txSummary.replace('{net}', formatCurrencyShort(tx.flows.deposits - tx.flows.withdrawals)).replace('{div}', formatCurrencyShort(div))}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.changes}</div>
-            {changes.length === 0 ? (
+            {txOnly ? (
+              <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.txOnly}</p>
+            ) : changes.length === 0 ? (
               <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.noChanges}</p>
             ) : changes.map(r => (
               <div key={r.label} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-center text-[13px]">
@@ -261,10 +299,10 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
               </div>
             ))}
           </div>
-          <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{m.reviewNote}</p>
+          {!txOnly && <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{m.reviewNote}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setStep('fetch')}>{m.back}</Button>
-            <Button variant="primary" size="sm" onClick={apply} disabled={changes.length === 0}>{m.apply}</Button>
+            <Button variant="primary" size="sm" onClick={apply} disabled={changes.length === 0 && !txOnly}>{m.apply}</Button>
           </div>
         </>
       )}
