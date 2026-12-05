@@ -61,7 +61,9 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   const options = useMemo<{ v: string; l: string; invalid?: boolean }[]>(() => [
     { v: 'bufferAccount', l: t.expenseDestination.buffer },
     { v: 'portfolio', l: t.expenseDestination.portfolio },
-    { v: 'bsu', l: t.expenseDestination.bsu },
+    // A used BSU is closed. A row that still points at it keeps the option, marked invalid.
+    ...(!assets.bsuUsed ? [{ v: 'bsu', l: t.expenseDestination.bsu }]
+      : savingsAllocations.some(a => a.destinationKind === 'bsu') ? [{ v: 'bsu', l: t.expenseDestination.bsuUsed, invalid: true }] : []),
     ...savingsAccounts.map(s => ({ v: `savingsAccount:${s.id}`, l: `${t.expenseDestination.savings}: ${s.name}` })),
     // A first-time buyer has no mortgage. A row that still points at one (set
     // up as a homeowner) keeps the option, marked invalid, like a revolving debt.
@@ -81,7 +83,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
         l: `${t.expenseDestination.debt}: ${d.name}${d.revolving ? ` (${t.savingsAllocation.notCountedRevolving})` : ''}`,
         invalid: !!d.revolving,
       })),
-  ], [t, savingsAccounts, debts, housingMode, savingsAllocations]);
+  ], [t, savingsAccounts, debts, housingMode, savingsAllocations, assets.bsuUsed]);
 
   // The pot is the WHOLE savings target, not the slice still uncommitted.
   // `recommendedInvestment` is the target minus what is already automated, so

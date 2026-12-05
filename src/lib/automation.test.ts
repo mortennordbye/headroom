@@ -195,6 +195,13 @@ describe('computeAutomationPostings — amortization-aware paydown', () => {
     expect(computeAutomationPostings([m], s, '2026-07')).toHaveLength(0);
   });
 
+  it('skips a BSU rule once the BSU is used (the account is closed)', () => {
+    const b = rule({ id: 'b1', targetKind: 'bsu', savingsAccountId: undefined, amount: 2000, lastPostedMonth: '2026-06' });
+    expect(computeAutomationPostings([b], state({ bsuUsed: true }), '2026-07')).toHaveLength(0);
+    const [p] = computeAutomationPostings([b], state(), '2026-07');
+    expect(p.newBalance).toBe(52_000);
+  });
+
   it('transitioning: a mortgage payment accrues interest at the current loan\'s rate', () => {
     const m = currentMortgage(
       'transitioning',

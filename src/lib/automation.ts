@@ -86,6 +86,8 @@ export interface AutomationState {
   /** By debtId; rate is annual %. `revolving` marks a card cleared every month. */
   debts: Record<string, { balance: number; rate: number; revolving?: boolean }>;
   housingMode: HousingMode;
+  /** The BSU is used (`assets.bsuUsed`): the account is closed, so a BSU rule posts nothing. */
+  bsuUsed?: boolean;
 }
 
 /** The user's share (0..1) of the joint mortgage in `month`. */
@@ -254,6 +256,7 @@ export function computeAutomationPostings(
       newBalance = Math.round(savings[rule.savingsAccountId] + added);
       savings[rule.savingsAccountId] = newBalance;
     } else if (isScalarTarget(rule.targetKind)) {
+      if (rule.targetKind === 'bsu' && state.bsuUsed) continue; // a used BSU is closed
       // A single named scalar (emergency fund, portfolio, BSU, OTP, IPS) — grows
       // like a savings account, no id needed.
       newBalance = Math.round(scalars[rule.targetKind] + added);

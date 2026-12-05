@@ -130,6 +130,10 @@ describe('calcBsuTaxCredit', () => {
   it('is zero for a homeowner', () => {
     expect(calcBsuTaxCredit(27_500, { age: 25, ownsHome: true })).toBe(0);
   });
+  it('is zero once the BSU is used (closed, no new one can be opened)', () => {
+    expect(calcBsuTaxCredit(27_500, { age: 25, ownsHome: false, used: true })).toBe(0);
+    expect(calcBsuTaxCredit(27_500, { age: 25, ownsHome: false, used: false })).toBe(2_750);
+  });
   it('is zero past the age limit (through the year you turn 33)', () => {
     expect(calcBsuTaxCredit(27_500, { age: 33, ownsHome: false })).toBe(2_750);
     expect(calcBsuTaxCredit(27_500, { age: 34, ownsHome: false })).toBe(0);

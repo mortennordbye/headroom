@@ -344,7 +344,7 @@ const BudgetPage: React.FC = () => {
       return row.account ? `${t.expenseDestination.savings}: ${row.account.name}` : t.budgetPage.savingAccountMissing;
     }
     if (sv.destinationKind === 'bufferAccount') return t.expenseDestination.buffer;
-    if (sv.destinationKind === 'bsu') return t.expenseDestination.bsu;
+    if (sv.destinationKind === 'bsu') return assets.bsuUsed ? t.budgetPage.savingBsuUsed : t.expenseDestination.bsu;
     return t.expenseDestination.portfolio;
   };
 
@@ -562,6 +562,8 @@ const BudgetPage: React.FC = () => {
           const row = savingRow(sv, goals, assets, savingsBalanceAssets);
           const { Icon, color } = SAVING_KIND_STYLE[row.kind];
           const target = savingTargetLabel(sv, row);
+          // A saving still pointing at a used (closed) BSU moves nothing: say so.
+          const bsuClosed = sv.destinationKind === 'bsu' && !!assets.bsuUsed;
           const icon = <Icon size={12} strokeWidth={2.25} className="shrink-0 mt-[3px]" style={{ color }} aria-hidden />;
           return (
           <div key={sv.id} className="py-4 border-b border-[var(--border)] last:border-0">
@@ -610,10 +612,10 @@ const BudgetPage: React.FC = () => {
             {/* Where it goes, and what was there in the month on screen. A goal
                 pot names its goals (the account stays in the tooltip and for
                 screen readers); the balance is left out when it isn't known. */}
-            <div className="mt-1 pl-5 flex items-baseline justify-between gap-2 text-[10px]" style={{ color: row.accountMissing ? 'var(--negative)' : 'var(--text-3)' }}>
+            <div className="mt-1 pl-5 flex items-baseline justify-between gap-2 text-[10px]" style={{ color: row.accountMissing ? 'var(--negative)' : bsuClosed ? 'var(--warning)' : 'var(--text-3)' }}>
               <span className="flex items-center gap-1 uppercase tracking-wider min-w-0" title={target}>
                 <span aria-hidden>→</span>
-                <span className={row.accountMissing ? undefined : 'truncate'}>
+                <span className={row.accountMissing || bsuClosed ? undefined : 'truncate'}>
                   {row.goals.length ? t.budgetPage.savingGoalPot.replace('{goal}', goalNamesLabel(row.goals)) : target}
                 </span>
                 {row.goals.length > 0 && <span className="sr-only">({target})</span>}

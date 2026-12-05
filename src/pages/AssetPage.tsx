@@ -11,6 +11,7 @@ import {
   Shield,
   Briefcase,
   Plus,
+  Check,
   Trash2,
 } from 'lucide-react';
 import {
@@ -77,6 +78,7 @@ const AssetPage: React.FC = () => {
     assets: liveAssets,
     updateAsset,
     setBsuTotalDeposited,
+    setBsuUsed,
     addSavingsAccount,
     updateSavingsAccount,
     removeSavingsAccount,
@@ -168,6 +170,7 @@ const AssetPage: React.FC = () => {
     // confirms — matching fixed expenses, goals and debts — rather than deleting
     // instantly.
     const [pendingSavingsDelete, setPendingSavingsDelete] = useState<string | null>(null);
+    const [confirmBsuUsed, setConfirmBsuUsed] = useState(false);
 
     // Projection legend is click-to-toggle: clicking a bucket hides/shows its
     // area so the user can isolate one series (e.g. stocks vs house).
@@ -481,6 +484,25 @@ const AssetPage: React.FC = () => {
               <SectionLabel>{t.cashReserves}</SectionLabel>
             </div>
             <div className="space-y-0">
+              {/* A used BSU is closed: one row with an undo, nothing to edit. */}
+              {hist.isLive && liveAssets.bsuUsed ? (
+                <div className="flex justify-between items-center gap-3 py-3.5 border-b border-[var(--border)]">
+                  <span className="text-[13px] font-medium text-[var(--text-2)]">{t.bsu}</span>
+                  <span className="flex items-center gap-2.5 shrink-0">
+                    <span className="text-[12px] rounded-[6px] border border-[var(--border)] px-2 py-0.5 text-[var(--text-2)]">
+                      {t.assetPage.bsuUsedTag}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBsuUsed(false)}
+                      className="text-[12px] font-medium transition-colors"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {t.assetPage.bsuUsedUndo}
+                    </button>
+                  </span>
+                </div>
+              ) : (<>
               <AssetRow
                 label={t.bsu}
                 value={assets.bsu}
@@ -536,6 +558,17 @@ const AssetPage: React.FC = () => {
                   </p>
                 </div>
               )}
+              {hist.isLive && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmBsuUsed(true)}
+                  className="flex items-center gap-1.5 py-3 text-[12px] font-medium transition-colors border-b border-[var(--border)] w-full"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <Check size={13} /> {t.assetPage.bsuMarkUsed}
+                </button>
+              )}
+              </>)}
               {savingsAccounts.map(acc => (
                 <SavingsAccountRow
                   key={acc.id}
@@ -882,6 +915,17 @@ const AssetPage: React.FC = () => {
           cancelLabel={t.cancel}
           onConfirm={() => { removeSavingsAccount(pendingSavingsDelete); setPendingSavingsDelete(null); }}
           onCancel={() => setPendingSavingsDelete(null)}
+        />
+      )}
+      {confirmBsuUsed && (
+        <ConfirmModal
+          title={t.assetPage.bsuUsedConfirmTitle}
+          message={t.assetPage.bsuUsedConfirmMsg}
+          confirmLabel={t.assetPage.bsuUsedConfirm}
+          cancelLabel={t.cancel}
+          danger={false}
+          onConfirm={() => { setBsuUsed(true); setConfirmBsuUsed(false); }}
+          onCancel={() => setConfirmBsuUsed(false)}
         />
       )}
     </div>

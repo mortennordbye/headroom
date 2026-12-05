@@ -43,7 +43,9 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
   const targetOptions = [
     { v: 'bufferAccount', l: t.expenseDestination.buffer },
     { v: 'portfolio', l: t.expenseDestination.portfolio },
-    { v: 'bsu', l: t.expenseDestination.bsu },
+    // A used BSU is closed: offered only to a saving that already points at it.
+    ...(!assets.bsuUsed ? [{ v: 'bsu', l: t.expenseDestination.bsu }]
+      : saving?.destinationKind === 'bsu' ? [{ v: 'bsu', l: t.expenseDestination.bsuUsed }] : []),
     ...accounts.map(a => ({ v: `savingsAccount:${a.id}`, l: `${t.expenseDestination.savings}: ${a.name}` })),
   ];
 
