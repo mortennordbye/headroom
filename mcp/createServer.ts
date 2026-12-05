@@ -7,6 +7,7 @@ import { registerReadTools } from './tools/read';
 import { registerWriteTools } from './tools/write';
 import { registerMarketTools, syncMarketTools } from './tools/market';
 import { registerBankTools } from './tools/bank';
+import { registerHoldingsTools } from './tools/holdings';
 
 /**
  * The server plus a `syncOptIn` that shows or hides the opt-in tool groups
@@ -17,6 +18,7 @@ export function createServer(): { server: McpServer; syncOptIn: () => Promise<vo
   registerReadTools(server);
   registerWriteTools(server);
   registerBankTools(server);
+  registerHoldingsTools(server);
   const marketTools = registerMarketTools(server);
   for (const t of marketTools) t.disable();
   return { server, syncOptIn: async () => { await syncMarketTools(marketTools); } };
