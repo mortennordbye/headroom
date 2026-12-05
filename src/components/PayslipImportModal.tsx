@@ -143,19 +143,23 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
 
   // Each month's reimbursement lines matched to open outlays, oldest month
   // first, so a row paid back by one payslip is not offered to the next. The
-  // ledger after every match is what the import saves.
+  // ledger after every match is what the import saves. Keyed on the months,
+  // pay dates and lines only, so typing a figure does not rerun the search.
+  const refundKey = JSON.stringify(validRows
+    .filter(r => r.reimbursements)
+    .map(r => [r.month, r.payDate ?? `${r.month}-31`, r.reimbursements] as const)
+    .sort((a, b) => a[0].localeCompare(b[0])));
   const refunds = useMemo(() => {
     let txs = dailyTransactions;
-    const byMonth = new Map<string, PayslipRefundResult>();
-    const months = [...validRows].filter(r => r.reimbursements).sort((a, b) => a.month.localeCompare(b.month));
-    for (const r of months) {
-      const payDate = r.payDate?.startsWith(r.month) ? r.payDate : `${r.month}-31`;
-      const applied = applyPayslipRefunds(txs, r.reimbursements ?? [], r.month, payDate);
+    const byMonth = new Map<string, PayslipRefundResult & { reopened: number }>();
+    const months = JSON.parse(refundKey) as [string, string, PayslipReimbursement[]][];
+    for (const [month, payDate, lines] of months) {
+      const applied = applyPayslipRefunds(txs, lines, month, payDate);
       txs = applied.txs;
-      byMonth.set(r.month, applied.result);
+      byMonth.set(month, { ...applied.result, reopened: applied.reopened.length });
     }
     return { txs, byMonth };
-  }, [dailyTransactions, validRows]);
+  }, [dailyTransactions, refundKey]);
 
   const doImport = () => {
     if (refunds.txs !== dailyTransactions) setDailyTransactions(refunds.txs);
@@ -193,7 +197,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
   // pay back, and the lines left for the user to mark.
   const refundSummary = (month: string) => {
     const res = refunds.byMonth.get(month);
-    if (!res || (res.matched.length === 0 && res.unmatched.length === 0)) return null;
+    if (!res || (res.matched.length === 0 && res.unmatched.length === 0 && res.reopened === 0)) return null;
     const byId = new Map(dailyTransactions.map(tx => [tx.id, tx]));
     const rows = res.matched.flatMap(m => m.ids.map(id => ({ tx: byId.get(id), ref: m.ref })))
       .filter((x): x is { tx: NonNullable<typeof x.tx>; ref: string } => !!x.tx);
@@ -225,6 +229,11 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
             {'· '}{im.refundsUnmatched
               .replace('{n}', String(res.unmatched.length))
               .replace('{amount}', formatCurrency(sum(res.unmatched.map(l => (Number.isFinite(l.amount) ? l.amount : 0)))))}
+          </div>
+        )}
+        {res.reopened > 0 && (
+          <div className="pl-5 text-[11.5px]" style={{ color: 'var(--warning)' }}>
+            {'· '}{im.refundsReopened.replace('{n}', String(res.reopened))}
           </div>
         )}
       </div>

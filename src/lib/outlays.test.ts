@@ -336,6 +336,13 @@ describe('matchPayslipRefunds', () => {
     // No set adds up: the search ends cleanly.
     expect(matchPayslipRefunds(fewer, [line('X', 99_999)], '2026-11-20').unmatched).toHaveLength(1);
   });
+
+  it('ends at once when the candidates together are less than the line', () => {
+    const rows = Array.from({ length: MAX_COMBO_CANDIDATES }, (_, i) => open(`r${i}`, 1));
+    const t0 = performance.now();
+    expect(matchPayslipRefunds(rows, [line('X', 21)], '2026-11-20').unmatched).toHaveLength(1);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
 });
 
 describe('outlayAdjustedIncomes with payslip reimbursement lines', () => {
@@ -402,6 +409,12 @@ describe('applyPayslipRefunds', () => {
     // A changed slip for the month opens the row it no longer pays back.
     const changed = applyPayslipRefunds(first.txs, [{ ref: '14-2026', amount: 99 }], '2026-11', '2026-11-20');
     expect(openOutlays(changed.txs).map((r) => r.id)).toEqual(['a']);
+    expect(changed.reopened).toEqual(['a']);
+    expect(again.reopened).toEqual([]);
+    // No lines: only reopens.
+    const none = applyPayslipRefunds(first.txs, [], '2026-11', '2026-11-20');
+    expect(none.reopened).toEqual(['a']);
+    expect(openOutlays(none.txs)).toHaveLength(2);
   });
 
   it('leaves manual marks and other months alone', () => {

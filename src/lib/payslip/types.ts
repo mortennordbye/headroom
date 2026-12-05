@@ -40,7 +40,8 @@ export interface ParsedPayslip {
    * Expense reimbursements paid with this salary, one per line on the slip
    * (Tripletex: «Ansattutlegg nummer X» + «Gjeld til ansatte … amount»). They
    * are part of `net`. Empty when the slip lists none; null when the parser
-   * does not read such lines (Visma), so the budget keeps its fallback there.
+   * does not read such lines (Visma) or cannot read them with certainty, so
+   * the budget keeps its fallback there.
    */
   reimbursements: PayslipReimbursement[] | null;
 }

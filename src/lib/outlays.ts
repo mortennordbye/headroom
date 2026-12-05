@@ -411,26 +411,30 @@ export function matchPayslipRefunds(
  * A payslip for `month` applied to the ledger: the outlays an earlier import of
  * that month marked refunded are opened again (a re-import starts over), then
  * the lines are matched (`matchPayslipRefunds`) and the matched rows marked
- * refunded in `month` with source 'payslip'. Returns the same array when
- * nothing changes.
+ * refunded in `month` with source 'payslip'. `reopened` lists the earlier
+ * matches that are open again afterwards (not matched this time). With no
+ * lines it only reopens. Returns the same array when nothing changes.
  */
 export function applyPayslipRefunds(
   txs: DailyTransaction[],
   lines: PayslipReimbursement[],
   month: string,
   payDate: string,
-): { txs: DailyTransaction[]; result: PayslipRefundResult } {
+): { txs: DailyTransaction[]; result: PayslipRefundResult; reopened: string[] } {
   const earlier = txs
     .filter((tx) => isRefundedOutlay(tx) && tx.outlayRefund.month === month && tx.outlayRefund.source === 'payslip')
     .map((tx) => tx.id);
-  const reopened = clearOutlayRefund(txs, earlier);
-  const result = matchPayslipRefunds(reopened, lines, payDate);
-  const marked = markOutlaysRefunded(reopened, result.matched.flatMap((m) => m.ids), month, 'payslip');
+  const cleared = clearOutlayRefund(txs, earlier);
+  const result = matchPayslipRefunds(cleared, lines, payDate);
+  const matchedIds = result.matched.flatMap((m) => m.ids);
+  const marked = markOutlaysRefunded(cleared, matchedIds, month, 'payslip');
+  const again = new Set(matchedIds);
+  const reopened = earlier.filter((id) => !again.has(id));
   const same = marked.length === txs.length && marked.every((tx, i) => {
     const before = txs[i].outlayRefund;
     return tx.id === txs[i].id && tx.outlayRefund?.month === before?.month && tx.outlayRefund?.source === before?.source;
   });
-  return { txs: same ? txs : marked, result };
+  return { txs: same ? txs : marked, result, reopened };
 }
 
 const merchantKey = (tx: DailyTransaction) => normalizeMatchText(tx.merchant || tx.description || '');
@@ -442,6 +446,7 @@ const merchantKey = (tx: DailyTransaction) => normalizeMatchText(tx.merchant || 
  */
 function smallestExactSet(rows: DailyTransaction[], target: number): DailyTransaction[] | null {
   const amounts = rows.map((tx) => ore(amountOf(tx)));
+  if (amounts.reduce((a, b) => a + b, 0) < target) return null;
   for (let size = 2; size <= rows.length; size++) {
     const found: { first?: number[]; sameMerchant?: number[] } = {};
     const pick: number[] = [];

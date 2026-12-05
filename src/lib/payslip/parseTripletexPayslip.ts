@@ -50,23 +50,46 @@ function parseEmployer(line: string): string {
 }
 
 /**
- * Expense reimbursements in the period section: each «Ansattutlegg nummer X,
- * <name>» line names the claim, and the next «Gjeld til ansatte … amount» line
- * holds what is paid back. A claim line with no amount line after it is skipped.
+ * Expense reimbursements in the period section. Each claim starts with an
+ * «Ansattutlegg nummer X, <name>» line; its block runs to the next claim, the
+ * «Sum (utbetales …)» line or the end of the section, and must hold exactly
+ * one «Gjeld til ansatte …» line. The amount is read from the end of that
+ * line, else from the next line when it holds only an amount, else from the
+ * end of the claim line. A name that wraps onto its own line is skipped.
+ *
+ * Returns null when unsure: a «Gjeld til ansatte» line outside a claim, a
+ * claim with no or two such lines, or a claim with no amount. The budget then
+ * keeps its fallback (outlays refunded by hand) for the month.
  */
-function parseReimbursements(period: string[]): PayslipReimbursement[] {
+function parseReimbursements(period: string[]): PayslipReimbursement[] | null {
   const claim = /^Ansattutlegg nummer (\S+?),?(?:\s|$)/;
-  const paid = new RegExp(String.raw`^Gjeld til ansatte\b.*?(${AMOUNT})$`);
+  const debt = /^Gjeld til ansatte\b/;
+  const trailing = new RegExp(String.raw`(${AMOUNT})$`);
+  const bare = new RegExp(String.raw`^(${AMOUNT})$`);
+  const end = /^Sum\b/;
+
   const out: PayslipReimbursement[] = [];
+  let claimed = 0;
   for (let i = 0; i < period.length; i++) {
     const c = claim.exec(period[i]);
     if (!c) continue;
-    const a = paid.exec(period[i + 1] ?? '');
-    const n = amount(a?.[1]);
-    if (n == null || !(n > 0)) continue;
+    let stop = i + 1;
+    while (stop < period.length && !claim.test(period[stop]) && !end.test(period[stop])) stop++;
+    const block = period.slice(i + 1, stop);
+    const debtAt = block.flatMap((l, j) => (debt.test(l) ? [j] : []));
+    if (debtAt.length !== 1) return null;
+    claimed++;
+    const j = debtAt[0];
+    const raw = trailing.exec(block[j])?.[1]
+      ?? bare.exec(block[j + 1] ?? '')?.[1]
+      ?? trailing.exec(period[i].slice(c[0].length))?.[1];
+    const n = amount(raw);
+    if (n == null || !(n > 0)) return null;
     out.push({ ref: c[1], amount: n });
-    i++;
+    i = stop - 1;
   }
+  // Every «Gjeld til ansatte» line of the period must belong to a claim.
+  if (period.filter((l) => debt.test(l)).length !== claimed) return null;
   return out;
 }
 

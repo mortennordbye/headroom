@@ -247,9 +247,56 @@ describe('parseTripletexPayslip', () => {
     expect(parseTripletexPayslip(lines)!.reimbursements).toEqual([]);
   });
 
-  it('skips a claim line with no amount line after it', () => {
+  // The fixture with the two claims' lines swapped for `claims`.
+  const withClaims = (claims: string[]) => {
+    const start = TRIPLETEX_LINES.findIndex(l => l.startsWith('Ansattutlegg'));
+    const sum = TRIPLETEX_LINES.findIndex(l => l.startsWith('Sum (utbetales'));
+    return [...TRIPLETEX_LINES.slice(0, start), ...claims, ...TRIPLETEX_LINES.slice(sum)];
+  };
+  const BOTH = [{ ref: '12-2026', amount: 812.4 }, { ref: '13-2026', amount: 1150 }];
+
+  it('reads a claim whose name wraps onto its own line', () => {
+    const lines = withClaims([
+      'Ansattutlegg nummer 12-2026, Kari', 'Nordmann', 'Gjeld til ansatte Private utlegg 812,40',
+      'Ansattutlegg nummer 13-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg 1 150,00',
+    ]);
+    expect(parseTripletexPayslip(lines)!.reimbursements).toEqual(BOTH);
+  });
+
+  it('reads an amount on its own line after «Gjeld til ansatte»', () => {
+    const lines = withClaims([
+      'Ansattutlegg nummer 12-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg', '812,40',
+      'Ansattutlegg nummer 13-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg 1 150,00',
+    ]);
+    expect(parseTripletexPayslip(lines)!.reimbursements).toEqual(BOTH);
+  });
+
+  it('reads an amount printed on the claim line', () => {
+    const lines = withClaims([
+      'Ansattutlegg nummer 12-2026, Kari Nordmann 812,40', 'Gjeld til ansatte Private utlegg',
+      'Ansattutlegg nummer 13-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg 1 150,00',
+    ]);
+    expect(parseTripletexPayslip(lines)!.reimbursements).toEqual(BOTH);
+  });
+
+  it('gives up (null) on a claim with no «Gjeld til ansatte» line', () => {
     const lines = TRIPLETEX_LINES.filter(l => l !== 'Gjeld til ansatte Private utlegg 812,40');
-    expect(parseTripletexPayslip(lines)!.reimbursements).toEqual([{ ref: '13-2026', amount: 1150 }]);
+    expect(parseTripletexPayslip(lines)!.reimbursements).toBeNull();
+  });
+
+  it('gives up (null) on two «Gjeld til ansatte» lines in one claim', () => {
+    const lines = withClaims([
+      'Ansattutlegg nummer 12-2026, Kari Nordmann',
+      'Gjeld til ansatte Private utlegg 400,00', 'Gjeld til ansatte Private utlegg 412,40',
+    ]);
+    expect(parseTripletexPayslip(lines)!.reimbursements).toBeNull();
+  });
+
+  it('gives up (null) on a «Gjeld til ansatte» line outside a claim, or a claim with no amount', () => {
+    const outside = withClaims(['Gjeld til ansatte Private utlegg 812,40']);
+    expect(parseTripletexPayslip(outside)!.reimbursements).toBeNull();
+    const noAmount = withClaims(['Ansattutlegg nummer 12-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg']);
+    expect(parseTripletexPayslip(noAmount)!.reimbursements).toBeNull();
   });
 
   it('does not claim a Visma payslip, and Visma does not claim it', () => {

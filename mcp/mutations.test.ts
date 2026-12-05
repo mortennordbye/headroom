@@ -2015,13 +2015,43 @@ describe('salary page writes mirror the app', () => {
     expect(b.dailyTransactions.find((t) => t.id === 'o2')!.outlayRefund).toBeUndefined();
     expect(changes.map((c) => c.field)).toContain('dailyTransactions[o1].outlayRefund');
     // A second call for the month starts over and gives the same result.
+    expect(report.reopened).toEqual([]);
     expect(setPayslip(b, { month: '2026-06', net: 50000, reimbursements: lines }).report).toEqual(report);
+
+    // Omitted: the stored lines and marks stay.
+    const kept = setPayslip(b, { month: '2026-06', net: 50100 });
+    expect(kept.report).toEqual({ refunds: null, reopened: [] });
+    expect(b.payslips!['2026-06'].reimbursements).toEqual(lines);
+    expect(b.dailyTransactions.find((t) => t.id === 'o1')!.outlayRefund).toBeDefined();
+
+    // []: the slip has none; the earlier match is opened again.
+    const none = setPayslip(b, { month: '2026-06', net: 50000, reimbursements: [] });
+    expect(none.report).toEqual({ refunds: { matched: [], unmatched: [] }, reopened: ['o1'] });
+    expect(b.payslips!['2026-06'].reimbursements).toEqual([]);
+    expect(b.dailyTransactions.find((t) => t.id === 'o1')!.outlayRefund).toBeUndefined();
+
+    // null: the lines are removed, and earlier matches opened.
+    setPayslip(b, { month: '2026-06', net: 50000, reimbursements: lines });
+    const removed = setPayslip(b, { month: '2026-06', net: 50000, reimbursements: null });
+    expect(removed.report).toEqual({ refunds: null, reopened: ['o1'] });
+    expect('reimbursements' in b.payslips!['2026-06']).toBe(false);
+  });
+
+  it('set_payslip matches up to the payday, clamped to the month like the app shows it', () => {
+    const b = fresh();
+    b.payday = 31;
+    b.dailyTransactions = [{ id: 'o1', date: '2026-06-30', description: 'Taxi', amount: 100, kind: 'expense', segment: 'outlay' }];
+    expect(setPayslip(b, { month: '2026-06', net: 1, reimbursements: [{ ref: 'a', amount: 100 }] }).report.refunds!.matched).toHaveLength(1);
+    const c = fresh();
+    c.payday = 0;
+    c.dailyTransactions = [{ id: 'o1', date: '2026-06-30', description: 'Taxi', amount: 100, kind: 'expense', segment: 'outlay' }];
+    expect(setPayslip(c, { month: '2026-06', net: 1, reimbursements: [{ ref: 'a', amount: 100 }] }).report.refunds!.matched).toHaveLength(1);
   });
 
   it('set_payslip without reimbursement lines leaves the ledger alone', () => {
     const b = fresh();
     const txs = b.dailyTransactions;
-    expect(setPayslip(b, { month: '2026-06', net: 50000 }).report).toEqual({ refunds: null });
+    expect(setPayslip(b, { month: '2026-06', net: 50000 }).report).toEqual({ refunds: null, reopened: [] });
     expect(b.dailyTransactions).toBe(txs);
     expect('reimbursements' in b.payslips!['2026-06']).toBe(false);
   });

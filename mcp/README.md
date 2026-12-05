@@ -214,9 +214,16 @@ Notes on a few of them:
   the income override. Optional `reimbursements` (the slip's expense refund
   lines) are stored on the payslip, so the budget takes exactly their total out
   of the month's income, and are matched to open outlays paid on or before the
-  payday (same amount first, else the smallest set that adds up). The matched
-  outlays are marked refunded (source `payslip`); the result lists `matched`
-  and `unmatched` lines.
+  month's payday (the nominal day the app shows, no weekend shift; the month's
+  end without a payday): same amount first, else the smallest set that adds
+  up. The matched outlays are marked refunded (source `payslip`). Omitted, the
+  lines already stored for the month stay and nothing is matched again; `[]`
+  says the slip has none and `null` removes them. When lines are replaced or
+  removed, the month's earlier payslip matches are opened first. The result
+  is `{ ok, rev, changedFields, refunds, reopened, undo }`: `refunds` is
+  `{ matched, unmatched }` (null when no lines were given) and `reopened` the
+  ids of earlier matches open again. It no longer has the before/after
+  `changed` list that other write tools return.
 - `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
   year defaults to this year. `add_fixed_expense` / `update_fixed_expense`
   refuse an amount of 0, as the expense dialog does.
