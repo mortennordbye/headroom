@@ -21,6 +21,11 @@
 // - setSavingsMonthOverride on the current month corrects the balances (in
 //   `assets`) and `postedAmount` (in `savings`) of transfers that already
 //   posted, as FinanceContext.setSavingsMonthOverride does.
+// - addJob with an initial salary also adds it to `salaries`; deleteJob also
+//   removes the job's salaries and, when the OTP scheme links to the job,
+//   rebases `pension`, as FinanceContext.removeJob does.
+// - setPayslip also sets the month's `monthlyIncomes` override to the net pay,
+//   as the payslip import does.
 // - setCoOwners also rewrites the co-owners stored in `balanceSnapshots`, as
 //   FinanceContext.setCoOwners does, so history shows the share in force each month.
 //
@@ -39,10 +44,15 @@ import type {
   DebtType,
   Assets,
   LoanData,
+  JobEntry,
   SalaryEntry,
   SalaryChangeType,
   BonusEntry,
   BonusType,
+  OvertimeEntry,
+  HoursSnapshot,
+  MonthlyPayslip,
+  Pension,
   Saving,
   SavingMode,
   SavingDestinationKind,
@@ -100,6 +110,9 @@ import type { StyrkCode } from '../src/lib/marketWage';
 import { sanitizeAccounts, type CompanyAccounts } from '../src/lib/companyAccounts';
 import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/companyCalibrate';
 import { translations } from '../src/i18n/translations';
+import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
+import { pensionAfterJobRemoved } from '../src/lib/pensionAccrual';
+import { parseTableNumber, sanitizeTaxCard, type TaxCard, type PayPeriod } from '../src/lib/forskuddstrekk';
 
 // The app's own category list, so every category the UI offers is writable here.
 export { CATEGORY_KEYS, type CategoryKey } from '../src/lib/categories';
@@ -267,11 +280,18 @@ function applyExpenseLink(
   setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
 }
 
+/** A fixed expense amount must be above 0, as ExpenseDialog requires. */
+function requirePositiveAmount(amount: number): number {
+  if (!(amount > 0)) throw new Error('amount must be above 0');
+  return amount;
+}
+
 export function addFixedExpense(
   blob: ExportPayload,
   args: { id: string; name: string; amount: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
   monthKey = osloMonthKey(),
 ): FieldChange[] {
+  requirePositiveAmount(args.amount);
   const expense: FixedExpense = {
     id: args.id,
     name: args.name,
@@ -305,7 +325,7 @@ export function updateFixedExpense(
   const before = expenses[idx];
   const after: FixedExpense = { ...before };
   if (args.name !== undefined) after.name = args.name;
-  if (args.amount !== undefined) after.amount = args.amount;
+  if (args.amount !== undefined) after.amount = requirePositiveAmount(args.amount);
   if (args.type !== undefined) after.type = args.type;
   if (args.category !== undefined) setOpt(after, 'category', args.category ?? undefined);
   applyExpenseLink(blob, before, after, args, monthKey);
@@ -1227,6 +1247,7 @@ function requireJob(blob: ExportPayload, jobId: string) {
 
 export function addSalary(blob: ExportPayload, args: SalaryEntry): FieldChange[] {
   requireJob(blob, args.jobId);
+  requireMonth(args.effectiveDate, 'effectiveDate');
   const salary: SalaryEntry = {
     id: args.id,
     jobId: args.jobId,
@@ -1241,6 +1262,7 @@ export function addSalary(blob: ExportPayload, args: SalaryEntry): FieldChange[]
 
 export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
   if (args.jobId) requireJob(blob, args.jobId);
+  requireDay(args.date, 'date');
   const bonus: BonusEntry = {
     id: args.id,
     date: args.date,
@@ -1252,6 +1274,368 @@ export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
   };
   blob.bonuses = [...(blob.bonuses ?? []), bonus];
   return [diff(`bonuses[${bonus.id}]`, null, bonus)];
+}
+
+
+// ── Jobs, salary rows, tax card, payday, payslips (Salary page) ─────────────
+
+/** A 'YYYY-MM' with a month of 01-12, or an error naming the field. */
+function requireMonth(value: string, field: string): void {
+  if (!isValidYearMonth(value)) throw new Error(`${field} must be 'YYYY-MM' with a month of 01-12, got "${value}"`);
+}
+
+/** A real calendar day 'YYYY-MM-DD', or an error naming the field. */
+function requireDay(value: string, field: string): void {
+  if (!isValidYearMonthDay(value)) throw new Error(`${field} must be a real date 'YYYY-MM-DD', got "${value}"`);
+}
+
+/** Notes as the record dialog stores them: trimmed, and absent when blank. */
+const cleanNotes = (notes: string | undefined): string | undefined => notes?.trim() || undefined;
+
+/** Replace one row by id with `apply`'s result; the diff lists each changed field. */
+function patchRow<T extends { id: string }>(
+  list: T[] | undefined, id: string, path: string, what: string, apply: (row: T) => T,
+): { list: T[]; changes: FieldChange[] } {
+  const rows = [...(list ?? [])];
+  const idx = rows.findIndex((r) => r.id === id);
+  if (idx === -1) throw new Error(`no ${what} with id "${id}"`);
+  const before = rows[idx];
+  rows[idx] = apply({ ...before });
+  return { list: rows, changes: rowChanges(path, id, before, rows[idx]) };
+}
+
+/** Throw when no field besides the id was given (an update that would change nothing). */
+function requireFields(args: object, what: string): void {
+  if (Object.entries(args).every(([k, v]) => k === 'id' || v === undefined)) throw new Error(`no ${what} fields provided`);
+}
+
+/** The editable fields of a job, as the Salary page's job dialog has them. */
+export interface JobFields {
+  employer?: string;
+  role?: string;
+  startDate?: string;
+  /** Last month worked 'YYYY-MM'; null = a current job. */
+  endDate?: string | null;
+  contractedHoursPerWeek?: number;
+  /** Extra gross per year from on-call; null = none. */
+  onCallAnnual?: number | null;
+}
+
+function checkJob(job: JobEntry): void {
+  if (!job.employer.trim()) throw new Error('employer must not be blank');
+  requireMonth(job.startDate, 'startDate');
+  if (job.endDate !== null) {
+    requireMonth(job.endDate, 'endDate');
+    if (job.endDate < job.startDate) throw new Error(`endDate ${job.endDate} is before startDate ${job.startDate}`);
+  }
+}
+
+/**
+ * Add a job as the job dialog does. An initial salary (above 0) also records a
+ * salary entry of type "initial" from the start month (writes `salaries`). A new
+ * current job (no endDate) ends every earlier current job the month before it
+ * starts, unless endPreviousJobs is false (concurrent jobs), as the dialog's
+ * checkbox does (checked by default).
+ */
+export function addJob(
+  blob: ExportPayload,
+  args: JobFields & {
+    id: string; employer: string; startDate: string;
+    initialSalary?: { id: string; grossAnnual: number };
+    endPreviousJobs?: boolean;
+  },
+): FieldChange[] {
+  const job: JobEntry = {
+    id: args.id,
+    startDate: args.startDate,
+    endDate: args.endDate ?? null,
+    employer: args.employer.trim(),
+    role: (args.role ?? '').trim(),
+    contractedHoursPerWeek: args.contractedHoursPerWeek ?? 37.5,
+    onCallAnnual: args.onCallAnnual ?? null,
+  };
+  checkJob(job);
+  if (args.initialSalary && !(args.initialSalary.grossAnnual > 0)) throw new Error('initialSalary.grossAnnual must be above 0');
+  const changes: FieldChange[] = [diff(`jobs[${job.id}]`, null, job)];
+  let jobs = [...(blob.jobs ?? [])];
+  if (job.endDate === null && args.endPreviousJobs !== false) {
+    const prevEnd = addMonthsKey(job.startDate, -1);
+    jobs = jobs.map((j) => {
+      if (j.endDate || !(j.startDate < job.startDate)) return j;
+      changes.push(diff(`jobs[${j.id}].endDate`, null, prevEnd));
+      return { ...j, endDate: prevEnd };
+    });
+  }
+  blob.jobs = [...jobs, job];
+  if (args.initialSalary) {
+    const salary: SalaryEntry = {
+      id: args.initialSalary.id, jobId: job.id, effectiveDate: job.startDate,
+      grossAnnual: args.initialSalary.grossAnnual, changeType: 'initial',
+    };
+    blob.salaries = [...(blob.salaries ?? []), salary];
+    changes.push(diff(`salaries[${salary.id}]`, null, salary));
+  }
+  return changes;
+}
+
+/** Change a job as the job dialog does (endDate ends it, null makes it current again). Only given fields change. */
+export function updateJob(blob: ExportPayload, args: JobFields & { id: string }): FieldChange[] {
+  requireFields(args, 'job');
+  const { list, changes } = patchRow(blob.jobs, args.id, 'jobs', 'job', (j) => {
+    if (args.employer !== undefined) j.employer = args.employer.trim();
+    if (args.role !== undefined) j.role = args.role.trim();
+    if (args.startDate !== undefined) j.startDate = args.startDate;
+    if (args.endDate !== undefined) j.endDate = args.endDate;
+    if (args.contractedHoursPerWeek !== undefined) j.contractedHoursPerWeek = args.contractedHoursPerWeek;
+    if (args.onCallAnnual !== undefined) j.onCallAnnual = args.onCallAnnual;
+    checkJob(j);
+    return j;
+  });
+  blob.jobs = list;
+  return changes;
+}
+
+/**
+ * Remove a job as FinanceContext.removeJob does: its salary entries go too
+ * (`salaries`), and an OTP scheme linked to it falls back to every job's pay from
+ * the next unposted month (`pension`). Bonuses, overtime and hours rows keep
+ * their jobId, as in the app.
+ */
+export function deleteJob(blob: ExportPayload, args: { id: string }, monthKey = osloMonthKey()): FieldChange[] {
+  const jobsBefore = blob.jobs ?? [];
+  const salariesBefore = blob.salaries ?? [];
+  const { list, changes } = removeById(jobsBefore, args.id, 'jobs', 'job');
+  blob.jobs = list;
+  const orphans = salariesBefore.filter((s) => s.jobId === args.id);
+  if (orphans.length > 0) {
+    blob.salaries = salariesBefore.filter((s) => s.jobId !== args.id);
+    for (const s of orphans) changes.push(diff(`salaries[${s.id}]`, s, null));
+  }
+  const pension = blob.pension;
+  if (pension) {
+    const next = pensionAfterJobRemoved(pension, args.id, salariesBefore, jobsBefore, blob.bonuses ?? [], blob.overtime ?? [], monthKey);
+    if (next !== pension) {
+      blob.pension = next;
+      const keys = [...new Set([...Object.keys(pension), ...Object.keys(next)])] as (keyof Pension)[];
+      for (const k of keys) {
+        if (JSON.stringify(pension[k]) !== JSON.stringify(next[k])) changes.push(diff(`pension.${k}`, pension[k] ?? null, next[k] ?? null));
+      }
+    }
+  }
+  return changes;
+}
+
+/** Change a salary entry as the record dialog does. Only given fields change; notes "" clears them. */
+export function updateSalary(
+  blob: ExportPayload,
+  args: { id: string; jobId?: string; effectiveDate?: string; grossAnnual?: number; changeType?: SalaryChangeType; notes?: string },
+): FieldChange[] {
+  requireFields(args, 'salary');
+  if (args.jobId !== undefined) requireJob(blob, args.jobId);
+  if (args.effectiveDate !== undefined) requireMonth(args.effectiveDate, 'effectiveDate');
+  const { list, changes } = patchRow(blob.salaries, args.id, 'salaries', 'salary entry', (s) => {
+    if (args.jobId !== undefined) s.jobId = args.jobId;
+    if (args.effectiveDate !== undefined) s.effectiveDate = args.effectiveDate;
+    if (args.grossAnnual !== undefined) s.grossAnnual = args.grossAnnual;
+    if (args.changeType !== undefined) s.changeType = args.changeType;
+    if (args.notes !== undefined) setOpt(s, 'notes', cleanNotes(args.notes));
+    return s;
+  });
+  blob.salaries = list;
+  return changes;
+}
+
+export function deleteSalary(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.salaries ?? [], args.id, 'salaries', 'salary entry');
+  blob.salaries = list;
+  return changes;
+}
+
+/** The job link of a bonus, overtime or hours row: a job id, or null for unassigned. */
+function applyJobLink<T extends { jobId?: string }>(blob: ExportPayload, row: T, jobId: string | null | undefined): void {
+  if (jobId === undefined) return;
+  if (jobId !== null) requireJob(blob, jobId);
+  setOpt(row, 'jobId', (jobId ?? undefined) as T['jobId']);
+}
+
+/** Change a bonus as the record dialog does. jobId null makes it unassigned. Only given fields change. */
+export function updateBonus(
+  blob: ExportPayload,
+  args: { id: string; date?: string; amount?: number; type?: BonusType; jobId?: string | null; includeInBudget?: boolean; notes?: string },
+): FieldChange[] {
+  requireFields(args, 'bonus');
+  if (args.date !== undefined) requireDay(args.date, 'date');
+  const { list, changes } = patchRow(blob.bonuses, args.id, 'bonuses', 'bonus', (b) => {
+    if (args.date !== undefined) b.date = args.date;
+    if (args.amount !== undefined) b.amount = args.amount;
+    if (args.type !== undefined) b.type = args.type;
+    applyJobLink(blob, b, args.jobId);
+    if (args.includeInBudget !== undefined) setOpt(b, 'includeInBudget', args.includeInBudget || undefined);
+    if (args.notes !== undefined) setOpt(b, 'notes', cleanNotes(args.notes));
+    return b;
+  });
+  blob.bonuses = list;
+  return changes;
+}
+
+export function deleteBonus(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.bonuses ?? [], args.id, 'bonuses', 'bonus');
+  blob.bonuses = list;
+  return changes;
+}
+
+export function addOvertime(blob: ExportPayload, args: OvertimeEntry): FieldChange[] {
+  requireDay(args.date, 'date');
+  if (args.jobId) requireJob(blob, args.jobId);
+  const notes = cleanNotes(args.notes);
+  const row: OvertimeEntry = {
+    id: args.id,
+    date: args.date,
+    hours: args.hours,
+    amount: args.amount,
+    ...(args.jobId ? { jobId: args.jobId } : {}),
+    ...(args.includeInBudget ? { includeInBudget: true } : {}),
+    ...(notes ? { notes } : {}),
+  };
+  blob.overtime = [...(blob.overtime ?? []), row];
+  return [diff(`overtime[${row.id}]`, null, row)];
+}
+
+/** Change an overtime row as the record dialog does. jobId null makes it unassigned. Only given fields change. */
+export function updateOvertime(
+  blob: ExportPayload,
+  args: { id: string; date?: string; hours?: number; amount?: number; jobId?: string | null; includeInBudget?: boolean; notes?: string },
+): FieldChange[] {
+  requireFields(args, 'overtime');
+  if (args.date !== undefined) requireDay(args.date, 'date');
+  const { list, changes } = patchRow(blob.overtime, args.id, 'overtime', 'overtime row', (o) => {
+    if (args.date !== undefined) o.date = args.date;
+    if (args.hours !== undefined) o.hours = args.hours;
+    if (args.amount !== undefined) o.amount = args.amount;
+    applyJobLink(blob, o, args.jobId);
+    if (args.includeInBudget !== undefined) setOpt(o, 'includeInBudget', args.includeInBudget || undefined);
+    if (args.notes !== undefined) setOpt(o, 'notes', cleanNotes(args.notes));
+    return o;
+  });
+  blob.overtime = list;
+  return changes;
+}
+
+export function deleteOvertime(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.overtime ?? [], args.id, 'overtime', 'overtime row');
+  blob.overtime = list;
+  return changes;
+}
+
+export function addHoursSnapshot(blob: ExportPayload, args: HoursSnapshot): FieldChange[] {
+  requireMonth(args.periodMonth, 'periodMonth');
+  if (args.jobId) requireJob(blob, args.jobId);
+  const notes = cleanNotes(args.notes);
+  const row: HoursSnapshot = {
+    id: args.id,
+    periodMonth: args.periodMonth,
+    actualHoursPerWeek: args.actualHoursPerWeek,
+    ...(args.jobId ? { jobId: args.jobId } : {}),
+    ...(notes ? { notes } : {}),
+  };
+  blob.hoursSnapshots = [...(blob.hoursSnapshots ?? []), row];
+  return [diff(`hoursSnapshots[${row.id}]`, null, row)];
+}
+
+/** Change an hours row as the record dialog does. jobId null makes it unassigned. Only given fields change. */
+export function updateHoursSnapshot(
+  blob: ExportPayload,
+  args: { id: string; periodMonth?: string; actualHoursPerWeek?: number; jobId?: string | null; notes?: string },
+): FieldChange[] {
+  requireFields(args, 'hours');
+  if (args.periodMonth !== undefined) requireMonth(args.periodMonth, 'periodMonth');
+  const { list, changes } = patchRow(blob.hoursSnapshots, args.id, 'hoursSnapshots', 'hours row', (h) => {
+    if (args.periodMonth !== undefined) h.periodMonth = args.periodMonth;
+    if (args.actualHoursPerWeek !== undefined) h.actualHoursPerWeek = args.actualHoursPerWeek;
+    applyJobLink(blob, h, args.jobId);
+    if (args.notes !== undefined) setOpt(h, 'notes', cleanNotes(args.notes));
+    return h;
+  });
+  blob.hoursSnapshots = list;
+  return changes;
+}
+
+export function deleteHoursSnapshot(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.hoursSnapshots ?? [], args.id, 'hoursSnapshots', 'hours row');
+  blob.hoursSnapshots = list;
+  return changes;
+}
+
+export const PAY_PERIODS: readonly PayPeriod[] = ['month', '14d', 'week'];
+
+/**
+ * Set the skattekort as TaxCardSection does: a table card (four-digit table
+ * number and pay period, default the stored period or monthly pay) or a percent
+ * card (0-100), for `year` (default this year: the app only uses a card for its
+ * own year). kind "none" removes it.
+ */
+export function setTaxCard(
+  blob: ExportPayload,
+  args: { kind: 'table' | 'percent' | 'none'; table?: string; period?: PayPeriod; pct?: number; year?: number },
+  thisYear = Number(osloMonthKey().slice(0, 4)),
+): FieldChange[] {
+  const before = blob.taxCard ?? null;
+  const year = args.year ?? thisYear;
+  let card: TaxCard | null = null;
+  if (args.kind === 'table') {
+    if (args.pct !== undefined) throw new Error('pct is only for kind "percent"');
+    if (args.table === undefined || !parseTableNumber(args.table)) throw new Error('table must be a tax table number Skatteetaten publishes: 8000-8400 or 9010-9400 in steps of 10, or a special table such as 7300 or 6300');
+    const period = args.period ?? (before?.kind === 'table' ? before.period : undefined) ?? 'month';
+    card = { kind: 'table', table: args.table.trim(), period, year };
+  } else if (args.kind === 'percent') {
+    if (args.table !== undefined || args.period !== undefined) throw new Error('table and period are only for kind "table"');
+    if (args.pct === undefined) throw new Error('pct is required for kind "percent"');
+    card = { kind: 'percent', pct: args.pct, year };
+  } else if (args.table !== undefined || args.period !== undefined || args.pct !== undefined || args.year !== undefined) {
+    throw new Error('kind "none" takes no other fields');
+  }
+  if (card && !sanitizeTaxCard(card)) throw new Error('not a valid tax card (year 2000-2100, percent 0-100)');
+  blob.taxCard = card;
+  return [diff('taxCard', before, card)];
+}
+
+/** Set the payday (day of month 1-31), or 0 to unset it, as PaydayField does. */
+export function setPayday(blob: ExportPayload, args: { day: number }): FieldChange[] {
+  if (!Number.isInteger(args.day) || args.day < 0 || args.day > 31) throw new Error('day must be a whole number 0-31 (0 unsets it)');
+  const before = blob.payday ?? 0;
+  blob.payday = args.day;
+  return [diff('payday', before, args.day)];
+}
+
+/**
+ * Store one month's payslip figures as PayslipImportModal does, and set that
+ * month's income override to the net pay (writes `monthlyIncomes`), as the
+ * import does. gross, tax and base default to 0; holidayPay is left out when not given.
+ */
+export function setPayslip(
+  blob: ExportPayload,
+  args: { month: string; net: number; gross?: number; tax?: number; base?: number; holidayPay?: number },
+): FieldChange[] {
+  requireMonth(args.month, 'month');
+  const payslip: MonthlyPayslip = {
+    gross: args.gross ?? 0, net: args.net, tax: args.tax ?? 0, base: args.base ?? 0,
+    ...(args.holidayPay !== undefined ? { holidayPay: args.holidayPay } : {}),
+  };
+  const before = blob.payslips?.[args.month] ?? null;
+  blob.payslips = { ...(blob.payslips ?? {}), [args.month]: payslip };
+  const incomeBefore = blob.monthlyIncomes?.[args.month] ?? null;
+  blob.monthlyIncomes = { ...(blob.monthlyIncomes ?? {}), [args.month]: args.net };
+  return [diff(`payslips.${args.month}`, before, payslip), diff(`monthlyIncomes.${args.month}`, incomeBefore, args.net)];
+}
+
+/** Remove one month's payslip, as the Budget page does. The month's income override stays. */
+export function deletePayslip(blob: ExportPayload, args: { month: string }): FieldChange[] {
+  const payslips = { ...(blob.payslips ?? {}) };
+  const before = payslips[args.month];
+  if (!before) throw new Error(`no payslip for ${args.month}`);
+  delete payslips[args.month];
+  blob.payslips = payslips;
+  return [diff(`payslips.${args.month}`, before, null)];
 }
 
 // ── Company model (employer-cost page, Avansert) ────────────────────────────

@@ -50,6 +50,24 @@ import {
   BONUS_TYPES,
   addSalary,
   addBonus,
+  addJob,
+  updateJob,
+  deleteJob,
+  updateSalary,
+  deleteSalary,
+  updateBonus,
+  deleteBonus,
+  addOvertime,
+  updateOvertime,
+  deleteOvertime,
+  addHoursSnapshot,
+  updateHoursSnapshot,
+  deleteHoursSnapshot,
+  PAY_PERIODS,
+  setTaxCard,
+  setPayday,
+  setPayslip,
+  deletePayslip,
   COMPANY_GROUP_KINDS,
   COST_LINE_PERS,
   upsertCompanyGroup,
@@ -78,6 +96,7 @@ import type { CompanyAccounts } from '../../src/lib/companyAccounts';
 import { isValidOrgnr } from '../../src/lib/validators';
 import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
 import { STYRK_CODES } from '../../src/lib/marketWage';
+import type { PayPeriod } from '../../src/lib/forskuddstrekk';
 import type {
   DebtType, SalaryChangeType, BonusType, ExpenseDestinationKind, SavingDestinationKind, SavingMode, AllocationDestinationKind,
 } from '../../src/context/FinanceContext';
@@ -92,11 +111,14 @@ const sourceEnum = z.enum(GOAL_SOURCES as unknown as [GoalSource, ...GoalSource[
 const typeEnum = z.enum(EXPENSE_TYPES as unknown as [ExpenseType, ...ExpenseType[]]);
 const yearMonth = z.string().regex(/^\d{4}-\d{2}$/);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** 'YYYY-MM' with a month of 01-12. */
+const month12 = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const ruleTypeEnum = z.enum(RULE_TYPES as unknown as [RuleType, ...RuleType[]]);
 const debtTypeEnum = z.enum(DEBT_TYPES as unknown as [DebtType, ...DebtType[]]);
 const salaryChangeEnum = z.enum(SALARY_CHANGE_TYPES as unknown as [SalaryChangeType, ...SalaryChangeType[]]);
 const bonusTypeEnum = z.enum(BONUS_TYPES as unknown as [BonusType, ...BonusType[]]);
 const kindEnum = z.enum(['expense', 'income']);
+const payPeriodEnum = z.enum(PAY_PERIODS as unknown as [PayPeriod, ...PayPeriod[]]);
 const kr = z.number().min(0);
 const pct = z.number().min(0).max(100);
 const segmentEnum = z.enum(TRANSACTION_SEGMENTS as unknown as [TransactionSegment, ...TransactionSegment[]]);
@@ -250,7 +272,7 @@ export function registerWriteTools(server: McpServer) {
         'To make the payment bring a loan balance down each month, set destinationKind ("mortgage", or "debt" with debtId from get_assets_and_debts). The first move is next month, so the current balance is not paid down twice.',
       inputSchema: {
         name: z.string().min(1),
-        amount: z.number().min(0).describe('Monthly amount in kr.'),
+        amount: z.number().positive().describe('Monthly amount in kr, above 0.'),
         type: typeEnum.optional().describe('Default "fixed". "subscription" is excluded from the emergency-fund runway.'),
         category: categoryEnum.optional().describe('Link to a spending category to make this an envelope.'),
         ...expenseLinkFields,
@@ -270,7 +292,7 @@ export function registerWriteTools(server: McpServer) {
       inputSchema: {
         id: z.string().min(1),
         name: z.string().min(1).optional(),
-        amount: z.number().min(0).optional(),
+        amount: z.number().positive().optional().describe('Monthly amount in kr, above 0.'),
         type: typeEnum.optional(),
         category: categoryEnum.nullable().optional().describe('Link to a spending category to make this an envelope; null removes the link.'),
         ...expenseLinkFields,
@@ -728,10 +750,10 @@ export function registerWriteTools(server: McpServer) {
     'add_salary',
     {
       title: 'Add a salary entry',
-      description: 'Record a salary level for a job from a month on (jobId from get_raw_data jobs; must exist).',
+      description: 'Record a salary level for a job from a month on (jobId from get_salary_and_tax jobs; must exist). Change or remove one with update_salary / delete_salary.',
       inputSchema: {
         jobId: z.string().min(1),
-        effectiveDate: yearMonth.describe("'YYYY-MM' the salary applies from."),
+        effectiveDate: month12.describe("'YYYY-MM' the salary applies from."),
         grossAnnual: kr.describe('Gross annual salary in kr.'),
         changeType: salaryChangeEnum,
         notes: z.string().optional(),
@@ -745,7 +767,7 @@ export function registerWriteTools(server: McpServer) {
     'add_bonus',
     {
       title: 'Add a bonus',
-      description: 'Record a bonus payment. jobId is optional, but must exist in jobs when given.',
+      description: 'Record a bonus payment. jobId (from get_salary_and_tax jobs) is optional, but must exist when given.',
       inputSchema: {
         date: isoDate.describe("'YYYY-MM-DD'."),
         amount: kr.describe('Gross amount in kr.'),
@@ -757,6 +779,292 @@ export function registerWriteTools(server: McpServer) {
       annotations: { title: 'Add a bonus', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
     (args) => run((blob) => addBonus(blob, { id: crypto.randomUUID(), ...args })),
+  );
+
+  // ── Salary page: jobs, salary rows, tax card, payday, payslips ────────────
+
+  const jobIdHelp = 'Job id from get_salary_and_tax jobs.';
+  const rowJobIdHelp = `${jobIdHelp} null makes the row unassigned (it then shows under "Unassigned" on the Salary page).`;
+  const notesHelp = 'Free text; "" removes the notes.';
+
+  server.registerTool(
+    'add_job',
+    {
+      title: 'Add a job',
+      description:
+        'Add a job (employment) as the Salary page\'s job dialog does. Give initialSalary to also record its first salary entry (type "initial", from startDate); otherwise add salaries later with add_salary. ' +
+        'A new current job (no endDate) ends every earlier current job the month before it starts (endDate = the last month worked), as the dialog\'s "end the previous job" box does by default; set endPreviousJobs false for concurrent jobs.',
+      inputSchema: {
+        employer: z.string().trim().min(1).max(200),
+        role: z.string().max(200).optional().describe('Job title. Default "".'),
+        startDate: month12.describe("First month worked 'YYYY-MM'."),
+        endDate: month12.optional().describe("Last month worked 'YYYY-MM'. Omit for a current job."),
+        contractedHoursPerWeek: z.number().min(0).max(168).optional().describe('Contracted hours per week. Default 37.5.'),
+        onCallAnnual: kr.optional().describe('Extra gross kr per year from on-call (vakt). Omit for none.'),
+        initialSalary: z.number().positive().optional().describe('Gross annual salary in kr at the start; records a salary entry of type "initial".'),
+        endPreviousJobs: z.boolean().optional().describe('Default true. Only used when the new job has no endDate.'),
+      },
+      annotations: { title: 'Add a job', ...readWrite, destructiveHint: false, idempotentHint: false },
+    },
+    ({ initialSalary, ...args }) => run((blob) => addJob(blob, {
+      id: crypto.randomUUID(),
+      ...args,
+      ...(initialSalary !== undefined ? { initialSalary: { id: crypto.randomUUID(), grossAnnual: initialSalary } } : {}),
+    })),
+  );
+
+  server.registerTool(
+    'update_job',
+    {
+      title: 'Update or end a job',
+      description:
+        `Change a job (${jobIdHelp}). Only given fields change. To end a job (you left it), set endDate to the last month worked; endDate null makes it a current job again. Ending a job does not touch its salary, bonus, overtime or hours rows.`,
+      inputSchema: {
+        id: z.string().min(1).describe(jobIdHelp),
+        employer: z.string().trim().min(1).max(200).optional(),
+        role: z.string().max(200).optional(),
+        startDate: month12.optional().describe("First month worked 'YYYY-MM'."),
+        endDate: month12.nullable().optional().describe("Last month worked 'YYYY-MM'; null = a current job."),
+        contractedHoursPerWeek: z.number().min(0).max(168).optional(),
+        onCallAnnual: kr.nullable().optional().describe('Extra gross kr per year from on-call; null = none.'),
+      },
+      annotations: { title: 'Update or end a job', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updateJob(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_job',
+    {
+      title: 'Delete a job',
+      description:
+        `Delete a job (${jobIdHelp}) as the Salary page does: its salary entries are deleted too, and an OTP pension scheme linked to the job falls back to the pay of every job from the next unposted month. ` +
+        'Its bonuses, overtime and hours rows are kept with their old jobId, as in the app. To record that you left a job, use update_job with endDate instead.',
+      inputSchema: { id: z.string().min(1).describe(jobIdHelp) },
+      annotations: { title: 'Delete a job', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id }) => run((blob) => deleteJob(blob, { id })),
+  );
+
+  server.registerTool(
+    'update_salary',
+    {
+      title: 'Update a salary entry',
+      description: 'Change a salary entry (id from get_salary_and_tax salaryHistory). Only given fields change.',
+      inputSchema: {
+        id: z.string().min(1),
+        jobId: z.string().min(1).optional().describe(jobIdHelp),
+        effectiveDate: month12.optional().describe("'YYYY-MM' the salary applies from."),
+        grossAnnual: kr.optional().describe('Gross annual salary in kr.'),
+        changeType: salaryChangeEnum.optional(),
+        notes: z.string().max(1000).optional().describe(notesHelp),
+      },
+      annotations: { title: 'Update a salary entry', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updateSalary(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_salary',
+    {
+      title: 'Delete a salary entry',
+      description: 'Delete one salary entry (id from get_salary_and_tax salaryHistory).',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete a salary entry', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id }) => run((blob) => deleteSalary(blob, { id })),
+  );
+
+  server.registerTool(
+    'update_bonus',
+    {
+      title: 'Update a bonus',
+      description:
+        'Change a bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses for older years). Only given fields change. Set jobId to assign an unassigned bonus to a job.',
+      inputSchema: {
+        id: z.string().min(1),
+        date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
+        amount: kr.optional().describe('Gross amount in kr.'),
+        type: bonusTypeEnum.optional(),
+        jobId: z.string().min(1).nullable().optional().describe(rowJobIdHelp),
+        includeInBudget: z.boolean().optional().describe("Count this toward that month's budget income."),
+        notes: z.string().max(1000).optional().describe(notesHelp),
+      },
+      annotations: { title: 'Update a bonus', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updateBonus(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_bonus',
+    {
+      title: 'Delete a bonus',
+      description: 'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses).',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete a bonus', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id }) => run((blob) => deleteBonus(blob, { id })),
+  );
+
+  const overtimeFields = {
+    hours: z.number().min(0).max(10_000).describe('Overtime hours worked.'),
+    amount: kr.describe('Gross amount paid in kr.'),
+    includeInBudget: z.boolean().optional().describe("Count this toward that month's budget income."),
+    notes: z.string().max(1000).optional().describe(notesHelp),
+  };
+
+  server.registerTool(
+    'add_overtime',
+    {
+      title: 'Add overtime',
+      description: 'Record an overtime payout, as the Salary page\'s record dialog does.',
+      inputSchema: {
+        date: isoDate.describe("Payout date 'YYYY-MM-DD'."),
+        ...overtimeFields,
+        jobId: z.string().min(1).optional().describe(`${jobIdHelp} Omit for unassigned.`),
+      },
+      annotations: { title: 'Add overtime', ...readWrite, destructiveHint: false, idempotentHint: false },
+    },
+    (args) => run((blob) => addOvertime(blob, { id: crypto.randomUUID(), ...args })),
+  );
+
+  server.registerTool(
+    'update_overtime',
+    {
+      title: 'Update overtime',
+      description:
+        'Change an overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime for older years). Only given fields change. Set jobId to assign an unassigned row to a job.',
+      inputSchema: {
+        id: z.string().min(1),
+        date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
+        hours: overtimeFields.hours.optional(),
+        amount: overtimeFields.amount.optional(),
+        jobId: z.string().min(1).nullable().optional().describe(rowJobIdHelp),
+        includeInBudget: overtimeFields.includeInBudget,
+        notes: overtimeFields.notes,
+      },
+      annotations: { title: 'Update overtime', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updateOvertime(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_overtime',
+    {
+      title: 'Delete overtime',
+      description: 'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime).',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete overtime', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id }) => run((blob) => deleteOvertime(blob, { id })),
+  );
+
+  server.registerTool(
+    'add_hours_snapshot',
+    {
+      title: 'Record actual hours',
+      description:
+        'Record the hours per week you actually worked from a month on (the Salary page\'s "hours change"), used for the real hourly pay. Give the jobId of the job active that month.',
+      inputSchema: {
+        periodMonth: month12.describe("'YYYY-MM' the hours apply from."),
+        actualHoursPerWeek: z.number().min(0).max(168).describe('Hours actually worked per week.'),
+        jobId: z.string().min(1).optional().describe(`${jobIdHelp} Omit for unassigned.`),
+        notes: z.string().max(1000).optional(),
+      },
+      annotations: { title: 'Record actual hours', ...readWrite, destructiveHint: false, idempotentHint: false },
+    },
+    (args) => run((blob) => addHoursSnapshot(blob, { id: crypto.randomUUID(), ...args })),
+  );
+
+  server.registerTool(
+    'update_hours_snapshot',
+    {
+      title: 'Update actual hours',
+      description:
+        'Change an hours row (id from get_salary_and_tax hoursSnapshots). Only given fields change. To assign an unassigned row, give the jobId of the job active in its month, as the Salary page\'s "assign" does.',
+      inputSchema: {
+        id: z.string().min(1),
+        periodMonth: month12.optional().describe("'YYYY-MM' the hours apply from."),
+        actualHoursPerWeek: z.number().min(0).max(168).optional(),
+        jobId: z.string().min(1).nullable().optional().describe(rowJobIdHelp),
+        notes: z.string().max(1000).optional().describe(notesHelp),
+      },
+      annotations: { title: 'Update actual hours', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => updateHoursSnapshot(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_hours_snapshot',
+    {
+      title: 'Delete actual hours',
+      description: 'Delete one hours row (id from get_salary_and_tax hoursSnapshots).',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete actual hours', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    ({ id }) => run((blob) => deleteHoursSnapshot(blob, { id })),
+  );
+
+  server.registerTool(
+    'set_tax_card',
+    {
+      title: 'Set the tax card',
+      description:
+        'Set the skattekort (Norwegian tax deduction card) the Salary page uses for this year\'s withholding and budget income. ' +
+        'kind "table": a tabelltrekk card, give table (the four-digit number on the card: 8000-8400 or 9010-9400 in steps of 10, or a special table such as 7300, 7350, 7500, 7700, 6300 or 0100) and optionally period. kind "percent": a prosenttrekk card, give pct. kind "none" removes the card. ' +
+        'The current card is in get_salary_and_tax taxCard.',
+      inputSchema: {
+        kind: z.enum(['table', 'percent', 'none']),
+        table: z.string().regex(/^\s*\d{4}\s*$/).optional().describe('Tax table number, four digits. kind "table" only.'),
+        period: payPeriodEnum.optional().describe('Pay period of the table: "month" (monthly pay), "14d" or "week". kind "table" only; default the stored period, else "month".'),
+        pct: pct.optional().describe('Withholding percent 0-100. kind "percent" only.'),
+        year: z.number().int().min(2000).max(2100).optional().describe('The income year the card is for. Default this year; the app only applies a card in its own year. Not with kind "none".'),
+      },
+      annotations: { title: 'Set the tax card', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setTaxCard(blob, args)),
+  );
+
+  server.registerTool(
+    'set_payday',
+    {
+      title: 'Set the payday',
+      description: 'Set the day of the month salary is paid (1-31), or 0 to unset it. It decides when the app asks for the month\'s income. The current value is in get_salary_and_tax payday.',
+      inputSchema: { day: z.number().int().min(0).max(31) },
+      annotations: { title: 'Set the payday', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setPayday(blob, args)),
+  );
+
+  server.registerTool(
+    'set_payslip',
+    {
+      title: 'Set a month\'s payslip',
+      description:
+        'Store the figures of one month\'s payslip, as the payslip import does, and set that month\'s income override to the net pay (the real take-home). ' +
+        'Replaces a payslip already stored for the month. Figures are for the pay period, in kr. Existing payslips: list_payslips.',
+      inputSchema: {
+        month: month12.describe("The pay month 'YYYY-MM'."),
+        net: kr.describe('Net pay (Netto til utbetaling). Also becomes the month\'s income override.'),
+        gross: kr.optional().describe('Gross pay for the period (Bruttolønn). Default 0.'),
+        tax: kr.optional().describe('Tax withheld for the period (Forskuddstrekk), as a positive number. Default 0.'),
+        base: kr.optional().describe('Base monthly salary (Månedslønn). Default 0.'),
+        holidayPay: kr.optional().describe('Holiday pay (feriepenger) accrued so far this year, as the payslip shows it. Omit if not on the payslip.'),
+      },
+      annotations: { title: 'Set a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setPayslip(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_payslip',
+    {
+      title: 'Delete a month\'s payslip',
+      description: 'Remove one month\'s stored payslip, as the Budget page does. The month\'s income override stays; remove it with set_monthly_income clear=true.',
+      inputSchema: { month: month12.describe("'YYYY-MM'.") },
+      annotations: { title: 'Delete a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    (args) => run((blob) => deletePayslip(blob, args)),
   );
 
   // ── Company model (employer-cost page, Avansert) ──────────────────────────

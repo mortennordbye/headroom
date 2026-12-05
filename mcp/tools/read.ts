@@ -211,7 +211,8 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Salary & tax',
       description:
-        'Active jobs, gross annual, the full income-tax breakdown (with IPS, mortgage-interest and BSU deductions), marginal rate, derived vs effective net monthly income, the month\'s payslip, a restskatt (back-tax) estimate from this year\'s payslips, and salary/bonus/overtime history.',
+        'Active jobs, gross annual, the full income-tax breakdown (with IPS, mortgage-interest and BSU deductions), marginal rate, derived vs effective net monthly income, the month\'s payslip, a restskatt (back-tax) estimate from this year\'s payslips, ' +
+        'every job (`jobs`, past ones included: employer, role, start and end month, hours, on-call), salary history, this year\'s bonuses and overtime, all actual-hours rows (`hoursSnapshots`), the tax card (`taxCard`, null = none) and the payday (`payday`, 0 = unset). Rows without a jobId are unassigned. Ids here feed the salary write tools.',
       inputSchema: { month: yearMonth.optional().describe("'YYYY-MM'; defaults to the current month.") },
       annotations: { title: 'Salary & tax', ...readOnly },
     },
@@ -219,6 +220,25 @@ export function registerReadTools(server: McpServer) {
       try {
         const { blob } = await getData();
         return jsonResult(derive.salaryAndTax(blob, month));
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_payslips',
+    {
+      title: 'Payslips',
+      description:
+        'Every stored payslip, newest month first: month, gross, net, tax withheld, base salary, holiday pay (when stored), and the month\'s income override (`incomeOverride`, null = none). Change one with set_payslip, remove one with delete_payslip.',
+      inputSchema: {},
+      annotations: { title: 'Payslips', ...readOnly },
+    },
+    async () => {
+      try {
+        const { blob } = await getData();
+        return jsonResult(derive.payslipList(blob));
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
