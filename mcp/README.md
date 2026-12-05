@@ -193,7 +193,12 @@ Notes on a few of them:
   an auto-post on stamps this month: the first contribution posts next month and
   the months it was off are not caught up. It is refused when the page disables
   the switch (no salary or OTP rate, no IPS contribution). The birth year is
-  refused when the profile has a birth date (use `set_profile`). `get_pension`
+  refused when the profile has a birth date (use `set_profile`); the stored year
+  is accepted as a no-op. In one call the rates apply before the OTP base
+  rebase. The auto-post switches, the OTP base and the OTP rates (and
+  `restoreAssumptionDefaults`) are refused while an automatic posting is due this
+  month or a pension catch-up question waits: run `run_monthly_work` (and
+  `answer_catch_up`) first. Balances, ages and folketrygd are always allowed. `get_pension`
   returns the stored settings, the auto-post state and the folketrygd estimate.
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes

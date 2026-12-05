@@ -2016,6 +2016,41 @@ describe('update_pension mirrors the Pension page', () => {
     expect(changes.map((c) => c.field)).toContain('pension.otpBonusPostedByYear');
   });
 
+  it('a rate and a scheme change in one call: the rebase uses the new rate', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, otpAutoPost: true, otpLastPostedMonth: JUNE, otpBonusPostedByYear: { 2026: 0 } };
+    const args = [{ otpIncludesBonuses: true }, 720000, b.bonuses!, b.overtime!, b.jobs!, JUNE] as const;
+    const newRate = changeOtpScheme({ ...b.pension, otpEmployerPct: 7 }, ...args);
+    const oldRate = changeOtpScheme(b.pension, ...args);
+    expect(newRate.otpBonusPostedByYear).not.toEqual(oldRate.otpBonusPostedByYear);
+    updatePension(b, { otpEmployerPct: 7, otpIncludesBonuses: true }, JUNE);
+    expect(b.pension).toEqual(newRate);
+  });
+
+  it('a scheme change and otpAutoPost on in one call: the baseline uses the new scheme', () => {
+    const b = fresh();
+    const expected = switchAutoPostOn(otpSchemeFor({ ...b.pension!, otpIncludesBonuses: true }, b.jobs!), 'otp', 720000, b.bonuses!, JUNE, b.overtime);
+    updatePension(b, { otpIncludesBonuses: true, otpAutoPost: true }, JUNE);
+    expect(b.pension).toMatchObject({ otpIncludesBonuses: true, otpAutoPost: true, otpLastPostedMonth: JUNE });
+    expect(b.pension?.otpBonusPostedByYear).toEqual(expected.otpBonusPostedByYear);
+    expect(b.pension?.otpBonusPostedByYear?.['2026']).toBeGreaterThan(0);
+  });
+
+  it('off and on again in the same month keeps the stamp and the bonus record', () => {
+    const b = fresh();
+    b.pension = { ...b.pension!, otpIncludesBonuses: true, otpAutoPost: true, otpLastPostedMonth: JUNE, otpBonusPostedByYear: { 2026: 1234 } };
+    updatePension(b, { otpAutoPost: false }, JUNE);
+    updatePension(b, { otpAutoPost: true }, JUNE);
+    expect(b.pension).toMatchObject({ otpAutoPost: true, otpLastPostedMonth: JUNE, otpBonusPostedByYear: { 2026: 1234 } });
+  });
+
+  it('the stored birth year with a profile birth date is a no-op', () => {
+    const b = fresh();
+    const before = structuredClone(b);
+    expect(updatePension(b, { birthYear: 1990 }, JUNE)).toEqual([]);
+    expect(b).toEqual(before);
+  });
+
   it('the job link takes a job id or null; an unknown id is refused and a link to a removed job reads as every job', () => {
     const b = fresh();
     updatePension(b, { otpJobId: 'j1' }, JUNE);

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg, getData } from '../client';
 import { companyContext, effectiveIncome, netMonthlyFor } from '../derive';
-import { runMonthlyWork, answerCatchUp } from '../monthlyWork';
+import { runMonthlyWork, answerCatchUp, assertPensionPostingsSettled } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
@@ -1247,7 +1247,8 @@ export function registerWriteTools(server: McpServer) {
         'Change what the Pension page can edit. Only given fields change; ranges are the page\'s own. The current values are in get_pension settings. ' +
         'Rates are percent (5 = 5 %). Changing which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page. ' +
         'Switching an auto-post on starts from this month: the first contribution posts next month and the months it was off are not caught up; it is refused when there is nothing to post (see get_pension autoPost). Switching it off keeps the balances. ' +
-        'Order in one call: plain fields, then the OTP base, then the auto-posts, so a new IPS contribution and ipsAutoPost can go together.',
+        'Order in one call: plain fields (rates included), then the OTP base, then the auto-posts. So a rebase in the same call uses the new rates, and a new IPS contribution and ipsAutoPost can go together. ' +
+        'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused while an automatic posting is due this month or a pension catch-up question waits: call run_monthly_work (and answer_catch_up) first. Balances, ages, folketrygd and the other fields are always allowed.',
       inputSchema: {
         otpBalance: z.number().optional().describe('OTP (employer pension) balance today, kr.'),
         pkbBalance: kr.optional().describe('Pensjonskapitalbevis (paid-up OTP from earlier jobs), kr.'),
@@ -1277,7 +1278,11 @@ export function registerWriteTools(server: McpServer) {
       },
       annotations: { title: 'Update the pension settings', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (args) => run((blob) => updatePension(blob, args)),
+    (args) => run((blob) => {
+      const month = osloMonthKey();
+      assertPensionPostingsSettled(blob, args, month);
+      return updatePension(blob, args, month);
+    }),
   );
 
   // ── Company model (employer-cost page, Avansert) ──────────────────────────

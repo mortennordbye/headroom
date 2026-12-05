@@ -1747,8 +1747,10 @@ export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
  * job link) go through changeOtpScheme one at a time, as the page's controls do,
  * so the auto-post record is rebased. Switching an auto-post on stamps the month
  * (and, for OTP, the bonus baseline) as the page's toggle does, and is refused
- * when the page disables the toggle (nothing to post). Order: plain fields, then
- * the OTP base, then the auto-posts. Touches only `pension`.
+ * when the page disables the toggle (nothing to post). Order: plain fields
+ * (rates included, so a rebase in the same call uses the new rates), then the
+ * OTP base, then the auto-posts. Touches only `pension`. The tool also refuses
+ * the posting fields while a posting is due (assertPensionPostingsSettled).
  */
 export function updatePension(blob: ExportPayload, args: PensionFields, monthKey = osloMonthKey()): FieldChange[] {
   if (Object.values(args).every((v) => v === undefined)) throw new Error('no pension fields provided');
@@ -1771,8 +1773,8 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
     p = { ...p, [key]: v };
   }
   if (args.birthYear !== undefined) {
-    // The page shows the year read-only when the profile has a birth date.
-    if (blob.profile?.birthDate) throw new Error('the birth year comes from the profile birth date; change it with set_profile');
+    // The page shows the year read-only when the profile has a birth date; the same year is a no-op.
+    if (blob.profile?.birthDate && args.birthYear !== cur.birthYear) throw new Error('the birth year comes from the profile birth date; change it with set_profile');
     if (args.birthYear !== 0 && args.birthYear < 1900) throw new Error('birthYear must be 0 (unset) or 1900-2100');
   }
   if (args.folketrygdSingle !== undefined) p = { ...p, folketrygdSingle: args.folketrygdSingle };

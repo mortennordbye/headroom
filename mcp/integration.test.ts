@@ -924,6 +924,16 @@ describe('monthly work through the MCP protocol', () => {
     expect((await call<{ catchUps: unknown[] }>('get_pending_questions')).catchUps).toEqual([]);
   });
 
+  it('update_pension refuses a posting setting while a posting is due, and allows it after run_monthly_work', async () => {
+    await storeDue(1);
+    await expect(call('update_pension', { otpEmployerPct: 6 })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_pension', { ipsAutoPost: true })).rejects.toThrow(/run_monthly_work/);
+    await call('update_pension', { otpBalance: 260000 });
+    await call('run_monthly_work');
+    await call('update_pension', { otpEmployerPct: 6 });
+    expect((await getBlob()).pension).toMatchObject({ otpBalance: 260000, otpEmployerPct: 6 });
+  });
+
   it('a write that loses the rev race twice saves nothing', async () => {
     await storeDue(1);
     // Each attempt's read is made stale by a write that lands before its save.
