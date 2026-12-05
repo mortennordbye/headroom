@@ -350,8 +350,8 @@ in git and the CHANGELOG, not here.
   (5) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
   savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
-  payday, payslips) and the savings plan's two buttons (`create_plan_transfers`,
-  `sync_plan_amounts`) have tools now. The goal is parity: every edit the UI can make has an MCP
+  payday, payslips), the Pension page (`update_pension`) and the savings plan's two buttons
+  (`create_plan_transfers`, `sync_plan_amounts`) have tools now. The goal is parity: every edit the UI can make has an MCP
   tool.
   **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
   **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
