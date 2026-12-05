@@ -47,8 +47,9 @@ import RecordEventModal, { type RecordEditTarget, type RecordType } from '../com
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { calcTaxByRegion, calcMarginalTaxRate } from '../lib/norwegianTax';
 import { restskattEstimate } from '../lib/restskatt';
-import { currentMonthKey as localMonthKey, addMonthsKey, monthsBetween, yearOf } from '../lib/date';
-import { salaryAt, hoursAt, nominalHourlyRate, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
+import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
+import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
+import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
 import { formatSignedPct, formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -151,19 +152,6 @@ const SalaryPage: React.FC = () => {
     [salaries, jobs, currentMonthKey],
   );
 
-  // ── Build a monthly series from first salary to current month ───
-  type Point = {
-    month: string;
-    grossAnnual: number;        // base salary only
-    totalAnnual: number;        // base + on-call (what affects the paycheck)
-    monthlyGross: number;
-    onCallMonthly: number;
-    hoursPerWeek: number;
-    nominalHourly: number;
-    realHourly: number | null;
-    cpiIndex: number | null;
-  };
-
   const jobsById = useMemo(() => {
     const m = new Map<string, JobEntry>();
     jobs.forEach(j => m.set(j.id, j));
@@ -176,27 +164,11 @@ const SalaryPage: React.FC = () => {
     return m;
   }, [inflation]);
 
-  const series: Point[] = useMemo(() => {
-    if (sortedSalaries.length === 0) return [];
-    const startMonth = sortedSalaries[0].effectiveDate;
-    const endMonth = currentMonthKey > startMonth ? currentMonthKey : startMonth;
-    const baseCpi = cpiByMonth.get(startMonth) ?? null;
-
-    return monthsBetween(startMonth, endMonth).map(month => {
-      const salary = salaryAt(month, sortedSalaries);
-      const grossAnnual = salary?.grossAnnual ?? 0;
-      const hours = hoursAt(month, hoursSnapshots, jobs, salary);
-      const monthlyGross = grossAnnual / 12;
-      const job = salary ? jobsById.get(salary.jobId) : undefined;
-      const onCallAnnual = job?.onCallAnnual ?? 0;
-      const onCallMonthly = onCallAnnual / 12;
-      const totalAnnual = grossAnnual + onCallAnnual;
-      const nominalHourly = nominalHourlyRate(monthlyGross, onCallMonthly, hours);
-      const cpi = cpiByMonth.get(month) ?? null;
-      const realHourly = cpi && baseCpi ? nominalHourly * (baseCpi / cpi) : null;
-      return { month, grossAnnual, totalAnnual, monthlyGross, onCallMonthly, hoursPerWeek: hours, nominalHourly, realHourly, cpiIndex: cpi };
-    });
-  }, [sortedSalaries, cpiByMonth, hoursSnapshots, jobs, jobsById, currentMonthKey]);
+  // ── A monthly series from the first salary to the current month ───
+  const series = useMemo(
+    () => salaryMonthSeries(salaries, jobs, hoursSnapshots, inflation, currentMonthKey),
+    [salaries, jobs, hoursSnapshots, inflation, currentMonthKey],
+  );
 
   // ── Summary metrics ────────────────────────────────────────────
   const current = series.length > 0 ? series[series.length - 1] : null;
@@ -240,61 +212,10 @@ const SalaryPage: React.FC = () => {
 
   // ── Chart data: YoY bars per year ──────────────────────────────
   // Compute annual averages, then YoY between consecutive years.
-  const yoyByYear = useMemo(() => {
-    type Acc = { grossSum: number; grossN: number; cpiSum: number; cpiN: number };
-    const byYear = new Map<number, Acc>();
-    series.forEach(p => {
-      const y = yearOf(p.month);
-      if (!byYear.has(y)) byYear.set(y, { grossSum: 0, grossN: 0, cpiSum: 0, cpiN: 0 });
-      const acc = byYear.get(y)!;
-      acc.grossSum += p.totalAnnual;
-      acc.grossN += 1;
-      if (p.cpiIndex != null) {
-        acc.cpiSum += p.cpiIndex;
-        acc.cpiN += 1;
-      }
-    });
-    const years = [...byYear.keys()].sort((a, b) => a - b);
-    const out: { year: number; salaryPct: number; cpiPct: number; gap: number }[] = [];
-    for (const y of years) {
-      const cur = byYear.get(y)!;
-      const prev = byYear.get(y - 1);
-      if (!prev || prev.grossN === 0 || cur.grossN === 0) continue;
-      const curAvg = cur.grossSum / cur.grossN;
-      const prevAvg = prev.grossSum / prev.grossN;
-      const salaryPct = ((curAvg / prevAvg) - 1) * 100;
-      const cpiPct = (prev.cpiN > 0 && cur.cpiN > 0)
-        ? (((cur.cpiSum / cur.cpiN) / (prev.cpiSum / prev.cpiN)) - 1) * 100
-        : 0;
-      out.push({
-        year: y,
-        salaryPct: Number(salaryPct.toFixed(1)),
-        cpiPct: Number(cpiPct.toFixed(1)),
-        gap: Number((salaryPct - cpiPct).toFixed(1)),
-      });
-    }
-    return out;
-  }, [series]);
+  const yoyByYear = useMemo(() => salaryYoyByYear(series), [series]);
 
   // ── Total comp by year ─────────────────────────────────────────
-  const compByYear = useMemo(() => {
-    type Row = { year: number; base: number; onCall: number; bonus: number; overtime: number };
-    const map = new Map<number, Row>();
-    const ensure = (y: number): Row => {
-      if (!map.has(y)) map.set(y, { year: y, base: 0, onCall: 0, bonus: 0, overtime: 0 });
-      return map.get(y)!;
-    };
-    series.forEach(p => {
-      const row = ensure(yearOf(p.month));
-      row.base += p.monthlyGross;
-      row.onCall += p.onCallMonthly;
-    });
-    bonuses.forEach(b => { ensure(yearOf(b.date)).bonus += b.amount; });
-    overtime.forEach(o => { ensure(yearOf(o.date)).overtime += o.amount; });
-    return Array.from(map.values())
-      .sort((a, b) => a.year - b.year)
-      .map(r => ({ ...r, total: r.base + r.onCall + r.bonus + r.overtime }));
-  }, [series, bonuses, overtime]);
+  const compByYear = useMemo(() => compByYearOf(series, bonuses, overtime), [series, bonuses, overtime]);
 
   // ── Next-review context: current baseline + CPI baselines ──────
   // The "baseline" is whatever currently sets your salary: a recent raise,
@@ -410,19 +331,7 @@ const SalaryPage: React.FC = () => {
   // ── Hours vs effective hourly per year ─────────────────────────
   // Normalize by *actual* months of data in the year so partial years
   // (current year, first job year) don't artificially deflate hourly rate.
-  const hoursVsHourly = useMemo(() => {
-    return compByYear.map(y => {
-      const yearMonths = series.filter(p => yearOf(p.month) === y.year);
-      const avgHours = yearMonths.length > 0
-        ? yearMonths.reduce((s, p) => s + p.hoursPerWeek, 0) / yearMonths.length
-        : 0;
-      const totalGross = y.base + y.onCall + y.bonus + y.overtime;
-      // Each month ≈ 4.345 weeks; only count months we actually have data for.
-      const totalActualHours = avgHours * WEEKS_PER_MONTH * yearMonths.length;
-      const hourly = totalActualHours > 0 ? totalGross / totalActualHours : 0;
-      return { year: y.year, hoursPerWeek: Number(avgHours.toFixed(1)), hourly: Math.round(hourly) };
-    });
-  }, [compByYear, series]);
+  const hoursVsHourly = useMemo(() => hoursVsHourlyByYear(compByYear, series), [compByYear, series]);
 
   // ── CRUD handlers ──────────────────────────────────────────────
 

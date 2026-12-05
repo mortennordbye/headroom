@@ -42,9 +42,8 @@ import { snapshotHasAssumptions, fixedExpensesForMonth } from '../lib/snapshots'
 import { SavingsAllocationPanel } from '../components/SavingsAllocationPanel';
 import { computeEquityBreakdown, sumSavings } from '../lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
-import { calcNetWorthProjectionByBucket, calcHouseEquityByYear, calcMortgageBalanceByYear } from '../lib/calculations';
-import { withTotalBand, BAND_DELTA_PP } from '../lib/scenarioBands';
-import { calcDebtBalanceByYear, sumDebtByType, withLinkedPayments } from '../lib/debt';
+import { assetGrowthProjection } from '../lib/assetProjection';
+import { sumDebtByType, withLinkedPayments } from '../lib/debt';
 import { calcWealthTax, TAX_YEAR, WEALTH_PARAMS } from '../lib/norwegianTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
@@ -298,38 +297,24 @@ const AssetPage: React.FC = () => {
   const bsuOwnsHome = housingMode !== 'first_buyer';
   const bsuCredit = calcBsuTaxCredit(assets.bsuAnnualContribution, { age: bsuAge, ownsHome: bsuOwnsHome });
   const bsuHasContribution = assets.bsuAnnualContribution > 0;
-  // Projected on the user's share: amortization is linear in the principal, so
-  // scaling the inputs is exact.
-  const houseByYear = useMemo(
-    () => calcHouseEquityByYear(myValue, mortgage.balance, projHouseGrowth, mortgage.ratePct, projMortgageTerm, 15),
-    [myValue, mortgage.balance, projHouseGrowth, mortgage.ratePct, projMortgageTerm]
+  // Stacked buckets plus a bear/bull band around the total (src/lib/assetProjection.ts).
+  const growth = useMemo(
+    () => assetGrowthProjection({
+      start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity },
+      homeValue: myValue,
+      mortgage: { balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm },
+      annualSavings,
+      rates: { stocks: projGrowthReturn, crypto: cryptoGrowthRate, cash: cashGrowthRate, house: projHouseGrowth },
+      debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
+      monthKey: currentMonthKey(),
+      region,
+      ownShare: shares.own,
+      years: 15,
+    }),
+    [netInvestment, netCrypto, cashStart, houseEquity, myValue, mortgage.balance, mortgage.ratePct, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own]
   );
-  const debtByYear = useMemo(
-    () => calcDebtBalanceByYear(withLinkedPayments(debts, fixedExpenses, savingsAllocations), 15, currentMonthKey()),
-    [debts, fixedExpenses, savingsAllocations],
-  );
-  const mortgageBalances = useMemo(
-    () => calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, projMortgageTerm, 15),
-    [mortgage.balance, mortgage.ratePct, projMortgageTerm],
-  );
-  // Stacked buckets plus a bear/bull band around the total (the Forecast's
-  // ±3 pp spread, rerun through this chart's own model per leg).
-  const projectionData = useMemo(
-    () => {
-      const rates = { stocks: projGrowthReturn, crypto: cryptoGrowthRate, cash: cashGrowthRate, house: projHouseGrowth };
-      const run = (r: typeof rates) => calcNetWorthProjectionByBucket(
-        { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity },
-        annualSavings,
-        r,
-        15,
-        houseByYear,
-        debtByYear,
-        { mortgageByYear: mortgageBalances, region, ownShare: shares.own },
-      );
-      return withTotalBand(run(rates), rates, BAND_DELTA_PP, run);
-    },
-    [netInvestment, netCrypto, cashStart, houseEquity, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, houseByYear, debtByYear, mortgageBalances, region, shares.own]
-  );
+  const projectionData = growth.points;
+  const mortgageBalances = growth.mortgageByYear;
 
   const editRate = (label: string, current: number, onCommit: (v: number) => void) => {
     openModal({

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { netWorthBands, withTotalBand, BAND_DELTA_PP } from './scenarioBands';
+import { netWorthBands, withTotalBand, forecastBands, BAND_DELTA_PP } from './scenarioBands';
 import { calcNetWorthProjectionByBucket } from './calculations';
 
 describe('netWorthBands', () => {
@@ -106,5 +106,27 @@ describe('withTotalBand with debt', () => {
       expect(p.band.every(Number.isFinite)).toBe(true);
     });
     expect(out[5].band[0]).toBeLessThan(out[5].band[1]);
+  });
+});
+
+describe('forecastBands', () => {
+  const rows = [
+    { financial: 500_000, netWorth: 1_500_000, contribution: 0, wealthTax: 0 },
+    { financial: 600_000, netWorth: 1_700_000, contribution: 65_000, wealthTax: 0 },
+    { financial: 700_000, netWorth: 1_900_000, contribution: 66_000, wealthTax: 2_000 },
+  ];
+
+  it('varies only the financial part and adds back the rest of net worth each year', () => {
+    const legs = netWorthBands(500_000, [0, 65_000, 64_000], 6, BAND_DELTA_PP, 2);
+    expect(forecastBands(rows, 6, 2)).toEqual(rows.map((r, i) => [
+      legs[i].bear + (r.netWorth - r.financial),
+      legs[i].bull + (r.netWorth - r.financial),
+    ]));
+  });
+
+  it('starts as a single point at year 0', () => {
+    const [low, high] = forecastBands(rows, 6, 2)[0];
+    expect(low).toBe(1_500_000);
+    expect(high).toBe(1_500_000);
   });
 });

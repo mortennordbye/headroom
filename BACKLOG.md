@@ -364,6 +364,13 @@ in git and the CHANGELOG, not here.
   old account's rows and disconnecting a bank have tools now. Left out on purpose: the password on
   or off, wiping all data, restoring a backup and pure screen state. The goal is parity: every edit
   the UI can make has an MCP tool.
+  Reads now also return the salary history for every year, a budget month's can-spend and each
+  fixed expense's posting status, the asset projection, forecast scenario B, bands and FIRE, and
+  the whole bank sync log. One gap is left there: with `month`, `get_budget_summary`'s plan figures
+  (`totalFixedExpenses`, `monthlySavings`) still use today's fixed expenses for a recorded past
+  month, while its `canSpend` reads the month's snapshot. It was left so that change did not
+  also rework `budgetSummary`; to close it, give `budgetSummary` in `mcp/derive.ts` the
+  snapshot-aware view that `budgetMonth` in `mcp/deriveExtra.ts` uses, with a test.
   **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
   **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
   account type and deposits by hand; (2) and (4) need a plan picture; (5) is a check of each

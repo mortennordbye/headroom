@@ -108,13 +108,14 @@ async function putData(blob: ExportPayload, rev: number, label: string, retryOnA
 }
 
 /**
- * The SSB CPI series for the last two years (enough for a 12-month change), as
- * the app loads it. Best-effort: an unreachable or failing endpoint gives [], and
- * callers fall back to the default inflation rate like the app does.
+ * The SSB CPI series for the last `monthsBack` months (default two years, enough
+ * for a 12-month change; the app loads twelve years for the Salary page).
+ * Best-effort: an unreachable or failing endpoint gives [], and callers fall
+ * back to the default inflation rate like the app does.
  */
-export async function getInflation(): Promise<InflationPoint[]> {
+export async function getInflation(monthsBack = 24): Promise<InflationPoint[]> {
   const to = osloMonthKey();
-  const from = addMonthsKey(to, -24);
+  const from = addMonthsKey(to, -monthsBack);
   try {
     const res = await fetch(`${BASE_URL}/api/inflation?from=${from}&to=${to}`, { headers: authHeaders() });
     if (!res.ok) return [];
@@ -371,7 +372,15 @@ export interface BankStatus {
     daysLeft: number;
     needsRelink: boolean;
   }[];
-  syncLog: { at: string; ok: boolean; added?: number; fetched?: number; total?: number; error?: string }[];
+  syncLog: {
+    at: string;
+    ok: boolean;
+    added?: number;
+    fetched?: number;
+    total?: number;
+    error?: string;
+    items?: { date: string; description: string; amount: number }[];
+  }[];
 }
 
 export function getBankStatus(): Promise<BankStatus> {

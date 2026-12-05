@@ -47,6 +47,19 @@ export interface EffectiveScenario {
   extraMonthly: number;
 }
 
+/** A saved scenario over `base`: each lever the user has not set follows `base`.
+ *  Scenario B resolves over A this way, so "compare" opens as a copy of A. */
+export function scenarioOver(s: ForecastScenario, base: EffectiveScenario): EffectiveScenario {
+  return {
+    raisePct: s.raisePct ?? base.raisePct,
+    savingsPct: s.savingsPct ?? base.savingsPct,
+    returnPct: s.returnPct ?? base.returnPct,
+    inflationPct: s.inflationPct ?? base.inflationPct,
+    years: s.years ?? base.years,
+    extraMonthly: s.extraMonthly ?? base.extraMonthly,
+  };
+}
+
 /** Non-assumption inputs shared by every scenario (the user's real position). */
 /** The home's mortgage, the user's share, from `currentMortgage`
  *  (existingMortgage.ts). One balance series feeds both net worth and the

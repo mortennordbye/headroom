@@ -83,3 +83,23 @@ export function withTotalBand<P extends { total: number }>(
     return { ...p, band: [Math.min(lo, hi, total), Math.max(lo, hi, total)] };
   });
 }
+
+/**
+ * The Forecast chart's bear/bull band per projected year, as [low, high] net
+ * worth. The return only applies to the financial assets, so the bands vary
+ * that part and add back the year's home equity minus debt. Each year's
+ * contribution net of its wealth tax is held the same in every leg, so the
+ * band's base equals the netWorth line.
+ */
+export function forecastBands(
+  projection: { financial: number; netWorth: number; contribution: number; wealthTax: number }[],
+  returnPct: number,
+  years: number,
+  deltaPct = BAND_DELTA_PP,
+): [number, number][] {
+  const bands = netWorthBands(projection[0]?.financial ?? 0, projection.map(p => p.contribution - p.wealthTax), returnPct, deltaPct, years);
+  return projection.map((p, i) => {
+    const nonFinancial = p.netWorth - p.financial;
+    return [(bands[i]?.bear ?? p.financial) + nonFinancial, (bands[i]?.bull ?? p.financial) + nonFinancial];
+  });
+}
