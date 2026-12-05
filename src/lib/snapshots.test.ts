@@ -113,7 +113,7 @@ describe('buildManualSnapshot', () => {
     bsu: 1000, bufferAccount: 2000, portfolio: 300000, crypto: 40000,
     houseValue: 4000000, houseDebt: 2800000,
     debts: [{ id: 'd1', name: 'Card', type: 'credit_card', balance: 12000, rate: 20, minPayment: 500 }],
-    otpBalance: 150000, ipsBalance: 30000,
+    otpBalance: 150000, ipsBalance: 30000, pkbBalance: 74000,
   };
 
   it('overlays balances, mirrors the house value and drops old balance copies', () => {
@@ -123,6 +123,7 @@ describe('buildManualSnapshot', () => {
     expect(s.transition).not.toHaveProperty('currentMortgageBalance');
     expect(s.transition.currentHouseValue).toBe(4000000);
     expect(s.pension.otpBalance).toBe(150000);
+    expect(s.pension.pkbBalance).toBe(74000);
     expect(s.debts).toEqual(balances.debts);
     expect(s.source).toBe('manual');
     expect(s.v).toBe(2);
@@ -151,6 +152,31 @@ describe('buildManualSnapshot', () => {
     // equity: portfolio 300000 + crypto 40000 + bsu 1000 + savings 5000 + buffer 2000
     //         + (house 4000000 − debt 2800000) = 1548000; minus debt 12000
     expect(netWorthFromSnapshot(s)).toBe(1548000 - 12000);
+  });
+});
+
+describe('snapshotBalances pension', () => {
+  const fallback = { savingsTargetPercent: 20, growthReturnRate: 7, houseGrowthRate: 3 };
+  const withPension = (pension: unknown) => ({
+    assets: { portfolio: 0, savings: 0, savingsAccounts: [], bsu: 0, bufferAccount: 0, houseValue: 0, houseDebt: 0, crypto: 0 },
+    loan: {}, pension, homeowner: {}, transition: {}, housingMode: 'homeowner',
+  } as unknown as BalanceSnapshot);
+
+  it('reads OTP, IPS and PKB back out of a snapshot', () => {
+    const b = snapshotBalances(withPension({ otpBalance: 200000, ipsBalance: 48000, pkbBalance: 74300 }), fallback);
+    expect([b.otpBalance, b.ipsBalance, b.pkbBalance]).toEqual([200000, 48000, 74300]);
+  });
+
+  it('reads an older snapshot without PKB, or a non-finite one, as 0', () => {
+    expect(snapshotBalances(withPension({ otpBalance: 1, ipsBalance: 2 }), fallback).pkbBalance).toBe(0);
+    expect(snapshotBalances(withPension({ otpBalance: 1, ipsBalance: 2, pkbBalance: NaN }), fallback).pkbBalance).toBe(0);
+    expect(snapshotBalances(withPension(undefined), fallback).pkbBalance).toBe(0);
+  });
+
+  it('round-trips PKB through a manual save', () => {
+    const base = withPension({ otpBalance: 1, ipsBalance: 2, pkbBalance: 3 });
+    const b = { ...snapshotBalances(base, fallback), pkbBalance: 5000 };
+    expect(snapshotBalances(buildManualSnapshot(base, b, '2026-03'), fallback).pkbBalance).toBe(5000);
   });
 });
 

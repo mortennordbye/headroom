@@ -68,7 +68,7 @@ export default function DebtPaydownVsPlanChart() {
           <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis dataKey="month" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
-            <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={52} domain={['auto', 'auto']} />
+            <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={64} domain={['auto', 'auto']} />
             <Tooltip content={<ChartTooltip valueFormatter={formatCurrency} labelFormatter={(l) => String(l)} />} />
             <Line isAnimationActive={!reduced} name={d.vsPlanPlan} type="monotone" dataKey="plan" stroke={CHART.rust} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
             <Line isAnimationActive={!reduced} name={d.vsPlanActual} type="monotone" dataKey="actual" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />

@@ -27,7 +27,7 @@ export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
   ],
   assetsDebt: [
     'debts', 'netWorthHistory', 'balanceSnapshots', 'goals', 'savingsAllocations', 'residences', 'secondHomeScenarios',
-    'boligAssumptions',
+    'boligAssumptions', 'holdings',
   ],
   included: [
     'assets', 'pension', 'loan', 'housingMode', 'homeowner', 'transition',

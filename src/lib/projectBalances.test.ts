@@ -16,6 +16,7 @@ const base = (over: Partial<SnapshotBalances> = {}): SnapshotBalances => ({
   debts: [{ id: 'd-1', name: 'Studielån', balance: 200_000, rate: 5 } as SnapshotBalances['debts'][number]],
   otpBalance: 300_000,
   ipsBalance: 100_000,
+  pkbBalance: 0,
   ...over,
 });
 

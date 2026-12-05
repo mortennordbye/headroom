@@ -12,11 +12,13 @@ export function SummaryTile({
   value,
   sub,
   color,
+  subColor,
 }: {
   label: string;
   value: string;
   sub?: string;
   color?: string;
+  subColor?: string;
 }) {
   return (
     <Card padding="md">
@@ -24,7 +26,7 @@ export function SummaryTile({
       <FitText className="text-[14px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums mt-1.5" style={{ color: color ?? 'var(--text-1)' }}>
         {value}
       </FitText>
-      {sub && <div className="text-[11px] font-mono mt-1" style={{ color: 'var(--text-3)' }}>{sub}</div>}
+      {sub && <div className="text-[11px] font-mono mt-1" style={{ color: subColor ?? 'var(--text-3)' }}>{sub}</div>}
     </Card>
   );
 }

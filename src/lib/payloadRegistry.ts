@@ -26,6 +26,7 @@ import { sanitizeCoOwners, sanitizeSnapshotCoOwners } from './ownership';
 import { sanitizeTaxCard } from './forskuddstrekk';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
+import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
 
 // Every persisted field. `currentMonth` is view state — added by the callers
 // that need it, never built here — so it is the one `ExportPayload` key excluded.
@@ -206,6 +207,11 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     companyModel: {
       group: 'reset', demo: 'personal', default: DEFAULT_COMPANY_MODEL,
       read: (data) => (data.companyModel === undefined ? ABSENT : sanitizeCompanyModel(data.companyModel)),
+    },
+    // Broker holdings (src/lib/holdings). A malformed blob is repaired, not dropped.
+    holdings: {
+      group: 'reset', demo: 'personal', default: EMPTY_HOLDINGS,
+      read: (data) => (data.holdings === undefined ? ABSENT : sanitizeHoldings(data.holdings)),
     },
     // Legacy blobs pre-date this flag — absent → treated as onboarded (true) on
     // load so existing users never re-trigger the first-run tour.

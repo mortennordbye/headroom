@@ -659,6 +659,121 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(exact.lifetimeRoomLeft).toBe(floor.lifetimeRoomLeft + 2000);
   });
 
+  describe('holdings', () => {
+    const imported = (): ExportPayload['holdings'] => ({
+      provider: 'nordnet',
+      importedAt: '2026-06-10',
+      accounts: [
+        {
+          id: '12345678', type: 'Aksjesparekonto', target: 'portfolio', holdings: [
+            { name: 'Global Index', kind: 'fund', isin: 'NO0000000001', currency: 'NOK', quantity: 100.5, value: 60000, cost: 50000, feePct: 0.2 },
+            { name: 'Equinor', kind: 'stock', currency: 'NOK', quantity: 10, value: 30000.4, cost: 33000 },
+            { name: '', kind: 'cash', value: 10000, cost: 10000 },
+          ],
+        },
+        { id: '99998888', type: 'Pensjonskapitalbevis', target: 'pkb', holdings: [{ name: 'Pension Fund', kind: 'fund', value: 80000, cost: 70000, feePct: 0.5 }] },
+        { id: '55554444', type: 'IPS', target: 'ips', holdings: [{ name: 'IPS Fund', kind: 'fund', value: 5000, cost: 4000 }] },
+      ],
+      history: [{ date: '2026-05-10', value: 95000, cost: 90000 }, { date: '2026-06-10', value: 100000, cost: 93000 }],
+      applied: { portfolio: 100000, unrealizedGain: 7000, pkb: 80000 },
+    });
+
+    it('assets & debts: holdings are null with no import, and existing fields are unchanged', () => {
+      const b = fullFixture();
+      const before = derive.assetsAndDebts(b);
+      expect(before.holdings).toBeNull();
+      b.holdings = imported();
+      const after = derive.assetsAndDebts(b);
+      expect(after.holdings).not.toBeNull();
+      expect({ ...after, holdings: null }).toEqual(before);
+    });
+
+    it('assets & debts: portfolio positions, totals, allocation, fee and change since the last import', () => {
+      const b = fullFixture();
+      b.holdings = imported();
+      const h = derive.assetsAndDebts(b).holdings!;
+      assertFinite(h);
+      expect(h.provider).toBe('nordnet');
+      expect(h.importedAt).toBe('2026-06-10');
+      const p = h.portfolio;
+      expect(p.value).toBe(100000);
+      expect(p.cost).toBe(93000);
+      expect(p.unrealizedGain).toBe(7000);
+      // (90000.4 - 83000) / 83000, cash left out.
+      expect(p.returnPct).toBe(8.4);
+      expect(p.yearlyFundFee).toEqual({ kr: 120, avgPct: 0.2 });
+      expect(p.changeSinceLastImport).toEqual({ delta: 5000, from: '2026-05-10', to: '2026-06-10' });
+      expect(p.allocationByKind).toEqual([
+        { kind: 'fund', value: 60000, sharePct: 60 },
+        { kind: 'stock', value: 30000, sharePct: 30 },
+        { kind: 'cash', value: 10000, sharePct: 10 },
+      ]);
+      // Only portfolio accounts: PKB goes to get_pension, IPS is left out here.
+      expect(p.positions).toHaveLength(3);
+      expect(p.positions[0]).toEqual({
+        accountId: '12345678', accountType: 'Aksjesparekonto', name: 'Global Index', kind: 'fund', isin: 'NO0000000001',
+        currency: 'NOK', quantity: 100.5, value: 60000, cost: 50000, gain: 10000, returnPct: 20, feePct: 0.2,
+      });
+      expect(p.positions[1]).toMatchObject({ isin: null, gain: -3000, returnPct: -9.1, feePct: null });
+      expect(p.positions[2]).toMatchObject({ kind: 'cash', returnPct: null, quantity: null });
+    });
+
+    it('assets & debts: a malformed holdings blob is sanitized, never NaN', () => {
+      const b = fullFixture();
+      b.holdings = {
+        provider: 'nordnet',
+        importedAt: '2026-06-10',
+        accounts: [
+          { id: 'a1', type: 'ASK', target: 'portfolio', holdings: [
+            { name: 'Bad', kind: 'fund', value: 'x', cost: 1 },
+            { name: 'NoCost', kind: 'weird', value: 1000, cost: null, feePct: NaN, quantity: Infinity },
+            null,
+          ] },
+          { type: 'missing id', target: 'portfolio', holdings: [{ name: 'X', kind: 'fund', value: 5, cost: 5 }] },
+          'junk',
+        ],
+        history: [{ date: 'yesterday', value: 1, cost: 1 }, { date: '2026-06-10', value: NaN, cost: 1 }],
+        flows: { unknown: true },
+      } as unknown as ExportPayload['holdings'];
+      const h = derive.assetsAndDebts(b).holdings!;
+      assertFinite(h);
+      expect(h.portfolio.positions).toEqual([{
+        accountId: 'a1', accountType: 'ASK', name: 'NoCost', kind: 'other', isin: null, currency: null,
+        quantity: null, value: 1000, cost: 1000, gain: 0, returnPct: 0, feePct: null,
+      }]);
+      expect(h.portfolio.changeSinceLastImport).toBeNull();
+      expect(h.portfolio.yearlyFundFee).toBeNull();
+      // Not an object at all, or no import date: no section.
+      b.holdings = 'garbage' as unknown as ExportPayload['holdings'];
+      expect(derive.assetsAndDebts(b).holdings).toBeNull();
+      b.holdings = { accounts: [], history: [] };
+      expect(derive.assetsAndDebts(b).holdings).toBeNull();
+    });
+
+    it('pension: pkbBalance counts in balanceNow, and the PKB positions are listed as of the import', () => {
+      const b = fullFixture();
+      const none = derive.pensionSummary(b, MONTH);
+      if (!none.configured) throw new Error('expected a configured pension');
+      expect(none.pkbBalance).toBe(0);
+      expect(none.pkbHoldings).toBeNull();
+      b.pension = { ...b.pension!, pkbBalance: 80000 };
+      b.holdings = imported();
+      const p = derive.pensionSummary(b, MONTH);
+      if (!p.configured) throw new Error('expected a configured pension');
+      assertFinite(p);
+      expect(p.pkbBalance).toBe(80000);
+      expect(p.balanceNow).toBe(none.balanceNow + 80000);
+      expect(p.pkbHoldings).toMatchObject({ provider: 'nordnet', importedAt: '2026-06-10', value: 80000, cost: 70000, unrealizedGain: 10000, returnPct: 14.3 });
+      expect(p.pkbHoldings!.positions.map((x) => x.name)).toEqual(['Pension Fund']);
+      // A bad stored PKB balance reads as 0, as otpPotBalance does.
+      b.pension = { ...b.pension, pkbBalance: NaN };
+      const bad = derive.pensionSummary(b, MONTH);
+      if (!bad.configured) throw new Error('expected a configured pension');
+      expect(bad.pkbBalance).toBe(0);
+      expect(bad.balanceNow).toBe(none.balanceNow);
+    });
+  });
+
   it('co-owners: overview reads equity and debt at the same month', () => {
     const b = fullFixture();
     b.assets.coOwners = [{ id: 'c', name: 'Samboer', ownershipPct: 50, since: '2026-05' }];

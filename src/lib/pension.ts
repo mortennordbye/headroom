@@ -148,6 +148,22 @@ export function pensionFutureValue(start: number, contribution: number, ratePct:
   return start * Math.pow(1 + r, years) + contribution * (Math.pow(1 + r, years) - 1) / r;
 }
 
+/**
+ * The OTP-type balance today: the current OTP plus pensjonskapitalbevis (PKB),
+ * the paid-up OTP from earlier jobs. PKB is invested and paid out like OTP but
+ * takes no new contributions, so it grows inside the OTP bucket at the OTP rate.
+ * A missing, negative or non-finite PKB counts as 0.
+ */
+export function otpPotBalance(p: { otpBalance: number; pkbBalance?: number }): number {
+  const pkb = p.pkbBalance;
+  return p.otpBalance + (typeof pkb === 'number' && Number.isFinite(pkb) && pkb > 0 ? pkb : 0);
+}
+
+/** All private pension balances today: OTP, PKB and IPS. */
+export function privatePensionBalance(p: { otpBalance: number; ipsBalance: number; pkbBalance?: number }): number {
+  return otpPotBalance(p) + p.ipsBalance;
+}
+
 export interface PensionProjectionParams {
   otpBalance: number;
   ipsBalance: number;

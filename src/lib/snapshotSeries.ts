@@ -40,6 +40,7 @@ export interface PensionSeriesRow {
   month: string;
   otp: number;
   ips: number;
+  pkb: number;
 }
 
 export function pensionSeriesFrom(snapshots: Record<string, BalanceSnapshot>): PensionSeriesRow[] {
@@ -49,5 +50,6 @@ export function pensionSeriesFrom(snapshots: Record<string, BalanceSnapshot>): P
       month: m,
       otp: finite(snapshots[m].pension?.otpBalance),
       ips: finite(snapshots[m].pension?.ipsBalance),
+      pkb: finite(snapshots[m].pension?.pkbBalance),
     }));
 }

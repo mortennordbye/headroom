@@ -281,6 +281,13 @@ in git and the CHANGELOG, not here.
 
 - **Foreign pension / IRA / 401k** buckets for users who worked abroad.
 
+## Holdings import
+
+- **More providers.** Only Nordnet is supported; the picker shows "Annen leverandør" as coming.
+  **Unblock**: a sample export from another broker, then a parser that returns a
+  `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,
+  `src/components/holdings/HoldingsImportModal.tsx`.
+
 ## Tooling and infrastructure
 
 - **`formatMoney` review notes from #442.** (1) The fallback for a currency code Intl rejects

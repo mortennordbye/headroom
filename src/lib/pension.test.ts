@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpSchemeFor, otpPensionableIncome, otpProjectedPensionableIncome, pensionFutureValue, projectPensionWealth } from './pension';
+import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpSchemeFor, otpPensionableIncome, otpProjectedPensionableIncome, otpPotBalance, pensionFutureValue, privatePensionBalance, projectPensionWealth } from './pension';
 
 describe('pensionFutureValue', () => {
   it('returns the starting balance for zero or negative years', () => {
@@ -227,5 +227,20 @@ describe('otpPensionableIncome — non-number amounts', () => {
       { date: '2026-01-01', amount: Number.POSITIVE_INFINITY },
     ];
     expect(otpPensionableIncome(500_000, bad, 2026)).toBe(500_000);
+  });
+});
+
+describe('pensjonskapitalbevis (PKB)', () => {
+  it('adds PKB to the OTP bucket and the total; absent, negative or NaN counts as 0', () => {
+    expect(otpPotBalance({ otpBalance: 210000, pkbBalance: 74300 })).toBe(284300);
+    expect(otpPotBalance({ otpBalance: 210000 })).toBe(210000);
+    expect(otpPotBalance({ otpBalance: 210000, pkbBalance: -5 })).toBe(210000);
+    expect(otpPotBalance({ otpBalance: 210000, pkbBalance: NaN })).toBe(210000);
+    expect(privatePensionBalance({ otpBalance: 210000, ipsBalance: 48000, pkbBalance: 74300 })).toBe(332300);
+  });
+  it('grows PKB at the OTP rate with no contributions of its own', () => {
+    const base = { ipsBalance: 0, otpAnnualContribution: 0, ipsAnnualContribution: 0, otpGrowthRate: 5, ipsGrowthRate: 7, yearsToRetire: 10, startYear: 2026 };
+    const withPkb = projectPensionWealth({ ...base, otpBalance: otpPotBalance({ otpBalance: 0, pkbBalance: 100000 }) });
+    expect(withPkb[10].otp).toBe(Math.round(100000 * 1.05 ** 10));
   });
 });

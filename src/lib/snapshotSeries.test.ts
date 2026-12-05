@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { savingsSeriesFrom, pensionSeriesFrom } from './snapshotSeries';
 import type { BalanceSnapshot } from '../context/FinanceContext';
 
-const snap = (savingsAccounts: { id: string; name: string; balance: number }[], pension?: { otpBalance?: number; ipsBalance?: number }): BalanceSnapshot =>
+const snap = (savingsAccounts: { id: string; name: string; balance: number }[], pension?: { otpBalance?: number; ipsBalance?: number; pkbBalance?: number }): BalanceSnapshot =>
   ({ assets: { savingsAccounts }, pension } as unknown as BalanceSnapshot);
 
 describe('savingsSeriesFrom', () => {
@@ -37,14 +37,16 @@ describe('savingsSeriesFrom', () => {
 });
 
 describe('pensionSeriesFrom', () => {
-  it('yields otp/ips per month, oldest → newest, guarding missing values', () => {
+  it('yields otp/ips/pkb per month, oldest → newest, guarding missing values', () => {
     const rows = pensionSeriesFrom({
-      '2026-02': snap([], { otpBalance: 210_000, ipsBalance: 48_000 }),
-      '2026-01': snap([], { otpBalance: 200_000 }), // ips missing → 0
+      '2026-03': snap([], { otpBalance: 220_000, ipsBalance: 50_000, pkbBalance: NaN }), // non-finite → 0
+      '2026-02': snap([], { otpBalance: 210_000, ipsBalance: 48_000, pkbBalance: 74_300 }),
+      '2026-01': snap([], { otpBalance: 200_000 }), // ips and pkb missing (older snapshot) → 0
     });
     expect(rows).toEqual([
-      { month: '2026-01', otp: 200_000, ips: 0 },
-      { month: '2026-02', otp: 210_000, ips: 48_000 },
+      { month: '2026-01', otp: 200_000, ips: 0, pkb: 0 },
+      { month: '2026-02', otp: 210_000, ips: 48_000, pkb: 74_300 },
+      { month: '2026-03', otp: 220_000, ips: 50_000, pkb: 0 },
     ]);
   });
 });

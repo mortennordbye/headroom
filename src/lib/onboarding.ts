@@ -194,6 +194,7 @@ export const ONBOARDING_TOPICS: OnboardingTopic[] = [
     fields: [
       { key: 'otpBalance', writer: 'pension', labelKey: 'otpBalance', kind: 'number' },
       { key: 'ipsBalance', writer: 'pension', labelKey: 'ipsBalance', kind: 'number' },
+      { key: 'pkbBalance', writer: 'pension', labelKey: 'pkbBalance', kind: 'number', advanced: true },
       { key: 'ipsAnnualContribution', writer: 'pension', labelKey: 'ipsAnnualContribution', kind: 'number', advanced: true },
       { key: 'otpEmployerPct', writer: 'pension', labelKey: 'otpEmployerPct', kind: 'percent', advanced: true },
       { key: 'otpEmployeePct', writer: 'pension', labelKey: 'otpEmployeePct', kind: 'percent', advanced: true },

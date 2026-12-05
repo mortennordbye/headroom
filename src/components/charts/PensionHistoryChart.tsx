@@ -11,7 +11,7 @@ import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColo
 import { dateFnsLocale } from '../../i18n/locale';
 
 /**
- * OTP/IPS pension balance over recorded months (HISTORY_PLAN §6.5), so "projected
+ * OTP/IPS/PKB pension balance over recorded months (HISTORY_PLAN §6.5), so "projected
  * vs actually grew" is visible next to the projection. Hidden until ≥2 months.
  */
 export default function PensionHistoryChart() {
@@ -22,15 +22,17 @@ export default function PensionHistoryChart() {
 
   const rows = useMemo(() => pensionSeriesFrom(balanceSnapshots), [balanceSnapshots]);
   const data = useMemo(() => {
-    // Gap months (otp/ips null) break the lines at unrecorded months.
-    const filled = fillMonthGaps<{ month: string; otp: number | null; ips: number | null }>(
-      rows, r => r.month, k => ({ month: k, otp: null, ips: null }),
+    // Gap months (otp/ips/pkb null) break the lines at unrecorded months.
+    const filled = fillMonthGaps<{ month: string; otp: number | null; ips: number | null; pkb: number | null }>(
+      rows, r => r.month, k => ({ month: k, otp: null, ips: null, pkb: null }),
     );
     return filled.map(r => ({ ...r, month: format(parse(r.month, 'yyyy-MM', new Date()), 'MMM yy', { locale: dateLocale }) }));
   }, [rows, dateLocale]);
 
   // Need at least two months with any pension balance to show a trend.
-  if (rows.length < 2 || rows.every(r => r.otp === 0 && r.ips === 0)) return null;
+  if (rows.length < 2 || rows.every(r => r.otp === 0 && r.ips === 0 && r.pkb === 0)) return null;
+  // PKB is optional; draw its line only once a month recorded one.
+  const hasPkb = rows.some(r => r.pkb > 0);
 
   return (
     <div className={`bg-[var(--bg-card)] rounded-[8px] border border-[var(--border)] p-5 md:p-7`}>
@@ -43,11 +45,12 @@ export default function PensionHistoryChart() {
           <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis dataKey="month" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
-            <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={52} domain={['auto', 'auto']} />
+            <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={64} domain={['auto', 'auto']} />
             <Tooltip content={<ChartTooltip valueFormatter={formatCurrency} labelFormatter={(l) => String(l)} />} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Line isAnimationActive={!reduced} name={c.otpLine} type="monotone" dataKey="otp" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} />
             <Line isAnimationActive={!reduced} name={c.ipsLine} type="monotone" dataKey="ips" stroke={CHART.brass} strokeWidth={2} dot={{ r: 2 }} />
+            {hasPkb && <Line isAnimationActive={!reduced} name={c.pkbLine} type="monotone" dataKey="pkb" stroke={CHART.slate} strokeWidth={2} dot={{ r: 2 }} />}
           </LineChart>
         </ResponsiveContainer>
       </div>

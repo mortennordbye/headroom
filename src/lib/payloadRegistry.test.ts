@@ -44,7 +44,7 @@ const defLoan: LoanData = {
 };
 const defPension: Pension = {
   otpBalance: 9, otpEmployerPct: 9, otpEmployeePct: 9, otpGrowthRate: 9, otpIncludesBonuses: false, otpIncludesOvertime: false,
-  ipsBalance: 9, ipsAnnualContribution: 9, ipsGrowthRate: 9, birthYear: 9, retirementAge: 9,
+  ipsBalance: 9, pkbBalance: 9, ipsAnnualContribution: 9, ipsGrowthRate: 9, birthYear: 9, retirementAge: 9,
   folketrygdBeholdning: 9, folketrygdSingle: true, pensionPayoutYears: 9, afpEligible: false,
   otpAutoPost: false, ipsAutoPost: false,
 };
@@ -83,7 +83,7 @@ const canonicalLoan: LoanData = {
 };
 const canonicalPension: Pension = {
   otpBalance: 100, otpEmployerPct: 6, otpEmployeePct: 1, otpGrowthRate: 4, otpIncludesBonuses: true, otpIncludesOvertime: true, otpJobId: 'j1',
-  ipsBalance: 200, ipsAnnualContribution: 300, ipsGrowthRate: 6, birthYear: 1988, retirementAge: 68,
+  ipsBalance: 200, pkbBalance: 400, ipsAnnualContribution: 300, ipsGrowthRate: 6, birthYear: 1988, retirementAge: 68,
   folketrygdBeholdning: 850000, folketrygdSingle: false, pensionPayoutYears: 12, afpEligible: true,
   otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: '2026-05', ipsLastPostedMonth: '2026-05',
   otpBonusPostedByYear: { '2025': 1200, '2026': 0 },
@@ -197,6 +197,24 @@ function fullPayload(): ExportPayload {
       ...DEFAULT_COMPANY_MODEL, mode: 'advanced', selfGroupId: 'tl',
       levers: { utilizationPp: 3, ratePct: 5, salaryPct: 0, realizationPp: -1 },
     },
+    holdings: {
+      provider: 'nordnet', importedAt: '2026-12-05',
+      accounts: [{ id: '111', type: 'Aksjesparekonto', target: 'portfolio', holdings: [
+        { name: 'Fond', kind: 'fund', isin: 'NO1', currency: 'NOK', quantity: 2.5, avgPrice: 100, lastPrice: 120, value: 300, cost: 250, feePct: 0.2 },
+      ] }],
+      history: [{ date: '2026-12-05', value: 300, cost: 250 }],
+      applied: { portfolio: 300, unrealizedGain: 50 },
+      appliedAt: { portfolio: '2026-12-05', unrealizedGain: '2026-12-05' },
+      flows: { '111': {
+        from: '2019-03-03', to: '2026-12-01',
+        rows: [
+          { d: '2019-03-03', k: 'in', a: 240, key: 'k1' },
+          { d: '2026-11-02', k: 'out', a: 10, key: 'k2' },
+          { d: '2026-11-20', k: 'div', a: 4.5, key: 'k3' },
+        ],
+        cancelled: ['k4'],
+      } },
+    },
     hiddenNavItems: ['forecast'],
     onboardingCompleted: true,
     assumptionsNudgeDismissed: true,
@@ -229,15 +247,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 66 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(66);
+  it('registers exactly the 67 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(67);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (42) or preserve (24)', () => {
+  it('partitions every field into reset (43) or preserve (24)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(42);
+    expect(reset).toHaveLength(43);
     expect(preserve).toHaveLength(24);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([
@@ -379,6 +397,12 @@ describe('payloadRegistry — special-case reads preserved', () => {
     expect(state.pension).toEqual({ ...defPension, otpBalance: 500 });
   });
 
+  it('pension.pkbBalance round-trips, and an older pension without it gets the default', () => {
+    expect((roundTrip({ pension: { ...defPension, pkbBalance: 74300 } }, false).pension as Pension).pkbBalance).toBe(74300);
+    const { pkbBalance: _omit, ...older } = defPension;
+    expect((roundTrip({ pension: older }, true).pension as Pension).pkbBalance).toBe(defPension.pkbBalance);
+  });
+
   it('region only accepts the allow-list', () => {
     expect(roundTrip({ region: 'no' }, false).region).toBe('no');
     expect(roundTrip({ region: 'generic' }, false).region).toBe('generic');
@@ -451,6 +475,14 @@ describe('payloadRegistry — read combinators', () => {
     expect(mergedWith('pension', defPension)({ pension: { otpBalance: 5 } as Pension }))
       .toEqual({ ...defPension, otpBalance: 5 });
     expect(mergedWith('pension', defPension)({})).toBe(ABSENT);
+  });
+});
+
+describe('payloadRegistry — holdings', () => {
+  it('is absent when missing and repaired when malformed', () => {
+    const read = registry.holdings.read;
+    expect(read({})).toBe(ABSENT);
+    expect(read({ holdings: 'junk' as unknown as ExportPayload['holdings'] })).toEqual({ accounts: [], history: [] });
   });
 });
 
