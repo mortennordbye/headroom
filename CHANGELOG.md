@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.28.0](https://github.com/mortennordbye/headroom/compare/v3.27.0...v3.28.0) (2026-12-05)
+
+
+### Features
+
+* show return since start on the holdings card ([#459](https://github.com/mortennordbye/headroom/issues/459)) ([52d2b6e](https://github.com/mortennordbye/headroom/commit/52d2b6efb000f3de152d539111f6dde15e708d9c))
+* version the Nordnet bookmark and warn when it is out of date ([#457](https://github.com/mortennordbye/headroom/issues/457)) ([c90ec07](https://github.com/mortennordbye/headroom/commit/c90ec078c706bae80316b0ba9baf2b124180bdd0))
+
 ## [3.27.0](https://github.com/mortennordbye/headroom/compare/v3.26.1...v3.27.0) (2026-12-05)
 
 
