@@ -78,6 +78,9 @@ export interface HoldingsImport {
   accounts: HoldingsAccount[];
   /** Per-account summaries from a transactions export, when one was given. */
   transactions?: TransactionsSummary[];
+  /** CSV only: the kinds each account's files hold (a stock table, a fund
+   *  table). `withKnownAccounts` uses it and drops it; it is never stored. */
+  covers?: { id: string; kinds: HoldingKind[] }[];
 }
 
 const MAX_ACCOUNTS = 50;
@@ -232,15 +235,27 @@ export function planHoldingsImport(accounts: HoldingsAccount[]): HoldingsPlan {
  * Fill what a CSV import cannot know from the accounts already stored: the
  * account type, and the target the user chose last time. Bookmark imports carry
  * the type and keep their own default target.
+ *
+ * A CSV holds one table (stocks or funds) and never cash, so for a known
+ * account the import replaces only the kinds its files cover and keeps the
+ * stored holdings of the other kinds. Bookmark imports carry everything and
+ * replace the whole account. `covers` is dropped from the result.
  */
 export function withKnownAccounts(imp: HoldingsImport, prev: HoldingsState): HoldingsImport {
-  if (prev.provider && prev.provider !== imp.provider) return imp;
+  const { covers, ...rest } = imp;
+  if (prev.provider && prev.provider !== imp.provider) return rest;
   const known = new Map(prev.accounts.map(a => [a.id, a]));
+  const covered = new Map((covers ?? []).map(c => [c.id, c.kinds]));
   return {
-    ...imp,
-    accounts: imp.accounts.map(a => {
+    ...rest,
+    accounts: rest.accounts.map(a => {
       const k = known.get(a.id);
-      return k && !a.type ? { ...a, type: k.type, target: k.target } : a;
+      if (!k) return a;
+      const kinds = covered.get(a.id);
+      const holdings = kinds
+        ? [...k.holdings.filter(h => !kinds.includes(h.kind)), ...a.holdings].slice(0, MAX_HOLDINGS)
+        : a.holdings;
+      return !a.type ? { ...a, type: k.type, target: k.target, holdings } : { ...a, holdings };
     }),
   };
 }
@@ -294,8 +309,12 @@ export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date
   const plan = planHoldingsMerge(prev, imp);
   const totals = totalsByTarget(accounts);
   let history = prev.history;
-  if (plan.portfolio !== undefined && totals.portfolio) {
-    history = [...history.filter(p => p.date !== date), { date, value: Math.round(totals.portfolio.value), cost: Math.round(totals.portfolio.cost) }]
+  // A portfolio sold out or moved away still writes a point, at 0, so the
+  // change since the last import shows the drop instead of an older change.
+  if (plan.portfolio !== undefined) {
+    const value = totals.portfolio ? Math.round(totals.portfolio.value) : 0;
+    const cost = totals.portfolio ? Math.round(totals.portfolio.cost) : 0;
+    history = [...history.filter(p => p.date !== date), { date, value, cost }]
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(-MAX_HISTORY);
   }
@@ -337,6 +356,18 @@ export function allocationByKind(holdings: Holding[]): { kind: HoldingKind; valu
     .filter(([, v]) => v > 0)
     .map(([kind, value]) => ({ kind, value, share: total > 0 ? value / total : 0 }))
     .sort((a, b) => b.value - a.value);
+}
+
+/** `value` as a share (0–1) of `total`; 0 when the total is not positive. */
+export const shareOfTotal = (value: number, total: number): number =>
+  total > 0 && Number.isFinite(value) ? value / total : 0;
+
+/** The largest stock and its share (0–1) of the whole list's value, or null with no stock. */
+export function largestStock(holdings: Holding[]): { name: string; share: number } | null {
+  const total = holdings.reduce((s, h) => s + Math.max(0, finiteOr(h.value, 0)), 0);
+  let top: Holding | null = null;
+  for (const h of holdings) if (h.kind === 'stock' && (!top || finiteOr(h.value, 0) > finiteOr(top.value, 0))) top = h;
+  return top && total > 0 ? { name: top.name, share: shareOfTotal(Math.max(0, finiteOr(top.value, 0)), total) } : null;
 }
 
 /** Shares of a list of labelled values, largest first. Non-positive values are dropped. */

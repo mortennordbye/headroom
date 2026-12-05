@@ -4,7 +4,7 @@ import { useFinance } from '../../context/FinanceContext';
 import { Card } from '../ui/Card';
 import { SectionLabel } from '../ui/SectionLabel';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { accountLabel, allocationByKind, holdingsFor, shareOf, type HoldingKind } from '../../lib/holdings/model';
+import { accountLabel, allocationByKind, holdingsFor, largestStock, shareOf, type HoldingKind } from '../../lib/holdings/model';
 import { HoldingIcon } from './HoldingIcon';
 import { KIND_COLOR, SPLIT_COLORS } from './kindStyle';
 
@@ -42,14 +42,9 @@ export default function HoldingsAllocationCard() {
   }, [by, items, t]);
 
   const notes = useMemo(() => {
-    const total = items.reduce((s, i) => s + Math.max(0, i.holding.value), 0);
-    const stocks = items.filter(i => i.holding.kind === 'stock').sort((x, y) => y.holding.value - x.holding.value);
+    const top = largestStock(items.map(i => i.holding));
     const out: string[] = [];
-    if (stocks.length > 0 && total > 0) {
-      out.push(a.largestStock
-        .replace('{name}', stocks[0].holding.name)
-        .replace('{pct}', `${Math.round((stocks[0].holding.value / total) * 100)} %`));
-    }
+    if (top) out.push(a.largestStock.replace('{name}', top.name).replace('{pct}', `${Math.round(top.share * 100)} %`));
     const currencies = [...new Set(items.map(i => i.holding.currency).filter((c): c is string => !!c))];
     if (currencies.length > 0) out.push(a.currencies.replace('{list}', currencies.join(', ')));
     return out.join(' ');

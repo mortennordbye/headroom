@@ -10,11 +10,16 @@
 // The files carry the account number (in the file name) but not the account
 // type, so every account starts as 'portfolio' and the user can change it.
 import { parseLocaleNumber } from '../validators';
-import type { Holding, HoldingsAccount, HoldingsImport } from './model';
+import type { Holding, HoldingKind, HoldingsAccount, HoldingsImport } from './model';
+
+type NordnetCsvErrorCode =
+  | 'not-nordnet'
+  | 'empty'
+  | 'bad-number';
 
 export class NordnetCsvError extends Error {
-  readonly code: 'not-nordnet' | 'empty';
-  constructor(code: 'not-nordnet' | 'empty') { super(code); this.code = code; }
+  readonly code: NordnetCsvErrorCode;
+  constructor(code: NordnetCsvErrorCode) { super(code); this.code = code; }
 }
 
 /** Decode the file bytes: UTF-16 LE/BE by BOM, else UTF-8. */
@@ -26,11 +31,15 @@ export function decodeCsvBytes(bytes: Uint8Array): string {
   return text.replace(/^\uFEFF/, '');
 }
 
-/** "1 234,56" / "-12,3" / "" → number or undefined. Spaces of any kind are thousands separators. */
+/**
+ * "1 234,56" / "12.345,67" / "-12,3" / "" → number or undefined. Spaces of any
+ * kind are thousands separators; so is '.' when the value also has a decimal comma.
+ */
 export function parseNordnetNumber(s: string | undefined): number | undefined {
   if (s == null) return undefined;
-  const cleaned = s.replace(/[\s\u00a0\u202f]/g, '').replace(/\u2212/g, '-');
+  let cleaned = s.replace(/[\s\u00a0\u202f]/g, '').replace(/\u2212/g, '-');
   if (cleaned === '' || cleaned === '-') return undefined;
+  if (/^[+-]?\d{1,3}(\.\d{3})+,\d*$/.test(cleaned)) cleaned = cleaned.replace(/\./g, '');
   const n = parseLocaleNumber(cleaned);
   return Number.isFinite(n) ? n : undefined;
 }
@@ -50,6 +59,15 @@ export function accountIdFromFileName(name: string): string | undefined {
 
 /** Parse one holdings CSV into holdings. Throws NordnetCsvError when the file isn't one. */
 export function parseNordnetHoldingsCsv(text: string): Holding[] {
+  return readHoldingsCsv(text).holdings;
+}
+
+/**
+ * The holdings of one CSV and the kind of table it is. A row with a name whose
+ * value or cost has digits that do not parse throws 'bad-number': skipping it
+ * would lower the total.
+ */
+function readHoldingsCsv(text: string): { kind: HoldingKind; holdings: Holding[] } {
   const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
   if (lines.length === 0) throw new NordnetCsvError('empty');
   const sep = lines[0].includes('\t') ? '\t' : lines[0].includes(';') ? ';' : ',';
@@ -73,10 +91,18 @@ export function parseNordnetHoldingsCsv(text: string): Holding[] {
   for (const line of lines.slice(1)) {
     const cells = splitRow(line, sep);
     const name = at(cells, iName) ?? '';
-    const value = parseNordnetNumber(at(cells, iValue));
+    const valueCell = at(cells, iValue);
+    const value = parseNordnetNumber(valueCell);
+    // A cell with digits that do not parse is an amount we cannot read; an
+    // empty or "-" cell is a row with no value, which counts nothing.
+    if (name && value === undefined && valueCell && /\d/.test(valueCell)) throw new NordnetCsvError('bad-number');
     if (!name || value === undefined) continue;
     const gain = parseNordnetNumber(at(cells, iGain));
     const costCol = parseNordnetNumber(at(cells, iCost));
+    // The cost comes from Kjøpsverdi NOK, else from the gain; the same rule
+    // applies there, and an empty or "-" cell falls back.
+    const costCell = iCost >= 0 ? at(cells, iCost) : at(cells, iGain);
+    if (costCell && /\d/.test(costCell) && (iCost >= 0 ? costCol : gain) === undefined) throw new NordnetCsvError('bad-number');
     const cost = costCol ?? (gain !== undefined ? value - gain : value);
     const h: Holding = { name, kind: isFund ? 'fund' : 'stock', value, cost };
     const qty = parseNordnetNumber(at(cells, iQty)); if (qty !== undefined) h.quantity = qty;
@@ -87,25 +113,32 @@ export function parseNordnetHoldingsCsv(text: string): Holding[] {
     const market = at(cells, iMarket); if (market) h.market = market;
     out.push(h);
   }
-  return out;
+  return { kind: isFund ? 'fund' : 'stock', holdings: out };
 }
 
 /**
  * Parse several Nordnet CSV files into one import. Files from the same account
- * (its stock table and its fund table) merge into one account.
+ * (its stock table and its fund table) merge into one account. `covers` records
+ * which kinds each account's files hold, so a re-import of one table keeps the rest.
  */
 const positionKey = (h: Holding) => `${h.kind}|${h.isin ?? ''}|${h.name}`;
 
 export function parseNordnetCsvFiles(files: { name: string; text: string }[]): HoldingsImport {
   const byId = new Map<string, HoldingsAccount>();
+  const covers = new Map<string, Set<HoldingKind>>();
   for (const f of files) {
-    const holdings = parseNordnetHoldingsCsv(f.text);
+    const { kind, holdings } = readHoldingsCsv(f.text);
     const id = accountIdFromFileName(f.name) ?? f.name;
+    covers.set(id, (covers.get(id) ?? new Set<HoldingKind>()).add(kind));
     const acc = byId.get(id) ?? { id, type: '', target: 'portfolio' as const, holdings: [] };
     // The same export dropped twice ("…csv" and "… (1).csv") must not count twice.
     const seen = new Set(acc.holdings.map(positionKey));
     acc.holdings.push(...holdings.filter(h => !seen.has(positionKey(h))));
     byId.set(id, acc);
   }
-  return { provider: 'nordnet', accounts: [...byId.values()] };
+  return {
+    provider: 'nordnet',
+    accounts: [...byId.values()],
+    covers: [...covers].map(([id, kinds]) => ({ id, kinds: [...kinds] })),
+  };
 }

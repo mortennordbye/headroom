@@ -2641,9 +2641,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // A confirmed holdings import. Only the figures the import carries change: an
   // import with just pension accounts leaves the portfolio as it was.
+  // The plan and the new holdings both come from holdingsRef, which the apply
+  // updates at once, so two applies before a re-render build on each other.
+  // The effect keeps the ref in step when holdings change any other way.
+  const holdingsRef = useRef(holdings);
+  useEffect(() => { holdingsRef.current = holdings; }, [holdings]);
   const applyHoldingsImport = useCallback((imp: HoldingsImport) => {
-    const plan = planHoldingsMerge(holdings, imp);
-    setHoldings(prev => nextHoldingsAfterImport(prev, imp, format(new Date(), 'yyyy-MM-dd')));
+    const plan = planHoldingsMerge(holdingsRef.current, imp);
+    const next = nextHoldingsAfterImport(holdingsRef.current, imp, format(new Date(), 'yyyy-MM-dd'));
+    holdingsRef.current = next;
+    setHoldings(next);
     if (plan.portfolio !== undefined) {
       setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
     }
@@ -2655,7 +2662,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ...(plan.otp !== undefined ? { otpBalance: plan.otp } : {}),
       }));
     }
-  }, [holdings]);
+  }, []);
 
   // Profile is the single source for the pension birth year: setting the birthday
   // writes the derived year through to `pension.birthYear`, so every existing

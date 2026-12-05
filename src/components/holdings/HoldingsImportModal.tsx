@@ -10,7 +10,7 @@ import {
   accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
-import { decodeCsvBytes, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
+import { decodeCsvBytes, NordnetCsvError, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
@@ -65,8 +65,9 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       try {
         if (isNordnetTransactionsCsv(text)) parseNordnetTransactionsCsv(text, f.name);
         else parseNordnetHoldingsCsv(text);
-      } catch {
-        setError(m.csvError.replace('{file}', f.name));
+      } catch (e) {
+        const bad = e instanceof NordnetCsvError && e.code === 'bad-number';
+        setError((bad ? m.csvBadNumber : m.csvError).replace('{file}', f.name));
         return;
       }
       read.push({ name: f.name, text });

@@ -12,7 +12,7 @@ import { AXIS_PROPS, AXIS_PROPS_Y, CHART, GRID_PROPS } from '../../lib/chartColo
 import { dateFnsLocale, intlLocale } from '../../i18n/locale';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
-  accountLabel, changeSinceLastImport, holdingsFor, returnPct, sumHoldings, yearlyFundFee,
+  accountLabel, changeSinceLastImport, holdingsFor, returnPct, shareOfTotal, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
 import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
@@ -178,8 +178,8 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
             <tbody>
               {rows.map(({ account, holding: hd }, i) => {
                 const gain = hd.value - hd.cost;
-                const pct = hd.kind !== 'cash' && hd.cost > 0 ? (gain / hd.cost) * 100 : null;
-                const share = totals.value > 0 ? hd.value / totals.value : 0;
+                const pct = returnPct([hd]);
+                const share = shareOfTotal(hd.value, totals.value);
                 const name = hd.kind === 'cash' ? t.holdings.kinds.cash : hd.name || t.holdings.kindSingular[hd.kind];
                 const sub = [t.holdings.kindSingular[hd.kind], hd.market ?? hd.currency].filter(Boolean).join(' · ');
                 const dash = <span style={{ color: 'var(--text-3)' }}>–</span>;
