@@ -330,12 +330,15 @@ in git and the CHANGELOG, not here.
   (4) `get_savings_and_goals` gives months covered but not the monthly total-fixed and essential
   amounts behind them;
   (5) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
-  when that period ends.
+  when that period ends, and a credit card paid in full every month looks like debt;
+  (6) no write tool changes a savings transfer, so a transfer that points at the wrong destination
+  (for example the buffer account instead of the portfolio) must be fixed in the UI.
   **Why deferred**: each needs its own small change, and (3) and (5) add persisted state.
   **Unblock**: (1) and (4) are read-only additions to `mcp/derive.ts`; (2) needs a way to enter the
-  account type and deposits by hand; (3) and (5) need a plan picture. **Where**: `salaryAndTax`,
+  account type and deposits by hand; (3) and (5) need a plan picture; (6) is a write tool over
+  the savings allocation rows. **Where**: `salaryAndTax`,
   `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
-  `src/context/FinanceContext.tsx`.
+  `mcp/tools/write.ts`, `src/lib/allocationSync.ts`, `src/context/FinanceContext.tsx`.
 
 ## Tooling and infrastructure
 
