@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.0](https://github.com/mortennordbye/headroom/compare/v3.35.0...v3.36.0) (2026-12-05)
+
+
+### Features
+
+* MCP reads for salary history, budget month, asset projection, forecast B, bands, FIRE and the sync log ([#483](https://github.com/mortennordbye/headroom/issues/483)) ([3543af1](https://github.com/mortennordbye/headroom/commit/3543af120485da108e28bf72333902da86faf174))
+
 ## [3.35.0](https://github.com/mortennordbye/headroom/compare/v3.34.0...v3.35.0) (2026-12-05)
 
 
