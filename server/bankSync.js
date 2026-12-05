@@ -7,12 +7,15 @@
 // don't re-sync early (mirrors backup.js's newestAgeMs). All timers
 // are unref'd so they never keep the process alive on their own; a live consent
 // syncs on schedule, an expired one flags itself and is retried next tick.
-function startBankSyncSchedule({ intervalHours, runSync, lastSyncAgeMs, log = console.log, clock = () => Date.now() }) {
+// `shouldRun` (optional) is checked on each tick: when it returns false the
+// tick is skipped quietly, with no sync and so no failed entry in the sync log.
+function startBankSyncSchedule({ intervalHours, runSync, lastSyncAgeMs, shouldRun = () => true, log = console.log, clock = () => Date.now() }) {
   if (!(intervalHours > 0)) return null;
   const intervalMs = intervalHours * 3600_000;
 
-  const tick = () => Promise.resolve().then(runSync)
-    .then((r) => log(`[bank] scheduled sync: +${(r && r.added) || 0} (fetched ${(r && r.fetched) || 0})`))
+  const SKIPPED = Symbol('skipped');
+  const tick = () => Promise.resolve().then(() => (shouldRun() ? runSync() : SKIPPED))
+    .then((r) => { if (r !== SKIPPED) log(`[bank] scheduled sync: +${(r && r.added) || 0} (fetched ${(r && r.fetched) || 0})`); })
     .catch((err) => log(`[bank] scheduled sync failed: ${err && err.message}`));
 
   const age = lastSyncAgeMs(clock());

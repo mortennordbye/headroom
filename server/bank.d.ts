@@ -71,3 +71,4 @@ export function recordSync(outcome?: { ok?: boolean; synced?: SyncedConnection[]
 export function removeConnection(id: string): { removed: number };
 export function getAutoSyncDaily(): boolean | null;
 export function setAutoSyncDaily(on: boolean): void;
+export function hasConnections(): boolean;

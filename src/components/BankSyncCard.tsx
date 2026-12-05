@@ -149,7 +149,7 @@ export function BankSyncCard() {
       // The route answers with the fresh status, so no second request.
       setStatus(data);
     } catch {
-      setMessage(b.linkError);
+      setMessage(b.saveError);
     } finally {
       setSavingCfg(false);
     }
@@ -383,7 +383,7 @@ export function BankSyncCard() {
 
   // Colour the status line by outcome: error messages read as negative, success
   // as accent. `linkError` can carry a `(reason)` suffix, so match by prefix.
-  const errorMessages = [b.linkError, b.keyInvalid, b.syncError, b.needsRelink];
+  const errorMessages = [b.linkError, b.keyInvalid, b.syncError, b.needsRelink, b.saveError];
   const messageIsError = errorMessages.some((m) => message === m || message.startsWith(`${m} `));
 
   // Explain why a connection has no accounts, using the server's diagnostic note.
@@ -598,7 +598,8 @@ export function BankSyncCard() {
               </Button>
             )}
           </div>
-          {connections.length > 0 && (
+          {/* Also shown while on with no bank left, so it can be turned off. */}
+          {(connections.length > 0 || status?.autoSyncDaily) && (
             <div className="pt-2">
               <ToggleRow
                 label={b.autoSyncDaily}

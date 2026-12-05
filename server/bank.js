@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { effectiveIntervalHours } = require('./bankSync');
 
 const API_BASE = 'https://api.enablebanking.com';
 // Required config: every install registers its own Enable Banking application
@@ -334,6 +335,12 @@ function setAppId(id) {
 function getAutoSyncDaily() {
   const v = (readJson(CONFIG_PATH) || {}).autoSyncDaily;
   return typeof v === 'boolean' ? v : null;
+}
+
+// Whether any bank is connected. The scheduled sync skips its tick without one,
+// so a schedule left on after the last bank was removed logs no daily failure.
+function hasConnections() {
+  return readStore().connections.length > 0;
 }
 
 function setAutoSyncDaily(on) {
@@ -883,7 +890,9 @@ function getStatus() {
     appIdFromEnv: Boolean(ENV_APP_ID),
     configured: hasRedirect && keyPresent && Boolean(appId),
     pendingLink: pendingLinkOpen(),
-    autoSyncDaily: getAutoSyncDaily() === true,
+    // What really runs: the saved setting, or before it was saved, the env
+    // interval (parsed as index.js does). Read per call, so tests can set it.
+    autoSyncDaily: effectiveIntervalHours(getAutoSyncDaily(), parseInt(process.env.BANK_SYNC_INTERVAL_HOURS, 10)) > 0,
   };
   const store = readStore();
   const connections = store.connections.map((c) => {
@@ -1139,4 +1148,5 @@ module.exports = {
   setAppId,
   getAutoSyncDaily,
   setAutoSyncDaily,
+  hasConnections,
 };

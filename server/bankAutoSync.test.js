@@ -1,15 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { effectiveIntervalHours, createBankSyncController } from './bankSync.js';
+import { effectiveIntervalHours, createBankSyncController, startBankSyncSchedule } from './bankSync.js';
 
 // bank.js resolves DATA_DIR when it loads, so point it at a throwaway dir first.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'headroom-autosync-'));
 process.env.DATA_DIR = dir;
 const bank = createRequire(import.meta.url)('./bank.js');
 const configPath = path.join(dir, 'eb-config.json');
+const sessionPath = path.join(dir, 'eb-session.json');
+
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('autoSyncDaily setting', () => {
   it('is unset (null) until saved, and reads as off in the status', () => {
@@ -27,6 +30,33 @@ describe('autoSyncDaily setting', () => {
     bank.setAutoSyncDaily(false);
     expect(bank.getAutoSyncDaily()).toBe(false);
     expect(bank.getStatus().autoSyncDaily).toBe(false);
+  });
+
+  describe('status shows what really runs', () => {
+    const envBefore = process.env.BANK_SYNC_INTERVAL_HOURS;
+    afterEach(() => {
+      if (envBefore === undefined) delete process.env.BANK_SYNC_INTERVAL_HOURS;
+      else process.env.BANK_SYNC_INTERVAL_HOURS = envBefore;
+    });
+
+    it('never saved: on when BANK_SYNC_INTERVAL_HOURS > 0, off when 0 or unset', () => {
+      fs.rmSync(configPath, { force: true });
+      process.env.BANK_SYNC_INTERVAL_HOURS = '6';
+      expect(bank.getStatus().autoSyncDaily).toBe(true);
+      process.env.BANK_SYNC_INTERVAL_HOURS = '0';
+      expect(bank.getStatus().autoSyncDaily).toBe(false);
+      delete process.env.BANK_SYNC_INTERVAL_HOURS;
+      expect(bank.getStatus().autoSyncDaily).toBe(false);
+    });
+
+    it('saved: the setting wins over the env interval', () => {
+      process.env.BANK_SYNC_INTERVAL_HOURS = '6';
+      bank.setAutoSyncDaily(false);
+      expect(bank.getStatus().autoSyncDaily).toBe(false);
+      bank.setAutoSyncDaily(true);
+      process.env.BANK_SYNC_INTERVAL_HOURS = '0';
+      expect(bank.getStatus().autoSyncDaily).toBe(true);
+    });
   });
 
   it('rejects anything that is not a boolean, and keeps the saved value', () => {
@@ -107,5 +137,49 @@ describe('createBankSyncController', () => {
     });
     ctl.apply();
     expect(seen).toMatchObject({ intervalHours: 24, runSync: opts.runSync, lastSyncAgeMs: opts.lastSyncAgeMs });
+  });
+});
+
+describe('scheduled tick with no bank connected', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+
+  it('hasConnections follows the session store', () => {
+    fs.rmSync(sessionPath, { force: true });
+    expect(bank.hasConnections()).toBe(false);
+    fs.writeFileSync(sessionPath, JSON.stringify({ connections: [{ id: 'aaaa1111-x', session_id: 's', valid_until: new Date(Date.now() + 864e5).toISOString(), accounts: [] }] }));
+    expect(bank.hasConnections()).toBe(true);
+    fs.rmSync(sessionPath, { force: true });
+  });
+
+  it('skips quietly: no sync, no log line, no failed entry in the sync log', async () => {
+    fs.rmSync(sessionPath, { force: true });
+    const logs = [];
+    let ran = 0;
+    const handle = startBankSyncSchedule({
+      intervalHours: 24,
+      runSync: async () => { ran++; return {}; },
+      lastSyncAgeMs: () => Infinity, // first tick at once
+      shouldRun: bank.hasConnections,
+      log: (m) => logs.push(m),
+    });
+    await tick();
+    expect(ran).toBe(0);
+    expect(logs).toEqual([]);
+    expect(bank.getStatus().syncLog).toEqual([]);
+    handle.stop();
+  });
+
+  it('runs as before when a bank is connected', async () => {
+    let ran = 0;
+    const handle = startBankSyncSchedule({
+      intervalHours: 24,
+      runSync: async () => { ran++; return { added: 1, fetched: 1 }; },
+      lastSyncAgeMs: () => Infinity,
+      shouldRun: () => true,
+      log: () => {},
+    });
+    await tick();
+    expect(ran).toBe(1);
+    handle.stop();
   });
 });

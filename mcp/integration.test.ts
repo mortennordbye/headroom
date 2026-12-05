@@ -584,11 +584,17 @@ describe('bank tools through the MCP protocol', () => {
     return JSON.parse(r.content[0].text) as T;
   }
   const bankStatus = async () =>
-    (await (await fetch(`${BASE}/api/bank/status`)).json()) as { autoSyncDaily: boolean; redirectUrl: string };
+    (await (await fetch(`${BASE}/api/bank/status`)).json()) as { autoSyncDaily: boolean; redirectUrl: string; syncLog: unknown[] };
 
   it('set_bank_auto_sync turns the daily sync on and off, and get_bank_status shows it', async () => {
     expect((await call<{ autoSyncDaily: boolean }>('get_bank_status')).autoSyncDaily).toBe(false);
+    const logBefore = (await bankStatus()).syncLog.length;
     expect(await call('set_bank_auto_sync', { enabled: true })).toEqual({ ok: true, autoSyncDaily: true });
+    // Turning it on starts the real schedule, whose first tick is due at once
+    // (nothing ever synced). With no bank connected that tick is skipped: no
+    // sync attempt, so no failed entry lands in the sync log.
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await bankStatus()).syncLog.length).toBe(logBefore);
     expect((await bankStatus()).autoSyncDaily).toBe(true);
     expect((await call<{ autoSyncDaily: boolean }>('get_bank_status')).autoSyncDaily).toBe(true);
     expect(await call('set_bank_auto_sync', { enabled: false })).toEqual({ ok: true, autoSyncDaily: false });

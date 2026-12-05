@@ -1421,6 +1421,7 @@ if (require.main === module) {
       getAutoSyncDaily: bank.getAutoSyncDaily,
       runSync: runBankSync,
       lastSyncAgeMs: bank.lastSyncAgeMs,
+      shouldRun: bank.hasConnections,
     });
     const bankSyncSchedule = bankSyncController.apply();
     if (bankSyncSchedule) console.log(`[bank] scheduled sync enabled → every ${bankSyncSchedule.intervalHours}h`);
