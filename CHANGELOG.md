@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.26.0](https://github.com/mortennordbye/headroom/compare/v3.25.2...v3.26.0) (2026-12-05)
+
+
+### Features
+
+* import investment holdings and transactions from Nordnet ([#450](https://github.com/mortennordbye/headroom/issues/450)) ([1f0285e](https://github.com/mortennordbye/headroom/commit/1f0285e3dd01f0862b64453c1cfa0dbc98679ac3))
+* mark the BSU as used ([#448](https://github.com/mortennordbye/headroom/issues/448)) ([40fb63c](https://github.com/mortennordbye/headroom/commit/40fb63cda5b4ca8a2249dff5202624a4a3272651))
+
+
+### Bug Fixes
+
+* take the ASK gain from net deposits and send an EPK to OTP ([#451](https://github.com/mortennordbye/headroom/issues/451)) ([0b59702](https://github.com/mortennordbye/headroom/commit/0b5970236056b78dfe940e0f76f531abf1f1568e))
+
 ## [3.25.2](https://github.com/mortennordbye/headroom/compare/v3.25.1...v3.25.2) (2026-12-04)
 
 
