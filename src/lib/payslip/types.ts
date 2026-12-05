@@ -36,4 +36,18 @@ export interface ParsedPayslip {
   taxWithheld: number | null;
   /** Holiday pay accrued this year, period column (Visma: "Feriepenger årets"). */
   holidayPayThisYear: number | null;
+  /**
+   * Expense reimbursements paid with this salary, one per line on the slip
+   * (Tripletex: «Ansattutlegg nummer X» + «Gjeld til ansatte … amount»). They
+   * are part of `net`. Empty when the slip lists none; null when the parser
+   * does not read such lines (Visma) or cannot read them with certainty, so
+   * the budget keeps its fallback there.
+   */
+  reimbursements: PayslipReimbursement[] | null;
+}
+
+/** One reimbursement line: the payroll's reference and the positive NOK amount. */
+export interface PayslipReimbursement {
+  ref: string;
+  amount: number;
 }

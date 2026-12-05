@@ -802,6 +802,12 @@ describe('salary tools through the MCP protocol', () => {
     const slips = await call<{ month: string; net: number; incomeOverride: number | null }[]>('list_payslips');
     expect(slips[0]).toEqual({ month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000, incomeOverride: 1500 });
     expect(slips.map((s) => s.month)).toEqual(['2099-01', '2026-06']);
+    const res = await call<{ refunds: { matched: unknown[]; unmatched: { ref: string; amount: number }[] } }>(
+      'set_payslip', { month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000, reimbursements: [{ ref: '1-2099', amount: 77.7 }] },
+    );
+    expect(res.refunds).toEqual({ matched: [], unmatched: [{ ref: '1-2099', amount: 77.7 }] });
+    const withLines = await call<{ month: string; reimbursements?: unknown }[]>('list_payslips');
+    expect(withLines[0].reimbursements).toEqual([{ ref: '1-2099', amount: 77.7 }]);
     await call('delete_payslip', { month: '2099-01' });
     const stored = await getBlob();
     expect(stored.payslips?.['2099-01']).toBeUndefined();

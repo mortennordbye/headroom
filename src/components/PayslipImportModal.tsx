@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { Check, FileText, Loader2, Maximize2, Upload, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalShell } from './ui/ModalShell';
-import { parsePayslip, parsePayslipAmount, PROVIDERS, type ParsedPayslip } from '../lib/payslip';
+import { parsePayslip, parsePayslipAmount, PROVIDERS, type ParsedPayslip, type PayslipReimbursement } from '../lib/payslip';
+import { applyPayslipRefunds, type PayslipRefundResult } from '../lib/outlays';
+import { txDisplayName } from '../lib/labelRules';
 
 /** One editable payslip row. Figure fields are strings so any misparse can be
  * corrected before importing. In single-payslip mode all fields show; in batch
@@ -19,6 +21,9 @@ interface Row {
   base: string;
   holidayPay: string;
   include: boolean;
+  /** Reimbursement lines read from the slip; null when the provider has none. */
+  reimbursements: PayslipReimbursement[] | null;
+  payDate: string | null;
 }
 
 type Phase =
@@ -54,7 +59,9 @@ function dedupeByMonth(items: { parsed: ParsedPayslip; pageIndex: number }[]) {
  * with that month's budget income set to the net pay via `setMonthlyIncomeForMonth`.
  */
 export default function PayslipImportModal({ onClose }: { onClose: () => void }) {
-  const { t, payslips, setPayslip, setMonthlyIncomeForMonth } = useFinance();
+  const {
+    t, payslips, setPayslip, setMonthlyIncomeForMonth, dailyTransactions, setDailyTransactions, labelRules, formatCurrency,
+  } = useFinance();
   const im = t.salary.importPayslip;
 
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -98,6 +105,8 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           base: toInput(p.monthlySalary),
           holidayPay: toInput(p.holidayPayThisYear),
           include: true,
+          reimbursements: p.reimbursements,
+          payDate: p.payDate,
         }))
         .sort((a, b) => b.month.localeCompare(a.month));
       setRows(newRows);
@@ -127,9 +136,33 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     setPreview(p => (p && p.pageIndex === pageIndex ? { pageIndex, url } : p));
   };
 
-  const validRows = rows.filter(r => r.include && r.month.length > 0 && !Number.isNaN(toNumber(r.net)));
+  const validRows = useMemo(
+    () => rows.filter(r => r.include && r.month.length > 0 && !Number.isNaN(toNumber(r.net))),
+    [rows],
+  );
+
+  // Each month's reimbursement lines matched to open outlays, oldest month
+  // first, so a row paid back by one payslip is not offered to the next. The
+  // ledger after every match is what the import saves. Keyed on the months,
+  // pay dates and lines only, so typing a figure does not rerun the search.
+  const refundKey = JSON.stringify(validRows
+    .filter(r => r.reimbursements)
+    .map(r => [r.month, r.payDate ?? `${r.month}-31`, r.reimbursements] as const)
+    .sort((a, b) => a[0].localeCompare(b[0])));
+  const refunds = useMemo(() => {
+    let txs = dailyTransactions;
+    const byMonth = new Map<string, PayslipRefundResult & { reopened: number }>();
+    const months = JSON.parse(refundKey) as [string, string, PayslipReimbursement[]][];
+    for (const [month, payDate, lines] of months) {
+      const applied = applyPayslipRefunds(txs, lines, month, payDate);
+      txs = applied.txs;
+      byMonth.set(month, { ...applied.result, reopened: applied.reopened.length });
+    }
+    return { txs, byMonth };
+  }, [dailyTransactions, refundKey]);
 
   const doImport = () => {
+    if (refunds.txs !== dailyTransactions) setDailyTransactions(refunds.txs);
     for (const r of validRows) {
       const net = toNumber(r.net);
       const holiday = toNumber(r.holidayPay);
@@ -139,6 +172,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
         tax: numOr0(r.tax),
         base: numOr0(r.base),
         holidayPay: Number.isNaN(holiday) ? undefined : holiday,
+        ...(r.reimbursements ? { reimbursements: r.reimbursements } : {}),
       });
       // Net pay is the real take-home — overwrite the month's budget income.
       setMonthlyIncomeForMonth(r.month, net);
@@ -158,6 +192,53 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
       />
     </label>
   );
+
+  // What the import does with a month's reimbursement lines: the outlays they
+  // pay back, and the lines left for the user to mark.
+  const refundSummary = (month: string) => {
+    const res = refunds.byMonth.get(month);
+    if (!res || (res.matched.length === 0 && res.unmatched.length === 0 && res.reopened === 0)) return null;
+    const byId = new Map(dailyTransactions.map(tx => [tx.id, tx]));
+    const rows = res.matched.flatMap(m => m.ids.map(id => ({ tx: byId.get(id), ref: m.ref })))
+      .filter((x): x is { tx: NonNullable<typeof x.tx>; ref: string } => !!x.tx);
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    return (
+      <div className="text-[12px] space-y-0.5" style={{ color: 'var(--text-2)' }}>
+        {rows.length > 0 && (
+          <>
+            <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--positive)' }}>
+              <Check size={13} />
+              {im.refundsMatched
+                .replace('{n}', String(rows.length))
+                .replace('{sum}', formatCurrency(sum(res.matched.map(m => m.amount))))}
+            </div>
+            <ul className="pl-5">
+              {rows.map(({ tx, ref }) => (
+                <li key={tx.id} className="font-mono tabular-nums text-[11.5px]">
+                  {'· '}{im.refundsRow
+                    .replace('{description}', txDisplayName(tx, labelRules))
+                    .replace('{amount}', formatCurrency(tx.amount))
+                    .replace('{ref}', ref)}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {res.unmatched.length > 0 && (
+          <div className="pl-5 text-[11.5px]" style={{ color: 'var(--warning)' }}>
+            {'· '}{im.refundsUnmatched
+              .replace('{n}', String(res.unmatched.length))
+              .replace('{amount}', formatCurrency(sum(res.unmatched.map(l => (Number.isFinite(l.amount) ? l.amount : 0)))))}
+          </div>
+        )}
+        {res.reopened > 0 && (
+          <div className="pl-5 text-[11.5px]" style={{ color: 'var(--warning)' }}>
+            {'· '}{im.refundsReopened.replace('{n}', String(res.reopened))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // ── Single-payslip detailed editor ──────────────────────────────
   const renderSingle = () => {
@@ -218,6 +299,8 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           {figureInput(0, 'holidayPay', im.extraHolidayPay)}
         </div>
 
+        {refundSummary(r.month)}
+
         {r.month.length > 0 && payslips[r.month] && (
           <p className="text-[12px]" style={{ color: 'var(--warning)' }}>{im.overwriteNote}</p>
         )}
@@ -247,34 +330,37 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
 
         <div className="max-h-[46vh] overflow-y-auto -mx-1 px-1 divide-y divide-[var(--border)]">
           {rows.map((r, i) => (
-            <div key={r.pageIndex} className="flex items-center gap-2 py-2">
-              <input
-                type="checkbox"
-                checked={r.include}
-                onChange={e => updateRow(i, { include: e.target.checked })}
-                className="accent-[var(--accent)] shrink-0"
-                aria-label={r.month}
-              />
-              <div className="w-[64px] shrink-0 text-[12px] font-mono tabular-nums text-[var(--text-1)]">{r.month}</div>
-              <div className="flex-1 min-w-0 text-[11px] truncate" style={{ color: 'var(--text-3)' }}>{r.employer}</div>
-              <div className="flex items-center gap-1 shrink-0">
+            <div key={r.pageIndex} className="py-2 space-y-1">
+              <div className="flex items-center gap-2">
                 <input
-                  type="text"
-                  inputMode="decimal"
-                  value={r.net}
-                  onChange={e => updateRow(i, { net: e.target.value })}
-                  disabled={!r.include}
-                  className="w-[92px] h-8 px-2 rounded-[6px] text-[12px] text-right font-mono tabular-nums bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] disabled:opacity-40"
+                  type="checkbox"
+                  checked={r.include}
+                  onChange={e => updateRow(i, { include: e.target.checked })}
+                  className="accent-[var(--accent)] shrink-0"
+                  aria-label={r.month}
                 />
-                <span className="text-[11px] text-[var(--text-3)]">kr</span>
+                <div className="w-[64px] shrink-0 text-[12px] font-mono tabular-nums text-[var(--text-1)]">{r.month}</div>
+                <div className="flex-1 min-w-0 text-[11px] truncate" style={{ color: 'var(--text-3)' }}>{r.employer}</div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={r.net}
+                    onChange={e => updateRow(i, { net: e.target.value })}
+                    disabled={!r.include}
+                    className="w-[92px] h-8 px-2 rounded-[6px] text-[12px] text-right font-mono tabular-nums bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] disabled:opacity-40"
+                  />
+                  <span className="text-[11px] text-[var(--text-3)]">kr</span>
+                </div>
+                <button
+                  onClick={() => openPreview(r.pageIndex)}
+                  className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors shrink-0"
+                  aria-label={`${im.view} ${r.month}`}
+                >
+                  <Maximize2 size={13} />
+                </button>
               </div>
-              <button
-                onClick={() => openPreview(r.pageIndex)}
-                className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors shrink-0"
-                aria-label={`${im.view} ${r.month}`}
-              >
-                <Maximize2 size={13} />
-              </button>
+              {r.include && <div className="pl-6">{refundSummary(r.month)}</div>}
             </div>
           ))}
         </div>

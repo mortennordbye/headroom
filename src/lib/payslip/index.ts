@@ -2,7 +2,7 @@ import type { ParsedPayslip } from './types';
 import { parseVismaPayslip } from './parseVismaPayslip';
 import { parseTripletexPayslip } from './parseTripletexPayslip';
 
-export type { ParsedPayslip } from './types';
+export type { ParsedPayslip, PayslipReimbursement } from './types';
 export { parsePayslipAmount } from './parsePayslipAmount';
 
 /**

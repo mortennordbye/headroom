@@ -205,12 +205,14 @@ in git and the CHANGELOG, not here.
   refuses part of it, the user sets the row back to «Vanlig» (or splits it by hand into two rows).
   **Why deferred**: v1 of outlays keeps one refunded mark per row. **Unblock**: a refunded amount
   on the mark (`outlayRefund.amount`), with the open remainder in the box and in
-  `outlayAdjustedIncomes`. **Where**: `src/lib/outlays.ts`, `src/components/OutlayBox.tsx`.
-- **Outlays are closed by hand only.** The refund comes with the salary, so the user presses
-  «Marker som refundert». **Why deferred**: v1 scope. **Unblock**: read the refund lines of an
-  imported payslip and call `markOutlaysRefunded(txs, ids, month, 'payslip')` (the mark already
-  stores its source); later perhaps suggest it from the salary deposit. **Where**:
-  `src/lib/outlays.ts`, `src/components/PayslipImportModal.tsx`.
+  `outlayAdjustedIncomes`. A payslip refund line smaller than the outlay it pays back is not
+  matched either; it shows as a line without a match. **Where**: `src/lib/outlays.ts`
+  (`matchPayslipRefunds`), `src/components/OutlayBox.tsx`.
+- **Only Tripletex payslips close outlays.** A Tripletex import reads the «Ansattutlegg» lines
+  and marks the matched outlays refunded; the Visma parser reads no refund lines
+  (`reimbursements: null`), so those months keep the hand-marked flow. **Why deferred**: no Visma
+  sample with refund lines. **Unblock**: such a sample. **Where**:
+  `src/lib/payslip/parseVismaPayslip.ts`.
 
 - **Two small transaction-log issues from the #443 review.** (1) With no days in `dailyData`
   the end-of-period balance shows 0 in the negative colour (`undefined >= 0`), at both footers.
