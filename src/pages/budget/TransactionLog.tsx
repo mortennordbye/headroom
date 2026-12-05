@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { format, isSameMonth } from 'date-fns';
-import { PlusCircle, Trash2, Edit2, Download, ChevronDown, Wallet, X, ArrowLeftRight, Flag, Search, CheckSquare, Square, ListChecks, Clock } from 'lucide-react';
+import { PlusCircle, Trash2, Edit2, Download, ChevronDown, Wallet, X, ArrowLeftRight, Flag, Briefcase, Search, CheckSquare, Square, ListChecks, Clock } from 'lucide-react';
 import { useFinance, type TransactionTemplate, type DailyTransaction } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import EditTransactionModal from '../../components/EditTransactionModal';
@@ -15,7 +15,7 @@ import { parsePositiveNumber } from '../../lib/validators';
 import { categoryMeta, isCategoryKey, CATEGORIES, type CategoryKey } from '../../lib/categories';
 import { envelopeKeyForTx } from '../../lib/envelopes';
 import { sumLedgerSpent } from '../../lib/spentTotals';
-import { isOneOff, oneOffSpend } from '../../lib/segments';
+import { isOneOff, isOutlay, oneOffSpend } from '../../lib/segments';
 import { CHART } from '../../lib/chartColors';
 
 // Old-money category roles, sourced from the shared CHART token mirror (recharts
@@ -414,10 +414,11 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                     const coveredBy = envelopeNameFor(tx);
                     const isTransfer = internalTransferIds.has(tx.id);
                     const isOneOffRow = isOneOff(tx);
+                    const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
                     const isPending = Boolean(tx.pending);
                     const isSelected = selected.has(tx.id);
                     return (
-                    <span key={tx.id} title={isPending ? t.budgetPage.pending : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined} className={`inline-flex items-center gap-1.5 bg-[var(--bg-raised)] border px-2.5 py-1 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || isPending ? 'opacity-60' : ''}`}>
+                    <span key={tx.id} title={isPending ? t.budgetPage.pending : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : outlayTitle ?? (coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined)} className={`inline-flex items-center gap-1.5 bg-[var(--bg-raised)] border px-2.5 py-1 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || outlayTitle || isPending ? 'opacity-60' : ''}`}>
                       {selectMode && (
                         <button type="button" onClick={() => toggleSelect(tx.id)} aria-label={txDisplayName(tx, labelRules)} aria-pressed={isSelected} className="text-[var(--accent)] shrink-0">
                           {isSelected ? <CheckSquare size={13} /> : <Square size={13} className="text-[var(--text-3)]" />}
@@ -429,6 +430,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                       <span>{txDisplayName(tx, labelRules)}</span>
                       {isTransfer && <ArrowLeftRight size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.internalTransfer} />}
                       {isOneOffRow && !isTransfer && <Flag size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.oneOff} />}
+                      {outlayTitle && !isTransfer && <Briefcase size={11} className="text-[var(--text-3)] shrink-0" aria-label={outlayTitle} />}
                       {isPending && <Clock size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.pending} />}
                       <AccountBadge tx={tx} size="xs" />
                       <span className={`font-mono ${coveredBy ? 'text-[var(--text-3)] line-through' : 'text-[var(--text-2)]'}`}>{formatCurrency(tx.amount)}</span>
@@ -494,10 +496,11 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                         const coveredBy = envelopeNameFor(tx);
                         const isTransfer = internalTransferIds.has(tx.id);
                         const isOneOffRow = isOneOff(tx);
+                        const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
                         const isPending = Boolean(tx.pending);
                         const isSelected = selected.has(tx.id);
                         return (
-                        <span key={tx.id} title={isPending ? t.budgetPage.pending : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined} className={`inline-flex items-center gap-2 bg-[var(--bg-raised)] border px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || isPending ? 'opacity-60' : ''}`}>
+                        <span key={tx.id} title={isPending ? t.budgetPage.pending : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : outlayTitle ?? (coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined)} className={`inline-flex items-center gap-2 bg-[var(--bg-raised)] border px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || outlayTitle || isPending ? 'opacity-60' : ''}`}>
                           {selectMode && (
                             <button type="button" onClick={() => toggleSelect(tx.id)} aria-label={txDisplayName(tx, labelRules)} aria-pressed={isSelected} className="text-[var(--accent)] shrink-0">
                               {isSelected ? <CheckSquare size={14} /> : <Square size={14} className="text-[var(--text-3)]" />}
@@ -509,6 +512,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                           <span>{txDisplayName(tx, labelRules)}</span>
                           {isTransfer && <ArrowLeftRight size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.internalTransfer} />}
                           {isOneOffRow && !isTransfer && <Flag size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.oneOff} />}
+                          {outlayTitle && !isTransfer && <Briefcase size={11} className="text-[var(--text-3)] shrink-0" aria-label={outlayTitle} />}
                           {isPending && <Clock size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.pending} />}
                           <AccountBadge tx={tx} size="xs" />
                           <span className={`font-mono ${coveredBy ? 'text-[var(--text-3)] line-through' : 'text-[var(--text-2)]'}`}>{formatCurrency(tx.amount)}</span>

@@ -172,6 +172,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     categoryRules: { group: 'reset', demo: 'personal', read: whenDefined('categoryRules'), default: [] },
     labelRules: { group: 'reset', demo: 'personal', read: whenDefined('labelRules'), default: [] },
     transferRules: { group: 'reset', demo: 'personal', read: whenDefined('transferRules'), default: [] },
+    outlayRules: { group: 'reset', demo: 'personal', read: whenDefined('outlayRules'), default: [] },
     categoryBudgets: { group: 'reset', demo: 'personal', read: whenDefined('categoryBudgets'), default: {} },
     debts: { group: 'reset', demo: 'personal', read: whenTruthy('debts'), default: [] },
     assets: {

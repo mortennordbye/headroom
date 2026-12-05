@@ -31,6 +31,8 @@ A self-hosted personal finance tracker. Track monthly budgets, manage assets and
 
 Track monthly budgets with variable-income support, fixed expenses, a daily transaction log, and a spend/invest split that adapts automatically to your income history. The dashboard gives a live view of total equity, budget health, asset allocation, and a running net worth chart.
 
+Payments you make for your employer can be marked as outlays («Utlegg for arbeidsgiver»): they leave your spending and the savings rate, and wait in an «Utlegg» box on the Budget page until you mark them refunded. A refund counts in the month you mark it. When that month's income comes from an imported payslip, the refunded total is taken out of the payslip's net, because the net includes the refund. Income you typed yourself, or the salary estimate, is not changed.
+
 Assets covers your investment portfolio, property equity, crypto, and cash reserves with tax-aware calculations and a 15-year growth projection. The loan calculator handles first-time buyer, homeowner, and buy-and-sell scenarios with full amortization schedules and tax benefit calculations. Supports NOK, USD, or any custom currency, and ships with full Norwegian and English translations.
 
 ## How to run it

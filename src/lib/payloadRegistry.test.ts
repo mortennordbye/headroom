@@ -109,6 +109,7 @@ const canonicalSnapshot: BalanceSnapshot = {
 const canonicalTx: DailyTransaction[] = [
   { id: 'tx-1', date: '2026-01-05', description: 'A', amount: 100, category: 'groceries', categorySource: 'auto' },
   { id: 'tx-2', date: '2026-01-06', description: 'B', amount: 200, kind: 'expense' },
+  { id: 'tx-3', date: '2026-01-07', description: 'Lunsj', amount: 300, kind: 'expense', segment: 'outlay', outlayRefund: { month: '2026-02', source: 'manual' } },
 ];
 const canonicalDebts: Debt[] = [{ id: 'debt-1', name: 'Studielån', type: 'student', balance: 200000, rate: 4.9, minPayment: 3000 }];
 const canonicalTemplates: TransactionTemplate[] = [{ id: 'rt-1', description: 'Kaffe', amount: 49, category: 'dining' }];
@@ -150,6 +151,7 @@ function fullPayload(): ExportPayload {
     categoryRules: canonicalCategoryRules,
     labelRules: canonicalLabelRules,
     transferRules: canonicalTransferRules,
+    outlayRules: [{ id: 'or-1', match: 'Lunsjkollektivet' }],
     categoryBudgets: { groceries: 4000 },
     debts: canonicalDebts,
     assets: canonicalAssets,
@@ -247,15 +249,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 67 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(67);
+  it('registers exactly the 68 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(68);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (43) or preserve (24)', () => {
+  it('partitions every field into reset (44) or preserve (24)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(43);
+    expect(reset).toHaveLength(44);
     expect(preserve).toHaveLength(24);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([

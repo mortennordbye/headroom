@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { X, Tag, Tags, Wallet, ArrowLeftRight, ChevronDown, Plus, Info, RefreshCw } from 'lucide-react';
+import { X, Tag, Tags, Wallet, ArrowLeftRight, Briefcase, ChevronDown, Plus, Info, RefreshCw } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { recategorizeAuto } from '../lib/categorize';
@@ -28,7 +28,7 @@ const SIGNAL_LABEL = (t: Translations, s: TransferSignal): string => ({
 export function CategoryRules() {
   const {
     t, categoryRules, removeCategoryRule, labelRules, removeLabelRule,
-    transferRules, removeTransferRule, addTransferRule, fixedExpenses, setFixedExpenses,
+    transferRules, removeTransferRule, addTransferRule, outlayRules, removeOutlayRule, fixedExpenses, setFixedExpenses,
     dailyTransactions, setDailyTransactions, formatCurrency,
   } = useFinance();
   // Opens expanded when linked to from the Budget page's suggestion banner.
@@ -44,7 +44,7 @@ export function CategoryRules() {
   const matchExpenses = fixedExpenses.filter((e) => (e.match ?? '').trim());
   const clearExpenseMatch = (id: string) =>
     setFixedExpenses(fixedExpenses.map((e) => (e.id === id ? { ...e, match: undefined } : e)));
-  const count = categoryRules.length + labelRules.length + transferRules.length + matchExpenses.length;
+  const count = categoryRules.length + labelRules.length + transferRules.length + outlayRules.length + matchExpenses.length;
 
   // Re-run the rules over auto-labelled rows: preview the count, confirm, then
   // apply. Manual labels are never touched (recategorizeAuto skips them).
@@ -169,6 +169,21 @@ export function CategoryRules() {
                   <button
                     aria-label={`${t.budgetPage.deleteRule} — ${rule.match}`}
                     onClick={() => removeTransferRule(rule.id)}
+                    className="ml-auto text-[var(--text-2)] hover:text-[var(--negative)] transition-colors shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+              {outlayRules.map((rule) => (
+                <li key={rule.id} className="flex items-center gap-2 text-[13px]">
+                  <Briefcase size={12} className="text-[var(--text-3)] shrink-0" />
+                  <span className="font-mono text-[var(--text-1)] truncate">{rule.match}</span>
+                  <span className="text-[var(--text-3)]">→</span>
+                  <span className="text-[var(--text-2)] truncate">{t.budgetPage.rulesOutlayTag}</span>
+                  <button
+                    aria-label={`${t.budgetPage.deleteRule} — ${rule.match}`}
+                    onClick={() => removeOutlayRule(rule.id)}
                     className="ml-auto text-[var(--text-2)] hover:text-[var(--negative)] transition-colors shrink-0"
                   >
                     <X size={14} />

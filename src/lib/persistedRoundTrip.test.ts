@@ -389,3 +389,29 @@ describe('allocationId on savings and fixed expenses', () => {
     expect(ids(importAndSave(FULL, blob))).toEqual(['al-1', 'al-2']);
   });
 });
+
+// An outlay's segment and refunded mark live on the row, and the outlay rules at
+// the top level. Losing either on a backup round trip would put a refunded
+// outlay back in the open list, or a rule-marked merchant back into spending.
+describe('outlays: segment, refunded mark and outlay rules', () => {
+  const blob = fullBlob({
+    dailyTransactions: [
+      { id: 'eb-1', date: '2026-09-24', description: 'Lunsj', amount: 400, kind: 'expense', segment: 'outlay', outlayRefund: { month: '2026-10', source: 'manual' } },
+      { id: 'eb-2', date: '2026-10-02', description: 'Lunsj', amount: 350, kind: 'expense', segment: 'outlay' },
+    ],
+    outlayRules: [{ id: 'or-1', match: 'Lunsj' }],
+  });
+
+  it('survives load, autosave and a second load', () => {
+    const saved = loadAndSave(blob);
+    expect(saved.dailyTransactions).toEqual(blob.dailyTransactions);
+    expect(saved.outlayRules).toEqual([{ id: 'or-1', match: 'Lunsj' }]);
+    expect(loadAndSave(saved)).toEqual(saved);
+  });
+
+  it('survives import', () => {
+    const saved = importAndSave(FULL, blob);
+    expect(saved.dailyTransactions).toEqual(blob.dailyTransactions);
+    expect(saved.outlayRules).toEqual([{ id: 'or-1', match: 'Lunsj' }]);
+  });
+});

@@ -206,6 +206,11 @@ export function getDemoData(): Partial<ExportPayload> {
     { id: 'demo-tx-in-1', date: daysAgo(9), description: 'Refusjon reiseutgifter', amount: 1450, kind: 'income', category: 'income', categorySource: 'auto', account: ACCT_DAILY, accountName: 'Brukskonto', bank: 'Demo Bank' },
     { id: 'demo-tx-in-2', date: daysAgo(38), description: 'Salg brukt sykkel', amount: 2800, kind: 'income', category: 'income', categorySource: 'auto', account: ACCT_DAILY, accountName: 'Brukskonto', bank: 'Demo Bank' },
   );
+  // One outlay paid for the employer, waiting for its refund with the salary,
+  // so the «Utlegg» box on the Budget page has something to show.
+  demoTransactions.push(
+    { id: 'demo-tx-outlay-1', date: daysAgo(3), description: 'Konferansebillett', amount: 2490, category: 'other', categorySource: 'auto', segment: 'outlay', account: ACCT_CARD, accountName: 'Kredittkort', bank: 'Demo Bank' },
+  );
 
   // Budgets sized against the generated rhythm above: groceries and dining land
   // close to their budget, transport and entertainment run a little over, so the
@@ -322,6 +327,7 @@ export function getDemoData(): Partial<ExportPayload> {
       // being counted as such.
       { id: 'demo-tr-1', match: 'sparekonto' },
     ],
+    outlayRules: [],
     employerCostConfig: DEFAULT_EMPLOYER_COST_CONFIG,
     billingConfig: DEFAULT_BILLING_CONFIG,
     companyModel: DEFAULT_COMPANY_MODEL,

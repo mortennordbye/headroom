@@ -45,6 +45,7 @@ import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
 import { savingRow, balanceAssetsForMonth, goalNamesLabel, type SavingRow, type SavingRowKind } from '../lib/savingRow';
 import { CHART } from '../lib/chartColors';
 import { CategoryBreakdown } from '../components/CategoryBreakdown';
+import { OutlayBox } from '../components/OutlayBox';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import BudgetDistributionChart from '../components/BudgetDistributionChart';
@@ -1101,6 +1102,8 @@ const BudgetPage: React.FC = () => {
               {accountFilterSelect}
             </div>
             <CategoryBreakdown onEditTransaction={(tx) => setEditingTx(tx)} />
+            {/* Outlays for the employer, waiting for their refund (src/lib/outlays.ts) */}
+            <OutlayBox setUndo={setUndo} />
 
             {/* Multi-month spending trend by category */}
             <SectionLabel className="pt-5 pb-3 border-t border-[var(--border)]">

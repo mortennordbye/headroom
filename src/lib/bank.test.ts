@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 // The Enable Banking mapping lives in the CommonJS server engine (server/bank.js)
 // so it ships in the production image; it's tested here via Vitest.
-import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, dropStaleBareTwins, normalizeAccount, carryAccountKeys } from '../../server/bank.js';
+import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, normalizeAccount, carryAccountKeys } from '../../server/bank.js';
 import type { MappedTransaction } from '../../server/bank';
 import { dedupeBankTransactions } from './bankDedup';
 import type { DailyTransaction } from '../context/FinanceContext';
@@ -397,6 +397,38 @@ describe('evictSupersededPending', () => {
   it('is a no-op when there are no pending rows', () => {
     const rows = [b({ id: 'b1' }), b({ id: 'b2', amount: 10 })];
     expect(evictSupersededPending(rows)).toBe(rows);
+  });
+
+  it("carries an outlay's refunded mark onto the booked twin", () => {
+    const refund = { month: '2026-04', source: 'manual' as const };
+    const [row] = evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({})]);
+    expect(row.segment).toBe('outlay');
+    expect(row.outlayRefund).toEqual(refund);
+    expect(evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({ segment: 'oneOff' })])[0].outlayRefund).toBeUndefined();
+  });
+});
+
+describe('applyOutlayRules', () => {
+  const row = (over: Partial<MappedTransaction>): MappedTransaction => ({
+    id: 'n', date: '2026-11-24', description: 'Vipps*Lunsjkollektivet AS', amount: 400, kind: 'expense', ...over,
+  });
+  const rules = [{ match: 'lunsjkollektivet' }];
+
+  it('marks only new, unmarked money out that matches', () => {
+    const rows = [row({}), row({ id: 'old' }), row({ id: 'in', kind: 'income' }), row({ id: 'set', segment: 'oneOff' }), row({ id: 'other', description: 'REMA' })];
+    const out = applyOutlayRules(rows, new Set(['n', 'in', 'set', 'other']), rules, []);
+    expect(out.filter((t) => t.segment === 'outlay').map((t) => t.id)).toEqual(['n']);
+  });
+
+  it('lets a transfer rule win, and is a no-op without rules', () => {
+    const rows = [row({})];
+    expect(applyOutlayRules(rows, new Set(['n']), rules, [{ match: 'vipps' }])[0].segment).toBeUndefined();
+    expect(applyOutlayRules(rows, new Set(['n']), [], [])).toBe(rows);
+  });
+
+  it('keeps the refunded mark of a re-synced row', () => {
+    const marked = mapEBTransactions([tx()]).map((t: MappedTransaction) => ({ ...t, segment: 'outlay' as const, outlayRefund: { month: '2026-04', source: 'manual' as const } }));
+    expect(mergeTransactions(marked, mapEBTransactions([tx()]))[0].outlayRefund).toEqual({ month: '2026-04', source: 'manual' });
   });
 });
 

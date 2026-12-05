@@ -113,6 +113,17 @@ describe('evictSupersededPending', () => {
     expect(evictSupersededPending([p({ segment: 'transfer' }), b({ segment: 'oneOff' })])[0].segment).toBe('oneOff');
   });
 
+  it("carries an outlay's refunded mark from the pending row to its booked twin", () => {
+    const refund = { month: '2026-04', source: 'manual' as const };
+    const [row] = evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({})]);
+    expect(row.segment).toBe('outlay');
+    expect(row.outlayRefund).toEqual(refund);
+    // The booked twin already an outlay (an outlay rule at sync) still takes the mark.
+    expect(evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({ segment: 'outlay' })])[0].outlayRefund).toEqual(refund);
+    // A twin the user set to something else keeps its own segment and gets no mark.
+    expect(evictSupersededPending([p({ segment: 'outlay', outlayRefund: refund }), b({ segment: 'oneOff' })])[0].outlayRefund).toBeUndefined();
+  });
+
   it('keeps a pending row with no booked twin, and is a no-op without pending rows', () => {
     expect(evictSupersededPending([p({})]).map((t) => t.id)).toEqual(['p']);
     const booked = [b({ id: 'b1' }), b({ id: 'b2', amount: 10 })];
