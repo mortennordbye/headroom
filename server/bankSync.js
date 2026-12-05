@@ -1,11 +1,12 @@
-// Optional in-process bank-sync scheduler. Disabled unless
-// BANK_SYNC_INTERVAL_HOURS > 0. Runs inside the single `node index.js` process
-// (like backup.js) so there's no cron to install, no compose sidecar, and no
-// self-POST to the unauthenticated /api/bank/sync route. The first tick is
-// delayed by the time left on the interval since the last successful sync, so
-// frequent restarts don't re-sync early (mirrors backup.js's newestAgeMs). All
-// timers are unref'd so they never keep the process alive on their own; a live
-// consent syncs on schedule, an expired one flags itself and is retried next tick.
+// Optional in-process bank-sync scheduler. Disabled unless the in-app daily
+// auto-sync setting is on, or (when that was never set) BANK_SYNC_INTERVAL_HOURS
+// > 0. Runs inside the single `node index.js` process (like backup.js) so
+// there's no cron to install, no compose sidecar, and no self-POST to the
+// unauthenticated /api/bank/sync route. The first tick is delayed by the time
+// left on the interval since the last successful sync, so frequent restarts
+// don't re-sync early (mirrors backup.js's newestAgeMs). All timers
+// are unref'd so they never keep the process alive on their own; a live consent
+// syncs on schedule, an expired one flags itself and is retried next tick.
 function startBankSyncSchedule({ intervalHours, runSync, lastSyncAgeMs, log = console.log, clock = () => Date.now() }) {
   if (!(intervalHours > 0)) return null;
   const intervalMs = intervalHours * 3600_000;
@@ -34,6 +35,39 @@ function startBankSyncSchedule({ intervalHours, runSync, lastSyncAgeMs, log = co
   };
 }
 
+// The interval the schedule runs at. The in-app "sync every day" setting wins
+// once it has been set (true = 24 h, false = off); before that, the
+// BANK_SYNC_INTERVAL_HOURS env value decides, as it always has.
+function effectiveIntervalHours(autoSyncDaily, envIntervalHours) {
+  if (autoSyncDaily === true) return 24;
+  if (autoSyncDaily === false) return 0;
+  return envIntervalHours > 0 ? envIntervalHours : 0;
+}
+
+// Holds the running schedule and restarts it when the setting changes, so a
+// toggle in Settings takes effect without a server restart. `apply()` reads the
+// current setting, and stops and starts the schedule only when the interval
+// changed. Returns the running handle (or null when off).
+function createBankSyncController({ envIntervalHours, getAutoSyncDaily, start = startBankSyncSchedule, ...scheduleOpts }) {
+  let handle = null;
+  let current = 0;
+  return {
+    apply() {
+      const next = effectiveIntervalHours(getAutoSyncDaily(), envIntervalHours);
+      if (next === current) return handle;
+      if (handle) handle.stop();
+      handle = start({ ...scheduleOpts, intervalHours: next });
+      current = handle ? next : 0;
+      return handle;
+    },
+    stop() {
+      if (handle) handle.stop();
+      handle = null;
+      current = 0;
+    },
+  };
+}
+
 // Single flight: while a run of `fn` is in progress, further calls join it and
 // get the same result instead of starting a second run. The next call after it
 // settles (resolved or rejected) starts a fresh one.
@@ -45,4 +79,4 @@ function singleFlight(fn) {
   };
 }
 
-module.exports = { startBankSyncSchedule, singleFlight };
+module.exports = { startBankSyncSchedule, singleFlight, effectiveIntervalHours, createBankSyncController };

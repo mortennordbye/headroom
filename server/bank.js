@@ -329,6 +329,20 @@ function setAppId(id) {
   writeJsonAtomic(CONFIG_PATH, cfg);
 }
 
+// Daily auto-sync, a UI setting. `null` when it was never set, so the caller
+// can fall back to BANK_SYNC_INTERVAL_HOURS (see bankSync.js).
+function getAutoSyncDaily() {
+  const v = (readJson(CONFIG_PATH) || {}).autoSyncDaily;
+  return typeof v === 'boolean' ? v : null;
+}
+
+function setAutoSyncDaily(on) {
+  if (typeof on !== 'boolean') throw new Error('autoSyncDaily must be true or false');
+  const cfg = readJson(CONFIG_PATH) || {};
+  cfg.autoSyncDaily = on;
+  writeJsonAtomic(CONFIG_PATH, cfg);
+}
+
 function sessionValid(session, now = Date.now()) {
   if (!session || !session.session_id || !session.valid_until) return false;
   const expiry = new Date(session.valid_until).getTime();
@@ -869,6 +883,7 @@ function getStatus() {
     appIdFromEnv: Boolean(ENV_APP_ID),
     configured: hasRedirect && keyPresent && Boolean(appId),
     pendingLink: pendingLinkOpen(),
+    autoSyncDaily: getAutoSyncDaily() === true,
   };
   const store = readStore();
   const connections = store.connections.map((c) => {
@@ -1122,4 +1137,6 @@ module.exports = {
   setRedirect,
   getAppId,
   setAppId,
+  getAutoSyncDaily,
+  setAutoSyncDaily,
 };

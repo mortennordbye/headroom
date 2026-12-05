@@ -14,7 +14,7 @@ const { fetchPolicyRate } = require('./norgesBank');
 const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
-const { startBankSyncSchedule, singleFlight } = require('./bankSync');
+const { createBankSyncController, singleFlight } = require('./bankSync');
 const { resolveAuth, hashPassword, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
 const { isDemoMode, makeDemoGate, parseTrustProxy } = require('./demo');
 const { isWindowComplete, osloMonthKey } = require('./cpiWindow');
@@ -1283,12 +1283,21 @@ app.post('/api/bank/key', bankRoute(400, async (req, res) => {
 }));
 
 // Set non-secret bank settings stored server-side: the redirect (callback)
-// URL and/or the Enable Banking application ID. Each is applied only when
-// present in the body, so the client can save them independently.
+// URL, the Enable Banking application ID and/or the daily auto-sync switch.
+// Each is applied only when present in the body, so the client can save them
+// independently. A changed auto-sync value restarts the schedule at once.
 app.post('/api/bank/config', bankRoute(400, (req, res) => {
   const body = req.body || {};
+  // Checked before anything is saved, so a bad value changes nothing.
+  if (body.autoSyncDaily !== undefined && typeof body.autoSyncDaily !== 'boolean') {
+    return res.status(400).json({ error: 'autoSyncDaily must be true or false' });
+  }
   if (body.redirectUrl !== undefined) bank.setRedirect(String(body.redirectUrl || ''));
   if (body.appId !== undefined) bank.setAppId(String(body.appId || ''));
+  if (body.autoSyncDaily !== undefined) {
+    bank.setAutoSyncDaily(body.autoSyncDaily);
+    applyBankSyncSchedule();
+  }
   res.json({ ok: true, ...bank.getStatus() });
 }));
 
@@ -1361,6 +1370,16 @@ async function runBankSyncUnlocked() {
 // interleave their blob writes and session-store updates.
 const runBankSync = singleFlight(runBankSyncUnlocked);
 
+// The in-process bank-sync schedule (see bankSync.js). Created only when the
+// server runs directly and not in demo mode (below); until then, and in tests
+// that import the app, applying it is a no-op.
+let bankSyncController = null;
+function applyBankSyncSchedule() {
+  if (!bankSyncController) return;
+  const handle = bankSyncController.apply();
+  console.log(handle ? `[bank] scheduled sync enabled → every ${handle.intervalHours}h` : '[bank] scheduled sync off');
+}
+
 app.post('/api/bank/sync', async (_req, res) => {
   try {
     const r = await runBankSync();
@@ -1393,14 +1412,17 @@ if (require.main === module) {
     });
     if (backupSchedule) console.log(`[backup] rotating snapshots enabled → ${backupSchedule.dir}`);
 
-    // Optional in-process bank sync (see bankSync.js). BANK_SYNC_INTERVAL_HOURS=0
-    // (default) disables it; the manual "Sync now" button and any external cron
-    // still work regardless.
-    const bankSyncSchedule = startBankSyncSchedule({
-      intervalHours: parseCount(process.env.BANK_SYNC_INTERVAL_HOURS, 0),
+    // Optional in-process bank sync (see bankSync.js). The Settings switch
+    // "sync every day" decides once set; before that BANK_SYNC_INTERVAL_HOURS
+    // does (0, the default, is off). The manual "Sync now" button and any
+    // external cron still work regardless.
+    bankSyncController = createBankSyncController({
+      envIntervalHours: parseCount(process.env.BANK_SYNC_INTERVAL_HOURS, 0),
+      getAutoSyncDaily: bank.getAutoSyncDaily,
       runSync: runBankSync,
       lastSyncAgeMs: bank.lastSyncAgeMs,
     });
+    const bankSyncSchedule = bankSyncController.apply();
     if (bankSyncSchedule) console.log(`[bank] scheduled sync enabled → every ${bankSyncSchedule.intervalHours}h`);
   }
 

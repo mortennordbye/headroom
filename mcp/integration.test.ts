@@ -559,3 +559,72 @@ describe('company model tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 });
+
+describe('bank tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function callRaw(name: string, args: Record<string, unknown> = {}) {
+    return (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+  }
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = await callRaw(name, args);
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+  const bankStatus = async () =>
+    (await (await fetch(`${BASE}/api/bank/status`)).json()) as { autoSyncDaily: boolean; redirectUrl: string };
+
+  it('set_bank_auto_sync turns the daily sync on and off, and get_bank_status shows it', async () => {
+    expect((await call<{ autoSyncDaily: boolean }>('get_bank_status')).autoSyncDaily).toBe(false);
+    expect(await call('set_bank_auto_sync', { enabled: true })).toEqual({ ok: true, autoSyncDaily: true });
+    expect((await bankStatus()).autoSyncDaily).toBe(true);
+    expect((await call<{ autoSyncDaily: boolean }>('get_bank_status')).autoSyncDaily).toBe(true);
+    expect(await call('set_bank_auto_sync', { enabled: false })).toEqual({ ok: true, autoSyncDaily: false });
+    expect((await bankStatus()).autoSyncDaily).toBe(false);
+  });
+
+  it('the config route refuses a value that is not a boolean, and saves nothing', async () => {
+    for (const bad of ['true', 1, null]) {
+      const res = await fetch(`${BASE}/api/bank/config`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ autoSyncDaily: bad, redirectUrl: 'https://example.test/api/bank/callback' }),
+      });
+      expect(res.status).toBe(400);
+    }
+    const status = await bankStatus();
+    expect(status.autoSyncDaily).toBe(false);
+    expect(status.redirectUrl).toBe('');
+  });
+
+  it('sync_bank reports the server error when no bank is connected, and changes no data', async () => {
+    const r0 = await currentRev();
+    const r = await callRaw('sync_bank');
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/not linked/);
+    expect(await currentRev()).toBe(r0);
+  });
+
+  it('rename_bank_account sets the label in the stored data, and undo_change removes it again', async () => {
+    const before = await getBlob();
+    const out = await call<{ rev: number }>('rename_bank_account', { key: '1234.56.78901', name: 'Brukskonto' });
+    const after = await getBlob();
+    expect(after.accountLabels).toEqual({ '1234.56.78901': 'Brukskonto' });
+    expect({ ...after, accountLabels: before.accountLabels }).toEqual(before);
+    await call('undo_change', { rev: out.rev });
+    expect((await getBlob()).accountLabels).toEqual(before.accountLabels);
+    expect((await callRaw('rename_bank_account', { key: 'nope', name: 'X' })).isError).toBe(true);
+  });
+});

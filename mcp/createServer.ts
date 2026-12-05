@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerReadTools } from './tools/read';
 import { registerWriteTools } from './tools/write';
 import { registerMarketTools, syncMarketTools } from './tools/market';
+import { registerBankTools } from './tools/bank';
 
 /**
  * The server plus a `syncOptIn` that shows or hides the opt-in tool groups
@@ -15,6 +16,7 @@ export function createServer(): { server: McpServer; syncOptIn: () => Promise<vo
   const server = new McpServer({ name: 'headroom', version: '1.0.0' });
   registerReadTools(server);
   registerWriteTools(server);
+  registerBankTools(server);
   const marketTools = registerMarketTools(server);
   for (const t of marketTools) t.disable();
   return { server, syncOptIn: async () => { await syncMarketTools(marketTools); } };

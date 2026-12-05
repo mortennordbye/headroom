@@ -5,6 +5,7 @@ import { intlLocale } from '../i18n/locale';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
+import { ToggleRow } from './ui/ToggleRow';
 import { accountToken } from '../lib/accountColor';
 import { callbackQuery } from '../lib/bankCallback';
 
@@ -55,6 +56,7 @@ interface BankStatus {
   hasAppId?: boolean;
   appIdFromEnv?: boolean;
   pendingLink?: boolean;
+  autoSyncDaily?: boolean;
 }
 
 // Enable Banking and the server both need an https callback, so an http origin
@@ -131,8 +133,8 @@ export function BankSyncCard() {
     }
   }, []);
 
-  // Save one non-secret config field (redirectUrl or appId) via /api/bank/config.
-  const saveConfig = async (patch: { redirectUrl?: string; appId?: string }) => {
+  // Save one non-secret config field (redirectUrl, appId or autoSyncDaily) via /api/bank/config.
+  const saveConfig = async (patch: { redirectUrl?: string; appId?: string; autoSyncDaily?: boolean }) => {
     setSavingCfg(true);
     setMessage('');
     try {
@@ -144,7 +146,8 @@ export function BankSyncCard() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'save failed');
       setMessage(b.saved);
-      await loadStatus();
+      // The route answers with the fresh status, so no second request.
+      setStatus(data);
     } catch {
       setMessage(b.linkError);
     } finally {
@@ -595,6 +598,17 @@ export function BankSyncCard() {
               </Button>
             )}
           </div>
+          {connections.length > 0 && (
+            <div className="pt-2">
+              <ToggleRow
+                label={b.autoSyncDaily}
+                hint={b.autoSyncDailyHint}
+                checked={Boolean(status?.autoSyncDaily)}
+                disabled={savingCfg}
+                onChange={(next) => void saveConfig({ autoSyncDaily: next })}
+              />
+            </div>
+          )}
           {syncLog.length > 0 && (
             <div className="pt-1">
               <div className="text-[12px] font-medium mb-1" style={muted}>{b.syncHistory}</div>

@@ -1,0 +1,105 @@
+// Bank sync (Enable Banking) tools: read the status, turn the daily sync on or
+// off, run a sync now, and name an account. All go through the app's own
+// /api/bank/* routes; only the account name is a write to the finance data.
+
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { getBankStatus, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { renameBankAccount } from '../mutations';
+import { jsonResult, errorResult } from '../util';
+import { run } from './write';
+
+/** The parts of the status a chat needs: no callback URL, app id or key details. */
+function bankSummary(s: BankStatus) {
+  return {
+    linked: s.linked,
+    autoSyncDaily: s.autoSyncDaily,
+    connections: s.connections.map((c) => ({
+      bank: c.aspsp,
+      accounts: c.accounts.map((a) => ({ key: a.key, name: a.name ?? a.product ?? null, currency: a.currency ?? null })),
+      lastSync: c.lastSync,
+      consentDaysLeft: c.daysLeft,
+      needsRelink: c.needsRelink,
+    })),
+    recentSyncs: s.syncLog.slice(0, 5).map((e) => ({ at: e.at, ok: e.ok, added: e.added, error: e.error })),
+  };
+}
+
+export function registerBankTools(server: McpServer) {
+  server.registerTool(
+    'get_bank_status',
+    {
+      title: 'Bank sync status',
+      description:
+        'The connected banks and their accounts (key, name), when each last synced, days left on the consent, whether a re-link is needed, the last syncs, and autoSyncDaily (whether the app syncs by itself once a day).',
+      inputSchema: {},
+      annotations: { title: 'Bank sync status', readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      try {
+        return jsonResult(bankSummary(await getBankStatus()));
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'set_bank_auto_sync',
+    {
+      title: 'Turn daily bank sync on or off',
+      description:
+        'Turn the daily bank sync on or off (Settings: «Synkroniser automatisk hver dag»). When on, the app fetches new transactions once a day, also when no one has it open. Takes effect at once.',
+      inputSchema: { enabled: z.boolean() },
+      annotations: { title: 'Turn daily bank sync on or off', readOnlyHint: false, openWorldHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async ({ enabled }) => {
+      try {
+        const status = await setBankAutoSync(enabled);
+        return jsonResult({ ok: true, autoSyncDaily: status.autoSyncDaily });
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'sync_bank',
+    {
+      title: 'Sync the banks now',
+      description:
+        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does. The app stores them itself and labels their categories when it next opens. Returns how many rows were new. Fails with a message when a bank needs a re-link with BankID.',
+      inputSchema: {},
+      annotations: { title: 'Sync the banks now', readOnlyHint: false, openWorldHint: true, destructiveHint: false, idempotentHint: false },
+    },
+    async () => {
+      try {
+        const r = await syncBank();
+        return jsonResult({ ok: true, ...r });
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'rename_bank_account',
+    {
+      title: 'Name a bank account',
+      description:
+        'Give a bank account your own name (key from get_bank_status or a transaction\'s account). The name shows everywhere the account does. An empty name removes it, so the bank\'s own name shows again.',
+      inputSchema: { key: z.string().min(1), name: z.string().max(200) },
+      annotations: { title: 'Name a bank account', readOnlyHint: false, openWorldHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    async ({ key, name }) => {
+      // Accounts of a connected bank count too, even before their first transaction.
+      let knownKeys: string[] = [];
+      try {
+        knownKeys = (await getBankStatus()).connections.flatMap((c) => c.accounts.map((a) => a.key));
+      } catch {
+        /* status unavailable: the stored data still names the known accounts */
+      }
+      return run((blob) => renameBankAccount(blob, { key, name, knownKeys }));
+    },
+  );
+}
