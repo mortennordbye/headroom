@@ -253,11 +253,13 @@ function mergeImport(prev: HoldingsState, imp: HoldingsImport): Merged {
 export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport): HoldingsPlan {
   const { accounts, touched } = mergeImport(prev, imp);
   const plan = planHoldingsImport(accounts);
+  // A touched target with no account left (moved to another target, skipped or
+  // sold out) goes to 0, so the money is not counted in two places.
   const out: HoldingsPlan = {};
-  if (touched.has('portfolio') && plan.portfolio !== undefined) { out.portfolio = plan.portfolio; out.unrealizedGain = plan.unrealizedGain; }
-  if (touched.has('pkb') && plan.pkb !== undefined) out.pkb = plan.pkb;
-  if (touched.has('ips') && plan.ips !== undefined) out.ips = plan.ips;
-  if (touched.has('otp') && plan.otp !== undefined) out.otp = plan.otp;
+  if (touched.has('portfolio')) { out.portfolio = plan.portfolio ?? 0; out.unrealizedGain = plan.unrealizedGain ?? 0; }
+  if (touched.has('pkb')) out.pkb = plan.pkb ?? 0;
+  if (touched.has('ips')) out.ips = plan.ips ?? 0;
+  if (touched.has('otp')) out.otp = plan.otp ?? 0;
   return out;
 }
 

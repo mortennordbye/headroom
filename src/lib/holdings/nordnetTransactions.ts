@@ -24,6 +24,7 @@ export const TRANSACTION_KEYWORDS: { keyword: string; kind: TransactionKind }[] 
   { keyword: 'UTBYTTESKATT', kind: 'dividend' },
   { keyword: 'KUPONGSKATT', kind: 'dividend' },
   { keyword: 'KILDESKATT', kind: 'dividend' },
+  { keyword: 'KUPSKATT', kind: 'dividend' }, // "UTL. KUPSKATT": foreign withholding tax
   { keyword: 'UTBYTTE', kind: 'dividend' },
   { keyword: 'OVERFØRING INN', kind: 'deposit' },
   { keyword: 'OVERFØRING UT', kind: 'withdrawal' },

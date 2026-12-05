@@ -289,6 +289,16 @@ in git and the CHANGELOG, not here.
 
 ## Holdings import
 
+- **Import date per figure.** The "Nordnet · 5. des." tag and the card header use
+  `holdings.importedAt`, the date of the last import of any kind. A PKB figure from November
+  gets December's date after a portfolio-only import. **Why deferred**: minor, found in review.
+  **Unblock**: store the date next to each `applied` key. **Where**:
+  `src/lib/holdings/model.ts`, `src/components/holdings/ImportSourceBadge.tsx`.
+- **Two transactions files for one account.** A second file for the same account replaces
+  the first, so two exports for different periods keep only one. **Why deferred**: one export
+  for the whole period is what the guide asks for. **Unblock**: merge the summaries when the
+  date ranges do not overlap. **Where**: `parseNordnetExportFiles` in
+  `src/lib/holdings/nordnetTransactions.ts`.
 - **Check the transactions parser against a real Nordnet export.** The header names, the sign
   of Beløp and the type keywords come from public descriptions, not a real file. Securities
   moved in from another broker (Beløp 0) do not count as deposits, so "Total avkastning" is too

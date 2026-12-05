@@ -114,19 +114,19 @@ const monthKey = (y: number, m0: number) => {
 
 /**
  * Average net deposits per month over the last 12 full months before `today`.
- * Months the transactions do not cover (before the first or after the last
- * booking day) are left out of the average. Null when no month is covered.
+ * Months before the first booking day are left out, so a young account is not
+ * averaged down. Months after the last booking count as 0: no booking means
+ * nothing was saved. Null when no month is covered.
  */
 export function avgMonthlySaving(flows: FlowsByAccount, ids: string[], today: Date): number | null {
   const list = pick(flows, ids);
   if (list.length === 0) return null;
   const firstMonth = list.reduce((m, f) => (f.from.slice(0, 7) < m ? f.from.slice(0, 7) : m), list[0].from.slice(0, 7));
-  const lastMonth = list.reduce((m, f) => (f.to.slice(0, 7) > m ? f.to.slice(0, 7) : m), list[0].to.slice(0, 7));
   let sum = 0;
   let months = 0;
   for (let k = 1; k <= 12; k++) {
     const key = monthKey(today.getFullYear(), today.getMonth() - k);
-    if (key < firstMonth || key > lastMonth) continue;
+    if (key < firstMonth) continue;
     months++;
     for (const f of list) sum += finite(f.netDepositsByMonth[key]) ?? 0;
   }

@@ -298,3 +298,22 @@ describe('bookmark popup fallback', () => {
     expect(src).toContain("if(!window.open(u,'_blank'))location.href=u");
   });
 });
+
+describe('a target with no account left goes to 0', () => {
+  const fund = (value: number) => ({ name: 'F', kind: 'fund' as const, value, cost: value });
+  const base = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [
+    { id: '1', type: 'ASK', target: 'portfolio', holdings: [fund(100)] },
+    { id: '2', type: 'PKB', target: 'pkb', holdings: [fund(50)] },
+  ] }, '2026-12-01');
+
+  it('moving the PKB account to the portfolio clears the PKB figure', () => {
+    expect(planHoldingsMerge(base, { provider: 'nordnet', accounts: [{ id: '2', type: 'PKB', target: 'portfolio', holdings: [fund(50)] }] }))
+      .toEqual({ portfolio: 150, unrealizedGain: 0, pkb: 0 });
+  });
+
+  it('skipping or emptying the only portfolio account clears the portfolio', () => {
+    const plan = { portfolio: 0, unrealizedGain: 0 };
+    expect(planHoldingsMerge(base, { provider: 'nordnet', accounts: [{ id: '1', type: 'ASK', target: 'skip', holdings: [fund(100)] }] })).toEqual(plan);
+    expect(planHoldingsMerge(base, { provider: 'nordnet', accounts: [{ id: '1', type: 'ASK', target: 'portfolio', holdings: [] }] })).toEqual(plan);
+  });
+});

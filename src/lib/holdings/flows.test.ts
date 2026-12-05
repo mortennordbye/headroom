@@ -58,7 +58,7 @@ describe('classifyTransaction', () => {
     ['UTTAK INTERNET', 'withdrawal'], ['OVERFØRING UT', 'withdrawal'],
     ['OVERFØRING VIA TRUSTLY', 'transfer'], ['overføring', 'transfer'],
     ['UTBYTTE', 'dividend'], ['UTBYTTESKATT', 'dividend'], ['KUPONGSKATT', 'dividend'],
-    ['TILBAKEBETALING AV KILDESKATT', 'dividend'],
+    ['TILBAKEBETALING AV KILDESKATT', 'dividend'], ['UTL. KUPSKATT', 'dividend'],
     ['KJØPT', 'other'], ['SOLGT', 'other'], ['AVGIFT', 'other'], ['DEBETRENTE', 'other'], ['', 'other'],
   ])('%s → %s', (type, kind) => {
     expect(classifyTransaction(type)).toBe(kind);
@@ -174,6 +174,11 @@ describe('flow calcs', () => {
     expect(avgMonthlySaving(young, ['c'], new Date(2026, 11, 5))).toBe(400); // Sep, Oct, Nov
     expect(avgMonthlySaving(young, ['c'], new Date(2026, 8, 20))).toBeNull(); // no full month yet
     expect(avgMonthlySaving(young, ['x'], new Date(2026, 11, 5))).toBeNull();
+  });
+  it('avgMonthlySaving counts months after the last booking as 0', () => {
+    // Saved 12 000 in Jan 2026, nothing booked after Mar; export in Dec.
+    const stopped = { d: { ...flowsB, from: '2026-01-10', to: '2026-03-02', netDepositsByMonth: { '2026-01': 12000 } } };
+    expect(avgMonthlySaving(stopped, ['d'], new Date(2026, 11, 5))).toBe(12000 / 11); // Jan–Nov
   });
 });
 

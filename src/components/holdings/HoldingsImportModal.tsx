@@ -302,7 +302,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
           {!txOnly && <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{m.reviewNote}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setStep('fetch')}>{m.back}</Button>
-            <Button variant="primary" size="sm" onClick={apply} disabled={changes.length === 0 && !txOnly}>{m.apply}</Button>
+            <Button variant="primary" size="sm" onClick={apply} disabled={changes.length === 0 && transactions.length === 0}>{m.apply}</Button>
           </div>
         </>
       )}
