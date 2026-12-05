@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
 import { dateFnsLocale } from '../../i18n/locale';
@@ -15,7 +15,7 @@ import { accountTotals } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
-import { buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
+import { BOOKMARK_VERSION, buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
 
 type Step = 'pick' | 'fetch' | 'review';
 type Method = 'link' | 'csv';
@@ -109,7 +109,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     if (plan.portfolio !== undefined) {
       rows.push({ label: h.targets.portfolio, from: assets.portfolio, to: plan.portfolio });
       rows.push(plan.gainUnknown
-        ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: m.gainUnknown }
+        // A current bookmark that still got no deposits, or a CSV: the transactions CSV is the way out.
+        ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: !fromCsv && (imp?.bookmarkVersion ?? 0) < BOOKMARK_VERSION ? m.gainUnknownBookmark : m.gainUnknown }
         : {
           label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
           note: plan.askDeposits === undefined ? undefined
@@ -125,7 +126,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainUnknownBookmark, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate, fromCsv, imp?.bookmarkVersion]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
@@ -252,7 +253,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
           {error && <p role="alert" className="text-[12px] leading-relaxed" style={{ color: 'var(--negative)' }}>{error}</p>}
           <div className="flex justify-end">
-            <Button variant="ghost" size="sm" onClick={() => { setError(null); setStep('pick'); }}>{m.back}</Button>
+            {/* Opened from the outdated-bookmark warning: back goes to the import that was read. */}
+            <Button variant="ghost" size="sm" onClick={() => { setError(null); setStep(raw ? 'review' : 'pick'); }}>{m.back}</Button>
           </div>
         </>
       )}
@@ -260,6 +262,15 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       {step === 'review' && imp && (
         <>
           {stepLabel(3, imp.accounts.length > 0 ? `${m.reviewTitle} · ${m.accountsRead.replace('{n}', String(imp.accounts.length))}` : m.reviewTitle)}
+          {!fromCsv && (imp.bookmarkVersion ?? 0) < BOOKMARK_VERSION && (
+            <div className="flex items-center gap-2 border bg-[var(--warning-bg)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] rounded-[6px] px-3 py-2.5 text-[12px] text-[var(--warning)]">
+              <AlertTriangle size={14} className="shrink-0" aria-hidden />
+              <p className="flex-1 font-medium">{m.bookmarkOutdated}</p>
+              <button type="button" onClick={() => { setMethod('link'); setStep('fetch'); }} className="underline underline-offset-2 font-semibold">
+                {m.bookmarkRenew}
+              </button>
+            </div>
+          )}
           {fromCsv && imp.accounts.length > 0 && <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.csvTypeHint}</p>}
           <div className="space-y-2">
             {imp.accounts.map(a => {

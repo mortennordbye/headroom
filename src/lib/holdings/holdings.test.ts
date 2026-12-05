@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { runInNewContext, Script } from 'node:vm';
+import { createHash } from 'node:crypto';
 import {
   accountLabel, allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsFlows, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
   sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
@@ -8,7 +9,7 @@ import {
 import {
   accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles, parseNordnetHoldingsCsv, parseNordnetNumber,
 } from './nordnetCsv';
-import { buildNordnetBookmarklet, decodeNordnetLinkPayload, parseNordnetLinkPayload } from './nordnetLink';
+import { BOOKMARK_VERSION, buildNordnetBookmarklet, decodeNordnetLinkPayload, parseNordnetLinkPayload } from './nordnetLink';
 import { translations } from '../../i18n/translations';
 
 const STOCK_CSV = [
@@ -411,6 +412,26 @@ describe('a Nordnet change fails loudly', () => {
     const r = await run({ accounts: [] });
     expect(r.alerts).toEqual([]);
     expect(decodeNordnetLinkPayload(r.href.split('#holdings-import=')[1])).toBeNull(); // Headroom shows the link error
+  });
+  it('sends its version, and an old bookmark reads as version 0', () => {
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' }).slice('javascript:'.length));
+    expect(src).toContain(`bv:${BOOKMARK_VERSION}`);
+    const acc = [{ id: '1', type: 'Aksjesparekonto', pos: [{ n: 'F', g: 'FND', v: 10, k: 5 }] }];
+    expect((parseNordnetLinkPayload({ v: 1, bv: BOOKMARK_VERSION, src: 'nordnet', acc }) as HoldingsImport).bookmarkVersion).toBe(BOOKMARK_VERSION);
+    expect((parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc }) as HoldingsImport).bookmarkVersion).toBe(0);
+    expect((parseNordnetLinkPayload({ v: 1, bv: 'x', src: 'nordnet', acc }) as HoldingsImport).bookmarkVersion).toBe(0);
+  });
+  // If this fails, the bookmark's code changed: raise BOOKMARK_VERSION and add
+  // the new fingerprint as a new line. Never change an existing line (the test
+  // can't see that; review must): bookmarks made before would get no warning.
+  it('has a new version for every change to the bookmark code', () => {
+    const FINGERPRINTS: Record<number, string> = {
+      2: 'a4214b9bba7c46ab',
+    };
+    // One line per version from 2 (the first with a number) up to the current one.
+    expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: BOOKMARK_VERSION - 1 }, (_, i) => i + 2));
+    const src = buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' });
+    expect(createHash('sha256').update(src).digest('hex').slice(0, 16)).toBe(FINGERPRINTS[BOOKMARK_VERSION]);
   });
   // Browsers take far longer javascript: bookmarks; this only catches runaway growth.
   it('stays short enough to drag to the bookmarks bar', () => {
