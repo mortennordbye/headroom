@@ -117,6 +117,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Area | Tools |
 | --- | --- |
 | Budget | `set_category_budget`, `add_fixed_expense`, `update_fixed_expense`, `delete_fixed_expense` |
+| Savings | `add_savings_transfer`, `update_savings_transfer`, `delete_savings_transfer`, `set_savings_month_override`, `add_savings_allocation`, `update_savings_allocation`, `delete_savings_allocation` |
 | Goals | `add_goal`, `update_goal`, `delete_goal` |
 | Transactions | `add_transaction`, `update_transaction`, `delete_transaction` |
 | Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer`) |
@@ -149,6 +150,13 @@ Notes on a few of them:
 - `upsert_savings_account` / `upsert_debt` create when called without `id` and
   update only the provided fields when called with one.
 - `add_rule` replaces an existing rule of the same type with the same match text.
+- A fixed expense linked to a loan (`destinationKind` `mortgage` or `debt`) and a
+  savings transfer stamp the current month when the link or destination is new,
+  or when they resume from a pause, as the app's dialogs do: the first move is
+  next month, so no month is posted twice. An expense that leaves a loan keeps its
+  stamp in `assets.departedPaydowns`.
+- `set_savings_month_override` takes only the current or a later month. For the
+  current month it also corrects the balances of transfers that already posted.
 - `add_salary` requires an existing `jobId`; `add_bonus` checks it when given.
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes

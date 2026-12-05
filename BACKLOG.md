@@ -331,18 +331,15 @@ in git and the CHANGELOG, not here.
   amounts behind them;
   (5) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
   when that period ends, and a credit card paid in full every month looks like debt;
-  (6) the write tools do not cover what the UI can do. Two cases had to be done in the browser:
-  no tool changes a savings transfer (a transfer that points at the buffer account instead of the
-  portfolio), and `update_fixed_expense` cannot link a fixed expense to a loan
-  (`destinationKind`, `debtId`, `mortgagePaymentScope`), so the mortgage payment cannot be set to
-  bring the balance down each month. The goal is parity: every edit the UI can make has an MCP
-  tool.
+  (6) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
+  fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
+  savings plan rows) has tools now; the savings plan's "create transfers" and "sync amounts"
+  buttons do not (`buildActivation`, `allocationSyncPlan` in `src/lib/allocationSync.ts`). The
+  goal is parity: every edit the UI can make has an MCP tool.
   **Why deferred**: each needs its own small change, and (3) and (5) add persisted state.
   **Unblock**: (1) and (4) are read-only additions to `mcp/derive.ts`; (2) needs a way to enter the
-  account type and deposits by hand; (3) and (5) need a plan picture; (6) is an
-  `update_savings_transfer` tool (destination, name, amount, mode) over the `savings` rows, the
-  loan link fields on `add_fixed_expense` and `update_fixed_expense`, and then a check of each UI
-  edit dialog against `mcp/tools/write.ts` for the rest, with tests. **Where**: `salaryAndTax`,
+  account type and deposits by hand; (3) and (5) need a plan picture; (6) is a check of each
+  other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**: `salaryAndTax`,
   `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
   `mcp/tools/write.ts`, `src/lib/allocationSync.ts`, `src/context/FinanceContext.tsx`.
 

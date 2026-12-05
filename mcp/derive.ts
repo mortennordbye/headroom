@@ -452,6 +452,8 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
     monthlySavings: Math.round(v.contributions),
     planLoanPaydown: Math.round(v.planPaydown),
     monthAdjustment: v.monthSaving ?? null,
+    // Every month with an adjustment, 'YYYY-MM' -> kr (set_savings_month_override).
+    savingsMonthAdjustments: blob.savingsMonthOverrides ?? {},
     // `savingsRate.trailingRate` is a share of income: compare it with
     // `savingsRateTargetOfIncomePct`, not with `savingsTargetPercent`.
     savingsRateTargetOfIncomePct: Math.round(health.targetRateOfIncomePct * 10) / 10,
@@ -1267,6 +1269,8 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     debts: blob.debts ?? [],
     mortgage: { housingMode: blob.housingMode ?? 'first_buyer', homeowner: blob.homeowner ?? null, loan: blob.loan ?? null },
     savingsTransfers: blob.savings ?? [],
+    // The plan that splits the savings target (ids for the savings-allocation tools).
+    savingsAllocations: blob.savingsAllocations ?? [],
     fixedExpenses: blob.fixedExpenses ?? [],
     // Formuesskatt estimate as AssetPage shows it (Norway only).
     wealthTax: (blob.region ?? 'no') === 'no'
