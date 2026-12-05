@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.30.0](https://github.com/mortennordbye/headroom/compare/v3.29.0...v3.30.0) (2026-12-05)
+
+
+### Features
+
+* daily bank sync as a setting in the app ([#465](https://github.com/mortennordbye/headroom/issues/465)) ([cf6e85a](https://github.com/mortennordbye/headroom/commit/cf6e85a3b411bd448f029b5b2ed9ddc3a7425278))
+* MCP tools for savings transfers, loan links and the savings plan ([#466](https://github.com/mortennordbye/headroom/issues/466)) ([421eb42](https://github.com/mortennordbye/headroom/commit/421eb42bb278f80d4a3332e767d351fb8c8b259a))
+
 ## [3.29.0](https://github.com/mortennordbye/headroom/compare/v3.28.0...v3.29.0) (2026-12-05)
 
 
