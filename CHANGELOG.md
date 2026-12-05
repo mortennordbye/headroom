@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.35.0](https://github.com/mortennordbye/headroom/compare/v3.34.0...v3.35.0) (2026-12-05)
+
+
+### Features
+
+* MCP tools to import holdings from a Nordnet CSV and read them ([#481](https://github.com/mortennordbye/headroom/issues/481)) ([6d981c1](https://github.com/mortennordbye/headroom/commit/6d981c1f39a3f72e7d0fb6677dc521c74023fcfe))
+
 ## [3.34.0](https://github.com/mortennordbye/headroom/compare/v3.33.0...v3.34.0) (2026-12-05)
 
 
