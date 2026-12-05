@@ -63,6 +63,7 @@ import { cardNetForMonth } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
+import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../src/lib/afp';
@@ -776,6 +777,77 @@ const DEFAULT_PENSION: Pension = {
   pensionPayoutYears: 10, afpEligible: false, otpAutoPost: false, ipsAutoPost: false,
 };
 
+/** Percent to one decimal, or null. */
+const pct1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
+
+/**
+ * The stored holdings run through the app's sanitizer (the blob is not
+ * trusted), or null when nothing was ever imported.
+ */
+function importedHoldings(blob: ExportPayload): HoldingsState | null {
+  const s = sanitizeHoldings(blob.holdings);
+  return s.importedAt ? s : null;
+}
+
+/** Totals and positions of the accounts that feed one target, as on the Assets page holdings card. */
+function holdingsBlock(state: HoldingsState, target: 'portfolio' | 'pkb') {
+  const rows = holdingsFor(state, target);
+  const all: Holding[] = rows.map((r) => r.holding);
+  const totals = sumHoldings(all);
+  const fee = yearlyFundFee(all);
+  return {
+    value: Math.round(totals.value),
+    cost: Math.round(totals.cost),
+    unrealizedGain: Math.round(totals.gain),
+    // Of what was paid, cash left out.
+    returnPct: pct1(returnPct(all)),
+    yearlyFundFee: fee ? { kr: Math.round(fee.kr), avgPct: Math.round(fee.avgPct * 100) / 100 } : null,
+    allocationByKind: allocationByKind(all).map((a) => ({ kind: a.kind, value: Math.round(a.value), sharePct: pct1(a.share * 100) })),
+    positions: rows.map(({ account, holding: h }) => {
+      const t = sumHoldings([h]);
+      return {
+        accountId: account.id,
+        accountType: account.type,
+        name: h.name,
+        kind: h.kind,
+        isin: h.isin ?? null,
+        currency: h.currency ?? null,
+        quantity: h.quantity ?? null,
+        value: Math.round(t.value),
+        cost: Math.round(t.cost),
+        gain: Math.round(t.gain),
+        returnPct: pct1(returnPct([h])),
+        feePct: h.feePct ?? null,
+      };
+    }),
+  };
+}
+
+/**
+ * Imported broker holdings (portfolio accounts) for get_assets_and_debts, or
+ * null with no import. Every figure is as of `importedAt`, not a live price.
+ */
+export function holdingsSummary(blob: ExportPayload) {
+  const s = importedHoldings(blob);
+  if (!s) return null;
+  const change = changeSinceLastImport(s.history);
+  return {
+    provider: s.provider ?? null,
+    importedAt: s.importedAt!,
+    portfolio: {
+      ...holdingsBlock(s, 'portfolio'),
+      changeSinceLastImport: change ? { delta: Math.round(change.delta), from: change.from, to: change.to } : null,
+    },
+  };
+}
+
+/** The imported PKB (pensjonskapitalbevis) positions for get_pension, or null. */
+function pkbHoldings(blob: ExportPayload) {
+  const s = importedHoldings(blob);
+  if (!s || holdingsFor(s, 'pkb').length === 0) return null;
+  return { provider: s.provider ?? null, importedAt: s.importedAt!, ...holdingsBlock(s, 'pkb') };
+}
+
 /**
  * Pension projection and retirement income. Mirrors PensionPage. All retirement
  * income (`retirementIncomeAnnual`, `netPensionMonthly`, `replacementRatePct`, and
@@ -871,6 +943,10 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     ipsAnnualContribution: Math.round(ipsAnnualContribution),
     ipsAnnualTaxSaving: Math.round(ipsAnnualContribution * ipsDeductionRate),
     balanceNow: Math.round(privatePensionBalance(p)),
+    // Pensjonskapitalbevis; counted in balanceNow and grown with the OTP pot.
+    pkbBalance: Math.round(otpPotBalance({ otpBalance: 0, pkbBalance: p.pkbBalance })),
+    // The imported PKB positions as of the import date, or null with none.
+    pkbHoldings: pkbHoldings(blob),
     balanceAtRetirement: Math.round(atRetirement?.total ?? privatePensionBalance(p)),
     projection,
     // Retirement income in today's kroner (OTP/IPS discounted at `inflationPct`).
@@ -1203,6 +1279,8 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
         })
       : null,
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
+    // Imported positions as of the import date (not live prices); null with no import.
+    holdings: holdingsSummary(blob),
   };
 }
 

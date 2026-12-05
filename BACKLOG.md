@@ -302,9 +302,6 @@ in git and the CHANGELOG, not here.
   are what nordnet.no itself calls; Nordnet can change them without notice. The CSV path is
   the fallback. **Unblock**: nothing to do until it breaks; then update the field mapping.
   **Where**: `src/lib/holdings/nordnetLink.ts`.
-- **MCP does not expose holdings.** `get_assets_and_debts` returns the portfolio total, not
-  the positions. **Unblock**: add the holdings to the assets tool output. **Where**:
-  `mcp/derive.ts`, `mcp/tools/`.
 
 ## Tooling and infrastructure
 

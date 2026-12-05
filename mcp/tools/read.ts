@@ -230,7 +230,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Pension',
       description:
-        'OTP/IPS balances and contributions, year-by-year projection to retirement, and estimated retirement income (folketrygd, AFP, OTP, IPS) gross and after tax, with the replacement rate vs today\'s net salary. All retirement income (retirementIncomeAnnual, netPensionMonthly, replacementRatePct) is in today\'s kroner, as the Pension page shows it: OTP/IPS payouts are discounted by the current CPI rate, folketrygd and AFP are at today\'s G. inTodaysKroner repeats the same figures. Balances and the projection are nominal.',
+        'OTP/IPS/PKB balances and contributions (pkbBalance is the pensjonskapitalbevis, counted in balanceNow and grown with the OTP pot; pkbHoldings lists its imported positions as of `importedAt`, the last broker import date, not live prices, or is null), year-by-year projection to retirement, and estimated retirement income (folketrygd, AFP, OTP, IPS) gross and after tax, with the replacement rate vs today\'s net salary. All retirement income (retirementIncomeAnnual, netPensionMonthly, replacementRatePct) is in today\'s kroner, as the Pension page shows it: OTP/IPS payouts are discounted by the current CPI rate, folketrygd and AFP are at today\'s G. inTodaysKroner repeats the same figures. Balances and the projection are nominal.',
       inputSchema: {},
       annotations: { title: 'Pension', ...readOnly },
     },
@@ -390,7 +390,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Assets & debts',
       description:
-        'Every balance with its id: assets (incl. savings accounts), equity breakdown, debts, mortgage/loan settings, savings transfers, fixed expenses, BSU room against the annual and lifetime caps (lifetimeBasis says whether it counts entered deposits or falls back to the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. Use the debt, savings-account and fixed-expense ids with the matching write tools.',
+        'Every balance with its id: assets (incl. savings accounts), equity breakdown, debts, mortgage/loan settings, savings transfers, fixed expenses, BSU room against the annual and lifetime caps (lifetimeBasis says whether it counts entered deposits or falls back to the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. `holdings` (null when no broker import exists) lists the imported portfolio positions with value, cost, gain, return % (of cost, cash left out), fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import: every figure is as of `importedAt`, the last import date, not a live price. Use the debt, savings-account and fixed-expense ids with the matching write tools.',
       inputSchema: {},
       annotations: { title: 'Assets & debts', ...readOnly },
     },
