@@ -486,9 +486,25 @@ export function changeSinceLastImport(history: HoldingsHistoryPoint[]): { delta:
   return { delta: b.value - a.value, from: a.date, to: b.date };
 }
 
-/** Short account label: the account's own name, else the provider's type name, else the fallback ("Konto {id}") with the last four digits. */
+/**
+ * Short account label. A pension account (or one of unknown type) shows its
+ * own name, since Nordnet types every one "Pensjonskapitalbevis" and the name
+ * tells them apart (PKB, EPK Aktiv). Other accounts show the type, since their
+ * default name is the owner's. Else the fallback ("Konto {id}") with the last four digits.
+ */
 export function accountLabel(a: Pick<HoldingsAccount, 'id' | 'type' | 'name'>, fallback: string): string {
-  return a.name || a.type || fallback.replace('{id}', a.id.length > 4 ? `…${a.id.slice(-4)}` : a.id);
+  const preferName = a.type === '' || a.type.toLowerCase().includes('pensjon');
+  return (preferName ? a.name || a.type : a.type || a.name) || fallback.replace('{id}', a.id.length > 4 ? `…${a.id.slice(-4)}` : a.id);
+}
+
+/**
+ * Value minus net deposits (floored at 0) over the portfolio accounts, when the
+ * provider sent the deposits for every one that holds something. Null otherwise.
+ */
+export function returnSinceStart(accounts: HoldingsAccount[]): number | null {
+  const held = accounts.filter(a => a.target === 'portfolio' && !isEmptyAccount(a));
+  if (held.length === 0 || held.some(a => a.netDeposits === undefined)) return null;
+  return held.reduce((s, a) => s + sumHoldings(a.holdings).value - Math.max(0, a.netDeposits ?? 0), 0);
 }
 
 /** Unrealized return in percent of what was paid, cash left out. Null when nothing was paid. */

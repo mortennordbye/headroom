@@ -3,7 +3,7 @@ import { runInNewContext, Script } from 'node:vm';
 import { createHash } from 'node:crypto';
 import {
   accountLabel, allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsFlows, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
-  sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
+  returnSinceStart, sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
   type HoldingsAccount, type HoldingsImport,
 } from './model';
 import {
@@ -297,6 +297,22 @@ describe('Nordnet bookmark payload', () => {
     expect(imp.accounts.map(a => [a.name, a.target])).toEqual([['EPK Aktiv', 'otp'], ['PKB', 'pkb'], [undefined, 'pkb']]);
     expect(accountLabel(imp.accounts[0], 'Konto {id}')).toBe('EPK Aktiv');
     expect(accountLabel(imp.accounts[2], 'Konto {id}')).toBe('Pensjonskapitalbevis');
+  });
+  it('labels a share account by its type, since Nordnet names it after the owner', () => {
+    expect(accountLabel({ id: '1', type: 'Aksjesparekonto', name: 'OLA NORDMANN' }, 'Konto {id}')).toBe('Aksjesparekonto');
+    expect(accountLabel({ id: '1', type: 'Pensjonskapitalbevis', name: 'PKB' }, 'Konto {id}')).toBe('PKB');
+    expect(accountLabel({ id: '1', type: '', name: 'Min konto' }, 'Konto {id}')).toBe('Min konto');
+    expect(accountLabel({ id: '12345', type: '' }, 'Konto {id}')).toBe('Konto …2345');
+  });
+  it('return since start needs the deposits of every portfolio account that holds something', () => {
+    const f = (value: number, cost: number) => ({ name: 'F', kind: 'fund' as const, value, cost });
+    const ask: HoldingsAccount = { id: '1', type: 'Aksjesparekonto', target: 'portfolio', netDeposits: 225_000, holdings: [f(285_000, 223_000)] };
+    const empty: HoldingsAccount = { id: '2', type: 'Investeringskonto Zero', target: 'portfolio', holdings: [] };
+    const pkb: HoldingsAccount = { id: '3', type: 'Pensjonskapitalbevis', target: 'pkb', holdings: [f(76_000, 55_000)] };
+    expect(returnSinceStart([ask, empty, pkb])).toBe(60_000);
+    expect(returnSinceStart([{ ...ask, netDeposits: -10 }])).toBe(285_000);
+    expect(returnSinceStart([ask, { ...empty, holdings: [f(50_000, 40_000)] }])).toBeNull();
+    expect(returnSinceStart([pkb])).toBeNull();
   });
   it('a CSV import keeps the stored account name', () => {
     const stored = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [{ id: '1', type: 'Pensjonskapitalbevis', name: 'EPK Aktiv', target: 'otp', holdings: [] }] }, '2026-12-01');
