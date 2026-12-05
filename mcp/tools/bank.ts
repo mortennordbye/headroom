@@ -14,7 +14,7 @@ import { run } from './write';
  * The parts of the status a chat needs: no callback URL, app id or key details.
  * `labels` are the user's own account names (accountLabels in the data).
  */
-function bankSummary(s: BankStatus, labels: Record<string, string>) {
+function bankSummary(s: BankStatus, labels: Record<string, string>, includeItems = false) {
   return {
     linked: s.linked,
     autoSyncDaily: s.autoSyncDaily,
@@ -26,7 +26,17 @@ function bankSummary(s: BankStatus, labels: Record<string, string>) {
       consentDaysLeft: c.daysLeft,
       needsRelink: c.needsRelink,
     })),
-    recentSyncs: s.syncLog.slice(0, 5).map((e) => ({ at: e.at, ok: e.ok, added: e.added, error: e.error })),
+    // The whole log the server keeps (its newest 20), newest first. The Settings
+    // card shows the first five and opens an entry's rows on a click.
+    syncLog: s.syncLog.map((e) => ({
+      at: e.at,
+      ok: e.ok,
+      added: e.added ?? null,
+      fetched: e.fetched ?? null,
+      total: e.total ?? null,
+      error: e.error ?? null,
+      ...(includeItems ? { items: e.items ?? [] } : {}),
+    })),
   };
 }
 
@@ -36,18 +46,18 @@ export function registerBankTools(server: McpServer) {
     {
       title: 'Bank sync status',
       description:
-        "The connected banks (id, for disconnect_bank) and their accounts, when each last synced, days left on the consent, whether a re-link is needed, the last syncs, and autoSyncDaily (whether the app syncs by itself once a day). Each account has key, label (the user's own name, set with rename_bank_account; null when none) and name (the bank's own name). The app shows label when set, else name.",
-      inputSchema: {},
+        "The connected banks (id, for disconnect_bank) and their accounts, when each last synced, days left on the consent, whether a re-link is needed, the sync log (syncLog: every sync the server keeps, newest first, up to 20: at, ok, added = new rows, fetched = rows the banks sent, total = rows stored after, error), and autoSyncDaily (whether the app syncs by itself once a day). Pass includeItems for the rows each sync added (date, description, amount; at most 50 an entry). Each account has key, label (the user's own name, set with rename_bank_account; null when none) and name (the bank's own name). The app shows label when set, else name.",
+      inputSchema: { includeItems: z.boolean().optional().describe('Add the rows each sync added; default false.') },
       annotations: { title: 'Bank sync status', readOnlyHint: true, openWorldHint: false },
     },
-    async () => {
+    async ({ includeItems }) => {
       try {
         // No finance data yet just means no names were set.
         const [status, labels] = await Promise.all([
           getBankStatus(),
           getData().then((d) => d.blob.accountLabels ?? {}, () => ({})),
         ]);
-        return jsonResult(bankSummary(status, labels));
+        return jsonResult(bankSummary(status, labels, includeItems));
       } catch (e) {
         return errorResult(String((e as Error).message));
       }

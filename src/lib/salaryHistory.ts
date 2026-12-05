@@ -1,0 +1,138 @@
+// The Salary page's history: a month-by-month series from the first salary row
+// to now, and the per-year views built on it (total comp, salary vs CPI, hours
+// and effective hourly). Pure, so the page and the MCP server read the same
+// figures.
+import type { BonusEntry, HoursSnapshot, InflationPoint, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
+import { monthsBetween, yearOf } from './date';
+import { hoursAt, nominalHourlyRate, salaryAt, WEEKS_PER_MONTH } from './salary';
+
+export interface SalaryMonthPoint {
+  month: string;
+  grossAnnual: number;        // base salary only
+  totalAnnual: number;        // base + on-call (what affects the paycheck)
+  monthlyGross: number;
+  onCallMonthly: number;
+  hoursPerWeek: number;
+  nominalHourly: number;
+  realHourly: number | null;
+  cpiIndex: number | null;
+}
+
+/**
+ * One point per month from the first salary row to `nowKey` (or to that first
+ * row's month when it lies ahead). Real hourly is anchored on the CPI of the
+ * first month; null without CPI for both months.
+ */
+export function salaryMonthSeries(
+  salaries: SalaryEntry[],
+  jobs: JobEntry[],
+  hoursSnapshots: HoursSnapshot[],
+  inflation: InflationPoint[],
+  nowKey: string,
+): SalaryMonthPoint[] {
+  const sorted = [...salaries].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+  if (sorted.length === 0) return [];
+  const cpiByMonth = new Map<string, number>();
+  inflation.forEach(p => cpiByMonth.set(p.month, p.cpiIndex));
+  const jobsById = new Map<string, JobEntry>();
+  jobs.forEach(j => jobsById.set(j.id, j));
+  const startMonth = sorted[0].effectiveDate;
+  const endMonth = nowKey > startMonth ? nowKey : startMonth;
+  const baseCpi = cpiByMonth.get(startMonth) ?? null;
+
+  return monthsBetween(startMonth, endMonth).map(month => {
+    const salary = salaryAt(month, sorted);
+    const grossAnnual = salary?.grossAnnual ?? 0;
+    const hours = hoursAt(month, hoursSnapshots, jobs, salary);
+    const monthlyGross = grossAnnual / 12;
+    const job = salary ? jobsById.get(salary.jobId) : undefined;
+    const onCallAnnual = job?.onCallAnnual ?? 0;
+    const onCallMonthly = onCallAnnual / 12;
+    const totalAnnual = grossAnnual + onCallAnnual;
+    const nominalHourly = nominalHourlyRate(monthlyGross, onCallMonthly, hours);
+    const cpi = cpiByMonth.get(month) ?? null;
+    const realHourly = cpi && baseCpi ? nominalHourly * (baseCpi / cpi) : null;
+    return { month, grossAnnual, totalAnnual, monthlyGross, onCallMonthly, hoursPerWeek: hours, nominalHourly, realHourly, cpiIndex: cpi };
+  });
+}
+
+export interface SalaryYoyRow { year: number; salaryPct: number; cpiPct: number; gap: number }
+
+/** Each year's average total pay and CPI against the year before, to one decimal.
+ *  A year without a year before it in the series is left out. */
+export function salaryYoyByYear(series: SalaryMonthPoint[]): SalaryYoyRow[] {
+  type Acc = { grossSum: number; grossN: number; cpiSum: number; cpiN: number };
+  const byYear = new Map<number, Acc>();
+  series.forEach(p => {
+    const y = yearOf(p.month);
+    if (!byYear.has(y)) byYear.set(y, { grossSum: 0, grossN: 0, cpiSum: 0, cpiN: 0 });
+    const acc = byYear.get(y)!;
+    acc.grossSum += p.totalAnnual;
+    acc.grossN += 1;
+    if (p.cpiIndex != null) {
+      acc.cpiSum += p.cpiIndex;
+      acc.cpiN += 1;
+    }
+  });
+  const years = [...byYear.keys()].sort((a, b) => a - b);
+  const out: SalaryYoyRow[] = [];
+  for (const y of years) {
+    const cur = byYear.get(y)!;
+    const prev = byYear.get(y - 1);
+    if (!prev || prev.grossN === 0 || cur.grossN === 0) continue;
+    const curAvg = cur.grossSum / cur.grossN;
+    const prevAvg = prev.grossSum / prev.grossN;
+    const salaryPct = ((curAvg / prevAvg) - 1) * 100;
+    const cpiPct = (prev.cpiN > 0 && cur.cpiN > 0)
+      ? (((cur.cpiSum / cur.cpiN) / (prev.cpiSum / prev.cpiN)) - 1) * 100
+      : 0;
+    out.push({
+      year: y,
+      salaryPct: Number(salaryPct.toFixed(1)),
+      cpiPct: Number(cpiPct.toFixed(1)),
+      gap: Number((salaryPct - cpiPct).toFixed(1)),
+    });
+  }
+  return out;
+}
+
+export interface CompYearRow { year: number; base: number; onCall: number; bonus: number; overtime: number; total: number }
+
+/** Gross pay per calendar year: base and on-call from the series, plus every bonus and overtime row. */
+export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], overtime: OvertimeEntry[]): CompYearRow[] {
+  type Row = Omit<CompYearRow, 'total'>;
+  const map = new Map<number, Row>();
+  const ensure = (y: number): Row => {
+    if (!map.has(y)) map.set(y, { year: y, base: 0, onCall: 0, bonus: 0, overtime: 0 });
+    return map.get(y)!;
+  };
+  series.forEach(p => {
+    const row = ensure(yearOf(p.month));
+    row.base += p.monthlyGross;
+    row.onCall += p.onCallMonthly;
+  });
+  bonuses.forEach(b => { ensure(yearOf(b.date)).bonus += b.amount; });
+  overtime.forEach(o => { ensure(yearOf(o.date)).overtime += o.amount; });
+  return Array.from(map.values())
+    .sort((a, b) => a.year - b.year)
+    .map(r => ({ ...r, total: r.base + r.onCall + r.bonus + r.overtime }));
+}
+
+/**
+ * Average hours a week and the effective hourly pay (all comp over the hours)
+ * per year. Normalised by the months of data in the year, so a partial year
+ * (this one, or the first job year) does not deflate the rate.
+ */
+export function hoursVsHourlyByYear(comp: CompYearRow[], series: SalaryMonthPoint[]): { year: number; hoursPerWeek: number; hourly: number }[] {
+  return comp.map(y => {
+    const yearMonths = series.filter(p => yearOf(p.month) === y.year);
+    const avgHours = yearMonths.length > 0
+      ? yearMonths.reduce((s, p) => s + p.hoursPerWeek, 0) / yearMonths.length
+      : 0;
+    const totalGross = y.base + y.onCall + y.bonus + y.overtime;
+    // Each month ≈ 4.345 weeks; only count months we actually have data for.
+    const totalActualHours = avgHours * WEEKS_PER_MONTH * yearMonths.length;
+    const hourly = totalActualHours > 0 ? totalGross / totalActualHours : 0;
+    return { year: y.year, hoursPerWeek: Number(avgHours.toFixed(1)), hourly: Math.round(hourly) };
+  });
+}

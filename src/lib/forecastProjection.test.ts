@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { projectForecast, forecastMortgage, type ForecastInputs, type EffectiveScenario } from './forecastProjection';
+import { projectForecast, forecastMortgage, scenarioOver, EMPTY_SCENARIO, type ForecastInputs, type EffectiveScenario } from './forecastProjection';
 import { currentMortgage, annualMortgageInterest } from './existingMortgage';
 import { calcTaxByRegion } from './norwegianTax';
 import { calcAmortizationSchedule, calcHouseEquityByYear, calcMortgageBalanceByYear } from './calculations';
@@ -230,3 +230,15 @@ describe('Dashboard and Forecast project the same home equity', () => {
   });
 });
 
+
+describe('scenarioOver', () => {
+  const a: EffectiveScenario = { raisePct: 3, savingsPct: 20, returnPct: 6, inflationPct: 2.5, years: 15, extraMonthly: 5000 };
+
+  it('follows the base for every lever the scenario has not set', () => {
+    expect(scenarioOver(EMPTY_SCENARIO, a)).toEqual(a);
+  });
+
+  it('keeps the levers the scenario has set, 0 included', () => {
+    expect(scenarioOver({ ...EMPTY_SCENARIO, returnPct: 0, years: 30 }, a)).toEqual({ ...a, returnPct: 0, years: 30 });
+  });
+});
