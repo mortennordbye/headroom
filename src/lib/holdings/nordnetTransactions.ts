@@ -7,7 +7,9 @@
 // "Valuta" repeats in the header; the first match of a name wins.
 // Only a per-account summary leaves this module (see flows.ts).
 import { isIsoDay } from './dates';
-import { capMonths, type MonthFlows, type TransactionsSummary } from './flows';
+import {
+  capAccountFlows, MAX_FLOW_AMOUNT, MAX_FLOW_KEY, mergeTransactionFiles, type FlowRow, type TransactionsSummary,
+} from './flows';
 import type { HoldingsImport } from './model';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles, parseNordnetNumber, splitRow } from './nordnetCsv';
 
@@ -69,11 +71,6 @@ export function isNordnetTransactionsCsv(text: string): boolean {
   return splitRow(first, separator(first)).some(h => norm(h) === 'transaksjonstype');
 }
 
-interface Acc {
-  read: number; ignored: number; from: string; to: string;
-  months: Map<string, MonthFlows>;
-}
-
 /** One kept row, reduced to what the summary needs. Never leaves this module. */
 interface TxRow {
   account: string;
@@ -90,9 +87,10 @@ interface TxRow {
  * when present). Not the Nordnet Id, so a file with and a file without the Id
  * column still match. Cancelled rows (Makuleringsdato set) are returned apart,
  * so a later export that cancels a row also removes it from an older export.
- * Throws NordnetCsvError when the file is not a transactions export, and
+ * Throws NordnetCsvError when the file is not a transactions export,
  * 'no-account' when a dated row has no Portefølje and there is no `fallbackId`
- * (flows stored under anything else would never match an account).
+ * (flows stored under anything else would never match an account), and
+ * 'bad-number' when a dated row's Beløp has digits but does not parse.
  */
 function readTransactionRows(text: string, fallbackId: string | undefined): { rows: TxRow[]; cancelled: TxRow[] } {
   const rows = lines(text);
@@ -122,93 +120,79 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
     const account = cell(cells, iAccount) || fallbackId;
     if (!account) throw new NordnetCsvError('no-account');
     const type = (cells[iType] ?? '').normalize('NFC').trim().toUpperCase();
-    const amount = parseNordnetNumber(cells[iAmount]);
-    const key = [date, type, amount ?? cell(cells, iAmount), cell(cells, iIsin), cell(cells, iVerification)].join('\u0000');
+    const amountCell = cell(cells, iAmount);
+    const amount = parseNordnetNumber(amountCell);
+    // Skipping a Beløp that has digits but does not parse would change the sums.
+    if (amount === undefined && /\d/.test(amountCell)) throw new NordnetCsvError('bad-number');
+    const key = [date, type, amount ?? amountCell, cell(cells, iIsin), cell(cells, iVerification)]
+      .join('\u0000').slice(0, MAX_FLOW_KEY);
     (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, key });
   }
   return { rows: out, cancelled };
 }
 
-/** Summarize rows into one summary per account, in first-seen order. */
-function summarizeTransactions(rows: TxRow[]): TransactionsSummary[] {
-  const byId = new Map<string, Acc>();
-  for (const { account, date, type, amount } of rows) {
-    let a = byId.get(account);
-    if (!a) {
-      a = { read: 0, ignored: 0, from: date, to: date, months: new Map() };
-      byId.set(account, a);
-    }
-    a.read++;
-    if (date < a.from) a.from = date;
-    if (date > a.to) a.to = date;
+/**
+ * A row as stored: its signed cash effect, or null when it is no deposit,
+ * withdrawal or dividend (or has no usable amount).
+ */
+function flowRow(r: TxRow): FlowRow | null {
+  const kind = classifyTransaction(r.type);
+  if (kind === 'other' || r.amount === undefined || r.amount === 0 || Math.abs(r.amount) > MAX_FLOW_AMOUNT) return null;
+  const a = Math.round(r.amount * 100) / 100;
+  // Signed: a reversal (INNSKUDD −10 000) undoes its deposit instead of adding one.
+  if (kind === 'dividend') return { d: r.date, k: 'div', a, key: r.key };
+  if (kind === 'deposit' || (kind === 'transfer' && a > 0)) return { d: r.date, k: 'in', a, key: r.key };
+  return { d: r.date, k: 'out', a: -a, key: r.key };
+}
 
-    const kind = classifyTransaction(type);
-    if (kind === 'other' || amount === undefined || amount === 0) { a.ignored++; continue; }
-    const key = date.slice(0, 7);
-    const m = a.months.get(key) ?? { in: 0, out: 0, div: 0 };
-    a.months.set(key, m);
-    // Signed: a reversal (INNSKUDD −10 000) undoes its deposit instead of adding one.
-    if (kind === 'dividend') m.div += amount;
-    else if (kind === 'deposit' || (kind === 'transfer' && amount > 0)) m.in += amount;
-    else m.out -= amount;
+/**
+ * The rows of one or more files, combined per account with mergeTransactionFiles
+ * (duplicate rows counted once, cancellations applied across files), into one
+ * summary per account in first-seen order. An account whose only rows are
+ * cancelled deposits, withdrawals or dividends still gets a summary, so the
+ * cancellation also reaches the stored rows.
+ */
+function summarizeFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): TransactionsSummary[] {
+  const byId = new Map<string, { rows: TxRow[]; cancelled: TxRow[] }[]>();
+  files.forEach((f, i) => {
+    const add = (r: TxRow, field: 'rows' | 'cancelled') => {
+      let perFile = byId.get(r.account);
+      if (!perFile) {
+        perFile = files.map(() => ({ rows: [], cancelled: [] }));
+        byId.set(r.account, perFile);
+      }
+      perFile[i][field].push(r);
+    };
+    for (const r of f.rows) add(r, 'rows');
+    for (const r of f.cancelled) add(r, 'cancelled');
+  });
+
+  const out: TransactionsSummary[] = [];
+  for (const [id, perFile] of byId) {
+    const merged = mergeTransactionFiles(perFile);
+    const rows = merged.rows.map(flowRow).filter((r): r is FlowRow => r !== null);
+    const cancelled = merged.cancelled.filter(r => flowRow(r) !== null).map(r => r.key);
+    if (merged.rows.length === 0 && cancelled.length === 0) continue;
+    const dates = [...merged.rows, ...merged.cancelled].map(r => r.date).sort();
+    out.push({
+      id,
+      read: merged.rows.length,
+      ignored: merged.rows.length - rows.length,
+      flows: capAccountFlows({ from: dates[0], to: dates[dates.length - 1], rows, cancelled }),
+    });
   }
-
-  return [...byId.entries()].map(([id, a]) => ({
-    id,
-    read: a.read,
-    ignored: a.ignored,
-    flows: {
-      from: a.from,
-      to: a.to,
-      months: capMonths(Object.fromEntries([...a.months.entries()].map(([k, m]) => [
-        k, { in: Math.round(m.in), out: Math.round(m.out), div: Math.round(m.div) },
-      ]))),
-    },
-  }));
+  return out;
 }
 
 /**
  * Parse one transactions CSV into a summary per account. `fallbackId` (the
  * konto number in the file name) names the account when the file has no
  * Portefølje column or the cell is empty. Throws NordnetCsvError when the file
- * is not a transactions export, or ('no-account') when a row has no account.
+ * is not a transactions export, ('no-account') when a row has no account, or
+ * ('bad-number') when an amount does not parse.
  */
 export function parseNordnetTransactionsCsv(text: string, fallbackId?: string): TransactionsSummary[] {
-  return summarizeTransactions(readTransactionRows(text, fallbackId).rows);
-}
-
-/**
- * Rows of several files with the same transaction counted once. Per account
- * and key: total = the most rows (active + cancelled) any one file has,
- * cancelled = the most cancelled rows any one file has, and total − cancelled
- * active rows are kept. So overlapping periods and the same file twice count
- * once, two equal rows inside one file both count, one of two equal rows being
- * cancelled leaves the other, and a row that a later export cancels is removed
- * from an older export that still shows it active.
- */
-function mergeTransactionFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): TxRow[] {
-  const keyOf = (r: TxRow) => `${r.account}\u0000${r.key}`;
-  const byKey = new Map<string, { total: number; cancelled: number; active: TxRow[] }>();
-  for (const { rows, cancelled } of files) {
-    const count = new Map<string, { active: number; cancelled: number }>();
-    const tally = (r: TxRow, field: 'active' | 'cancelled') => {
-      const k = keyOf(r);
-      const c = count.get(k) ?? { active: 0, cancelled: 0 };
-      c[field]++;
-      count.set(k, c);
-      const s = byKey.get(k) ?? { total: 0, cancelled: 0, active: [] };
-      if (field === 'active') s.active.push(r);
-      byKey.set(k, s);
-    };
-    for (const r of rows) tally(r, 'active');
-    for (const r of cancelled) tally(r, 'cancelled');
-    for (const [k, c] of count) {
-      const s = byKey.get(k)!;
-      s.total = Math.max(s.total, c.active + c.cancelled);
-      s.cancelled = Math.max(s.cancelled, c.cancelled);
-    }
-  }
-  return [...byKey.values()].flatMap(s => s.active.slice(0, Math.max(0, s.total - s.cancelled)));
+  return summarizeFiles([readTransactionRows(text, fallbackId)]);
 }
 
 /**
@@ -221,9 +205,8 @@ function mergeTransactionFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): 
 export function parseNordnetExportFiles(files: { name: string; text: string }[]): HoldingsImport {
   const holdingsFiles = files.filter(f => !isNordnetTransactionsCsv(f.text));
   const imp = holdingsFiles.length > 0 ? parseNordnetCsvFiles(holdingsFiles) : { provider: 'nordnet', accounts: [] };
-  const rows = mergeTransactionFiles(files
+  const transactions = summarizeFiles(files
     .filter(f => isNordnetTransactionsCsv(f.text))
     .map(f => readTransactionRows(f.text, accountIdFromFileName(f.name))));
-  const transactions = summarizeTransactions(rows);
   return transactions.length > 0 ? { ...imp, transactions } : imp;
 }

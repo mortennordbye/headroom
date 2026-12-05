@@ -207,7 +207,12 @@ function fullPayload(): ExportPayload {
       appliedAt: { portfolio: '2026-12-05', unrealizedGain: '2026-12-05' },
       flows: { '111': {
         from: '2019-03-03', to: '2026-12-01',
-        months: { '2019-03': { in: 240, out: 0, div: 0 }, '2026-11': { in: 20, out: 10, div: 4 } },
+        rows: [
+          { d: '2019-03-03', k: 'in', a: 240, key: 'k1' },
+          { d: '2026-11-02', k: 'out', a: 10, key: 'k2' },
+          { d: '2026-11-20', k: 'div', a: 4.5, key: 'k3' },
+        ],
+        cancelled: ['k4'],
       } },
     },
     hiddenNavItems: ['forecast'],

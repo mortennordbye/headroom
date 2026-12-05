@@ -3,7 +3,7 @@ import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_COMPANY_MODEL } from './companyCost';
 import type { HoldingsState } from './holdings/model';
-import type { AccountFlows } from './holdings/flows';
+import type { AccountFlows, FlowRow } from './holdings/flows';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 
 /**
@@ -485,7 +485,8 @@ export function getDemoData(): Partial<ExportPayload> {
 
 // Broker holdings that add up to the demo portfolio (285 000 kr, gain 62 000 kr)
 // and the demo PKB balance, with one import a month for the last half year, and
-// a transactions summary for the portfolio account (net deposits 221 000 kr).
+// transaction rows for the portfolio account (net deposits 225 000 kr, so a
+// total return of 60 000 kr).
 function demoHoldings(now: Date): HoldingsState {
   const day = (monthsBack: number) => {
     const d = new Date(now.getFullYear(), now.getMonth() - monthsBack, Math.min(now.getDate(), 28));
@@ -527,20 +528,23 @@ function demoHoldings(now: Date): HoldingsState {
 
 // A start deposit, then a monthly saving of 2 500 kr for two years with one
 // extra deposit and one withdrawal, and dividends each June that grow a little
-// each year.
+// each year (none dated after `to`). Deposits 240 000 kr, withdrawals 15 000 kr;
+// over the last 12 full months 27 000 kr net, so 2 250 kr a month.
 function demoFlows(now: Date, to: string): AccountFlows {
-  const months: AccountFlows['months'] = {};
-  const key = (y: number, m0: number) => {
-    const d = new Date(y, m0, 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const rows: FlowRow[] = [];
+  const add = (d: string, k: FlowRow['k'], a: number) => rows.push({ d, k, a, key: `demo-${rows.length}` });
+  const fifth = (monthsBack: number) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - monthsBack, 5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-05`;
   };
-  const at = (k: string) => (months[k] ??= { in: 0, out: 0, div: 0 });
-  at('2019-03').in = 180000;
-  for (let k = 1; k <= 24; k++) {
-    const m = at(key(now.getFullYear(), now.getMonth() - k));
-    if (k === 9) m.out = 3000; else m.in = k === 4 ? 5000 : 2500;
+  add('2019-03-03', 'in', 180000);
+  for (let k = 24; k >= 1; k--) {
+    if (k === 9) add(fifth(k), 'out', 3000); else add(fifth(k), 'in', k === 4 ? 5000 : 2500);
   }
-  at(key(now.getFullYear(), now.getMonth() - 15)).out += 12000;
-  for (let y = 2019; y <= now.getFullYear(); y++) at(`${y}-06`).div = 800 + 300 * (y - 2019);
-  return { from: '2019-03-03', to, months };
+  add(fifth(15), 'out', 12000);
+  for (let y = 2019; y <= now.getFullYear(); y++) {
+    if (`${y}-06-20` <= to) add(`${y}-06-20`, 'div', 800 + 300 * (y - 2019));
+  }
+  rows.sort((x, y) => x.d.localeCompare(y.d));
+  return { from: '2019-03-03', to, rows, cancelled: [] };
 }

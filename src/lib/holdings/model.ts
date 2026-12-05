@@ -399,9 +399,9 @@ export function returnPct(holdings: Holding[]): number | null {
 
 /**
  * The holdings state with an import's transaction summaries stored. A later
- * summary for an account is merged into the stored one by month (see
- * mergeAccountFlows): the months it covers come from it, the boundary months
- * included, and older months stay. Other accounts keep theirs.
+ * summary for an account is merged into the stored one row by row (see
+ * mergeAccountFlows): rows both have count once, rows only one has stay, and a
+ * row cancelled in either is removed. Other accounts keep theirs.
  * Nothing else changes, so a transactions-only import leaves the holdings and
  * figures as they were.
  */

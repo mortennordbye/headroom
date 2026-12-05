@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   accountTotals, avgMonthlySaving, dividendsInYear, mergeAccountFlows, netDeposits, sanitizeFlows, totalReturn,
-  type AccountFlows,
+  type AccountFlows, type FlowKind,
 } from './flows';
 import {
   classifyTransaction, isNordnetTransactionsCsv, parseNordnetDate, parseNordnetExportFiles,
@@ -96,24 +96,25 @@ describe('parseNordnetTransactionsCsv', () => {
     const text = decodeCsvBytes(utf16le(TX_CSV));
     expect(isNordnetTransactionsCsv(text)).toBe(true);
     const [a, b] = parseNordnetTransactionsCsv(text, 'fallback');
-    expect(a).toEqual({
+    expect(a).toMatchObject({
       id: '12345678',
       read: 9, // 10 rows for the account, one cancelled
       ignored: 2, // KJØPT and the unknown type
-      flows: {
-        from: '2019-03-03',
-        to: '2024-08-16',
-        months: {
-          '2019-03': { in: 10000, out: 0, div: 0 },
-          '2024-05': { in: 2001, out: 0, div: 0 }, // 2 000,50 rounded
-          '2024-06': { in: 0, out: 1500, div: 340 }, // 400 − 60
-          '2024-07': { in: 0, out: 0, div: 20 },
-          '2024-08': { in: 1000, out: 0, div: 0 },
-        },
-      },
+      flows: { from: '2019-03-03', to: '2024-08-16' },
     });
-    expect(accountTotals(a.flows)).toEqual({ deposits: 13001, withdrawals: 1500, dividends: 360 });
-    expect(b).toMatchObject({ id: '87654321', read: 1, flows: { months: { '2023-01': { in: 0, out: 300, div: 0 } } } });
+    expect(a.flows.rows.map(({ d, k, a: amt }) => [d, k, amt])).toEqual([
+      ['2019-03-03', 'in', 10000],
+      ['2024-05-02', 'in', 2000.5],
+      ['2024-06-10', 'out', 1500],
+      ['2024-06-11', 'div', 400],
+      ['2024-06-11', 'div', -60],
+      ['2024-07-01', 'div', 20],
+      ['2024-08-15', 'in', 1000],
+    ]);
+    expect(a.flows.cancelled).toEqual([a.flows.cancelled[0]]);
+    expect(a.flows.cancelled[0].startsWith('2024-07-02')).toBe(true);
+    expect(accountTotals(a.flows)).toEqual({ deposits: 13001, withdrawals: 1500, dividends: 360 }); // 13 000,50 rounded
+    expect(b).toMatchObject({ id: '87654321', read: 1, flows: { rows: [{ d: '2023-01-05', k: 'out', a: 300 }] } });
   });
   it('keeps no transaction text', () => {
     const json = JSON.stringify(parseNordnetTransactionsCsv(TX_CSV, 'x'));
@@ -122,11 +123,22 @@ describe('parseNordnetTransactionsCsv', () => {
   });
   it('uses the fallback id without a Portefølje column, and a later date column when Bokføringsdag is missing', () => {
     const csv = ['Handelsdag;Transaksjonstype;Beløp', '2024-01-02;INNSKUDD;500'].join('\n');
-    expect(parseNordnetTransactionsCsv(csv, '999')).toMatchObject([{ id: '999', flows: { months: { '2024-01': { in: 500 } } } }]);
+    expect(parseNordnetTransactionsCsv(csv, '999')).toMatchObject([{ id: '999', flows: { rows: [{ d: '2024-01-02', k: 'in', a: 500 }] } }]);
   });
   it('throws on a file that is not a transactions export', () => {
     expect(() => parseNordnetTransactionsCsv('Navn\tVerdi NOK\nX\t1', 'x')).toThrow(NordnetCsvError);
     expect(() => parseNordnetTransactionsCsv('', 'x')).toThrow(NordnetCsvError);
+  });
+  it('throws bad-number on a dated row whose Beløp has digits but does not parse', () => {
+    const csv = (amount: string) => ['Bokføringsdag;Portefølje;Transaksjonstype;Beløp', `2024-01-02;555;INNSKUDD;${amount}`].join('\n');
+    const code = (text: string) => {
+      try { parseNordnetExportFiles([{ name: 't.csv', text }]); } catch (e) { return e instanceof NordnetCsvError ? e.code : 'other'; }
+      return 'none';
+    };
+    expect(code(csv('1 0x0'))).toBe('bad-number');
+    expect(code(csv('12abc'))).toBe('bad-number');
+    expect(code(csv(''))).toBe('none'); // empty and "-" cells are no amount, not a bad one
+    expect(code(csv('-'))).toBe('none');
   });
 });
 
@@ -187,24 +199,23 @@ describe('parseNordnetExportFiles', () => {
 });
 
 
-const mf = (v: Partial<{ in: number; out: number; div: number }>) => ({ in: 0, out: 0, div: 0, ...v });
-const flowsA: AccountFlows = {
-  from: '2019-03-03', to: '2026-11-30',
-  months: {
-    '2019-03': mf({ in: 170000 }),
-    '2025-06': mf({ div: 1000 }),
-    '2025-11': mf({ in: 9999 }),
-    '2025-12': mf({ in: 3000 }),
-    '2026-03': mf({ out: 20000, div: 1500 }),
-    '2026-06': mf({ in: 26000, out: 20000 }), // net 6000
-    '2026-11': mf({ in: 3000 }),
-    '2026-12': mf({ in: 7777 }),
-  },
-};
-const flowsB: AccountFlows = {
-  from: '2021-01-01', to: '2026-11-30',
-  months: { '2021-01': mf({ in: 8800 }), '2026-11': mf({ in: 1200, div: -100 }) },
-};
+/** Flows from [day, kind, amount] rows, each with its own key. */
+const fl = (from: string, to: string, rows: [string, FlowKind, number][], cancelled: string[] = []): AccountFlows => ({
+  from, to, rows: rows.map(([d, k, a], i) => ({ d, k, a, key: `${d}|${k}|${a}|${i}` })), cancelled,
+});
+const flowsA = fl('2019-03-03', '2026-11-30', [
+  ['2019-03-03', 'in', 170000],
+  ['2025-06-20', 'div', 1000],
+  ['2025-11-05', 'in', 9999],
+  ['2025-12-05', 'in', 3000],
+  ['2026-03-05', 'out', 20000],
+  ['2026-03-20', 'div', 1500],
+  ['2026-06-05', 'in', 26000],
+  ['2026-06-06', 'out', 20000], // net 6000
+  ['2026-11-05', 'in', 3000],
+  ['2026-12-01', 'in', 7777],
+]);
+const flowsB = fl('2021-01-01', '2026-11-30', [['2021-01-05', 'in', 8800], ['2026-11-05', 'in', 1200], ['2026-11-20', 'div', -100]]);
 const FLOWS = { a: flowsA, b: flowsB };
 
 describe('flow calcs', () => {
@@ -215,9 +226,13 @@ describe('flow calcs', () => {
     expect(netDeposits(FLOWS, [])).toBeNull();
   });
   it('netDeposits clamps deposits and withdrawals at 0 when only a reversal is stored', () => {
-    // The deposit sat in a month a later import replaced; only its reversal (−5 000 in) is left.
-    const lone = { r: { from: '2026-01-01', to: '2026-02-28', months: { '2026-02': mf({ in: -5000, out: -200 }) } } };
+    // The deposit fell out of the stored rows; only its reversal (−5 000 in) is left.
+    const lone = { r: fl('2026-01-01', '2026-02-28', [['2026-02-10', 'in', -5000], ['2026-02-11', 'out', -200]]) };
     expect(netDeposits(lone, ['r'])).toEqual({ amount: 0, from: '2026-01-01' });
+  });
+  it('accountTotals rounds the sums to whole kr', () => {
+    expect(accountTotals(fl('2026-01-01', '2026-01-31', [['2026-01-02', 'in', 0.3], ['2026-01-03', 'in', 0.3], ['2026-01-04', 'div', 10.6]])))
+      .toEqual({ deposits: 1, withdrawals: 0, dividends: 11 });
   });
   it('totalReturn is value minus net deposits, null on NaN', () => {
     expect(totalReturn(285000, 190000)).toBe(95000);
@@ -235,54 +250,71 @@ describe('flow calcs', () => {
     expect(avgMonthlySaving(FLOWS, ['a', 'b'], new Date(2026, 11, 5))).toBe(-6800 / 12);
   });
   it('avgMonthlySaving only counts months the transactions cover', () => {
-    const young = { c: { from: '2026-09-15', to: '2026-11-20', months: { '2026-09': mf({ in: 900 }), '2026-11': mf({ in: 500, out: 200 }) } } };
+    const young = { c: fl('2026-09-15', '2026-11-20', [['2026-09-20', 'in', 900], ['2026-11-03', 'in', 500], ['2026-11-04', 'out', 200]]) };
     expect(avgMonthlySaving(young, ['c'], new Date(2026, 11, 5))).toBe(400); // Sep, Oct, Nov
     expect(avgMonthlySaving(young, ['c'], new Date(2026, 8, 20))).toBeNull(); // no full month yet
     expect(avgMonthlySaving(young, ['x'], new Date(2026, 11, 5))).toBeNull();
   });
   it('avgMonthlySaving counts months after the last booking as 0', () => {
     // Saved 12 000 in Jan 2026, nothing booked after Mar; export in Dec.
-    const stopped = { d: { from: '2026-01-10', to: '2026-03-02', months: { '2026-01': mf({ in: 12000 }) } } };
+    const stopped = { d: fl('2026-01-10', '2026-03-02', [['2026-01-12', 'in', 12000]]) };
     expect(avgMonthlySaving(stopped, ['d'], new Date(2026, 11, 5))).toBe(12000 / 11); // Jan–Nov
   });
 });
 
 describe('sanitizeFlows', () => {
-  it('drops malformed accounts and months, rounds, and orders from/to', () => {
+  it('drops hostile rows and keys, sorts the rows, and orders from/to', () => {
+    const ok = { d: '2024-01-05', k: 'in', a: 10.5, key: 'k1' };
     const out = sanitizeFlows({
       ok: {
         from: '2024-05-01', to: '2024-01-01',
-        months: { '2024-01': { in: 10.6, out: -5, div: 1.4 }, '2024-13': { in: 4 }, '2024-02': { in: NaN, out: 'x' }, '2024-03': 7, x: {} },
+        rows: [
+          { d: '2024-03-01', k: 'div', a: -3, key: 'k2', text: 'Privat' },
+          ok,
+          { ...ok, d: '2024-02-31' }, { ...ok, d: '2024-1-5' }, { ...ok, k: 'fee' }, { ...ok, k: '__proto__' },
+          { ...ok, a: NaN }, { ...ok, a: Infinity }, { ...ok, a: 1e13 }, { ...ok, a: '5' },
+          { ...ok, key: '' }, { ...ok, key: 7 }, { ...ok, key: 'x'.repeat(301) },
+          null, 'x', [ok], 7,
+        ],
+        cancelled: ['c1', '', 5, null, 'x'.repeat(301), 'c0'],
       },
-      noDates: { months: {} },
-      noMonths: { from: '2024-01-01', to: '2024-01-01' },
+      noDates: { rows: [] },
+      noRows: { from: '2024-01-01', to: '2024-01-01', rows: 'x' },
       junk: 'x',
-      '': { from: '2024-01-01', to: '2024-01-01', months: {} },
+      '': { from: '2024-01-01', to: '2024-01-01', rows: [] },
     });
     expect(out).toEqual({
-      ok: { from: '2024-01-01', to: '2024-05-01', months: { '2024-01': { in: 11, out: -5, div: 1 }, '2024-02': { in: 0, out: 0, div: 0 } } },
+      ok: {
+        from: '2024-01-01', to: '2024-05-01',
+        rows: [ok, { d: '2024-03-01', k: 'div', a: -3, key: 'k2' }],
+        cancelled: ['c0', 'c1'],
+      },
     });
     expect(sanitizeFlows('junk')).toEqual({});
     expect(sanitizeFlows([1, 2])).toEqual({});
   });
   it('drops an account whose from or to is no calendar day', () => {
     // "2024-02-31" made format(parseISO()) throw in the holdings card.
-    expect(sanitizeFlows({ a: { from: '2024-02-31', to: '2024-03-01', months: {} } })).toEqual({});
-    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-04-31', months: {} } })).toEqual({});
+    expect(sanitizeFlows({ a: { from: '2024-02-31', to: '2024-03-01', rows: [] } })).toEqual({});
+    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-04-31', rows: [] } })).toEqual({});
   });
-  it('drops the earlier shape without months', () => {
-    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-02-01', deposits: 100, withdrawals: 0, dividendsByYear: {}, netDepositsByMonth: {} } })).toEqual({});
+  it('drops the earlier monthly shape, and reads a missing cancelled list as empty', () => {
+    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-02-01', months: { '2024-01': { in: 5, out: 0, div: 0 } } } })).toEqual({});
+    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-02-01', rows: [] } })).toEqual({ a: { from: '2024-01-01', to: '2024-02-01', rows: [], cancelled: [] } });
   });
-  it('keeps the newest 240 months', () => {
-    const months: Record<string, unknown> = {};
-    for (let i = 0; i < 300; i++) months[`${2000 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`] = { in: 1 };
-    const out = sanitizeFlows({ a: { from: '2000-01-01', to: '2024-12-31', months } });
-    const keys = Object.keys(out.a.months);
-    expect(keys).toHaveLength(240);
-    expect(keys[keys.length - 1]).toBe('2024-12');
+  it('keeps the newest 5000 rows and 2000 cancelled keys', () => {
+    const day = (i: number) => new Date(Date.UTC(2000, 0, 1 + i)).toISOString().slice(0, 10);
+    const rows = Array.from({ length: 6000 }, (_, i) => ({ d: day(i), k: 'in', a: 1, key: `${day(i)}|r` }));
+    const cancelled = Array.from({ length: 2500 }, (_, i) => `${day(i)}|c`);
+    const out = sanitizeFlows({ a: { from: '2000-01-01', to: '2030-01-01', rows: [...rows].reverse(), cancelled } });
+    expect(out.a.rows).toHaveLength(5000);
+    expect(out.a.rows[0].d).toBe(day(1000));
+    expect(out.a.rows[4999].d).toBe(day(5999));
+    expect(out.a.cancelled).toHaveLength(2000);
+    expect(out.a.cancelled[0]).toBe(`${day(500)}|c`);
   });
   it('keeps a __proto__ id as data, not a prototype', () => {
-    const out = sanitizeFlows(JSON.parse('{"__proto__":{"from":"2024-01-01","to":"2024-01-01","months":{}}}'));
+    const out = sanitizeFlows(JSON.parse('{"__proto__":{"from":"2024-01-01","to":"2024-01-01","rows":[]}}'));
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
     expect(Object.keys(out)).toEqual(['__proto__']);
   });
@@ -293,25 +325,20 @@ describe('sanitizeFlows', () => {
 });
 
 describe('mergeAccountFlows', () => {
-  const full: AccountFlows = {
-    from: '2019-03-03', to: '2026-11-20',
-    months: { '2019-03': mf({ in: 100000 }), '2026-10': mf({ in: 2500 }), '2026-11': mf({ in: 999, div: 50 }) },
-  };
-  it('a later short export keeps the older months and takes its own months whole', () => {
-    const recent: AccountFlows = { from: '2026-11-05', to: '2026-12-04', months: { '2026-11': mf({ in: 2500 }), '2026-12': mf({ in: 2500 }) } };
-    expect(mergeAccountFlows(full, recent)).toEqual({
-      from: '2019-03-03', to: '2026-12-04',
-      months: { '2019-03': mf({ in: 100000 }), '2026-10': mf({ in: 2500 }), '2026-11': mf({ in: 2500 }), '2026-12': mf({ in: 2500 }) },
+  const r = (d: string, a: number, key: string) => ({ d, k: 'in' as const, a, key });
+  it('takes the union of the rows, counts a shared row once, and spans both periods', () => {
+    const stored: AccountFlows = { from: '2026-01-01', to: '2026-02-28', rows: [r('2026-01-05', 100, 'x'), r('2026-02-05', 200, 'y')], cancelled: [] };
+    const newer: AccountFlows = { from: '2026-02-01', to: '2026-03-31', rows: [r('2026-02-05', 200, 'y'), r('2026-03-05', 300, 'z')], cancelled: [] };
+    expect(mergeAccountFlows(stored, newer)).toEqual({
+      from: '2026-01-01', to: '2026-03-31', rows: [r('2026-01-05', 100, 'x'), r('2026-02-05', 200, 'y'), r('2026-03-05', 300, 'z')], cancelled: [],
     });
+    expect(mergeAccountFlows(newer, stored)).toEqual(mergeAccountFlows(stored, newer));
   });
-  it('a later export of an old period keeps the newer stored months', () => {
-    const old: AccountFlows = { from: '2019-03-01', to: '2019-03-31', months: { '2019-03': mf({ in: 90000 }) } };
-    expect(mergeAccountFlows(full, old).months).toEqual({ ...full.months, '2019-03': mf({ in: 90000 }) });
-    expect(mergeAccountFlows(full, old).to).toBe('2026-11-20');
-  });
-  it('a month the newer file covers but has no flow in becomes empty', () => {
-    const quiet: AccountFlows = { from: '2026-10-01', to: '2026-10-31', months: {} };
-    expect(Object.keys(mergeAccountFlows(full, quiet).months)).toEqual(['2019-03', '2026-11']);
+  it('a key cancelled on either side stays cancelled, as many times as it was cancelled', () => {
+    const twins: AccountFlows = { from: '2026-01-01', to: '2026-01-31', rows: [r('2026-01-05', 100, 'x'), r('2026-01-05', 100, 'x')], cancelled: [] };
+    const oneCancelled: AccountFlows = { ...twins, rows: [r('2026-01-05', 100, 'x')], cancelled: ['x'] };
+    expect(mergeAccountFlows(twins, oneCancelled)).toMatchObject({ rows: [r('2026-01-05', 100, 'x')], cancelled: ['x'] });
+    expect(mergeAccountFlows(oneCancelled, twins)).toMatchObject({ rows: [r('2026-01-05', 100, 'x')], cancelled: ['x'] });
   });
 });
 
@@ -323,10 +350,12 @@ describe('nextHoldingsAfterImport', () => {
     applied: { portfolio: 100, unrealizedGain: 20 },
     flows: { a: flowsA, b: flowsB },
   };
-  const tx = { id: 'a', read: 3, ignored: 0, flows: { ...flowsA, months: { ...flowsA.months, '2026-11': mf({ in: 1 }) } } };
+  const tx = { id: 'a', read: 1, ignored: 0, flows: fl('2026-12-02', '2026-12-04', [['2026-12-03', 'in', 1]]) };
+  const merged = mergeAccountFlows(flowsA, tx.flows);
   it('a transactions-only import changes only the flows of that account', () => {
     const next = nextHoldingsAfterImport(prev, { provider: 'nordnet', accounts: [], transactions: [tx] }, '2026-12-05');
-    expect(next).toEqual({ ...prev, flows: { a: tx.flows, b: flowsB } });
+    expect(next).toEqual({ ...prev, flows: { a: merged, b: flowsB } });
+    expect(merged.rows).toHaveLength(flowsA.rows.length + 1);
   });
   it('a holdings-only import keeps the stored flows', () => {
     const next = nextHoldingsAfterImport(prev, { provider: 'nordnet', accounts: prev.accounts }, '2026-12-05');
@@ -335,12 +364,18 @@ describe('nextHoldingsAfterImport', () => {
   });
   it('a combined import writes the holdings and the flows', () => {
     const next = nextHoldingsAfterImport(prev, { provider: 'nordnet', accounts: prev.accounts, transactions: [tx] }, '2026-12-05');
-    expect(next.flows).toEqual({ a: tx.flows, b: flowsB });
+    expect(next.flows).toEqual({ a: merged, b: flowsB });
     expect(next.importedAt).toBe('2026-12-05');
   });
 });
 
 describe('nextHoldingsFlows', () => {
+  const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
+  const parse = (text: string) => parseNordnetExportFiles([{ name: 't.csv', text }]);
+  const dep = (date: string, amount: string, cancelled?: string) => row({ date, type: 'INNSKUDD', amount, cancelled });
+  const importAll = (...texts: string[]) => texts.reduce<HoldingsState>((s, t) => nextHoldingsFlows(s, parse(t)), { accounts: [], history: [] });
+  const deposits = (s: HoldingsState) => accountTotals(s.flows!['12345678']).deposits;
+
   it('returns the same state without transactions, and keeps a __proto__ id as data', () => {
     const prev: HoldingsState = { accounts: [], history: [] };
     expect(nextHoldingsFlows(prev, {})).toBe(prev);
@@ -349,16 +384,43 @@ describe('nextHoldingsFlows', () => {
     expect(Object.keys(next.flows ?? {})).toEqual(['__proto__']);
   });
   it('a later import of the last 30 days does not wipe the full history', () => {
-    const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
-    const parse = (text: string) => parseNordnetExportFiles([{ name: 't.csv', text }]);
-    const fullHistory = parse(file(
-      row({ date: '2019-03-03', type: 'INNSKUDD', amount: '100 000' }),
-      row({ date: '2026-10-25', type: 'INNSKUDD', amount: '2 500' }),
-    ));
-    const lastMonth = parse(file(row({ date: '2026-11-25', type: 'INNSKUDD', amount: '2 500' })));
-    const next = nextHoldingsFlows(nextHoldingsFlows({ accounts: [], history: [] }, fullHistory), lastMonth);
+    const next = importAll(file(dep('2019-03-03', '100 000'), dep('2026-10-25', '2 500')), file(dep('2026-11-25', '2 500')));
     expect(netDeposits(next.flows ?? {}, ['12345678'])).toEqual({ amount: 105000, from: '2019-03-03' });
     expect(next.flows?.['12345678'].to).toBe('2026-11-25');
+  });
+  it('a re-import that starts mid-month keeps the earlier days of that month', () => {
+    // Nordnet's "last 12 months" export starts mid-month: the 3 Nov deposit is only in the first export.
+    const first = file(dep('2026-11-03', '1 000'), dep('2026-11-20', '2 500'));
+    const recent = file(dep('2026-11-20', '2 500'), dep('2026-12-01', '2 500'));
+    expect(deposits(importAll(first, recent))).toBe(6000);
+    expect(deposits(importAll(recent, first))).toBe(6000);
+  });
+  it('an older export imported after a newer one does not bring back a row the newer one cancelled', () => {
+    const older = file(dep('2026-01-05', '500'), dep('2026-01-06', '100'));
+    const newer = file(dep('2026-01-05', '500', '2026-01-07'), dep('2026-01-06', '100'), dep('2026-02-01', '300'));
+    expect(deposits(importAll(newer, older))).toBe(400);
+    expect(deposits(importAll(older, newer))).toBe(400);
+  });
+  it('the same export imported twice changes nothing', () => {
+    const f = file(dep('2026-01-05', '500'), dep('2026-01-05', '500'), dep('2026-01-05', '500', '2026-01-06'), dep('2026-02-01', '300'));
+    expect(importAll(f, f)).toEqual(importAll(f));
+    expect(deposits(importAll(f))).toBe(1300);
+  });
+  it('two equal real deposits on one day both count, also after a re-import', () => {
+    const twins = file(dep('2026-01-05', '500'), dep('2026-01-05', '500'));
+    expect(deposits(importAll(twins))).toBe(1000);
+    expect(deposits(importAll(twins, twins))).toBe(1000);
+    // A later export that also has them, plus a newer row.
+    expect(deposits(importAll(twins, file(dep('2026-01-05', '500'), dep('2026-01-05', '500'), dep('2026-03-01', '50'))))).toBe(1050);
+  });
+  it('an export whose only row for the account is a cancellation still cancels the stored row', () => {
+    const next = importAll(file(dep('2026-01-05', '500'), dep('2026-01-09', '100')), file(dep('2026-01-05', '500', '2026-01-08')));
+    expect(deposits(next)).toBe(100);
+  });
+  it('stores no transaction text', () => {
+    const json = JSON.stringify(importAll(TX_CSV));
+    expect(json).not.toContain('Privat');
+    expect(json).not.toContain('KJØPT');
   });
 });
 
@@ -387,7 +449,7 @@ describe('combining transactions files: review fixes', () => {
     const a = file(row({ id: '7', date: '2026-01-05', type: 'UTBYTTE', amount: '100' }));
     const b = file(row({ id: '7', date: '2026-01-05', type: 'UTL. KUPSKATT', amount: '-15' }));
     const imp = parseNordnetExportFiles([{ name: 'a.csv', text: a }, { name: 'b.csv', text: b }]);
-    expect(imp.transactions?.[0]?.flows.months['2026-01'].div).toBe(85);
+    expect(accountTotals(imp.transactions![0].flows).dividends).toBe(85);
   });
 });
 
@@ -417,7 +479,7 @@ describe('signed deposits and withdrawals', () => {
       row({ date: '2026-02-01', type: 'INNSKUDD', amount: '-5 000' }),
     );
     const tx = parseNordnetExportFiles([{ name: 't.csv', text }]).transactions?.[0];
-    expect(tx?.flows.months).toEqual({ '2026-01': { in: 5000, out: 0, div: 0 }, '2026-02': { in: -5000, out: 0, div: 0 } });
+    expect(tx?.flows.rows.map(r => [r.d, r.k, r.a])).toEqual([['2026-01-31', 'in', 5000], ['2026-02-01', 'in', -5000]]);
     expect(totals(text)).toMatchObject({ deposits: 0 });
   });
 });

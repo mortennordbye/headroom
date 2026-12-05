@@ -1,27 +1,39 @@
-// Cash flows per broker account, derived from a transactions export. Only this
-// compact summary is kept in the persisted blob: never the raw transactions or
-// their text. The four "flows" tiles on the holdings card read from it.
+// Cash flows per broker account, derived from a transactions export. Only the
+// rows the four "flows" tiles need are kept in the persisted blob: day, kind,
+// signed amount and a content key per deposit, withdrawal or dividend. Never
+// the transaction text or any other column.
 //
-// The summary is kept per month, so a later import for a shorter period can be
-// merged with a stored, longer one (see mergeAccountFlows) instead of replacing it.
+// Rows (not monthly sums) are kept so a later import merges exactly with the
+// stored ones (see mergeAccountFlows): a re-import that starts mid-month keeps
+// the earlier days of that month, and a row cancelled in any import stays
+// cancelled.
 import { isIsoDay } from './dates';
 
-/** Signed sums for one month, in whole kr. */
-export interface MonthFlows {
-  /** Money put in. A reversed deposit makes it smaller, and it can go below 0. */
-  in: number;
-  /** Money taken out. A reversed withdrawal makes it smaller. */
-  out: number;
-  /** Net dividends (withholding tax taken off, refunds added back). */
-  div: number;
+export type FlowKind = 'in' | 'out' | 'div';
+
+/** One deposit, withdrawal or dividend row. */
+export interface FlowRow {
+  /** Booking day, YYYY-MM-DD. */
+  d: string;
+  k: FlowKind;
+  /**
+   * Signed cash effect. in: money put in (a reversed deposit is negative).
+   * out: money taken out (a reversed withdrawal is negative). div: net
+   * dividend (withholding tax negative, a refund positive).
+   */
+  a: number;
+  /** Content key (day, type, amount, ISIN, Verifikasjonsnummer): the same row in two exports has the same key. */
+  key: string;
 }
 
 export interface AccountFlows {
   /** First and last booking day (YYYY-MM-DD) the transactions cover. */
   from: string;
   to: string;
-  /** Per month (YYYY-MM) with any flow; the newest MAX_FLOW_MONTHS kept. */
-  months: Record<string, MonthFlows>;
+  /** The newest MAX_FLOW_ROWS rows, oldest first. */
+  rows: FlowRow[];
+  /** Keys of cancelled rows, one entry per cancelled row; the newest MAX_FLOW_CANCELLED kept. */
+  cancelled: string[];
 }
 
 export type FlowsByAccount = Record<string, AccountFlows>;
@@ -38,45 +50,51 @@ export interface TransactionsSummary {
 }
 
 export const MAX_FLOW_ACCOUNTS = 50;
-export const MAX_FLOW_MONTHS = 240;
+export const MAX_FLOW_ROWS = 5000;
+export const MAX_FLOW_CANCELLED = 2000;
+export const MAX_FLOW_KEY = 300;
+export const MAX_FLOW_AMOUNT = 1e12;
 const MAX_ID = 200;
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const KINDS: readonly FlowKind[] = ['in', 'out', 'div'];
 
-const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-
-/** The newest `MAX_FLOW_MONTHS` months, in key order. */
-export function capMonths(months: Record<string, MonthFlows>): Record<string, MonthFlows> {
-  const entries = Object.entries(months).sort((a, b) => a[0].localeCompare(b[0])).slice(-MAX_FLOW_MONTHS);
-  // fromEntries defines own properties, so a key like "__proto__" stays data.
-  return Object.fromEntries(entries);
+/** Rows sorted by day with the newest MAX_FLOW_ROWS kept, and the newest MAX_FLOW_CANCELLED cancelled keys. */
+export function capAccountFlows(f: AccountFlows): AccountFlows {
+  return {
+    from: f.from,
+    to: f.to,
+    rows: [...f.rows].sort((x, y) => x.d.localeCompare(y.d)).slice(-MAX_FLOW_ROWS),
+    // A key starts with its day, so key order is day order.
+    cancelled: [...f.cancelled].sort().slice(-MAX_FLOW_CANCELLED),
+  };
 }
 
-function sanitizeMonths(v: unknown): Record<string, MonthFlows> | null {
+function sanitizeRow(v: unknown): FlowRow | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const num = (x: unknown) => Math.round(finite(x) ?? 0);
-  const out: Record<string, MonthFlows> = {};
-  for (const [k, raw] of Object.entries(v as Record<string, unknown>)) {
-    if (!MONTH_RE.test(k) || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-    const m = raw as Record<string, unknown>;
-    out[k] = { in: num(m.in), out: num(m.out), div: num(m.div) };
-  }
-  return capMonths(out);
+  const r = v as Record<string, unknown>;
+  if (!isIsoDay(r.d) || !KINDS.includes(r.k as FlowKind)) return null;
+  if (typeof r.a !== 'number' || !Number.isFinite(r.a) || Math.abs(r.a) > MAX_FLOW_AMOUNT) return null;
+  if (!validKey(r.key)) return null;
+  return { d: r.d, k: r.k as FlowKind, a: r.a, key: r.key };
+}
+
+function validKey(k: unknown): k is string {
+  return typeof k === 'string' && k !== '' && k.length <= MAX_FLOW_KEY;
 }
 
 /**
- * Repair one stored summary: hostile input. Null without real from/to days or
- * without a months map. The earlier shape (totals plus dividendsByYear and
- * netDepositsByMonth) cannot be split into months, so it is dropped; it was
- * never released, and a new transactions import writes it again.
+ * Repair one stored account: hostile input. Null without real from/to days or
+ * without a rows list. The earlier monthly shape (`months`) cannot be split
+ * into rows, so it is dropped; it was never released, and a new transactions
+ * import writes it again.
  */
 export function sanitizeAccountFlows(v: unknown): AccountFlows | null {
   if (!v || typeof v !== 'object') return null;
   const f = v as Record<string, unknown>;
-  if (!isIsoDay(f.from) || !isIsoDay(f.to)) return null;
-  const months = sanitizeMonths(f.months);
-  if (!months) return null;
+  if (!isIsoDay(f.from) || !isIsoDay(f.to) || !Array.isArray(f.rows)) return null;
+  const rows = f.rows.map(sanitizeRow).filter((r): r is FlowRow => r !== null);
+  const cancelled = Array.isArray(f.cancelled) ? f.cancelled.filter(validKey) : [];
   const [from, to] = f.from <= f.to ? [f.from, f.to] : [f.to, f.from];
-  return { from, to, months };
+  return capAccountFlows({ from, to, rows, cancelled });
 }
 
 /** Repair a stored flows map: hostile input, so keep only well-formed accounts. */
@@ -94,38 +112,71 @@ export function sanitizeFlows(v: unknown): FlowsByAccount {
 }
 
 /**
- * A stored summary updated with a newer one for the same account. The months
- * the newer file covers (its from-month to its to-month, both included) come
- * from the newer file; the other months keep the stored figures. So a short,
- * recent export does not wipe a longer history. A boundary month is taken whole
- * from the newer file: if that file starts mid-month, flows earlier in that
- * month that only the stored summary had are lost.
+ * Rows of several sources (export files, or the stored rows and a new import)
+ * with the same transaction counted once. Per key: total = the most rows
+ * (active + cancelled) any one source has, cancelled = the most cancelled rows
+ * any one source has, and total − cancelled active rows are kept. So overlapping
+ * periods and the same file twice count once, two equal rows inside one file
+ * both count, one of two equal rows being cancelled leaves the other, and a row
+ * that any source cancels is removed from a source that still shows it active.
+ * Returns the kept rows and one cancelled entry per cancelled row.
  */
-export function mergeAccountFlows(stored: AccountFlows, newer: AccountFlows): AccountFlows {
-  const first = newer.from.slice(0, 7);
-  const last = newer.to.slice(0, 7);
-  const kept = Object.entries(stored.months).filter(([k]) => k < first || k > last);
+export function mergeTransactionFiles<R extends { key: string }, C extends { key: string }>(
+  files: { rows: R[]; cancelled: C[] }[],
+): { rows: R[]; cancelled: C[] } {
+  const byKey = new Map<string, { total: number; cancelled: number; active: R[]; gone: C[] }>();
+  for (const { rows, cancelled } of files) {
+    const count = new Map<string, { active: number; cancelled: number }>();
+    const at = (key: string) => {
+      const s = byKey.get(key) ?? { total: 0, cancelled: 0, active: [], gone: [] };
+      byKey.set(key, s);
+      const c = count.get(key) ?? { active: 0, cancelled: 0 };
+      count.set(key, c);
+      return { s, c };
+    };
+    for (const r of rows) { const { s, c } = at(r.key); c.active++; s.active.push(r); }
+    for (const r of cancelled) { const { s, c } = at(r.key); c.cancelled++; s.gone.push(r); }
+    for (const [k, c] of count) {
+      const s = byKey.get(k)!;
+      s.total = Math.max(s.total, c.active + c.cancelled);
+      s.cancelled = Math.max(s.cancelled, c.cancelled);
+    }
+  }
+  const sums = [...byKey.values()];
   return {
-    from: stored.from < newer.from ? stored.from : newer.from,
-    to: stored.to > newer.to ? stored.to : newer.to,
-    months: capMonths(Object.fromEntries([...kept, ...Object.entries(newer.months)])),
+    rows: sums.flatMap(s => s.active.slice(0, Math.max(0, s.total - s.cancelled))),
+    cancelled: sums.flatMap(s => s.gone.slice(0, s.cancelled)),
   };
 }
 
 /**
+ * A stored account updated with a newer import for it. The stored rows and
+ * cancellations count as one more export file in mergeTransactionFiles: a row
+ * both have counts once, a row only one has is kept, and a cancellation from
+ * either side removes the row. So the order of imports does not matter.
+ */
+export function mergeAccountFlows(stored: AccountFlows, newer: AccountFlows): AccountFlows {
+  const asFile = (f: AccountFlows) => ({ rows: f.rows, cancelled: f.cancelled.map(key => ({ key })) });
+  const m = mergeTransactionFiles([asFile(stored), asFile(newer)]);
+  return capAccountFlows({
+    from: stored.from < newer.from ? stored.from : newer.from,
+    to: stored.to > newer.to ? stored.to : newer.to,
+    rows: m.rows,
+    cancelled: m.cancelled.map(c => c.key),
+  });
+}
+
+const finite = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/**
  * Deposits and withdrawals (each at least 0: a reversal whose original lies
- * outside the stored months must not make them negative) and all dividends.
+ * outside the stored rows must not make them negative) and all dividends, in
+ * whole kr.
  */
 export function accountTotals(f: AccountFlows): { deposits: number; withdrawals: number; dividends: number } {
-  let into = 0;
-  let out = 0;
-  let dividends = 0;
-  for (const m of Object.values(f.months)) {
-    into += finite(m.in) ?? 0;
-    out += finite(m.out) ?? 0;
-    dividends += finite(m.div) ?? 0;
-  }
-  return { deposits: Math.max(0, into), withdrawals: Math.max(0, out), dividends };
+  const sum = { in: 0, out: 0, div: 0 };
+  for (const r of f.rows) if (KINDS.includes(r.k)) sum[r.k] += finite(r.a);
+  return { deposits: Math.max(0, Math.round(sum.in)), withdrawals: Math.max(0, Math.round(sum.out)), dividends: Math.round(sum.div) };
 }
 
 /** The flows of the given accounts that have any. */
@@ -153,16 +204,14 @@ export function totalReturn(marketValue: number, net: number): number | null {
   return marketValue - net;
 }
 
-/** Net dividends in calendar year `year` over the accounts. Null without flows. */
+/** Net dividends in calendar year `year` over the accounts, in whole kr. Null without flows. */
 export function dividendsInYear(flows: FlowsByAccount, ids: string[], year: number): number | null {
   const list = pick(flows, ids);
   if (list.length === 0) return null;
   const prefix = `${year}-`;
   let sum = 0;
-  for (const f of list) {
-    for (const [k, m] of Object.entries(f.months)) if (k.startsWith(prefix)) sum += finite(m.div) ?? 0;
-  }
-  return sum;
+  for (const f of list) for (const r of f.rows) if (r.k === 'div' && r.d.startsWith(prefix)) sum += finite(r.a);
+  return Math.round(sum);
 }
 
 const monthKey = (y: number, m0: number) => {
@@ -180,16 +229,21 @@ export function avgMonthlySaving(flows: FlowsByAccount, ids: string[], today: Da
   const list = pick(flows, ids);
   if (list.length === 0) return null;
   const firstMonth = list.reduce((m, f) => (f.from.slice(0, 7) < m ? f.from.slice(0, 7) : m), list[0].from.slice(0, 7));
+  const netByMonth = new Map<string, number>();
+  for (const f of list) {
+    for (const r of f.rows) {
+      if (r.k === 'div') continue;
+      const m = r.d.slice(0, 7);
+      netByMonth.set(m, (netByMonth.get(m) ?? 0) + (r.k === 'in' ? finite(r.a) : -finite(r.a)));
+    }
+  }
   let sum = 0;
   let months = 0;
   for (let k = 1; k <= 12; k++) {
     const key = monthKey(today.getFullYear(), today.getMonth() - k);
     if (key < firstMonth) continue;
     months++;
-    for (const f of list) {
-      const m = Object.prototype.hasOwnProperty.call(f.months, key) ? f.months[key] : undefined;
-      if (m) sum += (finite(m.in) ?? 0) - (finite(m.out) ?? 0);
-    }
+    sum += netByMonth.get(key) ?? 0;
   }
   return months > 0 ? sum / months : null;
 }
