@@ -59,7 +59,7 @@ import {
 } from '../src/lib/norwegianTax';
 import { restskattEstimate } from '../src/lib/restskatt';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
-import { cardNetForMonth } from '../src/lib/forskuddstrekk';
+import { cardNetForMonth, sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
@@ -761,10 +761,23 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     restskatt: region === 'no'
       ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax)
       : null,
+    // Every job, past ones included, so a jobId in the rows below always resolves.
+    jobs: [...(blob.jobs ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate)),
     salaryHistory: [...(blob.salaries ?? [])].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),
     bonusesThisYear: (blob.bonuses ?? []).filter((b) => b.date.startsWith(String(year))),
     overtimeThisYear: (blob.overtime ?? []).filter((o) => o.date.startsWith(String(year))),
+    hoursSnapshots: [...(blob.hoursSnapshots ?? [])].sort((a, b) => a.periodMonth.localeCompare(b.periodMonth)),
+    // The skattekort as the app reads it (null when none or not valid).
+    taxCard: sanitizeTaxCard(blob.taxCard),
+    payday: blob.payday ?? 0,
   };
+}
+
+/** Every stored payslip, newest month first, with the month's income override. */
+export function payslipList(blob: ExportPayload) {
+  return Object.entries(blob.payslips ?? {})
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([month, p]) => ({ month, ...p, incomeOverride: blob.monthlyIncomes?.[month] ?? null }));
 }
 
 /**

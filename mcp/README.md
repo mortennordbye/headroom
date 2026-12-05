@@ -96,7 +96,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress |
 | `get_recommendations` | Budget plan, savings-rate status, history-based insights |
 | `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change (`year` optional) |
-| `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, salary/bonus/overtime history (`month` optional) |
+| `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
+| `list_payslips` | Every stored payslip, newest month first, with the month's income override |
 | `get_pension` | OTP/IPS/PKB balances (with imported PKB positions), projection to retirement, retirement income (folketrygd, AFP, OTP, IPS) gross and net, replacement rate |
 | `get_forecast` | Year-by-year net-worth projection from the saved forecast assumptions; any lever can be overridden for a what-if |
 | `get_mortgage` | Active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners |
@@ -122,7 +123,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Transactions | `add_transaction`, `update_transaction`, `delete_transaction` |
 | Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer`) |
 | Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
-| Income | `set_monthly_income`, `add_salary`, `add_bonus` |
+| Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
+| Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
 | Settings | `update_assumptions`, `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
@@ -157,7 +159,20 @@ Notes on a few of them:
   stamp in `assets.departedPaydowns`.
 - `set_savings_month_override` takes only the current or a later month. For the
   current month it also corrects the balances of transfers that already posted.
-- `add_salary` requires an existing `jobId`; `add_bonus` checks it when given.
+- `add_salary` requires an existing `jobId`; the bonus, overtime and hours tools
+  check it when given. On their update tools `jobId: null` makes a row
+  unassigned, and a job id assigns it.
+- `add_job` mirrors the job dialog: a new current job ends every earlier current
+  job the month before it starts (`endPreviousJobs: false` keeps them), and
+  `initialSalary` also records a salary entry. `delete_job` also deletes the
+  job's salary entries and moves an OTP scheme linked to it to every job's pay, as
+  the app does; its bonus, overtime and hours rows keep their `jobId`.
+- `set_payslip` stores one month's payslip figures and sets that month's income
+  override to the net pay, as the payslip import does. `delete_payslip` leaves
+  the income override.
+- `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
+  year defaults to this year. `add_fixed_expense` / `update_fixed_expense`
+  refuse an amount of 0, as the expense dialog does.
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes
   support or is deleted, it moves to the first delivery group. Levers are clamped
