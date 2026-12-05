@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.31.0](https://github.com/mortennordbye/headroom/compare/v3.30.0...v3.31.0) (2026-12-05)
+
+
+### Features
+
+* MCP tools for jobs, salary rows, tax card, payday and payslips ([#468](https://github.com/mortennordbye/headroom/issues/468)) ([8f5882d](https://github.com/mortennordbye/headroom/commit/8f5882d74974c39a1187a53b38bbc7c0e8b48528))
+
+
+### Bug Fixes
+
+* call a loan-linked mortgage payment Boliglån, not extra paydown ([#469](https://github.com/mortennordbye/headroom/issues/469)) ([8099332](https://github.com/mortennordbye/headroom/commit/8099332d1202b3b6d5db1f833e1277500f3ed54d))
+
 ## [3.30.0](https://github.com/mortennordbye/headroom/compare/v3.29.0...v3.30.0) (2026-12-05)
 
 
