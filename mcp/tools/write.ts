@@ -11,6 +11,7 @@ import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrre
 import { companyContext, effectiveIncome } from '../derive';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
+import { outlayRefundMonth } from '../../src/lib/outlays';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
   CATEGORY_KEYS,
@@ -554,7 +555,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Add a transaction rule',
       description:
-        'Add a rule that matches transaction text (case-insensitive substring of merchant/description). type "category" sets a category (needs category), "label" sets a display name (needs label), "transfer" marks matches as own-account transfers (not spending), "outlay" marks new bank rows that match as outlays for the employer at sync (rows already stored are not changed; a transfer rule wins). An existing rule of the same type with the same match is replaced.',
+        'Add a rule that matches transaction text (case-insensitive substring of merchant/description). type "category" sets a category (needs category), "label" sets a display name (needs label), "transfer" marks matches as own-account transfers (not spending), "outlay" marks matching rows as outlays for the employer: new bank rows at sync, and stored unmarked expense rows dated after the last payday (a transfer rule wins; a row the user set back from outlay is never marked). An existing rule of the same type with the same match is replaced.',
       inputSchema: {
         type: ruleTypeEnum,
         match: z.string().min(1).describe('Text to match, e.g. a merchant name.'),
@@ -584,15 +585,17 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Mark outlays as refunded',
       description:
-        'Mark outlays (transactions with segment "outlay", money out) as refunded by the employer, or with clear=true make them open again. ids from get_spending_analysis openOutlays or query_transactions. The refund counts in `month`: when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it, since the payslip includes the refund.',
+        'Mark outlays (transactions with segment "outlay", money out) as refunded by the employer, or with clear=true make them open again. ids from get_spending_analysis openOutlays, or query_transactions with excludeTransfers=false (by default it hides outlays). The refund counts in `month` (default: the month of the last payday, since the refund came with that salary): when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it, since the payslip includes the refund.',
       inputSchema: {
         ids: z.array(z.string().min(1)).min(1),
-        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the current month."),
+        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
         clear: z.boolean().optional().describe('true = undo: the outlays are open again.'),
       },
       annotations: { title: 'Mark outlays as refunded', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (args) => run((blob) => markOutlaysRefunded(blob, { ids: args.ids, month: args.month ?? osloMonthKey(), clear: args.clear })),
+    (args) => run((blob) => markOutlaysRefunded(blob, {
+      ids: args.ids, month: args.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()), clear: args.clear,
+    })),
   );
 
   // ── Balances ──────────────────────────────────────────────────────────────

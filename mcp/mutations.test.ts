@@ -1336,11 +1336,27 @@ describe('transactions: outlays', () => {
     expect(() => markOutlaysRefunded(withOutlay(), { ids: [], month: '2026-06' })).toThrow(/empty/);
   });
 
-  it('setting the row back to ordinary drops the segment and the refunded mark', () => {
+  it('setting the row back to ordinary drops the segment and the refunded mark, and opts it out of rules', () => {
     const blob = withOutlay();
     markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
     updateTransaction(blob, { id: 't2', segment: null });
-    expect(row(blob, 't2')).toEqual(row(fresh(), 't2'));
+    expect(row(blob, 't2')).toEqual({ ...row(fresh(), 't2'), outlayOptOut: true });
+    // Made an outlay again, the opt-out goes.
+    updateTransaction(blob, { id: 't2', segment: 'outlay' });
+    expect('outlayOptOut' in row(blob, 't2')).toBe(false);
+  });
+
+  it('add_rule outlay marks the unmarked rows after the last payday, not earlier or opted-out ones', () => {
+    const blob = fresh();
+    blob.payday = 25;
+    blob.dailyTransactions = [
+      { id: 'a', date: '2026-06-26', description: 'Lunsj AS', amount: 400, kind: 'expense' },
+      { id: 'b', date: '2026-06-24', description: 'Lunsj AS', amount: 300, kind: 'expense' },
+      { id: 'c', date: '2026-07-01', description: 'Lunsj AS', amount: 200, kind: 'expense', outlayOptOut: true },
+    ];
+    const changes = addRule(blob, { id: 'or', type: 'outlay', match: 'lunsj' }, new Date(2026, 6, 3));
+    expect(changes.map((c) => c.field)).toEqual(['outlayRules[or]', 'dailyTransactions[a].segment']);
+    expect(blob.dailyTransactions.map((t) => t.segment)).toEqual(['outlay', undefined, undefined]);
   });
 
   it('an outlay turned into income loses the mark', () => {

@@ -426,6 +426,38 @@ describe('applyOutlayRules', () => {
     expect(applyOutlayRules(rows, new Set(['n']), [], [])).toBe(rows);
   });
 
+  it('skips a row the user set back from outlay', () => {
+    expect(applyOutlayRules([row({ outlayOptOut: true })], new Set(['n']), rules, [])[0].segment).toBeUndefined();
+  });
+
+  it('a pending row set back from outlay keeps its booked twin ordinary through a sync with the rule', () => {
+    const pending = mapEBTransactions(
+      [tx({ entry_reference: undefined, status: 'PDNG', booking_date: undefined, value_date: '2026-04-05' })],
+      { includePending: true, account: 'a:1' },
+    ).map((t: MappedTransaction) => ({ ...t, outlayOptOut: true as const }));
+    const booked = mapEBTransactions([tx({ entry_reference: 'ref-9', booking_date: '2026-04-06' })], { account: 'a:1' });
+    const merged = mergeTransactions(pending, booked);
+    const out = applyOutlayRules(merged, new Set(merged.map((t) => t.id)), [{ match: (merged[0].description ?? '').slice(0, 4) }], []);
+    expect(out).toHaveLength(1);
+    expect(out[0].outlayOptOut).toBe(true);
+    expect(out[0].segment).toBeUndefined();
+    // Without the opt-out the same rule marks the booked row.
+    const fresh = mergeTransactions([], booked);
+    expect(applyOutlayRules(fresh, new Set(fresh.map((t) => t.id)), [{ match: (fresh[0].description ?? '').slice(0, 4) }], [])[0].segment).toBe('outlay');
+  });
+
+  it('keeps an outlay opt-out across a re-sync and from a dropped bare twin', () => {
+    const opted = mapEBTransactions([tx()]).map((t: MappedTransaction) => ({ ...t, outlayOptOut: true as const }));
+    expect(mergeTransactions(opted, mapEBTransactions([tx()]))[0].outlayOptOut).toBe(true);
+    const out = dropStaleBareTwins([
+      row({ id: 'eb-999', outlayOptOut: true }),
+      row({ id: 'eb-aaaaaaaa-999', account: 'aaaaaaaa:acc', segment: 'outlay' }),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].outlayOptOut).toBe(true);
+    expect(out[0].segment).toBeUndefined();
+  });
+
   it('keeps the refunded mark of a re-synced row', () => {
     const marked = mapEBTransactions([tx()]).map((t: MappedTransaction) => ({ ...t, segment: 'outlay' as const, outlayRefund: { month: '2026-04', source: 'manual' as const } }));
     expect(mergeTransactions(marked, mapEBTransactions([tx()]))[0].outlayRefund).toEqual({ month: '2026-04', source: 'manual' });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { osloMonthKey, monthKeyFromDate, addMonthsKey, monthsBetween, yearOf, lastNMonthKeys, isBeforePayday, nextPayday, ageFromBirthDate } from './date';
+import { osloMonthKey, monthKeyFromDate, addMonthsKey, monthsBetween, yearOf, lastNMonthKeys, isBeforePayday, nextPayday, lastPayday, ageFromBirthDate } from './date';
 
 describe('ageFromBirthDate', () => {
   const now = new Date(2026, 6, 18); // 2026-07-18
@@ -144,5 +144,20 @@ describe('nextPayday', () => {
   it('lands on the last day of a short month', () => {
     expect(ymd(nextPayday(31, new Date(2027, 1, 3)))).toBe('2027-2-28');
     expect(ymd(nextPayday(31, new Date(2027, 0, 31)))).toBe('2027-2-28');
+  });
+});
+
+describe('lastPayday', () => {
+  const ymd = (d: Date | null) => (d ? `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` : null);
+  it('is null when payday is unset', () => {
+    expect(lastPayday(0, new Date(2026, 11, 5))).toBeNull();
+  });
+  it('is this month on or after payday, last month before it', () => {
+    expect(ymd(lastPayday(20, new Date(2026, 11, 20)))).toBe('2026-12-20');
+    expect(ymd(lastPayday(20, new Date(2026, 11, 5)))).toBe('2026-11-20');
+    expect(ymd(lastPayday(20, new Date(2027, 0, 3)))).toBe('2026-12-20');
+  });
+  it('lands on the last day of a short month', () => {
+    expect(ymd(lastPayday(31, new Date(2027, 2, 3)))).toBe('2027-2-28');
   });
 });

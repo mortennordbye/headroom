@@ -414,4 +414,19 @@ describe('outlays: segment, refunded mark and outlay rules', () => {
     expect(saved.dailyTransactions).toEqual(blob.dailyTransactions);
     expect(saved.outlayRules).toEqual([{ id: 'or-1', match: 'Lunsj' }]);
   });
+
+  it('keeps an outlay opt-out, and drops a malformed refunded mark on load and import', () => {
+    const odd = fullBlob({
+      dailyTransactions: [
+        { id: 'eb-3', date: '2026-10-03', description: 'Lunsj', amount: 300, kind: 'expense', outlayOptOut: true },
+        { id: 'eb-4', date: '2026-10-04', description: 'Lunsj', amount: 200, kind: 'expense', segment: 'outlay', outlayRefund: { month: 'soon' } },
+      ],
+    });
+    for (const saved of [loadAndSave(odd), importAndSave(FULL, odd)]) {
+      const rows = saved.dailyTransactions as Blob[];
+      expect(rows[0].outlayOptOut).toBe(true);
+      expect('outlayRefund' in rows[1]).toBe(false);
+      expect(rows[1].segment).toBe('outlay');
+    }
+  });
 });

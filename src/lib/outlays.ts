@@ -7,13 +7,20 @@
 // The refund usually arrives inside the salary payment. When that month's budget
 // income comes from an imported payslip, the payslip's net («utbetalt») includes
 // the refund, so `outlayAdjustedIncomes` takes the refunded outlays of the month
-// back out. Income the user typed, or the salary estimate, is left alone.
+// back out, less any refund that came as its own deposit that month (that money
+// is not in the payslip). Income the user typed, or the salary estimate, is left
+// alone.
+//
+// A refund comes with a salary, so it counts in the month of the last payday
+// (`outlayRefundMonth`). A row the user sets back from outlay to ordinary gets
+// `outlayOptOut`, so an "always outlay" rule never marks it again.
 // Pure + unit-tested.
 import type { DailyTransaction, MonthlyPayslip } from '../context/FinanceContext';
 import { isOutlay, resolveSegment, type TransactionSegment } from './segments';
 import { isSpend } from './spend';
 import { buildMatchHaystack, normalizeMatchText } from './text';
 import { matchesTransferRule, type TransferRule } from './transferRules';
+import { lastPayday, monthKeyFromDate } from './date';
 
 export type OutlayRefundSource = 'manual' | 'payslip';
 
@@ -41,7 +48,57 @@ const amountOf = (tx: DailyTransaction) => (Number.isFinite(tx.amount) && tx.amo
 
 /** An outlay (money out) that is not marked refunded yet. A refund row (income) is never open. */
 export function isOpenOutlay(tx: DailyTransaction): boolean {
-  return isOutlay(tx) && isSpend(tx) && !tx.outlayRefund;
+  return isOutlay(tx) && isSpend(tx) && !isOutlayRefund(tx.outlayRefund);
+}
+
+/** An outlay (money out) with a valid refunded mark. */
+function isRefundedOutlay(tx: DailyTransaction): tx is DailyTransaction & { outlayRefund: OutlayRefund } {
+  return isOutlay(tx) && isSpend(tx) && isOutlayRefund(tx.outlayRefund);
+}
+
+/**
+ * The rows with a malformed `outlayRefund` or `outlayOptOut` removed, for load
+ * and import. Returns the same array when every row is fine.
+ */
+export function sanitizeOutlayFields(txs: DailyTransaction[]): DailyTransaction[] {
+  let changed = false;
+  const next = txs.map((tx) => {
+    if (!tx || typeof tx !== 'object') return tx;
+    const badRefund = 'outlayRefund' in tx && !isOutlayRefund(tx.outlayRefund);
+    const badOptOut = 'outlayOptOut' in tx && tx.outlayOptOut !== true;
+    if (!badRefund && !badOptOut) return tx;
+    changed = true;
+    const row = { ...tx };
+    if (badRefund) delete row.outlayRefund;
+    if (badOptOut) delete row.outlayOptOut;
+    return row;
+  });
+  return changed ? next : txs;
+}
+
+/** 'YYYY-MM-DD' of a local date. */
+function dayKey(d: Date): string {
+  return `${monthKeyFromDate(d)}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * The month a refund marked today counts in: the month of the last payday on or
+ * before today, since the refund came with that salary. Without a payday
+ * setting, the current month.
+ */
+export function outlayRefundMonth(payday: number, today: Date): string {
+  return monthKeyFromDate(lastPayday(payday, today) ?? today);
+}
+
+/**
+ * The first date ('YYYY-MM-DD') a new outlay rule marks back to: the day after
+ * the last payday, since payments before it came back with that salary. Without
+ * a payday setting, the first day of the current month.
+ */
+export function outlayBackApplySince(payday: number, today: Date): string {
+  const last = lastPayday(payday, today);
+  if (!last) return `${monthKeyFromDate(today)}-01`;
+  return dayKey(new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1));
 }
 
 /** Every open outlay, whatever its month, oldest first. */
@@ -78,14 +135,15 @@ export function outlayRuleApplies(
   outlayRules: OutlayRule[],
   transferRules: TransferRule[],
 ): boolean {
-  return isSpend(tx) && !tx.segment && matchesOutlayRule(tx, outlayRules) && !matchesTransferRule(tx, transferRules);
+  return isSpend(tx) && !tx.segment && !tx.outlayOptOut
+    && matchesOutlayRule(tx, outlayRules) && !matchesTransferRule(tx, transferRules);
 }
 
 /**
  * A new outlay rule, applied to the rows already in the ledger that it matches,
- * dated on or after `since` ('YYYY-MM-DD'). Older rows are left alone: they are
- * most likely refunded long ago, and would otherwise fill the open list.
- * Returns the same array when nothing changes.
+ * dated on or after `since` ('YYYY-MM-DD', see `outlayBackApplySince`). Older
+ * rows are left alone: they came back with an earlier salary. Returns the same
+ * array when nothing changes.
  */
 export function applyOutlayRule(
   txs: DailyTransaction[],
@@ -93,11 +151,30 @@ export function applyOutlayRule(
   transferRules: TransferRule[],
   since: string,
 ): DailyTransaction[] {
+  const ids = new Set(outlayRuleTargets(txs, rule, transferRules, since));
+  if (!ids.size) return txs;
+  return txs.map((tx) => (ids.has(tx.id) ? { ...tx, segment: 'outlay' as const } : tx));
+}
+
+/** The ids `applyOutlayRule` marks, for a count or an undo. */
+export function outlayRuleTargets(
+  txs: DailyTransaction[],
+  rule: OutlayRule,
+  transferRules: TransferRule[],
+  since: string,
+): string[] {
+  return txs.filter((tx) => tx.date >= since && outlayRuleApplies(tx, [rule], transferRules)).map((tx) => tx.id);
+}
+
+/** Undo of a back-apply: the open outlays among `ids` become ordinary rows again (no opt-out). */
+export function clearOutlaySegment(txs: DailyTransaction[], ids: Iterable<string>): DailyTransaction[] {
+  const want = new Set(ids);
   let changed = false;
   const next = txs.map((tx) => {
-    if (tx.date < since || !outlayRuleApplies(tx, [rule], transferRules)) return tx;
+    if (!want.has(tx.id) || !isOpenOutlay(tx)) return tx;
     changed = true;
-    return { ...tx, segment: 'outlay' as const };
+    const { segment: _s, ...rest } = tx;
+    return rest;
   });
   return changed ? next : txs;
 }
@@ -127,7 +204,9 @@ export function markOutlaysRefunded(
 /**
  * The row with a new kind and segment, as an edit sets them (resolveSegment).
  * The refunded mark stays only while the row is still an outlay of money out;
- * a row set back to ordinary spending, or turned into income, loses it.
+ * a row set back to ordinary spending, or turned into income, loses it. A row
+ * that stops being an outlay gets `outlayOptOut`, so a rule never marks it
+ * again; a row made an outlay again loses that mark.
  */
 export function withSegment(
   tx: DailyTransaction,
@@ -135,9 +214,15 @@ export function withSegment(
   requested: TransactionSegment | undefined,
 ): DailyTransaction {
   const segment = resolveSegment(tx, kind, requested);
-  const { segment: _s, outlayRefund, ...rest } = tx;
+  const { segment: _s, outlayRefund, outlayOptOut, ...rest } = tx;
   const keepRefund = outlayRefund && segment === 'outlay' && kind !== 'income';
-  return { ...rest, kind, ...(segment ? { segment } : {}), ...(keepRefund ? { outlayRefund } : {}) };
+  const optOut = segment !== 'outlay' && (outlayOptOut || tx.segment === 'outlay');
+  return {
+    ...rest, kind,
+    ...(segment ? { segment } : {}),
+    ...(keepRefund ? { outlayRefund } : {}),
+    ...(optOut ? { outlayOptOut: true as const } : {}),
+  };
 }
 
 /** Undo: the rows among `ids` lose their refunded mark and are open again. */
@@ -157,7 +242,7 @@ export function clearOutlayRefund(txs: DailyTransaction[], ids: Iterable<string>
 export function refundedOutlays(txs: DailyTransaction[], months: string[]): DailyTransaction[] {
   const keep = new Set(months);
   return txs
-    .filter((tx) => isOutlay(tx) && isSpend(tx) && tx.outlayRefund && keep.has(tx.outlayRefund.month))
+    .filter((tx) => isRefundedOutlay(tx) && keep.has(tx.outlayRefund.month))
     .sort((a, b) => (b.outlayRefund!.month.localeCompare(a.outlayRefund!.month)) || b.date.localeCompare(a.date));
 }
 
@@ -165,8 +250,19 @@ export function refundedOutlays(txs: DailyTransaction[], months: string[]): Dail
 export function refundedOutlaysByMonth(txs: DailyTransaction[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const tx of txs) {
-    if (!isOutlay(tx) || !isSpend(tx) || !isOutlayRefund(tx.outlayRefund)) continue;
+    if (!isRefundedOutlay(tx)) continue;
     const m = tx.outlayRefund.month;
+    out[m] = (out[m] ?? 0) + amountOf(tx);
+  }
+  return out;
+}
+
+/** Kroner of refunds that came as their own deposit (income rows marked outlay), per month of the row. */
+export function refundDepositsByMonth(txs: DailyTransaction[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const tx of txs) {
+    if (!isOutlay(tx) || isSpend(tx) || typeof tx.date !== 'string') continue;
+    const m = tx.date.slice(0, 7);
     out[m] = (out[m] ?? 0) + amountOf(tx);
   }
   return out;
@@ -187,9 +283,11 @@ export function isPayslipIncome(
 
 /**
  * The month-income overrides with each payslip-derived month reduced by the
- * outlays refunded in that month, never below 0. Months whose income the user
- * typed (it differs from the payslip net) or that have no override are left as
- * they are. Returns the same object when nothing changes.
+ * outlays refunded in that month, never below 0. A refund that came as its own
+ * deposit in that month is not in the payslip, so it is taken off the cut (cut
+ * floored at 0). Months whose income the user typed (it differs from the
+ * payslip net) or that have no override are left as they are. Returns the same
+ * object when nothing changes.
  */
 export function outlayAdjustedIncomes(
   monthlyIncomes: Record<string, number>,
@@ -197,11 +295,32 @@ export function outlayAdjustedIncomes(
   txs: DailyTransaction[],
 ): Record<string, number> {
   const refunded = refundedOutlaysByMonth(txs);
+  const deposits = refundDepositsByMonth(txs);
   let out: Record<string, number> | null = null;
-  for (const [month, kr] of Object.entries(refunded)) {
+  for (const [month, refundedKr] of Object.entries(refunded)) {
+    const kr = refundedKr - (deposits[month] ?? 0);
     if (!(kr > 0) || !isPayslipIncome(monthlyIncomes, payslips, month)) continue;
     out ??= { ...monthlyIncomes };
     out[month] = Math.max(0, monthlyIncomes[month] - kr);
   }
   return out ?? monthlyIncomes;
+}
+
+/** Kroner the budget took out of `month`'s stored income for refunded outlays (0 when none). */
+export function outlayIncomeCut(
+  storedIncomes: Record<string, number>,
+  budgetIncomes: Record<string, number>,
+  month: string,
+): number {
+  const cut = (storedIncomes[month] ?? 0) - (budgetIncomes[month] ?? 0);
+  return Number.isFinite(cut) && cut > 0 ? cut : 0;
+}
+
+/**
+ * What the income editor shows for `month`: the stored figure (an imported
+ * payslip's net stays the net, so saving it unchanged keeps the outlay cut),
+ * else the figure the budget uses.
+ */
+export function incomeEditValue(storedIncomes: Record<string, number>, month: string, effective: number): number {
+  return storedIncomes[month] ?? effective;
 }

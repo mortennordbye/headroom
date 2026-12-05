@@ -496,9 +496,19 @@ function mapEBTransactions(txs, opts = {}) {
 // imports). Otherwise the id is bare.
 // The survivor keeps a segment of its own; it takes the dropped twin's segment
 // when it has none, and the twin's refunded mark when both are open outlays.
+// The twin's opt-out (the user set it back from outlay) wins over an open
+// outlay a rule set on the survivor.
 // TWIN: `withSegmentMark` in src/lib/bankDedup.ts.
 function withSegmentMark(row, mark) {
-  let out = row.segment ? row : { ...row, segment: mark.segment };
+  let out = row;
+  if (mark.outlayOptOut && !out.outlayOptOut) {
+    if (out.segment === 'outlay' && !out.outlayRefund) {
+      const { segment: _s, ...rest } = out;
+      out = rest;
+    }
+    out = { ...out, outlayOptOut: true };
+  }
+  if (mark.segment && !out.segment) out = { ...out, segment: mark.segment };
   if (mark.outlayRefund && !out.outlayRefund && out.segment === 'outlay' && mark.segment === 'outlay') {
     out = { ...out, outlayRefund: mark.outlayRefund };
   }
@@ -539,7 +549,7 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     const br = bareRef(t.id);
     if (br && prefixedRefs.has(br)) {
       if (t.categorySource === 'manual' && t.category != null) rescue.set(br, { category: t.category, categorySource: t.categorySource });
-      if (t.segment) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund });
+      if (t.segment || t.outlayOptOut) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
       continue;
     }
     out.push(t);
@@ -594,7 +604,7 @@ function evictSupersededPending(txs) {
     if (match) {
       dropped.add(p.id);
       if (p.categorySource === 'manual' && p.category != null) rescue.set(match.id, { category: p.category, categorySource: p.categorySource });
-      if (p.segment) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund });
+      if (p.segment || p.outlayOptOut) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut });
     }
   }
   if (dropped.size === 0) return txs;
@@ -685,6 +695,7 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
     if (prior && prior.category != null) row = { ...row, category: prior.category, categorySource: prior.categorySource };
     if (prior && prior.segment) row = { ...row, segment: prior.segment };
     if (prior && prior.outlayRefund) row = { ...row, outlayRefund: prior.outlayRefund };
+    if (prior && prior.outlayOptOut) row = { ...row, outlayOptOut: true };
     byId.set(t.id, row);
   }
   return evictSupersededPending(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes));
@@ -693,8 +704,9 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
 // "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
 // new payment to a matching merchant is marked `segment: 'outlay'`. Only money
 // out with no segment yet, and a transfer rule wins (a payment to an own account
-// is never an outlay). Rows already in the ledger are left alone, so a row the
-// user set back to ordinary spending stays so. Pure.
+// is never an outlay), and a row with `outlayOptOut` (the user set it back from
+// outlay, possibly on a pending or bare twin) is skipped. Rows already in the
+// ledger are left alone. Pure.
 // TWIN: `outlayRuleApplies` in src/lib/outlays.ts and `normalizeMatchText` /
 // `buildMatchHaystack` in src/lib/text.ts; keep them equal.
 function normalizeMatchText(raw) {
@@ -710,7 +722,7 @@ function matchesAnyRule(tx, rules) {
 }
 function outlayRuleApplies(tx, outlayRules, transferRules) {
   const spend = tx.kind !== 'income' && tx.category !== 'income';
-  return spend && !tx.segment && matchesAnyRule(tx, outlayRules) && !matchesAnyRule(tx, transferRules);
+  return spend && !tx.segment && !tx.outlayOptOut && matchesAnyRule(tx, outlayRules) && !matchesAnyRule(tx, transferRules);
 }
 function applyOutlayRules(txs, newIds, outlayRules, transferRules) {
   if (!Array.isArray(outlayRules) || outlayRules.length === 0) return txs;

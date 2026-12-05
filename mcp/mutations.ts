@@ -70,7 +70,9 @@ import { planPaydownTotal, type SavingsAllocation } from '../src/lib/savingsAllo
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
-import { clearOutlayRefund, markOutlaysRefunded as markRefunded } from '../src/lib/outlays';
+import {
+  applyOutlayRule, clearOutlayRefund, markOutlaysRefunded as markRefunded, outlayBackApplySince, outlayRuleTargets,
+} from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
@@ -522,8 +524,11 @@ export function updateTransaction(
     // loses the mark rather than turning into a refund (or back).
     setOpt(after, 'segment', resolveSegment(before, kind, before.segment));
   }
-  // The refunded mark only lives on an outlay of money out.
+  // The refunded mark only lives on an outlay of money out. A row that stops
+  // being an outlay is opted out of outlay rules, as the edit modal does.
   if (after.outlayRefund && (after.segment !== 'outlay' || kind === 'income')) delete after.outlayRefund;
+  if (after.segment === 'outlay') delete after.outlayOptOut;
+  else if (before.segment === 'outlay') after.outlayOptOut = true;
   list[idx] = after;
   blob.dailyTransactions = list;
   return rowChanges('dailyTransactions', id, before, after);
@@ -985,6 +990,7 @@ const RULE_KEY = { category: 'categoryRules', label: 'labelRules', transfer: 'tr
 export function addRule(
   blob: ExportPayload,
   args: { id: string; type: RuleType; match: string; category?: CategoryKey; label?: string },
+  today: Date = new Date(),
 ): FieldChange[] {
   const match = args.match.trim();
   if (!match) throw new Error('match must not be blank');
@@ -1001,10 +1007,20 @@ export function addRule(
     rule = { id: args.id, match, label };
     blob.labelRules = [...keep(blob.labelRules ?? []), rule];
   } else if (args.type === 'outlay') {
-    // Marks new bank rows at sync (server/bank.js applyOutlayRules); rows
-    // already in the ledger are left as they are.
+    // Marks new bank rows at sync (server/bank.js applyOutlayRules) and, as the
+    // edit modal does, the matching unmarked rows after the last payday.
     rule = { id: args.id, match };
     blob.outlayRules = [...keep(blob.outlayRules ?? []), rule];
+    const before = blob.dailyTransactions ?? [];
+    const since = outlayBackApplySince(blob.payday ?? 0, today);
+    const marked = outlayRuleTargets(before, rule, blob.transferRules ?? [], since);
+    if (marked.length) {
+      blob.dailyTransactions = applyOutlayRule(before, rule, blob.transferRules ?? [], since);
+      return [
+        diff(`${RULE_KEY[args.type]}[${args.id}]`, null, rule),
+        ...marked.map((id) => diff(`dailyTransactions[${id}].segment`, null, 'outlay')),
+      ];
+    }
   } else {
     rule = { id: args.id, match };
     blob.transferRules = [...keep(blob.transferRules ?? []), rule];

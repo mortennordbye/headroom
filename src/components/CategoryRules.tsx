@@ -4,6 +4,7 @@ import { useFinance } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { recategorizeAuto } from '../lib/categorize';
 import { suggestTransferRules, type TransferSignal } from '../lib/transferSuggestions';
+import { withoutOutlays } from '../lib/segments';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -36,7 +37,7 @@ export function CategoryRules() {
   // Suggestions ranked by how much spend they'd remove; recomputed as rules are
   // added, so an accepted one drops off the list.
   const suggestions = useMemo(
-    () => suggestTransferRules(dailyTransactions, transferRules),
+    () => suggestTransferRules(withoutOutlays(dailyTransactions), transferRules),
     [dailyTransactions, transferRules],
   );
   // Fixed expenses mapped to a specific pattern (e.g. Boliglån → Til:…). Shown

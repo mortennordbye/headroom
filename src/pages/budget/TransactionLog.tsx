@@ -641,7 +641,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
       )}
 
       {modal && <EditModal {...modal} onCancel={closeModal} />}
-      {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
+      {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} setUndo={setUndo} />}
     </>
   );
 }

@@ -42,6 +42,8 @@ import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercent
 import { lastNMonthKeys, isBeforePayday } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
+import { incomeEditValue, outlayIncomeCut } from '../lib/outlays';
+import { withoutOutlays } from '../lib/segments';
 import { savingRow, balanceAssetsForMonth, goalNamesLabel, type SavingRow, type SavingRowKind } from '../lib/savingRow';
 import { CHART } from '../lib/chartColors';
 import { CategoryBreakdown } from '../components/CategoryBreakdown';
@@ -143,6 +145,7 @@ const BudgetPage: React.FC = () => {
     lang,
     currentMonth,
     monthlyIncomes,
+    storedMonthlyIncomes,
     payslips,
     setPayslip,
     removePayslip,
@@ -168,7 +171,7 @@ const BudgetPage: React.FC = () => {
     assets,
     housingMode,
     reconciliation,
-    dailyTransactions,
+    dailyTransactions: allTransactions,
     transferRules,
     accountGroups,
     accountFilter,
@@ -186,6 +189,10 @@ const BudgetPage: React.FC = () => {
     dismissedRecurringSuggestions, dismissRecurringSuggestion,
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
+
+  // The suggestion detectors look at the user's own payments: outlays for the
+  // employer are neither spending to budget nor transfers.
+  const dailyTransactions = useMemo(() => withoutOutlays(allTransactions), [allTransactions]);
 
   // Own-account transfers still counting as spend. The dismissal is persisted;
   // accepting a rule removes its suggestion for good, which is the other exit
@@ -225,7 +232,7 @@ const BudgetPage: React.FC = () => {
   // transactions. Gated on the whole ledger (not the viewed month) so paging
   // between months doesn't make the section appear and vanish. With none, a slim
   // card advertises that bank sync exists — the feature is otherwise invisible.
-  const hasTransactions = dailyTransactions.length > 0;
+  const hasTransactions = allTransactions.length > 0;
 
   const [payslipOpen, setPayslipOpen] = useState(false);
   const [undo, setUndo] = useState<{ message: string; onUndo: () => void } | null>(null);
@@ -295,7 +302,9 @@ const BudgetPage: React.FC = () => {
   // and the "set this month's income" reminder banner.
   const editMonthlyIncome = () => openModal({
     title: t.monthlyIncome,
-    fields: [{ key: 'income', label: t.editIncome, type: 'number', value: effectiveIncome.toString() }],
+    // The stored figure, not the budget one: saving it unchanged keeps an imported
+    // payslip's net, so the refunded-outlay cut still applies.
+    fields: [{ key: 'income', label: t.editIncome, type: 'number', value: incomeEditValue(storedMonthlyIncomes, format(currentMonth, 'yyyy-MM'), effectiveIncome).toString() }],
     onSave: (vals) => {
       const n = parsePositiveNumber(vals.income);
       if (n !== null) {
@@ -428,6 +437,8 @@ const BudgetPage: React.FC = () => {
   // can't change. Transactions/income stay editable — they're dated timeline data.
   const expensesReadOnly = isPast;
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
+  // Outlays refunded with this month's payslip, taken out of its net (src/lib/outlays.ts).
+  const outlayCut = outlayIncomeCut(storedMonthlyIncomes, monthlyIncomes, monthKey);
   // Remind the user to set THIS month's income while it's still auto-calculated.
   // Only for the live month; dismissible, but the dismiss is keyed to the month
   // so it returns once a new month begins.
@@ -742,7 +753,7 @@ const BudgetPage: React.FC = () => {
                 <>
                   <span style={{ color: 'var(--text-3)' }}>·</span>
                   <span style={{ color: 'var(--text-3)' }}>
-                    {isIncomeOverrideStale(monthlyIncomes[monthKey], derivedMonthlyIncome)
+                    {isIncomeOverrideStale(storedMonthlyIncomes[monthKey], derivedMonthlyIncome)
                       ? `${t.budgetPage.overrideStaleLabel}: ${formatCurrency(derivedMonthlyIncome)}`
                       : t.budgetPage.overrideMatchesLabel}
                   </span>
@@ -753,6 +764,14 @@ const BudgetPage: React.FC = () => {
                   >
                     {t.salary.incomeResetAuto}
                   </button>
+                </>
+              )}
+              {outlayCut > 0 && (
+                <>
+                  <span style={{ color: 'var(--text-3)' }}>·</span>
+                  <span style={{ color: 'var(--text-3)' }}>
+                    {t.budgetPage.outlayIncomeCut.replace('{amount}', formatCurrency(outlayCut))}
+                  </span>
                 </>
               )}
               {!isMonthlyIncomeOverridden && Object.keys(monthlyIncomes).length > 0 && (
@@ -1175,7 +1194,7 @@ const BudgetPage: React.FC = () => {
           <SavingsAllocationPanel bare />
         </ModalShell>
       )}
-      {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
+      {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} setUndo={setUndo} />}
       {pendingDelete && (
         <ConfirmModal
           title={t.confirmDelete}

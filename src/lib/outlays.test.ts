@@ -3,6 +3,8 @@ import type { DailyTransaction, MonthlyPayslip } from '../context/FinanceContext
 import {
   applyOutlayRule, clearOutlayRefund, isOpenOutlay, isPayslipIncome, markOutlaysRefunded,
   openOutlays, outlayAdjustedIncomes, outlayRuleApplies, outlayTotal, refundedOutlays, refundedOutlaysByMonth, withSegment,
+  clearOutlaySegment, incomeEditValue, outlayBackApplySince, outlayIncomeCut, outlayRefundMonth, outlayRuleTargets,
+  sanitizeOutlayFields,
 } from './outlays';
 import { resolveSegment, withoutOutlays } from './segments';
 import { excludedTransferIds } from './transferRules';
@@ -182,5 +184,85 @@ describe('resolveSegment', () => {
   it('keeps the other choices as given', () => {
     expect(resolveSegment({ kind: 'expense', segment: 'outlay' }, 'expense', undefined)).toBeUndefined();
     expect(resolveSegment({ kind: 'expense' }, 'expense', 'transfer')).toBe('transfer');
+  });
+});
+
+describe('review fixes', () => {
+  const refunded = (month: string, amount: number, id = 'r') =>
+    tx({ id, amount, segment: 'outlay', outlayRefund: { month, source: 'manual' } });
+  const deposit = (date: string, amount: number, id = 'd') => tx({ id, date, amount, kind: 'income', segment: 'outlay' });
+
+  it('a refund paid as its own deposit in the month is not cut from the payslip again', () => {
+    const incomes = { '2026-12': 50_000 };
+    const slips = { '2026-12': slip(50_000) };
+    // 1200 refunded, 1000 of it came as a separate deposit: only 200 was in the payslip.
+    expect(outlayAdjustedIncomes(incomes, slips, [refunded('2026-12', 1200), deposit('2026-12-10', 1000)])['2026-12']).toBe(49_800);
+    // The deposit covers all of it: no cut (floored at 0, never added).
+    expect(outlayAdjustedIncomes(incomes, slips, [refunded('2026-12', 1200), deposit('2026-12-10', 1500)])).toBe(incomes);
+    // A deposit in another month does not count against this month's cut.
+    expect(outlayAdjustedIncomes(incomes, slips, [refunded('2026-12', 1200), deposit('2026-11-30', 1200)])['2026-12']).toBe(48_800);
+  });
+
+  it('a malformed refunded mark reads as open everywhere, and is dropped on load', () => {
+    const bad = tx({ id: 'b', segment: 'outlay', outlayRefund: { month: '2026-13', source: 'manual' } });
+    expect(isOpenOutlay(bad)).toBe(true);
+    expect(refundedOutlays([bad], ['2026-13'])).toEqual([]);
+    expect(refundedOutlaysByMonth([bad])).toEqual({});
+    const rows = [bad, tx({ id: 'ok' }), tx({ id: 'o', outlayOptOut: 'yes' as unknown as true })];
+    const clean = sanitizeOutlayFields(rows);
+    expect('outlayRefund' in clean[0]).toBe(false);
+    expect(clean[1]).toBe(rows[1]);
+    expect('outlayOptOut' in clean[2]).toBe(false);
+    const fine = [tx({ outlayRefund: { month: '2026-12', source: 'payslip' } })];
+    expect(sanitizeOutlayFields(fine)).toBe(fine);
+  });
+
+  it('the refund month is the month of the last payday, else the current month', () => {
+    expect(outlayRefundMonth(20, new Date(2026, 11, 5))).toBe('2026-11');
+    expect(outlayRefundMonth(20, new Date(2026, 11, 20))).toBe('2026-12');
+    expect(outlayRefundMonth(20, new Date(2027, 0, 3))).toBe('2026-12');
+    expect(outlayRefundMonth(0, new Date(2026, 11, 5))).toBe('2026-12');
+  });
+
+  it('back-apply starts the day after the last payday, else on the first of the month', () => {
+    expect(outlayBackApplySince(20, new Date(2026, 11, 5))).toBe('2026-11-21');
+    expect(outlayBackApplySince(31, new Date(2026, 1, 28))).toBe('2026-03-01');
+    expect(outlayBackApplySince(0, new Date(2026, 11, 5))).toBe('2026-12-01');
+  });
+
+  it('a row set back from outlay is opted out, and no rule marks it again', () => {
+    const back = withSegment(tx({ segment: 'outlay' }), 'expense', undefined);
+    expect(back.outlayOptOut).toBe(true);
+    expect(outlayRuleApplies(back, [{ id: 'o', match: 'Lunsj' }], [])).toBe(false);
+    expect(outlayRuleTargets([back], { id: 'o', match: 'Lunsj' }, [], '2026-01-01')).toEqual([]);
+    // Made an outlay again by hand, the opt-out goes.
+    expect('outlayOptOut' in withSegment(back, 'expense', 'outlay')).toBe(false);
+    // A row that was never an outlay gets no opt-out.
+    expect('outlayOptOut' in withSegment(tx({}), 'expense', 'oneOff')).toBe(false);
+  });
+
+  it('undo of a back-apply makes the rows ordinary again, without an opt-out', () => {
+    const rows = [tx({ id: 'a', segment: 'outlay' }), tx({ id: 'b', segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual' } })];
+    const next = clearOutlaySegment(rows, ['a', 'b']);
+    expect(next[0]).toEqual(tx({ id: 'a' }));
+    expect(next[1]).toBe(rows[1]);
+  });
+
+  it('the income editor round trip: open and save unchanged keeps the payslip match and the cut', () => {
+    const stored = { '2026-12': 50_000 };
+    const slips = { '2026-12': slip(50_000) };
+    const txs = [refunded('2026-12', 1200)];
+    const budget = outlayAdjustedIncomes(stored, slips, txs);
+    expect(outlayIncomeCut(stored, budget, '2026-12')).toBe(1200);
+    // The editor shows the stored net, not the cut figure ...
+    const shown = incomeEditValue(stored, '2026-12', budget['2026-12']);
+    expect(shown).toBe(50_000);
+    // ... so saving it unchanged keeps the month a payslip month.
+    const saved = { ...stored, '2026-12': shown };
+    expect(isPayslipIncome(saved, slips, '2026-12')).toBe(true);
+    expect(outlayAdjustedIncomes(saved, slips, txs)['2026-12']).toBe(48_800);
+    // No stored figure: the editor falls back to the budget figure.
+    expect(incomeEditValue({}, '2026-12', 41_000)).toBe(41_000);
+    expect(outlayIncomeCut({}, {}, '2026-12')).toBe(0);
   });
 });

@@ -438,7 +438,7 @@ export function registerReadTools(server: McpServer) {
         minAmount: z.number().optional(),
         maxAmount: z.number().optional(),
         kind: z.enum(['income', 'expense']).optional(),
-        excludeTransfers: z.boolean().optional().describe('Default true.'),
+        excludeTransfers: z.boolean().optional().describe('Default true: hides own-account transfers, and outlays for the employer and their refunds. false shows every row.'),
         limit: z.number().int().min(1).max(1000).optional().describe('Rows to return (default 100).'),
       },
       annotations: { title: 'Query transactions', ...readOnly },

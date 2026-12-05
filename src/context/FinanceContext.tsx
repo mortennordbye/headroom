@@ -35,7 +35,7 @@ import { buildMatchHaystack, normalizeMatchText } from '../lib/text';
 import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
 import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
-import { applyOutlayRule, outlayAdjustedIncomes, type OutlayRefund, type OutlayRule } from '../lib/outlays';
+import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth } from '../lib/snapshots';
@@ -307,6 +307,11 @@ export interface DailyTransaction {
    * (src/lib/outlays.ts). Absent = still open. Carried across bank re-sync.
    */
   outlayRefund?: OutlayRefund;
+  /**
+   * Set when the user turned an outlay back into something else: an "always
+   * outlay" rule never marks this row again. Carried across bank re-sync.
+   */
+  outlayOptOut?: true;
 }
 
 export interface TransactionTemplate {
@@ -918,7 +923,10 @@ interface FinanceSettingsContextType {
 interface FinanceDataContextType {
   income: number;
   setIncome: (val: number) => void;
+  /** The month incomes the budget uses: a payslip month less the outlays refunded with it. */
   monthlyIncomes: Record<string, number>;
+  /** The month incomes as typed or imported (what the income editor shows and saves). */
+  storedMonthlyIncomes: Record<string, number>;
   setMonthlyIncomeForMonth: (monthKey: string, amount: number) => void;
   clearMonthlyIncomeForMonth: (monthKey: string) => void;
   /** 'yyyy-MM' → kroner saved that month instead of the plan (a month with no
@@ -969,8 +977,10 @@ interface FinanceDataContextType {
   removeTransferRule: (id: string) => void;
   /** Merchants whose payments are always outlays (set on new bank rows at sync). */
   outlayRules: OutlayRule[];
-  /** Add an outlay rule; it also marks this merchant's unmarked payments since the start of last month. */
-  addOutlayRule: (match: string) => void;
+  /** Add an outlay rule; it also marks this merchant's unmarked payments after the last payday. Returns their ids. */
+  addOutlayRule: (match: string) => string[];
+  /** Undo of that back-apply: the rows are ordinary again. */
+  unmarkOutlays: (ids: string[]) => void;
   removeOutlayRule: (id: string) => void;
   removeAccountData: (accountKey: string) => void;
   // Per-account view (Budget page): grouping, current filter, and the analysed
@@ -3243,16 +3253,22 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Mark a merchant as "always outlay". Same-match rules are de-duped; a blank
   // match is a no-op. New bank rows get the mark at sync; here it also marks the
-  // merchant's unmarked payments since the start of last month (older ones were
-  // most likely refunded already, and would only fill the open list).
-  const addOutlayRule = useCallback((match: string) => {
+  // merchant's unmarked payments after the last payday (earlier ones came back
+  // with that salary). Returns the ids it marked, for the toast and its undo.
+  const addOutlayRule = useCallback((match: string): string[] => {
     const m = match.trim();
-    if (!m) return;
+    if (!m) return [];
     const rule = { id: makeId('outlay'), match: m };
     setOutlayRules(prev => [...prev.filter(r => r.match.trim().toLowerCase() !== m.toLowerCase()), rule]);
-    const since = format(startOfMonth(subMonths(new Date(), 1)), 'yyyy-MM-dd');
+    const since = outlayBackApplySince(payday, new Date());
+    const ids = outlayRuleTargets(dailyTransactions, rule, transferRules, since);
     setDailyTransactions(prev => applyOutlayRule(prev, rule, transferRules, since));
-  }, [transferRules]);
+    return ids;
+  }, [transferRules, payday, dailyTransactions]);
+
+  const unmarkOutlays = useCallback((ids: string[]) => {
+    setDailyTransactions(prev => clearOutlaySegment(prev, ids));
+  }, []);
 
   const removeOutlayRule = useCallback((id: string) => {
     setOutlayRules(prev => prev.filter(r => r.id !== id));
@@ -3508,7 +3524,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const dataValue = useMemo<FinanceDataContextType>(() => ({
     income, setIncome,
-    monthlyIncomes: budgetMonthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
+    monthlyIncomes: budgetMonthlyIncomes, storedMonthlyIncomes: monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
     payslips, setPayslip, removePayslip,
     netWorthHistory, balanceSnapshots, liveBalanceSnapshot,
@@ -3520,7 +3536,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     dailyTransactions, setDailyTransactions: setDailyTransactionsTracked,
     accountLabels, setAccountLabel, applyBankSync,
     categoryRules, addCategoryRule, removeCategoryRule, labelRules, addLabelRule, removeLabelRule,
-    transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, removeOutlayRule, removeAccountData,
+    transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, removeAccountData,
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget,
     recurringTemplates, setRecurringTemplates,
@@ -3548,7 +3564,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     importAll, buildPayload, resetAll,
     restoreAssetTaxDefaults, restorePensionAssumptionDefaults, restoreEmployerCostDefaults,
   }), [
-    income, budgetMonthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
+    income, budgetMonthlyIncomes, monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
     payslips, setPayslip, removePayslip, netWorthHistory, savings,
     balanceSnapshots, liveBalanceSnapshot, automationRules, automationState,
@@ -3556,7 +3572,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     fixedExpenses, debts, dailyTransactions,
     setDailyTransactionsTracked, setFixedExpensesTracked, accountLabels, setAccountLabel, applyBankSync,
     categoryRules, addCategoryRule, removeCategoryRule, labelRules, addLabelRule, removeLabelRule,
-    transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, removeOutlayRule, removeAccountData,
+    transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, removeAccountData,
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget, recurringTemplates,
     assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,

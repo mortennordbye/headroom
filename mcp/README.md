@@ -152,13 +152,17 @@ Notes on a few of them:
 - `upsert_savings_account` / `upsert_debt` create when called without `id` and
   update only the provided fields when called with one.
 - `add_rule` replaces an existing rule of the same type with the same match text.
-  An `outlay` rule marks new bank rows at sync; rows already stored stay as they are.
+  An `outlay` rule marks new bank rows at sync, and the stored unmarked expense rows
+  dated after the last payday (as the app does). A row the user set back from
+  outlay (`outlayOptOut`) is never marked again.
 - Outlays: `segment: "outlay"` on an expense is money paid for the employer, open
   until `mark_outlays_refunded`; on income it is the refund of one. Both leave
   spending, cashflow and the savings rate. `get_spending_analysis` lists the open
-  ones (`openOutlays`). A refund counts in its `month`: when that month's income is
-  an imported payslip's net (the stored income equals the payslip net), the
-  refunded total is taken out of it, because the payslip includes the refund.
+  ones (`openOutlays`). A refund counts in its `month` (default: the month of the
+  last payday): when that month's income is an imported payslip's net (the stored
+  income equals the payslip net), the refunded total, less refunds that came as
+  their own deposit that month, is taken out of it, because the payslip includes
+  the refund.
 - A fixed expense linked to a loan (`destinationKind` `mortgage` or `debt`) and a
   savings transfer stamp the current month when the link or destination is new,
   or when they resume from a pause, as the app's dialogs do: the first move is

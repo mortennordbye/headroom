@@ -97,6 +97,19 @@ export function isBeforePayday(payday: number, viewedMonth: Date, today: Date): 
 }
 
 /**
+ * The last payday on or before `today` (a local date), or null when `payday` is
+ * unset (0 or less). A payday past a month's length lands on its last day.
+ */
+export function lastPayday(payday: number, today: Date): Date | null {
+  if (!(payday >= 1)) return null;
+  const dayIn = (y: number, m: number) => Math.min(payday, new Date(y, m + 1, 0).getDate());
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  if (today.getDate() >= dayIn(y, m)) return new Date(y, m, dayIn(y, m));
+  return new Date(y, m - 1, dayIn(y, m - 1));
+}
+
+/**
  * The first payday after `today` (a local date), or null when `payday` is unset
  * (0 or less). A payday past a month's length lands on its last day, as in
  * `isBeforePayday`. On payday itself the next one is next month's.
