@@ -9,7 +9,8 @@
 // into fixed expenses explicitly, and those post through the normal automation
 // runner (src/lib/automation.ts). That keeps one path to a balance change and
 // keeps the amounts inside the budget, where the savings-rate math can see them.
-import type { AllocationDestinationKind, Debt, FixedExpense, HousingMode } from '../context/FinanceContext';
+import type { AllocationDestinationKind, Debt, FixedExpense, HousingMode, SavingsAccount } from '../context/FinanceContext';
+import type { Translations } from '../i18n/translations';
 
 export interface SavingsAllocation {
   id: string;
@@ -240,4 +241,51 @@ export function planPaydownTotal(
     (sum, e) => (planPaydownRow(e, byId, debts, housingMode) && Number.isFinite(e.amount) && e.amount > 0 ? sum + e.amount : sum),
     0,
   );
+}
+
+/** A target the allocation panel offers, as `destinationKey` value and label. */
+export interface AllocationTargetOption {
+  v: string;
+  l: string;
+  invalid?: boolean;
+}
+
+/**
+ * The targets a plan row can point at, with their labels: one flat list whose
+ * value encodes both kind and target id (`destinationKey`). A used BSU, a
+ * first-time buyer's mortgage and a revolving debt are kept only while a row
+ * still points at them, marked invalid, so the select shows the real target.
+ */
+export function allocationTargetOptions(
+  t: Pick<Translations, 'expenseDestination' | 'savingsAllocation'>,
+  d: {
+    savingsAccounts: SavingsAccount[];
+    debts: Pick<Debt, 'id' | 'name' | 'revolving'>[];
+    housingMode: HousingMode;
+    allocations: SavingsAllocation[];
+    bsuUsed?: boolean;
+  },
+): AllocationTargetOption[] {
+  const { savingsAccounts, debts, housingMode, allocations } = d;
+  return [
+    { v: 'bufferAccount', l: t.expenseDestination.buffer },
+    { v: 'portfolio', l: t.expenseDestination.portfolio },
+    ...(!d.bsuUsed ? [{ v: 'bsu', l: t.expenseDestination.bsu }]
+      : allocations.some(a => a.destinationKind === 'bsu') ? [{ v: 'bsu', l: t.expenseDestination.bsuUsed, invalid: true }] : []),
+    ...savingsAccounts.map(s => ({ v: `savingsAccount:${s.id}`, l: `${t.expenseDestination.savings}: ${s.name}` })),
+    ...(housingMode !== 'first_buyer'
+      ? [{ v: 'mortgage', l: t.expenseDestination.mortgage }]
+      : allocations.some(a => a.destinationKind === 'mortgage')
+        ? [{ v: 'mortgage', l: `${t.expenseDestination.mortgage} (${t.savingsAllocation.notCountedFirstBuyer})`, invalid: true }]
+        : []),
+    // A revolving balance is cleared every month: paying it is spending, not
+    // principal, so it is no place to send savings (see planPaydownRow).
+    ...debts
+      .filter(debt => !debt.revolving || allocations.some(a => a.destinationKind === 'debt' && a.debtId === debt.id))
+      .map(debt => ({
+        v: `debt:${debt.id}`,
+        l: `${t.expenseDestination.debt}: ${debt.name}${debt.revolving ? ` (${t.savingsAllocation.notCountedRevolving})` : ''}`,
+        invalid: !!debt.revolving,
+      })),
+  ];
 }

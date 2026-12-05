@@ -7,7 +7,7 @@
 // destroying what's already stored.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,8 @@ import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
 import { setCategoryBudget, deleteTransaction } from './mutations';
 import { freePort } from './freePort';
+import { runMonthlyWork } from './monthlyWork';
+import { addMonthsKey, osloMonthKey } from '../src/lib/date';
 import { companyContext } from './derive';
 import { calcCompany, NEUTRAL_LEVERS } from '../src/lib/companyCost';
 import { buildModelFromAnswers } from '../src/lib/companySetup';
@@ -815,5 +817,105 @@ describe('salary tools through the MCP protocol', () => {
     expect(read.hoursSnapshots[0].jobId).toBe('j1');
     await expect(call('add_fixed_expense', { name: 'Zero', amount: 0 })).rejects.toThrow();
     await expect(call('update_fixed_expense', { id: 'f1', amount: 0 })).rejects.toThrow();
+  });
+});
+
+describe('monthly work through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+
+  /** Store the stored blob with the buffer saving last posted `back` months ago. */
+  async function storeDue(back: number): Promise<ExportPayload> {
+    const blob = await getBlob();
+    blob.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -back);
+    const res = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(blob),
+    });
+    if (!res.ok) throw new Error(`store failed (${res.status})`);
+    return getBlob();
+  }
+
+  it('dryRun reports the work and writes nothing', async () => {
+    const before = await storeDue(1);
+    const rev = await currentRev();
+    const out = await call<{ dryRun: boolean; postings: { ruleId: string }[] }>('run_monthly_work', { dryRun: true });
+    expect(out.dryRun).toBe(true);
+    expect(out.postings.map((p) => p.ruleId)).toEqual(['s1']);
+    expect(await currentRev()).toBe(rev);
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('a run posts in one write, a second run changes nothing, and undo_change restores the blob', async () => {
+    const before = await storeDue(1);
+    const read = await call<{ monthlyWorkDue: boolean; monthlyWorkReason?: string }>('get_overview');
+    expect(read.monthlyWorkDue).toBe(true);
+    expect(read.monthlyWorkReason).toMatch(/automatic transfer/);
+    const out = await call<{ rev: number; postings: { balanceAfter: number }[]; changedFields: string[] }>('run_monthly_work');
+    expect(out.postings).toEqual([expect.objectContaining({ balanceAfter: before.assets.bufferAccount + 2000 })]);
+    expect(out.changedFields).toEqual(expect.arrayContaining(['assets', 'savings', 'netWorthHistory', 'balanceSnapshots']));
+    expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);
+    for (const tool of ['get_overview', 'get_budget_summary', 'get_spending_analysis', 'get_pending_questions']) {
+      expect(await call<{ monthlyWorkDue: boolean; questionsWaiting: boolean }>(tool))
+        .toMatchObject({ monthlyWorkDue: false, questionsWaiting: false });
+    }
+    const again = await call<{ unchanged?: boolean }>('run_monthly_work');
+    expect(again.unchanged).toBe(true);
+    await call('undo_change', { rev: out.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('a rule three months behind waits as a question, and answer_catch_up posts it', async () => {
+    const before = await storeDue(3);
+    await call('run_monthly_work');
+    const q = await call<{ catchUps: { ruleId: string; monthsDue: number }[] }>('get_pending_questions');
+    expect(q.catchUps).toEqual([expect.objectContaining({ ruleId: 's1', monthsDue: 3 })]);
+    expect(q).toMatchObject({ monthlyWorkDue: false, questionsWaiting: true });
+    expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount);
+    await call('answer_catch_up', { ruleId: 's1', choice: 'one' });
+    expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);
+    expect((await call<{ catchUps: unknown[] }>('get_pending_questions')).catchUps).toEqual([]);
+  });
+
+  it('a write that loses the rev race twice saves nothing', async () => {
+    await storeDue(1);
+    // Each attempt's read is made stale by a write that lands before its save.
+    const script = `
+      (async () => {
+        const r = await fetch('${BASE}/api/data');
+        const rev = r.headers.get('x-data-rev');
+        const b = await r.json();
+        b.aiContext = 'bumped ' + rev;
+        const w = await fetch('${BASE}/api/data', { method: 'POST', headers: { 'content-type': 'application/json', 'x-data-rev': rev }, body: JSON.stringify(b) });
+        if (!w.ok) process.exit(1);
+      })();
+    `;
+    const bump = () => execFileSync(process.execPath, ['-e', script]);
+    await expect(client.applyMutation((b) => {
+      bump();
+      runMonthlyWork(b, osloMonthKey());
+      return b;
+    })).rejects.toBeInstanceOf(client.RevConflictError);
+    const stored = await getBlob();
+    expect(stored.aiContext).toMatch(/^bumped /);
+    expect(stored.savings[0].lastPostedMonth).toBe(addMonthsKey(osloMonthKey(), -1));
   });
 });

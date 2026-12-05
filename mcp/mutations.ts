@@ -28,6 +28,10 @@
 //   as the payslip import does.
 // - setCoOwners also rewrites the co-owners stored in `balanceSnapshots`, as
 //   FinanceContext.setCoOwners does, so history shows the share in force each month.
+// - createPlanTransfers and syncPlanAmounts write both `savings` and
+//   `fixedExpenses`, as the savings plan panel's two buttons do.
+// - The monthly work (mcp/monthlyWork.ts) writes every slice the app's
+//   open-time effects write; it lives there, not here.
 //
 // The company-model builders store `companyModel` whole and sanitized (the
 // default model when none was stored, as the app shows it). Their diff lists
@@ -63,10 +67,12 @@ import { diff, type FieldChange } from './util';
 import { birthYearFrom } from '../src/lib/profile';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import {
-  resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows,
+  resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows, savingsForMonth,
 } from '../src/lib/savingsRate';
-import { sizeAllocation } from '../src/lib/allocationSync';
-import { planPaydownTotal, type SavingsAllocation } from '../src/lib/savingsAllocation';
+import {
+  sizeAllocation, buildActivation, allocationSyncPlan, committedByDestination, creatableRows, type AllocationSyncChange,
+} from '../src/lib/allocationSync';
+import { planPaydownTotal, allocationTargetOptions, destinationKey, type SavingsAllocation } from '../src/lib/savingsAllocation';
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
@@ -2049,4 +2055,160 @@ export function renameBankAccount(
   if (before[args.key] === next[args.key]) return [];
   blob.accountLabels = next;
   return [diff(`accountLabels[${args.key}]`, before[args.key] ?? null, next[args.key] ?? null)];
+}
+
+// ── Savings plan buttons (SavingsAllocationPanel) ───────────────────────────
+
+/**
+ * The incomes the allocation panel sizes against in the current month:
+ * `planIncome` is the month's stored income override, else the derived net (the
+ * panel's `nowIncome`); `viewIncome` is the budget's income for the month (what
+ * the month's savings are resolved with).
+ */
+export interface PlanMonth {
+  monthKey: string;
+  planIncome: number;
+  viewIncome: number;
+}
+
+export interface PlanTransferRow {
+  id: string;
+  kind: 'saving' | 'expense';
+  name: string;
+  allocationId: string;
+  destinationKind: string;
+  savingsAccountId?: string;
+  debtId?: string;
+  mode?: SavingMode;
+  amount: number;
+  percent?: number;
+}
+
+const planSizing = (blob: ExportPayload, month: PlanMonth, creating?: ReadonlySet<string>) => sizeAllocation(
+  blob.savingsAllocations ?? [], month.planIncome, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
+  creating, blob.debts, blob.housingMode ?? 'first_buyer',
+);
+
+/**
+ * Turn the savings plan rows that nothing moves to yet into live transfers, as
+ * the panel's "create transfers" button does (buildActivation): a savings
+ * target becomes a saving, the mortgage or a debt a fixed expense. The first
+ * move is next month. Touches `savings` and `fixedExpenses`.
+ */
+export function createPlanTransfers(
+  blob: ExportPayload,
+  month: PlanMonth,
+  newId: () => string = () => crypto.randomUUID(),
+): { changes: FieldChange[]; created: PlanTransferRow[] } {
+  const savings = blob.savings ?? [];
+  const fixed = blob.fixedExpenses ?? [];
+  const housingMode = blob.housingMode ?? 'first_buyer';
+  const debts = blob.debts ?? [];
+  const plan = planSizing(blob, month).plan;
+  if (plan.overAllocated) throw new Error('the savings plan is over-allocated, so it cannot create transfers; fix the plan first');
+  // What runs this month already: the month's savings as the budget resolves
+  // them, and the live fixed expenses (the current month reads no snapshot).
+  const monthSavings = savingsForMonth({
+    savings, savingsTargetPercent: blob.savingsTargetPercent ?? 20, savingsMonthOverrides: blob.savingsMonthOverrides ?? {},
+    balanceSnapshots: blob.balanceSnapshots ?? {}, fixedExpenses: fixed, savingsAllocations: blob.savingsAllocations, debts, housingMode,
+  }, month.monthKey, month.monthKey, month.viewIncome);
+  const creatable = creatableRows(
+    plan,
+    (blob.assets.savingsAccounts ?? []).map((s) => s.id),
+    debts.filter((d) => !d.revolving).map((d) => d.id),
+    committedByDestination(monthSavings, fixed, housingMode),
+  );
+  if (creatable.length === 0) throw new Error('every plan row already has a transfer (or none has a valid target and an amount above 0)');
+  const t = blob.lang === 'en' ? translations.en : translations.nb;
+  const options = allocationTargetOptions(t, {
+    savingsAccounts: blob.assets.savingsAccounts ?? [], debts, housingMode,
+    allocations: blob.savingsAllocations ?? [], bsuUsed: blob.assets.bsuUsed,
+  });
+  const labelFor = (row: { destinationKind: AllocationDestinationKind; savingsAccountId?: string; debtId?: string }) =>
+    options.find((o) => o.v === destinationKey(row))?.l ?? t.savingsAllocation.targetMissing;
+  const made = buildActivation(
+    creatable,
+    planSizing(blob, month, new Set(creatable.map((r) => r.id))),
+    month.monthKey,
+    labelFor,
+    newId,
+    fixed,
+  );
+  const changes: FieldChange[] = [];
+  if (made.savings.length) {
+    blob.savings = [...savings, ...made.savings];
+    for (const s of made.savings) changes.push(diff(`savings[${s.id}]`, null, s));
+  }
+  if (made.expenses.length) {
+    blob.fixedExpenses = [...fixed, ...made.expenses];
+    for (const e of made.expenses) changes.push(diff(`fixedExpenses[${e.id}]`, null, e));
+  }
+  const created: PlanTransferRow[] = [
+    ...made.savings.map((s) => ({
+      id: s.id, kind: 'saving' as const, name: s.name, allocationId: s.allocationId!, destinationKind: s.destinationKind,
+      ...(s.savingsAccountId ? { savingsAccountId: s.savingsAccountId } : {}),
+      mode: s.mode, amount: s.amount, ...(s.percent !== undefined ? { percent: s.percent } : {}),
+    })),
+    ...made.expenses.map((e) => ({
+      id: e.id, kind: 'expense' as const, name: e.name, allocationId: e.allocationId!, destinationKind: e.destinationKind!,
+      ...(e.debtId ? { debtId: e.debtId } : {}), amount: e.amount,
+    })),
+  ];
+  return { changes, created };
+}
+
+export interface PlanSyncChange extends AllocationSyncChange {
+  name: string;
+}
+
+/**
+ * Bring the transfers the savings plan created back in line with the plan, as
+ * the panel's "sync amounts" button does (allocationSyncPlan): only transfers
+ * linked to a plan row by `allocationId` change, never one set up by hand.
+ * Touches `savings` and `fixedExpenses`.
+ */
+export function syncPlanAmounts(blob: ExportPayload, month: PlanMonth): { changes: FieldChange[]; synced: PlanSyncChange[] } {
+  const savings = blob.savings ?? [];
+  const fixed = blob.fixedExpenses ?? [];
+  const sync = allocationSyncPlan(planSizing(blob, month), savings, fixed);
+  if (sync.length === 0) throw new Error('the plan\'s transfers already match the plan; nothing to sync');
+  const patch = new Map(sync.map((c) => [c.id, { [c.field]: c.to }]));
+  if (sync.some((c) => c.kind === 'saving')) {
+    blob.savings = savings.map((sv) => (patch.has(sv.id) ? { ...sv, ...patch.get(sv.id) } : sv));
+  }
+  if (sync.some((c) => c.kind === 'expense')) {
+    blob.fixedExpenses = fixed.map((e) => (patch.has(e.id) ? { ...e, ...patch.get(e.id) } : e));
+  }
+  const nameOf = (id: string) => savings.find((sv) => sv.id === id)?.name ?? fixed.find((e) => e.id === id)?.name ?? '';
+  const changes = sync.map((c) => diff(`${c.kind === 'saving' ? 'savings' : 'fixedExpenses'}[${c.id}].${c.field}`, c.from, c.to));
+  return { changes, synced: sync.map((c) => ({ ...c, name: nameOf(c.id) })) };
+}
+
+/**
+ * Answer the portfolio gain review, as the app's prompt does (resolveGainReview):
+ * the figures read off the broker replace `unrealizedGain` and `portfolio`, or
+ * `skip` leaves them; either way the review marker clears. Touches `assets`.
+ */
+export function resolveGainReview(
+  blob: ExportPayload,
+  args: { unrealizedGain?: number; portfolio?: number; skip?: boolean },
+): FieldChange[] {
+  const a = blob.assets;
+  if (!a.gainReviewMonth) throw new Error('no portfolio gain review waits for an answer');
+  const figures = args.unrealizedGain !== undefined || args.portfolio !== undefined;
+  if (args.skip ? figures : !(args.unrealizedGain !== undefined && args.portfolio !== undefined)) {
+    throw new Error('give both unrealizedGain and portfolio, or skip: true');
+  }
+  // A gain may be negative (a loss); a portfolio may not, as the prompt checks.
+  if (!args.skip && (!Number.isFinite(args.unrealizedGain) || !Number.isFinite(args.portfolio) || args.portfolio! < 0)) {
+    throw new Error('unrealizedGain must be a number and portfolio a number of 0 or more');
+  }
+  const { gainReviewMonth: _m, gainReviewAmount: _a, ...rest } = a;
+  const next: Assets = args.skip ? rest : { ...rest, unrealizedGain: args.unrealizedGain!, portfolio: args.portfolio! };
+  blob.assets = next;
+  const changes: FieldChange[] = [];
+  for (const key of ['unrealizedGain', 'portfolio', 'gainReviewMonth', 'gainReviewAmount'] as const) {
+    if (a[key] !== next[key]) changes.push(diff(`assets.${key}`, a[key] ?? null, next[key] ?? null));
+  }
+  return changes;
 }

@@ -6,7 +6,7 @@
 // Pure and unit-tested. The client applies it at ingest (bank sync + backfill);
 // the server never categorizes — it only preserves categories on re-sync.
 import type { CategoryKey } from './categories';
-import { buildMatchHaystack } from './text';
+import { buildMatchHaystack, normalizeMatchText } from './text';
 
 export interface CategorizeInput {
   merchant?: string;
@@ -322,4 +322,37 @@ export function recategorizeAuto(transactions: RecategorizeRow[], rules: Categor
     if (category !== t.category) changes.push({ id: t.id, from: t.category, to: category });
   }
   return { changes };
+}
+
+/** A stored row as the ingest categorizer reads and writes it. */
+export interface CategorizableRow extends CategorizeInput {
+  category?: string;
+  categorySource?: 'auto' | 'manual';
+}
+
+/**
+ * The categories the app gives at its ingest chokepoint (bank-synced rows,
+ * imports, legacy backfill). Two cases are (re)labelled by the deterministic
+ * rule engine: rows with no category, and auto-labelled 'other' rows (so when
+ * the ruleset improves the existing "Annet" pile upgrades itself). A user rule
+ * wins over any auto label, so adding or removing a rule re-labels matching
+ * rows. Manual labels and already-confident auto labels are never touched,
+ * except ones an older ruleset got wrong (`isStaleAutoLabel`). Returns `rows`
+ * itself when nothing changes, so a re-run stops.
+ */
+export function autoCategorizeRows<T extends CategorizableRow>(rows: T[], rules: CategoryRule[]): T[] {
+  let changed = false;
+  const next = rows.map((t) => {
+    if (t.categorySource === 'manual') return t;         // respect user edits
+    const ruleHit = categorizeWithRules({ merchant: t.merchant, description: t.description, mcc: t.mcc, kind: t.kind }, rules);
+    const matchedByRule = rules.some((r) => {
+      const m = normalizeMatchText(r.match);
+      return !!m && buildMatchHaystack(t.merchant, t.description).includes(m);
+    });
+    if (!matchedByRule && t.category && t.category !== 'other' && !isStaleAutoLabel(t.category, t.merchant, t.description)) return t;
+    if (ruleHit.category === t.category) return t;
+    changed = true;
+    return { ...t, category: ruleHit.category, categorySource: ruleHit.source };
+  });
+  return changed ? next : rows;
 }
