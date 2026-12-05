@@ -5,8 +5,9 @@
 // unauthenticated /api/bank/sync route. The first tick is delayed by the time
 // left on the interval since the last successful sync, so frequent restarts
 // don't re-sync early (mirrors backup.js's newestAgeMs). All timers
-// are unref'd so they never keep the process alive on their own; a live consent
-// syncs on schedule, an expired one flags itself and is retried next tick.
+// are unref'd so they never keep the process alive on their own. A live consent
+// syncs on schedule (one flagged after a passing 401/403 is retried); a tick with
+// no unexpired consent is skipped through `shouldRun`.
 // `shouldRun` (optional) is checked on each tick: when it returns false the
 // tick is skipped quietly, with no sync and so no failed entry in the sync log.
 function startBankSyncSchedule({ intervalHours, runSync, lastSyncAgeMs, shouldRun = () => true, log = console.log, clock = () => Date.now() }) {

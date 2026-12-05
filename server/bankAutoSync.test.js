@@ -171,16 +171,14 @@ describe('scheduled tick with no bank to sync', () => {
     return logs;
   };
 
-  it('hasSyncableConnection: only a connection with a live consent counts', () => {
+  it('hasSyncableConnection: only a connection with an unexpired consent counts', () => {
     fs.rmSync(sessionPath, { force: true });
     expect(bank.hasSyncableConnection()).toBe(false);
     writeConnections([conn()]);
     expect(bank.hasSyncableConnection()).toBe(true);
-    writeConnections([conn({ needs_relink: true })]);
-    expect(bank.hasSyncableConnection()).toBe(false);
     writeConnections([conn({ valid_until: earlier })]);
     expect(bank.hasSyncableConnection()).toBe(false);
-    writeConnections([conn({ needs_relink: true }), conn({ id: 'bbbb2222-y' })]);
+    writeConnections([conn({ valid_until: earlier }), conn({ id: 'bbbb2222-y' })]);
     expect(bank.hasSyncableConnection()).toBe(true);
   });
 
@@ -190,10 +188,9 @@ describe('scheduled tick with no bank to sync', () => {
     expect(bank.getStatus().syncLog).toEqual([]);
   });
 
-  it('with every consent flagged for re-link: skipped the same way', async () => {
+  it('with every connection flagged for re-link but the consent still valid: not skipped, so a passing 401/403 heals', () => {
     writeConnections([conn({ needs_relink: true }), conn({ id: 'bbbb2222-y', needs_relink: true })]);
-    expect(await runTick(bank.hasSyncableConnection)).toEqual([]);
-    expect(bank.getStatus().syncLog).toEqual([]);
+    expect(bank.hasSyncableConnection()).toBe(true);
   });
 
   it('control: the same failing run, not skipped, does log a failed entry', async () => {

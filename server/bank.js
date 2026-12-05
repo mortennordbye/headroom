@@ -337,13 +337,15 @@ function getAutoSyncDaily() {
   return typeof v === 'boolean' ? v : null;
 }
 
-// Whether any connected bank has a live consent (not flagged for re-link, not
-// expired). The scheduled sync skips its tick without one, so a schedule left on
-// after the last bank was removed, or with every consent expired, makes no bank
-// call and logs no failure on each tick or cold start. The status still shows
-// the re-link need (getStatus checks the same two things).
+// Whether any connected bank has a consent that has not expired. The scheduled
+// sync skips its tick without one, so a schedule left on after the last bank was
+// removed, or with every consent expired, makes no bank call and logs no failure
+// on each tick or cold start. A connection flagged needs_relink but still valid
+// is not skipped: the flag is also set by a passing 401/403, and only a later
+// successful fetch clears it, the same as "Sync now" (which checks only
+// sessionValid).
 function hasSyncableConnection() {
-  return readStore().connections.some((c) => !c.needs_relink && sessionValid(c));
+  return readStore().connections.some((c) => sessionValid(c));
 }
 
 function setAutoSyncDaily(on) {
