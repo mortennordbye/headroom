@@ -88,12 +88,14 @@ interface TxRow {
 const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
 
 /**
- * Read the rows of one transactions CSV, cancelled and undated rows left out.
- * The key is the Nordnet Id when the file has one; otherwise date + type +
- * amount + ISIN + Verifikasjonsnummer (the last two when present).
+ * Read the rows of one transactions CSV, undated rows left out. The key is the
+ * row's content: date + type + amount + ISIN + Verifikasjonsnummer (the last two
+ * when present). Not the Nordnet Id, so a file with and a file without the Id
+ * column still match. Cancelled rows (Makuleringsdato set) are returned apart,
+ * so a later export that cancels a row also removes it from an older export.
  * Throws NordnetCsvError when the file is not a transactions export.
  */
-function readTransactionRows(text: string, fallbackId: string): TxRow[] {
+function readTransactionRows(text: string, fallbackId: string): { rows: TxRow[]; cancelled: TxRow[] } {
   const rows = lines(text);
   if (rows.length === 0) throw new NordnetCsvError('empty');
   const sep = separator(rows[0]);
@@ -108,27 +110,23 @@ function readTransactionRows(text: string, fallbackId: string): TxRow[] {
   if (iType < 0 || iAmount < 0 || iDate < 0) throw new NordnetCsvError('not-nordnet');
   const iAccount = col('Portefølje');
   const iCancelled = col('Makuleringsdato');
-  const iId = col('Id');
   const iIsin = col('ISIN');
   const iVerification = col('Verifikasjonsnummer');
   const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] ?? '').trim() : '');
 
   const out: TxRow[] = [];
+  const cancelled: TxRow[] = [];
   for (const line of rows.slice(1)) {
     const cells = splitRow(line, sep);
-    if (iCancelled >= 0 && (cells[iCancelled] ?? '') !== '') continue;
     const date = parseNordnetDate(cells[iDate]);
     if (!date) continue;
     const account = (iAccount >= 0 ? cells[iAccount] : '') || fallbackId;
     const type = (cells[iType] ?? '').normalize('NFC').trim().toUpperCase();
     const amount = parseNordnetNumber(cells[iAmount]);
-    const nordnetId = cell(cells, iId);
-    const key = nordnetId
-      ? `id\u0000${nordnetId}`
-      : ['row', date, type, amount ?? cell(cells, iAmount), cell(cells, iIsin), cell(cells, iVerification)].join('\u0000');
-    out.push({ account, date, type, amount, key });
+    const key = [date, type, amount ?? cell(cells, iAmount), cell(cells, iIsin), cell(cells, iVerification)].join('\u0000');
+    (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, key });
   }
-  return out;
+  return { rows: out, cancelled };
 }
 
 /** Summarize rows into one summary per account, in first-seen order. */
@@ -176,7 +174,7 @@ function summarizeTransactions(rows: TxRow[]): TransactionsSummary[] {
  * Throws NordnetCsvError when the file is not a transactions export.
  */
 export function parseNordnetTransactionsCsv(text: string, fallbackId: string): TransactionsSummary[] {
-  return summarizeTransactions(readTransactionRows(text, fallbackId));
+  return summarizeTransactions(readTransactionRows(text, fallbackId).rows);
 }
 
 /**
@@ -185,13 +183,16 @@ export function parseNordnetTransactionsCsv(text: string, fallbackId: string): T
  * kept count is the most any one file has. So overlapping periods and the same
  * file twice count once, and two equal rows inside one file both count.
  */
-function mergeTransactionFiles(files: TxRow[][]): TxRow[] {
+function mergeTransactionFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): TxRow[] {
+  const keyOf = (r: TxRow) => `${r.account}\u0000${r.key}`;
+  const cancelled = new Set(files.flatMap(f => f.cancelled.map(keyOf)));
   const kept = new Map<string, number>();
   const out: TxRow[] = [];
-  for (const rows of files) {
+  for (const { rows } of files) {
     const seen = new Map<string, number>();
     for (const r of rows) {
-      const k = `${r.account}\u0000${r.key}`;
+      const k = keyOf(r);
+      if (cancelled.has(k)) continue;
       const n = (seen.get(k) ?? 0) + 1;
       seen.set(k, n);
       if (n > (kept.get(k) ?? 0)) out.push(r);

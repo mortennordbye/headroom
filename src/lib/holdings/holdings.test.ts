@@ -264,7 +264,6 @@ describe('a Nordnet change fails loudly', () => {
   });
   it.each([
     ['accounts is not an array', { accounts: { accid: 1 } }],
-    ['no accounts', { accounts: [] }],
     ['an account has no accid', { accounts: [{ id: 1 }] }],
     ['positions is not an array', { accounts: [{ accid: 1 }], 'accounts/1/positions': { items: [pos] } }],
     ['a position has no numeric value', { accounts: [{ accid: 1 }], 'accounts/1/positions': [{ ...pos, market_value_acc: { amount: 100 } }] }],
@@ -272,6 +271,11 @@ describe('a Nordnet change fails loudly', () => {
     const r = await run(answers);
     expect(r.alerts).toEqual(['CHANGED']);
     expect(r.href).toBe('');
+  });
+  it('opens Headroom (not the changed message) when the user has no accounts', async () => {
+    const r = await run({ accounts: [] });
+    expect(r.alerts).toEqual([]);
+    expect(decodeNordnetLinkPayload(r.href.split('#holdings-import=')[1])).toBeNull(); // Headroom shows the link error
   });
   it('stays short enough to drag to the bookmarks bar', () => {
     expect(buildNordnetBookmarklet('https://headroom.example.com/assets', translations.nb.holdings.bookmarklet).length).toBeLessThan(2500);
@@ -403,5 +407,13 @@ describe('a target with no account left goes to 0', () => {
     const plan = { portfolio: 0, unrealizedGain: 0 };
     expect(planHoldingsMerge(base, { provider: 'nordnet', accounts: [{ id: '1', type: 'ASK', target: 'skip', holdings: [fund(100)] }] })).toEqual(plan);
     expect(planHoldingsMerge(base, { provider: 'nordnet', accounts: [{ id: '1', type: 'ASK', target: 'portfolio', holdings: [] }] })).toEqual(plan);
+  });
+});
+
+describe('stored dates must be real days', () => {
+  it('drops an impossible date instead of crashing the page later', () => {
+    const out = sanitizeHoldings({ importedAt: '2026-13-45', accounts: [], history: [{ date: '2026-02-30', value: 1, cost: 1 }, { date: '2026-02-28', value: 2, cost: 2 }] });
+    expect(out.importedAt).toBeUndefined();
+    expect(out.history.map(p => p.date)).toEqual(['2026-02-28']);
   });
 });

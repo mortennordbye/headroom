@@ -288,3 +288,30 @@ describe('nextHoldingsFlows', () => {
     expect(Object.keys(next.flows ?? {})).toEqual(['__proto__']);
   });
 });
+
+describe('combining transactions files: review fixes', () => {
+  const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
+  const deposits = (files: string[]) =>
+    parseNordnetExportFiles(files.map((text, i) => ({ name: `t${i}.csv`, text }))).transactions?.[0]?.flows.deposits;
+
+  it('a row cancelled in a later export is removed from an older one too', () => {
+    const older = file(row({ id: '7', date: '2026-01-05', type: 'INNSKUDD', amount: '500' }), row({ id: '8', date: '2026-01-06', type: 'INNSKUDD', amount: '100' }));
+    const newer = file(row({ id: '7', date: '2026-01-05', type: 'INNSKUDD', amount: '500', cancelled: '2026-01-07' }), row({ id: '8', date: '2026-01-06', type: 'INNSKUDD', amount: '100' }));
+    expect(deposits([older, newer])).toBe(100);
+    expect(deposits([newer, older])).toBe(100);
+  });
+
+  it('a file with and a file without the Id column match on content', () => {
+    const withId = file(row({ id: '7', date: '2026-01-05', type: 'INNSKUDD', amount: '500' }));
+    const noIdHeader = HEADER.filter(h => h !== 'Id');
+    const noId = [noIdHeader.join('\t'), row({ date: '2026-01-05', type: 'INNSKUDD', amount: '500' }).split('\t').slice(1).join('\t')].join('\n');
+    expect(deposits([withId, noId])).toBe(500);
+  });
+
+  it('two different rows that share an Id both count', () => {
+    const a = file(row({ id: '7', date: '2026-01-05', type: 'UTBYTTE', amount: '100' }));
+    const b = file(row({ id: '7', date: '2026-01-05', type: 'UTL. KUPSKATT', amount: '-15' }));
+    const imp = parseNordnetExportFiles([{ name: 'a.csv', text: a }, { name: 'b.csv', text: b }]);
+    expect(imp.transactions?.[0]?.flows.dividendsByYear['2026']).toBe(85);
+  });
+});
