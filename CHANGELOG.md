@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.29.0](https://github.com/mortennordbye/headroom/compare/v3.28.0...v3.29.0) (2026-12-05)
+
+
+### Features
+
+* show when the holdings card last checked prices ([#462](https://github.com/mortennordbye/headroom/issues/462)) ([2f61938](https://github.com/mortennordbye/headroom/commit/2f619382b13bb487ad8cd4da063c35d943e1fcf3))
+* value holdings at today's prices on the holdings card ([#460](https://github.com/mortennordbye/headroom/issues/460)) ([50112b2](https://github.com/mortennordbye/headroom/commit/50112b28c2651ddcf0bcfa1ac16ea7ba8b573236))
+
 ## [3.28.0](https://github.com/mortennordbye/headroom/compare/v3.27.0...v3.28.0) (2026-12-05)
 
 
