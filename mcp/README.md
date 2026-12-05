@@ -98,7 +98,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_recommendations` | Budget plan, savings-rate status, history-based insights |
 | `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change (`year` optional) |
 | `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
-| `list_payslips` | Every stored payslip, newest month first, with the month's income override |
+| `list_payslips` | Every stored payslip, newest month first, with its expense refund lines (`reimbursements`, when stored) and the month's income override |
 | `get_pension` | OTP/IPS/PKB balances (with imported PKB positions), projection to retirement, retirement income (folketrygd, AFP, OTP, IPS) gross and net, replacement rate |
 | `get_forecast` | Year-by-year net-worth projection from the saved forecast assumptions; any lever can be overridden for a what-if |
 | `get_mortgage` | Active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners; `currentLoan` (account name, original amount, balance date, start month, fee) and, when transitioning, `sale` (sale and bridge-loan settings, agent cost, net proceeds, your part, bridge cost) |
@@ -211,7 +211,19 @@ Notes on a few of them:
   the app does; its bonus, overtime and hours rows keep their `jobId`.
 - `set_payslip` stores one month's payslip figures and sets that month's income
   override to the net pay, as the payslip import does. `delete_payslip` leaves
-  the income override.
+  the income override. Optional `reimbursements` (the slip's expense refund
+  lines) are stored on the payslip, so the budget takes exactly their total out
+  of the month's income, and are matched to open outlays paid on or before the
+  month's payday (the nominal day the app shows, no weekend shift; the month's
+  end without a payday): same amount first, else the smallest set that adds
+  up. The matched outlays are marked refunded (source `payslip`). Omitted, the
+  lines already stored for the month stay and nothing is matched again; `[]`
+  says the slip has none and `null` removes them. When lines are replaced or
+  removed, the month's earlier payslip matches are opened first. The result
+  is `{ ok, rev, changedFields, refunds, reopened, undo }`: `refunds` is
+  `{ matched, unmatched }` (null when no lines were given) and `reopened` the
+  ids of earlier matches open again. It no longer has the before/after
+  `changed` list that other write tools return.
 - `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
   year defaults to this year. `add_fixed_expense` / `update_fixed_expense`
   refuse an amount of 0, as the expense dialog does.
