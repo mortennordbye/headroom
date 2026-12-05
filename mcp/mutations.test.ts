@@ -78,9 +78,15 @@ import {
   setHistoryMonth,
   deleteHistoryMonth,
   clearHistory,
+  updateSettings,
+  updateEmployerCost,
+  updateForecastScenarios,
+  DEFAULT_NOK_TO_USD,
   type SavingsMonth,
 } from './mutations';
-import { DEFAULT_PENSION, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
+import { DEFAULT_NOK_TO_USD as APP_DEFAULT_NOK_TO_USD } from '../src/context/FinanceContext';
+import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG, type SolveFor } from '../src/lib/employerCost';
+import { DEFAULT_PENSION, DEFAULT_TRANSITION, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { buildManualSnapshot, snapshotBalances } from '../src/lib/snapshots';
 import { changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpSchemeFor } from '../src/lib/pension';
@@ -89,8 +95,10 @@ import { otpSchemeFor } from '../src/lib/pension';
 // fixture's June override), so the tests never depend on today's date.
 const JUNE = '2026-06';
 const JUNE_MONTH: SavingsMonth = { monthKey: JUNE, income: 60000 };
+// The employer-cost calculator's values a solve-for switch would freeze (made up).
+const SOLVED = { grossAnnual: 720000, hourlyRate: 1100, marginPct: 20 };
 import type { CompanyAccounts } from '../src/lib/companyAccounts';
-import { companyContext, companyModelSummary } from './derive';
+import { companyContext, companyModelSummary, employerCost } from './derive';
 import {
   calcCompany,
   youEconomics,
@@ -1076,6 +1084,53 @@ const cases: {
     touched: ['pension'],
     mutate: (b) => updatePension(b, { otpAutoPost: true, ipsAutoPost: true }, JUNE),
     assertChange: (b) => expect(b.pension).toMatchObject({ otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: JUNE, ipsLastPostedMonth: JUNE }),
+  },
+  {
+    name: 'update_assumptions (restore defaults)',
+    touched: ['savingsTargetPercent'],
+    mutate: (b) => updateAssumptions(b, { restoreDefaults: true }),
+    assertChange: (b, changes) => {
+      expect(b.savingsTargetPercent).toBe(DEFAULT_SAVINGS_TARGET_PCT);
+      // The fixture's growth rates are the defaults already: no change for them.
+      expect(changes.map((c) => c.field)).toEqual(['savingsTargetPercent']);
+    },
+  },
+  {
+    name: 'update_settings (region, flat rate, automation, language)',
+    touched: ['region', 'customTaxRatePct', 'automationEnabled', 'lang'],
+    mutate: (b) => updateSettings(b, { region: 'generic', customTaxRatePct: 28, automationEnabled: false, lang: 'en' }),
+    assertChange: (b) => expect(b).toMatchObject({ region: 'generic', customTaxRatePct: 28, automationEnabled: false, lang: 'en' }),
+  },
+  {
+    name: 'update_settings (custom currency, as the OK button)',
+    touched: ['customCurrencyCode', 'customCurrencyRate', 'displayCurrency'],
+    mutate: (b) => updateSettings(b, { customCurrency: { code: ' sek ', rate: 0.95 } }),
+    assertChange: (b) => expect(b).toMatchObject({ customCurrencyCode: 'SEK', customCurrencyRate: 0.95, displayCurrency: 'custom' }),
+  },
+  {
+    name: 'update_employer_cost (cost, billing and salary override)',
+    touched: ['employerCostConfig', 'billingConfig', 'employerSalaryOverride'],
+    mutate: (b) => updateEmployerCost(b, { feriepengesatsPct: 10.2, overheadAnnual: 70000, utilizationPct: 75, billedHourly: 1200, salaryOverride: 800000 }, SOLVED),
+    assertChange: (b) => {
+      expect(b.employerCostConfig).toEqual({ ...fullFixture().employerCostConfig, feriepengesatsPct: 10.2, overheadAnnual: 70000 });
+      expect(b.billingConfig).toEqual({ ...fullFixture().billingConfig, utilizationPct: 75, billedHourly: 1200 });
+      expect(b.employerSalaryOverride).toBe(800000);
+    },
+  },
+  {
+    name: 'update_forecast_scenarios',
+    touched: ['forecastAssumptions'],
+    mutate: (b) => updateForecastScenarios(b, { a: { years: 25, raisePct: null }, b: { returnPct: 5 }, compareOn: true }),
+    assertChange: (b, changes) => {
+      expect(b.forecastAssumptions).toEqual({
+        a: { ...fullFixture().forecastAssumptions!.a, years: 25, raisePct: null },
+        b: { ...fullFixture().forecastAssumptions!.b, returnPct: 5 },
+        compareOn: true,
+      });
+      expect(changes.map((c) => c.field)).toEqual([
+        'forecastAssumptions.a.raisePct', 'forecastAssumptions.a.years', 'forecastAssumptions.b.returnPct', 'forecastAssumptions.compareOn',
+      ]);
+    },
   },
 ];
 
@@ -2347,6 +2402,114 @@ describe('balance history mirrors the history manager', () => {
     ['NaN balance', () => setHistoryMonth(fresh(), { month: '2026-05', bsu: NaN }, NOW), /finite/],
     ['delete a missing month', () => deleteHistoryMonth(fresh(), { month: '2026-05' }, NOW), /no stored month/],
     ['delete this month', () => deleteHistoryMonth(fresh(), { month: NOW }, NOW), /before 2026-07/],
+  ] as const)('%s is refused', (_name, call, re) => {
+    expect(call).toThrow(re);
+  });
+});
+
+describe('settings writes mirror the Settings, employer-cost and Forecast pages', () => {
+  const fresh = () => structuredClone(fullFixture());
+
+  it('the nokToUsd default matches the app\'s', () => {
+    expect(DEFAULT_NOK_TO_USD).toBe(APP_DEFAULT_NOK_TO_USD);
+  });
+
+  it('a value given but unchanged is no change, so the write saves nothing', () => {
+    // The fixture stores no automationEnabled; the app reads that as on, and the write stores it.
+    expect(updateSettings(fresh(), { region: 'no', lang: 'nb', automationEnabled: true }))
+      .toEqual([{ field: 'automationEnabled', before: null, after: true }]);
+    expect(updateAssumptions(fresh(), { growthReturnRate: 7 })).toEqual([]);
+    expect(updateForecastScenarios(fresh(), { compareOn: false })).toEqual([]);
+    expect(updateEmployerCost(fresh(), { payrollTaxPct: 14.1 }, SOLVED)).toEqual([]);
+  });
+
+  it('the flat tax rate needs region generic, in the blob or the same call', () => {
+    expect(() => updateSettings(fresh(), { customTaxRatePct: 25 })).toThrow(/region "generic"/);
+    const b = fresh();
+    updateSettings(b, { region: 'generic' });
+    updateSettings(b, { customTaxRatePct: 25 });
+    expect(b.customTaxRatePct).toBe(25);
+  });
+
+  it('display "custom" needs a stored or given custom currency', () => {
+    const b = fresh();
+    delete b.customCurrencyCode;
+    expect(() => updateSettings(b, { displayCurrency: 'custom' })).toThrow(/needs a custom currency/);
+    const c = fresh();
+    updateSettings(c, { displayCurrency: 'custom' });
+    expect(c.displayCurrency).toBe('custom');
+  });
+
+  it('restoreDefaults on the employer-cost page resets both configs and keeps the salary override', () => {
+    const b = fresh();
+    b.employerSalaryOverride = 900000;
+    updateEmployerCost(b, { restoreDefaults: true }, SOLVED);
+    expect(b.employerCostConfig).toEqual(DEFAULT_EMPLOYER_COST_CONFIG);
+    expect(b.billingConfig).toEqual(DEFAULT_BILLING_CONFIG);
+    expect(b.employerSalaryOverride).toBe(900000);
+  });
+
+  it('a solveFor switch in Enkel freezes the solved value, as the page does; a given value wins', () => {
+    const simple = (solveFor: SolveFor) => {
+      const b = fresh();
+      b.companyModel = { ...b.companyModel!, mode: 'simple' };
+      b.billingConfig = { ...b.billingConfig!, solveFor };
+      return b;
+    };
+    const solved = { grossAnnual: 812345.6, hourlyRate: 1234.4, marginPct: 27.66 };
+    const fromRate = simple('rate');
+    updateEmployerCost(fromRate, { solveFor: 'margin' }, solved);
+    expect(fromRate.billingConfig).toMatchObject({ solveFor: 'margin', billedHourly: 1234 });
+    const fromSalary = simple('salary');
+    updateEmployerCost(fromSalary, { solveFor: 'rate' }, solved);
+    expect(fromSalary.employerSalaryOverride).toBe(812346);
+    const fromMargin = simple('margin');
+    updateEmployerCost(fromMargin, { solveFor: 'rate' }, solved);
+    expect(fromMargin.billingConfig?.targetMarginPct).toBe(27.7);
+    const clamped = simple('margin');
+    updateEmployerCost(clamped, { solveFor: 'rate' }, { ...solved, marginPct: 120 });
+    expect(clamped.billingConfig?.targetMarginPct).toBe(95);
+    const given = simple('rate');
+    updateEmployerCost(given, { solveFor: 'margin', billedHourly: 1500 }, solved);
+    expect(given.billingConfig?.billedHourly).toBe(1500);
+    // Avansert (the fixture): only the switch.
+    expect(updateEmployerCost(fresh(), { solveFor: 'margin' }, solved).map((c) => c.field)).toEqual(['billingConfig.solveFor']);
+  });
+
+  it('the freeze stores what get_employer_cost shows before the switch', () => {
+    const b = fresh();
+    b.companyModel = { ...b.companyModel!, mode: 'simple' };
+    const shown = employerCost(b, JUNE);
+    updateEmployerCost(b, { solveFor: 'salary' }, shown);
+    expect(b.billingConfig?.billedHourly).toBe(shown.hourlyRate);
+    expect(employerCost(b, JUNE).hourlyRate).toBe(shown.hourlyRate);
+  });
+
+  it('forecast scenario b has no extra-payment lever', () => {
+    expect(() => updateForecastScenarios(fresh(), { b: { extraMonthly: 1000 } })).toThrow(/no extraMonthly/);
+  });
+
+  it.each([
+    ['growth return above the slider', () => updateAssumptions(fresh(), { growthReturnRate: 31 }), /0-30/],
+    ['negative cash growth', () => updateAssumptions(fresh(), { cashGrowthRate: -1 }), /0-15/],
+    ['restore with a field', () => updateAssumptions(fresh(), { restoreDefaults: true, houseGrowthRate: 2 }), /do not also give/],
+    ['unknown region', () => updateSettings(fresh(), { region: 'se' as never }), /region must be/],
+    ['flat rate not whole', () => updateSettings(fresh(), { region: 'generic', customTaxRatePct: 22.5 }), /whole number 0-70/],
+    ['flat rate above 70', () => updateSettings(fresh(), { region: 'generic', customTaxRatePct: 71 }), /0-70/],
+    ['unknown language', () => updateSettings(fresh(), { lang: 'de' as never }), /lang must be/],
+    ['USD rate 0', () => updateSettings(fresh(), { nokToUsd: 0 }), /above 0/],
+    ['empty currency code', () => updateSettings(fresh(), { customCurrency: { code: '  ', rate: 1 } }), /1-5 characters/],
+    ['custom currency with NOK display', () => updateSettings(fresh(), { customCurrency: { code: 'EUR', rate: 0.09 }, displayCurrency: 'NOK' }), /do not also give/],
+    ['no settings', () => updateSettings(fresh(), {}), /no settings/],
+    ['holiday pay above 16', () => updateEmployerCost(fresh(), { feriepengesatsPct: 17 }, SOLVED), /0-16/],
+    ['margin above 95', () => updateEmployerCost(fresh(), { targetMarginPct: 96 }, SOLVED), /0-95/],
+    ['billable hours 0', () => updateEmployerCost(fresh(), { billableHoursOverride: 0 }, SOLVED), /above 0, or null/],
+    ['negative salary override', () => updateEmployerCost(fresh(), { salaryOverride: -1 }, SOLVED), /0 or more/],
+    ['restore with a config field', () => updateEmployerCost(fresh(), { restoreDefaults: true, utilizationPct: 70 }, SOLVED), /do not also give/],
+    ['no employer-cost settings', () => updateEmployerCost(fresh(), {}, SOLVED), /no employer-cost/],
+    ['return below -2', () => updateForecastScenarios(fresh(), { a: { returnPct: -3 } }), /-2-12/],
+    ['years not whole', () => updateForecastScenarios(fresh(), { a: { years: 10.5 } }), /whole number/],
+    ['no forecast settings', () => updateForecastScenarios(fresh(), { a: {} }), /no forecast/],
   ] as const)('%s is refused', (_name, call, re) => {
     expect(call).toThrow(re);
   });

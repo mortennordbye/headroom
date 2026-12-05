@@ -34,6 +34,11 @@
 //   the current month), as FinanceContext.clearHistory does.
 // - createPlanTransfers and syncPlanAmounts write both `savings` and
 //   `fixedExpenses`, as the savings plan panel's two buttons do.
+// - updateAssumptions and updateSettings write one top-level key per field
+//   (the Settings page keeps each as its own value).
+// - updateEmployerCost writes `employerCostConfig`, `billingConfig` and
+//   `employerSalaryOverride`, the three slices the employer-cost page writes;
+//   a solve-for switch freezes the solved value into one of them, as the page does.
 // - The monthly work (mcp/monthlyWork.ts) writes every slice the app's
 //   open-time effects write; it lives there, not here.
 //
@@ -140,6 +145,12 @@ import {
 } from '../src/lib/snapshots';
 import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { parseTableNumber, sanitizeTaxCard, type TaxCard, type PayPeriod } from '../src/lib/forskuddstrekk';
+import type { Region } from '../src/lib/norwegianTax';
+import type { Language } from '../src/i18n/translations';
+import {
+  DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG, type EmployerCostConfig, type BillingRateConfig, type SolveFor,
+} from '../src/lib/employerCost';
+import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions, type ForecastScenario } from '../src/lib/forecastProjection';
 
 // The app's own category list, so every category the UI offers is writable here.
 export { CATEGORY_KEYS, type CategoryKey } from '../src/lib/categories';
@@ -433,18 +444,288 @@ export function setProfile(
   return changes;
 }
 
+/** The Settings page's slider range for each assumption, and its "restore defaults" value. */
+export const ASSUMPTION_RANGES = {
+  savingsTargetPercent: [0, 100],
+  growthReturnRate: [0, 30],
+  houseGrowthRate: [0, 20],
+  cashGrowthRate: [0, 15],
+  cryptoGrowthRate: [0, 100],
+} as const satisfies Record<AssumptionKey, readonly [number, number]>;
+const ASSUMPTION_DEFAULTS: Record<AssumptionKey, number> = { ...DEFAULT_GROWTH_RATES, savingsTargetPercent: DEFAULT_SAVINGS_TARGET_PCT };
+
+/**
+ * The Settings page's "Growth & savings" card. Only given fields change, in the
+ * card's ranges. restoreDefaults is the card's "restore defaults" button: every
+ * growth rate and the savings target go back to the default. Each field is its
+ * own top-level key.
+ */
 export function updateAssumptions(
   blob: ExportPayload,
-  fields: Partial<Record<AssumptionKey, number>>,
+  fields: Partial<Record<AssumptionKey, number>> & { restoreDefaults?: boolean },
 ): FieldChange[] {
+  const given = ASSUMPTION_KEYS.filter((k) => fields[k] !== undefined);
+  if (fields.restoreDefaults && given.length > 0) throw new Error(`restoreDefaults sets ${given.join(', ')} to the default; do not also give them`);
+  if (!fields.restoreDefaults && given.length === 0) throw new Error('no assumption fields provided');
   const changes: FieldChange[] = [];
   for (const key of ASSUMPTION_KEYS) {
-    const v = fields[key];
+    const v = fields.restoreDefaults ? ASSUMPTION_DEFAULTS[key] : fields[key];
     if (v === undefined) continue;
+    const [min, max] = ASSUMPTION_RANGES[key];
+    if (!Number.isFinite(v) || v < min || v > max) throw new Error(`${key} must be ${min}-${max}`);
+    if (blob[key] === v) continue;
     changes.push(diff(key, blob[key], v));
     (blob[key] as unknown) = v;
   }
-  if (changes.length === 0) throw new Error('no assumption fields provided');
+  return changes;
+}
+
+// ── Settings page: region, tax rate, automation, language, currency ─────────
+
+export const REGIONS: readonly Region[] = ['no', 'generic'];
+export const LANGUAGES: readonly Language[] = ['nb', 'en'];
+export const DISPLAY_CURRENCIES: readonly DisplayCurrency[] = ['NOK', 'USD', 'custom'];
+type DisplayCurrency = NonNullable<ExportPayload['displayCurrency']>;
+/** The flat tax rate slider (region "generic"): whole percent. */
+export const CUSTOM_TAX_RATE_RANGE = [0, 70] as const;
+/** Mirrors FinanceContext's DEFAULT_NOK_TO_USD (a .tsx the MCP runtime can't import; a test pins it). */
+export const DEFAULT_NOK_TO_USD = 0.093;
+/** The custom currency code input's maxLength. */
+export const CURRENCY_CODE_MAX = 5;
+
+export interface SettingsFields {
+  region?: Region;
+  customTaxRatePct?: number;
+  automationEnabled?: boolean;
+  lang?: Language;
+  displayCurrency?: DisplayCurrency;
+  nokToUsd?: number;
+  /** The custom currency card's OK button: code and rate, and the display switches to it. */
+  customCurrency?: { code: string; rate: number };
+}
+
+/**
+ * The Settings page's region, flat tax rate, automation switch, language and
+ * currency controls. Only given fields change; each is its own top-level key.
+ * The flat rate is only shown (and used) in region "generic", so it is refused
+ * otherwise. The custom currency sets its code and rate and switches the
+ * display to it, as the card's OK button does; "custom" needs a code. Turning
+ * automationEnabled on posts nothing by itself: the monthly work then posts
+ * the rules due one month and asks a catch-up for the rest, as the app does.
+ */
+export function updateSettings(blob: ExportPayload, args: SettingsFields): FieldChange[] {
+  if (Object.values(args).every((v) => v === undefined)) throw new Error('no settings provided');
+  const next: Partial<ExportPayload> = {};
+  if (args.region !== undefined) {
+    if (!REGIONS.includes(args.region)) throw new Error(`region must be one of ${REGIONS.join(', ')}`);
+    next.region = args.region;
+  }
+  if (args.customTaxRatePct !== undefined) {
+    const v = args.customTaxRatePct;
+    const [min, max] = CUSTOM_TAX_RATE_RANGE;
+    if (!Number.isInteger(v) || v < min || v > max) throw new Error(`customTaxRatePct must be a whole number ${min}-${max}`);
+    if ((next.region ?? blob.region ?? 'no') !== 'generic') throw new Error('customTaxRatePct is only used in region "generic"; set region "generic" (in the same call) first');
+    next.customTaxRatePct = v;
+  }
+  if (args.automationEnabled !== undefined) next.automationEnabled = args.automationEnabled;
+  if (args.lang !== undefined) {
+    if (!LANGUAGES.includes(args.lang)) throw new Error(`lang must be one of ${LANGUAGES.join(', ')}`);
+    next.lang = args.lang;
+  }
+  if (args.nokToUsd !== undefined) {
+    if (!Number.isFinite(args.nokToUsd) || args.nokToUsd <= 0) throw new Error('nokToUsd must be above 0');
+    next.nokToUsd = args.nokToUsd;
+  }
+  if (args.customCurrency !== undefined) {
+    const code = args.customCurrency.code.trim().toUpperCase();
+    const { rate } = args.customCurrency;
+    if (!code || code.length > CURRENCY_CODE_MAX) throw new Error(`customCurrency.code must be 1-${CURRENCY_CODE_MAX} characters`);
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('customCurrency.rate must be above 0');
+    if (args.displayCurrency !== undefined && args.displayCurrency !== 'custom') throw new Error('customCurrency switches the display to it; do not also give another displayCurrency');
+    next.customCurrencyCode = code;
+    next.customCurrencyRate = rate;
+    next.displayCurrency = 'custom';
+  }
+  if (args.displayCurrency !== undefined) {
+    if (!DISPLAY_CURRENCIES.includes(args.displayCurrency)) throw new Error(`displayCurrency must be one of ${DISPLAY_CURRENCIES.join(', ')}`);
+    if (args.displayCurrency === 'custom' && !(next.customCurrencyCode ?? blob.customCurrencyCode)) {
+      throw new Error('displayCurrency "custom" needs a custom currency: give customCurrency (code and rate)');
+    }
+    next.displayCurrency = args.displayCurrency;
+  }
+  const changes: FieldChange[] = [];
+  for (const [k, v] of Object.entries(next) as [keyof ExportPayload, unknown][]) {
+    if (blob[k] === v) continue;
+    changes.push(diff(k, blob[k] ?? null, v));
+    (blob[k] as unknown) = v;
+  }
+  return changes;
+}
+
+// ── Employer-cost page: cost and billing settings, salary override ──────────
+
+/** The employer-cost page's range for each setting ([min, max]; max Infinity = no cap). */
+export const EMPLOYER_COST_RANGES = {
+  feriepengesatsPct: [0, 16],
+  payrollTaxPct: [0, 20],
+  overheadAnnual: [0, Infinity],
+  overheadPct: [0, 50],
+} as const satisfies Record<keyof EmployerCostConfig, readonly [number, number]>;
+export const BILLING_RANGES = {
+  workHoursPerYear: [0, Infinity],
+  utilizationPct: [0, 100],
+  targetMarginPct: [0, 95],
+  hoursPerDay: [0, Infinity],
+} as const satisfies Partial<Record<keyof BillingRateConfig, readonly [number, number]>>;
+export const SOLVE_FOR: readonly SolveFor[] = ['rate', 'salary', 'margin'];
+
+export type EmployerCostFields = Partial<EmployerCostConfig> & Partial<Record<keyof typeof BILLING_RANGES, number>> & {
+  /** Billable hours per year in place of work hours x utilization; null = derived. */
+  billableHoursOverride?: number | null;
+  /** What the client is billed per hour; null = not known. */
+  billedHourly?: number | null;
+  solveFor?: SolveFor;
+  /** Gross salary in place of the salary page's; null = follow the salary page. */
+  salaryOverride?: number | null;
+  restoreDefaults?: boolean;
+};
+
+/** The calculator's values today (from derive.employerCost), which a solve-for switch freezes. */
+export interface EmployerCostSolved {
+  grossAnnual: number;
+  hourlyRate: number;
+  marginPct: number;
+}
+
+/**
+ * The employer-cost page's settings. Only given fields change, in the page's
+ * ranges. restoreDefaults is the assumptions card's button: both configs go back
+ * to the defaults (the salary override stays). A solveFor switch first freezes
+ * the value that was solved for, as the page does in Enkel (`solved`, from the
+ * stored settings): "rate" stores the hourly rate, "salary" the salary override,
+ * "margin" the margin. Then the given fields apply, so a value given in the same
+ * call wins. Touches `employerCostConfig`, `billingConfig` and
+ * `employerSalaryOverride` (the three slices the page writes).
+ */
+export function updateEmployerCost(blob: ExportPayload, args: EmployerCostFields, solved: EmployerCostSolved): FieldChange[] {
+  const { restoreDefaults, salaryOverride, solveFor, billableHoursOverride, billedHourly } = args;
+  if (Object.values(args).every((v) => v === undefined)) throw new Error('no employer-cost settings provided');
+  const configKeys = [...Object.keys(EMPLOYER_COST_RANGES), ...Object.keys(BILLING_RANGES), 'billableHoursOverride', 'billedHourly', 'solveFor'];
+  const given = configKeys.filter((k) => (args as Record<string, unknown>)[k] !== undefined);
+  if (restoreDefaults && given.length > 0) throw new Error(`restoreDefaults sets every cost and billing setting to the default; do not also give ${given.join(', ')}`);
+
+  const curCost: EmployerCostConfig = { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig };
+  const curBilling: BillingRateConfig = { ...DEFAULT_BILLING_CONFIG, ...blob.billingConfig };
+  const curOverride = blob.employerSalaryOverride ?? null;
+  let cost = restoreDefaults ? { ...DEFAULT_EMPLOYER_COST_CONFIG } : { ...curCost };
+  let billing = restoreDefaults ? { ...DEFAULT_BILLING_CONFIG } : { ...curBilling };
+  let override = curOverride;
+
+  const inRange = (key: string, v: number, [min, max]: readonly [number, number]) => {
+    if (!Number.isFinite(v) || v < min || v > max) throw new Error(`${key} must be ${max === Infinity ? `${min} or more` : `${min}-${max}`}`);
+    return v;
+  };
+  if (solveFor !== undefined && solveFor !== billing.solveFor) {
+    if (!SOLVE_FOR.includes(solveFor)) throw new Error(`solveFor must be one of ${SOLVE_FOR.join(', ')}`);
+    // Enkel only: in Avansert the solved value comes from the company model.
+    if (sanitizeCompanyModel(blob.companyModel).mode !== 'advanced') {
+      if (billing.solveFor === 'rate') billing = { ...billing, billedHourly: Math.round(solved.hourlyRate) };
+      if (billing.solveFor === 'salary') override = Math.round(solved.grossAnnual);
+      if (billing.solveFor === 'margin') billing = { ...billing, targetMarginPct: Math.min(95, Math.max(0, Math.round(solved.marginPct * 10) / 10)) };
+    }
+    billing = { ...billing, solveFor };
+  }
+  for (const key of Object.keys(EMPLOYER_COST_RANGES) as (keyof EmployerCostConfig)[]) {
+    const v = args[key];
+    if (v !== undefined) cost = { ...cost, [key]: inRange(key, v, EMPLOYER_COST_RANGES[key]) };
+  }
+  for (const key of Object.keys(BILLING_RANGES) as (keyof typeof BILLING_RANGES)[]) {
+    const v = args[key];
+    if (v !== undefined) billing = { ...billing, [key]: inRange(key, v, BILLING_RANGES[key]) };
+  }
+  if (billableHoursOverride !== undefined) {
+    if (billableHoursOverride !== null && !(Number.isFinite(billableHoursOverride) && billableHoursOverride > 0)) {
+      throw new Error('billableHoursOverride must be above 0, or null');
+    }
+    billing = { ...billing, billableHoursOverride };
+  }
+  if (billedHourly !== undefined) {
+    if (billedHourly !== null) inRange('billedHourly', billedHourly, [0, Infinity]);
+    billing = { ...billing, billedHourly };
+  }
+  if (salaryOverride !== undefined) {
+    if (salaryOverride !== null) inRange('salaryOverride', salaryOverride, [0, Infinity]);
+    override = salaryOverride;
+  }
+
+  const changes: FieldChange[] = [];
+  const slice = <T extends object>(path: string, before: T, after: T): boolean => {
+    let changed = false;
+    for (const k of Object.keys(after) as (keyof T)[]) {
+      if (before[k] === after[k]) continue;
+      changes.push(diff(`${path}.${String(k)}`, before[k] ?? null, after[k] ?? null));
+      changed = true;
+    }
+    return changed;
+  };
+  if (slice('employerCostConfig', curCost, cost)) blob.employerCostConfig = cost;
+  if (slice('billingConfig', curBilling, billing)) blob.billingConfig = billing;
+  if (override !== curOverride) {
+    changes.push(diff('employerSalaryOverride', curOverride, override));
+    blob.employerSalaryOverride = override;
+  }
+  return changes;
+}
+
+// ── Forecast page: the saved scenarios ──────────────────────────────────────
+
+/** The Forecast page's slider range for each scenario lever. */
+export const FORECAST_RANGES = {
+  raisePct: [0, 15],
+  savingsPct: [0, 70],
+  returnPct: [-2, 12],
+  inflationPct: [0, 10],
+  years: [1, 40],
+  extraMonthly: [0, 20000],
+} as const satisfies Record<keyof ForecastScenario, readonly [number, number]>;
+type ScenarioPatch = Partial<Record<keyof ForecastScenario, number | null>>;
+
+/**
+ * The Forecast page's saved scenarios: A, the compare scenario B, and whether
+ * compare is on. Only given levers change, in the page's slider ranges; null
+ * sets a lever back to following the page's seed (A: live data, B: A). B has no
+ * extra-payment lever (it uses A's). Touches only `forecastAssumptions`.
+ */
+export function updateForecastScenarios(
+  blob: ExportPayload,
+  args: { a?: ScenarioPatch; b?: ScenarioPatch; compareOn?: boolean },
+): FieldChange[] {
+  const levers = (p: ScenarioPatch | undefined) => Object.values(p ?? {}).some((v) => v !== undefined);
+  if (!levers(args.a) && !levers(args.b) && args.compareOn === undefined) throw new Error('no forecast settings provided');
+  if (args.b?.extraMonthly !== undefined) throw new Error('scenario b has no extraMonthly: it uses scenario a\'s');
+  const cur: ForecastAssumptions = { ...DEFAULT_FORECAST_ASSUMPTIONS, ...blob.forecastAssumptions };
+  const patch = (name: 'a' | 'b', p: ScenarioPatch | undefined): ForecastScenario => {
+    const out = { ...cur[name] };
+    for (const key of Object.keys(FORECAST_RANGES) as (keyof ForecastScenario)[]) {
+      const v = p?.[key];
+      if (v === undefined) continue;
+      const [min, max] = FORECAST_RANGES[key];
+      if (v !== null && (!Number.isFinite(v) || v < min || v > max || (key === 'years' && !Number.isInteger(v)))) {
+        throw new Error(`${name}.${key} must be ${key === 'years' ? 'a whole number ' : ''}${min}-${max}, or null`);
+      }
+      out[key] = v;
+    }
+    return out;
+  };
+  const next: ForecastAssumptions = { a: patch('a', args.a), b: patch('b', args.b), compareOn: args.compareOn ?? cur.compareOn };
+  const changes: FieldChange[] = [];
+  for (const name of ['a', 'b'] as const) {
+    for (const key of Object.keys(next[name]) as (keyof ForecastScenario)[]) {
+      if (cur[name][key] !== next[name][key]) changes.push(diff(`forecastAssumptions.${name}.${key}`, cur[name][key] ?? null, next[name][key]));
+    }
+  }
+  if (cur.compareOn !== next.compareOn) changes.push(diff('forecastAssumptions.compareOn', cur.compareOn, next.compareOn));
+  if (changes.length > 0) blob.forecastAssumptions = next;
   return changes;
 }
 

@@ -104,6 +104,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_mortgage` | Active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners; `currentLoan` (account name, original amount, balance date, start month, fee) and, when transitioning, `sale` (sale and bridge-loan settings, agent cost, net proceeds, your part, bridge cost) |
 | `get_housing` | Borrowing capacity (with manual overrides and the stored `overrides`), planned purchase, second-home scenarios and portfolio |
 | `get_employer_cost` | Employer cost, break-even/target/billed hourly rate, margin, fair salary |
+| `get_settings` | The settings that change a number, with the app's defaults: region and flat tax rate, the automation switch, language, display currency (USD rate, custom currency), the growth and savings assumptions, the employer-cost page's cost and billing settings and salary override, and the Forecast page's scenarios |
 | `get_company_model` | The company model behind the employer-cost page's Avansert mode (groups, cost lines, hours, bonus, levers) and its results: your own and real cost, your overhead share, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax, KPIs, and the change against the levers at 0. `forYou` has what the company keeps on you (kr and % of what you invoice), the fair salary at the target margin and the salary ceiling (keep = 0; null = no solution), your and the company's salary share of revenue (lønnsandel), what +100 000 kr gross costs and the bonus-pool drop, and the target margin (default: the company margin before bonus, 0 when that is 0 or below; `targetClampedToZero` says so). `quick` is the page's quick setup (answers, guess flags, `edited` after a hand edit of groups or costs), or null; `model.self` is your own billable share and rate where they differ from your group. `ranges` (null without a quick setup) has low, mid and high of keep, keep %, fair salary, ceiling and the company margin before bonus, from the setup's `uncertain` and `dontKnow` answers, and `drivers` ("what matters most"): the guesses sorted by how much they move the fair salary. `model.accounts` is the company's newest public annual accounts from Brønnøysund once fetched (year, SELSKAP or KONSERN, revenue, operating result, net finance, result before tax, årsresultat and equity when filed, employees as persons, and `fittedAt`/`fitMoves` after a fit). `accountsMatch` (`match`, `mismatch`, `unknown`) compares the model with them (more than 10 % of revenue apart is a mismatch), and `basis` is `accounts` when the model was fitted and still matches, else `guesses`. `money` is where the revenue goes: the revenue as one line, every krone by recipient (employees, the state, suppliers, depreciation and interest, kept, owners), the dividend per owner, the guess guide (every input with a typical band, a verdict and what a small step does to the operating result) and your pay today and at `model.salaryTarget` against what the client pays for you |
 | `simulate_company` | Saves nothing. Lever values, group and cost-line patches (add, change or remove by id) and the money settings (`resale`, `depreciation`, `financeNet`, `payoutPct`) on the stored company model; returns current, simulated and delta, and `ranges` for the current and the simulated model |
 | `get_assets_and_debts` | Every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, `history` (every recorded month: the recorded net worth and the snapshot's source and balances), imported holdings (as of the last import) |
@@ -131,7 +132,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
 | Pension | `update_pension` (balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
-| Settings | `update_assumptions`, `set_ai_context`, `set_profile` |
+| Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
 | Undo | `restore_revision` |
 
@@ -228,6 +229,19 @@ Notes on a few of them:
   month or a pension catch-up question waits: run `run_monthly_work` (and
   `answer_catch_up`) first. Balances, ages and folketrygd are always allowed. `get_pension`
   returns the stored settings, the auto-post state and the folketrygd estimate.
+- The settings tools take the pages' own ranges. `update_settings`
+  `customTaxRatePct` is refused unless the region is `generic` (it can be set in
+  the same call); `customCurrency` sets the code and rate and switches the display
+  to it, as the card's OK button does. Turning `automationEnabled` on posts nothing
+  by itself: `run_monthly_work` then posts the rules due one month and asks a
+  catch-up for the rest, as the app does. `update_employer_cost` with a new
+  `solveFor` first stores the value that was solved for (Enkel only), as the
+  page does; a value given in the same call wins. In `update_forecast_scenarios`
+  null sets a lever back to the page's seed. Settings that change what posts this
+  month (`region`, `customTaxRatePct`, `automationEnabled`, `savingsTargetPercent`,
+  `feriepengesatsPct`) are refused while an automatic posting is due this month
+  or any catch-up question waits: call `run_monthly_work` (and `answer_catch_up`)
+  first. A value given but unchanged is no change.
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes
   support or is deleted, it moves to the first delivery group. Levers are clamped

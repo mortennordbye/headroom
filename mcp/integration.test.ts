@@ -1074,3 +1074,79 @@ describe('housing, goal and history tools through the MCP protocol', () => {
     expect(stored.housingMode).toBe('first_buyer');
   });
 });
+
+describe('settings tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+
+  type SettingsRead = {
+    region: string; customTaxRatePct: number; automationEnabled: boolean; lang: string; displayCurrency: string;
+    customCurrency: { code: string; rate: number } | null;
+    assumptions: { savingsTargetPercent: number; growthReturnRate: number };
+    employerCost: { config: { feriepengesatsPct: number }; billing: { solveFor: string; billedHourly: number | null }; salaryOverride: number | null };
+    forecastScenarios: { a: { years: number | null }; b: { returnPct: number | null }; compareOn: boolean };
+  };
+
+  it('each settings tool is read back by get_settings, and undo reverts each one', async () => {
+    const before = await getBlob();
+    const r1 = await call<{ rev: number }>('update_settings', { region: 'generic', customTaxRatePct: 28, lang: 'en', customCurrency: { code: 'eur', rate: 0.085 } });
+    const r2 = await call<{ rev: number }>('update_assumptions', { savingsTargetPercent: 30, growthReturnRate: 6 });
+    const r3 = await call<{ rev: number }>('update_employer_cost', { feriepengesatsPct: 10.2, solveFor: 'margin', salaryOverride: 800000 });
+    const r4 = await call<{ rev: number }>('update_forecast_scenarios', { a: { years: 25 }, b: { returnPct: 5 }, compareOn: true });
+    const s = await call<SettingsRead>('get_settings');
+    expect(s).toMatchObject({
+      region: 'generic', customTaxRatePct: 28, automationEnabled: true, lang: 'en', displayCurrency: 'custom',
+      customCurrency: { code: 'EUR', rate: 0.085 },
+      assumptions: { savingsTargetPercent: 30, growthReturnRate: 6 },
+      employerCost: { config: { feriepengesatsPct: 10.2 }, billing: { solveFor: 'margin' }, salaryOverride: 800000 },
+      forecastScenarios: { a: { years: 25 }, b: { returnPct: 5 }, compareOn: true },
+    });
+    // The fixture's company model is Avansert: the switch stores nothing else.
+    expect(s.employerCost.billing.billedHourly).toBeNull();
+    expect((await call<{ solveFor: string }>('get_employer_cost')).solveFor).toBe('margin');
+    // Out of the page's range or not offered by the page: refused, nothing saved.
+    const stored = await getBlob();
+    await expect(call('update_assumptions', { growthReturnRate: 31 })).rejects.toThrow();
+    await expect(call('update_settings', { region: 'no', customTaxRatePct: 20 })).rejects.toThrow(/generic/);
+    await expect(call('update_forecast_scenarios', { b: { extraMonthly: 1000 } })).rejects.toThrow();
+    expect(await getBlob()).toEqual(stored);
+    for (const r of [r4, r3, r2, r1]) await call('undo_change', { rev: r.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('a due transfer blocks the automation switch, the region, the savings target and the holiday-pay rate until run_monthly_work', async () => {
+    const blob = await getBlob();
+    blob.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -1);
+    const res = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(blob),
+    });
+    if (!res.ok) throw new Error(`store failed (${res.status})`);
+    await expect(call('update_settings', { automationEnabled: false })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_settings', { region: 'generic' })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_assumptions', { savingsTargetPercent: 30 })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_employer_cost', { feriepengesatsPct: 10.2 })).rejects.toThrow(/run_monthly_work/);
+    await call('update_settings', { lang: 'en' });
+    await call('run_monthly_work');
+    await call('update_settings', { automationEnabled: false });
+    expect((await getBlob()).automationEnabled).toBe(false);
+  });
+});
