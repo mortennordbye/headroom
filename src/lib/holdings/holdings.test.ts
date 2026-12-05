@@ -76,7 +76,7 @@ describe('parseNordnetHoldingsCsv', () => {
 
 describe('parseNordnetCsvFiles', () => {
   it('merges the stock and fund file of one account by the number in the file name', () => {
-    expect(accountIdFromFileName('aksjelister_konto-40782880_2026-12-05.csv')).toBe('40782880');
+    expect(accountIdFromFileName('aksjelister_konto-12345678_2026-12-05.csv')).toBe('12345678');
     const imp = parseNordnetCsvFiles([
       { name: 'aksjelister_konto-111_2026-12-05.csv', text: STOCK_CSV },
       { name: 'fondslister_konto-111_2026-12-05.csv', text: FUND_CSV },
