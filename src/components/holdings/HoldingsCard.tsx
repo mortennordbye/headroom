@@ -13,7 +13,7 @@ import { AXIS_PROPS, AXIS_PROPS_Y, CHART, GRID_PROPS } from '../../lib/chartColo
 import { dateFnsLocale, intlLocale } from '../../i18n/locale';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
-  accountLabel, changeSinceLastImport, holdingsFor, PROVIDER_NAME, returnPct, shareOfTotal, sumHoldings, yearlyFundFee,
+  accountLabel, changeSinceLastImport, holdingsFor, PROVIDER_NAME, returnPct, returnSinceStart, shareOfTotal, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
 import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
@@ -47,6 +47,8 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
     [holdings.history, dateLocale],
   );
   const rows = useMemo(() => [...items].sort((a, b) => b.holding.value - a.holding.value), [items]);
+  // Value minus the provider's net deposits: the gain since the account opened.
+  const sinceStart = useMemo(() => returnSinceStart(holdings.accounts), [holdings.accounts]);
   // Cash-flow tiles, over the portfolio accounts a transactions import covers.
   const flowTiles = useMemo(() => {
     const flows = holdings.flows ?? {};
@@ -117,13 +119,23 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
             value={formatCurrencyShort(totals.value)}
             sub={c.marketValueSub.replace('{cost}', formatCurrencyShort(totals.cost)).replace('{n}', String(positionCount))}
           />
-          <SummaryTile
-            label={c.unrealized}
-            value={signed(totals.gain)}
-            sub={signedPct(gainPct)}
-            color={toneColor(totals.gain)}
-            subColor={toneColor(totals.gain)}
-          />
+          {sinceStart !== null ? (
+            <SummaryTile
+              label={c.sinceStart}
+              value={signed(sinceStart)}
+              sub={c.sinceStartSub.replace('{gain}', signed(totals.gain)).replace('{pct}', signedPct(gainPct))}
+              color={toneColor(sinceStart)}
+              subColor={toneColor(sinceStart)}
+            />
+          ) : (
+            <SummaryTile
+              label={c.unrealized}
+              value={signed(totals.gain)}
+              sub={signedPct(gainPct)}
+              color={toneColor(totals.gain)}
+              subColor={toneColor(totals.gain)}
+            />
+          )}
           <SummaryTile
             label={c.sinceLast}
             value={change ? signed(change.delta) : '—'}
@@ -142,13 +154,13 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
       {flowTiles && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
           <SummaryTile label={c.netDeposits} value={formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
-          <SummaryTile
+          {sinceStart === null && <SummaryTile
             label={c.totalReturn}
             value={flowTiles.total === null ? '—' : signed(flowTiles.total)}
             sub={c.totalReturnSub.replace('{date}', format(parseISO(flowTiles.net.from), 'd. MMMM yyyy', { locale: dateLocale }))}
             color={toneColor(flowTiles.total)}
             subColor={toneColor(flowTiles.total)}
-          />
+          />}
           <SummaryTile label={c.dividends} value={formatCurrencyShort(flowTiles.dividends ?? 0)} sub={c.dividendsSub} />
           <SummaryTile label={c.saving} value={flowTiles.saving === null ? '—' : formatCurrencyShort(flowTiles.saving)} sub={c.savingSub} />
         </div>
