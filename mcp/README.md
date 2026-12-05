@@ -114,7 +114,9 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_history_revision` | The full dataset as it was at a past revision |
 | `get_raw_data` | The full app-state blob (escape hatch) |
 | `get_holdings` | The imported broker holdings: every account (type, target, positions, totals, the ASK net deposits the provider sent), transaction flows per account (deposits, withdrawals, net deposits, dividends), the holdings card's flow tiles, the import history and the figures the last import wrote |
-| `get_bank_status` | Connected banks and accounts (key, name), last sync, consent days left, re-link needed, recent syncs, and `autoSyncDaily` |
+| `get_bank_status` | Connected banks (`id`) and accounts (key, name), last sync, consent days left, re-link needed, recent syncs, and `autoSyncDaily` |
+| `get_residences_and_scenarios` | Every residence (newest first, `current` marks the current home), every second-home scenario with all its inputs, and the borrowing check (`stored` inputs and the figures `inUse`) |
+| `list_transaction_templates` | The add-transaction dialog's saved templates |
 
 **Write (guarded; each does a rev-checked read-modify-write and returns a before/after diff):**
 
@@ -134,12 +136,29 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Pension | `update_pension` (balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
 | Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
-| Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
+| Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it), `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable), `remove_account_data` (`key`, `confirm: true`; an old account's rows and name) |
 | Holdings | `import_holdings` (Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
+| Residences | `add_residence`, `update_residence`, `delete_residence` |
+| Second home | `add_second_home_scenario`, `update_second_home_scenario`, `delete_second_home_scenario`, `update_borrowing_check` |
+| Templates | `add_transaction_template`, `update_transaction_template`, `delete_transaction_template` |
+| Bulk | `set_transactions_category` (`ids`, `category` or null), `delete_transactions` (`ids`) |
 | Undo | `restore_revision` |
 
 Notes on a few of them:
 
+- `disconnect_bank` is «Koble fra»: the server forgets the connection and the
+  stored transactions stay. It is not a change to the finance data, so it is not
+  in the revision history and `undo_change` cannot revert it; a new link needs
+  BankID in the app. `remove_account_data` is «Slett kontoens data»: only for an
+  account that is not in a current connection; its rows and name go, and its
+  bank rows are remembered as deleted (undoable). Both need `confirm: true`.
+- `add_second_home_scenario` starts from the panel's defaults, named «Scenario n»,
+  with the rate set to the policy rate + 2 points (when known) and the
+  appreciation to the house growth assumption. The equity share is a fraction
+  (0-1) and is clamped, as in the panel.
+- `set_transactions_category` and `delete_transactions` are the transaction
+  log's bulk actions: every id must exist, or nothing changes. The category
+  marks the rows as a manual choice; bank rows deleted are remembered as deleted.
 - `delete_transaction` on a bank-imported row (`eb-` id) also adds the id to
   `deletedBankIds` and its date, amount, account and description to
   `deletedBankTombstones`, as the app does, so neither the server's bank reconcile

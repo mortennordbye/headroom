@@ -4,7 +4,7 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { applyMutation, getBankStatus, getData, RevConflictError, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { applyMutation, disconnectBank, getBankStatus, getData, RevConflictError, setBankAutoSync, syncBank, type BankStatus } from '../client';
 import { categorizeRows } from '../monthlyWork';
 import { renameBankAccount } from '../mutations';
 import { jsonResult, errorResult } from '../util';
@@ -19,6 +19,7 @@ function bankSummary(s: BankStatus, labels: Record<string, string>) {
     linked: s.linked,
     autoSyncDaily: s.autoSyncDaily,
     connections: s.connections.map((c) => ({
+      id: c.id,
       bank: c.aspsp,
       accounts: c.accounts.map((a) => ({ key: a.key, label: labels[a.key] ?? null, name: a.name ?? a.product ?? null, currency: a.currency ?? null })),
       lastSync: c.lastSync,
@@ -35,7 +36,7 @@ export function registerBankTools(server: McpServer) {
     {
       title: 'Bank sync status',
       description:
-        "The connected banks and their accounts, when each last synced, days left on the consent, whether a re-link is needed, the last syncs, and autoSyncDaily (whether the app syncs by itself once a day). Each account has key, label (the user's own name, set with rename_bank_account; null when none) and name (the bank's own name). The app shows label when set, else name.",
+        "The connected banks (id, for disconnect_bank) and their accounts, when each last synced, days left on the consent, whether a re-link is needed, the last syncs, and autoSyncDaily (whether the app syncs by itself once a day). Each account has key, label (the user's own name, set with rename_bank_account; null when none) and name (the bank's own name). The app shows label when set, else name.",
       inputSchema: {},
       annotations: { title: 'Bank sync status', readOnlyHint: true, openWorldHint: false },
     },
@@ -122,6 +123,30 @@ export function registerBankTools(server: McpServer) {
         /* status unavailable: the stored data still names the known accounts */
       }
       return run((blob) => renameBankAccount(blob, { key, name, knownKeys }));
+    },
+  );
+
+  server.registerTool(
+    'disconnect_bank',
+    {
+      title: 'Disconnect a bank',
+      description:
+        'Settings › bank, «Koble fra»: the app forgets one bank connection (id from get_bank_status), so it no longer syncs; the transactions already stored stay. ' +
+        'This is a server action, not a change to the finance data: it is not in the revision history and undo_change cannot revert it. Linking the bank again needs the user to sign in with BankID in the app. ' +
+        'Set confirm to true only after the user has agreed.',
+      inputSchema: { id: z.string().min(1), confirm: z.literal(true).describe('Must be true: the user has agreed to disconnect the bank.') },
+      annotations: { title: 'Disconnect a bank', readOnlyHint: false, openWorldHint: false, destructiveHint: true, idempotentHint: true },
+    },
+    async ({ id }) => {
+      try {
+        const known = (await getBankStatus()).connections.map((c) => c.id);
+        if (!known.includes(id)) return errorResult(`no bank connection with id "${id}" (see get_bank_status)`);
+        const { removed, status } = await disconnectBank(id);
+        const labels = await getData().then((d) => d.blob.accountLabels ?? {}, () => ({}));
+        return jsonResult({ ok: true, removed, ...bankSummary(status, labels) });
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
     },
   );
 }
