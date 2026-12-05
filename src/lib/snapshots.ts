@@ -98,6 +98,8 @@ export interface SnapshotBalances {
   debts: Debt[];
   otpBalance: number;
   ipsBalance: number;
+  /** Pensjonskapitalbevis. Older snapshots without it read as 0. */
+  pkbBalance: number;
   assumptions?: { savingsTargetPercent: number; growthReturnRate: number; houseGrowthRate: number };
 }
 
@@ -111,6 +113,7 @@ export function snapshotBalances(
   fallbackAssumptions: { savingsTargetPercent: number; growthReturnRate: number; houseGrowthRate: number },
 ): SnapshotBalances {
   const a = base.assets;
+  const pkb = base.pension?.pkbBalance;
   return {
     savingsAccounts: (a.savingsAccounts ?? []).map(s => ({ ...s })),
     bsu: a.bsu ?? 0,
@@ -122,6 +125,7 @@ export function snapshotBalances(
     debts: (base.debts ?? []).map(d => ({ ...d })),
     otpBalance: base.pension?.otpBalance ?? 0,
     ipsBalance: base.pension?.ipsBalance ?? 0,
+    pkbBalance: Number.isFinite(pkb) ? (pkb as number) : 0,
     assumptions: base.assumptions ?? fallbackAssumptions,
   };
 }
@@ -184,7 +188,7 @@ export function buildManualSnapshot(base: BalanceSnapshot, b: SnapshotBalances, 
     // The balance is as of the snapshot's month, whatever date `base` carried.
     homeowner: { ...withoutLegacyBalance(base.homeowner), currentMortgageBalanceAsOf: monthKey },
     transition: { ...withoutLegacyBalance(base.transition), currentHouseValue: b.houseValue },
-    pension: { ...base.pension, otpBalance: b.otpBalance, ipsBalance: b.ipsBalance },
+    pension: { ...base.pension, otpBalance: b.otpBalance, ipsBalance: b.ipsBalance, pkbBalance: b.pkbBalance },
     debts: b.debts,
     assumptions: b.assumptions ?? base.assumptions,
     source: 'manual',

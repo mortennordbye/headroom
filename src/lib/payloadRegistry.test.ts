@@ -44,7 +44,7 @@ const defLoan: LoanData = {
 };
 const defPension: Pension = {
   otpBalance: 9, otpEmployerPct: 9, otpEmployeePct: 9, otpGrowthRate: 9, otpIncludesBonuses: false, otpIncludesOvertime: false,
-  ipsBalance: 9, ipsAnnualContribution: 9, ipsGrowthRate: 9, birthYear: 9, retirementAge: 9,
+  ipsBalance: 9, pkbBalance: 9, ipsAnnualContribution: 9, ipsGrowthRate: 9, birthYear: 9, retirementAge: 9,
   folketrygdBeholdning: 9, folketrygdSingle: true, pensionPayoutYears: 9, afpEligible: false,
   otpAutoPost: false, ipsAutoPost: false,
 };
@@ -83,7 +83,7 @@ const canonicalLoan: LoanData = {
 };
 const canonicalPension: Pension = {
   otpBalance: 100, otpEmployerPct: 6, otpEmployeePct: 1, otpGrowthRate: 4, otpIncludesBonuses: true, otpIncludesOvertime: true, otpJobId: 'j1',
-  ipsBalance: 200, ipsAnnualContribution: 300, ipsGrowthRate: 6, birthYear: 1988, retirementAge: 68,
+  ipsBalance: 200, pkbBalance: 400, ipsAnnualContribution: 300, ipsGrowthRate: 6, birthYear: 1988, retirementAge: 68,
   folketrygdBeholdning: 850000, folketrygdSingle: false, pensionPayoutYears: 12, afpEligible: true,
   otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: '2026-05', ipsLastPostedMonth: '2026-05',
   otpBonusPostedByYear: { '2025': 1200, '2026': 0 },
@@ -385,6 +385,12 @@ describe('payloadRegistry — special-case reads preserved', () => {
     // A partial pension keeps the default for keys it omits.
     const state = roundTrip({ pension: { otpBalance: 500 } as Pension }, false);
     expect(state.pension).toEqual({ ...defPension, otpBalance: 500 });
+  });
+
+  it('pension.pkbBalance round-trips, and an older pension without it gets the default', () => {
+    expect((roundTrip({ pension: { ...defPension, pkbBalance: 74300 } }, false).pension as Pension).pkbBalance).toBe(74300);
+    const { pkbBalance: _omit, ...older } = defPension;
+    expect((roundTrip({ pension: older }, true).pension as Pension).pkbBalance).toBe(defPension.pkbBalance);
   });
 
   it('region only accepts the allow-list', () => {

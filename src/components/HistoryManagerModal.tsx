@@ -305,6 +305,7 @@ function SnapshotEditor({
         ))}
         <NumberRow label={f.otp} value={b.otpBalance} onCommit={v => set({ otpBalance: v })} />
         <NumberRow label={f.ips} value={b.ipsBalance} onCommit={v => set({ ipsBalance: v })} />
+        <NumberRow label={f.pkb} value={b.pkbBalance} onCommit={v => set({ pkbBalance: v })} />
 
         <button
           onClick={() => setAdvancedOpen(o => !o)}

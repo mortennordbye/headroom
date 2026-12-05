@@ -280,12 +280,6 @@ in git and the CHANGELOG, not here.
 ## Pension
 
 - **Foreign pension / IRA / 401k** buckets for users who worked abroad.
-- **PKB is not in the balance history.** `pension.pkbBalance` counts in the pension total and
-  the projections, and snapshots copy it, but the history chart series, the history editor and
-  the onboarding pension step read only OTP and IPS. **Why deferred**: kept the holdings import
-  change to the live figures. **Unblock**: add a `pkb` series and a PKB row to the history
-  editor. **Where**: `src/lib/snapshotSeries.ts`, `src/lib/snapshots.ts`,
-  `src/components/HistoryManagerModal.tsx`, `src/lib/onboarding.ts`.
 
 ## Holdings import
 
