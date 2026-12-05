@@ -658,3 +658,70 @@ describe('bank tools through the MCP protocol', () => {
     }
   });
 });
+
+describe('budget tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+
+  // Compared with the stored blob, not the fixture: earlier tests leave bank rows
+  // that the server's reconcile keeps through a reseed.
+  it('a savings transfer moved to a savings account reads back, touches only savings, and undo reverts it', async () => {
+    const before = await getBlob();
+    const r = await call<{ rev: number }>('update_savings_transfer', { id: 's1', destinationKind: 'savingsAccount', savingsAccountId: 's1' });
+    const read = await call<{ savingsTransfers: { id: string; destinationKind: string; savingsAccountId?: string; lastPostedMonth?: string }[] }>('get_assets_and_debts');
+    expect(read.savingsTransfers[0]).toMatchObject({ id: 's1', destinationKind: 'savingsAccount', savingsAccountId: 's1' });
+    expect(read.savingsTransfers[0].lastPostedMonth).toMatch(/^\d{4}-\d{2}$/);
+    const stored = await getBlob();
+    expect({ ...stored, savings: before.savings }).toEqual(before);
+    await call('undo_change', { rev: r.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('null clears a fixed-expense category and a transaction category, and undo reverts both', async () => {
+    const before = await getBlob();
+    const fx = await call<{ rev: number }>('update_fixed_expense', { id: 'f4', category: null, destinationKind: 'debt', debtId: 'd1' });
+    const tx = await call<{ rev: number }>('update_transaction', { id: 't1', category: null, segment: 'oneOff' });
+    const stored = await getBlob();
+    const f4 = stored.fixedExpenses.find((e) => e.id === 'f4')!;
+    expect(f4).toMatchObject({ destinationKind: 'debt', debtId: 'd1' });
+    // A new link stamps the current month, so the first move is next month.
+    expect(f4.lastPostedMonth).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+    expect('category' in f4).toBe(false);
+    const t1 = stored.dailyTransactions.find((t) => t.id === 't1')!;
+    expect(t1.segment).toBe('oneOff');
+    expect('category' in t1).toBe(false);
+    await call('undo_change', { rev: tx.rev });
+    await call('undo_change', { rev: fx.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('allocation rows and month adjustments are listed by the read tools', async () => {
+    await call('update_savings_allocation', { id: 'a2', destinationKind: 'bufferAccount' });
+    await expect(call('set_savings_month_override', { month: '2098-13', amount: 0 })).rejects.toThrow();
+    await call('set_savings_month_override', { month: '2098-12', amount: 0 });
+    const read = await call<{ savingsAllocations: unknown[] }>('get_assets_and_debts');
+    expect(read.savingsAllocations).toEqual([
+      { id: 'a1', percent: 60, destinationKind: 'portfolio' },
+      { id: 'a2', percent: 40, destinationKind: 'bufferAccount' },
+    ]);
+    const budget = await call<{ savingsMonthAdjustments: Record<string, number> }>('get_budget_summary');
+    expect(budget.savingsMonthAdjustments).toEqual({ '2099-01': 1000, '2098-12': 0 });
+  });
+});

@@ -80,6 +80,12 @@ export function fullFixture(): ExportPayload {
     savings: [
       { id: 's1', name: 'Emergency fund', amount: 2000, mode: 'amount', destinationKind: 'bufferAccount' },
     ],
+    savingsAllocations: [
+      { id: 'a1', percent: 60, destinationKind: 'portfolio' },
+      { id: 'a2', percent: 40, destinationKind: 'savingsAccount', savingsAccountId: 's1' },
+    ],
+    // Far in the future, so no derivation that reads today's month sees it.
+    savingsMonthOverrides: { '2099-01': 1000 },
     dailyTransactions: [
       { id: 't1', date: '2026-06-03', description: 'Grocery store', amount: 5000, category: 'groceries', kind: 'expense' },
       { id: 't2', date: '2026-06-10', description: 'Restaurant', amount: 2000, category: 'dining', kind: 'expense' },

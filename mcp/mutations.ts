@@ -16,7 +16,11 @@
 // - deleteFixedExpense on a paydown expense that another expense on the same
 //   loan hasn't caught up with also records its stamp in
 //   `assets.departedPaydowns`, as FinanceContext's setFixedExpenses does, so
-//   the months it paid aren't charged interest again.
+//   the months it paid aren't charged interest again. updateFixedExpense does
+//   the same when an expense's loan link is cleared or moved.
+// - setSavingsMonthOverride on the current month corrects the balances (in
+//   `assets`) and `postedAmount` (in `savings`) of transfers that already
+//   posted, as FinanceContext.setSavingsMonthOverride does.
 // - setCoOwners also rewrites the co-owners stored in `balanceSnapshots`, as
 //   FinanceContext.setCoOwners does, so history shows the share in force each month.
 //
@@ -39,16 +43,35 @@ import type {
   SalaryChangeType,
   BonusEntry,
   BonusType,
+  Saving,
+  SavingMode,
+  SavingDestinationKind,
+  ExpenseDestinationKind,
+  AllocationDestinationKind,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
 import { birthYearFrom } from '../src/lib/profile';
-import { osloMonthKey } from '../src/lib/date';
+import { osloMonthKey, addMonthsKey } from '../src/lib/date';
+import {
+  resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows,
+} from '../src/lib/savingsRate';
+import { sizeAllocation } from '../src/lib/allocationSync';
+import { planPaydownTotal, type SavingsAllocation } from '../src/lib/savingsAllocation';
+import { markGainReview } from '../src/lib/gainReview';
+import { bsuDepositedAfterPosting } from '../src/lib/bsu';
+import type { TransactionSegment } from '../src/lib/segments';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
-import { rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
+import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
-import { recordDepartedPaydowns } from '../src/lib/automation';
+import {
+  recordDepartedPaydowns,
+  paydownStampOnSave,
+  computeAutomationPostings,
+  type AutomationRule,
+  type AutomationState,
+} from '../src/lib/automation';
 import {
   sanitizeCompanyModel,
   quickReplacesHandEdits,
@@ -157,9 +180,97 @@ export function updateGoal(
   return changes;
 }
 
+export const EXPENSE_DESTINATIONS: readonly ExpenseDestinationKind[] = ['mortgage', 'debt'];
+export type MortgagePaymentScope = NonNullable<FixedExpense['mortgagePaymentScope']>;
+
+/** The fields that tie a fixed expense to its transactions and to a loan. */
+export interface ExpenseLinkFields {
+  /** Merchant/text pattern; null or blank clears it. */
+  match?: string | null;
+  /** The loan this expense pays down; null clears the link. */
+  destinationKind?: ExpenseDestinationKind | null;
+  debtId?: string;
+  mortgagePaymentScope?: MortgagePaymentScope;
+  automationPaused?: boolean;
+}
+
+/** Set `key` on a row, or remove it when the value is undefined (no undefined in the blob). */
+function setOpt<T extends object, K extends keyof T>(row: T, key: K, value: T[K] | undefined): void {
+  if (value === undefined) delete row[key];
+  else row[key] = value;
+}
+
+/** Every top-level field of a row that differs between before and after. */
+function rowChanges<T extends object>(path: string, id: string, before: T, after: T): FieldChange[] {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])] as (keyof T)[];
+  return keys
+    .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+    .map((k) => diff(`${path}[${id}].${String(k)}`, before[k] ?? null, after[k] ?? null));
+}
+
+/**
+ * Apply the loan-link fields to `next` as ExpenseDialog's submit does. The
+ * automation stamp comes from paydownStampOnSave: a new loan, or a resume from
+ * a pause, stamps the current month without paying, so the first move is next
+ * month and no month the balance already includes is posted again.
+ */
+function applyExpenseLink(
+  blob: ExportPayload,
+  prev: FixedExpense | undefined,
+  next: FixedExpense,
+  args: ExpenseLinkFields,
+  monthKey: string,
+): void {
+  if (args.match !== undefined) setOpt(next, 'match', args.match?.trim() || undefined);
+  const linkGiven = args.destinationKind !== undefined || args.debtId !== undefined
+    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined;
+  if (!linkGiven) return;
+
+  let kind = prev?.destinationKind;
+  let debtId = prev?.debtId;
+  if (args.destinationKind !== undefined) {
+    kind = args.destinationKind ?? undefined;
+    if (kind === 'debt' && !args.debtId) throw new Error('debtId is required when destinationKind is "debt"');
+    if (kind !== 'debt' && args.debtId !== undefined) throw new Error('debtId needs destinationKind "debt"');
+    debtId = kind === 'debt' ? args.debtId : undefined;
+  } else if (args.debtId !== undefined) {
+    if (kind !== 'debt') throw new Error('debtId needs destinationKind "debt"');
+    debtId = args.debtId;
+  }
+  if (kind !== prev?.destinationKind || debtId !== prev?.debtId) {
+    // The loans the dialog offers: the mortgage outside first-buyer mode, and every debt.
+    if (kind === 'mortgage' && (blob.housingMode ?? 'first_buyer') === 'first_buyer') {
+      throw new Error('there is no mortgage to pay down while housingMode is "first_buyer"');
+    }
+    if (kind === 'debt' && !(blob.debts ?? []).some((d) => d.id === debtId)) throw new Error(`no debt with id "${debtId}"`);
+  }
+  if (!kind && args.automationPaused !== undefined) throw new Error('automationPaused needs a destinationKind');
+  if (args.mortgagePaymentScope !== undefined && kind !== 'mortgage') {
+    throw new Error('mortgagePaymentScope needs destinationKind "mortgage"');
+  }
+
+  const paused = kind ? (args.automationPaused ?? !!prev?.automationPaused) : false;
+  // The dialog offers the scope only while co-owners carry part of the loan;
+  // without them it keeps whatever the expense had.
+  const scopeShown = ownershipShares(blob.assets).debt < 1;
+  const scope = kind !== 'mortgage' ? undefined
+    : scopeShown ? (args.mortgagePaymentScope ?? prev?.mortgagePaymentScope) : prev?.mortgagePaymentScope;
+  const stamp = paydownStampOnSave(
+    prev, { destinationKind: kind, debtId, automationPaused: paused || undefined }, monthKey, blob.fixedExpenses ?? [],
+  );
+  setOpt(next, 'destinationKind', kind);
+  setOpt(next, 'debtId', debtId);
+  // 'whole' is the default and is stored as absent, as the dialog does.
+  setOpt(next, 'mortgagePaymentScope', scope === 'myShare' ? 'myShare' : undefined);
+  setOpt(next, 'automationPaused', paused || undefined);
+  setOpt(next, 'lastPostedMonth', stamp.lastPostedMonth);
+  setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
+}
+
 export function addFixedExpense(
   blob: ExportPayload,
-  args: { id: string; name: string; amount: number; type?: ExpenseType; category?: CategoryKey },
+  args: { id: string; name: string; amount: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
+  monthKey = osloMonthKey(),
 ): FieldChange[] {
   const expense: FixedExpense = {
     id: args.id,
@@ -168,29 +279,45 @@ export function addFixedExpense(
     ...(args.type ? { type: args.type } : {}),
     ...(args.category ? { category: args.category } : {}),
   };
+  applyExpenseLink(blob, undefined, expense, args, monthKey);
   blob.fixedExpenses = [...(blob.fixedExpenses ?? []), expense];
   return [diff(`fixedExpenses[${expense.id}]`, null, expense)];
 }
 
+/**
+ * Change an expense as the edit dialog does. category/match null clears them;
+ * destinationKind null clears the loan link. A changed loan link restamps the
+ * automation (see applyExpenseLink), and an expense that leaves a loan keeps its
+ * stamp in `assets.departedPaydowns`, as FinanceContext's setter does.
+ */
 export function updateFixedExpense(
   blob: ExportPayload,
-  args: { id: string; name?: string; amount?: number; type?: ExpenseType; category?: CategoryKey },
+  args: {
+    id: string; name?: string; amount?: number; type?: ExpenseType; category?: CategoryKey | null;
+  } & ExpenseLinkFields,
+  monthKey = osloMonthKey(),
 ): FieldChange[] {
-  const { id, ...fields } = args;
-  const expenses = [...(blob.fixedExpenses ?? [])];
+  const { id } = args;
+  const prevList = blob.fixedExpenses ?? [];
+  const expenses = [...prevList];
   const idx = expenses.findIndex((e) => e.id === id);
   if (idx === -1) throw new Error(`no fixed expense with id "${id}"`);
   const before = expenses[idx];
-  const after = { ...before };
-  const changes: FieldChange[] = [];
-  for (const [k, v] of Object.entries(fields)) {
-    if (v === undefined) continue;
-    const key = k as keyof FixedExpense;
-    changes.push(diff(`fixedExpenses[${id}].${k}`, before[key], v));
-    (after[key] as unknown) = v;
-  }
+  const after: FixedExpense = { ...before };
+  if (args.name !== undefined) after.name = args.name;
+  if (args.amount !== undefined) after.amount = args.amount;
+  if (args.type !== undefined) after.type = args.type;
+  if (args.category !== undefined) setOpt(after, 'category', args.category ?? undefined);
+  applyExpenseLink(blob, before, after, args, monthKey);
   expenses[idx] = after;
   blob.fixedExpenses = expenses;
+  const changes = rowChanges('fixedExpenses', id, before, after);
+  const departedBefore = blob.assets.departedPaydowns;
+  const departedAfter = recordDepartedPaydowns(departedBefore, prevList, expenses);
+  if (departedAfter !== departedBefore) {
+    blob.assets = { ...blob.assets, departedPaydowns: departedAfter };
+    changes.push(diff('assets.departedPaydowns', departedBefore ?? null, departedAfter));
+  }
   return changes;
 }
 
@@ -305,10 +432,20 @@ export function deleteFixedExpense(blob: ExportPayload, args: { id: string }): F
 export const BANK_ID_PREFIX = 'eb-';
 export type TransactionKind = NonNullable<DailyTransaction['kind']>;
 
+/** A one-off only makes sense for money going out (EditTransactionModal). */
+function checkSegment(kind: TransactionKind, segment: TransactionSegment | undefined) {
+  if (kind === 'income' && segment === 'oneOff') throw new Error('segment "oneOff" is only for expenses, not income');
+}
+
 export function addTransaction(
   blob: ExportPayload,
-  args: { id: string; date: string; description: string; amount: number; category?: CategoryKey; kind?: TransactionKind },
+  args: {
+    id: string; date: string; description: string; amount: number; category?: CategoryKey; kind?: TransactionKind;
+    segment?: TransactionSegment;
+  },
 ): FieldChange[] {
+  const kind = args.kind ?? 'expense';
+  checkSegment(kind, args.segment);
   // Same shape the Budget page's add-transaction modal writes.
   const tx: DailyTransaction = {
     id: args.id,
@@ -316,23 +453,52 @@ export function addTransaction(
     description: args.description,
     amount: args.amount,
     ...(args.category ? { category: args.category, categorySource: 'manual' as const } : {}),
-    kind: args.kind ?? 'expense',
+    kind,
+    ...(args.segment ? { segment: args.segment } : {}),
   };
   blob.dailyTransactions = [...(blob.dailyTransactions ?? []), tx];
   return [diff(`dailyTransactions[${tx.id}]`, null, tx)];
 }
 
+/**
+ * Change a transaction as the edit modal does. A category set by hand is marked
+ * manual so re-sync and the rule engine never overwrite it; category null makes
+ * the row uncategorized again (and drops the manual mark). segment null makes it
+ * ordinary spending again; a row turned into income loses a "oneOff" segment.
+ */
 export function updateTransaction(
   blob: ExportPayload,
-  args: { id: string; date?: string; description?: string; amount?: number; category?: CategoryKey; kind?: TransactionKind },
+  args: {
+    id: string; date?: string; description?: string; amount?: number; category?: CategoryKey | null;
+    kind?: TransactionKind; segment?: TransactionSegment | null;
+  },
 ): FieldChange[] {
-  const { id, ...fields } = args;
-  // A category set by hand is marked manual so re-sync and the rule engine never
-  // overwrite it (the edit modal does the same).
-  const patch = args.category !== undefined ? { ...fields, categorySource: 'manual' as const } : fields;
-  const { list, changes } = patchById(blob.dailyTransactions ?? [], id, patch, 'dailyTransactions', 'transaction');
+  const { id } = args;
+  const list = [...(blob.dailyTransactions ?? [])];
+  const idx = list.findIndex((t) => t.id === id);
+  if (idx === -1) throw new Error(`no transaction with id "${id}"`);
+  const given = (['date', 'description', 'amount', 'category', 'kind', 'segment'] as const).some((k) => args[k] !== undefined);
+  if (!given) throw new Error('no transaction fields provided');
+  const before = list[idx];
+  const after: DailyTransaction = { ...before };
+  if (args.date !== undefined) after.date = args.date;
+  if (args.description !== undefined) after.description = args.description;
+  if (args.amount !== undefined) after.amount = args.amount;
+  if (args.kind !== undefined) after.kind = args.kind;
+  if (args.category !== undefined) {
+    setOpt(after, 'category', args.category ?? undefined);
+    setOpt(after, 'categorySource', args.category ? 'manual' : undefined);
+  }
+  const kind = after.kind ?? 'expense';
+  if (args.segment !== undefined) {
+    checkSegment(kind, args.segment ?? undefined);
+    setOpt(after, 'segment', args.segment ?? undefined);
+  } else if (kind === 'income' && after.segment === 'oneOff') {
+    delete after.segment;
+  }
+  list[idx] = after;
   blob.dailyTransactions = list;
-  return changes;
+  return rowChanges('dailyTransactions', id, before, after);
 }
 
 /**
@@ -360,6 +526,396 @@ export function deleteTransaction(blob: ExportPayload, args: { id: string }): Fi
       changes.push(diff('deletedBankTombstones', tombBefore, tombAfter));
     }
   }
+  return changes;
+}
+
+// ── Savings transfers, month adjustments and the allocation plan ────────────
+
+export const SAVING_DESTINATIONS: readonly SavingDestinationKind[] = ['bufferAccount', 'portfolio', 'bsu', 'savingsAccount'];
+export const SAVING_MODES: readonly SavingMode[] = ['amount', 'percent', 'rest'];
+export const ALLOCATION_DESTINATIONS: readonly AllocationDestinationKind[] = [...SAVING_DESTINATIONS, ...EXPENSE_DESTINATIONS];
+export type AllocationMode = NonNullable<SavingsAllocation['mode']>;
+export const ALLOCATION_MODES: readonly AllocationMode[] = ['percent', 'amount', 'rest'];
+
+/**
+ * What a percent or rest saving is sized against: this month's net income (the
+ * caller resolves it, see derive.effectiveIncome) and the month it is.
+ */
+export interface SavingsMonth {
+  monthKey: string;
+  income: number;
+}
+
+/**
+ * Check a destination against the targets the dialogs offer. A used BSU, a
+ * revolving debt and the mortgage of a first-time buyer stay valid only on a
+ * row that already points at them (`prev`), as the selects keep them.
+ */
+function checkDestination(
+  blob: ExportPayload,
+  dest: { destinationKind: AllocationDestinationKind; savingsAccountId?: string; debtId?: string },
+  prev?: { destinationKind: AllocationDestinationKind; savingsAccountId?: string; debtId?: string },
+) {
+  const kind = dest.destinationKind;
+  if (kind !== 'savingsAccount' && dest.savingsAccountId !== undefined) throw new Error('savingsAccountId needs destinationKind "savingsAccount"');
+  if (kind !== 'debt' && dest.debtId !== undefined) throw new Error('debtId needs destinationKind "debt"');
+  if (prev && prev.destinationKind === kind && prev.savingsAccountId === dest.savingsAccountId && prev.debtId === dest.debtId) return;
+  if (kind === 'savingsAccount') {
+    if (!dest.savingsAccountId) throw new Error('savingsAccountId is required when destinationKind is "savingsAccount"');
+    if (!(blob.assets.savingsAccounts ?? []).some((a) => a.id === dest.savingsAccountId)) {
+      throw new Error(`no savings account with id "${dest.savingsAccountId}"`);
+    }
+  }
+  if (kind === 'bsu' && blob.assets.bsuUsed) throw new Error('the BSU is used (closed), so nothing can be saved to it');
+  if (kind === 'mortgage' && (blob.housingMode ?? 'first_buyer') === 'first_buyer') {
+    throw new Error('there is no mortgage to pay down while housingMode is "first_buyer"');
+  }
+  if (kind === 'debt') {
+    if (!dest.debtId) throw new Error('debtId is required when destinationKind is "debt"');
+    const debt = (blob.debts ?? []).find((d) => d.id === dest.debtId);
+    if (!debt) throw new Error(`no debt with id "${dest.debtId}"`);
+    if (debt.revolving) throw new Error('a revolving debt is cleared every month, so it is no place to send savings');
+  }
+}
+
+/** The savings resolved to this month's kroner, as the dialog and the budget size them. */
+function resolveSavings(blob: ExportPayload, savings: Saving[], month: SavingsMonth): Saving[] {
+  const fixed = blob.fixedExpenses ?? [];
+  return resolveSavingsAmounts(
+    savings,
+    savingsBase(month.income, fixed),
+    blob.savingsTargetPercent ?? 20,
+    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts, blob.housingMode ?? 'first_buyer'),
+  );
+}
+
+export interface SavingFields {
+  name?: string;
+  mode?: SavingMode;
+  amount?: number;
+  percent?: number;
+  destinationKind?: SavingDestinationKind;
+  savingsAccountId?: string;
+  paused?: boolean;
+}
+
+/**
+ * Build the saving the dialog saves from `prev` (absent when adding) and the
+ * given fields. Stored `amount` is this month's kroner also for a percent or
+ * rest saving, so an export still shows a real figure.
+ */
+function buildSaving(
+  blob: ExportPayload,
+  id: string,
+  prev: Saving | undefined,
+  args: SavingFields,
+  month: SavingsMonth,
+): Saving {
+  const savings = blob.savings ?? [];
+  const name = (args.name ?? prev?.name ?? '').trim();
+  if (!name) throw new Error('name must not be blank');
+  const mode = args.mode ?? prev?.mode ?? 'amount';
+  const paused = args.paused ?? !!prev?.paused;
+  // What the saving moves now, carried across a change of unit as the dialog
+  // does: sized with the new pause state (draftSavingsRows), so a resumed rest
+  // row carries what it will move, not the stale kroner of its pause.
+  const nowAmount = prev
+    ? (resolveSavings(blob, draftSavingsRows(savings, prev, id, { ...prev, paused }), month)
+      .find((s) => s.id === id)?.amount ?? prev.amount)
+    : 0;
+
+  let amount = args.amount ?? (prev ? nowAmount : undefined);
+  let percent = args.percent ?? (mode === 'percent' && prev?.mode === 'percent' ? prev.percent : undefined);
+  if (mode === 'percent' && percent === undefined && prev) {
+    percent = percentOfSavingsBase(nowAmount, savingsBase(month.income, blob.fixedExpenses ?? []));
+  }
+  if (mode === 'amount' && !(amount !== undefined && amount > 0)) throw new Error('amount must be above 0 when mode is "amount"');
+  if (mode === 'percent' && !(percent !== undefined && percent > 0)) throw new Error('percent must be above 0 when mode is "percent"');
+  if (mode !== 'amount' && args.amount !== undefined) throw new Error('amount is only set when mode is "amount"');
+  if (mode !== 'percent' && args.percent !== undefined) throw new Error('percent is only set when mode is "percent"');
+
+  const destinationKind = args.destinationKind ?? prev?.destinationKind;
+  if (!destinationKind) throw new Error('destinationKind is required');
+  let savingsAccountId = args.destinationKind !== undefined ? args.savingsAccountId : (args.savingsAccountId ?? prev?.savingsAccountId);
+  if (args.destinationKind === undefined && args.savingsAccountId !== undefined && destinationKind !== 'savingsAccount') {
+    throw new Error('savingsAccountId needs destinationKind "savingsAccount"');
+  }
+  checkDestination(blob, { destinationKind, savingsAccountId }, prev);
+  if (destinationKind !== 'savingsAccount') savingsAccountId = undefined;
+
+  // A new destination, a new saving or a resume stamps the current month, so
+  // the first move is next month and paused months are never back-posted. A
+  // restamp moved nothing, so there is no posted amount to correct later.
+  const sameDest = prev?.destinationKind === destinationKind && prev?.savingsAccountId === savingsAccountId;
+  const keepStamp = sameDest && !(prev?.paused && !paused);
+
+  const row: Saving = { ...(prev ?? {}), id, name, amount: 0, mode, destinationKind };
+  setOpt(row, 'percent', mode === 'percent' ? percent : undefined);
+  setOpt(row, 'savingsAccountId', savingsAccountId);
+  setOpt(row, 'paused', paused || undefined);
+  setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
+  setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
+  if (mode === 'amount') {
+    row.amount = amount!;
+  } else {
+    // A paused rest row takes no share; it keeps the kroner it had.
+    const draft = { ...row, amount: prev?.amount ?? 0 };
+    const list = prev ? savings.map((s) => (s.id === id ? draft : s)) : [...savings, draft];
+    amount = resolveSavings(blob, list, month).find((s) => s.id === id)?.amount ?? 0;
+    row.amount = amount;
+  }
+  return row;
+}
+
+/**
+ * Add a recurring savings transfer, as the Budget page's saving dialog does. A
+ * `bufferTargetAmount` makes it a buffer builder (BufferBuilderDialog): a fixed
+ * amount to the buffer account that removes itself once the buffer reaches it.
+ */
+export function addSavingsTransfer(
+  blob: ExportPayload,
+  args: SavingFields & { id: string; name: string; destinationKind: SavingDestinationKind; bufferTargetAmount?: number },
+  month: SavingsMonth,
+): FieldChange[] {
+  if (args.bufferTargetAmount !== undefined) {
+    if (args.destinationKind !== 'bufferAccount' || (args.mode ?? 'amount') !== 'amount') {
+      throw new Error('bufferTargetAmount needs destinationKind "bufferAccount" and mode "amount"');
+    }
+    if (!(args.bufferTargetAmount > (blob.assets.bufferAccount ?? 0))) {
+      throw new Error('bufferTargetAmount must be above the current buffer account balance');
+    }
+  }
+  const row = buildSaving(blob, args.id, undefined, args, month);
+  if (args.bufferTargetAmount !== undefined) row.bufferTargetAmount = args.bufferTargetAmount;
+  blob.savings = [...(blob.savings ?? []), row];
+  return [diff(`savings[${row.id}]`, null, row)];
+}
+
+/** Change a savings transfer as the saving dialog does. Only given fields change. */
+export function updateSavingsTransfer(
+  blob: ExportPayload,
+  args: SavingFields & { id: string },
+  month: SavingsMonth,
+): FieldChange[] {
+  const { id, ...fields } = args;
+  if (Object.values(fields).every((v) => v === undefined)) throw new Error('no savings transfer fields provided');
+  const list = [...(blob.savings ?? [])];
+  const idx = list.findIndex((s) => s.id === id);
+  if (idx === -1) throw new Error(`no savings transfer with id "${id}"`);
+  const before = list[idx];
+  const after = buildSaving(blob, id, before, fields, month);
+  list[idx] = after;
+  blob.savings = list;
+  return rowChanges('savings', id, before, after);
+}
+
+export function deleteSavingsTransfer(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.savings ?? [], args.id, 'savings', 'savings transfer');
+  blob.savings = list;
+  return changes;
+}
+
+/**
+ * Set (or with null, clear) what the savings transfers move in one month, as
+ * FinanceContext.setSavingsMonthOverride does: whole kroner, at least 0. A past
+ * month is recorded and read-only. When the current month's transfers already
+ * posted, the balances they moved are corrected by the difference, so money not
+ * saved never shows in a balance (this also writes `assets` and the transfers'
+ * `postedAmount`).
+ */
+export function setSavingsMonthOverride(
+  blob: ExportPayload,
+  args: { month: string; amount: number | null },
+  month: SavingsMonth,
+): FieldChange[] {
+  const nowKey = month.monthKey;
+  if (args.month < nowKey) throw new Error(`${args.month} is a recorded month and can no longer be adjusted`);
+  const next = args.amount === null ? undefined : Math.max(0, Math.round(args.amount));
+  const overrides = blob.savingsMonthOverrides ?? {};
+  const current = overrides[args.month];
+  if (current === next) return [];
+  const out = { ...overrides };
+  if (next === undefined) delete out[args.month];
+  else out[args.month] = next;
+  blob.savingsMonthOverrides = out;
+  const changes = [diff(`savingsMonthOverrides.${args.month}`, current ?? null, next ?? null)];
+  if (args.month !== nowKey) return changes;
+
+  const savings = blob.savings ?? [];
+  const fixed = blob.fixedExpenses ?? [];
+  const target = resolveSavingsForMonth(
+    savings,
+    savingsBase(month.income, fixed),
+    blob.savingsTargetPercent ?? 20,
+    next,
+    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts, blob.housingMode ?? 'first_buyer'),
+  );
+  const corrections: AutomationRule[] = [];
+  const nowMoved: Record<string, number> = {};
+  savings.forEach((sv, i) => {
+    if (sv.paused || sv.lastPostedMonth !== nowKey || sv.postedAmount === undefined) return;
+    nowMoved[sv.id] = target[i].amount;
+    const delta = target[i].amount - sv.postedAmount;
+    if (delta === 0) return;
+    corrections.push({
+      id: sv.id, name: sv.name, amount: delta,
+      targetKind: sv.destinationKind, savingsAccountId: sv.savingsAccountId,
+      startMonth: nowKey, lastPostedMonth: addMonthsKey(nowKey, -1),
+    });
+  });
+  if (corrections.length) {
+    const a = blob.assets;
+    // Only savings targets post here: the loan fields of the state are unused.
+    const state: AutomationState = {
+      savings: Object.fromEntries((a.savingsAccounts ?? []).map((s) => [s.id, s.balance])),
+      scalars: {
+        bufferAccount: a.bufferAccount, portfolio: a.portfolio, bsu: a.bsu,
+        pensionOtp: blob.pension?.otpBalance ?? 0, pensionIps: blob.pension?.ipsBalance ?? 0,
+      },
+      mortgage: 0,
+      mortgageRate: 0,
+      coOwners: a.coOwners,
+      debts: {},
+      housingMode: blob.housingMode ?? 'first_buyer',
+      bsuUsed: a.bsuUsed,
+    };
+    // Applied as FinanceContext.applyPostingBalances does for these targets.
+    let assets = { ...a };
+    for (const p of computeAutomationPostings(corrections, state, nowKey)) {
+      if (p.noChange) continue;
+      if (p.targetKind === 'savingsAccount' && p.savingsAccountId) {
+        assets.savingsAccounts = (assets.savingsAccounts ?? []).map((s) => (s.id === p.savingsAccountId ? { ...s, balance: p.newBalance } : s));
+      } else if (p.targetKind === 'bufferAccount') {
+        assets.bufferAccount = p.newBalance;
+      } else if (p.targetKind === 'portfolio') {
+        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio) };
+      } else if (p.targetKind === 'bsu') {
+        const deposited = bsuDepositedAfterPosting(assets.bsuTotalDeposited, assets.bsu, p.newBalance);
+        assets = { ...assets, bsu: p.newBalance, ...(deposited !== undefined ? { bsuTotalDeposited: deposited } : {}) };
+      }
+    }
+    for (const key of Object.keys(assets) as (keyof Assets)[]) {
+      if (JSON.stringify(a[key]) !== JSON.stringify(assets[key])) changes.push(diff(`assets.${key}`, a[key] ?? null, assets[key]));
+    }
+    blob.assets = assets;
+  }
+  if (Object.keys(nowMoved).length) {
+    const before = savings;
+    blob.savings = savings.map((sv) => (sv.id in nowMoved ? { ...sv, postedAmount: nowMoved[sv.id] } : sv));
+    blob.savings.forEach((sv, i) => changes.push(...rowChanges('savings', sv.id, before[i], sv)));
+  }
+  return changes;
+}
+
+export interface AllocationFields {
+  destinationKind?: AllocationDestinationKind;
+  savingsAccountId?: string;
+  debtId?: string;
+  mode?: AllocationMode;
+  percent?: number;
+  amount?: number;
+}
+
+/**
+ * Add a row to the savings-target split (`savingsAllocations`), as the
+ * allocation panel does. A plan only: it moves no money until the user turns
+ * it into transfers in the app.
+ */
+export function addSavingsAllocation(
+  blob: ExportPayload,
+  args: AllocationFields & { id: string; destinationKind: AllocationDestinationKind },
+): FieldChange[] {
+  const mode = args.mode ?? 'percent';
+  checkDestination(blob, args);
+  if (mode === 'amount' && args.amount === undefined) throw new Error('amount is required when mode is "amount"');
+  if (mode !== 'amount' && args.amount !== undefined) throw new Error('amount is only set when mode is "amount"');
+  if (mode === 'rest' && args.percent !== undefined) throw new Error('a "rest" row takes no percent');
+  const row: SavingsAllocation = {
+    id: args.id,
+    percent: args.percent ?? 0,
+    ...(args.mode ? { mode: args.mode } : {}),
+    ...(mode === 'amount' ? { amount: args.amount } : {}),
+    destinationKind: args.destinationKind,
+    ...(args.savingsAccountId ? { savingsAccountId: args.savingsAccountId } : {}),
+    ...(args.debtId ? { debtId: args.debtId } : {}),
+  };
+  blob.savingsAllocations = [...(blob.savingsAllocations ?? []), row];
+  return [diff(`savingsAllocations[${row.id}]`, null, row)];
+}
+
+/**
+ * Change an allocation row as the panel does: a new destination replaces the
+ * old ids. A mode change keeps what the row moves now: to "amount" it pins the
+ * row's current kroner, to "percent" it takes the share that moves the same
+ * kroner, and leaving "amount" drops the kroner. An explicit amount or percent
+ * wins. A row that is not counted (sized at 0 kr) only changes its mode.
+ */
+export function updateSavingsAllocation(
+  blob: ExportPayload,
+  args: AllocationFields & { id: string },
+  month: SavingsMonth,
+): FieldChange[] {
+  const { id, ...fields } = args;
+  if (Object.values(fields).every((v) => v === undefined)) throw new Error('no savings allocation fields provided');
+  const list = [...(blob.savingsAllocations ?? [])];
+  const idx = list.findIndex((a) => a.id === id);
+  if (idx === -1) throw new Error(`no savings allocation with id "${id}"`);
+  const before = list[idx];
+  const after: SavingsAllocation = { ...before };
+  if (args.destinationKind !== undefined || args.savingsAccountId !== undefined || args.debtId !== undefined) {
+    const kind = args.destinationKind ?? before.destinationKind;
+    const dest = {
+      destinationKind: kind,
+      savingsAccountId: args.destinationKind !== undefined || args.savingsAccountId !== undefined ? args.savingsAccountId : before.savingsAccountId,
+      debtId: args.destinationKind !== undefined || args.debtId !== undefined ? args.debtId : before.debtId,
+    };
+    if (kind !== 'savingsAccount' && args.destinationKind === undefined && args.savingsAccountId !== undefined) {
+      throw new Error('savingsAccountId needs destinationKind "savingsAccount"');
+    }
+    if (kind !== 'debt' && args.destinationKind === undefined && args.debtId !== undefined) {
+      throw new Error('debtId needs destinationKind "debt"');
+    }
+    checkDestination(blob, dest, before);
+    after.destinationKind = kind;
+    setOpt(after, 'savingsAccountId', dest.savingsAccountId);
+    setOpt(after, 'debtId', dest.debtId);
+  }
+  const mode = args.mode ?? before.mode ?? 'percent';
+  if (mode !== 'amount' && args.amount !== undefined) throw new Error('amount is only set when mode is "amount"');
+  if (mode === 'rest' && args.percent !== undefined) throw new Error('a "rest" row takes no percent');
+  if (args.mode !== undefined) {
+    // As the panel's mode toggle: carry the row's current figure across, so
+    // switching unit never changes what is saved. The row as sized now, with
+    // the same sizing the panel shows (this month's income, the live fixed
+    // expenses, the base target percent).
+    const plan = sizeAllocation(
+      blob.savingsAllocations ?? [], month.income, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
+      undefined, blob.debts, blob.housingMode ?? 'first_buyer',
+    ).plan;
+    const row = plan.rows.find((r) => r.id === id);
+    after.mode = args.mode;
+    if (row && !row.excluded) {
+      // A row sized at 0 kr because it isn't counted keeps its stored figures.
+      setOpt(after, 'amount', args.mode === 'amount' ? row.amount : undefined);
+      if (args.mode === 'percent' && args.mode !== (before.mode ?? 'percent')) {
+        // A fixed row's own kroner were taken off the top, so they rejoin the
+        // pool it becomes a share of (the panel's percentFor).
+        const pool = plan.shareTarget + (before.mode === 'amount' ? row.amount : 0);
+        if (pool > 0) after.percent = Math.round((row.amount / pool) * 1000) / 10;
+      }
+    }
+  }
+  if (args.amount !== undefined) after.amount = args.amount;
+  if (args.percent !== undefined) after.percent = args.percent;
+  if (mode === 'amount' && after.amount === undefined) throw new Error('amount is required when mode is "amount"');
+  list[idx] = after;
+  blob.savingsAllocations = list;
+  return rowChanges('savingsAllocations', id, before, after);
+}
+
+export function deleteSavingsAllocation(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.savingsAllocations ?? [], args.id, 'savingsAllocations', 'savings allocation');
+  blob.savingsAllocations = list;
   return changes;
 }
 
