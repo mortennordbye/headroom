@@ -141,6 +141,13 @@ in git and the CHANGELOG, not here.
   guarded money maths. **Unblock**: a plan picture for how a job change shows on the Salary page,
   then split the base per job in `feriepenger.ts` with tests. **Where**: `feriepengerSurplus` in
   `src/lib/feriepenger.ts`, `holidaySurplus` in `mcp/derive.ts`, `src/pages/SalaryPage.tsx`.
+- **Deleting a job leaves its bonus, overtime and hours rows behind.** `removeJob` deletes the
+  job's salaries but keeps bonus, overtime and hours rows with a `jobId` that points to no job, and
+  the Salary page then shows them nowhere. `delete_job` in the MCP does the same on purpose, to
+  match the app. **Why deferred**: found while reviewing the MCP salary tools; the fix changes
+  persisted data. **Unblock**: decide whether those rows move to unassigned or are deleted with the
+  job, then change `removeJob` and `deleteJob` together with tests. **Where**: `removeJob` in
+  `src/context/FinanceContext.tsx`, `deleteJob` in `mcp/mutations.ts`, `src/pages/SalaryPage.tsx`.
 - **Public holidays after 2027.** `norwegianCalendar.ts` has 2026 and 2027; later years fall back
   to the 2027 count. **Unblock**: add each year's weekday holidays with a source. **Where**:
   `src/lib/norwegianCalendar.ts`.
