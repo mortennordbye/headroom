@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.32.0](https://github.com/mortennordbye/headroom/compare/v3.31.0...v3.32.0) (2026-12-05)
+
+
+### Features
+
+* mark payments as outlays for the employer (utlegg) ([#472](https://github.com/mortennordbye/headroom/issues/472)) ([3cd6209](https://github.com/mortennordbye/headroom/commit/3cd6209e3c5551b78f19d8ecc19b8a0c097fb32d))
+* MCP tools for the work the app does when it opens ([#474](https://github.com/mortennordbye/headroom/issues/474)) ([baba8db](https://github.com/mortennordbye/headroom/commit/baba8db3c23ed737882edc9cf1cb790fd3f64ec4))
+
 ## [3.31.0](https://github.com/mortennordbye/headroom/compare/v3.30.0...v3.31.0) (2026-12-05)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "budget-server",
-  "version": "3.31.0",
+  "version": "3.32.0",
   "main": "index.js",
   "dependencies": {
     "better-sqlite3": "^13.2.0",
