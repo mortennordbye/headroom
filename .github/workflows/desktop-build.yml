@@ -62,12 +62,21 @@ jobs:
         id: filter
         env:
           EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           if [[ "$EVENT" != 'pull_request' ]]; then
             echo 'packaged=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The release PR changes only version numbers and the changelog, and
+          # the release run builds the real installers right after it merges.
+          # Skip only when every changed file is one release-please writes.
           changed=$(git diff --name-only HEAD^1 HEAD)
+          if [[ "$HEAD_REF" == release-please--* ]] && ! grep -qvE '^(CHANGELOG\.md|\.release-please-manifest\.json|package\.json|package-lock\.json|server/package\.json|desktop/package\.json)$' <<< "$changed"; then
+            echo 'Release PR with version changes only; the release run builds the installers.'
+            echo 'packaged=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "Changed files:"; echo "$changed"
           # Keep this list in step with what the installers actually package.
           if grep -qE '^(desktop/|server/|package\.json$|package-lock\.json$|\.github/workflows/desktop-build\.yml$)' <<< "$changed"; then
