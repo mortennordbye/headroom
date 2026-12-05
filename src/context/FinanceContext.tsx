@@ -2652,8 +2652,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const holdingsRef = useRef(holdings);
   useEffect(() => { holdingsRef.current = holdings; }, [holdings]);
   const applyHoldingsImport = useCallback((imp: HoldingsImport) => {
-    const plan = planHoldingsMerge(holdingsRef.current, imp);
-    const next = nextHoldingsAfterImport(holdingsRef.current, imp, format(new Date(), 'yyyy-MM-dd'));
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const plan = planHoldingsMerge(holdingsRef.current, imp, today);
+    const next = nextHoldingsAfterImport(holdingsRef.current, imp, today);
     holdingsRef.current = next;
     setHoldings(next);
     if (plan.portfolio !== undefined) {
