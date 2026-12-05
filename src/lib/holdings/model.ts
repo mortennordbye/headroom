@@ -44,6 +44,9 @@ export interface HoldingsAccount {
   type: string;
   /** The name the user gave the account at the provider, e.g. "EPK Aktiv". */
   name?: string;
+  /** Net deposits (deposits minus withdrawals) in kr, as the provider reported
+   *  them with these holdings. Only the bookmark sends it, for an aksjesparekonto. */
+  netDeposits?: number;
   target: HoldingTarget;
   holdings: Holding[];
 }
@@ -136,6 +139,7 @@ export function sanitizeHoldingsAccount(v: unknown): HoldingsAccount | null {
     .filter((h): h is Holding => h !== null);
   const out: HoldingsAccount = { id, type: text(a.type), target, holdings };
   const name = optText(a.name); if (name) out.name = name;
+  const netDeposits = amount(a.netDeposits); if (netDeposits !== undefined) out.netDeposits = netDeposits;
   return out;
 }
 
@@ -225,8 +229,9 @@ export interface HoldingsPlan {
   portfolio?: number;
   /** Absent with a portfolio when an aksjesparekonto's net deposits are unknown: the gain is then left as it is. */
   unrealizedGain?: number;
-  /** Net deposits of the aksjesparekontoer the gain was taken from, in kr, and the
-   *  first and last booking day of the transactions they come from. */
+  /** Net deposits of the aksjesparekontoer the gain was taken from, in kr, and
+   *  (when any came from imported transactions) the first and last booking day
+   *  of those transactions. Absent period: all from the provider. */
   askDeposits?: number;
   askPeriod?: { from: string; to: string };
   /** True when the gain is left as it is because an aksjesparekonto's net deposits are unknown. */
@@ -270,6 +275,13 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
     if (a.target !== 'portfolio' || isEmptyAccount(a)) continue;
     const t = sumHoldings(a.holdings);
     if (!isAksjesparekonto(a)) { gain += t.gain; continue; }
+    // Reported with these same holdings, so value and deposits are of one day.
+    if (a.netDeposits !== undefined) {
+      const net = Math.max(0, a.netDeposits);
+      gain += t.value - net;
+      askDeposits = (askDeposits ?? 0) + net;
+      continue;
+    }
     const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
     const net = f ? currentNetDeposits(f, date) : null;
     if (f === undefined || net === null) return null;
