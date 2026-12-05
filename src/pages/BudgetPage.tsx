@@ -355,7 +355,7 @@ const BudgetPage: React.FC = () => {
       return d ? `${t.expenseDestination.debt}: ${d.name}` : t.expenseDestination.targetMissing;
     }
     if (e.destinationKind === 'mortgage') {
-      return housingMode === 'first_buyer' ? t.expenseDestination.pausedNoMortgage : t.expenseDestination.mortgage;
+      return housingMode === 'first_buyer' ? t.expenseDestination.pausedNoMortgage : t.expenseDestination.mortgagePayment;
     }
     return null;
   };
