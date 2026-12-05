@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  avgMonthlySaving, dividendsInYear, netDeposits, sanitizeFlows, totalReturn, type AccountFlows,
+  accountTotals, avgMonthlySaving, dividendsInYear, mergeAccountFlows, netDeposits, sanitizeFlows, totalReturn,
+  type AccountFlows,
 } from './flows';
 import {
   classifyTransaction, isNordnetTransactionsCsv, parseNordnetDate, parseNordnetExportFiles,
@@ -42,7 +43,7 @@ const TX_CSV = [
   row({ date: '15.08.2024', type: 'INNSKUDD', amount: '1 000,00' }),
   row({ date: '16.08.2024', type: 'NOE NYTT', amount: '5,00' }),
   // Second account in the same file.
-  row({ date: '2023-01-05', account: '87654321', type: 'OVERFØRING UT', amount: '300,00' }),
+  row({ date: '2023-01-05', account: '87654321', type: 'OVERFØRING UT', amount: '-300,00' }),
 ].join('\r\n');
 
 const utf16le = (s: string) => {
@@ -83,6 +84,11 @@ describe('parseNordnetDate', () => {
     expect(parseNordnetDate('1/3/2024')).toBeUndefined();
     expect(parseNordnetDate(undefined)).toBeUndefined();
   });
+  it('rejects days that are not on the calendar', () => {
+    expect(parseNordnetDate('31.02.2024')).toBeUndefined();
+    expect(parseNordnetDate('2023-02-29')).toBeUndefined();
+    expect(parseNordnetDate('29.02.2024')).toBe('2024-02-29');
+  });
 });
 
 describe('parseNordnetTransactionsCsv', () => {
@@ -97,13 +103,17 @@ describe('parseNordnetTransactionsCsv', () => {
       flows: {
         from: '2019-03-03',
         to: '2024-08-16',
-        deposits: 13001, // 10 000 + 2 000,50 + 1 000, rounded
-        withdrawals: 1500,
-        dividendsByYear: { 2024: 360 }, // 400 − 60 + 20
-        netDepositsByMonth: { '2019-03': 10000, '2024-05': 2001, '2024-06': -1500, '2024-08': 1000 },
+        months: {
+          '2019-03': { in: 10000, out: 0, div: 0 },
+          '2024-05': { in: 2001, out: 0, div: 0 }, // 2 000,50 rounded
+          '2024-06': { in: 0, out: 1500, div: 340 }, // 400 − 60
+          '2024-07': { in: 0, out: 0, div: 20 },
+          '2024-08': { in: 1000, out: 0, div: 0 },
+        },
       },
     });
-    expect(b).toMatchObject({ id: '87654321', read: 1, flows: { deposits: 0, withdrawals: 300 } });
+    expect(accountTotals(a.flows)).toEqual({ deposits: 13001, withdrawals: 1500, dividends: 360 });
+    expect(b).toMatchObject({ id: '87654321', read: 1, flows: { months: { '2023-01': { in: 0, out: 300, div: 0 } } } });
   });
   it('keeps no transaction text', () => {
     const json = JSON.stringify(parseNordnetTransactionsCsv(TX_CSV, 'x'));
@@ -112,7 +122,7 @@ describe('parseNordnetTransactionsCsv', () => {
   });
   it('uses the fallback id without a Portefølje column, and a later date column when Bokføringsdag is missing', () => {
     const csv = ['Handelsdag;Transaksjonstype;Beløp', '2024-01-02;INNSKUDD;500'].join('\n');
-    expect(parseNordnetTransactionsCsv(csv, '999')).toMatchObject([{ id: '999', flows: { deposits: 500 } }]);
+    expect(parseNordnetTransactionsCsv(csv, '999')).toMatchObject([{ id: '999', flows: { months: { '2024-01': { in: 500 } } } }]);
   });
   it('throws on a file that is not a transactions export', () => {
     expect(() => parseNordnetTransactionsCsv('Navn\tVerdi NOK\nX\t1', 'x')).toThrow(NordnetCsvError);
@@ -145,17 +155,17 @@ describe('parseNordnetExportFiles', () => {
     const only = (files: string[]) => {
       const tx = parseNordnetExportFiles(files.map((text, i) => ({ name: `t${i}.csv`, text }))).transactions ?? [];
       expect(tx).toHaveLength(1);
-      return tx[0];
+      return { ...tx[0], totals: accountTotals(tx[0].flows) };
     };
 
     it('sums two files for different periods, and the dates span both', () => {
       expect(only([late, early])).toMatchObject({
         id: '12345678', read: 4,
-        flows: { from: '2023-01-10', to: '2024-06-10', deposits: 10000 },
+        flows: { from: '2023-01-10', to: '2024-06-10' }, totals: { deposits: 10000 },
       });
     });
     it('counts rows in overlapping files once', () => {
-      expect(only([early, overlap, late])).toMatchObject({ read: 4, flows: { deposits: 10000 } });
+      expect(only([early, overlap, late])).toMatchObject({ read: 4, totals: { deposits: 10000 } });
     });
     it('counts the same file dropped twice once', () => {
       expect(only([early, early])).toEqual(only([early]));
@@ -165,33 +175,49 @@ describe('parseNordnetExportFiles', () => {
       const a = noId(['2024-01-02;555;INNSKUDD;500;;V1', '2024-01-02;555;INNSKUDD;500;;V2', '2024-02-01;555;UTBYTTE;50;NO0001;V3']);
       const b = noId(['2024-01-02;555;INNSKUDD;500;;V2', '2024-02-01;555;UTBYTTE;50;NO0001;V3', '2024-03-01;555;INNSKUDD;700;;V4']);
       expect(only([a, b])).toMatchObject({
-        read: 4, flows: { from: '2024-01-02', to: '2024-03-01', deposits: 1700, dividendsByYear: { 2024: 50 } },
+        read: 4, flows: { from: '2024-01-02', to: '2024-03-01' }, totals: { deposits: 1700, dividends: 50 },
       });
     });
     it('keeps two equal rows inside one file, and still counts them once across a repeat', () => {
       const twins = ['Bokføringsdag;Portefølje;Transaksjonstype;Beløp', '2024-01-02;555;INNSKUDD;500', '2024-01-02;555;INNSKUDD;500'].join('\n');
-      expect(only([twins])).toMatchObject({ read: 2, flows: { deposits: 1000 } });
-      expect(only([twins, twins])).toMatchObject({ read: 2, flows: { deposits: 1000 } });
+      expect(only([twins])).toMatchObject({ read: 2, totals: { deposits: 1000 } });
+      expect(only([twins, twins])).toMatchObject({ read: 2, totals: { deposits: 1000 } });
     });
   });
 });
 
+
+const mf = (v: Partial<{ in: number; out: number; div: number }>) => ({ in: 0, out: 0, div: 0, ...v });
 const flowsA: AccountFlows = {
-  from: '2019-03-03', to: '2026-11-30', deposits: 200000, withdrawals: 20000,
-  dividendsByYear: { 2025: 1000, 2026: 1500 },
-  netDepositsByMonth: { '2025-11': 9999, '2025-12': 3000, '2026-06': 6000, '2026-11': 3000, '2026-12': 7777 },
+  from: '2019-03-03', to: '2026-11-30',
+  months: {
+    '2019-03': mf({ in: 170000 }),
+    '2025-06': mf({ div: 1000 }),
+    '2025-11': mf({ in: 9999 }),
+    '2025-12': mf({ in: 3000 }),
+    '2026-03': mf({ out: 20000, div: 1500 }),
+    '2026-06': mf({ in: 26000, out: 20000 }), // net 6000
+    '2026-11': mf({ in: 3000 }),
+    '2026-12': mf({ in: 7777 }),
+  },
 };
 const flowsB: AccountFlows = {
-  from: '2021-01-01', to: '2026-11-30', deposits: 10000, withdrawals: 0,
-  dividendsByYear: { 2026: -100 }, netDepositsByMonth: { '2026-11': 1200 },
+  from: '2021-01-01', to: '2026-11-30',
+  months: { '2021-01': mf({ in: 8800 }), '2026-11': mf({ in: 1200, div: -100 }) },
 };
 const FLOWS = { a: flowsA, b: flowsB };
 
 describe('flow calcs', () => {
   it('netDeposits sums deposits minus withdrawals and takes the earliest from-date', () => {
-    expect(netDeposits(FLOWS, ['a', 'b', 'missing'])).toEqual({ amount: 190000, from: '2019-03-03' });
+    // a: 219 776 in − 40 000 out; b: 10 000 in.
+    expect(netDeposits(FLOWS, ['a', 'b', 'missing'])).toEqual({ amount: 189776, from: '2019-03-03' });
     expect(netDeposits(FLOWS, ['missing'])).toBeNull();
     expect(netDeposits(FLOWS, [])).toBeNull();
+  });
+  it('netDeposits clamps deposits and withdrawals at 0 when only a reversal is stored', () => {
+    // The deposit sat in a month a later import replaced; only its reversal (−5 000 in) is left.
+    const lone = { r: { from: '2026-01-01', to: '2026-02-28', months: { '2026-02': mf({ in: -5000, out: -200 }) } } };
+    expect(netDeposits(lone, ['r'])).toEqual({ amount: 0, from: '2026-01-01' });
   });
   it('totalReturn is value minus net deposits, null on NaN', () => {
     expect(totalReturn(285000, 190000)).toBe(95000);
@@ -205,52 +231,87 @@ describe('flow calcs', () => {
     expect(dividendsInYear(FLOWS, ['x'], 2026)).toBeNull();
   });
   it('avgMonthlySaving averages the last 12 full months, not the current one', () => {
-    // Window Dec 2025 – Nov 2026: 3000 + 6000 + 3000 + 1200 over 12 months. Nov 2025 and Dec 2026 fall outside.
-    expect(avgMonthlySaving(FLOWS, ['a', 'b'], new Date(2026, 11, 5))).toBe(13200 / 12);
+    // Window Dec 2025 – Nov 2026: 3000 − 20000 + 6000 + 3000 + 1200 over 12 months. Nov 2025 and Dec 2026 fall outside.
+    expect(avgMonthlySaving(FLOWS, ['a', 'b'], new Date(2026, 11, 5))).toBe(-6800 / 12);
   });
   it('avgMonthlySaving only counts months the transactions cover', () => {
-    const young = { c: { ...flowsB, from: '2026-09-15', to: '2026-11-20', netDepositsByMonth: { '2026-09': 900, '2026-11': 300 } } };
+    const young = { c: { from: '2026-09-15', to: '2026-11-20', months: { '2026-09': mf({ in: 900 }), '2026-11': mf({ in: 500, out: 200 }) } } };
     expect(avgMonthlySaving(young, ['c'], new Date(2026, 11, 5))).toBe(400); // Sep, Oct, Nov
     expect(avgMonthlySaving(young, ['c'], new Date(2026, 8, 20))).toBeNull(); // no full month yet
     expect(avgMonthlySaving(young, ['x'], new Date(2026, 11, 5))).toBeNull();
   });
   it('avgMonthlySaving counts months after the last booking as 0', () => {
     // Saved 12 000 in Jan 2026, nothing booked after Mar; export in Dec.
-    const stopped = { d: { ...flowsB, from: '2026-01-10', to: '2026-03-02', netDepositsByMonth: { '2026-01': 12000 } } };
+    const stopped = { d: { from: '2026-01-10', to: '2026-03-02', months: { '2026-01': mf({ in: 12000 }) } } };
     expect(avgMonthlySaving(stopped, ['d'], new Date(2026, 11, 5))).toBe(12000 / 11); // Jan–Nov
   });
 });
 
 describe('sanitizeFlows', () => {
-  it('drops malformed accounts and keys, rounds and clamps', () => {
+  it('drops malformed accounts and months, rounds, and orders from/to', () => {
     const out = sanitizeFlows({
-      ok: { from: '2024-05-01', to: '2024-01-01', deposits: 10.6, withdrawals: -5, dividendsByYear: { 2024: 1.4, x: 2, 2025: 'a' }, netDepositsByMonth: { '2024-01': 3, '2024-13': 4, '2024-02': NaN } },
-      noDates: { deposits: 1 },
+      ok: {
+        from: '2024-05-01', to: '2024-01-01',
+        months: { '2024-01': { in: 10.6, out: -5, div: 1.4 }, '2024-13': { in: 4 }, '2024-02': { in: NaN, out: 'x' }, '2024-03': 7, x: {} },
+      },
+      noDates: { months: {} },
+      noMonths: { from: '2024-01-01', to: '2024-01-01' },
       junk: 'x',
-      '': { from: '2024-01-01', to: '2024-01-01' },
+      '': { from: '2024-01-01', to: '2024-01-01', months: {} },
     });
     expect(out).toEqual({
-      ok: { from: '2024-01-01', to: '2024-05-01', deposits: 11, withdrawals: 0, dividendsByYear: { 2024: 1 }, netDepositsByMonth: { '2024-01': 3 } },
+      ok: { from: '2024-01-01', to: '2024-05-01', months: { '2024-01': { in: 11, out: -5, div: 1 }, '2024-02': { in: 0, out: 0, div: 0 } } },
     });
     expect(sanitizeFlows('junk')).toEqual({});
     expect(sanitizeFlows([1, 2])).toEqual({});
   });
+  it('drops an account whose from or to is no calendar day', () => {
+    // "2024-02-31" made format(parseISO()) throw in the holdings card.
+    expect(sanitizeFlows({ a: { from: '2024-02-31', to: '2024-03-01', months: {} } })).toEqual({});
+    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-04-31', months: {} } })).toEqual({});
+  });
+  it('drops the earlier shape without months', () => {
+    expect(sanitizeFlows({ a: { from: '2024-01-01', to: '2024-02-01', deposits: 100, withdrawals: 0, dividendsByYear: {}, netDepositsByMonth: {} } })).toEqual({});
+  });
   it('keeps the newest 240 months', () => {
-    const months: Record<string, number> = {};
-    for (let i = 0; i < 300; i++) months[`${2000 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`] = 1;
-    const out = sanitizeFlows({ a: { from: '2000-01-01', to: '2024-12-31', netDepositsByMonth: months } });
-    const keys = Object.keys(out.a.netDepositsByMonth);
+    const months: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) months[`${2000 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`] = { in: 1 };
+    const out = sanitizeFlows({ a: { from: '2000-01-01', to: '2024-12-31', months } });
+    const keys = Object.keys(out.a.months);
     expect(keys).toHaveLength(240);
     expect(keys[keys.length - 1]).toBe('2024-12');
   });
   it('keeps a __proto__ id as data, not a prototype', () => {
-    const out = sanitizeFlows(JSON.parse('{"__proto__":{"from":"2024-01-01","to":"2024-01-01"}}'));
+    const out = sanitizeFlows(JSON.parse('{"__proto__":{"from":"2024-01-01","to":"2024-01-01","months":{}}}'));
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
     expect(Object.keys(out)).toEqual(['__proto__']);
   });
   it('round-trips through sanitizeHoldings, and is absent when empty', () => {
     expect(sanitizeHoldings({ accounts: [], history: [], flows: FLOWS }).flows).toEqual(FLOWS);
     expect(sanitizeHoldings({ accounts: [], history: [], flows: 'junk' })).not.toHaveProperty('flows');
+  });
+});
+
+describe('mergeAccountFlows', () => {
+  const full: AccountFlows = {
+    from: '2019-03-03', to: '2026-11-20',
+    months: { '2019-03': mf({ in: 100000 }), '2026-10': mf({ in: 2500 }), '2026-11': mf({ in: 999, div: 50 }) },
+  };
+  it('a later short export keeps the older months and takes its own months whole', () => {
+    const recent: AccountFlows = { from: '2026-11-05', to: '2026-12-04', months: { '2026-11': mf({ in: 2500 }), '2026-12': mf({ in: 2500 }) } };
+    expect(mergeAccountFlows(full, recent)).toEqual({
+      from: '2019-03-03', to: '2026-12-04',
+      months: { '2019-03': mf({ in: 100000 }), '2026-10': mf({ in: 2500 }), '2026-11': mf({ in: 2500 }), '2026-12': mf({ in: 2500 }) },
+    });
+  });
+  it('a later export of an old period keeps the newer stored months', () => {
+    const old: AccountFlows = { from: '2019-03-01', to: '2019-03-31', months: { '2019-03': mf({ in: 90000 }) } };
+    expect(mergeAccountFlows(full, old).months).toEqual({ ...full.months, '2019-03': mf({ in: 90000 }) });
+    expect(mergeAccountFlows(full, old).to).toBe('2026-11-20');
+  });
+  it('a month the newer file covers but has no flow in becomes empty', () => {
+    const quiet: AccountFlows = { from: '2026-10-01', to: '2026-10-31', months: {} };
+    expect(Object.keys(mergeAccountFlows(full, quiet).months)).toEqual(['2019-03', '2026-11']);
   });
 });
 
@@ -262,8 +323,8 @@ describe('nextHoldingsAfterImport', () => {
     applied: { portfolio: 100, unrealizedGain: 20 },
     flows: { a: flowsA, b: flowsB },
   };
-  const tx = { id: 'a', read: 3, ignored: 0, flows: { ...flowsA, deposits: 1 } };
-  it('a transactions-only import changes only the flows, replacing that account', () => {
+  const tx = { id: 'a', read: 3, ignored: 0, flows: { ...flowsA, months: { ...flowsA.months, '2026-11': mf({ in: 1 }) } } };
+  it('a transactions-only import changes only the flows of that account', () => {
     const next = nextHoldingsAfterImport(prev, { provider: 'nordnet', accounts: [], transactions: [tx] }, '2026-12-05');
     expect(next).toEqual({ ...prev, flows: { a: tx.flows, b: flowsB } });
   });
@@ -287,12 +348,26 @@ describe('nextHoldingsFlows', () => {
     expect(Object.getPrototypeOf(next.flows)).toBe(Object.prototype);
     expect(Object.keys(next.flows ?? {})).toEqual(['__proto__']);
   });
+  it('a later import of the last 30 days does not wipe the full history', () => {
+    const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
+    const parse = (text: string) => parseNordnetExportFiles([{ name: 't.csv', text }]);
+    const fullHistory = parse(file(
+      row({ date: '2019-03-03', type: 'INNSKUDD', amount: '100 000' }),
+      row({ date: '2026-10-25', type: 'INNSKUDD', amount: '2 500' }),
+    ));
+    const lastMonth = parse(file(row({ date: '2026-11-25', type: 'INNSKUDD', amount: '2 500' })));
+    const next = nextHoldingsFlows(nextHoldingsFlows({ accounts: [], history: [] }, fullHistory), lastMonth);
+    expect(netDeposits(next.flows ?? {}, ['12345678'])).toEqual({ amount: 105000, from: '2019-03-03' });
+    expect(next.flows?.['12345678'].to).toBe('2026-11-25');
+  });
 });
 
 describe('combining transactions files: review fixes', () => {
   const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
-  const deposits = (files: string[]) =>
-    parseNordnetExportFiles(files.map((text, i) => ({ name: `t${i}.csv`, text }))).transactions?.[0]?.flows.deposits;
+  const deposits = (files: string[]) => {
+    const tx = parseNordnetExportFiles(files.map((text, i) => ({ name: `t${i}.csv`, text }))).transactions?.[0];
+    return tx && accountTotals(tx.flows).deposits;
+  };
 
   it('a row cancelled in a later export is removed from an older one too', () => {
     const older = file(row({ id: '7', date: '2026-01-05', type: 'INNSKUDD', amount: '500' }), row({ id: '8', date: '2026-01-06', type: 'INNSKUDD', amount: '100' }));
@@ -312,6 +387,76 @@ describe('combining transactions files: review fixes', () => {
     const a = file(row({ id: '7', date: '2026-01-05', type: 'UTBYTTE', amount: '100' }));
     const b = file(row({ id: '7', date: '2026-01-05', type: 'UTL. KUPSKATT', amount: '-15' }));
     const imp = parseNordnetExportFiles([{ name: 'a.csv', text: a }, { name: 'b.csv', text: b }]);
-    expect(imp.transactions?.[0]?.flows.dividendsByYear['2026']).toBe(85);
+    expect(imp.transactions?.[0]?.flows.months['2026-01'].div).toBe(85);
+  });
+});
+
+describe('signed deposits and withdrawals', () => {
+  const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
+  const totals = (text: string) => {
+    const tx = parseNordnetExportFiles([{ name: 't.csv', text }]).transactions?.[0];
+    return tx && accountTotals(tx.flows);
+  };
+  it('a reversed deposit takes the deposit back off', () => {
+    expect(totals(file(
+      row({ date: '2026-01-05', type: 'INNSKUDD', amount: '10 000' }),
+      row({ date: '2026-01-06', type: 'INNSKUDD', amount: '-10 000' }),
+      row({ date: '2026-01-07', type: 'INNSKUDD', amount: '3 000' }),
+    ))).toMatchObject({ deposits: 3000, withdrawals: 0 });
+  });
+  it('a reversed withdrawal takes the withdrawal back off', () => {
+    expect(totals(file(
+      row({ date: '2026-01-05', type: 'UTTAK INTERNET', amount: '-4 000' }),
+      row({ date: '2026-01-06', type: 'UTTAK INTERNET', amount: '4 000' }),
+      row({ date: '2026-01-07', type: 'UTTAK INTERNET', amount: '-1 000' }),
+    ))).toMatchObject({ deposits: 0, withdrawals: 1000 });
+  });
+  it('a reversal pair across two months nets to zero over the file', () => {
+    const text = file(
+      row({ date: '2026-01-31', type: 'INNSKUDD', amount: '5 000' }),
+      row({ date: '2026-02-01', type: 'INNSKUDD', amount: '-5 000' }),
+    );
+    const tx = parseNordnetExportFiles([{ name: 't.csv', text }]).transactions?.[0];
+    expect(tx?.flows.months).toEqual({ '2026-01': { in: 5000, out: 0, div: 0 }, '2026-02': { in: -5000, out: 0, div: 0 } });
+    expect(totals(text)).toMatchObject({ deposits: 0 });
+  });
+});
+
+describe('cancellations count per row', () => {
+  const file = (...rows: string[]) => [HEADER.join('\t'), ...rows].join('\n');
+  const dep = (cancelled?: string) => row({ date: '2026-01-05', type: 'INNSKUDD', amount: '5 000', cancelled });
+  const deposits = (files: string[]) => {
+    const tx = parseNordnetExportFiles(files.map((text, i) => ({ name: `t${i}.csv`, text }))).transactions?.[0];
+    return tx ? accountTotals(tx.flows).deposits : 0;
+  };
+  it('two equal deposits on one day, one cancelled, count once', () => {
+    expect(deposits([file(dep(), dep('2026-01-06'))])).toBe(5000);
+  });
+  it('an older file shows it active and a newer file cancelled: zero', () => {
+    expect(deposits([file(dep()), file(dep('2026-01-06'))])).toBe(0);
+    expect(deposits([file(dep('2026-01-06')), file(dep())])).toBe(0);
+  });
+  it('the same file twice is unchanged', () => {
+    const f = file(dep(), dep(), dep('2026-01-06'));
+    expect(deposits([f])).toBe(10000); // three equal rows, one cancelled
+    expect(deposits([f, f])).toBe(10000);
+  });
+});
+
+describe('a transactions file without an account number', () => {
+  const noAccount = ['Bokføringsdag;Transaksjonstype;Beløp', '2024-01-02;INNSKUDD;500'].join('\n');
+  const code = (fn: () => unknown) => {
+    try { fn(); } catch (e) { return e instanceof NordnetCsvError ? e.code : 'other'; }
+    return 'none';
+  };
+  it('is refused with no-account when neither a Portefølje cell nor the file name gives one', () => {
+    expect(code(() => parseNordnetExportFiles([{ name: 'transactions.csv', text: noAccount }]))).toBe('no-account');
+    expect(code(() => parseNordnetTransactionsCsv(noAccount))).toBe('no-account');
+    const emptyCell = ['Bokføringsdag;Portefølje;Transaksjonstype;Beløp', '2024-01-02;;INNSKUDD;500'].join('\n');
+    expect(code(() => parseNordnetExportFiles([{ name: 't.csv', text: emptyCell }]))).toBe('no-account');
+  });
+  it('takes the konto number from the file name', () => {
+    const imp = parseNordnetExportFiles([{ name: 'transaksjoner_konto-55512345.csv', text: noAccount }]);
+    expect(imp.transactions?.map(t => t.id)).toEqual(['55512345']);
   });
 });

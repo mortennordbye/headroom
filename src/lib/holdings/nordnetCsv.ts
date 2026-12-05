@@ -15,7 +15,8 @@ import type { Holding, HoldingKind, HoldingsAccount, HoldingsImport } from './mo
 type NordnetCsvErrorCode =
   | 'not-nordnet'
   | 'empty'
-  | 'bad-number';
+  | 'bad-number'
+  | 'no-account';
 
 export class NordnetCsvError extends Error {
   readonly code: NordnetCsvErrorCode;

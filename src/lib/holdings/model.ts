@@ -2,7 +2,8 @@
 // sanitizer for it, and the pure step that turns an import into new figures.
 // Provider parsers (nordnetCsv, nordnetLink) produce a `HoldingsImport`; the
 // import modal shows it, and `planHoldingsImport` computes what changes.
-import { sanitizeFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
+import { isIsoDay } from './dates';
+import { mergeAccountFlows, sanitizeFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
 
 export type HoldingKind = 'fund' | 'stock' | 'cash' | 'other';
 
@@ -99,13 +100,6 @@ const amount = (v: unknown): number | undefined => {
   const n = optFinite(v);
   return n !== undefined && Math.abs(n) <= MAX_AMOUNT ? n : undefined;
 };
-// A real calendar day: "2026-13-45" matches the pattern but would make date-fns throw while rendering.
-const isDate = (v: unknown): v is string => {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-  const [y, m, d] = v.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-};
 
 function sanitizeHolding(v: unknown): Holding | null {
   if (!v || typeof v !== 'object') return null;
@@ -148,14 +142,14 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
     .filter((a): a is HoldingsAccount => a !== null);
   const history = (Array.isArray(s.history) ? s.history : [])
     .filter((p): p is { date: string; value: number; cost: number } =>
-      !!p && typeof p === 'object' && isDate((p as Record<string, unknown>).date)
+      !!p && typeof p === 'object' && isIsoDay((p as Record<string, unknown>).date)
       && optFinite((p as Record<string, unknown>).value) !== undefined)
     .map(p => ({ date: p.date, value: p.value, cost: finiteOr(p.cost, p.value) }))
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-MAX_HISTORY);
   const out: HoldingsState = { accounts, history };
   const provider = optText(s.provider); if (provider) out.provider = provider;
-  if (isDate(s.importedAt)) out.importedAt = s.importedAt;
+  if (isIsoDay(s.importedAt)) out.importedAt = s.importedAt;
   if (s.applied && typeof s.applied === 'object') {
     const applied: HoldingsState['applied'] = {};
     for (const k of APPLIED_KEYS) {
@@ -166,7 +160,7 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
   if (s.appliedAt && typeof s.appliedAt === 'object') {
     const appliedAt: HoldingsState['appliedAt'] = {};
     for (const k of APPLIED_KEYS) {
-      const d = (s.appliedAt as Record<string, unknown>)[k]; if (isDate(d)) appliedAt[k] = d;
+      const d = (s.appliedAt as Record<string, unknown>)[k]; if (isIsoDay(d)) appliedAt[k] = d;
     }
     if (Object.keys(appliedAt).length > 0) out.appliedAt = appliedAt;
   }
@@ -401,18 +395,21 @@ export function returnPct(holdings: Holding[]): number | null {
 
 /**
  * The holdings state with an import's transaction summaries stored. A later
- * summary for an account replaces the earlier one; other accounts keep theirs.
+ * summary for an account is merged into the stored one by month (see
+ * mergeAccountFlows): the months it covers come from it, the boundary months
+ * included, and older months stay. Other accounts keep theirs.
  * Nothing else changes, so a transactions-only import leaves the holdings and
  * figures as they were.
  */
 export function nextHoldingsFlows(prev: HoldingsState, imp: Pick<HoldingsImport, 'transactions'>): HoldingsState {
   if (!imp.transactions || imp.transactions.length === 0) return prev;
   // fromEntries keeps an id like "__proto__" as plain data.
-  const flows = Object.fromEntries([
-    ...Object.entries(prev.flows ?? {}),
-    ...imp.transactions.map(tx => [tx.id, tx.flows] as const),
-  ]);
-  return { ...prev, flows };
+  const byId = new Map(Object.entries(prev.flows ?? {}));
+  for (const tx of imp.transactions) {
+    const stored = byId.get(tx.id);
+    byId.set(tx.id, stored ? mergeAccountFlows(stored, tx.flows) : tx.flows);
+  }
+  return { ...prev, flows: Object.fromEntries(byId) };
 }
 
 /**

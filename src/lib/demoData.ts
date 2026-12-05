@@ -525,16 +525,22 @@ function demoHoldings(now: Date): HoldingsState {
   };
 }
 
-// A monthly saving of 2 500 kr for two years, one extra deposit and one
-// withdrawal, and dividends that grow a little each year.
+// A start deposit, then a monthly saving of 2 500 kr for two years with one
+// extra deposit and one withdrawal, and dividends each June that grow a little
+// each year.
 function demoFlows(now: Date, to: string): AccountFlows {
-  const netDepositsByMonth: Record<string, number> = {};
+  const months: AccountFlows['months'] = {};
+  const key = (y: number, m0: number) => {
+    const d = new Date(y, m0, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
+  const at = (k: string) => (months[k] ??= { in: 0, out: 0, div: 0 });
+  at('2019-03').in = 180000;
   for (let k = 1; k <= 24; k++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    netDepositsByMonth[key] = k === 4 ? 5000 : k === 9 ? -3000 : 2500;
+    const m = at(key(now.getFullYear(), now.getMonth() - k));
+    if (k === 9) m.out = 3000; else m.in = k === 4 ? 5000 : 2500;
   }
-  const dividendsByYear: Record<string, number> = {};
-  for (let y = 2019; y <= now.getFullYear(); y++) dividendsByYear[String(y)] = 800 + 300 * (y - 2019);
-  return { from: '2019-03-03', to, deposits: 236000, withdrawals: 15000, dividendsByYear, netDepositsByMonth };
+  at(key(now.getFullYear(), now.getMonth() - 15)).out += 12000;
+  for (let y = 2019; y <= now.getFullYear(); y++) at(`${y}-06`).div = 800 + 300 * (y - 2019);
+  return { from: '2019-03-03', to, months };
 }

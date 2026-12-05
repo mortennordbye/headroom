@@ -6,7 +6,8 @@
 //   Transaksjonstype, Beløp (signed, account currency), Makuleringsdato.
 // "Valuta" repeats in the header; the first match of a name wins.
 // Only a per-account summary leaves this module (see flows.ts).
-import { MAX_FLOW_MONTHS, type TransactionsSummary } from './flows';
+import { isIsoDay } from './dates';
+import { capMonths, type MonthFlows, type TransactionsSummary } from './flows';
 import type { HoldingsImport } from './model';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles, parseNordnetNumber, splitRow } from './nordnetCsv';
 
@@ -16,7 +17,8 @@ export type TransactionKind = 'deposit' | 'withdrawal' | 'transfer' | 'dividend'
  * Transaction type → kind, first match wins (so the tax rows come before
  * "UTBYTTE", and "OVERFØRING INN/UT" before plain "OVERFØRING"). A keyword
  * matches anywhere in the upper-cased type.
- * - deposit / withdrawal: money in / out, whatever the sign of Beløp.
+ * - deposit: Beløp adds to money in, so a negative reversal takes it back off.
+ * - withdrawal: −Beløp adds to money out (Beløp is negative; a positive reversal takes it back off).
  * - transfer: direction from the sign of Beløp.
  * - dividend: summed with its sign, so withholding tax reduces it and a refund adds back.
  */
@@ -46,10 +48,8 @@ export function parseNordnetDate(s: string | undefined): string | undefined {
   const nor = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(t);
   const [y, mo, d] = iso ? [iso[1], iso[2], iso[3]] : nor ? [nor[3], nor[2], nor[1]] : [];
   if (!y) return undefined;
-  const month = Number(mo);
-  const day = Number(d);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  return `${y}-${mo}-${d}`;
+  const day = `${y}-${mo}-${d}`;
+  return isIsoDay(day) ? day : undefined;
 }
 
 const norm = (s: string) => s.normalize('NFC').trim().toLowerCase();
@@ -71,8 +71,7 @@ export function isNordnetTransactionsCsv(text: string): boolean {
 
 interface Acc {
   read: number; ignored: number; from: string; to: string;
-  deposits: number; withdrawals: number;
-  dividends: Map<string, number>; months: Map<string, number>;
+  months: Map<string, MonthFlows>;
 }
 
 /** One kept row, reduced to what the summary needs. Never leaves this module. */
@@ -85,17 +84,17 @@ interface TxRow {
   key: string;
 }
 
-const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
-
 /**
  * Read the rows of one transactions CSV, undated rows left out. The key is the
  * row's content: date + type + amount + ISIN + Verifikasjonsnummer (the last two
  * when present). Not the Nordnet Id, so a file with and a file without the Id
  * column still match. Cancelled rows (Makuleringsdato set) are returned apart,
  * so a later export that cancels a row also removes it from an older export.
- * Throws NordnetCsvError when the file is not a transactions export.
+ * Throws NordnetCsvError when the file is not a transactions export, and
+ * 'no-account' when a dated row has no Portefølje and there is no `fallbackId`
+ * (flows stored under anything else would never match an account).
  */
-function readTransactionRows(text: string, fallbackId: string): { rows: TxRow[]; cancelled: TxRow[] } {
+function readTransactionRows(text: string, fallbackId: string | undefined): { rows: TxRow[]; cancelled: TxRow[] } {
   const rows = lines(text);
   if (rows.length === 0) throw new NordnetCsvError('empty');
   const sep = separator(rows[0]);
@@ -120,7 +119,8 @@ function readTransactionRows(text: string, fallbackId: string): { rows: TxRow[];
     const cells = splitRow(line, sep);
     const date = parseNordnetDate(cells[iDate]);
     if (!date) continue;
-    const account = (iAccount >= 0 ? cells[iAccount] : '') || fallbackId;
+    const account = cell(cells, iAccount) || fallbackId;
+    if (!account) throw new NordnetCsvError('no-account');
     const type = (cells[iType] ?? '').normalize('NFC').trim().toUpperCase();
     const amount = parseNordnetNumber(cells[iAmount]);
     const key = [date, type, amount ?? cell(cells, iAmount), cell(cells, iIsin), cell(cells, iVerification)].join('\u0000');
@@ -135,7 +135,7 @@ function summarizeTransactions(rows: TxRow[]): TransactionsSummary[] {
   for (const { account, date, type, amount } of rows) {
     let a = byId.get(account);
     if (!a) {
-      a = { read: 0, ignored: 0, from: date, to: date, deposits: 0, withdrawals: 0, dividends: new Map(), months: new Map() };
+      a = { read: 0, ignored: 0, from: date, to: date, months: new Map() };
       byId.set(account, a);
     }
     a.read++;
@@ -144,15 +144,15 @@ function summarizeTransactions(rows: TxRow[]): TransactionsSummary[] {
 
     const kind = classifyTransaction(type);
     if (kind === 'other' || amount === undefined || amount === 0) { a.ignored++; continue; }
-    if (kind === 'dividend') { add(a.dividends, date.slice(0, 4), amount); continue; }
-    const into = kind === 'deposit' || (kind === 'transfer' && amount > 0);
-    const abs = Math.abs(amount);
-    if (into) a.deposits += abs; else a.withdrawals += abs;
-    add(a.months, date.slice(0, 7), into ? abs : -abs);
+    const key = date.slice(0, 7);
+    const m = a.months.get(key) ?? { in: 0, out: 0, div: 0 };
+    a.months.set(key, m);
+    // Signed: a reversal (INNSKUDD −10 000) undoes its deposit instead of adding one.
+    if (kind === 'dividend') m.div += amount;
+    else if (kind === 'deposit' || (kind === 'transfer' && amount > 0)) m.in += amount;
+    else m.out -= amount;
   }
 
-  const round = (m: Map<string, number>, max: number) =>
-    Object.fromEntries([...m.entries()].sort((x, y) => x[0].localeCompare(y[0])).slice(-max).map(([k, v]) => [k, Math.round(v)]));
   return [...byId.entries()].map(([id, a]) => ({
     id,
     read: a.read,
@@ -160,46 +160,55 @@ function summarizeTransactions(rows: TxRow[]): TransactionsSummary[] {
     flows: {
       from: a.from,
       to: a.to,
-      deposits: Math.round(a.deposits),
-      withdrawals: Math.round(a.withdrawals),
-      dividendsByYear: round(a.dividends, 100),
-      netDepositsByMonth: round(a.months, MAX_FLOW_MONTHS),
+      months: capMonths(Object.fromEntries([...a.months.entries()].map(([k, m]) => [
+        k, { in: Math.round(m.in), out: Math.round(m.out), div: Math.round(m.div) },
+      ]))),
     },
   }));
 }
 
 /**
- * Parse one transactions CSV into a summary per account. `fallbackId` names
- * the account when the file has no Portefølje column or the cell is empty.
- * Throws NordnetCsvError when the file is not a transactions export.
+ * Parse one transactions CSV into a summary per account. `fallbackId` (the
+ * konto number in the file name) names the account when the file has no
+ * Portefølje column or the cell is empty. Throws NordnetCsvError when the file
+ * is not a transactions export, or ('no-account') when a row has no account.
  */
-export function parseNordnetTransactionsCsv(text: string, fallbackId: string): TransactionsSummary[] {
+export function parseNordnetTransactionsCsv(text: string, fallbackId?: string): TransactionsSummary[] {
   return summarizeTransactions(readTransactionRows(text, fallbackId).rows);
 }
 
 /**
- * Rows of several files with the same transaction counted once. A row counts
- * as already read when an earlier file had its key: per account and key, the
- * kept count is the most any one file has. So overlapping periods and the same
- * file twice count once, and two equal rows inside one file both count.
+ * Rows of several files with the same transaction counted once. Per account
+ * and key: total = the most rows (active + cancelled) any one file has,
+ * cancelled = the most cancelled rows any one file has, and total − cancelled
+ * active rows are kept. So overlapping periods and the same file twice count
+ * once, two equal rows inside one file both count, one of two equal rows being
+ * cancelled leaves the other, and a row that a later export cancels is removed
+ * from an older export that still shows it active.
  */
 function mergeTransactionFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): TxRow[] {
   const keyOf = (r: TxRow) => `${r.account}\u0000${r.key}`;
-  const cancelled = new Set(files.flatMap(f => f.cancelled.map(keyOf)));
-  const kept = new Map<string, number>();
-  const out: TxRow[] = [];
-  for (const { rows } of files) {
-    const seen = new Map<string, number>();
-    for (const r of rows) {
+  const byKey = new Map<string, { total: number; cancelled: number; active: TxRow[] }>();
+  for (const { rows, cancelled } of files) {
+    const count = new Map<string, { active: number; cancelled: number }>();
+    const tally = (r: TxRow, field: 'active' | 'cancelled') => {
       const k = keyOf(r);
-      if (cancelled.has(k)) continue;
-      const n = (seen.get(k) ?? 0) + 1;
-      seen.set(k, n);
-      if (n > (kept.get(k) ?? 0)) out.push(r);
+      const c = count.get(k) ?? { active: 0, cancelled: 0 };
+      c[field]++;
+      count.set(k, c);
+      const s = byKey.get(k) ?? { total: 0, cancelled: 0, active: [] };
+      if (field === 'active') s.active.push(r);
+      byKey.set(k, s);
+    };
+    for (const r of rows) tally(r, 'active');
+    for (const r of cancelled) tally(r, 'cancelled');
+    for (const [k, c] of count) {
+      const s = byKey.get(k)!;
+      s.total = Math.max(s.total, c.active + c.cancelled);
+      s.cancelled = Math.max(s.cancelled, c.cancelled);
     }
-    for (const [k, n] of seen) kept.set(k, Math.max(n, kept.get(k) ?? 0));
   }
-  return out;
+  return [...byKey.values()].flatMap(s => s.active.slice(0, Math.max(0, s.total - s.cancelled)));
 }
 
 /**
@@ -214,7 +223,7 @@ export function parseNordnetExportFiles(files: { name: string; text: string }[])
   const imp = holdingsFiles.length > 0 ? parseNordnetCsvFiles(holdingsFiles) : { provider: 'nordnet', accounts: [] };
   const rows = mergeTransactionFiles(files
     .filter(f => isNordnetTransactionsCsv(f.text))
-    .map(f => readTransactionRows(f.text, accountIdFromFileName(f.name) ?? f.name)));
+    .map(f => readTransactionRows(f.text, accountIdFromFileName(f.name))));
   const transactions = summarizeTransactions(rows);
   return transactions.length > 0 ? { ...imp, transactions } : imp;
 }

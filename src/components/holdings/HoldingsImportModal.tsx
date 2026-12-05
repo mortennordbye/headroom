@@ -10,7 +10,8 @@ import {
   accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
-import { decodeCsvBytes, NordnetCsvError, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
+import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
+import { accountTotals } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
@@ -63,11 +64,12 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     for (const f of list) {
       const text = decodeCsvBytes(new Uint8Array(await f.arrayBuffer()));
       try {
-        if (isNordnetTransactionsCsv(text)) parseNordnetTransactionsCsv(text, f.name);
+        if (isNordnetTransactionsCsv(text)) parseNordnetTransactionsCsv(text, accountIdFromFileName(f.name));
         else parseNordnetHoldingsCsv(text);
       } catch (e) {
-        const bad = e instanceof NordnetCsvError && e.code === 'bad-number';
-        setError((bad ? m.csvBadNumber : m.csvError).replace('{file}', f.name));
+        const code = e instanceof NordnetCsvError ? e.code : null;
+        const msg = code === 'bad-number' ? m.csvBadNumber : code === 'no-account' ? m.csvNoAccount : m.csvError;
+        setError(msg.replace('{file}', f.name));
         return;
       }
       read.push({ name: f.name, text });
@@ -269,7 +271,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
             <div className="space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.transactionsTitle}</div>
               {transactions.map(tx => {
-                const div = Object.values(tx.flows.dividendsByYear).reduce((s, v) => s + v, 0);
+                const totals = accountTotals(tx.flows);
                 return (
                   <div key={tx.id} className="rounded-[6px] border px-3 py-2.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-card)' }}>
                     <span className="block text-[13px] font-semibold text-[var(--text-1)] [overflow-wrap:anywhere]">{txLabel(tx.id)}</span>
@@ -277,7 +279,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
                       {m.txRead.replace('{n}', String(tx.read)).replace('{from}', longDate(tx.flows.from)).replace('{to}', longDate(tx.flows.to))}
                     </span>
                     <span className="block text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
-                      {m.txSummary.replace('{net}', formatCurrencyShort(tx.flows.deposits - tx.flows.withdrawals)).replace('{div}', formatCurrencyShort(div))}
+                      {m.txSummary.replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
                     </span>
                   </div>
                 );
