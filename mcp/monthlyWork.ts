@@ -368,6 +368,16 @@ export function assertPensionPostingsSettled(blob: ExportPayload, fields: object
 export const MORTGAGE_POSTING_FIELDS = ['rente', 'balance', 'balanceAsOf', 'houseDebt'] as const;
 
 /**
+ * The settings that change what posts this month, as the diff paths their
+ * builders report: the region, the flat tax rate and the holiday-pay rate change
+ * the net income that sizes percent and rest transfers, the savings target sizes
+ * rest transfers, and the master switch decides whether anything posts.
+ */
+export const SETTINGS_POSTING_FIELDS = [
+  'region', 'customTaxRatePct', 'automationEnabled', 'savingsTargetPercent', 'employerCostConfig.feriepengesatsPct',
+] as const;
+
+/**
  * Refuse a change to `postingFields` (the ones given in `fields`) while a
  * posting is due for `month`: any rule due for one month, or a catch-up
  * question waiting on one of `waitingKinds` ('any' = every kind). The app posts
@@ -375,7 +385,8 @@ export const MORTGAGE_POSTING_FIELDS = ['rente', 'balance', 'balanceAsOf', 'hous
  * data in force before the change. Shared by update_pension (pension rules),
  * the mortgage writes (a balance, its date or the rate the paydown is priced
  * at), set_housing_mode (the mode decides whether the mortgage posts and sizes
- * a "rest" transfer) and set_bsu_used (a used BSU posts nothing).
+ * a "rest" transfer), set_bsu_used (a used BSU posts nothing) and the settings
+ * tools (SETTINGS_POSTING_FIELDS).
  */
 export function assertPostingsSettled(
   blob: ExportPayload,
@@ -392,4 +403,14 @@ export function assertPostingsSettled(
   if (immediate.length > 0 || waits) {
     throw new Error(`${given.join(', ')} can only change once this month's automatic postings are done: call run_monthly_work${waits ? ' and answer_catch_up' : ''} first`);
   }
+}
+
+/**
+ * Refuse a settings write whose changes (`changes`, as made on a copy of
+ * `before`) include a SETTINGS_POSTING_FIELDS path while a posting is due for
+ * `month` or any catch-up waits. A value given but unchanged is no change.
+ */
+export function assertSettingsSettled(before: ExportPayload, changes: FieldChange[], month: string): void {
+  const changed = Object.fromEntries(changes.map((c) => [c.field, true]));
+  assertPostingsSettled(before, changed, SETTINGS_POSTING_FIELDS, 'any', month);
 }

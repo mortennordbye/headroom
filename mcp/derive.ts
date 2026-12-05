@@ -63,7 +63,7 @@ import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
 import { netMonthlyIncome } from '../src/lib/netIncome';
-import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
@@ -72,7 +72,7 @@ import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, saniti
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../src/lib/afp';
-import { projectForecast, forecastMortgage } from '../src/lib/forecastProjection';
+import { projectForecast, forecastMortgage, DEFAULT_FORECAST_ASSUMPTIONS } from '../src/lib/forecastProjection';
 import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { fixedExpensesForMonth } from '../src/lib/snapshots';
 import { paydownVsPlan } from '../src/lib/paydown';
@@ -121,6 +121,7 @@ import {
   type CompanyGroupFields,
   type CompanyCostLineFields,
   historyMonthSummary,
+  DEFAULT_NOK_TO_USD,
 } from './mutations';
 
 // ---- shared helpers -------------------------------------------------------
@@ -1338,6 +1339,36 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
     billing: breakEven,
     billed: result,
     config: { employerCost: costConfig, billing },
+  };
+}
+
+/**
+ * The settings that change a number, as the app holds them (the app's default
+ * where the blob has none). What update_settings, update_assumptions,
+ * update_employer_cost and update_forecast_scenarios write.
+ */
+export function settings(blob: ExportPayload) {
+  return {
+    region: blob.region ?? 'no',
+    customTaxRatePct: customTaxRate(blob),
+    automationEnabled: blob.automationEnabled ?? true,
+    lang: blob.lang || 'nb',
+    displayCurrency: blob.displayCurrency || 'NOK',
+    nokToUsd: blob.nokToUsd ?? DEFAULT_NOK_TO_USD,
+    customCurrency: blob.customCurrencyCode ? { code: blob.customCurrencyCode, rate: blob.customCurrencyRate ?? 1 } : null,
+    assumptions: {
+      savingsTargetPercent: blob.savingsTargetPercent ?? DEFAULT_SAVINGS_TARGET_PCT,
+      growthReturnRate: blob.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
+      houseGrowthRate: blob.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
+      cashGrowthRate: blob.cashGrowthRate ?? DEFAULT_GROWTH_RATES.cashGrowthRate,
+      cryptoGrowthRate: blob.cryptoGrowthRate ?? DEFAULT_GROWTH_RATES.cryptoGrowthRate,
+    },
+    employerCost: {
+      config: { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig },
+      billing: { ...DEFAULT_BILLING_CONFIG, ...blob.billingConfig },
+      salaryOverride: blob.employerSalaryOverride ?? null,
+    },
+    forecastScenarios: { ...DEFAULT_FORECAST_ASSUMPTIONS, ...blob.forecastAssumptions },
   };
 }
 

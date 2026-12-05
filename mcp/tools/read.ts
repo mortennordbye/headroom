@@ -380,6 +380,26 @@ export function registerReadTools(server: McpServer) {
   );
 
   server.registerTool(
+    'get_settings',
+    {
+      title: 'Settings',
+      description:
+        'The settings that change a number, with the app\'s default where none is stored: region and the flat tax rate (region "generic"), the balance-automation switch, language, display currency (with the USD rate and the custom currency), the growth and savings assumptions, the employer-cost page\'s cost and billing settings and salary override (null = the salary page\'s), and the Forecast page\'s scenarios (a lever that is null follows the page\'s seed). ' +
+        'Change them with update_settings, update_assumptions, update_employer_cost and update_forecast_scenarios.',
+      inputSchema: {},
+      annotations: { title: 'Settings', ...readOnly },
+    },
+    async () => {
+      try {
+        const { blob } = await getData();
+        return jsonResult(derive.settings(blob));
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
     'get_company_model',
     {
       title: 'Company model',

@@ -1,8 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
-import { runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled, assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from './monthlyWork';
-import { createPlanTransfers, syncPlanAmounts, resolveGainReview, type PlanMonth } from './mutations';
+import {
+  runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled, assertPostingsSettled,
+  assertSettingsSettled, MORTGAGE_POSTING_FIELDS,
+} from './monthlyWork';
+import {
+  createPlanTransfers, syncPlanAmounts, resolveGainReview, updateSettings, updateAssumptions, updateEmployerCost, type PlanMonth,
+} from './mutations';
+import type { FieldChange } from './util';
 import { computeAutomationPostings } from '../src/lib/automation';
 import { addMonthsKey } from '../src/lib/date';
 import { allocationSyncPlan, buildActivation, committedByDestination, creatableRows, sizeAllocation } from '../src/lib/allocationSync';
@@ -10,11 +16,13 @@ import { allocationTargetOptions, destinationKey } from '../src/lib/savingsAlloc
 import { savingsForMonth } from '../src/lib/savingsRate';
 import { translations } from '../src/i18n/translations';
 import { loadedState, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
-import { liveBalanceSnapshot, netWorthSnapshotValue } from '../src/lib/automationPlan';
+import { liveBalanceSnapshot, netWorthSnapshotValue, planMonthlyRun } from '../src/lib/automationPlan';
 import { stableStringify } from '../src/lib/stableStringify';
 
 // A fixed month, so nothing here depends on when the tests run.
 const M = '2026-08';
+// The employer-cost values a solve-for switch would freeze (made up; no switch here).
+const SOLVED = { grossAnnual: 720000, hourlyRate: 1100, marginPct: 20 };
 
 /** The full fixture with the buffer saving last posted `back` months before M. */
 function due(back: number): ExportPayload {
@@ -346,5 +354,54 @@ describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
     runMonthlyWork(b, M);
     expect(() => assertPostingsSettled(b, { housingMode: 'first_buyer' }, ['housingMode'], 'any', M)).toThrow(/answer_catch_up/);
     expect(() => assertPostingsSettled(b, { bsuUsed: true }, ['bsuUsed'], 'any', M)).toThrow(/answer_catch_up/);
+  });
+});
+
+describe('assertSettingsSettled (settings that change what posts)', () => {
+  /** What the settings tools do: build on the blob, then check against the blob before. */
+  const write = (b: ExportPayload, build: (blob: ExportPayload) => FieldChange[]) => () => {
+    const before = structuredClone(b);
+    const changes = build(b);
+    assertSettingsSettled(before, changes, M);
+  };
+
+  it('a due posting blocks the settings that change net income, the savings target or the switch, not the others', () => {
+    const b = due(1);
+    expect(write(structuredClone(b), (x) => updateSettings(x, { region: 'generic' }))).toThrow(/region can only change .* call run_monthly_work first/);
+    expect(write(structuredClone(b), (x) => updateSettings(x, { automationEnabled: false }))).toThrow(/automationEnabled/);
+    expect(write(structuredClone(b), (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).toThrow(/savingsTargetPercent/);
+    expect(write(structuredClone(b), (x) => updateAssumptions(x, { restoreDefaults: true }))).toThrow(/savingsTargetPercent/);
+    expect(write(structuredClone(b), (x) => updateEmployerCost(x, { feriepengesatsPct: 10.2 }, SOLVED))).toThrow(/feriepengesatsPct/);
+    expect(write(structuredClone(b), (x) => updateSettings(x, { lang: 'en', displayCurrency: 'USD', nokToUsd: 0.1 }))).not.toThrow();
+    expect(write(structuredClone(b), (x) => updateAssumptions(x, { growthReturnRate: 8 }))).not.toThrow();
+    expect(write(structuredClone(b), (x) => updateEmployerCost(x, { overheadAnnual: 1, salaryOverride: 1 }, SOLVED))).not.toThrow();
+    // A value given but unchanged is no change.
+    expect(write(structuredClone(b), (x) => updateSettings(x, { region: 'no' }))).not.toThrow();
+    runMonthlyWork(b, M);
+    expect(write(b, (x) => updateSettings(x, { region: 'generic', customTaxRatePct: 25 }))).not.toThrow();
+  });
+
+  it('any catch-up blocks them until it is answered', () => {
+    const b = due(3);
+    runMonthlyWork(b, M);
+    expect(write(structuredClone(b), (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).toThrow(/run_monthly_work and answer_catch_up/);
+    answerCatchUp(b, { ruleId: 's1', choice: 'one' }, M);
+    expect(write(b, (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).not.toThrow();
+  });
+
+  it('turning automation on is allowed while off, posts nothing, and the months missed come back as the app asks them', () => {
+    const b = { ...due(3), automationEnabled: false };
+    b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1' ? { ...e, destinationKind: 'mortgage' as const, lastPostedMonth: addMonthsKey(M, -1) } : e));
+    const before = structuredClone(b);
+    expect(write(b, (x) => updateSettings(x, { automationEnabled: true }))).not.toThrow();
+    expect({ ...b, automationEnabled: false }).toEqual(before);
+    // As the app's effect on the switch: one-month rules post, longer ones wait as a question.
+    const { rules, state } = automationInputs(b, M);
+    const app = planMonthlyRun(rules, state, M, true);
+    const { summary } = runMonthlyWork(b, M);
+    expect(summary.postings.map((p) => p.ruleId)).toEqual(app.immediate.map((p) => p.rule.id));
+    expect(summary.postings.map((p) => p.ruleId)).toEqual(['f1']);
+    expect(summary.pendingQuestions.catchUps.map((q) => q.ruleId)).toEqual(['s1']);
+    expect(b.assets.bufferAccount).toBe(before.assets.bufferAccount);
   });
 });
