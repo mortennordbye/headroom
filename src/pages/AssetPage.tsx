@@ -1,4 +1,4 @@
-import React, { useState, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import {
   BarChart2,
   Percent,
@@ -13,6 +13,7 @@ import {
   Plus,
   Check,
   Trash2,
+  Download,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -55,6 +56,12 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
+import HoldingsAllocationCard from '../components/holdings/HoldingsAllocationCard';
+import HoldingsCard from '../components/holdings/HoldingsCard';
+import { ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
+import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
+import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
+import { privatePensionBalance } from '../lib/pension';
 
 interface ModalConfig {
   title: string;
@@ -71,6 +78,7 @@ const AllocationDonut = lazy(() => import('../components/charts/AllocationDonut'
 const LiquidLockedBar = lazy(() => import('../components/charts/LiquidLockedBar'));
 const DebtPayoffChart = lazy(() => import('../components/charts/DebtPayoffChart'));
 const SavingsHistoryChart = lazy(() => import('../components/charts/SavingsHistoryChart'));
+const HoldingsImportModal = lazy(() => import('../components/holdings/HoldingsImportModal'));
 
 const AssetPage: React.FC = () => {
   const {
@@ -104,8 +112,30 @@ const AssetPage: React.FC = () => {
     housingMode,
     setHousingMode,
     savingsAllocations,
+    holdings,
   } = useFinance();
   const reduced = useReducedMotion();
+
+  // Holdings import. The one-click bookmark opens /assets#holdings-import=…;
+  // read that once, drop it from the address, and open the review step.
+  // `seq` changes on every open, so a second link arriving while the modal is
+  // open remounts it with the new data instead of keeping the old review.
+  const [holdingsImport, setHoldingsImport] = useState<{ seq: number; initial?: HoldingsImport | null; error?: string | null } | null>(null);
+  const openHoldingsImport = (v: { initial?: HoldingsImport | null; error?: string | null } = {}) =>
+    setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
+  useEffect(() => {
+    const readHash = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith(`#${HOLDINGS_IMPORT_HASH}`)) return;
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      const parsed = decodeNordnetLinkPayload(hash.slice(1 + HOLDINGS_IMPORT_HASH.length));
+      const v = parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError };
+      setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
+    };
+    readHash();
+    window.addEventListener('hashchange', readHash);
+    return () => window.removeEventListener('hashchange', readHash);
+  }, [t.holdings.modal.linkError, t.holdings.bookmarklet.changed]);
 
   // Time machine: when viewing a past month, render that month's snapshot (read-only).
   const hist = useBalanceHistory();
@@ -314,7 +344,7 @@ const AssetPage: React.FC = () => {
   };
 
   const cashTotal = assets.bsu + sumSavings(assets) + assets.bufferAccount;
-  const pensionTotal = pension.otpBalance + pension.ipsBalance;
+  const pensionTotal = privatePensionBalance(pension);
   // Allocation / liquidity views. Liquid = what you can actually reach today;
   // locked = property equity + pension (tied up / retirement-locked).
   const liquidWealth = netInvestment + netCrypto + cashTotal;
@@ -371,7 +401,14 @@ const AssetPage: React.FC = () => {
                 <BarChart2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
                 <SectionLabel>{t.marketPositions}</SectionLabel>
               </div>
-              <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restoreAssetTaxDefaults} />
+              <div className="flex items-center gap-1 flex-wrap justify-end">
+                {hist.isLive && (
+                  <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={() => openHoldingsImport()}>
+                    {t.holdings.importButton}
+                  </Button>
+                )}
+                <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restoreAssetTaxDefaults} />
+              </div>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -379,12 +416,14 @@ const AssetPage: React.FC = () => {
                 value={assets.portfolio}
                 onEdit={() => openAssetEdit(t.portfolio, assets.portfolio, 'portfolio')}
                 formatCurrency={formatCurrency}
+                badge={hist.isLive && <ImportSourceBadge field="portfolio" current={assets.portfolio} />}
               />
               <AssetRow
                 label={t.unrealizedGain}
                 value={assets.unrealizedGain}
                 onEdit={() => openAssetEdit(t.unrealizedGain, assets.unrealizedGain, 'unrealizedGain', true)}
                 formatCurrency={formatCurrency}
+                badge={hist.isLive && <ImportSourceBadge field="unrealizedGain" current={assets.unrealizedGain} />}
               />
               <AssetRow
                 label={t.shieldingDeduction}
@@ -415,6 +454,8 @@ const AssetPage: React.FC = () => {
               </div>
             </div>
           </Card>
+
+          {hist.isLive && <HoldingsAllocationCard />}
 
           {/* Real Estate */}
           <Card data-tour="real-estate" padding="none" className="p-5 md:p-7 space-y-5">
@@ -464,9 +505,26 @@ const AssetPage: React.FC = () => {
                 onEdit={() => openPensionEdit(t.ipsBalance, pension.ipsBalance, 'ipsBalance')}
                 formatCurrency={formatCurrency}
               />
+              {((pension.pkbBalance ?? 0) > 0 || (hist.isLive && holdingsFor(holdings, 'pkb').length > 0)) && (
+                <>
+                  <AssetRow
+                    label={t.pkbBalance}
+                    value={pension.pkbBalance ?? 0}
+                    onEdit={() => openPensionEdit(t.pkbBalance, pension.pkbBalance ?? 0, 'pkbBalance')}
+                    formatCurrency={formatCurrency}
+                    badge={hist.isLive && <ImportSourceBadge field="pkb" current={pension.pkbBalance ?? 0} />}
+                  />
+                  {hist.isLive && holdingsFor(holdings, 'pkb').map(({ account, holding }, i) => (
+                    <div key={`${account.id}-${i}`} className="flex justify-between gap-3 py-1.5 pl-4 text-[12px] border-b border-[var(--border)]" style={{ color: 'var(--text-2)' }}>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{holding.kind === 'cash' ? t.holdings.kinds.cash : holding.name}</span>
+                      <span className="font-mono whitespace-nowrap">{formatCurrency(holding.value)}</span>
+                    </div>
+                  ))}
+                </>
+              )}
               <div className="flex justify-between py-3 text-[14px] font-semibold text-[var(--text-1)] border-t border-[var(--border)] mt-1">
                 <span>{t.pensionWealth}</span>
-                <span className="font-mono text-[var(--positive)]">{formatCurrency(pension.otpBalance + pension.ipsBalance)}</span>
+                <span className="font-mono text-[var(--positive)]">{formatCurrency(pensionTotal)}</span>
               </div>
               <p className="text-[11px] mt-2" style={{ color: 'var(--text-3)' }}>
                 {t.assetPage.pensionLockedNote}
@@ -683,6 +741,8 @@ const AssetPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {hist.isLive && <HoldingsCard onImport={() => openHoldingsImport()} />}
 
       {/* Savings-target split + wealth tax, paired so neither stretches across the
           full width on a wide screen. Falls back to a single column when only one
@@ -907,6 +967,16 @@ const AssetPage: React.FC = () => {
       </Card>
 
       {modal && <EditModal {...modal} onCancel={closeModal} />}
+      {holdingsImport && (
+        <Suspense fallback={null}>
+          <HoldingsImportModal
+            key={holdingsImport.seq}
+            onClose={() => setHoldingsImport(null)}
+            initial={holdingsImport.initial}
+            initialError={holdingsImport.error}
+          />
+        </Suspense>
+      )}
       {pendingSavingsDelete && (
         <ConfirmModal
           title={t.confirmDelete}

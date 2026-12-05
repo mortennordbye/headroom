@@ -18,6 +18,7 @@ import { markGainReview } from '../lib/gainReview';
 import { calcTaxByRegion, IPS_MAX_DEDUCTION } from '../lib/norwegianTax';
 import { cardNetForMonth, type TaxCard } from '../lib/forskuddstrekk';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
+import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { feriepengerSurplus } from '../lib/feriepenger';
 import { calcBsuTaxCredit, bsuDepositedAfterPosting } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
@@ -416,6 +417,9 @@ export interface Pension {
    *  Unset = every job's. */
   otpJobId?: string;
   ipsBalance: number;                 // IPS (voluntary) current balance in kr
+  /** Pensjonskapitalbevis (paid-up OTP from earlier jobs) in kr. Grows with the
+   *  OTP rate, takes no contributions, and is paid out with the OTP. Absent = 0. */
+  pkbBalance?: number;
   ipsAnnualContribution: number;       // kr/year (NAV cap 15 000 in 2025)
   ipsGrowthRate: number;               // annual return % (default 7%)
   birthYear: number;                   // 0 = unset
@@ -741,6 +745,7 @@ export const DEFAULT_PENSION: Pension = {
   otpIncludesBonuses: false,
   otpIncludesOvertime: false,
   ipsBalance: 0,
+  pkbBalance: 0,
   ipsAnnualContribution: 0,
   ipsGrowthRate: 7,
   birthYear: 0,
@@ -897,6 +902,8 @@ interface FinanceSettingsContextType {
   retrySave: () => void;
   /** True after a newer server version was adopted (concurrent write elsewhere). */
   dataReloaded: boolean;
+  /** True once the stored data (or the demo data) is in state. Before that, state holds empty defaults. */
+  dataReady: boolean;
   /** Dismiss the "data reloaded" banner. */
   dismissDataReloaded: () => void;
 }
@@ -1048,6 +1055,10 @@ interface FinanceDataContextType {
   updateBillingConfig: <K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K]) => void;
   /** The employer-cost page's company model (Enkel/Avansert mode, groups, costs, levers). */
   companyModel: CompanyModel;
+  /** Imported broker holdings. Empty until the first import. */
+  holdings: HoldingsState;
+  /** Apply a confirmed holdings import: holdings, portfolio, gain and pension balances. */
+  applyHoldingsImport: (imp: HoldingsImport) => void;
   setCompanyModel: Dispatch<SetStateAction<CompanyModel>>;
   inflation: InflationPoint[];
   inflationStale: boolean;
@@ -1281,6 +1292,8 @@ export interface ExportPayload {
   employerCostConfig?: EmployerCostConfig;
   billingConfig?: BillingRateConfig;
   companyModel?: CompanyModel;
+  /** Investment holdings imported from a broker (see src/lib/holdings). */
+  holdings?: HoldingsState;
   hiddenNavItems?: string[];
   onboardingCompleted?: boolean;
   assumptionsNudgeDismissed?: boolean;
@@ -1432,6 +1445,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [employerCostConfig, setEmployerCostConfig] = useState<EmployerCostConfig>(DEFAULT_EMPLOYER_COST_CONFIG);
   const [billingConfig, setBillingConfig] = useState<BillingRateConfig>(DEFAULT_BILLING_CONFIG);
   const [companyModel, setCompanyModel] = useState<CompanyModel>(DEFAULT_COMPANY_MODEL);
+  const [holdings, setHoldings] = useState<HoldingsState>(EMPTY_HOLDINGS);
   const [hiddenNavItems, setHiddenNavItems] = useState<string[]>([]);
   const [assumptionsNudgeDismissed, setAssumptionsNudgeDismissed] = useState(false);
   const [incomeReminderDismissedMonth, setIncomeReminderDismissedMonth] = useState('');
@@ -1493,6 +1507,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // True after we adopted a newer server version (another tab/device or the bank
   // cron wrote in between) — surfaced as a dismissable banner.
   const [dataReloaded, setDataReloaded] = useState(false);
+  const [dataReady, setDataReady] = useState(false);
 
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
   // removed, remember its id in `deletedBankIds` so the server won't re-add it on
@@ -1545,7 +1560,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate, cashGrowthRate, cryptoGrowthRate,
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     jobs, salaries, bonuses, overtime, hoursSnapshots, goals, savingsAllocations,
-    region, customTaxRatePct, taxCard, employerCostConfig, billingConfig, companyModel, hiddenNavItems, onboardingCompleted,
+    region, customTaxRatePct, taxCard, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
@@ -1555,7 +1570,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
     customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots,
-    goals, savingsAllocations, region, customTaxRatePct, taxCard, employerCostConfig, billingConfig, companyModel, hiddenNavItems, onboardingCompleted,
+    goals, savingsAllocations, region, customTaxRatePct, taxCard, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
@@ -1602,7 +1617,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       overtime: setOvertime, hoursSnapshots: setHoursSnapshots, goals: setGoals,
       savingsAllocations: setSavingsAllocations, region: setRegion,
       customTaxRatePct: setCustomTaxRatePct, taxCard: setTaxCard, employerCostConfig: setEmployerCostConfig,
-      billingConfig: setBillingConfig, companyModel: setCompanyModel, hiddenNavItems: setHiddenNavItems,
+      billingConfig: setBillingConfig, companyModel: setCompanyModel, holdings: setHoldings, hiddenNavItems: setHiddenNavItems,
       onboardingCompleted: setOnboardingCompleted, assumptionsNudgeDismissed: setAssumptionsNudgeDismissed,
       incomeReminderDismissedMonth: setIncomeReminderDismissedMonth,
       conservativeNudgeDismissedMonth: setConservativeNudgeDismissedMonth,
@@ -1658,6 +1673,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setDemoLocked(true);
       setDemoMode(true);
       applyPayload(getDemoData(), false);
+      setDataReady(true);
       return true;
     };
 
@@ -1682,6 +1698,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           lastSyncedRef.current = data === null ? null : stableStringify(data);
           applyPayload(data, true);
           loaded.current = true;
+          setDataReady(true);
           // Launch the first-run guided setup for a brand-new user (empty DB →
           // data === null) or one who reloaded mid-tour (flag explicitly false).
           // First-run always opens the gentle essentials-first welcome.
@@ -2627,6 +2644,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setPension(prev => ({ ...prev, [key]: value }));
   }, []);
 
+  // A confirmed holdings import. Only the figures the import carries change: an
+  // import with just pension accounts leaves the portfolio as it was.
+  // The plan and the new holdings both come from holdingsRef, which the apply
+  // updates at once, so two applies before a re-render build on each other.
+  // The effect keeps the ref in step when holdings change any other way.
+  const holdingsRef = useRef(holdings);
+  useEffect(() => { holdingsRef.current = holdings; }, [holdings]);
+  const applyHoldingsImport = useCallback((imp: HoldingsImport) => {
+    const plan = planHoldingsMerge(holdingsRef.current, imp);
+    const next = nextHoldingsAfterImport(holdingsRef.current, imp, format(new Date(), 'yyyy-MM-dd'));
+    holdingsRef.current = next;
+    setHoldings(next);
+    if (plan.portfolio !== undefined) {
+      setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
+    }
+    if (plan.pkb !== undefined || plan.ips !== undefined || plan.otp !== undefined) {
+      setPension(prev => ({
+        ...prev,
+        ...(plan.pkb !== undefined ? { pkbBalance: plan.pkb } : {}),
+        ...(plan.ips !== undefined ? { ipsBalance: plan.ips } : {}),
+        ...(plan.otp !== undefined ? { otpBalance: plan.otp } : {}),
+      }));
+    }
+  }, []);
+
   // Profile is the single source for the pension birth year: setting the birthday
   // writes the derived year through to `pension.birthYear`, so every existing
   // pension reader keeps working unchanged.
@@ -3396,7 +3438,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
     dataLoadFailed, authRequired, authEnabled, authSource, login, logout, setAuthConfig,
-    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded,
+    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataReady,
   }), [
     lang, t, displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     currentMonth, projectionIncludeGrowth, savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate,
@@ -3414,7 +3456,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
     dataLoadFailed, authRequired, authEnabled, authSource, login, logout, setAuthConfig,
-    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded,
+    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataReady,
   ]);
 
   const dataValue = useMemo<FinanceDataContextType>(() => ({
@@ -3452,6 +3494,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     resolveGainReview,
     employerCostConfig, updateEmployerCostConfig, billingConfig, updateBillingConfig,
     companyModel, setCompanyModel,
+    holdings, applyHoldingsImport,
     inflation, inflationStale, refreshInflation, wageStats, wageStatsStale,
     kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
@@ -3483,7 +3526,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     automationEnabled, setAutomationEnabled, pendingCatchups, confirmCatchup, declineCatchup,
     resolveGainReview,
     employerCostConfig, updateEmployerCostConfig,
-    billingConfig, updateBillingConfig, companyModel, inflation, inflationStale, refreshInflation, wageStats, wageStatsStale,
+    billingConfig, updateBillingConfig, companyModel, holdings, applyHoldingsImport, inflation, inflationStale, refreshInflation, wageStats, wageStatsStale,
     kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     importAll, buildPayload, resetAll, restoreAssetTaxDefaults,

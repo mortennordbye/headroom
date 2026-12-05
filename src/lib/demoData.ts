@@ -2,6 +2,8 @@ import type { ExportPayload, BalanceSnapshot, Assets, Debt, Pension } from '../c
 import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_COMPANY_MODEL } from './companyCost';
+import type { HoldingsState } from './holdings/model';
+import type { AccountFlows, FlowRow } from './holdings/flows';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 
 /**
@@ -90,6 +92,7 @@ export function getDemoData(): Partial<ExportPayload> {
     otpIncludesBonuses: false,
     otpIncludesOvertime: false,
     ipsBalance: 48000,
+    pkbBalance: 74300,
     ipsAnnualContribution: 15000,
     ipsGrowthRate: 7,
     birthYear: 1990,
@@ -322,6 +325,7 @@ export function getDemoData(): Partial<ExportPayload> {
     employerCostConfig: DEFAULT_EMPLOYER_COST_CONFIG,
     billingConfig: DEFAULT_BILLING_CONFIG,
     companyModel: DEFAULT_COMPANY_MODEL,
+    holdings: demoHoldings(now),
 
     fixedExpenses: demoFixedExpenses,
 
@@ -477,4 +481,70 @@ export function getDemoData(): Partial<ExportPayload> {
     ],
     boligAssumptions: DEFAULT_BOLIG_ASSUMPTIONS,
   };
+}
+
+// Broker holdings that add up to the demo portfolio (285 000 kr, gain 62 000 kr)
+// and the demo PKB balance, with one import a month for the last half year, and
+// transaction rows for the portfolio account (net deposits 225 000 kr, so a
+// total return of 60 000 kr).
+function demoHoldings(now: Date): HoldingsState {
+  const day = (monthsBack: number) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - monthsBack, Math.min(now.getDate(), 28));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const history = [6, 5, 4, 3, 2, 1, 0].map(k => ({
+    date: day(k),
+    value: Math.round(285000 * (1 - 0.025 * k)),
+    cost: 223000 - 3000 * k,
+  }));
+  return {
+    provider: 'nordnet',
+    importedAt: day(0),
+    accounts: [
+      {
+        id: 'demo-ask', type: 'Aksjesparekonto', target: 'portfolio', holdings: [
+          { name: 'Globalt indeksfond', kind: 'fund', currency: 'NOK', quantity: 596.7, avgPrice: 209.99, lastPrice: 277.02, value: 165300, cost: 125300, feePct: 0.2 },
+          { name: 'Teknologifond', kind: 'fund', currency: 'NOK', quantity: 79.8, avgPrice: 651.63, lastPrice: 857.14, value: 68400, cost: 52000, feePct: 1.25 },
+          { name: 'Norsk aksje', kind: 'stock', currency: 'NOK', quantity: 263, avgPrice: 108.75, lastPrice: 130.04, value: 34200, cost: 28600, market: 'Oslo Børs' },
+          { name: '', kind: 'cash', value: 17100, cost: 17100 },
+        ],
+      },
+      {
+        id: 'demo-pkb-1', type: 'Pensjonskapitalbevis', target: 'pkb', holdings: [
+          { name: 'Globalt indeksfond', kind: 'fund', currency: 'NOK', value: 41800, cost: 30000, feePct: 0.2 },
+        ],
+      },
+      {
+        id: 'demo-pkb-2', type: 'Pensjonskapitalbevis', target: 'pkb', holdings: [
+          { name: 'Kombinasjonsfond', kind: 'fund', currency: 'NOK', value: 32500, cost: 25000, feePct: 0.5 },
+        ],
+      },
+    ],
+    history,
+    applied: { portfolio: 285000, unrealizedGain: 62000, pkb: 74300 },
+    flows: { 'demo-ask': demoFlows(now, day(0)) },
+  };
+}
+
+// A start deposit, then a monthly saving of 2 500 kr for two years with one
+// extra deposit and one withdrawal, and dividends each June that grow a little
+// each year (none dated after `to`). Deposits 240 000 kr, withdrawals 15 000 kr;
+// over the last 12 full months 27 000 kr net, so 2 250 kr a month.
+function demoFlows(now: Date, to: string): AccountFlows {
+  const rows: FlowRow[] = [];
+  const add = (d: string, k: FlowRow['k'], a: number) => rows.push({ d, k, a, key: `demo-${rows.length}` });
+  const fifth = (monthsBack: number) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - monthsBack, 5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-05`;
+  };
+  add('2019-03-03', 'in', 180000);
+  for (let k = 24; k >= 1; k--) {
+    if (k === 9) add(fifth(k), 'out', 3000); else add(fifth(k), 'in', k === 4 ? 5000 : 2500);
+  }
+  add(fifth(15), 'out', 12000);
+  for (let y = 2019; y <= now.getFullYear(); y++) {
+    if (`${y}-06-20` <= to) add(`${y}-06-20`, 'div', 800 + 300 * (y - 2019));
+  }
+  rows.sort((x, y) => x.d.localeCompare(y.d));
+  return { from: '2019-03-03', to, rows, cancelled: [] };
 }
