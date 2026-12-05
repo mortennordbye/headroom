@@ -112,19 +112,20 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
         ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: m.gainUnknown }
         : {
           label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
-          note: plan.askDeposits !== undefined && plan.askPeriod
-            ? m.gainFromDeposits
-              .replace('{amount}', formatCurrencyShort(plan.askDeposits))
-              .replace('{from}', longDate(plan.askPeriod.from))
-              .replace('{to}', longDate(plan.askPeriod.to))
-            : undefined,
+          note: plan.askDeposits === undefined ? undefined
+            : plan.askPeriod
+              ? m.gainFromDeposits
+                .replace('{amount}', formatCurrencyShort(plan.askDeposits))
+                .replace('{from}', longDate(plan.askPeriod.from))
+                .replace('{to}', longDate(plan.askPeriod.to))
+              : m.gainFromProvider.replace('{amount}', formatCurrencyShort(plan.askDeposits)),
         });
     }
     if (plan.pkb !== undefined) rows.push({ label: h.targets.pkb, from: pension.pkbBalance ?? 0, to: plan.pkb });
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, formatCurrencyShort, longDate]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
