@@ -8,7 +8,7 @@ import { DEFAULT_STYRK } from '../../src/lib/marketWage';
 import { latestInflationPct, DEFAULT_INFLATION_PCT } from '../../src/lib/inflation';
 import { jsonResult, errorResult } from '../util';
 import * as derive from '../derive';
-import { monthlyWorkDue, pendingQuestions } from '../monthlyWork';
+import { monthlyWorkStatus, readFlags, statusFlags } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { CATEGORY_KEYS } from '../../src/lib/categories';
 import { companyGroupFields, companyCostLineFields, companyLeversSchema, companyMoneyFields } from './write';
@@ -17,13 +17,11 @@ const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
 const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const monthOrDay = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/);
 
-/** Read-only check whether run_monthly_work would change something; never writes. */
-function workFlag(blob: Parameters<typeof monthlyWorkDue>[0]) {
-  const { due, reasons } = monthlyWorkDue(blob, osloMonthKey());
-  return due ? { monthlyWorkDue: true, monthlyWorkReason: reasons.join('; ') } : { monthlyWorkDue: false };
-}
+/** The monthly-work flags for a read; never writes, never makes the read fail. */
+const workFlag = (blob: Parameters<typeof readFlags>[0]) => readFlags(blob, osloMonthKey());
 const WORK_DUE_HELP =
-  ' monthlyWorkDue true means the work the app does when it is opened (bank-row categories, this month\'s automatic transfers, snapshots, open questions) has not run on the stored data: call run_monthly_work first, then read again. monthlyWorkReason says why.';
+  ' monthlyWorkDue true means the work the app does when it is opened (bank-row categories, this month\'s automatic transfers and loan paydowns, snapshots) has not run on the stored data: call run_monthly_work first, then read again; monthlyWorkReason says why.' +
+  ' questionsWaiting true means the app would ask the user something (a catch-up for months that were missed, or the portfolio gain after a fund transfer): see get_pending_questions, then answer with answer_catch_up or resolve_gain_review.';
 
 export function registerReadTools(server: McpServer) {
   server.registerTool(
@@ -96,7 +94,9 @@ export function registerReadTools(server: McpServer) {
     async () => {
       try {
         const { blob } = await getData();
-        return jsonResult({ ...pendingQuestions(blob, osloMonthKey()), ...workFlag(blob) });
+        // One dry run gives both the questions and the flags.
+        const st = monthlyWorkStatus(blob, osloMonthKey());
+        return jsonResult({ ...st.questions, ...statusFlags(st) });
       } catch (e) {
         return errorResult(String((e as Error).message));
       }

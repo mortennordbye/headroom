@@ -263,14 +263,14 @@ export function registerWriteTools(server: McpServer) {
       title: 'Run the monthly work',
       description:
         'Do the work the app does by itself when it is opened in a browser, on the stored data, in the same order and with the same code: ' +
-        'drop old paydown stamps, give bank rows without a category one (category rules first; rows the user labelled by hand never change), ' +
+        'drop old paydown stamps, categorize bank rows with the app\'s own categorizer across all history: rows without a category, rows auto-labelled «other», auto labels an older ruleset got wrong, and any row a category rule matches get relabelled; rows the user labelled by hand never change, ' +
         'post this month\'s automatic transfers and loan paydowns for every rule due for exactly one month, mark a portfolio posting for a gain review, ' +
         'remove a buffer builder that reached its target, and save this month\'s net-worth and balance snapshots. ' +
         'A rule due for two months or more posts nothing: it comes back in pendingQuestions.catchUps, answer it with answer_catch_up. ' +
         'Nothing posts while automation is off (automationEnabled false). Running it twice in a month changes nothing the second time. ' +
         'Call it first whenever a read tool returns monthlyWorkDue: true. dryRun true returns the same summary and writes nothing. One undoable write.',
       inputSchema: { dryRun: z.boolean().optional().describe('true = report what would change, write nothing.') },
-      annotations: { title: 'Run the monthly work', ...readWrite, destructiveHint: false, idempotentHint: true },
+      annotations: { title: 'Run the monthly work', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     async ({ dryRun }) => {
       const month = osloMonthKey();

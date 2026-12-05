@@ -30,7 +30,7 @@ import { cardNetForMonth } from './forskuddstrekk';
 import { feriepengerSurplus } from './feriepenger';
 import { activeJobBreakdown } from './salary';
 import { markGainReview } from './gainReview';
-import { bsuDepositedAfterPosting } from './bsu';
+import { bsuDepositedAfterPosting, calcBsuTaxCredit } from './bsu';
 import { computeEquityBreakdown } from './equity';
 import { snapshotCoOwners } from './ownership';
 import { outlayAdjustedIncomes } from './outlays';
@@ -301,6 +301,37 @@ function rewound(blob: Partial<ExportPayload>, back: number): Partial<ExportPayl
   };
 }
 
+/**
+ * `rewound` plus the paths the plain data sets miss: two paydown expenses on a
+ * debt (one already carrying uncoveredMonths, one due a month earlier), a
+ * departed paydown stamp on the same debt, an OTP bonus opted into the budget
+ * and the pension base, and a BSU tax credit (a young first-time buyer).
+ */
+function rich(blob: Partial<ExportPayload>, back: number): Partial<ExportPayload> {
+  const base = rewound(blob, back);
+  const stamp = (n: number) => addMonthsKey(NOW, -n);
+  const jobId = (base.jobs ?? [])[0]?.id;
+  return {
+    ...base,
+    housingMode: 'first_buyer',
+    assets: {
+      ...base.assets!,
+      bsuAnnualContribution: 27500,
+      departedPaydowns: { 'debt:gd1': { lastPostedMonth: stamp(back - 1 > 0 ? back - 1 : 1), uncoveredMonths: { [stamp(back + 1)]: 500 } } },
+    },
+    debts: [...(base.debts ?? []), { id: 'gd1', name: 'Billån', type: 'consumer', balance: 150000, rate: 6, minPayment: 3000 }],
+    fixedExpenses: [
+      ...(base.fixedExpenses ?? []),
+      { id: 'g-debt-a', name: 'Billån', amount: 3000, type: 'fixed', destinationKind: 'debt', debtId: 'gd1',
+        lastPostedMonth: stamp(back), uncoveredMonths: { [stamp(back + 1)]: 0 } },
+      { id: 'g-debt-b', name: 'Ekstra billån', amount: 1000, type: 'fixed', destinationKind: 'debt', debtId: 'gd1',
+        lastPostedMonth: stamp(back + 1) },
+    ],
+    pension: { ...base.pension!, birthYear: Number(NOW.slice(0, 4)) - 25, otpIncludesBonuses: true, otpJobId: jobId, otpBonusPostedByYear: {} },
+    bonuses: [...(base.bonuses ?? []), { id: 'g-bonus', date: `${stamp(1)}-10`, amount: 40000, type: 'annual', jobId, includeInBudget: true }],
+  };
+}
+
 function inputsFor(blob: Partial<ExportPayload>) {
   const housingMode = (blob.housingMode ?? 'first_buyer');
   const homeowner = { ...blob.homeowner, rente: blob.homeowner?.rente ?? 5.5, nedbetalingstid: blob.homeowner?.nedbetalingstid ?? 25 } as HomeownerData;
@@ -316,7 +347,13 @@ function inputsFor(blob: Partial<ExportPayload>) {
   const net: NetIncomeInput = {
     salaries: blob.salaries ?? [], jobs: blob.jobs ?? [], income: blob.income ?? 0, region: (blob.region ?? 'no'),
     customTaxRatePct: blob.customTaxRatePct ?? 30, ipsAnnualContribution: slices.pension.ipsAnnualContribution,
-    annualMortgageInterest: annualMortgageInterest(mortgage), bsuCredit: 0,
+    annualMortgageInterest: annualMortgageInterest(mortgage),
+    // As FinanceContext's bsuTaxCredit.
+    bsuCredit: calcBsuTaxCredit(slices.assets.bsuAnnualContribution, {
+      age: slices.pension.birthYear > 1900 ? new Date().getFullYear() - slices.pension.birthYear : -1,
+      ownsHome: housingMode !== 'first_buyer',
+      used: slices.assets.bsuUsed,
+    }),
     bonuses: (blob.bonuses ?? []), overtime: (blob.overtime ?? []), taxCard: blob.taxCard,
     feriepengesatsPct: blob.employerCostConfig?.feriepengesatsPct ?? 12,
   };
@@ -355,6 +392,10 @@ const SETS: [string, () => Partial<ExportPayload>][] = [
   ['seed', () => seed],
   ['seed, stamps 1 month back', () => rewound(seed, 1)],
   ['seed, stamps 3 months back', () => rewound(seed, 3)],
+  ['demo with debt paydowns, departed stamp, OTP bonus and BSU credit, 1 month back', () => rich(getDemoData(), 1)],
+  ['demo with debt paydowns, departed stamp, OTP bonus and BSU credit, 3 months back', () => rich(getDemoData(), 3)],
+  ['seed with debt paydowns, departed stamp, OTP bonus and BSU credit, 1 month back', () => rich(seed, 1)],
+  ['seed with debt paydowns, departed stamp, OTP bonus and BSU credit, 3 months back', () => rich(seed, 3)],
 ];
 
 describe.each(SETS)('the moved automation equals the old inline code: %s', (_name, data) => {
@@ -432,6 +473,32 @@ describe.each(SETS)('the moved automation equals the old inline code: %s', (_nam
       categoryBudgets: blob.categoryBudgets ?? {},
     }, NOW);
     expect(stableStringify(snap)).toBe(stableStringify(old));
+  });
+});
+
+describe('the rich data sets exercise the paths they are for', () => {
+  it.each([() => getDemoData(), () => seed])('debt postings, the departed rule, the uncovered rewrite, the OTP bonus and the BSU credit', (get) => {
+    const one = inputsFor(rich(get(), 1));
+    expect(one.net.bsuCredit).toBeGreaterThan(0);
+    const rules1 = buildAutomationRules(one.ruleInput(m => netMonthlyIncome(one.net, m)));
+    expect(rules1.some(r => r.id === 'departed:debt:gd1' && r.paused)).toBe(true);
+    const state1 = buildAutomationState({ ...one.slices, housingMode: one.housingMode, mortgage: one.mortgage });
+    const run1 = planMonthlyRun(rules1, state1, NOW, true);
+    // The bonus month is due in the one-month run: the OTP posting carries its share.
+    expect(run1.immediate.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear).toBeTruthy();
+    const st = clone(one.slices);
+    newApply(st, run1.immediate, NOW);
+    newStamp(st, new Set(run1.immediate.map(p => p.rule.id)), NOW, run1.immediate);
+    expect(st.debts.find(d => d.id === 'gd1')!.balance).toBeLessThan(150000);
+    expect(Object.keys(st.pension.otpBonusPostedByYear ?? {})).not.toHaveLength(0);
+
+    const three = inputsFor(rich(get(), 3));
+    const rules3 = buildAutomationRules(three.ruleInput(m => netMonthlyIncome(three.net, m)));
+    const state3 = buildAutomationState({ ...three.slices, housingMode: three.housingMode, mortgage: three.mortgage });
+    expect(planMonthlyRun(rules3, state3, NOW, true).pending.some(p => p.expenseId === 'g-debt-a')).toBe(true);
+    // Declining the debt catch-up skips months another rule on the loan still owes, so they are recorded.
+    const declined = catchupPosting(rules3, state3, NOW, 'g-debt-a', 'one');
+    expect(Object.keys(declined?.uncoveredMonths ?? {}).length).toBeGreaterThan(0);
   });
 });
 

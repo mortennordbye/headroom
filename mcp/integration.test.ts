@@ -873,8 +873,9 @@ describe('monthly work through the MCP protocol', () => {
     expect(out.postings).toEqual([expect.objectContaining({ balanceAfter: before.assets.bufferAccount + 2000 })]);
     expect(out.changedFields).toEqual(expect.arrayContaining(['assets', 'savings', 'netWorthHistory', 'balanceSnapshots']));
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);
-    for (const tool of ['get_overview', 'get_budget_summary', 'get_spending_analysis']) {
-      expect((await call<{ monthlyWorkDue: boolean }>(tool)).monthlyWorkDue).toBe(false);
+    for (const tool of ['get_overview', 'get_budget_summary', 'get_spending_analysis', 'get_pending_questions']) {
+      expect(await call<{ monthlyWorkDue: boolean; questionsWaiting: boolean }>(tool))
+        .toMatchObject({ monthlyWorkDue: false, questionsWaiting: false });
     }
     const again = await call<{ unchanged?: boolean }>('run_monthly_work');
     expect(again.unchanged).toBe(true);
@@ -887,6 +888,7 @@ describe('monthly work through the MCP protocol', () => {
     await call('run_monthly_work');
     const q = await call<{ catchUps: { ruleId: string; monthsDue: number }[] }>('get_pending_questions');
     expect(q.catchUps).toEqual([expect.objectContaining({ ruleId: 's1', monthsDue: 3 })]);
+    expect(q).toMatchObject({ monthlyWorkDue: false, questionsWaiting: true });
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount);
     await call('answer_catch_up', { ruleId: 's1', choice: 'one' });
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);

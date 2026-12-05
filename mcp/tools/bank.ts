@@ -77,7 +77,7 @@ export function registerBankTools(server: McpServer) {
     {
       title: 'Sync the banks now',
       description:
-        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does, then give the rows without a category one with the app\'s own categorizer (category rules first; rows the user labelled by hand never change). ' +
+        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does, then categorize bank rows with the app\'s own categorizer across all history: rows without a category, rows auto-labelled «other», auto labels an older ruleset got wrong, and any row a category rule matches get relabelled; rows the user labelled by hand never change. ' +
         'Returns how many rows were new and how many got a category (rowsCategorized; the categorizing is its own undoable write, categorizeRev). Fails with a message when a bank needs a re-link with BankID.',
       inputSchema: {},
       annotations: { title: 'Sync the banks now', readOnlyHint: false, openWorldHint: true, destructiveHint: false, idempotentHint: false },

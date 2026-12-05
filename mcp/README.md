@@ -258,22 +258,30 @@ months that were missed, and saves the month's net-worth and balance snapshots.
 app's order:
 
 1. drop departed paydown stamps no catch-up needs (`pruneDepartedPaydowns`);
-2. categorize bank rows (`autoCategorizeRows`; rows labelled by hand never change);
+2. categorize bank rows across all history (`autoCategorizeRows`): rows without a category,
+   auto «other» rows, stale auto labels and any row a category rule matches. Rows labelled by
+   hand never change;
 3. post every rule due for exactly one month, as the app does silently on open.
    A rule due for two months or more posts nothing and comes back as a catch-up
    question. A portfolio posting leaves the gain-review question;
 4. remove a buffer builder that reached its target;
 5. save this month's (Oslo time) `netWorthHistory` and `balanceSnapshots` entries.
 
-Nothing posts while `automationEnabled` is false. It is one rev-checked write, so
+Nothing posts while `automationEnabled` is false. A pension auto-post that was
+switched on but never stamped waits for the app: the app stamps it with the month
+it next opens (`stampLoadedPension`), and it posts from the month after. It is one rev-checked write, so
 `undo_change` reverts all of it, and a second run in the same month changes
 nothing. `dryRun: true` returns the same summary and writes nothing.
 
 Read tools never write. `get_overview`, `get_budget_summary`,
 `get_spending_analysis` and `get_pending_questions` return `monthlyWorkDue: true`
-with a `monthlyWorkReason` when the run would change something (rows without a
-category, a posting due, a missing snapshot, an open question); their
-descriptions tell the assistant to call `run_monthly_work` first.
+with a `monthlyWorkReason` when the run would change something (rows to
+categorize, a posting due, a snapshot to save); their descriptions tell the
+assistant to call `run_monthly_work` first. `questionsWaiting: true` means a
+catch-up or the gain review waits: `get_pending_questions` lists them. The
+snapshots are built from the state the app holds after loading the data, so an
+app open after a run does not rewrite them. If the flags cannot be computed, the
+read still answers without them.
 `answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
 posts one month and skips the rest; it asks for `run_monthly_work` first when a
 one-month posting has not run yet.

@@ -20,7 +20,8 @@ import { bufferBuilderIdsToRemove } from '../src/lib/bufferBuilder';
 import { pendingGainReview } from '../src/lib/gainReview';
 import { stableStringify } from '../src/lib/stableStringify';
 import { translations } from '../src/i18n/translations';
-import { activeGrossAnnual, budgetIncomes, mortgageOwed, netMonthlyFor, DEFAULT_PENSION } from './derive';
+import { activeGrossAnnual, budgetIncomes, mortgageOwed, netMonthlyFor } from './derive';
+import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState } from '../src/lib/appDefaults';
 import { diff, type FieldChange } from './util';
 
 /** The pension as the app holds it: the stored one over the defaults. */
@@ -203,30 +204,33 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
   const done = bufferBuilderIdsToRemove(blob.savings ?? [], blob.assets.bufferAccount);
   if (done.length) blob.savings = (blob.savings ?? []).filter((s) => !done.includes(s.id));
 
-  // 5. This month's snapshots, from the balances after the postings.
+  // 5. This month's snapshots, from the balances after the postings, built from
+  // the state the app holds once it loads this blob (defaults merged, legacy
+  // term and pension stamps applied), so an app open afterwards rewrites neither.
+  const view = loadedState(blob, month);
   const snapshotsSaved: string[] = [];
-  const nw = netWorthSnapshotValue(blob.assets, blob.debts ?? []);
-  if (blob.netWorthHistory?.[month] !== nw) {
+  const nw = netWorthSnapshotValue(view.assets!, view.debts!);
+  if (view.netWorthHistory?.[month] !== nw) {
     blob.netWorthHistory = { ...blob.netWorthHistory, [month]: nw };
     snapshotsSaved.push(`netWorthHistory.${month}`);
   }
   const snap = liveBalanceSnapshot({
-    assets: blob.assets,
-    loan: blob.loan,
-    pension: pensionView(blob),
-    // The app always stores both; an older blob without them keeps them absent.
-    homeowner: blob.homeowner!,
-    transition: blob.transition!,
-    housingMode: blob.housingMode ?? 'first_buyer',
-    debts: blob.debts ?? [],
-    fixedExpenses: blob.fixedExpenses ?? [],
-    savings: blob.savings ?? [],
-    savingsTargetPercent: blob.savingsTargetPercent ?? 20,
-    growthReturnRate: blob.growthReturnRate ?? 7,
-    houseGrowthRate: blob.houseGrowthRate ?? 3,
-    categoryBudgets: blob.categoryBudgets ?? {},
+    assets: view.assets!,
+    loan: view.loan!,
+    pension: view.pension!,
+    homeowner: view.homeowner!,
+    transition: view.transition!,
+    housingMode: view.housingMode!,
+    debts: view.debts!,
+    fixedExpenses: view.fixedExpenses!,
+    savings: view.savings!,
+    // 'preserve' fields: absent, the app keeps its initial value.
+    savingsTargetPercent: view.savingsTargetPercent ?? DEFAULT_SAVINGS_TARGET_PCT,
+    growthReturnRate: view.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
+    houseGrowthRate: view.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
+    categoryBudgets: view.categoryBudgets!,
   }, month);
-  const stored = blob.balanceSnapshots?.[month];
+  const stored = view.balanceSnapshots?.[month];
   if (!stored || stableStringify(stored) !== stableStringify(snap)) {
     blob.balanceSnapshots = { ...blob.balanceSnapshots, [month]: snap };
     snapshotsSaved.push(`balanceSnapshots.${month}`);
@@ -247,22 +251,21 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
   };
 }
 
-/** The questions the app would ask now: catch-ups, and an unanswered gain review. */
-export function pendingQuestions(blob: ExportPayload, month: string): PendingQuestions {
-  const automationEnabled = blob.automationEnabled ?? true;
-  const { rules, state } = automationInputs(blob, month);
-  return {
-    catchUps: planMonthlyRun(rules, state, month, automationEnabled).pending.map(toQuestion),
-    gainReview: pendingGainReview(blob.assets),
-  };
+export interface MonthlyWorkStatus {
+  /** run_monthly_work would change the stored data. */
+  due: boolean;
+  reasons: string[];
+  /** The questions the app would ask now (catch-ups, the stored gain review). */
+  questions: PendingQuestions;
+  questionsWaiting: boolean;
 }
 
 /**
- * Whether run_monthly_work would change something, and why. A snapshot counts
- * only when this month has none: the app rewrites it whenever a balance moves,
- * so a stored one that differs in shape is not a reason to run.
+ * Whether run_monthly_work would change something (and why), and the questions
+ * that wait for the user. One dry run on a copy: nothing is written. A waiting
+ * question alone does not make the work due; it is answered with its own tools.
  */
-export function monthlyWorkDue(blob: ExportPayload, month: string): { due: boolean; reasons: string[] } {
+export function monthlyWorkStatus(blob: ExportPayload, month: string): MonthlyWorkStatus {
   const { summary, changes } = runMonthlyWork(structuredClone(blob), month);
   const reasons: string[] = [];
   if (summary.rowsCategorized) reasons.push(`${summary.rowsCategorized} bank row(s) to categorize`);
@@ -273,12 +276,41 @@ export function monthlyWorkDue(blob: ExportPayload, month: string): { due: boole
   }
   if (summary.departedStampsPruned) reasons.push('old paydown stamps to clean up');
   if (summary.bufferBuildersRemoved.length) reasons.push('a buffer builder reached its target');
-  if (blob.netWorthHistory?.[month] === undefined) reasons.push(`no net-worth snapshot for ${month}`);
-  if (blob.balanceSnapshots?.[month] === undefined) reasons.push(`no balance snapshot for ${month}`);
-  const q = summary.pendingQuestions;
-  if (q.catchUps.length) reasons.push(`${q.catchUps.length} catch-up question(s) wait for an answer`);
-  if (q.gainReview) reasons.push('the portfolio gain waits for a review');
-  return { due: reasons.length > 0, reasons };
+  if (summary.snapshotsSaved.length) reasons.push(`snapshots to save: ${summary.snapshotsSaved.join(', ')}`);
+  if (changes.length && !reasons.length) reasons.push('stored data to update');
+  const questions = { catchUps: summary.pendingQuestions.catchUps, gainReview: pendingGainReview(blob.assets) };
+  return {
+    due: changes.length > 0,
+    reasons,
+    questions,
+    questionsWaiting: questions.catchUps.length > 0 || questions.gainReview !== null,
+  };
+}
+
+/** The flags a read tool adds, from a status. */
+export function statusFlags(st: MonthlyWorkStatus) {
+  return {
+    monthlyWorkDue: st.due,
+    ...(st.due ? { monthlyWorkReason: st.reasons.join('; ') } : {}),
+    questionsWaiting: st.questionsWaiting,
+  };
+}
+
+/**
+ * The flags for a read tool. A read must never fail because of them: on an
+ * error they are left out and the error is logged.
+ */
+export function readFlags(
+  blob: ExportPayload,
+  month: string,
+  log: (msg: string) => void = (msg) => process.stderr.write(msg),
+): Partial<ReturnType<typeof statusFlags>> {
+  try {
+    return statusFlags(monthlyWorkStatus(blob, month));
+  } catch (e) {
+    log(`headroom-mcp: monthly-work flags skipped: ${String((e as Error)?.stack ?? e)}\n`);
+    return {};
+  }
 }
 
 /**

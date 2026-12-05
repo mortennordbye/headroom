@@ -63,6 +63,7 @@ import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
 import { netMonthlyIncome } from '../src/lib/netIncome';
+import { DEFAULT_PENSION } from '../src/lib/appDefaults';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
@@ -796,18 +797,6 @@ export function payslipList(blob: ExportPayload) {
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([month, p]) => ({ month, ...p, incomeOverride: blob.monthlyIncomes?.[month] ?? null }));
 }
-
-/**
- * Copy of FinanceContext DEFAULT_PENSION (that module pulls in React). The app
- * merges a stored pension over it on load, so a partial object never reaches the
- * math; this does the same.
- */
-export const DEFAULT_PENSION: Pension = {
-  otpBalance: 0, otpEmployerPct: 5, otpEmployeePct: 0, otpGrowthRate: 5, otpIncludesBonuses: false, otpIncludesOvertime: false,
-  ipsBalance: 0, pkbBalance: 0, ipsAnnualContribution: 0, ipsGrowthRate: 7,
-  birthYear: 0, retirementAge: 67, folketrygdBeholdning: 0, folketrygdSingle: true,
-  pensionPayoutYears: 10, afpEligible: false, otpAutoPost: false, ipsAutoPost: false,
-};
 
 /** Percent to one decimal, or null. */
 const pct1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);

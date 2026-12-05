@@ -37,7 +37,6 @@ import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth } from '../lib/snapshots';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
-import { stampLegacyTerm } from '../lib/loanTerm';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
 import { withNotifiedRate } from '../lib/notifiedRate';
@@ -68,7 +67,10 @@ import {
 } from '../lib/employerCost';
 import { makeId } from '../lib/savingsMigration';
 import {
-  makePayloadRegistry,
+  DEFAULT_ASSETS, DEFAULT_LOAN, DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_FIXED_EXPENSES,
+  DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES, PAYLOAD_REGISTRY, SANITIZE_SCHEMAS, prepareLoadedPayload,
+} from '../lib/appDefaults';
+import {
   applyPersistedFields,
   derivePayload,
   type PayloadSetters,
@@ -657,117 +659,10 @@ export interface WageStatPoint {
 }
 
 
-const DEFAULT_FIXED_EXPENSES: FixedExpense[] = [
-  { id: '1', name: 'Huslån',          amount: 12000, type: 'fixed'        },
-  { id: '2', name: 'Felleskostnader', amount: 3000,  type: 'fixed'        },
-  { id: '3', name: 'Forsikring',      amount: 400,   type: 'insurance'    },
-  { id: '4', name: 'Strøm',           amount: 1000,  type: 'fixed'        },
-  { id: '5', name: 'Trening',         amount: 500,   type: 'subscription' },
-  { id: '6', name: 'Mobil',           amount: 400,   type: 'subscription' },
-  { id: '7', name: 'Mat',             amount: 5000,  type: 'variable'     },
-];
-
-// Data-based default assumptions. These are the researched starting points users
-// can tune — and restore to via the per-section "restore defaults" controls.
-// eslint-disable-next-line react-refresh/only-export-components -- shared default, single source of truth
-export const DEFAULT_GROWTH_RATES = {
-  growthReturnRate: 7,
-  houseGrowthRate: 3,
-  cashGrowthRate: 1,
-  cryptoGrowthRate: 0,
-};
-
-export const DEFAULT_SAVINGS_TARGET_PCT = 20;
+// The state defaults and the payload registry live in src/lib/appDefaults.ts so
+// the MCP reads a stored blob the same way; re-exported here for the pages.
+export { DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES, DEFAULT_PENSION } from '../lib/appDefaults';
 export const DEFAULT_NOK_TO_USD = 0.093;
-
-// eslint-disable-next-line react-refresh/only-export-components -- shared default, single source of truth
-export const DEFAULT_TAX_RATES = {
-  stockTaxRate: 37.84,
-  cryptoTaxRate: 22,
-  customTaxRatePct: 30,
-};
-
-const DEFAULT_ASSETS: Assets = {
-  portfolio: 0,
-  unrealizedGain: 0,
-  shieldingDeduction: 0,
-  taxRate: DEFAULT_TAX_RATES.stockTaxRate,
-  bsu: 0,
-  bsuAnnualContribution: 0,
-  // Retired scalar: kept at 0 here because DEFAULT_ASSETS doubles as the
-  // sanitizePayload schema (number-typed keys mark what gets coerced), so an
-  // imported blob with a string "savings" is still coerced before migration.
-  savings: 0,
-  savingsAccounts: [],
-  houseValue: 0,
-  houseDebt: 0,
-  crypto: 0,
-  cryptoUnrealizedGain: 0,
-  cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate,
-  bufferAccount: 0,
-};
-
-const DEFAULT_HOMEOWNER: HomeownerData = {
-  originalLoanAmount: 3500000,
-  rente: 5.5,
-  nedbetalingstid: 25,
-  termingebyr: 50,
-};
-
-const DEFAULT_TRANSITION: TransitionData = {
-  currentHouseValue: 4500000,
-  agentFeePercent: 3,
-  documentFee: 7500,
-  otherSaleCosts: 0,
-  bridgeMonths: 2,
-  bridgeLoanRate: 6.5,
-  nextHomeOwnershipPct: 100,
-};
-
-const DEFAULT_LOAN: LoanData = {
-  arslonn: 600000,
-  eksisterendeGjeld: 0,
-  egenkapital: 500000,
-  laanebelop: 3000000,
-  rente: 5.5,
-  nedbetalingstid: 25,
-  termingebyr: 50,
-  etableringsgebyr: 0,
-  betingetLaan: 2500000,
-  kjoepesum: 3500000,
-  gyldigTil: '1. jan 2027',
-};
-
-// eslint-disable-next-line react-refresh/only-export-components -- shared default, single source of truth
-export const DEFAULT_PENSION: Pension = {
-  otpBalance: 0,
-  otpEmployerPct: 5,
-  otpEmployeePct: 0,
-  otpGrowthRate: 5,
-  otpIncludesBonuses: false,
-  otpIncludesOvertime: false,
-  ipsBalance: 0,
-  pkbBalance: 0,
-  ipsAnnualContribution: 0,
-  ipsGrowthRate: 7,
-  birthYear: 0,
-  retirementAge: 67,
-  folketrygdBeholdning: 0,
-  folketrygdSingle: true,
-  pensionPayoutYears: 10,
-  afpEligible: false,
-  otpAutoPost: false,
-  ipsAutoPost: false,
-};
-
-// Single source of the persisted-field list (§8.10). The object-field defaults
-// (reused as sanitize schemas and by pages) are injected from the DEFAULT_*
-// constants above so the registry module stays free of any context value import.
-// Built once at module scope: reads/defaults never change, only the bound state.
-const PAYLOAD_REGISTRY = makePayloadRegistry({
-  assets: DEFAULT_ASSETS, loan: DEFAULT_LOAN, pension: DEFAULT_PENSION,
-  homeowner: DEFAULT_HOMEOWNER, transition: DEFAULT_TRANSITION, fixedExpenses: DEFAULT_FIXED_EXPENSES,
-});
 
 // --- Context ---
 
@@ -1607,14 +1502,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     current?: Pick<ExportPayload, 'housingMode' | 'assets' | 'homeowner' | 'transition' | 'pension' | 'salaries' | 'jobs' | 'bonuses' | 'overtime'>,
   ) => {
     if (raw == null) return; // first-run (null DB) / no snapshot → keep current state
-    const sanitized = sanitizePayload(raw, {
-      assets: DEFAULT_ASSETS, loan: DEFAULT_LOAN, pension: DEFAULT_PENSION,
-      homeowner: DEFAULT_HOMEOWNER, transition: DEFAULT_TRANSITION,
-      employerCostConfig: DEFAULT_EMPLOYER_COST_CONFIG, billingConfig: DEFAULT_BILLING_CONFIG,
-      // Numeric levers of the second-home assumptions (nullable overrides coerce
-      // to their default null via the registry's merge when dropped).
-      boligAssumptions: { baseSalaryOverride: 0, bonusAnnual: 0, rentFactorPct: 0, creditFramesOverride: 0, liquidOverride: 0 },
-    });
+    const sanitized = sanitizePayload(raw, SANITIZE_SCHEMAS);
     // Bind the persisted-field registry to the raw React state setters (the
     // `PayloadSetters` type makes this map exhaustive — a new field won't compile
     // until it's wired). `currentMonth` is view state and is in neither map.
@@ -1653,23 +1541,25 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // (mortgageSlices.ts). An import overlays the current state with the imported
     // balance taking precedence; a slice it changes but did not carry is added to
     // the overlay.
+    // A load also starts a legacy term from now and stamps an unstamped pension
+    // auto-post (prepareLoadedPayload, shared with the MCP).
     let data = sanitized;
-    if (resetMissing) data = migrateMortgageBalance(sanitized, currentMonthKey());
-    else if (current) {
-      const r = migrateImportedMortgage(current, sanitized, currentMonthKey());
-      data = { ...sanitized };
-      for (const key of ['assets', 'homeowner', 'transition'] as const) {
-        if (sanitized[key] !== undefined || r[key] !== current[key]) Object.assign(data, { [key]: r[key] });
+    if (resetMissing) data = prepareLoadedPayload(sanitized, currentMonthKey());
+    else {
+      if (current) {
+        const r = migrateImportedMortgage(current, sanitized, currentMonthKey());
+        data = { ...sanitized };
+        for (const key of ['assets', 'homeowner', 'transition'] as const) {
+          if (sanitized[key] !== undefined || r[key] !== current[key]) Object.assign(data, { [key]: r[key] });
+        }
+        // An import that drops the job the OTP scheme links to clears the link from
+        // the next unposted month on, as removing the job does.
+        data = rebaseImportedJobLink(data, current, currentMonthKey());
       }
+      // Pension auto-post switched on before switching on stamped the month starts
+      // from now; nothing back-posts.
+      data = stampLoadedPension(data, current, DEFAULT_PENSION, currentMonthKey());
     }
-    // A term saved before the countdown existed counts down from now.
-    if (resetMissing && data.homeowner) data.homeowner = stampLegacyTerm(data.homeowner, currentMonthKey());
-    // Pension auto-post switched on before switching on stamped the month starts
-    // from now; nothing back-posts.
-    // An import that drops the job the OTP scheme links to clears the link from
-    // the next unposted month on, as removing the job does.
-    if (!resetMissing && current) data = rebaseImportedJobLink(data, current, currentMonthKey());
-    data = stampLoadedPension(data, resetMissing ? undefined : current, DEFAULT_PENSION, currentMonthKey());
     applyPersistedFields(PAYLOAD_REGISTRY, setters, data, resetMissing);
   }, []);
 

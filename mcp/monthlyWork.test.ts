@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
-import { runMonthlyWork, answerCatchUp, pendingQuestions, monthlyWorkDue, automationInputs } from './monthlyWork';
+import { runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs } from './monthlyWork';
 import { createPlanTransfers, syncPlanAmounts, resolveGainReview, type PlanMonth } from './mutations';
 import { computeAutomationPostings } from '../src/lib/automation';
 import { addMonthsKey } from '../src/lib/date';
@@ -9,6 +9,9 @@ import { allocationSyncPlan, buildActivation, committedByDestination, creatableR
 import { allocationTargetOptions, destinationKey } from '../src/lib/savingsAllocation';
 import { savingsForMonth } from '../src/lib/savingsRate';
 import { translations } from '../src/i18n/translations';
+import { loadedState, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
+import { liveBalanceSnapshot, netWorthSnapshotValue } from '../src/lib/automationPlan';
+import { stableStringify } from '../src/lib/stableStringify';
 
 // A fixed month, so nothing here depends on when the tests run.
 const M = '2026-08';
@@ -62,7 +65,7 @@ describe('runMonthlyWork', () => {
     }]);
     expect(b.assets.bufferAccount).toBe(before.assets.bufferAccount);
     expect(b.savings).toEqual(before.savings);
-    expect(pendingQuestions(b, M).catchUps).toEqual(summary.pendingQuestions.catchUps);
+    expect(monthlyWorkStatus(b, M).questions.catchUps).toEqual(summary.pendingQuestions.catchUps);
   });
 
   it('with automation off nothing posts and nothing is asked', () => {
@@ -113,7 +116,7 @@ describe('answerCatchUp', () => {
     expect(b.assets.bufferAccount).toBe(120000 + moved);
     expect(b.savings[0]).toMatchObject({ lastPostedMonth: M, postedAmount: 2000 });
     expect(answered).toEqual([expect.objectContaining({ ruleId: 's1', months: cap, balanceAfter: 120000 + moved })]);
-    expect(pendingQuestions(b, M).catchUps).toEqual([]);
+    expect(monthlyWorkStatus(b, M).questions.catchUps).toEqual([]);
   });
 
   it('all: true answers every waiting question', () => {
@@ -121,7 +124,7 @@ describe('answerCatchUp', () => {
     b.savings.push({ id: 's2', name: 'More buffer', amount: 1000, mode: 'amount', destinationKind: 'bufferAccount', lastPostedMonth: addMonthsKey(M, -2) });
     answerCatchUp(b, { all: true, choice: 'all' }, M);
     expect(b.assets.bufferAccount).toBe(120000 + 6000 + 2000);
-    expect(pendingQuestions(b, M).catchUps).toEqual([]);
+    expect(monthlyWorkStatus(b, M).questions.catchUps).toEqual([]);
   });
 
   it('refuses an unknown rule, both or neither selector, and a run that has not happened yet', () => {
@@ -134,27 +137,76 @@ describe('answerCatchUp', () => {
   });
 });
 
-describe('monthlyWorkDue', () => {
-  it('is true with a reason while work waits, and false after the run', () => {
+describe('monthlyWorkStatus and the read flags', () => {
+  it('is due with a reason while work waits, and not due after the run', () => {
     const b = due(1);
-    const before = monthlyWorkDue(b, M);
+    const before = monthlyWorkStatus(b, M);
     expect(before.due).toBe(true);
     expect(before.reasons.join('; ')).toMatch(/automatic transfer/);
-    expect(before.reasons.join('; ')).toMatch(/no balance snapshot/);
+    expect(before.reasons.join('; ')).toMatch(/balanceSnapshots/);
     expect(b).toEqual(due(1)); // a read never writes
     runMonthlyWork(b, M);
-    expect(monthlyWorkDue(b, M)).toEqual({ due: false, reasons: [] });
+    expect(monthlyWorkStatus(b, M)).toMatchObject({ due: false, reasons: [], questionsWaiting: false });
   });
 
-  it('is true while a catch-up question or a gain review waits', () => {
+  it('a waiting question sets questionsWaiting, not monthlyWorkDue', () => {
     const b = due(3);
     runMonthlyWork(b, M);
-    expect(monthlyWorkDue(b, M).reasons).toEqual(['1 catch-up question(s) wait for an answer']);
+    expect(readFlags(b, M)).toEqual({ monthlyWorkDue: false, questionsWaiting: true });
+    expect(monthlyWorkStatus(b, M).questions.catchUps).toEqual([expect.objectContaining({ ruleId: 's1', monthsDue: 3 })]);
     const g = fullFixture();
     g.assets.gainReviewMonth = M;
     g.assets.gainReviewAmount = 500;
     runMonthlyWork(g, M);
-    expect(monthlyWorkDue(g, M).reasons).toEqual(['the portfolio gain waits for a review']);
+    expect(readFlags(g, M)).toEqual({ monthlyWorkDue: false, questionsWaiting: true });
+    expect(monthlyWorkStatus(g, M).questions.gainReview).toEqual({ month: M, amount: 500 });
+  });
+
+  it('never throws: a blob it cannot read leaves the flags out and logs', () => {
+    const broken = { ...fullFixture(), assets: undefined } as unknown as ExportPayload;
+    const logged: string[] = [];
+    expect(readFlags(broken, M, (m) => logged.push(m))).toEqual({});
+    expect(logged.join('')).toMatch(/monthly-work flags skipped/);
+  });
+});
+
+describe('snapshot parity with the app', () => {
+  /** An older stored shape: partial slices the app fills from its defaults on load. */
+  function olderBlob(): ExportPayload {
+    const b = due(1);
+    const { nedbetalingstidAsOf: _n, ...homeowner } = b.homeowner!;
+    b.homeowner = homeowner;
+    const { pkbBalance: _p, ipsGrowthRate: _g, ...pension } = b.pension!;
+    b.pension = { ...pension, ipsAutoPost: true } as typeof b.pension; // switched on, never stamped
+    const { cryptoTaxRate: _c, shieldingDeduction: _s, ...assets } = b.assets;
+    b.assets = assets as typeof b.assets;
+    delete (b as Partial<ExportPayload>).growthReturnRate;
+    delete (b as Partial<ExportPayload>).categoryBudgets;
+    return b;
+  }
+
+  it('an app open after a run keeps the snapshots the MCP saved', () => {
+    const b = olderBlob();
+    runMonthlyWork(b, M);
+    // What the app holds after loading the saved blob, and the snapshot it would
+    // build from that state (FinanceContext liveBalanceSnapshot / the net-worth effect).
+    const app = loadedState(b, M);
+    const appSnap = liveBalanceSnapshot({
+      assets: app.assets!, loan: app.loan!, pension: app.pension!, homeowner: app.homeowner!, transition: app.transition!,
+      housingMode: app.housingMode!, debts: app.debts!, fixedExpenses: app.fixedExpenses!, savings: app.savings!,
+      savingsTargetPercent: app.savingsTargetPercent ?? DEFAULT_SAVINGS_TARGET_PCT,
+      growthReturnRate: app.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
+      houseGrowthRate: app.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
+      categoryBudgets: app.categoryBudgets!,
+    }, M);
+    expect(stableStringify(app.balanceSnapshots![M])).toBe(stableStringify(appSnap));
+    expect(app.netWorthHistory![M]).toBe(netWorthSnapshotValue(app.assets!, app.debts!));
+    // The defaults the app merges are in the saved snapshot, and so is the load-time stamps.
+    expect(b.balanceSnapshots![M].pension.pkbBalance).toBe(0);
+    expect(b.balanceSnapshots![M].homeowner.nedbetalingstidAsOf).toBe(M);
+    expect(b.balanceSnapshots![M].pension.ipsLastPostedMonth).toBe(M);
+    // And a second run sees nothing to do.
+    expect(monthlyWorkStatus(b, M).due).toBe(false);
   });
 });
 
