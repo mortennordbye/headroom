@@ -38,18 +38,28 @@ jobs:
       - name: Install server dependencies
         run: npm ci --prefix server
 
-      - name: Typecheck
-        run: npx tsc -b
-
-      # mcp/ has its own tsconfig that `tsc -b` does not reach.
-      - name: Typecheck MCP
-        run: npx tsc -p mcp/tsconfig.json --noEmit
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Test
-        run: npm test
+      # The four checks share nothing, so they run at the same time on the
+      # runner's cores. Each one logs to its own file, printed in a group after,
+      # and the step fails if any of them failed. One step keeps the job name
+      # that the main ruleset requires.
+      - name: Typecheck, lint & test
+        run: |
+          logs="$RUNNER_TEMP/checks"; mkdir -p "$logs"
+          names=(); pids=()
+          start() { name=$1; shift; "$@" > "$logs/$name.log" 2>&1 & names+=("$name"); pids+=($!); }
+          start typecheck npx tsc -b
+          # mcp/ has its own tsconfig that `tsc -b` does not reach.
+          start typecheck-mcp npx tsc -p mcp/tsconfig.json --noEmit
+          start lint npm run lint
+          start test npm test
+          failed=0
+          for i in "${!names[@]}"; do
+            name=${names[$i]}
+            if wait "${pids[$i]}"; then result=ok; else result=FAILED; failed=1; fi
+            echo "::group::$name: $result"; cat "$logs/$name.log"; echo "::endgroup::"
+            if [[ $result == FAILED ]]; then echo "::error::$name failed"; fi
+          done
+          exit "$failed"
 
   # Browser smoke tests against the built app on a throwaway server (see
   # playwright.config.ts). Not a required check.
@@ -73,8 +83,26 @@ jobs:
       - name: Install server dependencies
         run: npm ci --prefix server
 
+      # The browser download is cached per Playwright version. The system
+      # libraries are not, so install-deps runs on every run.
+      - name: Read Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
       - name: Install Chromium and WebKit
+        if: steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium webkit
+
+      - name: Install browser system libraries
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium webkit
 
       - name: Run e2e tests
         run: npm run test:e2e
@@ -92,10 +120,11 @@ jobs:
   # Each architecture builds on its OWN native runner in parallel (no QEMU
   # emulation — that's what made the arm64 build crawl). Each pushes an untagged
   # image by digest; the `merge` job assembles the final tagged manifest list.
+  # The build does not wait for `verify`: an untagged digest is never deployed,
+  # and `merge`, which pushes the tags, waits for both.
   build:
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    needs: verify
     permissions:
       contents: read
       packages: write
@@ -170,7 +199,7 @@ jobs:
   merge:
     name: Merge & push manifest
     runs-on: ubuntu-latest
-    needs: build
+    needs: [verify, build]
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
