@@ -1174,16 +1174,19 @@ app.get('/api/prices', pricesLimiter, async (req, res) => {
     return res.status(400).json({ error: 'invalid isin list' });
   }
   res.set('Cache-Control', 'no-store');
-  if (DEMO_MODE) return res.json({ prices: {}, stale: false });
+  if (DEMO_MODE) return res.json({ prices: {}, stale: false, checkedAt: null });
   const now = Date.now();
   const failed = await Promise.all(isins.map((isin) => refreshPrice(isin, now)));
   pricePrune.run(now - PRICE_KEEP_MS);
   const prices = {};
+  let checked = 0;
   for (const isin of isins) {
     const row = priceGet.get(isin);
     if (row?.price != null) prices[isin] = { price: row.price, currency: row.currency, at: row.quoteAt };
+    if (row?.fetchedAt != null && row.fetchedAt > checked) checked = row.fetchedAt;
   }
-  res.json({ prices, stale: failed.some(Boolean) });
+  // checkedAt: when Yahoo last answered for any of these ISINs (null: never).
+  res.json({ prices, stale: failed.some(Boolean), checkedAt: checked ? new Date(checked).toISOString() : null });
 });
 
 // ── Housing-market data (opt-in) ─────────────────────────────────

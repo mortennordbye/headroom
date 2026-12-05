@@ -41,13 +41,20 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   // the estimate is never stored. On failure the card keeps the imported prices.
   const isinKey = useMemo(() => [...new Set(holdingsFor(holdings, 'portfolio').map(i => i.holding.isin).filter(Boolean))].sort().join(','), [holdings]);
   const [quotes, setQuotes] = useState<Record<string, PriceQuote>>({});
+  // Outcome of the last price check: when Yahoo last answered, or failed.
+  const [check, setCheck] = useState<{ checkedAt: string } | 'failed' | null>(null);
   useEffect(() => {
     if (demoMode || !isinKey) return;
     let cancelled = false;
     fetch(`/api/prices?isin=${encodeURIComponent(isinKey)}`)
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (!cancelled && d && typeof d.prices === 'object') setQuotes(d.prices); })
-      .catch(() => {});
+      .then(d => {
+        if (cancelled) return;
+        if (!d || typeof d.prices !== 'object' || d.prices === null) { setCheck('failed'); return; }
+        setQuotes(d.prices);
+        setCheck(!d.stale && typeof d.checkedAt === 'string' ? { checkedAt: d.checkedAt } : 'failed');
+      })
+      .catch(() => { if (!cancelled) setCheck('failed'); });
     return () => { cancelled = true; };
   }, [isinKey, demoMode]);
   const estimate = useMemo(() => estimateHoldings(holdings.accounts, quotes, holdings.importedAt), [holdings.accounts, quotes, holdings.importedAt]);
@@ -93,6 +100,11 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   const approx = (s: string) => (estimated ? `≈ ${s}` : s);
   const priceDay = (at: string) => (isToday(parseISO(at)) ? c.today : shortDate(at.slice(0, 10)));
   const pricesAt = estimate.at ? ` · ${c.pricesAt.replace('{when}', `${priceDay(estimate.at)} ${format(parseISO(estimate.at), 'HH:mm')}`)}` : '';
+  const dot = (color: string) => <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle" style={{ background: color }} />;
+  const checkLabel = estimated || !check ? null : check === 'failed'
+    ? <> · <span style={{ color: 'var(--text-2)' }}>{dot('var(--warning)')}{c.pricesFailed}</span></>
+    : <> · <span style={{ color: 'var(--text-2)' }}>{dot('var(--positive)')}{c.pricesChecked.replace('{time}', format(parseISO(check.checkedAt), 'HH:mm'))}</span></>;
+  const note = estimated ? c.estimatedNote : check === 'failed' ? c.failedNote : check ? c.checkedNote : c.staleNote;
 
   return (
     <Card padding="none" className="p-5 md:p-7 space-y-6">
@@ -104,7 +116,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
         <div className="flex items-center gap-3">
           {holdings.importedAt && (
             <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>
-              {c.lastImport.replace('{date}', format(parseISO(holdings.importedAt), 'd. MMM yyyy', { locale: dateLocale })).replace('{provider}', provider)}{estimated && pricesAt}
+              {c.lastImport.replace('{date}', format(parseISO(holdings.importedAt), 'd. MMM yyyy', { locale: dateLocale })).replace('{provider}', provider)}{estimated && pricesAt}{checkLabel}
             </span>
           )}
           <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={onImport}>{c.reimport}</Button>
@@ -253,7 +265,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
             </tbody>
           </table>
         </div>
-        <p className="text-[11px] mt-3" style={{ color: 'var(--text-3)' }}>{estimated ? c.estimatedNote : c.staleNote}</p>
+        <p className="text-[11px] mt-3" style={{ color: 'var(--text-3)' }}>{note}</p>
       </div>
     </Card>
   );
