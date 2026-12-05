@@ -40,7 +40,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Budget summary',
       description:
-        'Monthly net income vs fixed/variable expenses, per-type fixed totals, this month\'s savings transfers as monthlySavings (transfers only; any one-month adjustment applies to them) and the allocation plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), last-12-month cashflow (each row reports savings transfers as `saved`, apart from `expenses`; net = income - expenses - saved), and plan-based savings-rate health. savingsRate.trailingRate is a share of income: compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (which is a share of what is left after expenses).',
+        'Monthly net income vs fixed/variable expenses, per-type fixed totals, this month\'s savings transfers as monthlySavings (transfers only; any one-month adjustment applies to them; monthAdjustment is this month\'s, savingsMonthAdjustments lists every adjusted month) and the allocation plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), last-12-month cashflow (each row reports savings transfers as `saved`, apart from `expenses`; net = income - expenses - saved), and plan-based savings-rate health. savingsRate.trailingRate is a share of income: compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (which is a share of what is left after expenses).',
       inputSchema: {},
       annotations: { title: 'Budget summary', ...readOnly },
     },
@@ -390,7 +390,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Assets & debts',
       description:
-        'Every balance with its id: assets (incl. savings accounts), equity breakdown, debts, mortgage/loan settings, savings transfers, fixed expenses, BSU room against the annual and lifetime caps (lifetimeBasis says whether it counts entered deposits or falls back to the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. `holdings` (null when no broker import exists) lists the imported portfolio positions with value, cost, gain, return % (of cost, cash left out), fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import: every figure is as of `importedAt`, the last import date, not a live price. Use the debt, savings-account and fixed-expense ids with the matching write tools.',
+        'Every balance with its id: assets (incl. savings accounts), equity breakdown, debts, mortgage/loan settings, savingsTransfers (recurring transfers to savings), savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, automationPaused), BSU room against the annual and lifetime caps (lifetimeBasis says whether it counts entered deposits or falls back to the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. `holdings` (null when no broker import exists) lists the imported portfolio positions with value, cost, gain, return % (of cost, cash left out), fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import: every figure is as of `importedAt`, the last import date, not a live price. Use the debt, savings-account, savings-transfer, savings-allocation and fixed-expense ids with the matching write tools.',
       inputSchema: {},
       annotations: { title: 'Assets & debts', ...readOnly },
     },
