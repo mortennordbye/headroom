@@ -32,13 +32,14 @@ export const BSU_MAX_AGE = 33;
  * The BSU tax credit (fradrag i skatt) for a year's contribution. Returns the
  * gross credit; it is non-refundable, so a caller applying it to tax should cap
  * it at the tax actually owed (calcNorwegianTax does this). Zero when the saver
- * owns a home or is past the age limit.
+ * owns a home, is past the age limit, or has used the BSU (withdrawn it for a
+ * home: the account is closed and no new one can be opened).
  */
 export function calcBsuTaxCredit(
   contribution: number,
-  opts: { age: number; ownsHome: boolean },
+  opts: { age: number; ownsHome: boolean; used?: boolean },
 ): number {
-  if (opts.ownsHome) return 0;
+  if (opts.ownsHome || opts.used) return 0;
   if (!Number.isFinite(opts.age) || opts.age < 0 || opts.age > BSU_MAX_AGE) return 0;
   const eligible = Math.min(Math.max(0, finite(contribution)), BSU_ANNUAL_CAP);
   return Math.round(BSU_CREDIT_RATE * eligible);

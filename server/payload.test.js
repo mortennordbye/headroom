@@ -11,6 +11,12 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
+    expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
+    expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);
+    for (const bad of ['true', 1, null]) expect(isValidFinancePayload(blob({ bsuUsed: bad }))).toBe(false);
+  });
+
   describe('assets.departedPaydowns (optional)', () => {
     const departed = (v) => isValidFinancePayload(blob({ departedPaydowns: v }));
 

@@ -110,6 +110,10 @@ function readBsuTotalDeposited(v: unknown): { bsuTotalDeposited?: number } {
   return n !== undefined && n >= 0 ? { bsuTotalDeposited: n } : {};
 }
 
+/** Optional `assets.bsuUsed`: only `true` is kept. Anything else (false, a
+ *  string, null) reads as not used and is dropped, so absent stays absent. */
+const readBsuUsed = (v: unknown): { bsuUsed?: true } => (v === true ? { bsuUsed: true } : {});
+
 // The object defaults live in FinanceContext (also imported by pages and used as
 // sanitize schemas), so they are injected rather than moved — keeping this module
 // free of any value import from the context (no import cycle).
@@ -173,12 +177,13 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       group: 'reset', demo: 'personal', default: d.assets,
       read: (data) => {
         if (!data.assets) return ABSENT;
-        const { bsuTotalDeposited, ...a } = data.assets;
+        const { bsuTotalDeposited, bsuUsed, ...a } = data.assets;
         return {
           ...d.assets, ...a, savings: 0, savingsAccounts: migrateSavingsAccounts(a),
           // Absent stays absent, so loading an older blob doesn't dirty it.
           ...(a.coOwners !== undefined ? { coOwners: sanitizeCoOwners(a.coOwners) } : {}),
           ...readBsuTotalDeposited(bsuTotalDeposited),
+          ...readBsuUsed(bsuUsed),
         };
       },
     },

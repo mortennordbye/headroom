@@ -104,6 +104,7 @@ const GoalsSection: React.FC = () => {
 
   // Display label for a goal's source (resolves an account goal to its name).
   const labelForGoal = (g: Goal): string => {
+    if (g.source === 'bsu' && assets.bsuUsed) return t.goals.sourceBsuUsed;
     if (g.source === 'savingsAccount') {
       const acc = savingsAccounts.find(s => s.id === g.savingsAccountId);
       return acc ? `${t.goals.sourceSavingsAccount}: ${acc.name}` : t.goals.sourceSavingsAccount;
@@ -122,7 +123,10 @@ const GoalsSection: React.FC = () => {
           label: t.goals.source,
           type: 'select',
           value: existing ? encodeSource(existing) : 'manual',
-          options: sourceOptions,
+          // A used BSU is closed: offered only to a goal that already tracks it.
+          options: assets.bsuUsed && existing?.source !== 'bsu'
+            ? sourceOptions.filter(o => o.value !== 'bsu')
+            : sourceOptions,
         },
         {
           key: 'manualCurrent',
@@ -216,7 +220,7 @@ const GoalsSection: React.FC = () => {
                 <div className="flex items-baseline justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-semibold text-[var(--text-1)] truncate">{g.name}</div>
-                    <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
+                    <div className="text-[10px] uppercase tracking-wider" style={{ color: g.source === 'bsu' && assets.bsuUsed ? 'var(--warning)' : 'var(--text-3)' }}>
                       {labelForGoal(g)}
                       {monthsLabel && <span> · {monthsLabel}</span>}
                     </div>

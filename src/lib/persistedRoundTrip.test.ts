@@ -278,6 +278,30 @@ describe('BSU total deposited (optional assets field)', () => {
   });
 });
 
+describe('BSU used (optional assets field)', () => {
+  const used = fullBlob({ assets: { bsu: 0, bsuUsed: true } });
+
+  it('a blob without it loads and saves without adding it', () => {
+    const saved = loadAndSave(fullBlob({ assets: { bsu: 120_000 } }));
+    expect('bsuUsed' in slice(saved, 'assets')).toBe(false);
+  });
+
+  it('survives load, autosave and a second load', () => {
+    const saved = loadAndSave(used);
+    expect(slice(saved, 'assets').bsuUsed).toBe(true);
+    expect(loadAndSave(saved)).toEqual(saved);
+  });
+
+  it('importing a file that carries it applies it, and undoing the import removes it', () => {
+    const base = loadAndSave(fullBlob({ assets: { bsu: 120_000 } }));
+    const imported = importAndSave(base, used);
+    expect(slice(imported, 'assets').bsuUsed).toBe(true);
+    const r = revertChange(imported, imported, base, changedKeys(base, imported));
+    expect(r.conflicts).toBeUndefined();
+    expect(loadAndSave(r.blob!)).toEqual(base);
+  });
+});
+
 describe("a fixed expense's uncovered months (optional field)", () => {
   const expense = { id: 'fx-loan', name: 'Lån', amount: 9_000, type: 'fixed', destinationKind: 'mortgage', lastPostedMonth: '2026-07' };
   const withUncovered = fullBlob({ fixedExpenses: [{ ...expense, uncoveredMonths: { '2026-05': 0, '2026-06': 3000 } }] });

@@ -365,6 +365,10 @@ export interface Assets {
    *  counts deposits). Absent = not entered; the lifetime room then falls back
    *  to the balance. */
   bsuTotalDeposited?: number;
+  /** The BSU is used (withdrawn for a home). The account is closed and no new
+   *  one can be opened: no tax credit, no postings, no new savings or goals to
+   *  it. Absent = not used. */
+  bsuUsed?: true;
   /**
    * Legacy single savings, superseded by savingsAccounts. Import-time input
    * only: applyPayload absorbs it into savingsAccounts and writes 0, so live
@@ -967,6 +971,8 @@ interface FinanceDataContextType {
   updateAsset: (key: NumericAssetKey, value: number) => void;
   /** Set the BSU deposit total, or clear it (undefined) to fall back to the balance. */
   setBsuTotalDeposited: (value: number | undefined) => void;
+  /** Mark the BSU as used (balance to 0, flag on), or undo it (flag off; the balance stays). */
+  setBsuUsed: (used: boolean) => void;
   addSavingsAccount: (name: string, balance: number) => void;
   updateSavingsAccount: (id: string, patch: Partial<Omit<SavingsAccount, 'id'>>) => void;
   removeSavingsAccount: (id: string) => void;
@@ -2100,7 +2106,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const bsuTaxCredit = useMemo(() => calcBsuTaxCredit(assets.bsuAnnualContribution, {
     age: pension.birthYear > 1900 ? new Date().getFullYear() - pension.birthYear : -1,
     ownsHome: housingMode !== 'first_buyer',
-  }), [assets.bsuAnnualContribution, pension.birthYear, housingMode]);
+    used: assets.bsuUsed,
+  }), [assets.bsuAnnualContribution, pension.birthYear, housingMode, assets.bsuUsed]);
 
   // Holiday pay above salary for an income year (Norway only): taxable income
   // on top of the 12 months of salary.
@@ -2585,6 +2592,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setAssets(({ bsuTotalDeposited: _old, ...rest }) => (value === undefined ? rest : { ...rest, bsuTotalDeposited: value }));
   }, []);
 
+  const setBsuUsed = useCallback((used: boolean) => {
+    setAssets(({ bsuUsed: _old, ...rest }) => (used ? { ...rest, bsu: 0, bsuUsed: true } : rest));
+  }, []);
+
   // savingsAccounts is nested in `assets`; adapt setAssets to the array-setter
   // shape so it shares the same CRUD triple as the top-level entities.
   const savingsCrud = useMemo(
@@ -2854,8 +2865,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     coOwners: assets.coOwners,
     debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
     housingMode,
+    bsuUsed: assets.bsuUsed,
   }), [assets.savingsAccounts, assets.bufferAccount, assets.portfolio, assets.bsu, assets.coOwners,
-      pension.otpBalance, pension.ipsBalance, housingMode, currentMortgageNow, debts]);
+      pension.otpBalance, pension.ipsBalance, housingMode, currentMortgageNow, debts, assets.bsuUsed]);
 
   // The equity-building part of the viewed month's paydown expenses.
   const paydownPrincipal = useMemo(
@@ -3423,7 +3435,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget,
     recurringTemplates, setRecurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,
+    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,
     loan, updateLoan, pension, updatePension,
     housingMode, setHousingMode: changeHousingMode, homeowner: homeownerNow, updateHomeowner, transition, updateTransition,
     residences, addResidence, updateResidence, removeResidence,
@@ -3457,7 +3469,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     transferRules, addTransferRule, removeTransferRule, removeAccountData,
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget, recurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,
+    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,
     loan, updateLoan, pension, updatePension, housingMode,
     changeHousingMode, homeownerNow, updateHomeowner, transition, updateTransition,
     residences, addResidence, updateResidence, removeResidence,
