@@ -17,10 +17,10 @@ const HEADER = [
 ];
 
 /** One row with the named columns set and the rest empty. */
-const row = (v: { date: string; account?: string; type: string; amount: string; cancelled?: string }) => {
+const row = (v: { date: string; account?: string; type: string; amount: string; cancelled?: string; id?: string }) => {
   const cells = HEADER.map(() => '');
   const set = (name: string, value: string) => { cells[HEADER.indexOf(name)] = value; };
-  set('Id', '1'); set('Bokføringsdag', v.date); set('Handelsdag', v.date); set('Oppgjørsdag', v.date);
+  set('Id', v.id ?? '1'); set('Bokføringsdag', v.date); set('Handelsdag', v.date); set('Oppgjørsdag', v.date);
   set('Portefølje', v.account ?? '12345678'); set('Transaksjonstype', v.type); set('Beløp', v.amount);
   set('Valuta', 'NOK'); set('Transaksjonstekst', 'Privat tekst som ikke skal lagres');
   if (v.cancelled) set('Makuleringsdato', v.cancelled);
@@ -134,6 +134,45 @@ describe('parseNordnetExportFiles', () => {
     const imp = parseNordnetExportFiles([{ name: 't.csv', text: TX_CSV }]);
     expect(imp.accounts).toEqual([]);
     expect(imp.transactions).toHaveLength(2);
+  });
+
+  describe('two transactions files for one account', () => {
+    const file = (rows: string[]) => decodeCsvBytes(utf16le([HEADER.join('\t'), ...rows].join('\r\n')));
+    const r = (id: string, date: string, amount: string) => row({ id, date, type: 'INNSKUDD', amount });
+    const early = file([r('101', '2023-01-10', '1 000,00'), r('102', '2023-06-10', '2 000,00')]);
+    const late = file([r('103', '2024-01-10', '3 000,00'), r('104', '2024-06-10', '4 000,00')]);
+    const overlap = file([r('102', '2023-06-10', '2 000,00'), r('103', '2024-01-10', '3 000,00')]);
+    const only = (files: string[]) => {
+      const tx = parseNordnetExportFiles(files.map((text, i) => ({ name: `t${i}.csv`, text }))).transactions ?? [];
+      expect(tx).toHaveLength(1);
+      return tx[0];
+    };
+
+    it('sums two files for different periods, and the dates span both', () => {
+      expect(only([late, early])).toMatchObject({
+        id: '12345678', read: 4,
+        flows: { from: '2023-01-10', to: '2024-06-10', deposits: 10000 },
+      });
+    });
+    it('counts rows in overlapping files once', () => {
+      expect(only([early, overlap, late])).toMatchObject({ read: 4, flows: { deposits: 10000 } });
+    });
+    it('counts the same file dropped twice once', () => {
+      expect(only([early, early])).toEqual(only([early]));
+    });
+    it('dedupes on date, type, amount, ISIN and Verifikasjonsnummer without an Id column', () => {
+      const noId = (rows: string[]) => ['Bokføringsdag;Portefølje;Transaksjonstype;Beløp;ISIN;Verifikasjonsnummer', ...rows].join('\n');
+      const a = noId(['2024-01-02;555;INNSKUDD;500;;V1', '2024-01-02;555;INNSKUDD;500;;V2', '2024-02-01;555;UTBYTTE;50;NO0001;V3']);
+      const b = noId(['2024-01-02;555;INNSKUDD;500;;V2', '2024-02-01;555;UTBYTTE;50;NO0001;V3', '2024-03-01;555;INNSKUDD;700;;V4']);
+      expect(only([a, b])).toMatchObject({
+        read: 4, flows: { from: '2024-01-02', to: '2024-03-01', deposits: 1700, dividendsByYear: { 2024: 50 } },
+      });
+    });
+    it('keeps two equal rows inside one file, and still counts them once across a repeat', () => {
+      const twins = ['Bokføringsdag;Portefølje;Transaksjonstype;Beløp', '2024-01-02;555;INNSKUDD;500', '2024-01-02;555;INNSKUDD;500'].join('\n');
+      expect(only([twins])).toMatchObject({ read: 2, flows: { deposits: 1000 } });
+      expect(only([twins, twins])).toMatchObject({ read: 2, flows: { deposits: 1000 } });
+    });
   });
 });
 

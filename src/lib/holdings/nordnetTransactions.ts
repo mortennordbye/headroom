@@ -75,14 +75,25 @@ interface Acc {
   dividends: Map<string, number>; months: Map<string, number>;
 }
 
+/** One kept row, reduced to what the summary needs. Never leaves this module. */
+interface TxRow {
+  account: string;
+  date: string;
+  type: string;
+  amount: number | undefined;
+  /** Same transaction in two files → same key. */
+  key: string;
+}
+
 const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
 
 /**
- * Parse one transactions CSV into a summary per account. `fallbackId` names
- * the account when the file has no Portefølje column or the cell is empty.
+ * Read the rows of one transactions CSV, cancelled and undated rows left out.
+ * The key is the Nordnet Id when the file has one; otherwise date + type +
+ * amount + ISIN + Verifikasjonsnummer (the last two when present).
  * Throws NordnetCsvError when the file is not a transactions export.
  */
-export function parseNordnetTransactionsCsv(text: string, fallbackId: string): TransactionsSummary[] {
+function readTransactionRows(text: string, fallbackId: string): TxRow[] {
   const rows = lines(text);
   if (rows.length === 0) throw new NordnetCsvError('empty');
   const sep = separator(rows[0]);
@@ -97,25 +108,43 @@ export function parseNordnetTransactionsCsv(text: string, fallbackId: string): T
   if (iType < 0 || iAmount < 0 || iDate < 0) throw new NordnetCsvError('not-nordnet');
   const iAccount = col('Portefølje');
   const iCancelled = col('Makuleringsdato');
+  const iId = col('Id');
+  const iIsin = col('ISIN');
+  const iVerification = col('Verifikasjonsnummer');
+  const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] ?? '').trim() : '');
 
-  const byId = new Map<string, Acc>();
+  const out: TxRow[] = [];
   for (const line of rows.slice(1)) {
     const cells = splitRow(line, sep);
     if (iCancelled >= 0 && (cells[iCancelled] ?? '') !== '') continue;
     const date = parseNordnetDate(cells[iDate]);
     if (!date) continue;
-    const id = (iAccount >= 0 ? cells[iAccount] : '') || fallbackId;
-    let a = byId.get(id);
+    const account = (iAccount >= 0 ? cells[iAccount] : '') || fallbackId;
+    const type = (cells[iType] ?? '').normalize('NFC').trim().toUpperCase();
+    const amount = parseNordnetNumber(cells[iAmount]);
+    const nordnetId = cell(cells, iId);
+    const key = nordnetId
+      ? `id\u0000${nordnetId}`
+      : ['row', date, type, amount ?? cell(cells, iAmount), cell(cells, iIsin), cell(cells, iVerification)].join('\u0000');
+    out.push({ account, date, type, amount, key });
+  }
+  return out;
+}
+
+/** Summarize rows into one summary per account, in first-seen order. */
+function summarizeTransactions(rows: TxRow[]): TransactionsSummary[] {
+  const byId = new Map<string, Acc>();
+  for (const { account, date, type, amount } of rows) {
+    let a = byId.get(account);
     if (!a) {
       a = { read: 0, ignored: 0, from: date, to: date, deposits: 0, withdrawals: 0, dividends: new Map(), months: new Map() };
-      byId.set(id, a);
+      byId.set(account, a);
     }
     a.read++;
     if (date < a.from) a.from = date;
     if (date > a.to) a.to = date;
 
-    const kind = classifyTransaction(cells[iType] ?? '');
-    const amount = parseNordnetNumber(cells[iAmount]);
+    const kind = classifyTransaction(type);
     if (kind === 'other' || amount === undefined || amount === 0) { a.ignored++; continue; }
     if (kind === 'dividend') { add(a.dividends, date.slice(0, 4), amount); continue; }
     const into = kind === 'deposit' || (kind === 'transfer' && amount > 0);
@@ -142,16 +171,49 @@ export function parseNordnetTransactionsCsv(text: string, fallbackId: string): T
 }
 
 /**
+ * Parse one transactions CSV into a summary per account. `fallbackId` names
+ * the account when the file has no Portefølje column or the cell is empty.
+ * Throws NordnetCsvError when the file is not a transactions export.
+ */
+export function parseNordnetTransactionsCsv(text: string, fallbackId: string): TransactionsSummary[] {
+  return summarizeTransactions(readTransactionRows(text, fallbackId));
+}
+
+/**
+ * Rows of several files with the same transaction counted once. A row counts
+ * as already read when an earlier file had its key: per account and key, the
+ * kept count is the most any one file has. So overlapping periods and the same
+ * file twice count once, and two equal rows inside one file both count.
+ */
+function mergeTransactionFiles(files: TxRow[][]): TxRow[] {
+  const kept = new Map<string, number>();
+  const out: TxRow[] = [];
+  for (const rows of files) {
+    const seen = new Map<string, number>();
+    for (const r of rows) {
+      const k = `${r.account}\u0000${r.key}`;
+      const n = (seen.get(k) ?? 0) + 1;
+      seen.set(k, n);
+      if (n > (kept.get(k) ?? 0)) out.push(r);
+    }
+    for (const [k, n] of seen) kept.set(k, Math.max(n, kept.get(k) ?? 0));
+  }
+  return out;
+}
+
+/**
  * Parse a mix of Nordnet exports: holdings files become accounts, transactions
- * files become flow summaries. A later transactions file for the same account
- * replaces the earlier one. Throws NordnetCsvError on a file that is neither.
+ * files become flow summaries. The rows of every transactions file are combined
+ * per account before the summary, with duplicate rows counted once, so two
+ * exports for different or overlapping periods give one summary that spans
+ * both. Throws NordnetCsvError on a file that is neither.
  */
 export function parseNordnetExportFiles(files: { name: string; text: string }[]): HoldingsImport {
   const holdingsFiles = files.filter(f => !isNordnetTransactionsCsv(f.text));
   const imp = holdingsFiles.length > 0 ? parseNordnetCsvFiles(holdingsFiles) : { provider: 'nordnet', accounts: [] };
-  const byId = new Map<string, TransactionsSummary>();
-  for (const f of files.filter(f => isNordnetTransactionsCsv(f.text))) {
-    for (const s of parseNordnetTransactionsCsv(f.text, accountIdFromFileName(f.name) ?? f.name)) byId.set(s.id, s);
-  }
-  return byId.size > 0 ? { ...imp, transactions: [...byId.values()] } : imp;
+  const rows = mergeTransactionFiles(files
+    .filter(f => isNordnetTransactionsCsv(f.text))
+    .map(f => readTransactionRows(f.text, accountIdFromFileName(f.name) ?? f.name)));
+  const transactions = summarizeTransactions(rows);
+  return transactions.length > 0 ? { ...imp, transactions } : imp;
 }

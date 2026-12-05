@@ -283,11 +283,6 @@ in git and the CHANGELOG, not here.
 
 ## Holdings import
 
-- **Two transactions files for one account.** A second file for the same account replaces
-  the first, so two exports for different periods keep only one. **Why deferred**: one export
-  for the whole period is what the guide asks for. **Unblock**: merge the summaries when the
-  date ranges do not overlap. **Where**: `parseNordnetExportFiles` in
-  `src/lib/holdings/nordnetTransactions.ts`.
 - **Check the transactions parser against a real Nordnet export.** The header names, the sign
   of Beløp and the type keywords come from public descriptions, not a real file. Securities
   moved in from another broker (Beløp 0) do not count as deposits, so "Total avkastning" is too
