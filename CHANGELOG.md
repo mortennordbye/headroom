@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.33.0](https://github.com/mortennordbye/headroom/compare/v3.32.0...v3.33.0) (2026-12-05)
+
+
+### Features
+
+* MCP tool for the Pension page settings ([#475](https://github.com/mortennordbye/headroom/issues/475)) ([4f5346c](https://github.com/mortennordbye/headroom/commit/4f5346c824d4429a9ef74db8b7d074686d89ba58))
+* MCP tools for housing, goals, the BSU mark and balance history ([#477](https://github.com/mortennordbye/headroom/issues/477)) ([0bf2ea6](https://github.com/mortennordbye/headroom/commit/0bf2ea6cba7c75372a98f5fb1d25649be416017d))
+
 ## [3.32.0](https://github.com/mortennordbye/headroom/compare/v3.31.0...v3.32.0) (2026-12-05)
 
 
