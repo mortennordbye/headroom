@@ -25,6 +25,8 @@ function isValidFinancePayload(body) {
       && Number.isFinite(body.assets.bsuTotalDeposited) && body.assets.bsuTotalDeposited >= 0
     )) &&
     // Optional; older blobs don't carry it.
+    (body.assets.bsuUsed === undefined || typeof body.assets.bsuUsed === 'boolean') &&
+    // Optional; older blobs don't carry it.
     (body.assets.departedPaydowns === undefined || isDepartedPaydowns(body.assets.departedPaydowns)) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.

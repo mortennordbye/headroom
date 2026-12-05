@@ -75,6 +75,7 @@ const canonicalAssets: Assets = {
   houseValue: 555, houseDebt: 666, crypto: 777, cryptoUnrealizedGain: 888, cryptoTaxRate: 20, bufferAccount: 999,
   coOwners: [{ id: 'coo-1', name: 'Medeier 1', ownershipPct: 50, debtSharePct: 40, since: '2024-03', until: '2026-01' }],
   bsuTotalDeposited: 321,
+  bsuUsed: true,
 };
 const canonicalLoan: LoanData = {
   arslonn: 700000, eksisterendeGjeld: 1, egenkapital: 400000, laanebelop: 2500000, rente: 4.5, nedbetalingstid: 20,
@@ -282,6 +283,18 @@ describe('payloadRegistry — BSU total deposited', () => {
     expect(withDeposited('120 000').bsuTotalDeposited).toBe(120000);
     for (const bad of [NaN, -1, 'abc', null]) {
       expect('bsuTotalDeposited' in withDeposited(bad), String(bad)).toBe(false);
+    }
+  });
+});
+
+describe('payloadRegistry — BSU used', () => {
+  const withUsed = (v: unknown) =>
+    roundTrip({ ...fullPayload(), assets: { ...canonicalAssets, bsuUsed: v } as Assets }, true).assets as Assets;
+
+  it('keeps true and drops anything else, so an older blob stays unchanged', () => {
+    expect(withUsed(true).bsuUsed).toBe(true);
+    for (const v of [undefined, false, 'true', 1, null]) {
+      expect('bsuUsed' in withUsed(v), String(v)).toBe(false);
     }
   });
 });

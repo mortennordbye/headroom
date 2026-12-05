@@ -175,6 +175,7 @@ function bsuCredit(blob: ExportPayload): number {
   return calcBsuTaxCredit(blob.assets.bsuAnnualContribution ?? 0, {
     age: birthYear > 1900 ? new Date().getFullYear() - birthYear : -1,
     ownsHome: (blob.housingMode ?? 'first_buyer') !== 'first_buyer',
+    used: blob.assets.bsuUsed,
   });
 }
 
