@@ -342,7 +342,8 @@ in git and the CHANGELOG, not here.
   question. Each gap made the assistant guess or ask:
   (1) without a holdings import, `get_assets_and_debts` gives the portfolio value and gain, but not
   the account type (ASK or plain depot) or the deposits, so the tax-free ASK withdrawal room is a
-  guess;
+  guess (with an import, `get_holdings` has them, and `import_holdings` takes the Nordnet CSV
+  exports);
   (2) part of the buffer account cannot be marked as set aside for a known cost (for example holiday
   pay saved for next year's holiday deduction), so the buffer looks larger than it is;
   (3) `get_savings_and_goals` gives months covered but not the monthly total-fixed and essential
@@ -358,7 +359,8 @@ in git and the CHANGELOG, not here.
   and notes), the BSU used mark, the history manager (backfill, correct, delete, clear) and the
   settings that change a number (region, flat tax rate, automation switch, language, display
   currency, growth and savings assumptions, employer-cost settings and salary override, forecast
-  scenarios) have tools now. The goal is parity: every edit the UI can make has an MCP tool.
+  scenarios) and the holdings CSV import (`import_holdings`) have tools now. The goal is parity:
+  every edit the UI can make has an MCP tool.
   **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
   **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
   account type and deposits by hand; (2) and (4) need a plan picture; (5) is a check of each
