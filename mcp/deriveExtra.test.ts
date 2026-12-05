@@ -9,22 +9,46 @@ const MONTH = '2026-06';
 describe('budgetMonth', () => {
   it('gives the month\'s can-spend from the same plan as get_recommendations, less the spend outside envelopes', () => {
     const blob = fullFixture();
-    const r = budgetMonth(blob, MONTH, MONTH);
+    const r = budgetMonth(blob, MONTH, MONTH, 11);
     const plan = derive.recommendations(blob, MONTH).budgetPlan;
     expect(r.fixedExpensesFromSnapshot).toBe(false);
     expect(r.canSpend.canSpend).toBe(Math.round(plan.recommendedSpending));
     // The groceries row draws its envelope (5 000 of 6 000); only the restaurant counts.
     expect(r.canSpend.spentSoFar).toBe(2000);
     expect(r.canSpend.leftToSpend).toBe(r.canSpend.canSpend - 2000);
-    expect(r.canSpend.perDay).toBe(Math.round(plan.recommendedSpending / 30));
+    // June 11 to 30, today included: 20 days.
+    expect(r.canSpend.daysLeft).toBe(20);
+    expect(r.canSpend.perDayLeft).toBe(Math.round(Math.max(0, r.canSpend.leftToSpend) / 20));
+  });
+
+  it('splits what is left over the days left: every day of a future month, none of a month that is over', () => {
+    const blob = fullFixture();
+    const last = budgetMonth(blob, MONTH, MONTH, 30).canSpend;
+    expect(last.daysLeft).toBe(1);
+    expect(last.perDayLeft).toBe(Math.max(0, last.leftToSpend));
+    const past = budgetMonth(blob, '2026-05', MONTH, 11).canSpend;
+    expect(past).toMatchObject({ daysLeft: 0, perDayLeft: null });
+    const next = budgetMonth(blob, '2026-07', MONTH, 11).canSpend;
+    expect(next.daysLeft).toBe(31);
+    expect(next.perDayLeft).toBe(Math.round(Math.max(0, next.leftToSpend) / 31));
+  });
+
+  it('perDayLeft is 0, not negative, when the month is overspent', () => {
+    const blob = fullFixture();
+    blob.dailyTransactions.push({ id: 'big', date: '2026-06-12', description: 'TV', amount: 10_000_000, category: 'other', kind: 'expense' });
+    const r = budgetMonth(blob, MONTH, MONTH, 15).canSpend;
+    expect(r.leftToSpend).toBeLessThan(0);
+    expect(r.perDayLeft).toBe(0);
   });
 
   it('lists each fixed expense with its posting status and envelope', () => {
     const blob = fullFixture();
     blob.fixedExpenses[0] = { ...blob.fixedExpenses[0], destinationKind: 'mortgage', lastPostedMonth: '2026-05' };
     blob.fixedExpenses[1] = { ...blob.fixedExpenses[1], destinationKind: 'debt', debtId: 'd1', automationPaused: true };
+    blob.fixedExpenses[2] = { ...blob.fixedExpenses[2], destinationKind: 'debt', debtId: 'd1' };
     const rows = budgetMonth(blob, MONTH, MONTH).fixedExpenseStatus;
-    expect(rows.map((e) => [e.id, e.status])).toEqual([['f1', 'due'], ['f2', 'paused'], ['f3', 'manual'], ['f4', 'manual']]);
+    expect(rows.map((e) => [e.id, e.status])).toEqual([['f1', 'due'], ['f2', 'paused'], ['f3', 'notStarted'], ['f4', 'manual']]);
+    expect(rows.map((e) => e.startsMonth)).toEqual([null, null, '2026-07', null]);
     expect(rows[3].envelope).toEqual({ budgeted: 6000, spent: 5000, left: 1000, status: 'under', shared: false });
     expect(rows[0].envelope).toBeNull();
     expect(budgetMonth(blob, '2026-05', MONTH).fixedExpenseStatus[0].status).toBe('posted');

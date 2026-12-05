@@ -90,7 +90,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Tool | What it returns |
 | --- | --- |
 | `get_overview` | Net worth, gross income, equity breakdown, debt-to-income, mortgage status, `monthlyWorkDue` |
-| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`, per day, spent so far, left to spend), each fixed expense's posting status (manual, paused, posted, uncovered, due) and envelope, `monthlyWorkDue` (`month` optional) |
+| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`: can spend, spent so far, left to spend, days left and left per day), each fixed expense's posting status (manual, paused, not started, posted, uncovered, due; from today's settings) and envelope, `monthlyWorkDue` (`month` optional) |
 | `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
 | `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |

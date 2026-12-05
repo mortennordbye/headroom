@@ -86,14 +86,15 @@ describe('read-gap tools through the MCP protocol', () => {
     const before = await rev();
     type Summary = {
       monthKey: string;
-      canSpend: { canSpend: number; spentSoFar: number; leftToSpend: number; perDay: number };
+      canSpend: { canSpend: number; spentSoFar: number; leftToSpend: number; daysLeft: number; perDayLeft: number | null };
       fixedExpenseStatus: { id: string; status: string; envelope: unknown }[];
     };
     const r = await call<Summary>('get_budget_summary', { month: '2026-06' });
     expect(r.monthKey).toBe('2026-06');
     expect(r.canSpend.spentSoFar).toBe(2000);
     expect(r.canSpend.leftToSpend).toBe(r.canSpend.canSpend - 2000);
-    expect(Number.isFinite(r.canSpend.perDay)).toBe(true);
+    // 2026-06 is over by now (the test runs later), so nothing is left to split.
+    expect(r.canSpend).toMatchObject({ daysLeft: 0, perDayLeft: null });
     expect(r.fixedExpenseStatus.map((e) => [e.id, e.status])).toEqual([['f1', 'due'], ['f2', 'manual'], ['f3', 'manual'], ['f4', 'manual']]);
     expect(r.fixedExpenseStatus[3].envelope).toMatchObject({ budgeted: 6000, spent: 5000 });
     const may = await call<Summary>('get_budget_summary', { month: '2026-05' });

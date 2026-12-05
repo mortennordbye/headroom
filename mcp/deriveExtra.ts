@@ -36,6 +36,10 @@ import {
 const round = (n: number): number => Math.round(n);
 const pct1 = (n: number): number => Math.round(n * 10) / 10;
 
+const OSLO_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', day: 'numeric' });
+/** Today's day of the month in Europe/Oslo (the MCP host may run in UTC). */
+const osloDayOfMonth = (d: Date = new Date()): number => Number(OSLO_DAY.format(d));
+
 // ---- budget: one month's can-spend and fixed-expense status ---------------
 
 /**
@@ -43,11 +47,15 @@ const pct1 = (n: number): number => Math.round(n * 10) / 10;
  * the month on screen: a past month with a recorded snapshot reads that month's
  * fixed expenses and savings. `canSpend` is the "Kan bruke" figure
  * (calcRecommendations' recommendedSpending), `spentSoFar` the envelope-aware
- * discretionary spend (SpendVsPlan), `leftToSpend` the difference. Each fixed
- * expense gets its posting status (src/lib/postingStatus.ts) and, when linked
- * to a category or match pattern, its envelope for the month.
+ * discretionary spend (SpendVsPlan), `leftToSpend` the difference.
+ * `perDayLeft` is what is left to spend (0 when over) split over the days left
+ * in the month, today included: all its days for a future month, null for a
+ * month that is over. Each fixed expense gets its posting status
+ * (src/lib/postingStatus.ts) from today's destination, pause switch and stamp,
+ * also for a recorded month, and, when linked to a category or match pattern,
+ * its envelope for the month. `todayDay` is today's day of the month in Oslo.
  */
-export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = osloMonthKey()) {
+export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = osloMonthKey(), todayDay = osloDayOfMonth()) {
   const snapshots = blob.balanceSnapshots ?? {};
   const live = blob.fixedExpenses ?? [];
   const viewFixed = fixedExpensesForMonth(snapshots, live, monthKey, nowKey);
@@ -94,15 +102,18 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   const [y, m] = monthKey.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
   const canSpend = round(plan.recommendedSpending);
+  const leftToSpend = canSpend - round(spent);
+  const daysLeft = monthKey < nowKey ? 0 : monthKey > nowKey ? daysInMonth : daysInMonth - todayDay + 1;
 
   const liveById = new Map(live.map((e) => [e.id, e]));
   return {
     fixedExpensesFromSnapshot: fromSnapshot,
     canSpend: {
       canSpend,
-      perDay: round(plan.recommendedSpending / daysInMonth),
       spentSoFar: round(spent),
-      leftToSpend: canSpend - round(spent),
+      leftToSpend,
+      perDayLeft: daysLeft > 0 ? round(Math.max(0, leftToSpend) / daysLeft) : null,
+      daysLeft,
       conservativeMode: plan.conservativeMode,
       conservativeReason: plan.conservativeReason,
     },
@@ -110,13 +121,15 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
       // The live stamp is the one the monthly work moves; a snapshot copy may be older.
       const stamp = liveById.get(e.id) ?? e;
       const env = rec.byExpenseId.get(e.id);
+      const posting = postingStatus(stamp, monthKey, nowKey);
       return {
         id: e.id,
         name: e.name,
         amount: round(e.amount),
         type: e.type,
-        destination: e.destinationKind ?? null,
-        status: postingStatus(stamp, monthKey),
+        destination: stamp.destinationKind ?? null,
+        status: posting.status,
+        startsMonth: posting.startsMonth,
         lastPostedMonth: stamp.lastPostedMonth ?? null,
         envelope: env
           ? { budgeted: round(env.budgeted), spent: round(env.actual), left: round(env.remaining), status: env.status, shared: env.expenseIds.length > 1 }
