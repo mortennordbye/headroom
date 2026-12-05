@@ -97,18 +97,24 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
   const setTarget = (id: string, target: HoldingTarget) => setPicked(prev => ({ ...prev, [id]: target }));
 
-  const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp) : {}), [imp, holdings]);
+  const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp, format(new Date(), 'yyyy-MM-dd')) : {}), [imp, holdings]);
   const changes = useMemo(() => {
-    const rows: { label: string; from: number; to: number }[] = [];
+    // `to` null: the figure stays as it is; `note` explains a row.
+    const rows: { label: string; from: number; to: number | null; note?: string }[] = [];
     if (plan.portfolio !== undefined) {
       rows.push({ label: h.targets.portfolio, from: assets.portfolio, to: plan.portfolio });
-      rows.push({ label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0 });
+      rows.push(plan.gainUnknown
+        ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: m.gainUnknown }
+        : {
+          label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
+          note: plan.askDeposits !== undefined ? m.gainFromDeposits.replace('{amount}', formatCurrencyShort(plan.askDeposits)) : undefined,
+        });
     }
     if (plan.pkb !== undefined) rows.push({ label: h.targets.pkb, from: pension.pkbBalance ?? 0, to: plan.pkb });
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, formatCurrencyShort]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
@@ -303,11 +309,20 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
             ) : changes.length === 0 ? (
               <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.noChanges}</p>
             ) : changes.map(r => (
-              <div key={r.label} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-center text-[13px]">
-                <span style={{ color: 'var(--text-2)' }}>{r.label}</span>
-                <span className="font-mono text-right" style={{ color: 'var(--text-3)' }}>{formatCurrencyShort(r.from)}</span>
-                <ArrowRight size={12} className="text-[var(--text-3)]" />
-                <span className="font-mono text-right text-[var(--text-1)]">{formatCurrencyShort(r.to)}</span>
+              <div key={r.label}>
+                <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-center text-[13px]">
+                  <span style={{ color: 'var(--text-2)' }}>{r.label}</span>
+                  <span className="font-mono text-right" style={{ color: 'var(--text-3)' }}>{formatCurrencyShort(r.from)}</span>
+                  {r.to === null ? (
+                    <span className="col-span-2 text-right text-[12px]" style={{ color: 'var(--text-3)' }}>{m.unchanged}</span>
+                  ) : (
+                    <>
+                      <ArrowRight size={12} className="text-[var(--text-3)]" />
+                      <span className="font-mono text-right text-[var(--text-1)]">{formatCurrencyShort(r.to)}</span>
+                    </>
+                  )}
+                </div>
+                {r.note && <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>{r.note}</p>}
               </div>
             ))}
           </div>

@@ -3,7 +3,7 @@
 // Provider parsers (nordnetCsv, nordnetLink) produce a `HoldingsImport`; the
 // import modal shows it, and `planHoldingsImport` computes what changes.
 import { isIsoDay } from './dates';
-import { mergeAccountFlows, sanitizeFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
+import { accountTotals, mergeAccountFlows, sanitizeFlows, type AccountFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
 
 export type HoldingKind = 'fund' | 'stock' | 'cash' | 'other';
 
@@ -42,6 +42,8 @@ export interface HoldingsAccount {
   id: string;
   /** Account type as the provider names it, e.g. "Aksjesparekonto". Empty when unknown. */
   type: string;
+  /** The name the user gave the account at the provider, e.g. "EPK Aktiv". */
+  name?: string;
   target: HoldingTarget;
   holdings: Holding[];
 }
@@ -132,7 +134,9 @@ export function sanitizeHoldingsAccount(v: unknown): HoldingsAccount | null {
     .slice(0, MAX_HOLDINGS)
     .map(sanitizeHolding)
     .filter((h): h is Holding => h !== null);
-  return { id, type: text(a.type), target, holdings };
+  const out: HoldingsAccount = { id, type: text(a.type), target, holdings };
+  const name = optText(a.name); if (name) out.name = name;
+  return out;
 }
 
 /** Repair a stored holdings blob: drop what is malformed, keep what is not. */
@@ -174,8 +178,14 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
   return out;
 }
 
-/** Default target from the provider's account type name. */
-export function defaultTarget(type: string): HoldingTarget {
+/**
+ * Default target from the provider's account type and the account's own name.
+ * Nordnet types every pension account "Pensjonskapitalbevis", also an EPK, so
+ * an EPK is only known by its name.
+ */
+export function defaultTarget(type: string, name = ''): HoldingTarget {
+  const n = name.toLowerCase();
+  if (/\bepk\b/.test(n) || n.includes('egen pensjonskonto')) return 'otp';
   const t = type.toLowerCase();
   if (t.includes('pensjonskapitalbevis') || t.includes('fripolise')) return 'pkb';
   if (t.includes('individuell pensjon') || /\bips\b/.test(t)) return 'ips';
@@ -212,16 +222,62 @@ export function totalsByTarget(accounts: HoldingsAccount[]): Partial<Record<Excl
  *  absent, so importing one account never zeroes another figure. */
 export interface HoldingsPlan {
   portfolio?: number;
+  /** Absent with a portfolio when an aksjesparekonto's net deposits are unknown: the gain is then left as it is. */
   unrealizedGain?: number;
+  /** Net deposits of the aksjesparekontoer the gain was taken from, in kr. */
+  askDeposits?: number;
+  /** True when the gain is left as it is because an aksjesparekonto's net deposits are unknown. */
+  gainUnknown?: boolean;
   pkb?: number;
   ips?: number;
   otp?: number;
 }
 
-export function planHoldingsImport(accounts: HoldingsAccount[]): HoldingsPlan {
+export const isAksjesparekonto = (a: Pick<HoldingsAccount, 'type'>): boolean => a.type.toLowerCase().includes('aksjesparekonto');
+
+/** Net deposits of an account, when its transactions are complete up to a day in the month of `date`. */
+function currentNetDeposits(f: AccountFlows | undefined, date: string | undefined): number | null {
+  if (!f || !date || !f.asOf || f.asOf.slice(0, 7) !== date.slice(0, 7)) return null;
+  const t = accountTotals(f);
+  return t.deposits - t.withdrawals;
+}
+
+/**
+ * The taxable unrealized gain of the portfolio accounts. On an aksjesparekonto
+ * tax falls on what is taken out above the net deposits, so a fund switch
+ * inside it (which resets the provider's cost) changes nothing: the gain is
+ * value minus net deposits, from transactions that are current for `date`.
+ * Other accounts use value minus cost. Null when an aksjesparekonto's net
+ * deposits are unknown.
+ */
+function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined): { gain: number; askDeposits?: number } | null {
+  let gain = 0;
+  let askDeposits: number | undefined;
+  for (const a of accounts) {
+    if (a.target !== 'portfolio' || isEmptyAccount(a)) continue;
+    const t = sumHoldings(a.holdings);
+    if (!isAksjesparekonto(a)) { gain += t.gain; continue; }
+    const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
+    const net = currentNetDeposits(f, date);
+    if (net === null) return null;
+    gain += t.value - net;
+    askDeposits = (askDeposits ?? 0) + net;
+  }
+  return { gain, askDeposits };
+}
+
+export function planHoldingsImport(accounts: HoldingsAccount[], flows: FlowsByAccount = {}, date?: string): HoldingsPlan {
   const t = totalsByTarget(accounts);
   const plan: HoldingsPlan = {};
-  if (t.portfolio) { plan.portfolio = Math.round(t.portfolio.value); plan.unrealizedGain = Math.round(t.portfolio.gain); }
+  if (t.portfolio) {
+    plan.portfolio = Math.round(t.portfolio.value);
+    const g = portfolioGain(accounts, flows, date);
+    if (g === null) plan.gainUnknown = true;
+    else {
+      plan.unrealizedGain = Math.round(g.gain);
+      if (g.askDeposits !== undefined) plan.askDeposits = Math.round(g.askDeposits);
+    }
+  }
   if (t.pkb) plan.pkb = Math.round(t.pkb.value);
   if (t.ips) plan.ips = Math.round(t.ips.value);
   if (t.otp) plan.otp = Math.round(t.otp.value);
@@ -253,7 +309,8 @@ export function withKnownAccounts(imp: HoldingsImport, prev: HoldingsState): Hol
       const holdings = kinds
         ? [...k.holdings.filter(h => !kinds.includes(h.kind)), ...a.holdings].slice(0, MAX_HOLDINGS)
         : a.holdings;
-      return { ...a, type: a.type || k.type, target: k.target, holdings };
+      const name = a.name ?? k.name;
+      return { ...a, type: a.type || k.type, ...(name ? { name } : {}), target: k.target, holdings };
     }),
   };
 }
@@ -281,14 +338,24 @@ function mergeImport(prev: HoldingsState, imp: HoldingsImport): Merged {
   return { accounts, touched };
 }
 
-/** What an import would set, given the accounts already stored. Untouched targets are left out. */
-export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport): HoldingsPlan {
+/**
+ * What an import on `date` (YYYY-MM-DD) would set, given the accounts already
+ * stored. Untouched targets are left out. The import's own transactions count
+ * with the stored ones for an aksjesparekonto's net deposits.
+ */
+export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport, date?: string): HoldingsPlan {
   const { accounts, touched } = mergeImport(prev, imp);
-  const plan = planHoldingsImport(accounts);
+  const flows = nextHoldingsFlows(prev, imp, date).flows ?? {};
+  const plan = planHoldingsImport(accounts, flows, date);
   // A touched target with no account left (moved to another target, skipped or
   // sold out) goes to 0, so the money is not counted in two places.
   const out: HoldingsPlan = {};
-  if (touched.has('portfolio')) { out.portfolio = plan.portfolio ?? 0; out.unrealizedGain = plan.unrealizedGain ?? 0; }
+  if (touched.has('portfolio')) {
+    out.portfolio = plan.portfolio ?? 0;
+    if (plan.gainUnknown) out.gainUnknown = true;
+    else out.unrealizedGain = plan.unrealizedGain ?? 0;
+    if (plan.askDeposits !== undefined) out.askDeposits = plan.askDeposits;
+  }
   if (touched.has('pkb')) out.pkb = plan.pkb ?? 0;
   if (touched.has('ips')) out.ips = plan.ips ?? 0;
   if (touched.has('otp')) out.otp = plan.otp ?? 0;
@@ -304,7 +371,7 @@ export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport): Hol
  */
 export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
   const { accounts } = mergeImport(prev, imp);
-  const plan = planHoldingsMerge(prev, imp);
+  const plan = planHoldingsMerge(prev, imp, date);
   const totals = totalsByTarget(accounts);
   let history = prev.history;
   // A portfolio sold out or moved away still writes a point, at 0, so the
@@ -318,7 +385,8 @@ export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date
   }
   const { portfolio, unrealizedGain, pkb, ips, otp } = plan;
   const applied: HoldingsState['applied'] = { ...prev.applied };
-  if (portfolio !== undefined) { applied.portfolio = portfolio; applied.unrealizedGain = unrealizedGain; }
+  if (portfolio !== undefined) applied.portfolio = portfolio;
+  if (unrealizedGain !== undefined) applied.unrealizedGain = unrealizedGain;
   if (pkb !== undefined) applied.pkb = pkb;
   if (ips !== undefined) applied.ips = ips;
   if (otp !== undefined) applied.otp = otp;
@@ -385,9 +453,9 @@ export function changeSinceLastImport(history: HoldingsHistoryPoint[]): { delta:
   return { delta: b.value - a.value, from: a.date, to: b.date };
 }
 
-/** Short account label: the provider's type name, or the fallback ("Konto {id}") with the last four digits. */
-export function accountLabel(a: Pick<HoldingsAccount, 'id' | 'type'>, fallback: string): string {
-  return a.type || fallback.replace('{id}', a.id.length > 4 ? `…${a.id.slice(-4)}` : a.id);
+/** Short account label: the account's own name, else the provider's type name, else the fallback ("Konto {id}") with the last four digits. */
+export function accountLabel(a: Pick<HoldingsAccount, 'id' | 'type' | 'name'>, fallback: string): string {
+  return a.name || a.type || fallback.replace('{id}', a.id.length > 4 ? `…${a.id.slice(-4)}` : a.id);
 }
 
 /** Unrealized return in percent of what was paid, cash left out. Null when nothing was paid. */

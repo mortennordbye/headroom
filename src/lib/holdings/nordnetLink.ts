@@ -39,7 +39,7 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     `for(const a of A){` +
     `const p=await g('accounts/'+a.accid+'/positions'),I=await g('accounts/'+a.accid+'/info');` +
     `ok(Array.isArray(p)&&Array.isArray(I)&&p.every(x=>x&&x.market_value_acc&&typeof x.market_value_acc.value==='number'));const i=I[0]||{};` +
-    `acc.push({id:String(a.accno),type:a.type||'',cash:i.account_sum?i.account_sum.value:0,` +
+    `acc.push({id:String(a.accno),type:a.type||'',name:a.alias||'',cash:i.account_sum?i.account_sum.value:0,` +
     `pos:p.map(x=>{const n=x.instrument||{};return{n:n.name,i:n.isin_code,g:n.instrument_group_type,c:n.currency,` +
     `q:x.qty,p:x.main_market_price&&x.main_market_price.value,a:x.acq_price&&x.acq_price.value,` +
     `v:x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
@@ -116,7 +116,8 @@ export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
     }
     const cash = num(ar.cash);
     if (cash !== undefined && Math.abs(cash) >= 0.5) holdings.push({ name: '', kind: 'cash', value: cash, cost: cash });
-    const acc = sanitizeHoldingsAccount({ id: typeof ar.id === 'number' ? String(ar.id) : str(ar.id) ?? '', type, target: defaultTarget(type), holdings });
+    const name = str(ar.name);
+    const acc = sanitizeHoldingsAccount({ id: typeof ar.id === 'number' ? String(ar.id) : str(ar.id) ?? '', type, name, target: defaultTarget(type, name), holdings });
     if (acc) accounts.push(acc);
   }
   return accounts.length > 0 ? { provider: 'nordnet', accounts } : null;

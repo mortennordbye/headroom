@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { runInNewContext, Script } from 'node:vm';
 import {
-  allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
+  accountLabel, allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
   sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
   type HoldingsAccount, type HoldingsImport,
 } from './model';
@@ -93,6 +93,55 @@ describe('defaultTarget', () => {
     expect(defaultTarget('Pensjonskapitalbevis')).toBe('pkb');
     expect(defaultTarget('IPS')).toBe('ips');
     expect(defaultTarget('Egen pensjonskonto')).toBe('otp');
+  });
+  it('knows an EPK by its name, since Nordnet types it Pensjonskapitalbevis', () => {
+    expect(defaultTarget('Pensjonskapitalbevis', 'EPK Aktiv')).toBe('otp');
+    expect(defaultTarget('Pensjonskapitalbevis', 'epk passiv')).toBe('otp');
+    expect(defaultTarget('Pensjonskapitalbevis', 'PKB')).toBe('pkb');
+    expect(defaultTarget('Aksjesparekonto', 'Depot')).toBe('portfolio');
+  });
+});
+
+describe('gain on an aksjesparekonto', () => {
+  const fund = (value: number, cost: number) => ({ name: 'F', kind: 'fund' as const, value, cost });
+  // Value 292 000, cost 262 000 after a fund switch inside the account.
+  const ask: HoldingsAccount = { id: 'ask', type: 'Aksjesparekonto', target: 'portfolio', holdings: [fund(200_000, 180_000), fund(92_000, 82_000)] };
+  const depot: HoldingsAccount = { id: 'dep', type: 'Aksje- og fondskonto', target: 'portfolio', holdings: [fund(50_000, 40_000)] };
+  const flows = (asOf: string) => ({ ask: {
+    from: '2021-01-04', to: '2026-12-01', asOf, cancelled: [],
+    rows: [
+      { d: '2021-01-04', k: 'in' as const, a: 200_000, key: 'a' },
+      { d: '2024-03-01', k: 'in' as const, a: 40_000, key: 'b' },
+      { d: '2025-06-01', k: 'out' as const, a: 15_000, key: 'c' },
+      { d: '2025-06-10', k: 'div' as const, a: 3_000, key: 'd' },
+    ],
+  } });
+
+  it('is value minus net deposits, not value minus cost', () => {
+    expect(planHoldingsImport([ask], flows('2026-12-02'), '2026-12-05'))
+      .toEqual({ portfolio: 292_000, unrealizedGain: 67_000, askDeposits: 225_000 });
+  });
+  it('is unknown without transactions, or with transactions from an earlier month', () => {
+    expect(planHoldingsImport([ask], {}, '2026-12-05')).toEqual({ portfolio: 292_000, gainUnknown: true });
+    expect(planHoldingsImport([ask], flows('2026-11-28'), '2026-12-05')).toEqual({ portfolio: 292_000, gainUnknown: true });
+  });
+  it('adds value minus cost for other accounts', () => {
+    expect(planHoldingsImport([ask, depot], flows('2026-12-01'), '2026-12-05'))
+      .toEqual({ portfolio: 342_000, unrealizedGain: 77_000, askDeposits: 225_000 });
+    expect(planHoldingsImport([depot])).toEqual({ portfolio: 50_000, unrealizedGain: 10_000 });
+  });
+  it('counts the transactions that come in the same import', () => {
+    const imp: HoldingsImport = {
+      provider: 'nordnet', accounts: [ask],
+      transactions: [{ id: 'ask', read: 4, ignored: 0, flows: flows('2026-12-05').ask }],
+    };
+    expect(planHoldingsMerge(EMPTY_HOLDINGS, imp, '2026-12-05')).toMatchObject({ unrealizedGain: 67_000, askDeposits: 225_000 });
+  });
+  it('an unknown gain keeps the figure and the marker of the last import that wrote it', () => {
+    const first = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [depot] }, '2026-11-05');
+    const next = nextHoldingsState(first, { provider: 'nordnet', accounts: [depot, ask] }, '2026-12-05');
+    expect(next.applied).toEqual({ portfolio: 342_000, unrealizedGain: 10_000 });
+    expect(next.appliedAt).toEqual({ portfolio: '2026-12-05', unrealizedGain: '2026-11-05' });
   });
 });
 
@@ -199,7 +248,23 @@ describe('Nordnet bookmark payload', () => {
     expect(imp.accounts[0].holdings[0]).toMatchObject({ kind: 'fund', feePct: 0.2, quantity: 612.4, avgPrice: 209.73, lastPrice: 277.01 });
     expect(imp.accounts[0].holdings[1]).toMatchObject({ kind: 'stock', value: 35100, cost: 28800 });
     expect(imp.accounts[0].holdings[2]).toEqual({ name: '', kind: 'cash', value: 17540, cost: 17540 });
-    expect(planHoldingsImport(imp.accounts)).toEqual({ portfolio: 222280, unrealizedGain: 47500, pkb: 41800 });
+    // An aksjesparekonto without transactions: the gain is unknown, not value minus cost.
+    expect(planHoldingsImport(imp.accounts)).toEqual({ portfolio: 222280, gainUnknown: true, pkb: 41800 });
+  });
+  it('reads the account name, labels the account with it and sends an EPK to OTP', () => {
+    const imp = parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [
+      { id: '1', type: 'Pensjonskapitalbevis', name: 'EPK Aktiv', cash: 6800, pos: [] },
+      { id: '2', type: 'Pensjonskapitalbevis', name: 'PKB', pos: [{ n: 'F', g: 'FND', v: 10, k: 5 }] },
+      { id: '3', type: 'Pensjonskapitalbevis', pos: [] },
+    ] }) as HoldingsImport;
+    expect(imp.accounts.map(a => [a.name, a.target])).toEqual([['EPK Aktiv', 'otp'], ['PKB', 'pkb'], [undefined, 'pkb']]);
+    expect(accountLabel(imp.accounts[0], 'Konto {id}')).toBe('EPK Aktiv');
+    expect(accountLabel(imp.accounts[2], 'Konto {id}')).toBe('Pensjonskapitalbevis');
+  });
+  it('a CSV import keeps the stored account name', () => {
+    const stored = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [{ id: '1', type: 'Pensjonskapitalbevis', name: 'EPK Aktiv', target: 'otp', holdings: [] }] }, '2026-12-01');
+    const csv = withKnownAccounts({ provider: 'nordnet', accounts: [{ id: '1', type: '', target: 'portfolio', holdings: [] }] }, { ...stored, accounts: [{ id: '1', type: 'Pensjonskapitalbevis', name: 'EPK Aktiv', target: 'otp', holdings: [] }] });
+    expect(csv.accounts[0]).toMatchObject({ name: 'EPK Aktiv', target: 'otp', type: 'Pensjonskapitalbevis' });
   });
   it('round-trips through the base64 fragment, including non-ASCII names', () => {
     const p = { v: 1, src: 'nordnet', acc: [{ id: '1', type: 'Aksjesparekonto', pos: [{ n: 'Næringsbygg ÆØÅ', g: 'EQ', v: 10, k: 5 }] }] };

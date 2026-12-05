@@ -546,5 +546,5 @@ function demoFlows(now: Date, to: string): AccountFlows {
     if (`${y}-06-20` <= to) add(`${y}-06-20`, 'div', 800 + 300 * (y - 2019));
   }
   rows.sort((x, y) => x.d.localeCompare(y.d));
-  return { from: '2019-03-03', to, rows, cancelled: [] };
+  return { from: '2019-03-03', to, rows, cancelled: [], asOf: to };
 }
