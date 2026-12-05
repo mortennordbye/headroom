@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg, getData } from '../client';
 import { companyContext, effectiveIncome, netMonthlyFor } from '../derive';
-import { runMonthlyWork, answerCatchUp, assertPensionPostingsSettled } from '../monthlyWork';
+import { runMonthlyWork, answerCatchUp, assertPensionPostingsSettled, assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
@@ -74,6 +74,14 @@ import {
   PENSION_NUMBER_RANGES,
   type PensionNumberKey,
   updatePension,
+  HOUSING_MODES,
+  setHousingMode,
+  updateTransition,
+  setCapacityOverrides,
+  setBsuUsed,
+  setHistoryMonth,
+  deleteHistoryMonth,
+  clearHistory,
   COMPANY_GROUP_KINDS,
   COST_LINE_PERS,
   upsertCompanyGroup,
@@ -108,7 +116,7 @@ import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../.
 import { STYRK_CODES } from '../../src/lib/marketWage';
 import type { PayPeriod } from '../../src/lib/forskuddstrekk';
 import type {
-  DebtType, SalaryChangeType, BonusType, ExpenseDestinationKind, SavingDestinationKind, SavingMode, AllocationDestinationKind,
+  DebtType, SalaryChangeType, BonusType, ExpenseDestinationKind, SavingDestinationKind, SavingMode, AllocationDestinationKind, HousingMode,
 } from '../../src/context/FinanceContext';
 import {
   LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT, MAX_OWNERS, MAX_MARKET_FIGURES, COMPANY_KR_MAX,
@@ -376,18 +384,26 @@ export function registerWriteTools(server: McpServer) {
     ({ category, amount }) => run((blob) => setCategoryBudget(blob, { category, amount })),
   );
 
+  const goalSourceHelp =
+    'source is where the goal\'s current amount comes from: "manual" (manualCurrent), "bsu", "savings" (all savings accounts), "savingsAccount" (one account: give savingsAccountId), "bufferAccount", "portfolio" or "totalEquity". A used BSU (assets.bsuUsed) stays only on a goal that already tracks it.';
+  const goalFields = {
+    savingsAccountId: z.string().min(1).optional()
+      .describe('The savings account the goal tracks, from get_assets_and_debts assets.savingsAccounts. Only with source "savingsAccount".'),
+    manualCurrent: kr.optional().describe('Current amount in kr. Only with source "manual" (default 0).'),
+    deadline: yearMonth.nullable().optional().describe("Target month 'YYYY-MM'. null removes it."),
+    notes: z.string().max(2000).nullable().optional().describe('Free text. null or "" removes it.'),
+  };
+
   server.registerTool(
     'add_goal',
     {
       title: 'Add a savings goal',
-      description: 'Create a new goal. source picks where its "current" value comes from (manual uses manualCurrent).',
+      description: `Create a new goal, as the goal dialog does. ${goalSourceHelp}`,
       inputSchema: {
         name: z.string().min(1),
-        target: z.number().min(0).describe('Target amount in kr.'),
+        target: kr.describe('Target amount in kr.'),
         source: sourceEnum.optional().describe('Default "manual".'),
-        manualCurrent: z.number().min(0).optional().describe('Current amount when source="manual".'),
-        deadline: yearMonth.optional().describe("Optional 'YYYY-MM'."),
-        notes: z.string().optional(),
+        ...goalFields,
       },
       annotations: { title: 'Add a savings goal', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
@@ -398,14 +414,15 @@ export function registerWriteTools(server: McpServer) {
     'update_goal',
     {
       title: 'Update a savings goal',
-      description: 'Change fields of an existing goal (id from get_savings_and_goals). Only provided fields change.',
+      description:
+        `Change fields of an existing goal (id from get_savings_and_goals). Only provided fields change. ${goalSourceHelp} ` +
+        'As in the goal dialog, a goal that leaves "manual" drops manualCurrent, and one that leaves "savingsAccount" drops savingsAccountId.',
       inputSchema: {
         id: z.string().min(1),
         name: z.string().min(1).optional(),
-        target: z.number().min(0).optional(),
-        manualCurrent: z.number().min(0).optional(),
-        deadline: yearMonth.optional(),
-        notes: z.string().optional(),
+        target: kr.optional().describe('Target amount in kr.'),
+        source: sourceEnum.optional(),
+        ...goalFields,
       },
       annotations: { title: 'Update a savings goal', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -752,7 +769,8 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update asset balances',
       description:
-        'Change numeric asset fields. Only provided fields change. houseDebt is the current mortgage balance and stamps its month; houseValue is also mirrored into the transition housing data, as the app does. Savings accounts use upsert_savings_account.',
+        'Change numeric asset fields. Only provided fields change. houseDebt is the current mortgage balance and stamps its month; houseValue is also mirrored into the transition housing data, as the app does. Savings accounts use upsert_savings_account; marking the BSU used is set_bsu_used. ' +
+        'houseDebt is refused while an automatic posting is due this month or a mortgage catch-up question waits (the app posts those before the balance can be edited): call run_monthly_work (and answer_catch_up) first.',
       inputSchema: {
         portfolio: kr.optional().describe('Funds/shares market value in kr.'),
         unrealizedGain: z.number().optional().describe('Unrealized gain on the portfolio in kr (may be negative).'),
@@ -770,7 +788,11 @@ export function registerWriteTools(server: McpServer) {
       },
       annotations: { title: 'Update asset balances', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (fields) => run((blob) => updateAsset(blob, fields)),
+    (fields) => run((blob) => {
+      const month = osloMonthKey();
+      assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, ['mortgage'], month);
+      return updateAsset(blob, fields, month);
+    }),
   );
 
   server.registerTool(
@@ -862,18 +884,99 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update the current mortgage',
       description:
-        'Change the mortgage the user already has (the `homeowner` slice): a homeowner\'s loan, and while transitioning the current home\'s loan owed until the sale (its rate and term drive the projections until the mode is switched). Only provided fields change. The remaining term is given as termYears + termMonths (both together) and counts down from the current month. balance is written to assets.houseDebt, the one stored mortgage balance. For the planned purchase loan use update_loan.',
+        'Change the mortgage the user already has (the `homeowner` slice): a homeowner\'s loan, and while transitioning the current home\'s loan owed until the sale (its rate and term drive the projections until the mode is switched). Only provided fields change. The remaining term is given as termYears + termMonths (both together) and counts down from the current month. balance is written to assets.houseDebt, the one stored mortgage balance, and dates it to this month; balanceAsOf sets that date (it wins when both are given). For the planned purchase loan use update_loan. ' +
+        'rente, balance and balanceAsOf are refused while an automatic posting is due this month or a mortgage catch-up question waits (the app posts those first, at the old figures): call run_monthly_work (and answer_catch_up) first.',
       inputSchema: {
         rente: z.number().min(0).optional().describe('Nominal interest rate %.'),
         termingebyr: kr.optional().describe('Fee per instalment in kr.'),
-        startDate: yearMonth.optional().describe("Loan start month 'YYYY-MM'."),
+        startDate: month12.optional().describe("Loan start month 'YYYY-MM'."),
         balance: kr.optional().describe('Remaining balance (restgjeld) in kr.'),
+        balanceAsOf: month12.optional().describe("The month the balance is from 'YYYY-MM' (the page's \"balance as of\")."),
         termYears: z.number().int().min(0).max(50).optional().describe('Remaining term, whole years. Requires termMonths.'),
         termMonths: z.number().int().min(0).max(11).optional().describe('Remaining term, extra months 0-11. Requires termYears.'),
+        originalLoanAmount: kr.optional().describe('The amount first borrowed, kr (the page\'s "original loan amount").'),
+        accountLabel: z.string().max(200).optional().describe('The bank account name of the loan, e.g. "Boliglån ung". "" removes it.'),
       },
       annotations: { title: 'Update the current mortgage', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
-    (fields) => run((blob) => updateCurrentMortgage(blob, fields)),
+    (fields) => run((blob) => {
+      const month = osloMonthKey();
+      assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, ['mortgage'], month);
+      return updateCurrentMortgage(blob, fields, month);
+    }),
+  );
+
+  server.registerTool(
+    'set_housing_mode',
+    {
+      title: 'Set the housing mode',
+      description:
+        'Switch the Bolig page\'s mode: "first_buyer" (no home yet; plan a purchase), "homeowner" (owns a home with a mortgage), "transitioning" (selling the current home and buying the next). ' +
+        'As in the app, an owner mode dates the mortgage balance to this month when it has no date; the balance itself (assets.houseDebt) and every other field stay. In first_buyer no mortgage paydown posts; a fixed expense linked to the mortgage keeps its link and catches up through answer_catch_up when an owner mode comes back. ' +
+        'Refused while an automatic posting is due this month or a catch-up question waits: call run_monthly_work (and answer_catch_up) first. The current mode is in get_housing housingMode.',
+      inputSchema: {
+        mode: z.enum(HOUSING_MODES as unknown as [HousingMode, ...HousingMode[]]),
+      },
+      annotations: { title: 'Set the housing mode', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => {
+      const month = osloMonthKey();
+      if ((blob.housingMode ?? 'first_buyer') !== args.mode) assertPostingsSettled(blob, { housingMode: args.mode }, ['housingMode'], 'any', month);
+      return setHousingMode(blob, args, month);
+    }),
+  );
+
+  server.registerTool(
+    'update_transition',
+    {
+      title: 'Update the sale and bridge-loan costs',
+      description:
+        'Change the inputs of the Bolig page\'s "transitioning" mode (the `transition` slice): the costs of selling the current home, the bridge loan between buying and selling, and the share of the next home you will own. Only provided fields change; each is 0 or more. ' +
+        'The current home\'s value is update_asset houseValue (mirrored here), its loan is update_current_mortgage, and the next home\'s price and loan are update_loan. get_mortgage sale shows the results.',
+      inputSchema: {
+        agentFeePercent: z.number().min(0).optional().describe('Estate agent fee, % of the sale price.'),
+        documentFee: kr.optional().describe('Fixed sale costs (takst, marketing and the like), kr.'),
+        otherSaleCosts: kr.optional().describe('Other sale costs, kr.'),
+        bridgeMonths: z.number().min(0).optional().describe('Months the bridge loan runs (both homes owned).'),
+        bridgeLoanRate: z.number().min(0).optional().describe('Bridge loan interest rate %.'),
+        nextHomeOwnershipPct: z.number().min(0).max(100).optional().describe('Your share of the next home, % (0-100). Default 100.'),
+      },
+      annotations: { title: 'Update the sale and bridge-loan costs', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (fields) => run((blob) => updateTransition(blob, fields)),
+  );
+
+  server.registerTool(
+    'set_capacity_overrides',
+    {
+      title: 'Set the borrowing-capacity overrides',
+      description:
+        'Set your own figures for the Bolig page\'s borrowing capacity (Låneevne) in place of the ones derived from the data, or reset them. A number (0 or more) overrides; null follows the derived value again. Only provided fields change. ' +
+        'get_housing borrowingCapacity.inputs shows the values in use and which are overridden.',
+      inputSchema: {
+        arslonn: kr.nullable().optional().describe('Gross yearly income, kr. null = from the salary data.'),
+        gjeld: kr.nullable().optional().describe('Existing debt as the bank counts it, kr. null = the debts\' full credit frames.'),
+        egenkapital: kr.nullable().optional().describe('Equity, kr. null = BSU + savings + buffer + net portfolio.'),
+      },
+      annotations: { title: 'Set the borrowing-capacity overrides', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (fields) => run((blob) => setCapacityOverrides(blob, fields)),
+  );
+
+  server.registerTool(
+    'set_bsu_used',
+    {
+      title: 'Mark the BSU used',
+      description:
+        'used: true marks the BSU used (withdrawn for a home purchase), as the asset page does: the balance is set to 0, the account is closed, no BSU tax deduction or transfer posts, and no new transfer or goal can use it. used: false undoes the mark; the balance stays 0 (set it with update_asset bsu). ' +
+        'Refused while an automatic posting is due this month or a BSU catch-up question waits: call run_monthly_work (and answer_catch_up) first.',
+      inputSchema: { used: z.boolean() },
+      annotations: { title: 'Mark the BSU used', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => {
+      if (Boolean(blob.assets.bsuUsed) !== args.used) assertPostingsSettled(blob, { bsuUsed: args.used }, ['bsuUsed'], ['bsu'], osloMonthKey());
+      return setBsuUsed(blob, args);
+    }),
   );
 
   server.registerTool(
@@ -895,6 +998,68 @@ export function registerWriteTools(server: McpServer) {
       annotations: { title: 'Set the co-owners of the current home', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => setCoOwners(blob, args)),
+  );
+
+  // ── Balance history (the history manager) ─────────────────────────────────
+
+  const historyBalance = z.number().describe('kr');
+  server.registerTool(
+    'set_history_month',
+    {
+      title: 'Backfill or correct a past month',
+      description:
+        'Store the balances of one past month, as the history manager\'s month editor does ("add" on a missing month, "edit" on a recorded one). The balance pages, the net-worth chart, the BSU yearly room and the paydown-vs-plan chart read these months. ' +
+        'The editor starts from the month\'s own record, else the nearest recorded month (older first), else today\'s balances; the given fields replace those values and every other value is kept. Give nothing but month to backfill a missing month with those starting values. ' +
+        'The month is stored as entered by hand (source "manual", which delete_history_month can remove), with the mortgage balance dated to that month and the co-owners in force then. An auto-recorded month that is corrected becomes a month entered by hand. ' +
+        'Only months before this month; this month is recorded from today\'s balances by run_monthly_work. Every month with its balances, account and debt ids is in get_assets_and_debts history.',
+      inputSchema: {
+        month: month12.describe("The month 'YYYY-MM', before this month."),
+        portfolio: historyBalance.optional(),
+        houseValue: historyBalance.optional(),
+        houseDebt: historyBalance.optional().describe('Mortgage balance that month, kr.'),
+        crypto: historyBalance.optional(),
+        bsu: historyBalance.optional(),
+        bufferAccount: historyBalance.optional(),
+        otpBalance: historyBalance.optional(),
+        ipsBalance: historyBalance.optional(),
+        pkbBalance: historyBalance.optional().describe('Pensjonskapitalbevis, kr.'),
+        savingsAccounts: z.array(z.object({ id: z.string().min(1), balance: z.number() })).optional()
+          .describe('Balances of that month\'s savings accounts by id (the ids that month has; see get_assets_and_debts history).'),
+        debts: z.array(z.object({ id: z.string().min(1), balance: z.number() })).optional()
+          .describe('Balances of that month\'s debts by id (the ids that month has).'),
+        assumptions: z.object({
+          savingsTargetPercent: z.number().optional(),
+          growthReturnRate: z.number().optional(),
+          houseGrowthRate: z.number().optional(),
+        }).optional().describe('The forward assumptions in force that month (the editor\'s advanced section). Stored only when the month recorded them or one is changed.'),
+      },
+      annotations: { title: 'Backfill or correct a past month', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setHistoryMonth(blob, args)),
+  );
+
+  server.registerTool(
+    'delete_history_month',
+    {
+      title: 'Delete a month entered by hand',
+      description:
+        'Remove one past month from the balance history, as the history manager\'s delete button does. Only a month entered by hand (source "manual") can go; a month the app recorded is corrected with set_history_month instead. The net-worth figure the app recorded for the month stays, as in the app.',
+      inputSchema: { month: month12 },
+      annotations: { title: 'Delete a month entered by hand', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    (args) => run((blob) => deleteHistoryMonth(blob, args)),
+  );
+
+  server.registerTool(
+    'clear_history',
+    {
+      title: 'Clear the balance history',
+      description:
+        'The history manager\'s "clear history": remove every recorded month (balance snapshots and net-worth figures, auto and by hand) except this month. Use it only when the user asks to start the history over. One revision: undo_change brings it all back.',
+      inputSchema: {},
+      annotations: { title: 'Clear the balance history', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    () => run((blob) => clearHistory(blob)),
   );
 
   // ── Income ────────────────────────────────────────────────────────────────

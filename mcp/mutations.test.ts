@@ -71,9 +71,17 @@ import {
   setPayslip,
   deletePayslip,
   updatePension,
+  setHousingMode,
+  updateTransition,
+  setCapacityOverrides,
+  setBsuUsed,
+  setHistoryMonth,
+  deleteHistoryMonth,
+  clearHistory,
   type SavingsMonth,
 } from './mutations';
-import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import { DEFAULT_PENSION, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
+import { buildManualSnapshot, snapshotBalances } from '../src/lib/snapshots';
 import { changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpSchemeFor } from '../src/lib/pension';
 
@@ -416,6 +424,64 @@ const cases: {
     assertChange: (b) => {
       expect(b.homeowner).toMatchObject({ currentMortgageBalanceAsOf: '2026-07', nedbetalingstidAsOf: '2026-06' });
       expect(b.assets.houseDebt).toBe(2450000);
+    },
+  },
+  {
+    name: 'update_current_mortgage (original amount, account name and balance date)',
+    touched: ['homeowner'],
+    mutate: (b) => updateCurrentMortgage(b, { originalLoanAmount: 3200000, accountLabel: '  Boliglån ung ', balanceAsOf: '2026-05' }, '2026-07'),
+    assertChange: (b) => expect(b.homeowner).toMatchObject({ originalLoanAmount: 3200000, accountLabel: 'Boliglån ung', currentMortgageBalanceAsOf: '2026-05' }),
+  },
+  {
+    name: 'set_housing_mode',
+    touched: ['housingMode'],
+    mutate: (b) => setHousingMode(b, { mode: 'transitioning' }, '2026-07'),
+    assertChange: (b) => {
+      expect(b.housingMode).toBe('transitioning');
+      // The balance already has a month: no new stamp.
+      expect(b.homeowner?.currentMortgageBalanceAsOf).toBe('2026-06');
+    },
+  },
+  {
+    name: 'update_transition',
+    touched: ['transition'],
+    mutate: (b) => updateTransition(b, { agentFeePercent: 2, bridgeMonths: 4, nextHomeOwnershipPct: 50 }),
+    assertChange: (b) => expect(b.transition).toEqual({ ...fullFixture().transition, agentFeePercent: 2, bridgeMonths: 4, nextHomeOwnershipPct: 50 }),
+  },
+  {
+    name: 'set_capacity_overrides',
+    touched: ['capacityOverrides'],
+    mutate: (b) => setCapacityOverrides(b, { arslonn: 800000 }),
+    assertChange: (b) => expect(b.capacityOverrides).toEqual({ arslonn: 800000, gjeld: null, egenkapital: null }),
+  },
+  {
+    name: 'set_bsu_used',
+    touched: ['assets'],
+    mutate: (b) => setBsuUsed(b, { used: true }),
+    assertChange: (b) => expect(b.assets).toEqual({ ...fullFixture().assets, bsu: 0, bsuUsed: true }),
+  },
+  {
+    name: 'set_history_month (backfill a missing month)',
+    touched: ['balanceSnapshots'],
+    mutate: (b) => setHistoryMonth(b, { month: '2026-05', portfolio: 480000 }, '2026-07'),
+    assertChange: (b) => {
+      expect(b.balanceSnapshots?.['2026-05']).toMatchObject({ source: 'manual', v: 2, assets: { portfolio: 480000 } });
+      expect(b.balanceSnapshots?.['2026-06']).toEqual(fullFixture().balanceSnapshots?.['2026-06']);
+    },
+  },
+  {
+    name: 'delete_history_month',
+    touched: ['balanceSnapshots'],
+    mutate: (b) => deleteHistoryMonth(b, { month: '2026-06' }, '2026-07'),
+    assertChange: (b) => expect(b.balanceSnapshots).toEqual({}),
+  },
+  {
+    name: 'clear_history',
+    touched: ['netWorthHistory', 'balanceSnapshots'],
+    mutate: (b) => clearHistory(b, '2026-06'),
+    assertChange: (b) => {
+      expect(b.netWorthHistory).toEqual({ '2026-06': 2152160 });
+      expect(Object.keys(b.balanceSnapshots ?? {})).toEqual(['2026-06']);
     },
   },
   {
@@ -2123,5 +2189,165 @@ describe('update_pension mirrors the Pension page', () => {
     const before = structuredClone(b);
     expect(() => updatePension(b, args, JUNE)).toThrow(re);
     expect(b).toEqual(before);
+  });
+});
+
+describe('goals mirror the goal dialog', () => {
+  const fresh = () => structuredClone(fullFixture());
+
+  it('a savings-account goal stores the link, and changing the source drops it and a manual amount', () => {
+    const b = fresh();
+    addGoal(b, { id: 'g3', name: ' Car ', target: 250000, source: 'savingsAccount', savingsAccountId: 's1', deadline: '2027-01', notes: ' new car ' });
+    expect(b.goals?.at(-1)).toEqual({ id: 'g3', name: 'Car', target: 250000, source: 'savingsAccount', savingsAccountId: 's1', deadline: '2027-01', notes: 'new car' });
+    updateGoal(b, { id: 'g3', source: 'bufferAccount' });
+    expect(b.goals?.at(-1)).toEqual({ id: 'g3', name: 'Car', target: 250000, source: 'bufferAccount', deadline: '2027-01', notes: 'new car' });
+    updateGoal(b, { id: 'g2', source: 'portfolio' });
+    expect(b.goals?.find((g) => g.id === 'g2')).not.toHaveProperty('manualCurrent');
+  });
+
+  it('a manual goal stores 0 as the dialog does when no amount is given', () => {
+    const b = fresh();
+    addGoal(b, { id: 'g3', name: 'Car', target: 1 });
+    expect(b.goals?.at(-1)).toEqual({ id: 'g3', name: 'Car', target: 1, source: 'manual', manualCurrent: 0 });
+  });
+
+  it('null or empty clears the deadline and notes', () => {
+    const b = fresh();
+    updateGoal(b, { id: 'g2', notes: 'x' });
+    const changes = updateGoal(b, { id: 'g2', deadline: null, notes: '' });
+    expect(b.goals?.find((g) => g.id === 'g2')).toEqual({ id: 'g2', name: 'Emergency fund', target: 200000, source: 'manual', manualCurrent: 120000 });
+    expect(changes.map((c) => c.field)).toEqual(['goals[g2].deadline', 'goals[g2].notes']);
+  });
+
+  it('a goal that tracks a used BSU keeps it; a new one cannot start', () => {
+    const b = fresh();
+    addGoal(b, { id: 'g3', name: 'BSU', target: 1, source: 'bsu' });
+    setBsuUsed(b, { used: true });
+    expect(() => updateGoal(b, { id: 'g3', name: 'BSU goal' })).not.toThrow();
+    expect(() => addGoal(b, { id: 'g4', name: 'x', target: 1, source: 'bsu' })).toThrow(/BSU is used/);
+    expect(() => updateGoal(b, { id: 'g1', source: 'bsu' })).toThrow(/BSU is used/);
+  });
+
+  it.each([
+    ['blank name', () => addGoal(fresh(), { id: 'x', name: '  ', target: 1 }), /blank/],
+    ['account source without an account', () => addGoal(fresh(), { id: 'x', name: 'A', target: 1, source: 'savingsAccount' }), /needs savingsAccountId/],
+    ['unknown account', () => addGoal(fresh(), { id: 'x', name: 'A', target: 1, source: 'savingsAccount', savingsAccountId: 'nope' }), /no savings account/],
+    ['account on a manual goal', () => updateGoal(fresh(), { id: 'g2', savingsAccountId: 's1' }), /only for source "savingsAccount"/],
+    ['manual amount on a tracked goal', () => updateGoal(fresh(), { id: 'g1', manualCurrent: 5 }), /only for source "manual"/],
+    ['month 13', () => updateGoal(fresh(), { id: 'g1', deadline: '2027-13' }), /YYYY-MM/],
+    ['no fields', () => updateGoal(fresh(), { id: 'g1' }), /no goal fields/],
+  ] as const)('%s is refused', (_name, call, re) => {
+    expect(call).toThrow(re);
+  });
+});
+
+describe('housing writes mirror the Bolig and asset pages', () => {
+  const fresh = () => structuredClone(fullFixture());
+
+  it('an owner mode stamps a balance month that is missing, first_buyer does not', () => {
+    const b = fresh();
+    b.housingMode = 'first_buyer';
+    delete b.homeowner!.currentMortgageBalanceAsOf;
+    const same = structuredClone(b);
+    expect(setHousingMode(same, { mode: 'first_buyer' }, '2026-07')).toEqual([]);
+    expect(same).toEqual(b);
+    const changes = setHousingMode(b, { mode: 'homeowner' }, '2026-07');
+    expect(b.homeowner?.currentMortgageBalanceAsOf).toBe('2026-07');
+    expect(changes.map((c) => c.field)).toEqual(['housingMode', 'homeowner.currentMortgageBalanceAsOf']);
+  });
+
+  it('a balance and a balance date in one call: the date given wins', () => {
+    const b = fresh();
+    updateCurrentMortgage(b, { balance: 2400000, balanceAsOf: '2026-04' }, '2026-07');
+    expect(b.homeowner?.currentMortgageBalanceAsOf).toBe('2026-04');
+    expect(b.assets.houseDebt).toBe(2400000);
+  });
+
+  it('a capacity override is reset with null', () => {
+    const b = fresh();
+    setCapacityOverrides(b, { gjeld: 100000, egenkapital: 0 });
+    setCapacityOverrides(b, { gjeld: null });
+    expect(b.capacityOverrides).toEqual({ arslonn: null, gjeld: null, egenkapital: 0 });
+  });
+
+  it('a blob without a transition slice gets the defaults with the change', () => {
+    const b = fresh();
+    delete b.transition;
+    updateTransition(b, { documentFee: 0 });
+    expect(b.transition).toEqual({ ...DEFAULT_TRANSITION, documentFee: 0 });
+  });
+
+  it('undoing a used BSU removes only the mark; the balance stays 0', () => {
+    const b = fresh();
+    setBsuUsed(b, { used: true });
+    setBsuUsed(b, { used: false });
+    expect(b.assets).toEqual({ ...fullFixture().assets, bsu: 0 });
+    expect(setBsuUsed(b, { used: false })).toEqual([]);
+  });
+
+  it.each([
+    ['unknown mode', () => setHousingMode(fresh(), { mode: 'renter' as never }), /mode must be/],
+    ['balance date month 13', () => updateCurrentMortgage(fresh(), { balanceAsOf: '2026-13' }), /balanceAsOf/],
+    ['NaN fee', () => updateTransition(fresh(), { documentFee: NaN }), /0 or more/],
+    ['next-home share over 100', () => updateTransition(fresh(), { nextHomeOwnershipPct: 101 }), /0-100/],
+    ['negative bridge months', () => updateTransition(fresh(), { bridgeMonths: -1 }), /0 or more/],
+    ['no transition fields', () => updateTransition(fresh(), {}), /no transition fields/],
+    ['negative override', () => setCapacityOverrides(fresh(), { arslonn: -1 }), /0 or more, or null/],
+    ['no override fields', () => setCapacityOverrides(fresh(), {}), /no capacity override/],
+  ] as const)('%s is refused', (_name, call, re) => {
+    expect(call).toThrow(re);
+  });
+});
+
+describe('balance history mirrors the history manager', () => {
+  const fresh = () => structuredClone(fullFixture());
+  const NOW = '2026-07';
+
+  it('a missing month starts from the nearest recorded month, as the editor does', () => {
+    const b = fresh();
+    setHistoryMonth(b, { month: '2026-03', bsu: 20000, savingsAccounts: [{ id: 's1', balance: 70000 }] }, NOW);
+    const base = fullFixture().balanceSnapshots!['2026-06'];
+    const balances = snapshotBalances(base, { savingsTargetPercent: 25, growthReturnRate: 7, houseGrowthRate: 3 });
+    balances.bsu = 20000;
+    balances.savingsAccounts = [{ id: 's1', name: 'Rainy day', balance: 70000 }];
+    // The base recorded no assumptions and none changed: none are stored.
+    const expected = buildManualSnapshot(base, { ...balances, assumptions: undefined }, '2026-03', []);
+    expect(b.balanceSnapshots?.['2026-03']).toEqual(JSON.parse(JSON.stringify({ ...expected, source: 'manual', v: 2 })));
+    expect(b.balanceSnapshots?.['2026-03']?.homeowner?.currentMortgageBalanceAsOf).toBe('2026-03');
+    expect(b.netWorthHistory).toEqual(fullFixture().netWorthHistory);
+  });
+
+  it('a changed assumption is stored; the others keep today\'s values', () => {
+    const b = fresh();
+    setHistoryMonth(b, { month: '2026-06', assumptions: { growthReturnRate: 5 } }, NOW);
+    expect(b.balanceSnapshots?.['2026-06']?.assumptions).toEqual({ savingsTargetPercent: 25, growthReturnRate: 5, houseGrowthRate: 3 });
+  });
+
+  it('correcting an auto month makes it a month entered by hand; the house value is mirrored', () => {
+    const b = fresh();
+    b.balanceSnapshots!['2026-06'].source = 'auto';
+    expect(() => deleteHistoryMonth(structuredClone(b), { month: '2026-06' }, NOW)).toThrow(/recorded by the app/);
+    setHistoryMonth(b, { month: '2026-06', houseValue: 4100000 }, NOW);
+    expect(b.balanceSnapshots?.['2026-06']).toMatchObject({ source: 'manual', assets: { houseValue: 4100000 }, transition: { currentHouseValue: 4100000 } });
+  });
+
+  it('with no snapshots at all the month starts from today\'s state', () => {
+    const b = fresh();
+    b.balanceSnapshots = {};
+    setHistoryMonth(b, { month: '2026-01' }, NOW);
+    expect(b.balanceSnapshots['2026-01']).toMatchObject({ source: 'manual', v: 2, assets: { portfolio: 500000, houseDebt: 2500000 } });
+  });
+
+  it.each([
+    ['this month', () => setHistoryMonth(fresh(), { month: NOW }, NOW), /before 2026-07/],
+    ['a future month', () => setHistoryMonth(fresh(), { month: '2026-09' }, NOW), /before 2026-07/],
+    ['month 13', () => setHistoryMonth(fresh(), { month: '2026-13' }, NOW), /YYYY-MM/],
+    ['unknown account', () => setHistoryMonth(fresh(), { month: '2026-05', savingsAccounts: [{ id: 'nope', balance: 1 }] }, NOW), /no savings account/],
+    ['unknown debt', () => setHistoryMonth(fresh(), { month: '2026-05', debts: [{ id: 'nope', balance: 1 }] }, NOW), /no debt/],
+    ['NaN balance', () => setHistoryMonth(fresh(), { month: '2026-05', bsu: NaN }, NOW), /finite/],
+    ['delete a missing month', () => deleteHistoryMonth(fresh(), { month: '2026-05' }, NOW), /no stored month/],
+    ['delete this month', () => deleteHistoryMonth(fresh(), { month: NOW }, NOW), /before 2026-07/],
+  ] as const)('%s is refused', (_name, call, re) => {
+    expect(call).toThrow(re);
   });
 });

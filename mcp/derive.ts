@@ -64,6 +64,7 @@ import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
 import { netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
@@ -119,6 +120,7 @@ import {
   updateCompanySettings,
   type CompanyGroupFields,
   type CompanyCostLineFields,
+  historyMonthSummary,
 } from './mutations';
 
 // ---- shared helpers -------------------------------------------------------
@@ -652,6 +654,10 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
       remaining: Math.round(remaining),
       progressPct: g.target > 0 ? Math.round((current / g.target) * 100) : 0,
       deadline: g.deadline ?? null,
+      // The stored link and notes (what add_goal / update_goal set).
+      savingsAccountId: g.savingsAccountId ?? null,
+      manualCurrent: g.source === 'manual' ? g.manualCurrent ?? 0 : null,
+      notes: g.notes ?? null,
       pace,
     };
   });
@@ -1053,10 +1059,7 @@ function activeMortgage(blob: ExportPayload, monthKey: string) {
   const loanTerm = blob.loan?.nedbetalingstid ?? 25;
   const hasTerm = h?.nedbetalingstid != null;
   const plannedBalance = mode === 'transitioning' && blob.transition
-    ? calcTransitionNewLoan({ ...DEFAULT_TRANSITION, ...blob.transition }, mortgageOwed(blob, monthKey).fullBalance, {
-        kjoepesum: blob.loan?.kjoepesum ?? 0, egenkapital: blob.loan?.egenkapital ?? 0,
-        rente: loanRate, nedbetalingstid: loanTerm, termingebyr: blob.loan?.termingebyr ?? 0,
-      }, ownershipShares(blob.assets, monthKey)).newLoanNeeded
+    ? transitionPlan(blob, monthKey).newLoanNeeded
     : blob.loan?.laanebelop;
   return {
     balance: (homeowner ? mortgageOwed(blob, monthKey).fullBalance : plannedBalance) ?? 0,
@@ -1144,12 +1147,29 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
 }
 
 /** Both loans of a transitioning user; null for the other modes. */
+/** The Bolig page's selling-mode figures (sale proceeds, bridge cost, the next home's loan). */
+function transitionPlan(blob: ExportPayload, monthKey: string) {
+  return calcTransitionNewLoan({ ...DEFAULT_TRANSITION, ...blob.transition }, mortgageOwed(blob, monthKey).fullBalance, {
+    kjoepesum: blob.loan?.kjoepesum ?? 0, egenkapital: blob.loan?.egenkapital ?? 0,
+    rente: blob.loan?.rente ?? 5.5, nedbetalingstid: blob.loan?.nedbetalingstid ?? 25, termingebyr: blob.loan?.termingebyr ?? 0,
+  }, ownershipShares(blob.assets, monthKey));
+}
+
 function transitionLoans(blob: ExportPayload, monthKey: string) {
-  if (blob.housingMode !== 'transitioning') return { current: null, planned: null };
+  if (blob.housingMode !== 'transitioning') return { current: null, planned: null, sale: null };
   const c = mortgageOwed(blob, monthKey);
   const remaining = splitTermMonths(c.remainingMonths);
   const p = activeMortgage(blob, monthKey);
+  const plan = transitionPlan(blob, monthKey);
   return {
+    // The sale and bridge-loan inputs (update_transition) and what the page computes from them.
+    sale: {
+      settings: { ...DEFAULT_TRANSITION, ...blob.transition },
+      agentCost: Math.round(plan.saleProceeds.agentCost),
+      netSaleProceeds: Math.round(plan.saleProceeds.netProceeds),
+      mySaleProceeds: Math.round(plan.mySale),
+      bridgeCost: Math.round(plan.bridgeCost),
+    },
     current: {
       balance: Math.round(c.fullBalance),
       myBalance: Math.round(c.balance),
@@ -1221,6 +1241,16 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     notifiedRate: h?.notifiedRate != null
       ? { ratePct: h.notifiedRate, from: h.notifiedRateFrom ?? null }
       : null,
+    // The stored current-loan fields (update_current_mortgage), in every mode.
+    currentLoan: blob.homeowner
+      ? {
+          accountLabel: blob.homeowner.accountLabel || null,
+          originalLoanAmount: blob.homeowner.originalLoanAmount,
+          balanceAsOf: blob.homeowner.currentMortgageBalanceAsOf ?? null,
+          startDate: blob.homeowner.startDate ?? null,
+          termingebyr: blob.homeowner.termingebyr,
+        }
+      : null,
     timeline,
     // Only an owned home has a value to measure against (BoligPage shows these to homeowners only).
     loanToValuePct: housingMode === 'homeowner' && houseValue > 0 ? Math.round((m.balance / houseValue) * 1000) / 10 : null,
@@ -1262,6 +1292,8 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     housingMode: blob.housingMode ?? 'first_buyer',
     borrowingCapacity: {
       inputs,
+      // The stored overrides (set_capacity_overrides); null = derived from the data.
+      overrides: { ...DEFAULT_CAPACITY_OVERRIDES, ...o },
       result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears),
     },
     plannedPurchase: blob.loan ?? null,
@@ -1309,6 +1341,23 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
   };
 }
 
+/**
+ * Every recorded month, newest first, as the history manager lists it: the
+ * stored snapshot's source, net worth and balances (what set_history_month
+ * edits), and the net-worth figure the app recorded that month. A month with
+ * only a net-worth figure has `snapshot: null`.
+ */
+function balanceHistory(blob: ExportPayload) {
+  const snaps = blob.balanceSnapshots ?? {};
+  const nw = blob.netWorthHistory ?? {};
+  const months = [...new Set([...Object.keys(snaps), ...Object.keys(nw)])].sort().reverse();
+  return months.map((month) => ({
+    month,
+    recordedNetWorth: nw[month] ?? null,
+    snapshot: snaps[month] ? historyMonthSummary(snaps[month]) : null,
+  }));
+}
+
 /** Every balance with its id, for the write tools, plus recent snapshots and wealth tax. */
 export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
   const eq = computeEquityBreakdown(blob.assets, monthKey);
@@ -1337,6 +1386,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
         })
       : null,
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
+    history: balanceHistory(blob),
     // Imported positions as of the import date (not live prices); null with no import.
     holdings: holdingsSummary(blob),
   };
