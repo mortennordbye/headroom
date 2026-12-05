@@ -335,8 +335,8 @@ in git and the CHANGELOG, not here.
   (for example the buffer account instead of the portfolio) must be fixed in the UI.
   **Why deferred**: each needs its own small change, and (3) and (5) add persisted state.
   **Unblock**: (1) and (4) are read-only additions to `mcp/derive.ts`; (2) needs a way to enter the
-  account type and deposits by hand; (3) and (5) need a plan picture; (6) is a write tool over
-  the savings allocation rows. **Where**: `salaryAndTax`,
+  account type and deposits by hand; (3) and (5) need a plan picture; (6) is an
+  `update_savings_transfer` tool (destination, name, amount) over the `savings` rows, with tests. **Where**: `salaryAndTax`,
   `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
   `mcp/tools/write.ts`, `src/lib/allocationSync.ts`, `src/context/FinanceContext.tsx`.
 
