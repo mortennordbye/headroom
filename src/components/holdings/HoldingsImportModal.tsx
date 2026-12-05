@@ -10,7 +10,7 @@ import {
   accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
-import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetHoldingsCsv } from '../../lib/holdings/nordnetCsv';
+import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles } from '../../lib/holdings/nordnetCsv';
 import { accountTotals } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
@@ -39,7 +39,16 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
   const [step, setStep] = useState<Step>(initial ? 'review' : initialError ? 'fetch' : 'pick');
   const [method, setMethod] = useState<Method>('link');
-  const [imp, setImp] = useState<HoldingsImport | null>(initial ?? null);
+  // The import as read, and the targets the user picked in the review. The
+  // review derives from these and the stored accounts, so a bookmark that opens
+  // the modal before the data has loaded still gets the stored targets.
+  const [raw, setRaw] = useState<HoldingsImport | null>(initial ?? null);
+  const [picked, setPicked] = useState<Record<string, HoldingTarget>>({});
+  const imp = useMemo(() => {
+    if (!raw) return null;
+    const known = withKnownAccounts(raw, holdings);
+    return { ...known, accounts: known.accounts.map(a => (picked[a.id] ? { ...a, target: picked[a.id] } : a)) };
+  }, [raw, holdings, picked]);
   const [fromCsv, setFromCsv] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [dragOver, setDragOver] = useState(false);
@@ -65,7 +74,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       const text = decodeCsvBytes(new Uint8Array(await f.arrayBuffer()));
       try {
         if (isNordnetTransactionsCsv(text)) parseNordnetTransactionsCsv(text, accountIdFromFileName(f.name));
-        else parseNordnetHoldingsCsv(text);
+        else parseNordnetCsvFiles([{ name: f.name, text }]);
       } catch (e) {
         const code = e instanceof NordnetCsvError ? e.code : null;
         const msg = code === 'bad-number' ? m.csvBadNumber : code === 'no-account' ? m.csvNoAccount : m.csvError;
@@ -74,7 +83,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       }
       read.push({ name: f.name, text });
     }
-    setImp(withKnownAccounts(parseNordnetExportFiles(read), holdings));
+    setRaw(parseNordnetExportFiles(read));
+    setPicked({});
     setFromCsv(true);
     setStep('review');
   };
@@ -85,8 +95,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     void readFiles(e.dataTransfer.files);
   };
 
-  const setTarget = (id: string, target: HoldingTarget) =>
-    setImp(prev => prev && { ...prev, accounts: prev.accounts.map(a => (a.id === id ? { ...a, target } : a)) });
+  const setTarget = (id: string, target: HoldingTarget) => setPicked(prev => ({ ...prev, [id]: target }));
 
   const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp) : {}), [imp, holdings]);
   const changes = useMemo(() => {

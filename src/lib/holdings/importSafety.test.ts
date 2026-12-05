@@ -135,3 +135,43 @@ describe('position helpers', () => {
     expect(largestStock([{ name: 'A', kind: 'stock', value: 0, cost: 0 }])).toBeNull();
   });
 });
+
+describe('a holdings CSV without an account number in its name is refused', () => {
+  it('throws no-account instead of using the file name as the account', () => {
+    const text = [FUND_HEADER, fundRow('Fond', '100,00', '120,00')].join('\n');
+    const code = (name: string) => {
+      try { parseNordnetCsvFiles([{ name, text }]); } catch (e) { return e instanceof NordnetCsvError ? e.code : 'other'; }
+      return null;
+    };
+    expect(code('fondslister.csv')).toBe('no-account');
+    expect(code('fondslister (1).csv')).toBe('no-account');
+    expect(code('fondslister_konto-5.csv')).toBeNull();
+  });
+});
+
+describe('a bookmark import keeps the stored target of a known account', () => {
+  const moved: HoldingsState = {
+    provider: 'nordnet',
+    accounts: [{ id: '5', type: 'Investeringskonto', target: 'ips', holdings: [{ name: 'Fond', kind: 'fund', value: 100_000, cost: 80_000 }] }],
+    history: [],
+  };
+  const bookmark = {
+    provider: 'nordnet',
+    accounts: [{ id: '5', type: 'Investeringskonto', target: 'portfolio' as const, holdings: [{ name: 'Fond', kind: 'fund' as const, value: 110_000, cost: 80_000 }] }],
+  };
+
+  it('keeps target ips and the type the import carries', () => {
+    const imp = withKnownAccounts(bookmark, moved);
+    expect(imp.accounts[0]).toMatchObject({ id: '5', type: 'Investeringskonto', target: 'ips' });
+    expect(imp.accounts[0].holdings.map(h => h.value)).toEqual([110_000]);
+  });
+
+  it('writes ips and leaves the portfolio alone', () => {
+    expect(planHoldingsMerge(moved, withKnownAccounts(bookmark, moved))).toEqual({ ips: 110_000 });
+  });
+
+  it('keeps the stored type when the import has none', () => {
+    const csvLike = { ...bookmark, accounts: [{ ...bookmark.accounts[0], type: '' }] };
+    expect(withKnownAccounts(csvLike, moved).accounts[0]).toMatchObject({ type: 'Investeringskonto', target: 'ips' });
+  });
+});

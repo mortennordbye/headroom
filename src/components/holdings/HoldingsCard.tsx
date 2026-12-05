@@ -6,29 +6,21 @@ import { useFinance } from '../../context/FinanceContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { SectionLabel } from '../ui/SectionLabel';
+import { SummaryTile } from '../ui/SummaryTile';
 import { ResponsiveContainer } from '../charts/ResponsiveContainer';
 import ChartTooltip from '../ChartTooltip';
 import { AXIS_PROPS, AXIS_PROPS_Y, CHART, GRID_PROPS } from '../../lib/chartColors';
 import { dateFnsLocale, intlLocale } from '../../i18n/locale';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
-  accountLabel, changeSinceLastImport, holdingsFor, returnPct, shareOfTotal, sumHoldings, yearlyFundFee,
+  accountLabel, changeSinceLastImport, holdingsFor, PROVIDER_NAME, returnPct, shareOfTotal, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
 import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
 
-const PROVIDER_NAME: Record<string, string> = { nordnet: 'Nordnet' };
-
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: 'positive' | 'negative' }) {
-  const color = tone === 'positive' ? 'var(--positive)' : tone === 'negative' ? 'var(--negative)' : 'var(--text-1)';
-  return (
-    <div className="rounded-[8px] border px-4 py-3.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)' }}>
-      <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{label}</div>
-      <div className="font-mono text-[20px] mt-1.5 whitespace-nowrap" style={{ color }}>{value}</div>
-      <div className="text-[11px] mt-0.5" style={{ color: tone ? color : 'var(--text-2)' }}>{sub}</div>
-    </div>
-  );
-}
+/** A gain in green, a loss in red, no colour when there is no figure. */
+const toneColor = (v: number | null | undefined) =>
+  v === null || v === undefined ? undefined : v >= 0 ? 'var(--positive)' : 'var(--negative)';
 
 /**
  * The imported portfolio: value, return, change since the last import, fund
@@ -120,24 +112,26 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
           </div>
         )}
         <div className={`grid gap-3 content-start ${chartData.length >= 2 ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
-          <Tile
+          <SummaryTile
             label={c.marketValue}
             value={formatCurrencyShort(totals.value)}
             sub={c.marketValueSub.replace('{cost}', formatCurrencyShort(totals.cost)).replace('{n}', String(positionCount))}
           />
-          <Tile
+          <SummaryTile
             label={c.unrealized}
             value={signed(totals.gain)}
             sub={signedPct(gainPct)}
-            tone={totals.gain >= 0 ? 'positive' : 'negative'}
+            color={toneColor(totals.gain)}
+            subColor={toneColor(totals.gain)}
           />
-          <Tile
+          <SummaryTile
             label={c.sinceLast}
             value={change ? signed(change.delta) : '—'}
             sub={change ? `${shortDate(change.from)} → ${shortDate(change.to)}` : c.sinceLastNone}
-            tone={change ? (change.delta >= 0 ? 'positive' : 'negative') : undefined}
+            color={toneColor(change?.delta)}
+            subColor={toneColor(change?.delta)}
           />
-          <Tile
+          <SummaryTile
             label={c.fee}
             value={fee ? `≈ ${formatCurrencyShort(fee.kr)}` : '—'}
             sub={fee ? c.feeSub.replace('{pct}', `${numberFmt.format(Math.round(fee.avgPct * 100) / 100)} %`) : c.feeUnknown}
@@ -147,15 +141,16 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
 
       {flowTiles && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          <Tile label={c.netDeposits} value={formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
-          <Tile
+          <SummaryTile label={c.netDeposits} value={formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
+          <SummaryTile
             label={c.totalReturn}
             value={flowTiles.total === null ? '—' : signed(flowTiles.total)}
             sub={c.totalReturnSub.replace('{date}', format(parseISO(flowTiles.net.from), 'd. MMMM yyyy', { locale: dateLocale }))}
-            tone={flowTiles.total === null ? undefined : flowTiles.total >= 0 ? 'positive' : 'negative'}
+            color={toneColor(flowTiles.total)}
+            subColor={toneColor(flowTiles.total)}
           />
-          <Tile label={c.dividends} value={formatCurrencyShort(flowTiles.dividends ?? 0)} sub={c.dividendsSub} />
-          <Tile label={c.saving} value={flowTiles.saving === null ? '—' : formatCurrencyShort(flowTiles.saving)} sub={c.savingSub} />
+          <SummaryTile label={c.dividends} value={formatCurrencyShort(flowTiles.dividends ?? 0)} sub={c.dividendsSub} />
+          <SummaryTile label={c.saving} value={flowTiles.saving === null ? '—' : formatCurrencyShort(flowTiles.saving)} sub={c.savingSub} />
         </div>
       )}
 

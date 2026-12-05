@@ -35,7 +35,7 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     `try{` +
     `const H={'client-id':'NEXT',accept:'application/json'};` +
     `const g=async u=>{const r=await fetch('/api/2/'+u,{headers:H,credentials:'include'});if(r.status===204)return[];if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};` +
-    `const A=await g('accounts');ok(Array.isArray(A)&&A.every(a=>a&&a.accid!=null));const acc=[];` +
+    `const A=await g('accounts');ok(Array.isArray(A)&&A.every(a=>a&&a.accid!=null&&a.accno!=null));const acc=[];` +
     `for(const a of A){` +
     `const p=await g('accounts/'+a.accid+'/positions'),I=await g('accounts/'+a.accid+'/info');` +
     `ok(Array.isArray(p)&&Array.isArray(I)&&p.every(x=>x&&x.market_value_acc&&typeof x.market_value_acc.value==='number'));const i=I[0]||{};` +

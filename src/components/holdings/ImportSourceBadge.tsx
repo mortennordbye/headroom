@@ -1,9 +1,7 @@
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
 import { dateFnsLocale } from '../../i18n/locale';
-import type { AppliedKey } from '../../lib/holdings/model';
-
-const PROVIDER_NAME: Record<string, string> = { nordnet: 'Nordnet' };
+import { PROVIDER_NAME, type AppliedKey } from '../../lib/holdings/model';
 
 /**
  * "Nordnet · 5. des." next to a figure the last holdings import wrote. It shows

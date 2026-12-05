@@ -8,7 +8,8 @@
 //     1 dag %, NAV, Belåningsverdi, Kjøpsverdi NOK, Verdi NOK, Avkast. %,
 //     Avkast. NOK
 // The files carry the account number (in the file name) but not the account
-// type, so every account starts as 'portfolio' and the user can change it.
+// type, so every account starts as 'portfolio' and the user can change it. A
+// file whose name has no account number is refused ('no-account').
 import { parseLocaleNumber } from '../validators';
 import type { Holding, HoldingKind, HoldingsAccount, HoldingsImport } from './model';
 
@@ -129,7 +130,10 @@ export function parseNordnetCsvFiles(files: { name: string; text: string }[]): H
   const covers = new Map<string, Set<HoldingKind>>();
   for (const f of files) {
     const { kind, holdings } = readHoldingsCsv(f.text);
-    const id = accountIdFromFileName(f.name) ?? f.name;
+    // Without the number the same export saved twice ("fondslister.csv",
+    // "fondslister (1).csv") would become two accounts and count twice.
+    const id = accountIdFromFileName(f.name);
+    if (!id) throw new NordnetCsvError('no-account');
     covers.set(id, (covers.get(id) ?? new Set<HoldingKind>()).add(kind));
     const acc = byId.get(id) ?? { id, type: '', target: 'portfolio' as const, holdings: [] };
     // The same export dropped twice ("…csv" and "… (1).csv") must not count twice.

@@ -13,6 +13,9 @@ export type HoldingTarget = 'portfolio' | 'pkb' | 'ips' | 'otp' | 'skip';
 export const HOLDING_TARGETS: HoldingTarget[] = ['portfolio', 'pkb', 'ips', 'otp', 'skip'];
 const KINDS: HoldingKind[] = ['fund', 'stock', 'cash', 'other'];
 
+/** Display name of an import provider id; an unknown id shows as is. */
+export const PROVIDER_NAME: Record<string, string> = { nordnet: 'Nordnet' };
+
 export interface Holding {
   /** Instrument name as the provider shows it. Empty for cash (the UI labels it). */
   name: string;
@@ -226,9 +229,10 @@ export function planHoldingsImport(accounts: HoldingsAccount[]): HoldingsPlan {
 }
 
 /**
- * Fill what a CSV import cannot know from the accounts already stored: the
- * account type, and the target the user chose last time. Bookmark imports carry
- * the type and keep their own default target.
+ * Fill what an import cannot know from the accounts already stored: the target
+ * the user chose last time, and (for a CSV, which has no type) the account type.
+ * A bookmark import carries the type, which it keeps, but its target is only a
+ * default from that type, so a known account keeps its stored target.
  *
  * A CSV holds one table (stocks or funds) and never cash, so for a known
  * account the import replaces only the kinds its files cover and keeps the
@@ -249,7 +253,7 @@ export function withKnownAccounts(imp: HoldingsImport, prev: HoldingsState): Hol
       const holdings = kinds
         ? [...k.holdings.filter(h => !kinds.includes(h.kind)), ...a.holdings].slice(0, MAX_HOLDINGS)
         : a.holdings;
-      return !a.type ? { ...a, type: k.type, target: k.target, holdings } : { ...a, holdings };
+      return { ...a, type: a.type || k.type, target: k.target, holdings };
     }),
   };
 }

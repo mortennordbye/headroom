@@ -127,7 +127,7 @@ const AssetPage: React.FC = () => {
     const readHash = () => {
       const hash = window.location.hash;
       if (!hash.startsWith(`#${HOLDINGS_IMPORT_HASH}`)) return;
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       const parsed = decodeNordnetLinkPayload(hash.slice(1 + HOLDINGS_IMPORT_HASH.length));
       const v = parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError };
       setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));

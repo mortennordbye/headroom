@@ -265,8 +265,9 @@ describe('a Nordnet change fails loudly', () => {
   it.each([
     ['accounts is not an array', { accounts: { accid: 1 } }],
     ['an account has no accid', { accounts: [{ id: 1 }] }],
-    ['positions is not an array', { accounts: [{ accid: 1 }], 'accounts/1/positions': { items: [pos] } }],
-    ['a position has no numeric value', { accounts: [{ accid: 1 }], 'accounts/1/positions': [{ ...pos, market_value_acc: { amount: 100 } }] }],
+    ['an account has no accno', { accounts: [{ accid: 1, type: 'ASK' }], 'accounts/1/positions': [pos], 'accounts/1/info': [{}] }],
+    ['positions is not an array', { accounts: [{ accid: 1, accno: 9 }], 'accounts/1/positions': { items: [pos] } }],
+    ['a position has no numeric value', { accounts: [{ accid: 1, accno: 9 }], 'accounts/1/positions': [{ ...pos, market_value_acc: { amount: 100 } }] }],
   ])('alerts the changed message when %s', async (_, answers) => {
     const r = await run(answers);
     expect(r.alerts).toEqual(['CHANGED']);
