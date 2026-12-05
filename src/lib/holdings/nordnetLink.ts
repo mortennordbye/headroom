@@ -17,6 +17,8 @@ export const HOLDINGS_IMPORT_HASH = 'holdings-import=';
 export interface BookmarkletMessages {
   notNordnet: string;
   failed: string;
+  /** Nordnet's JSON no longer has the shape the bookmark reads. */
+  changed: string;
 }
 
 /**
@@ -27,22 +29,26 @@ export interface BookmarkletMessages {
 export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages): string {
   const src = `(async()=>{` +
     `if(!/(^|\\.)nordnet\\.(no|se|dk|fi)$/.test(location.hostname)){alert(${JSON.stringify(msg.notNordnet)});return}` +
+    // Shape checks: when Nordnet changes its JSON, `ok` throws Z and the user
+    // sees `changed` instead of Headroom getting empty or wrong figures.
+    `const Z={},ok=c=>{if(!c)throw Z};` +
     `try{` +
     `const H={'client-id':'NEXT',accept:'application/json'};` +
     `const g=async u=>{const r=await fetch('/api/2/'+u,{headers:H,credentials:'include'});if(r.status===204)return[];if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};` +
-    `const A=await g('accounts');const acc=[];` +
+    `const A=await g('accounts');ok(Array.isArray(A)&&A.length&&A.every(a=>a&&a.accid!=null));const acc=[];` +
     `for(const a of A){` +
-    `const p=await g('accounts/'+a.accid+'/positions');const i=(await g('accounts/'+a.accid+'/info'))[0]||{};` +
+    `const p=await g('accounts/'+a.accid+'/positions'),I=await g('accounts/'+a.accid+'/info');` +
+    `ok(Array.isArray(p)&&Array.isArray(I)&&p.every(x=>x&&x.market_value_acc&&typeof x.market_value_acc.value==='number'));const i=I[0]||{};` +
     `acc.push({id:String(a.accno),type:a.type||'',cash:i.account_sum?i.account_sum.value:0,` +
     `pos:p.map(x=>{const n=x.instrument||{};return{n:n.name,i:n.isin_code,g:n.instrument_group_type,c:n.currency,` +
     `q:x.qty,p:x.main_market_price&&x.main_market_price.value,a:x.acq_price&&x.acq_price.value,` +
-    `v:x.market_value_acc&&x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
+    `v:x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
     `}` +
     `const d=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,src:'nordnet',acc}))));` +
     // Safari (and Chrome after a slow fetch) blocks a popup that is not tied to
     // the click; then open Headroom in this tab instead.
     `const u=${JSON.stringify(target)}+'#${HOLDINGS_IMPORT_HASH}'+d;if(!window.open(u,'_blank'))location.href=u` +
-    `}catch(e){alert(${JSON.stringify(msg.failed)}+' ('+e.message+')')}})()`;
+    `}catch(e){alert(e===Z?${JSON.stringify(msg.changed)}:${JSON.stringify(msg.failed)}+' ('+e.message+')')}})()`;
   return `javascript:${encodeURIComponent(src)}`;
 }
 
@@ -50,8 +56,15 @@ const KIND_BY_GROUP: Record<string, HoldingKind> = { FND: 'fund', ETF: 'fund', E
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
-/** Decode the fragment payload. Returns null for anything that isn't a valid v1 Nordnet payload. */
-export function decodeNordnetLinkPayload(encoded: string): HoldingsImport | null {
+/**
+ * What a bookmark link gives: the import, `'changed'` when the payload is
+ * readable but has positions without a value (Nordnet changed its JSON, or an
+ * old bookmark read it), or null when the link can't be read at all.
+ */
+export type NordnetLinkResult = HoldingsImport | 'changed' | null;
+
+/** Decode the fragment payload. See {@link NordnetLinkResult}. */
+export function decodeNordnetLinkPayload(encoded: string): NordnetLinkResult {
   let raw: unknown;
   try {
     const bin = atob(decodeURIComponent(encoded));
@@ -63,8 +76,12 @@ export function decodeNordnetLinkPayload(encoded: string): HoldingsImport | null
   return parseNordnetLinkPayload(raw);
 }
 
-/** Map the bookmark's compact JSON to an import. Hostile input: every field is checked. */
-export function parseNordnetLinkPayload(raw: unknown): HoldingsImport | null {
+/**
+ * Map the bookmark's compact JSON to an import. Hostile input: every field is
+ * checked. A position without a value fails the whole link rather than being
+ * dropped, so a change on Nordnet's side can't import a wrong total.
+ */
+export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (r.v !== 1 || r.src !== 'nordnet' || !Array.isArray(r.acc)) return null;
@@ -74,11 +91,12 @@ export function parseNordnetLinkPayload(raw: unknown): HoldingsImport | null {
     const ar = a as Record<string, unknown>;
     const type = str(ar.type) ?? '';
     const holdings: Holding[] = [];
-    for (const p of Array.isArray(ar.pos) ? ar.pos.slice(0, 500) : []) {
-      if (!p || typeof p !== 'object') continue;
+    if (!Array.isArray(ar.pos)) return 'changed';
+    for (const p of ar.pos.slice(0, 500)) {
+      if (!p || typeof p !== 'object') return 'changed';
       const pr = p as Record<string, unknown>;
       const value = num(pr.v);
-      if (value === undefined) continue;
+      if (value === undefined) return 'changed';
       const h: Holding = {
         name: str(pr.n) ?? '',
         kind: KIND_BY_GROUP[str(pr.g) ?? ''] ?? 'other',

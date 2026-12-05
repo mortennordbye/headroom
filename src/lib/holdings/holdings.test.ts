@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Script } from 'node:vm';
+import { runInNewContext, Script } from 'node:vm';
 import {
   allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
   sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
@@ -9,6 +9,7 @@ import {
   accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles, parseNordnetHoldingsCsv, parseNordnetNumber,
 } from './nordnetCsv';
 import { buildNordnetBookmarklet, decodeNordnetLinkPayload, parseNordnetLinkPayload } from './nordnetLink';
+import { translations } from '../../i18n/translations';
 
 const STOCK_CSV = [
   'Navn\tValuta\tAntall\tGAV\tI dag %\tSiste kurs\tBelåningsverdi\tVerdi\tVerdi NOK\tAvkast. %\tAvkast. NOK\tISIN\tMarket',
@@ -187,14 +188,13 @@ describe('Nordnet bookmark payload', () => {
       { id: 111, type: 'Aksjesparekonto', cash: 17540, pos: [
         { n: 'Globalt indeksfond', i: 'NO123', g: 'FND', c: 'NOK', q: 612.4, p: 277.01, a: 209.73, v: 169640, k: 128440, f: 0.2 },
         { n: 'Norsk aksje', g: 'EQ', v: 35100, k: 28800 },
-        { n: 'Bad', v: 'x' },
       ] },
       { id: '222', type: 'Pensjonskapitalbevis', cash: 0, pos: [{ n: 'Kombifond', g: 'FND', v: 41800, k: 30000 }] },
       { id: '333', type: 'Investeringskonto Zero', cash: 0, pos: [] },
     ],
   };
   it('maps accounts, kinds, cash and default targets', () => {
-    const imp = parseNordnetLinkPayload(payload)!;
+    const imp = parseNordnetLinkPayload(payload) as HoldingsImport;
     expect(imp.accounts.map(a => [a.id, a.target, a.holdings.length])).toEqual([['111', 'portfolio', 3], ['222', 'pkb', 1], ['333', 'portfolio', 0]]);
     expect(imp.accounts[0].holdings[0]).toMatchObject({ kind: 'fund', feePct: 0.2, quantity: 612.4, avgPrice: 209.73, lastPrice: 277.01 });
     expect(imp.accounts[0].holdings[1]).toMatchObject({ kind: 'stock', value: 35100, cost: 28800 });
@@ -204,7 +204,7 @@ describe('Nordnet bookmark payload', () => {
   it('round-trips through the base64 fragment, including non-ASCII names', () => {
     const p = { v: 1, src: 'nordnet', acc: [{ id: '1', type: 'Aksjesparekonto', pos: [{ n: 'Næringsbygg ÆØÅ', g: 'EQ', v: 10, k: 5 }] }] };
     const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(p))));
-    expect(decodeNordnetLinkPayload(encoded)!.accounts[0].holdings[0].name).toBe('Næringsbygg ÆØÅ');
+    expect((decodeNordnetLinkPayload(encoded) as HoldingsImport).accounts[0].holdings[0].name).toBe('Næringsbygg ÆØÅ');
   });
   it('rejects anything else', () => {
     expect(decodeNordnetLinkPayload('not base64 !!')).toBeNull();
@@ -213,12 +213,68 @@ describe('Nordnet bookmark payload', () => {
     expect(parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [] })).toBeNull();
   });
   it('builds a javascript: URL that targets the given Headroom address', () => {
-    const url = buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'Åpne Nordnet', failed: 'Feil' });
+    const url = buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'Åpne Nordnet', failed: 'Feil', changed: 'Endret' });
     expect(url).toMatch(/^javascript:\(async/);
     const src = decodeURIComponent(url.slice('javascript:'.length));
     expect(src).toContain('"https://h.example/assets"');
     expect(src).toContain('#holdings-import=');
     expect(() => new Script(src)).not.toThrow();
+  });
+});
+
+describe('a Nordnet change fails loudly', () => {
+  const link = (acc: unknown) => parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc });
+  it('a position without a numeric value fails the whole link', () => {
+    expect(link([{ id: '1', type: 'ASK', pos: [{ n: 'A', v: 10 }, { n: 'B' }] }])).toBe('changed');
+    expect(link([{ id: '1', type: 'ASK', pos: [{ n: 'A', v: '10' }] }])).toBe('changed');
+    expect(link([{ id: '1', type: 'ASK', pos: [null] }])).toBe('changed');
+    expect(link([{ id: '1', type: 'ASK', pos: { n: 'A', v: 10 } }])).toBe('changed');
+    expect(link([{ id: '1', type: 'ASK' }])).toBe('changed');
+  });
+  it('an account with no positions is still fine', () => {
+    expect((link([{ id: '1', type: 'ASK', cash: 5, pos: [] }]) as HoldingsImport).accounts[0].holdings).toEqual([{ name: '', kind: 'cash', value: 5, cost: 5 }]);
+  });
+  it('garbage that is not a payload stays unreadable', () => {
+    expect(parseNordnetLinkPayload(null)).toBeNull();
+    expect(parseNordnetLinkPayload('x')).toBeNull();
+    expect(parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: 'x' })).toBeNull();
+    expect(parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [null, 3] })).toBeNull();
+    expect(decodeNordnetLinkPayload(btoa('{"v":1,'))).toBeNull();
+  });
+
+  // Run the real bookmark script against fake Nordnet answers.
+  const run = async (answers: Record<string, unknown>) => {
+    const alerts: string[] = [];
+    const location = { hostname: 'www.nordnet.no', href: '' };
+    const fetch = (u: string) => {
+      const body = answers[u.replace('/api/2/', '')];
+      return Promise.resolve(body === undefined ? { status: 204, ok: true } : { status: 200, ok: true, json: () => Promise.resolve(body) });
+    };
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'n', failed: 'f', changed: 'CHANGED' }).replace(/^javascript:/, ''));
+    await runInNewContext(src, { location, fetch, alert: (m: string) => alerts.push(m), window: { open: () => null }, btoa });
+    return { alerts, href: location.href };
+  };
+  const pos = { instrument: { name: 'F', instrument_group_type: 'FND' }, qty: 2, market_value_acc: { value: 100 }, acq_price_acc: { value: 40 } };
+
+  it('sends the import when the shape is as expected', async () => {
+    const r = await run({ accounts: [{ accid: 1, accno: 9, type: 'ASK' }], 'accounts/1/positions': [pos], 'accounts/1/info': [{ account_sum: { value: 3 } }] });
+    expect(r.alerts).toEqual([]);
+    const imp = decodeNordnetLinkPayload(r.href.split('#holdings-import=')[1]) as HoldingsImport;
+    expect(imp.accounts[0].holdings.map(h => h.value)).toEqual([100, 3]);
+  });
+  it.each([
+    ['accounts is not an array', { accounts: { accid: 1 } }],
+    ['no accounts', { accounts: [] }],
+    ['an account has no accid', { accounts: [{ id: 1 }] }],
+    ['positions is not an array', { accounts: [{ accid: 1 }], 'accounts/1/positions': { items: [pos] } }],
+    ['a position has no numeric value', { accounts: [{ accid: 1 }], 'accounts/1/positions': [{ ...pos, market_value_acc: { amount: 100 } }] }],
+  ])('alerts the changed message when %s', async (_, answers) => {
+    const r = await run(answers);
+    expect(r.alerts).toEqual(['CHANGED']);
+    expect(r.href).toBe('');
+  });
+  it('stays short enough to drag to the bookmarks bar', () => {
+    expect(buildNordnetBookmarklet('https://headroom.example.com/assets', translations.nb.holdings.bookmarklet).length).toBeLessThan(2500);
   });
 });
 
@@ -326,7 +382,7 @@ describe('duplicate CSV files', () => {
 
 describe('bookmark popup fallback', () => {
   it('opens in the same tab when the popup is blocked', () => {
-    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b' }).slice('javascript:'.length));
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' }).slice('javascript:'.length));
     expect(src).toContain("if(!window.open(u,'_blank'))location.href=u");
   });
 });

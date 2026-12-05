@@ -129,12 +129,13 @@ const AssetPage: React.FC = () => {
       if (!hash.startsWith(`#${HOLDINGS_IMPORT_HASH}`)) return;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       const parsed = decodeNordnetLinkPayload(hash.slice(1 + HOLDINGS_IMPORT_HASH.length));
-      setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...(parsed ? { initial: parsed } : { error: t.holdings.modal.linkError }) }));
+      const v = parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError };
+      setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
     };
     readHash();
     window.addEventListener('hashchange', readHash);
     return () => window.removeEventListener('hashchange', readHash);
-  }, [t.holdings.modal.linkError]);
+  }, [t.holdings.modal.linkError, t.holdings.bookmarklet.changed]);
 
   // Time machine: when viewing a past month, render that month's snapshot (read-only).
   const hist = useBalanceHistory();

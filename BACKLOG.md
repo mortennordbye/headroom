@@ -293,10 +293,6 @@ in git and the CHANGELOG, not here.
   **Unblock**: a sample export from another broker, then a parser that returns a
   `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,
   `src/components/holdings/HoldingsImportModal.tsx`.
-- **The bookmark uses Nordnet's internal API.** `/api/2/accounts`, `…/positions` and `…/info`
-  are what nordnet.no itself calls; Nordnet can change them without notice. The CSV path is
-  the fallback. **Unblock**: nothing to do until it breaks; then update the field mapping.
-  **Where**: `src/lib/holdings/nordnetLink.ts`.
 
 ## Tooling and infrastructure
 

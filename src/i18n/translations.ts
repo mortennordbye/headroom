@@ -1694,6 +1694,7 @@ export const translations = {
       bookmarklet: {
         notNordnet: 'Åpne nordnet.no, logg inn, og klikk bokmerket der.',
         failed: 'Headroom kunne ikke lese beholdningen fra Nordnet. Er du logget inn?',
+        changed: 'Nordnet har endret nettsiden sin, så bokmerket kan ikke lese beholdningen lenger. Bruk CSV-filer i stedet.',
       },
     },
     assetPage: {
@@ -4648,6 +4649,7 @@ export const translations = {
       bookmarklet: {
         notNordnet: 'Open nordnet.no, log in, and click the bookmark there.',
         failed: 'Headroom could not read the holdings from Nordnet. Are you logged in?',
+        changed: 'Nordnet has changed its site, so the bookmark can no longer read the holdings. Use CSV files instead.',
       },
     },
     assetPage: {
