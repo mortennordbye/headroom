@@ -110,6 +110,7 @@ describe('GET /api/prices', () => {
     expect(res.body.stale).toBe(false);
     expect(res.body.prices[ISIN]).toMatchObject({ price: 110, currency: 'NOK' });
     expect(res.body.prices[ISIN2]).toMatchObject({ price: 65.4 });
+    expect(Date.now() - Date.parse(res.body.checkedAt)).toBeLessThan(60_000);
     expect(spy).toHaveBeenCalledTimes(4);
     await get(`${ISIN},${ISIN2}`);
     expect(spy).toHaveBeenCalledTimes(4);
@@ -133,12 +134,12 @@ describe('GET /api/prices', () => {
     stubYahoo();
     await get(ISIN);
     vi.restoreAllMocks();
-    ageCache('fetched_at', 0);
+    ageCache('fetched_at', 1000);
     ageCache('attempt_at', 0);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     stubYahoo({ prices: { 'FUND1.IR': new Response('down', { status: 503 }) } });
     const res = await get(ISIN);
-    expect(res.body).toMatchObject({ stale: true, prices: { [ISIN]: { price: 110 } } });
+    expect(res.body).toMatchObject({ stale: true, prices: { [ISIN]: { price: 110 } }, checkedAt: '1970-01-01T00:00:01.000Z' });
     expect(String(warn.mock.calls[0])).not.toContain(ISIN);
   });
 
@@ -146,7 +147,7 @@ describe('GET /api/prices', () => {
     await boot({ DEMO_MODE: '1' });
     const spy = vi.spyOn(globalThis, 'fetch');
     const res = await get(ISIN);
-    expect(res.body).toEqual({ prices: {}, stale: false });
+    expect(res.body).toEqual({ prices: {}, stale: false, checkedAt: null });
     expect(spy).not.toHaveBeenCalled();
   });
 });
