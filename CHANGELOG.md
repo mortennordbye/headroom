@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.26.1](https://github.com/mortennordbye/headroom/compare/v3.26.0...v3.26.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* only trust current, complete ASK deposits for the gain ([#452](https://github.com/mortennordbye/headroom/issues/452)) ([d0a5ffb](https://github.com/mortennordbye/headroom/commit/d0a5ffb809e6d05262ff789f0a183e8505c58eda))
+
 ## [3.26.0](https://github.com/mortennordbye/headroom/compare/v3.25.2...v3.26.0) (2026-12-05)
 
 
