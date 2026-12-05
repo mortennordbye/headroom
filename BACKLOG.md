@@ -6,6 +6,15 @@ in git and the CHANGELOG, not here.
 
 ## Calculations and money figures
 
+- **ASK gain from the bookmark alone.** An aksjesparekonto's gain is value minus net deposits, and
+  the net deposits come only from a transactions CSV imported the same month. A bookmark import
+  without one leaves Urealisert gevinst as it is. **Why deferred**: it is not known if Nordnet's JSON
+  has a deposit figure for the account; the `alias` field the bookmark now reads is also unconfirmed
+  against a live session. **Unblock**: list the field names of `/api/2/accounts` and
+  `/api/2/accounts/{accid}/info` on a logged-in nordnet.no (the read-only snippet in the PR), then
+  send the deposit figure in the bookmark payload. **Where**: `buildNordnetBookmarklet` and
+  `parseNordnetLinkPayload` in `src/lib/holdings/nordnetLink.ts`, `portfolioGain` in
+  `src/lib/holdings/model.ts`.
 - **Wealth tax simplifications.** Single-person bunnfradrag (no spousal doubling), the forecast
   splits financial assets by today's shares-vs-other ratio, and Pengestrøm shows no wealth-tax
   line. Documented in code. **Where**:
