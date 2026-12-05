@@ -197,7 +197,7 @@ describe('Nordnet bookmark payload', () => {
   });
   it('builds a javascript: URL that targets the given Headroom address', () => {
     const url = buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'Åpne Nordnet', failed: 'Feil' });
-    expect(url.startsWith('javascript:')).toBe(true);
+    expect(url).toMatch(/^javascript:\(async/);
     const src = decodeURIComponent(url.slice('javascript:'.length));
     expect(src).toContain('"https://h.example/assets"');
     expect(src).toContain('#holdings-import=');
