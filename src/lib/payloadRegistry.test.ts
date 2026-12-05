@@ -197,6 +197,14 @@ function fullPayload(): ExportPayload {
       ...DEFAULT_COMPANY_MODEL, mode: 'advanced', selfGroupId: 'tl',
       levers: { utilizationPp: 3, ratePct: 5, salaryPct: 0, realizationPp: -1 },
     },
+    holdings: {
+      provider: 'nordnet', importedAt: '2026-12-05',
+      accounts: [{ id: '111', type: 'Aksjesparekonto', target: 'portfolio', holdings: [
+        { name: 'Fond', kind: 'fund', isin: 'NO1', currency: 'NOK', quantity: 2.5, avgPrice: 100, lastPrice: 120, value: 300, cost: 250, feePct: 0.2 },
+      ] }],
+      history: [{ date: '2026-12-05', value: 300, cost: 250 }],
+      applied: { portfolio: 300, unrealizedGain: 50 },
+    },
     hiddenNavItems: ['forecast'],
     onboardingCompleted: true,
     assumptionsNudgeDismissed: true,
@@ -229,15 +237,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 66 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(66);
+  it('registers exactly the 67 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(67);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (42) or preserve (24)', () => {
+  it('partitions every field into reset (43) or preserve (24)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(42);
+    expect(reset).toHaveLength(43);
     expect(preserve).toHaveLength(24);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([
@@ -451,6 +459,14 @@ describe('payloadRegistry — read combinators', () => {
     expect(mergedWith('pension', defPension)({ pension: { otpBalance: 5 } as Pension }))
       .toEqual({ ...defPension, otpBalance: 5 });
     expect(mergedWith('pension', defPension)({})).toBe(ABSENT);
+  });
+});
+
+describe('payloadRegistry — holdings', () => {
+  it('is absent when missing and repaired when malformed', () => {
+    const read = registry.holdings.read;
+    expect(read({})).toBe(ABSENT);
+    expect(read({ holdings: 'junk' as unknown as ExportPayload['holdings'] })).toEqual({ accounts: [], history: [] });
   });
 });
 

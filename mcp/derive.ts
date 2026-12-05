@@ -61,7 +61,7 @@ import { restskattEstimate } from '../src/lib/restskatt';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { cardNetForMonth } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, otpProjectedPensionableIncome, projectPensionWealth } from '../src/lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
@@ -771,7 +771,7 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
  */
 const DEFAULT_PENSION: Pension = {
   otpBalance: 0, otpEmployerPct: 5, otpEmployeePct: 0, otpGrowthRate: 5, otpIncludesBonuses: false, otpIncludesOvertime: false,
-  ipsBalance: 0, ipsAnnualContribution: 0, ipsGrowthRate: 7,
+  ipsBalance: 0, pkbBalance: 0, ipsAnnualContribution: 0, ipsGrowthRate: 7,
   birthYear: 0, retirementAge: 67, folketrygdBeholdning: 0, folketrygdSingle: true,
   pensionPayoutYears: 10, afpEligible: false, otpAutoPost: false, ipsAutoPost: false,
 };
@@ -806,7 +806,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const ipsAnnualContribution = Math.min(p.ipsAnnualContribution, IPS_MAX_DEDUCTION);
   const ipsDeductionRate = region === 'generic' ? customRate / 100 : 0.22;
   const projection = projectPensionWealth({
-    otpBalance: p.otpBalance,
+    otpBalance: otpPotBalance(p),
     ipsBalance: p.ipsBalance,
     otpAnnualContribution: otpProjectedContribution,
     ipsAnnualContribution,
@@ -828,7 +828,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     year: TAX_YEAR,
   });
   const payoutYears = Math.max(1, p.pensionPayoutYears || 10);
-  const otpAnnualPayout = (atRetirement?.otp ?? p.otpBalance) / payoutYears;
+  const otpAnnualPayout = (atRetirement?.otp ?? otpPotBalance(p)) / payoutYears;
   const ipsAnnualPayout = (atRetirement?.ips ?? p.ipsBalance) / payoutYears;
   const afpAnnualAmount = p.afpEligible
     ? annualAfp({
@@ -870,8 +870,8 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     otpAnnualContribution: Math.round(otpAnnualContribution),
     ipsAnnualContribution: Math.round(ipsAnnualContribution),
     ipsAnnualTaxSaving: Math.round(ipsAnnualContribution * ipsDeductionRate),
-    balanceNow: Math.round(p.otpBalance + p.ipsBalance),
-    balanceAtRetirement: Math.round(atRetirement?.total ?? p.otpBalance + p.ipsBalance),
+    balanceNow: Math.round(privatePensionBalance(p)),
+    balanceAtRetirement: Math.round(atRetirement?.total ?? privatePensionBalance(p)),
     projection,
     // Retirement income in today's kroner (OTP/IPS discounted at `inflationPct`).
     retirementIncomeAnnual: {

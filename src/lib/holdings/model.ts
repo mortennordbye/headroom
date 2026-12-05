@@ -1,0 +1,273 @@
+// Imported investment holdings: the shape kept in the persisted blob, the
+// sanitizer for it, and the pure step that turns an import into new figures.
+// Provider parsers (nordnetCsv, nordnetLink) produce a `HoldingsImport`; the
+// import modal shows it, and `planHoldingsImport` computes what changes.
+
+export type HoldingKind = 'fund' | 'stock' | 'cash' | 'other';
+
+/** Where an account's value goes in Headroom. `skip` leaves it out. */
+export type HoldingTarget = 'portfolio' | 'pkb' | 'ips' | 'otp' | 'skip';
+
+export const HOLDING_TARGETS: HoldingTarget[] = ['portfolio', 'pkb', 'ips', 'otp', 'skip'];
+const KINDS: HoldingKind[] = ['fund', 'stock', 'cash', 'other'];
+
+export interface Holding {
+  /** Instrument name as the provider shows it. Empty for cash (the UI labels it). */
+  name: string;
+  kind: HoldingKind;
+  isin?: string;
+  currency?: string;
+  quantity?: number;
+  /** Average cost per unit (GAV / kostpris), instrument currency. */
+  avgPrice?: number;
+  /** Last price per unit, instrument currency. */
+  lastPrice?: number;
+  /** Market value in kr. */
+  value: number;
+  /** Cost in kr (what was paid). Equals `value` for cash. */
+  cost: number;
+  /** Yearly fund fee in percent (0.2 = 0.2 %). */
+  feePct?: number;
+  /** Market or exchange, for stocks. */
+  market?: string;
+}
+
+export interface HoldingsAccount {
+  /** The provider's account number (or a file name when the number is unknown). */
+  id: string;
+  /** Account type as the provider names it, e.g. "Aksjesparekonto". Empty when unknown. */
+  type: string;
+  target: HoldingTarget;
+  holdings: Holding[];
+}
+
+export interface HoldingsHistoryPoint {
+  /** YYYY-MM-DD of the import. */
+  date: string;
+  /** Portfolio value and cost in kr at that import. */
+  value: number;
+  cost: number;
+}
+
+export interface HoldingsState {
+  /** Provider id, e.g. 'nordnet'. Absent = never imported. */
+  provider?: string;
+  /** YYYY-MM-DD of the last import. */
+  importedAt?: string;
+  accounts: HoldingsAccount[];
+  /** One point per import day, oldest first. */
+  history: HoldingsHistoryPoint[];
+  /** The figures the last import wrote, so the UI can tell if they still hold. */
+  applied?: Partial<Record<Exclude<HoldingTarget, 'skip'>, number>> & { unrealizedGain?: number };
+}
+
+export const EMPTY_HOLDINGS: HoldingsState = { accounts: [], history: [] };
+
+/** What a provider parser hands the import modal. */
+export interface HoldingsImport {
+  provider: string;
+  accounts: HoldingsAccount[];
+}
+
+const MAX_ACCOUNTS = 50;
+const MAX_HOLDINGS = 500;
+const MAX_HISTORY = 240;
+const MAX_TEXT = 200;
+
+const finiteOr = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const optFinite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const text = (v: unknown): string => (typeof v === 'string' ? v.slice(0, MAX_TEXT) : '');
+const optText = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v.slice(0, MAX_TEXT) : undefined);
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+function sanitizeHolding(v: unknown): Holding | null {
+  if (!v || typeof v !== 'object') return null;
+  const h = v as Record<string, unknown>;
+  const value = optFinite(h.value);
+  if (value === undefined) return null;
+  const kind = KINDS.includes(h.kind as HoldingKind) ? (h.kind as HoldingKind) : 'other';
+  const out: Holding = { name: text(h.name), kind, value, cost: finiteOr(h.cost, value) };
+  const isin = optText(h.isin); if (isin) out.isin = isin;
+  const currency = optText(h.currency); if (currency) out.currency = currency;
+  const market = optText(h.market); if (market) out.market = market;
+  for (const k of ['quantity', 'avgPrice', 'lastPrice', 'feePct'] as const) {
+    const n = optFinite(h[k]); if (n !== undefined) out[k] = n;
+  }
+  return out;
+}
+
+export function sanitizeHoldingsAccount(v: unknown): HoldingsAccount | null {
+  if (!v || typeof v !== 'object') return null;
+  const a = v as Record<string, unknown>;
+  const id = text(a.id);
+  if (!id) return null;
+  const target = HOLDING_TARGETS.includes(a.target as HoldingTarget) ? (a.target as HoldingTarget) : 'portfolio';
+  const holdings = (Array.isArray(a.holdings) ? a.holdings : [])
+    .slice(0, MAX_HOLDINGS)
+    .map(sanitizeHolding)
+    .filter((h): h is Holding => h !== null);
+  return { id, type: text(a.type), target, holdings };
+}
+
+/** Repair a stored holdings blob: drop what is malformed, keep what is not. */
+export function sanitizeHoldings(v: unknown): HoldingsState {
+  if (!v || typeof v !== 'object') return { ...EMPTY_HOLDINGS };
+  const s = v as Record<string, unknown>;
+  const accounts = (Array.isArray(s.accounts) ? s.accounts : [])
+    .slice(0, MAX_ACCOUNTS)
+    .map(sanitizeHoldingsAccount)
+    .filter((a): a is HoldingsAccount => a !== null);
+  const history = (Array.isArray(s.history) ? s.history : [])
+    .filter((p): p is { date: string; value: number; cost: number } =>
+      !!p && typeof p === 'object' && isDate((p as Record<string, unknown>).date)
+      && optFinite((p as Record<string, unknown>).value) !== undefined)
+    .map(p => ({ date: p.date, value: p.value, cost: finiteOr(p.cost, p.value) }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-MAX_HISTORY);
+  const out: HoldingsState = { accounts, history };
+  const provider = optText(s.provider); if (provider) out.provider = provider;
+  if (isDate(s.importedAt)) out.importedAt = s.importedAt;
+  if (s.applied && typeof s.applied === 'object') {
+    const applied: HoldingsState['applied'] = {};
+    for (const k of ['portfolio', 'pkb', 'ips', 'otp', 'unrealizedGain'] as const) {
+      const n = optFinite((s.applied as Record<string, unknown>)[k]); if (n !== undefined) applied[k] = n;
+    }
+    out.applied = applied;
+  }
+  return out;
+}
+
+/** Default target from the provider's account type name. */
+export function defaultTarget(type: string): HoldingTarget {
+  const t = type.toLowerCase();
+  if (t.includes('pensjonskapitalbevis') || t.includes('fripolise')) return 'pkb';
+  if (t.includes('individuell pensjon') || /\bips\b/.test(t)) return 'ips';
+  if (t.includes('egen pensjonskonto')) return 'otp';
+  return 'portfolio';
+}
+
+export interface Totals { value: number; cost: number; gain: number }
+
+export function sumHoldings(holdings: Holding[]): Totals {
+  let value = 0;
+  let cost = 0;
+  for (const h of holdings) { value += finiteOr(h.value, 0); cost += finiteOr(h.cost, finiteOr(h.value, 0)); }
+  return { value, cost, gain: value - cost };
+}
+
+/** An account with nothing in it: no holdings, or only cash at zero. */
+export const isEmptyAccount = (a: HoldingsAccount): boolean =>
+  a.holdings.every(h => Math.abs(finiteOr(h.value, 0)) < 0.5);
+
+/** Totals per target over the accounts that carry something. */
+export function totalsByTarget(accounts: HoldingsAccount[]): Partial<Record<Exclude<HoldingTarget, 'skip'>, Totals>> {
+  const out: Partial<Record<Exclude<HoldingTarget, 'skip'>, Totals>> = {};
+  for (const a of accounts) {
+    if (a.target === 'skip' || isEmptyAccount(a)) continue;
+    const t = sumHoldings(a.holdings);
+    const cur = out[a.target] ?? { value: 0, cost: 0, gain: 0 };
+    out[a.target] = { value: cur.value + t.value, cost: cur.cost + t.cost, gain: cur.gain + t.gain };
+  }
+  return out;
+}
+
+/** The figures an import writes. A target with no account in the import is
+ *  absent, so importing one account never zeroes another figure. */
+export interface HoldingsPlan {
+  portfolio?: number;
+  unrealizedGain?: number;
+  pkb?: number;
+  ips?: number;
+  otp?: number;
+}
+
+export function planHoldingsImport(accounts: HoldingsAccount[]): HoldingsPlan {
+  const t = totalsByTarget(accounts);
+  const plan: HoldingsPlan = {};
+  if (t.portfolio) { plan.portfolio = Math.round(t.portfolio.value); plan.unrealizedGain = Math.round(t.portfolio.gain); }
+  if (t.pkb) plan.pkb = Math.round(t.pkb.value);
+  if (t.ips) plan.ips = Math.round(t.ips.value);
+  if (t.otp) plan.otp = Math.round(t.otp.value);
+  return plan;
+}
+
+/**
+ * The holdings state after an import on `date` (YYYY-MM-DD). Accounts are
+ * replaced by the import's own (skipped and empty ones dropped). When the import
+ * carries portfolio accounts, a history point is written for the day, replacing
+ * an earlier one from the same day.
+ */
+export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
+  const accounts = imp.accounts.filter(a => a.target !== 'skip' && !isEmptyAccount(a));
+  const plan = planHoldingsImport(accounts);
+  const totals = totalsByTarget(accounts);
+  let history = prev.history.filter(p => p.date !== date);
+  if (totals.portfolio) {
+    history = [...history, { date, value: Math.round(totals.portfolio.value), cost: Math.round(totals.portfolio.cost) }]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-MAX_HISTORY);
+  }
+  const { portfolio, unrealizedGain, pkb, ips, otp } = plan;
+  const applied: HoldingsState['applied'] = {};
+  if (portfolio !== undefined) { applied.portfolio = portfolio; applied.unrealizedGain = unrealizedGain; }
+  if (pkb !== undefined) applied.pkb = pkb;
+  if (ips !== undefined) applied.ips = ips;
+  if (otp !== undefined) applied.otp = otp;
+  return { provider: imp.provider, importedAt: date, accounts, history, applied };
+}
+
+/** Holdings of the accounts that feed a target, for the cards. */
+export const holdingsFor = (state: HoldingsState, target: HoldingTarget): { account: HoldingsAccount; holding: Holding }[] =>
+  state.accounts.filter(a => a.target === target).flatMap(account => account.holdings.map(holding => ({ account, holding })));
+
+/** Value-weighted yearly fund fee in kr and the average percent over funds with a known fee. */
+export function yearlyFundFee(holdings: Holding[]): { kr: number; avgPct: number } | null {
+  let kr = 0;
+  let base = 0;
+  for (const h of holdings) {
+    if (h.kind !== 'fund' || h.feePct === undefined || !(h.value > 0)) continue;
+    kr += h.value * h.feePct / 100;
+    base += h.value;
+  }
+  return base > 0 ? { kr, avgPct: (kr / base) * 100 } : null;
+}
+
+/** Value per kind, largest first, with the share of the total (0–1). */
+export function allocationByKind(holdings: Holding[]): { kind: HoldingKind; value: number; share: number }[] {
+  const by = new Map<HoldingKind, number>();
+  for (const h of holdings) by.set(h.kind, (by.get(h.kind) ?? 0) + Math.max(0, finiteOr(h.value, 0)));
+  const total = [...by.values()].reduce((s, v) => s + v, 0);
+  return [...by.entries()]
+    .filter(([, v]) => v > 0)
+    .map(([kind, value]) => ({ kind, value, share: total > 0 ? value / total : 0 }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Shares of a list of labelled values, largest first. Non-positive values are dropped. */
+export function shareOf<T extends { value: number }>(items: T[]): (T & { share: number })[] {
+  const kept = items.filter(i => Number.isFinite(i.value) && i.value > 0);
+  const total = kept.reduce((s, i) => s + i.value, 0);
+  return kept
+    .map(i => ({ ...i, share: total > 0 ? i.value / total : 0 }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/** The change in portfolio value between the last two imports, or null with fewer than two. */
+export function changeSinceLastImport(history: HoldingsHistoryPoint[]): { delta: number; from: string; to: string } | null {
+  if (history.length < 2) return null;
+  const a = history[history.length - 2];
+  const b = history[history.length - 1];
+  return { delta: b.value - a.value, from: a.date, to: b.date };
+}
+
+/** Short account label: the provider's type name, or the fallback ("Konto {id}") with the last four digits. */
+export function accountLabel(a: Pick<HoldingsAccount, 'id' | 'type'>, fallback: string): string {
+  return a.type || fallback.replace('{id}', a.id.length > 4 ? `…${a.id.slice(-4)}` : a.id);
+}
+
+/** Unrealized return in percent of what was paid, cash left out. Null when nothing was paid. */
+export function returnPct(holdings: Holding[]): number | null {
+  const invested = holdings.filter(h => h.kind !== 'cash');
+  const { cost, gain } = sumHoldings(invested);
+  return cost > 0 ? (gain / cost) * 100 : null;
+}

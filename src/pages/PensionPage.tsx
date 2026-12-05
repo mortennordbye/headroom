@@ -19,7 +19,7 @@ import { NumberRow } from '../components/ui/NumberRow';
 import { SliderRow } from '../components/ui/SliderRow';
 import { ToggleRow } from '../components/ui/ToggleRow';
 import { provenanceOf } from '../lib/provenance';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpProjectedPensionableIncome, otpSchemeFor, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
 import { changeOtpScheme, switchAutoPostOn } from '../lib/pensionAccrual';
 import { latestInflationPct } from '../lib/inflation';
 import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
@@ -128,7 +128,7 @@ const PensionPage: React.FC = () => {
 
   // Year-by-year projection.
   const projection = useMemo(() => projectPensionWealth({
-    otpBalance: pension.otpBalance,
+    otpBalance: otpPotBalance(pension),
     ipsBalance: pension.ipsBalance,
     otpAnnualContribution: otpProjectedContribution,
     ipsAnnualContribution,
@@ -139,7 +139,7 @@ const PensionPage: React.FC = () => {
   }), [pension, yearsToRetire, otpProjectedContribution, ipsAnnualContribution, currentYear]);
 
   const atRetirement = projection.length > 0 ? projection[projection.length - 1] : null;
-  const totalNow = pension.otpBalance + pension.ipsBalance;
+  const totalNow = privatePensionBalance(pension);
   const totalAtRetire = atRetirement?.total ?? totalNow;
 
   // Folketrygd (state pension) — engine in src/lib/folketrygd.ts. Uses the user's
@@ -175,7 +175,7 @@ const PensionPage: React.FC = () => {
   const income = retirementIncomeInTodaysKroner({
     folketrygdAnnual: folketrygd.annual,
     afpAnnual,
-    otpAnnualPayout: (atRetirement?.otp ?? pension.otpBalance) / payoutYears,
+    otpAnnualPayout: (atRetirement?.otp ?? otpPotBalance(pension)) / payoutYears,
     ipsAnnualPayout: (atRetirement?.ips ?? pension.ipsBalance) / payoutYears,
     yearsToRetire,
     inflationPct,
@@ -217,7 +217,7 @@ const PensionPage: React.FC = () => {
         <SummaryTile
           label={t.pensionWealth}
           value={formatCurrency(totalNow)}
-          sub={`OTP ${formatCurrency(pension.otpBalance)} · IPS ${formatCurrency(pension.ipsBalance)}`}
+          sub={`OTP ${formatCurrency(pension.otpBalance)} · IPS ${formatCurrency(pension.ipsBalance)}${(pension.pkbBalance ?? 0) > 0 ? ` · ${t.pkbShort} ${formatCurrency(pension.pkbBalance ?? 0)}` : ''}`}
         />
         <SummaryTile
           label={t.pensionAtRetirement}

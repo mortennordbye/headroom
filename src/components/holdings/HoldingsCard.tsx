@@ -1,0 +1,195 @@
+import { useMemo } from 'react';
+import { Briefcase, Download } from 'lucide-react';
+import { Area, AreaChart, CartesianGrid, Line, Tooltip, XAxis, YAxis } from 'recharts';
+import { format, parseISO } from 'date-fns';
+import { useFinance } from '../../context/FinanceContext';
+import { Card } from '../ui/Card';
+import { Button } from '../ui/Button';
+import { SectionLabel } from '../ui/SectionLabel';
+import { ResponsiveContainer } from '../charts/ResponsiveContainer';
+import ChartTooltip from '../ChartTooltip';
+import { AXIS_PROPS, AXIS_PROPS_Y, CHART, GRID_PROPS } from '../../lib/chartColors';
+import { dateFnsLocale, intlLocale } from '../../i18n/locale';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
+import {
+  accountLabel, changeSinceLastImport, holdingsFor, returnPct, sumHoldings, yearlyFundFee,
+} from '../../lib/holdings/model';
+import { HoldingIcon } from './HoldingIcon';
+
+const PROVIDER_NAME: Record<string, string> = { nordnet: 'Nordnet' };
+
+function Tile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: 'positive' | 'negative' }) {
+  const color = tone === 'positive' ? 'var(--positive)' : tone === 'negative' ? 'var(--negative)' : 'var(--text-1)';
+  return (
+    <div className="rounded-[8px] border px-4 py-3.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-raised)' }}>
+      <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{label}</div>
+      <div className="font-mono text-[20px] mt-1.5 whitespace-nowrap" style={{ color }}>{value}</div>
+      <div className="text-[11px] mt-0.5" style={{ color: tone ? color : 'var(--text-2)' }}>{sub}</div>
+    </div>
+  );
+}
+
+/**
+ * The imported portfolio: value, return, change since the last import, fund
+ * fees, a chart of value and cost per import, and every position. Hidden until
+ * a portfolio import exists. Prices are from the import date.
+ */
+export default function HoldingsCard({ onImport }: { onImport: () => void }) {
+  const { t, lang, holdings, formatCurrencyShort } = useFinance();
+  const reduced = useReducedMotion();
+  const c = t.holdings.card;
+  const dateLocale = dateFnsLocale(lang);
+  const numberFmt = useMemo(() => new Intl.NumberFormat(intlLocale(lang), { maximumFractionDigits: 2 }), [lang]);
+  const pctFmt = useMemo(() => new Intl.NumberFormat(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' }), [lang]);
+  const signedPct = (v: number | null) => (v === null || !Number.isFinite(v) ? '—' : `${pctFmt.format(v)} %`);
+  const shortDate = (d: string) => format(parseISO(d), 'd. MMM', { locale: dateLocale });
+
+  const items = useMemo(() => holdingsFor(holdings, 'portfolio'), [holdings]);
+  const totals = useMemo(() => sumHoldings(items.map(i => i.holding)), [items]);
+  const fee = useMemo(() => yearlyFundFee(items.map(i => i.holding)), [items]);
+  const change = useMemo(() => changeSinceLastImport(holdings.history), [holdings.history]);
+  const chartData = useMemo(
+    () => holdings.history.map(p => ({ label: shortDate(p.date), value: p.value, cost: p.cost })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- shortDate only depends on dateLocale
+    [holdings.history, dateLocale],
+  );
+  const rows = useMemo(() => [...items].sort((a, b) => b.holding.value - a.holding.value), [items]);
+
+  if (items.length === 0) return null;
+
+  const positionCount = items.filter(i => i.holding.kind !== 'cash').length;
+  const gainPct = returnPct(items.map(i => i.holding));
+  const signed = (v: number) => `${v >= 0 ? '+' : '−'}${formatCurrencyShort(Math.abs(v))}`;
+  const provider = PROVIDER_NAME[holdings.provider ?? ''] ?? holdings.provider ?? '';
+
+  return (
+    <Card padding="none" className="p-5 md:p-7 space-y-6">
+      <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--border)] flex-wrap">
+        <div className="flex items-center gap-2">
+          <Briefcase size={14} strokeWidth={2} className="text-[var(--text-2)]" />
+          <SectionLabel>{c.title}</SectionLabel>
+        </div>
+        <div className="flex items-center gap-3">
+          {holdings.importedAt && (
+            <span className="text-[12px]" style={{ color: 'var(--text-3)' }}>
+              {c.lastImport.replace('{date}', format(parseISO(holdings.importedAt), 'd. MMM yyyy', { locale: dateLocale })).replace('{provider}', provider)}
+            </span>
+          )}
+          <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} onClick={onImport}>{c.reimport}</Button>
+        </div>
+      </div>
+
+      <div className={`grid gap-6 ${chartData.length >= 2 ? 'lg:grid-cols-[1.3fr_1fr]' : ''}`}>
+        {chartData.length >= 2 && (
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] mb-3" style={{ color: 'var(--text-2)' }}>{c.history}</div>
+            <div role="img" aria-label={c.history} className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
+                  <CartesianGrid {...GRID_PROPS} vertical={false} />
+                  <XAxis dataKey="label" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={24} />
+                  <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={64} domain={['auto', 'auto']} />
+                  <Tooltip content={<ChartTooltip valueFormatter={formatCurrencyShort} labelFormatter={(l) => String(l)} />} />
+                  <Area isAnimationActive={!reduced} type="monotone" dataKey="value" name={c.historyValue} stroke={CHART.forestLight} strokeWidth={2} fill={CHART.forest} fillOpacity={0.35} dot={{ r: 3, fill: CHART.forestLight }} />
+                  <Line isAnimationActive={!reduced} type="monotone" dataKey="cost" name={c.historyCost} stroke={CHART.textSoft} strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex gap-4 text-[11px] mt-1" style={{ color: 'var(--text-2)' }}>
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: 'var(--forest-light)' }} />{c.historyValue}</span>
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: 'var(--text-2)' }} />{c.historyCost}</span>
+              <span style={{ color: 'var(--text-3)' }}>{c.historyHint}</span>
+            </div>
+          </div>
+        )}
+        <div className={`grid gap-3 content-start ${chartData.length >= 2 ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
+          <Tile
+            label={c.marketValue}
+            value={formatCurrencyShort(totals.value)}
+            sub={c.marketValueSub.replace('{cost}', formatCurrencyShort(totals.cost)).replace('{n}', String(positionCount))}
+          />
+          <Tile
+            label={c.unrealized}
+            value={signed(totals.gain)}
+            sub={signedPct(gainPct)}
+            tone={totals.gain >= 0 ? 'positive' : 'negative'}
+          />
+          <Tile
+            label={c.sinceLast}
+            value={change ? signed(change.delta) : '—'}
+            sub={change ? `${shortDate(change.from)} → ${shortDate(change.to)}` : c.sinceLastNone}
+            tone={change ? (change.delta >= 0 ? 'positive' : 'negative') : undefined}
+          />
+          <Tile
+            label={c.fee}
+            value={fee ? `≈ ${formatCurrencyShort(fee.kr)}` : '—'}
+            sub={fee ? c.feeSub.replace('{pct}', `${numberFmt.format(Math.round(fee.avgPct * 100) / 100)} %`) : c.feeUnknown}
+          />
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>{c.positionsTitle}</div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px] min-w-[720px]">
+            <thead>
+              <tr className="text-[10px] font-semibold uppercase tracking-[0.1em] border-b border-[var(--border)]" style={{ color: 'var(--text-3)' }}>
+                <th className="text-left font-semibold py-2">{c.colName}</th>
+                <th className="text-left font-semibold py-2">{c.colAccount}</th>
+                <th className="text-right font-semibold py-2">{c.colQty}</th>
+                <th className="text-right font-semibold py-2">{c.colAvg}</th>
+                <th className="text-right font-semibold py-2">{c.colLast}</th>
+                <th className="text-right font-semibold py-2">{c.colValue}</th>
+                <th className="text-right font-semibold py-2">{c.colShare}</th>
+                <th className="text-right font-semibold py-2">{c.colReturn}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ account, holding: hd }, i) => {
+                const gain = hd.value - hd.cost;
+                const pct = hd.kind !== 'cash' && hd.cost > 0 ? (gain / hd.cost) * 100 : null;
+                const share = totals.value > 0 ? hd.value / totals.value : 0;
+                const name = hd.kind === 'cash' ? t.holdings.kinds.cash : hd.name || t.holdings.kindSingular[hd.kind];
+                const sub = [t.holdings.kindSingular[hd.kind], hd.market ?? hd.currency].filter(Boolean).join(' · ');
+                const dash = <span style={{ color: 'var(--text-3)' }}>–</span>;
+                return (
+                  <tr key={`${account.id}-${i}`} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-2.5 pr-3">
+                      <span className="flex items-center gap-2.5">
+                        <HoldingIcon kind={hd.kind} />
+                        <span className="min-w-0">
+                          <span className="block text-[var(--text-1)] [overflow-wrap:anywhere]">{name}</span>
+                          {hd.kind !== 'cash' && <span className="block text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: 'var(--text-3)' }}>{sub}</span>}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3" style={{ color: 'var(--text-2)' }}>{accountLabel(account, t.holdings.modal.accountFallback)}</td>
+                    <td className="py-2.5 text-right font-mono">{hd.quantity !== undefined ? numberFmt.format(hd.quantity) : dash}</td>
+                    <td className="py-2.5 text-right font-mono">{hd.avgPrice !== undefined ? numberFmt.format(hd.avgPrice) : dash}</td>
+                    <td className="py-2.5 text-right font-mono">{hd.lastPrice !== undefined ? numberFmt.format(hd.lastPrice) : dash}</td>
+                    <td className="py-2.5 text-right font-mono text-[var(--text-1)]">{formatCurrencyShort(hd.value)}</td>
+                    <td className="py-2.5 text-right font-mono whitespace-nowrap">
+                      <span className="inline-block w-10 h-1 rounded-full mr-2 align-middle overflow-hidden" style={{ background: 'var(--bg-raised)' }}>
+                        <span className="block h-full" style={{ width: `${share * 100}%`, background: 'var(--forest-light)' }} />
+                      </span>
+                      {Math.round(share * 100)} %
+                    </td>
+                    <td className="py-2.5 text-right font-mono whitespace-nowrap">
+                      {pct === null ? dash : (
+                        <>
+                          <span className="block" style={{ color: gain >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(gain)}</span>
+                          <span className="block text-[10px]" style={{ color: gain >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signedPct(pct)}</span>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-[11px] mt-3" style={{ color: 'var(--text-3)' }}>{c.staleNote}</p>
+      </div>
+    </Card>
+  );
+}

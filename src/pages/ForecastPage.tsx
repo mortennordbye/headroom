@@ -18,7 +18,7 @@ import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { prepayVsInvestFor } from '../lib/prepayVsInvest';
 import { netWorthBands, BAND_DELTA_PP } from '../lib/scenarioBands';
 import { projectForecast, forecastMortgage, type EffectiveScenario, type ForecastScenario, type ForecastInputs } from '../lib/forecastProjection';
-import { otpAnnualContribution, otpCountedPay, otpProjectedPensionableIncome, otpSchemeFor, pensionFutureValue } from '../lib/pension';
+import { otpAnnualContribution, otpCountedPay, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, pensionFutureValue, privatePensionBalance } from '../lib/pension';
 import { sumSavings } from '../lib/equity';
 import { myHouseValue, ownershipShares } from '../lib/ownership';
 import { currentMonthKey } from '../lib/date';
@@ -66,7 +66,7 @@ const ForecastPage: React.FC = () => {
     const otpBase = otpProjectedPensionableIncome(currentGross, otpCountedPay(bonuses, overtime, otpSchemeFor(pension, jobs)), currentYear);
     const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, TAX_YEAR);
     const ipsAnnual = Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION);
-    const otpAtRetire = pensionFutureValue(pension.otpBalance, otpAnnual, pension.otpGrowthRate, yearsToRetire);
+    const otpAtRetire = pensionFutureValue(otpPotBalance(pension), otpAnnual, pension.otpGrowthRate, yearsToRetire);
     const ipsAtRetire = pensionFutureValue(pension.ipsBalance, ipsAnnual, pension.ipsGrowthRate, yearsToRetire);
 
     // Folketrygd (state pension) + net-of-tax drawdown — the honest monthly figure.
@@ -382,7 +382,7 @@ const ForecastPage: React.FC = () => {
         />
         <SummaryTile
           label={t.pensionAtRetirement}
-          now={formatCurrency(pension.otpBalance + pension.ipsBalance)}
+          now={formatCurrency(privatePensionBalance(pension))}
           then={retirement.hasBirthYear ? formatCurrency(retirement.total) : '—'}
           thenLabel={retirement.hasBirthYear
             ? `${retirement.yearsToRetire} ${t.yearsToRetirement}`

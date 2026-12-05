@@ -280,6 +280,31 @@ in git and the CHANGELOG, not here.
 ## Pension
 
 - **Foreign pension / IRA / 401k** buckets for users who worked abroad.
+- **PKB is not in the balance history.** `pension.pkbBalance` counts in the pension total and
+  the projections, and snapshots copy it, but the history chart series, the history editor and
+  the onboarding pension step read only OTP and IPS. **Why deferred**: kept the holdings import
+  change to the live figures. **Unblock**: add a `pkb` series and a PKB row to the history
+  editor. **Where**: `src/lib/snapshotSeries.ts`, `src/lib/snapshots.ts`,
+  `src/components/HistoryManagerModal.tsx`, `src/lib/onboarding.ts`.
+
+## Holdings import
+
+- **Nordnet transactions (step 2).** The transactions CSV (Transaksjoner, Eksporter CSV) gives
+  deposits, buys, sales and dividends, for net deposits, total return and dividends this year.
+  **Why deferred**: holdings first, agreed in the plan. **Unblock**: a parser for the 30-column
+  transactions export (UTF-16, tab, decimal comma) and the four tiles from the mockup.
+  **Where**: `src/lib/holdings/`, `src/components/holdings/HoldingsCard.tsx`.
+- **More providers.** Only Nordnet is supported; the picker shows "Annen leverandør" as coming.
+  **Unblock**: a sample export from another broker, then a parser that returns a
+  `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,
+  `src/components/holdings/HoldingsImportModal.tsx`.
+- **The bookmark uses Nordnet's internal API.** `/api/2/accounts`, `…/positions` and `…/info`
+  are what nordnet.no itself calls; Nordnet can change them without notice. The CSV path is
+  the fallback. **Unblock**: nothing to do until it breaks; then update the field mapping.
+  **Where**: `src/lib/holdings/nordnetLink.ts`.
+- **MCP does not expose holdings.** `get_assets_and_debts` returns the portfolio total, not
+  the positions. **Unblock**: add the holdings to the assets tool output. **Where**:
+  `mcp/derive.ts`, `mcp/tools/`.
 
 ## Tooling and infrastructure
 
