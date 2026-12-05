@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExportPayload } from '../src/context/FinanceContext';
@@ -23,6 +23,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 let PORT: number;
 let BASE: string;
+// The spawned server's DATA_DIR (throwaway).
+let dir: string;
 
 let proc: ChildProcess;
 let client: typeof import('./client');
@@ -63,10 +65,12 @@ beforeAll(async () => {
   PORT = await freePort();
   BASE = `http://localhost:${PORT}`;
   process.env.HEADROOM_URL = BASE;
-  const dir = mkdtempSync(join(tmpdir(), 'hr-mcp-'));
+  dir = mkdtempSync(join(tmpdir(), 'hr-mcp-'));
   proc = spawn('node', ['server/index.js'], {
     cwd: join(import.meta.dirname, '..'),
-    env: { ...process.env, DATA_DIR: dir, PORT: String(PORT) },
+    // BANK_SYNC_INTERVAL_HOURS pinned to 0 so a value in the shell can't start a
+    // schedule the bank tests don't expect.
+    env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), BANK_SYNC_INTERVAL_HOURS: '0' },
     stdio: 'ignore',
   });
   await waitForHealth();
@@ -632,5 +636,25 @@ describe('bank tools through the MCP protocol', () => {
     await call('undo_change', { rev: out.rev });
     expect((await getBlob()).accountLabels).toEqual(before.accountLabels);
     expect((await callRaw('rename_bank_account', { key: 'nope', name: 'X' })).isError).toBe(true);
+  });
+
+  it('get_bank_status shows the user\'s own name (label) next to the bank\'s name', async () => {
+    // A fake connection, removed again at the end. The daily sync is off here,
+    // so nothing tries to reach a bank.
+    const sessionPath = join(dir, 'eb-session.json');
+    writeFileSync(sessionPath, JSON.stringify({ connections: [{
+      id: 'cccc3333-test', idPrefix: 'eb-cccc3333-', aspsp: 'Test Bank', session_id: 's',
+      valid_until: new Date(Date.now() + 864e5).toISOString(), accounts: [{ uid: 'acc1', name: 'Brukskonto' }],
+    }] }));
+    try {
+      type Status = { connections: { accounts: { key: string; label: string | null; name: string | null }[] }[] };
+      const account = async () => (await call<Status>('get_bank_status')).connections[0].accounts[0];
+      expect(await account()).toMatchObject({ key: 'cccc3333:acc1', label: null, name: 'Brukskonto' });
+      const out = await call<{ rev: number }>('rename_bank_account', { key: 'cccc3333:acc1', name: 'Felles' });
+      expect(await account()).toMatchObject({ key: 'cccc3333:acc1', label: 'Felles', name: 'Brukskonto' });
+      await call('undo_change', { rev: out.rev });
+    } finally {
+      rmSync(sessionPath, { force: true });
+    }
   });
 });

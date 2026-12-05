@@ -12,7 +12,16 @@ const bank = createRequire(import.meta.url)('./bank.js');
 const configPath = path.join(dir, 'eb-config.json');
 const sessionPath = path.join(dir, 'eb-session.json');
 
-afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+// The status reads BANK_SYNC_INTERVAL_HOURS on each call, so a value in the
+// shell would change these results: clear it for the file, put it back after.
+const envBefore = process.env.BANK_SYNC_INTERVAL_HOURS;
+delete process.env.BANK_SYNC_INTERVAL_HOURS;
+afterEach(() => { delete process.env.BANK_SYNC_INTERVAL_HOURS; });
+
+afterAll(() => {
+  if (envBefore !== undefined) process.env.BANK_SYNC_INTERVAL_HOURS = envBefore;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 describe('autoSyncDaily setting', () => {
   it('is unset (null) until saved, and reads as off in the status', () => {
@@ -33,12 +42,6 @@ describe('autoSyncDaily setting', () => {
   });
 
   describe('status shows what really runs', () => {
-    const envBefore = process.env.BANK_SYNC_INTERVAL_HOURS;
-    afterEach(() => {
-      if (envBefore === undefined) delete process.env.BANK_SYNC_INTERVAL_HOURS;
-      else process.env.BANK_SYNC_INTERVAL_HOURS = envBefore;
-    });
-
     it('never saved: on when BANK_SYNC_INTERVAL_HOURS > 0, off when 0 or unset', () => {
       fs.rmSync(configPath, { force: true });
       process.env.BANK_SYNC_INTERVAL_HOURS = '6';
@@ -140,46 +143,65 @@ describe('createBankSyncController', () => {
   });
 });
 
-describe('scheduled tick with no bank connected', () => {
+describe('scheduled tick with no bank to sync', () => {
   const tick = () => new Promise((r) => setTimeout(r, 20));
+  const later = new Date(Date.now() + 864e5).toISOString();
+  const earlier = new Date(Date.now() - 864e5).toISOString();
+  const writeConnections = (connections) => fs.writeFileSync(sessionPath, JSON.stringify({ connections }));
+  const conn = (extra) => ({ id: 'aaaa1111-x', session_id: 's', valid_until: later, accounts: [], ...extra });
 
-  it('hasConnections follows the session store', () => {
-    fs.rmSync(sessionPath, { force: true });
-    expect(bank.hasConnections()).toBe(false);
-    fs.writeFileSync(sessionPath, JSON.stringify({ connections: [{ id: 'aaaa1111-x', session_id: 's', valid_until: new Date(Date.now() + 864e5).toISOString(), accounts: [] }] }));
-    expect(bank.hasConnections()).toBe(true);
-    fs.rmSync(sessionPath, { force: true });
-  });
-
-  it('skips quietly: no sync, no log line, no failed entry in the sync log', async () => {
-    fs.rmSync(sessionPath, { force: true });
+  // Stands in for index.js's runBankSync on a failing run: its catch records
+  // the failure in the sync log, then rethrows. So an entry shows up if, and
+  // only if, the tick really ran.
+  const failingSync = async () => {
+    bank.recordSync({ ok: false, error: 'not linked' });
+    throw new Error('not linked');
+  };
+  const runTick = async (shouldRun) => {
     const logs = [];
-    let ran = 0;
     const handle = startBankSyncSchedule({
       intervalHours: 24,
-      runSync: async () => { ran++; return {}; },
+      runSync: failingSync,
       lastSyncAgeMs: () => Infinity, // first tick at once
-      shouldRun: bank.hasConnections,
+      shouldRun,
       log: (m) => logs.push(m),
     });
     await tick();
-    expect(ran).toBe(0);
-    expect(logs).toEqual([]);
-    expect(bank.getStatus().syncLog).toEqual([]);
     handle.stop();
+    return logs;
+  };
+
+  it('hasSyncableConnection: only a connection with a live consent counts', () => {
+    fs.rmSync(sessionPath, { force: true });
+    expect(bank.hasSyncableConnection()).toBe(false);
+    writeConnections([conn()]);
+    expect(bank.hasSyncableConnection()).toBe(true);
+    writeConnections([conn({ needs_relink: true })]);
+    expect(bank.hasSyncableConnection()).toBe(false);
+    writeConnections([conn({ valid_until: earlier })]);
+    expect(bank.hasSyncableConnection()).toBe(false);
+    writeConnections([conn({ needs_relink: true }), conn({ id: 'bbbb2222-y' })]);
+    expect(bank.hasSyncableConnection()).toBe(true);
   });
 
-  it('runs as before when a bank is connected', async () => {
-    let ran = 0;
-    const handle = startBankSyncSchedule({
-      intervalHours: 24,
-      runSync: async () => { ran++; return { added: 1, fetched: 1 }; },
-      lastSyncAgeMs: () => Infinity,
-      shouldRun: () => true,
-      log: () => {},
-    });
-    await tick();
-    expect(ran).toBe(1);
-    handle.stop();
+  it('with no bank connected: skipped quietly, no log line and no failed entry in the sync log', async () => {
+    fs.rmSync(sessionPath, { force: true });
+    expect(await runTick(bank.hasSyncableConnection)).toEqual([]);
+    expect(bank.getStatus().syncLog).toEqual([]);
+  });
+
+  it('with every consent flagged for re-link: skipped the same way', async () => {
+    writeConnections([conn({ needs_relink: true }), conn({ id: 'bbbb2222-y', needs_relink: true })]);
+    expect(await runTick(bank.hasSyncableConnection)).toEqual([]);
+    expect(bank.getStatus().syncLog).toEqual([]);
+  });
+
+  it('control: the same failing run, not skipped, does log a failed entry', async () => {
+    fs.rmSync(sessionPath, { force: true });
+    const logs = await runTick(() => true);
+    expect(logs.some((m) => m.includes('failed'))).toBe(true);
+    expect(bank.getStatus().syncLog).toHaveLength(1);
+    expect(bank.getStatus().syncLog[0].ok).toBe(false);
+    fs.rmSync(sessionPath, { force: true });
   });
 });

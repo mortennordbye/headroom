@@ -605,7 +605,7 @@ export function BankSyncCard() {
                 label={b.autoSyncDaily}
                 hint={b.autoSyncDailyHint}
                 checked={Boolean(status?.autoSyncDaily)}
-                disabled={savingCfg}
+                busy={savingCfg}
                 onChange={(next) => void saveConfig({ autoSyncDaily: next })}
               />
             </div>

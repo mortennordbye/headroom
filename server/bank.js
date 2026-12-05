@@ -337,10 +337,13 @@ function getAutoSyncDaily() {
   return typeof v === 'boolean' ? v : null;
 }
 
-// Whether any bank is connected. The scheduled sync skips its tick without one,
-// so a schedule left on after the last bank was removed logs no daily failure.
-function hasConnections() {
-  return readStore().connections.length > 0;
+// Whether any connected bank has a live consent (not flagged for re-link, not
+// expired). The scheduled sync skips its tick without one, so a schedule left on
+// after the last bank was removed, or with every consent expired, makes no bank
+// call and logs no failure on each tick or cold start. The status still shows
+// the re-link need (getStatus checks the same two things).
+function hasSyncableConnection() {
+  return readStore().connections.some((c) => !c.needs_relink && sessionValid(c));
 }
 
 function setAutoSyncDaily(on) {
@@ -1148,5 +1151,5 @@ module.exports = {
   setAppId,
   getAutoSyncDaily,
   setAutoSyncDaily,
-  hasConnections,
+  hasSyncableConnection,
 };

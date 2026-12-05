@@ -4,19 +4,22 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getBankStatus, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { getBankStatus, getData, setBankAutoSync, syncBank, type BankStatus } from '../client';
 import { renameBankAccount } from '../mutations';
 import { jsonResult, errorResult } from '../util';
 import { run } from './write';
 
-/** The parts of the status a chat needs: no callback URL, app id or key details. */
-function bankSummary(s: BankStatus) {
+/**
+ * The parts of the status a chat needs: no callback URL, app id or key details.
+ * `labels` are the user's own account names (accountLabels in the data).
+ */
+function bankSummary(s: BankStatus, labels: Record<string, string>) {
   return {
     linked: s.linked,
     autoSyncDaily: s.autoSyncDaily,
     connections: s.connections.map((c) => ({
       bank: c.aspsp,
-      accounts: c.accounts.map((a) => ({ key: a.key, name: a.name ?? a.product ?? null, currency: a.currency ?? null })),
+      accounts: c.accounts.map((a) => ({ key: a.key, label: labels[a.key] ?? null, name: a.name ?? a.product ?? null, currency: a.currency ?? null })),
       lastSync: c.lastSync,
       consentDaysLeft: c.daysLeft,
       needsRelink: c.needsRelink,
@@ -31,13 +34,18 @@ export function registerBankTools(server: McpServer) {
     {
       title: 'Bank sync status',
       description:
-        'The connected banks and their accounts (key, name), when each last synced, days left on the consent, whether a re-link is needed, the last syncs, and autoSyncDaily (whether the app syncs by itself once a day).',
+        "The connected banks and their accounts, when each last synced, days left on the consent, whether a re-link is needed, the last syncs, and autoSyncDaily (whether the app syncs by itself once a day). Each account has key, label (the user's own name, set with rename_bank_account; null when none) and name (the bank's own name). The app shows label when set, else name.",
       inputSchema: {},
       annotations: { title: 'Bank sync status', readOnlyHint: true, openWorldHint: false },
     },
     async () => {
       try {
-        return jsonResult(bankSummary(await getBankStatus()));
+        // No finance data yet just means no names were set.
+        const [status, labels] = await Promise.all([
+          getBankStatus(),
+          getData().then((d) => d.blob.accountLabels ?? {}, () => ({})),
+        ]);
+        return jsonResult(bankSummary(status, labels));
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
@@ -68,7 +76,7 @@ export function registerBankTools(server: McpServer) {
     {
       title: 'Sync the banks now',
       description:
-        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does. The app stores them itself and labels their categories when it next opens. Returns how many rows were new. Fails with a message when a bank needs a re-link with BankID.',
+        'Fetch new transactions from every connected bank now, as «Synkroniser nå» does. The server stores them without a category; the app gives them categories the next time it loads the data (when it opens, or when an open tab comes back into view). Returns how many rows were new. Fails with a message when a bank needs a re-link with BankID.',
       inputSchema: {},
       annotations: { title: 'Sync the banks now', readOnlyHint: false, openWorldHint: true, destructiveHint: false, idempotentHint: false },
     },
