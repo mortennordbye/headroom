@@ -154,8 +154,8 @@ Notes on a few of them:
   posts before a page can be touched: the mortgage balance (`update_asset`
   `houseDebt`, `update_current_mortgage` `balance`, `balanceAsOf`, `rente`),
   `set_housing_mode` and `set_bsu_used` are refused while an automatic posting is
-  due this month, or a catch-up question waits on the mortgage (the housing
-  mode: on any rule; the BSU: on a BSU rule). Call `run_monthly_work` (and
+  due this month, or any catch-up question waits (these fields change the net
+  income that sizes the waiting postings). Call `run_monthly_work` (and
   `answer_catch_up`) first.
 - `set_housing_mode` mirrors the mode control: an owner mode dates the mortgage
   balance to this month when it has no date; nothing else changes. In

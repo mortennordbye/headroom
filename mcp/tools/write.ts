@@ -770,7 +770,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update asset balances',
       description:
         'Change numeric asset fields. Only provided fields change. houseDebt is the current mortgage balance and stamps its month; houseValue is also mirrored into the transition housing data, as the app does. Savings accounts use upsert_savings_account; marking the BSU used is set_bsu_used. ' +
-        'houseDebt is refused while an automatic posting is due this month or a mortgage catch-up question waits (the app posts those before the balance can be edited): call run_monthly_work (and answer_catch_up) first.',
+        'houseDebt is refused while an automatic posting is due this month or any catch-up question waits (the app posts those before the balance can be edited): call run_monthly_work (and answer_catch_up) first.',
       inputSchema: {
         portfolio: kr.optional().describe('Funds/shares market value in kr.'),
         unrealizedGain: z.number().optional().describe('Unrealized gain on the portfolio in kr (may be negative).'),
@@ -790,7 +790,7 @@ export function registerWriteTools(server: McpServer) {
     },
     (fields) => run((blob) => {
       const month = osloMonthKey();
-      assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, ['mortgage'], month);
+      assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, 'any', month);
       return updateAsset(blob, fields, month);
     }),
   );
@@ -885,7 +885,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update the current mortgage',
       description:
         'Change the mortgage the user already has (the `homeowner` slice): a homeowner\'s loan, and while transitioning the current home\'s loan owed until the sale (its rate and term drive the projections until the mode is switched). Only provided fields change. The remaining term is given as termYears + termMonths (both together) and counts down from the current month. balance is written to assets.houseDebt, the one stored mortgage balance, and dates it to this month; balanceAsOf sets that date (it wins when both are given). For the planned purchase loan use update_loan. ' +
-        'rente, balance and balanceAsOf are refused while an automatic posting is due this month or a mortgage catch-up question waits (the app posts those first, at the old figures): call run_monthly_work (and answer_catch_up) first.',
+        'rente, balance and balanceAsOf are refused while an automatic posting is due this month or any catch-up question waits (the app posts those first, at the old figures): call run_monthly_work (and answer_catch_up) first.',
       inputSchema: {
         rente: z.number().min(0).optional().describe('Nominal interest rate %.'),
         termingebyr: kr.optional().describe('Fee per instalment in kr.'),
@@ -901,7 +901,7 @@ export function registerWriteTools(server: McpServer) {
     },
     (fields) => run((blob) => {
       const month = osloMonthKey();
-      assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, ['mortgage'], month);
+      assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, 'any', month);
       return updateCurrentMortgage(blob, fields, month);
     }),
   );
@@ -937,7 +937,7 @@ export function registerWriteTools(server: McpServer) {
         agentFeePercent: z.number().min(0).optional().describe('Estate agent fee, % of the sale price.'),
         documentFee: kr.optional().describe('Fixed sale costs (takst, marketing and the like), kr.'),
         otherSaleCosts: kr.optional().describe('Other sale costs, kr.'),
-        bridgeMonths: z.number().min(0).optional().describe('Months the bridge loan runs (both homes owned).'),
+        bridgeMonths: z.number().int().min(0).optional().describe('Months the bridge loan runs (both homes owned).'),
         bridgeLoanRate: z.number().min(0).optional().describe('Bridge loan interest rate %.'),
         nextHomeOwnershipPct: z.number().min(0).max(100).optional().describe('Your share of the next home, % (0-100). Default 100.'),
       },
@@ -969,12 +969,12 @@ export function registerWriteTools(server: McpServer) {
       title: 'Mark the BSU used',
       description:
         'used: true marks the BSU used (withdrawn for a home purchase), as the asset page does: the balance is set to 0, the account is closed, no BSU tax deduction or transfer posts, and no new transfer or goal can use it. used: false undoes the mark; the balance stays 0 (set it with update_asset bsu). ' +
-        'Refused while an automatic posting is due this month or a BSU catch-up question waits: call run_monthly_work (and answer_catch_up) first.',
+        'Refused while an automatic posting is due this month or any catch-up question waits (the BSU mark changes net income, which sizes the waiting postings): call run_monthly_work (and answer_catch_up) first.',
       inputSchema: { used: z.boolean() },
       annotations: { title: 'Mark the BSU used', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => {
-      if (Boolean(blob.assets.bsuUsed) !== args.used) assertPostingsSettled(blob, { bsuUsed: args.used }, ['bsuUsed'], ['bsu'], osloMonthKey());
+      if (Boolean(blob.assets.bsuUsed) !== args.used) assertPostingsSettled(blob, { bsuUsed: args.used }, ['bsuUsed'], 'any', osloMonthKey());
       return setBsuUsed(blob, args);
     }),
   );
