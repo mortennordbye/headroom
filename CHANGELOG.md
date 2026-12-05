@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.27.0](https://github.com/mortennordbye/headroom/compare/v3.26.1...v3.27.0) (2026-12-05)
+
+
+### Features
+
+* read ASK net deposits in the Nordnet bookmark ([#456](https://github.com/mortennordbye/headroom/issues/456)) ([cc50229](https://github.com/mortennordbye/headroom/commit/cc502299fb402a82cbc77378b1af29b435e486a7))
+
+
+### Bug Fixes
+
+* trust ASK deposits when today's file covers every booking ([#454](https://github.com/mortennordbye/headroom/issues/454)) ([91aba2d](https://github.com/mortennordbye/headroom/commit/91aba2dcf37ad126c472a3574a149a8cdebbc63d))
+
 ## [3.26.1](https://github.com/mortennordbye/headroom/compare/v3.26.0...v3.26.1) (2026-12-05)
 
 
