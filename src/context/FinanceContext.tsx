@@ -1058,7 +1058,8 @@ interface FinanceDataContextType {
   /** Imported broker holdings. Empty until the first import. */
   holdings: HoldingsState;
   /** Apply a confirmed holdings import: holdings, portfolio, gain and pension balances. */
-  applyHoldingsImport: (imp: HoldingsImport) => void;
+  /** `date` (YYYY-MM-DD, default today) is the day the review was computed for. */
+  applyHoldingsImport: (imp: HoldingsImport, date?: string) => void;
   setCompanyModel: Dispatch<SetStateAction<CompanyModel>>;
   inflation: InflationPoint[];
   inflationStale: boolean;
@@ -2651,8 +2652,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // The effect keeps the ref in step when holdings change any other way.
   const holdingsRef = useRef(holdings);
   useEffect(() => { holdingsRef.current = holdings; }, [holdings]);
-  const applyHoldingsImport = useCallback((imp: HoldingsImport) => {
-    const today = format(new Date(), 'yyyy-MM-dd');
+  const applyHoldingsImport = useCallback((imp: HoldingsImport, date?: string) => {
+    const today = date ?? format(new Date(), 'yyyy-MM-dd');
     const plan = planHoldingsMerge(holdingsRef.current, imp, today);
     const next = nextHoldingsAfterImport(holdingsRef.current, imp, today);
     holdingsRef.current = next;

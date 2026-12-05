@@ -548,5 +548,5 @@ function demoFlows(now: Date, to: string): AccountFlows {
   rows.sort((x, y) => x.d.localeCompare(y.d));
   // Imported today, so the review can take the ASK gain from these deposits.
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  return { from: '2019-03-03', to, rows, cancelled: [], asOf: today };
+  return { from: '2019-03-03', to, rows, cancelled: [], asOf: today, fileFrom: '2019-03-03' };
 }
