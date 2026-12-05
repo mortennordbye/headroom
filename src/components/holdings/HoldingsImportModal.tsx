@@ -109,7 +109,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     if (plan.portfolio !== undefined) {
       rows.push({ label: h.targets.portfolio, from: assets.portfolio, to: plan.portfolio });
       rows.push(plan.gainUnknown
-        ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: m.gainUnknown }
+        // A current bookmark that still got no deposits, or a CSV: the transactions CSV is the way out.
+        ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: !fromCsv && (imp?.bookmarkVersion ?? 0) < BOOKMARK_VERSION ? m.gainUnknownBookmark : m.gainUnknown }
         : {
           label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
           note: plan.askDeposits === undefined ? undefined
@@ -125,7 +126,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainUnknownBookmark, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate, fromCsv, imp?.bookmarkVersion]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
@@ -252,7 +253,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
 
           {error && <p role="alert" className="text-[12px] leading-relaxed" style={{ color: 'var(--negative)' }}>{error}</p>}
           <div className="flex justify-end">
-            <Button variant="ghost" size="sm" onClick={() => { setError(null); setStep('pick'); }}>{m.back}</Button>
+            {/* Opened from the outdated-bookmark warning: back goes to the import that was read. */}
+            <Button variant="ghost" size="sm" onClick={() => { setError(null); setStep(raw ? 'review' : 'pick'); }}>{m.back}</Button>
           </div>
         </>
       )}
