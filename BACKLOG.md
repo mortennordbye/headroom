@@ -350,15 +350,25 @@ in git and the CHANGELOG, not here.
   (5) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
   savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
-  payday, payslips) have tools now; the savings plan's "create transfers" and "sync amounts"
-  buttons do not (`buildActivation`, `allocationSyncPlan` in `src/lib/allocationSync.ts`). The
-  goal is parity: every edit the UI can make has an MCP tool.
+  payday, payslips) and the savings plan's two buttons (`create_plan_transfers`,
+  `sync_plan_amounts`) have tools now. The goal is parity: every edit the UI can make has an MCP
+  tool.
   **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
   **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
   account type and deposits by hand; (2) and (4) need a plan picture; (5) is a check of each
   other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**:
   `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
-  `mcp/tools/write.ts`, `src/lib/allocationSync.ts`, `src/context/FinanceContext.tsx`.
+  `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
+- **Run the monthly work on the server every morning.** `run_monthly_work` (MCP) does the work the
+  app does when it is opened (categories, this month's automatic transfers, snapshots), but only
+  when an assistant calls it. If nobody opens the app or asks, a month's transfers wait. **Why
+  deferred**: the server is plain Node `require` code with no build step, and the work lives in
+  TypeScript in `src/lib`; this change kept the MCP side only. **Unblock**: a server build step
+  that bundles `src/lib/automationPlan.ts` and what it imports (for example an esbuild bundle in
+  the Dockerfile's server stage), then a daily timer beside the bank sync that runs the same steps
+  as `mcp/monthlyWork.ts` and saves with source `auto`. Catch-ups (two months or more) still wait
+  for the user. **Where**: `server/index.js` (bank-sync timer), `Dockerfile:51`,
+  `src/lib/automationPlan.ts`, `mcp/monthlyWork.ts`.
 
 ## Tooling and infrastructure
 

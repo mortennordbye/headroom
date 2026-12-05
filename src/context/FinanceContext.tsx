@@ -13,14 +13,12 @@ import { savingsContributionTotal, savingsBase, resolveSavingsAmounts, resolveSa
 import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocation';
 import type { ConservativeReason } from '../lib/calculations';
 import { computeEquityBreakdown } from '../lib/equity';
-import { rewriteSnapshotCoOwners, snapshotCoOwners } from '../lib/ownership';
-import { markGainReview } from '../lib/gainReview';
-import { calcTaxByRegion, IPS_MAX_DEDUCTION } from '../lib/norwegianTax';
-import { cardNetForMonth, type TaxCard } from '../lib/forskuddstrekk';
+import { rewriteSnapshotCoOwners } from '../lib/ownership';
+import type { TaxCard } from '../lib/forskuddstrekk';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { feriepengerSurplus } from '../lib/feriepenger';
-import { calcBsuTaxCredit, bsuDepositedAfterPosting } from '../lib/bsu';
+import { calcBsuTaxCredit } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from '../lib/secondHome';
 import { getDemoData } from '../lib/demoData';
@@ -30,8 +28,7 @@ import { translations, type Language, type Translations } from '../i18n/translat
 
 // Re-exported so existing consumers can keep importing these from the context.
 export type { Language } from '../i18n/translations';
-import { categorizeWithRules, isStaleAutoLabel, type CategoryRule } from '../lib/categorize';
-import { buildMatchHaystack, normalizeMatchText } from '../lib/text';
+import { autoCategorizeRows, type CategoryRule } from '../lib/categorize';
 import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
 import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
@@ -40,17 +37,21 @@ import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth } from '../lib/snapshots';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
-import { stampLegacyTerm } from '../lib/loanTerm';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
 import { withNotifiedRate } from '../lib/notifiedRate';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import {
-  computeAutomationPostings, recordDepartedPaydowns, pruneDepartedPaydowns, departedPaydownRules, type PaydownStamp,
-  automationMortgage, monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type AutomationTargetKind, type ResolvedPosting,
+  computeAutomationPostings, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
+  monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type ResolvedPosting,
 } from '../lib/automation';
-import { pensionAccrualRules, isPensionRuleId, addOtpBonusPosted, stampLoadedPension, pensionAfterJobRemoved, rebaseImportedJobLink, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID } from '../lib/pensionAccrual';
-import { otpSchemeFor } from '../lib/pension';
+import {
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
+  postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
+  liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
+} from '../lib/automationPlan';
+import { netMonthlyIncome } from '../lib/netIncome';
+import { stampLoadedPension, pensionAfterJobRemoved, rebaseImportedJobLink } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
@@ -66,7 +67,10 @@ import {
 } from '../lib/employerCost';
 import { makeId } from '../lib/savingsMigration';
 import {
-  makePayloadRegistry,
+  DEFAULT_ASSETS, DEFAULT_LOAN, DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_FIXED_EXPENSES,
+  DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES, PAYLOAD_REGISTRY, SANITIZE_SCHEMAS, prepareLoadedPayload,
+} from '../lib/appDefaults';
+import {
   applyPersistedFields,
   derivePayload,
   type PayloadSetters,
@@ -335,19 +339,7 @@ export interface SavingsAccount {
 // A multi-month automation catch-up awaiting the user's confirmation (non-
 // persisted view state). Single-month posts apply silently; a gap of ≥2 months
 // surfaces here so the user can confirm a potentially large back-post.
-export interface PendingCatchup {
-  /** The rule that is behind: a fixed expense id, or a `pension:*` rule id. */
-  expenseId: string;
-  name: string;
-  targetKind: AutomationTargetKind;
-  monthsDue: number;
-  /** Signed change to the target if the full catch-up is applied (+savings /
-   *  −paydown), for the confirmation message. Handlers recompute from live
-   *  state, so this is display-only. */
-  deltaFull: number;
-  /** Months of the catch-up whose loan interest the payment can't cover. */
-  monthsShort: number;
-}
+export type { PendingCatchup } from '../lib/automationPlan';
 
 export interface CoOwner {
   id: string;
@@ -667,117 +659,10 @@ export interface WageStatPoint {
 }
 
 
-const DEFAULT_FIXED_EXPENSES: FixedExpense[] = [
-  { id: '1', name: 'Huslån',          amount: 12000, type: 'fixed'        },
-  { id: '2', name: 'Felleskostnader', amount: 3000,  type: 'fixed'        },
-  { id: '3', name: 'Forsikring',      amount: 400,   type: 'insurance'    },
-  { id: '4', name: 'Strøm',           amount: 1000,  type: 'fixed'        },
-  { id: '5', name: 'Trening',         amount: 500,   type: 'subscription' },
-  { id: '6', name: 'Mobil',           amount: 400,   type: 'subscription' },
-  { id: '7', name: 'Mat',             amount: 5000,  type: 'variable'     },
-];
-
-// Data-based default assumptions. These are the researched starting points users
-// can tune — and restore to via the per-section "restore defaults" controls.
-// eslint-disable-next-line react-refresh/only-export-components -- shared default, single source of truth
-export const DEFAULT_GROWTH_RATES = {
-  growthReturnRate: 7,
-  houseGrowthRate: 3,
-  cashGrowthRate: 1,
-  cryptoGrowthRate: 0,
-};
-
-export const DEFAULT_SAVINGS_TARGET_PCT = 20;
+// The state defaults and the payload registry live in src/lib/appDefaults.ts so
+// the MCP reads a stored blob the same way; re-exported here for the pages.
+export { DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES, DEFAULT_PENSION } from '../lib/appDefaults';
 export const DEFAULT_NOK_TO_USD = 0.093;
-
-// eslint-disable-next-line react-refresh/only-export-components -- shared default, single source of truth
-export const DEFAULT_TAX_RATES = {
-  stockTaxRate: 37.84,
-  cryptoTaxRate: 22,
-  customTaxRatePct: 30,
-};
-
-const DEFAULT_ASSETS: Assets = {
-  portfolio: 0,
-  unrealizedGain: 0,
-  shieldingDeduction: 0,
-  taxRate: DEFAULT_TAX_RATES.stockTaxRate,
-  bsu: 0,
-  bsuAnnualContribution: 0,
-  // Retired scalar: kept at 0 here because DEFAULT_ASSETS doubles as the
-  // sanitizePayload schema (number-typed keys mark what gets coerced), so an
-  // imported blob with a string "savings" is still coerced before migration.
-  savings: 0,
-  savingsAccounts: [],
-  houseValue: 0,
-  houseDebt: 0,
-  crypto: 0,
-  cryptoUnrealizedGain: 0,
-  cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate,
-  bufferAccount: 0,
-};
-
-const DEFAULT_HOMEOWNER: HomeownerData = {
-  originalLoanAmount: 3500000,
-  rente: 5.5,
-  nedbetalingstid: 25,
-  termingebyr: 50,
-};
-
-const DEFAULT_TRANSITION: TransitionData = {
-  currentHouseValue: 4500000,
-  agentFeePercent: 3,
-  documentFee: 7500,
-  otherSaleCosts: 0,
-  bridgeMonths: 2,
-  bridgeLoanRate: 6.5,
-  nextHomeOwnershipPct: 100,
-};
-
-const DEFAULT_LOAN: LoanData = {
-  arslonn: 600000,
-  eksisterendeGjeld: 0,
-  egenkapital: 500000,
-  laanebelop: 3000000,
-  rente: 5.5,
-  nedbetalingstid: 25,
-  termingebyr: 50,
-  etableringsgebyr: 0,
-  betingetLaan: 2500000,
-  kjoepesum: 3500000,
-  gyldigTil: '1. jan 2027',
-};
-
-// eslint-disable-next-line react-refresh/only-export-components -- shared default, single source of truth
-export const DEFAULT_PENSION: Pension = {
-  otpBalance: 0,
-  otpEmployerPct: 5,
-  otpEmployeePct: 0,
-  otpGrowthRate: 5,
-  otpIncludesBonuses: false,
-  otpIncludesOvertime: false,
-  ipsBalance: 0,
-  pkbBalance: 0,
-  ipsAnnualContribution: 0,
-  ipsGrowthRate: 7,
-  birthYear: 0,
-  retirementAge: 67,
-  folketrygdBeholdning: 0,
-  folketrygdSingle: true,
-  pensionPayoutYears: 10,
-  afpEligible: false,
-  otpAutoPost: false,
-  ipsAutoPost: false,
-};
-
-// Single source of the persisted-field list (§8.10). The object-field defaults
-// (reused as sanitize schemas and by pages) are injected from the DEFAULT_*
-// constants above so the registry module stays free of any context value import.
-// Built once at module scope: reads/defaults never change, only the bound state.
-const PAYLOAD_REGISTRY = makePayloadRegistry({
-  assets: DEFAULT_ASSETS, loan: DEFAULT_LOAN, pension: DEFAULT_PENSION,
-  homeowner: DEFAULT_HOMEOWNER, transition: DEFAULT_TRANSITION, fixedExpenses: DEFAULT_FIXED_EXPENSES,
-});
 
 // --- Context ---
 
@@ -1617,14 +1502,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     current?: Pick<ExportPayload, 'housingMode' | 'assets' | 'homeowner' | 'transition' | 'pension' | 'salaries' | 'jobs' | 'bonuses' | 'overtime'>,
   ) => {
     if (raw == null) return; // first-run (null DB) / no snapshot → keep current state
-    const sanitized = sanitizePayload(raw, {
-      assets: DEFAULT_ASSETS, loan: DEFAULT_LOAN, pension: DEFAULT_PENSION,
-      homeowner: DEFAULT_HOMEOWNER, transition: DEFAULT_TRANSITION,
-      employerCostConfig: DEFAULT_EMPLOYER_COST_CONFIG, billingConfig: DEFAULT_BILLING_CONFIG,
-      // Numeric levers of the second-home assumptions (nullable overrides coerce
-      // to their default null via the registry's merge when dropped).
-      boligAssumptions: { baseSalaryOverride: 0, bonusAnnual: 0, rentFactorPct: 0, creditFramesOverride: 0, liquidOverride: 0 },
-    });
+    const sanitized = sanitizePayload(raw, SANITIZE_SCHEMAS);
     // Bind the persisted-field registry to the raw React state setters (the
     // `PayloadSetters` type makes this map exhaustive — a new field won't compile
     // until it's wired). `currentMonth` is view state and is in neither map.
@@ -1663,23 +1541,25 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // (mortgageSlices.ts). An import overlays the current state with the imported
     // balance taking precedence; a slice it changes but did not carry is added to
     // the overlay.
+    // A load also starts a legacy term from now and stamps an unstamped pension
+    // auto-post (prepareLoadedPayload, shared with the MCP).
     let data = sanitized;
-    if (resetMissing) data = migrateMortgageBalance(sanitized, currentMonthKey());
-    else if (current) {
-      const r = migrateImportedMortgage(current, sanitized, currentMonthKey());
-      data = { ...sanitized };
-      for (const key of ['assets', 'homeowner', 'transition'] as const) {
-        if (sanitized[key] !== undefined || r[key] !== current[key]) Object.assign(data, { [key]: r[key] });
+    if (resetMissing) data = prepareLoadedPayload(sanitized, currentMonthKey());
+    else {
+      if (current) {
+        const r = migrateImportedMortgage(current, sanitized, currentMonthKey());
+        data = { ...sanitized };
+        for (const key of ['assets', 'homeowner', 'transition'] as const) {
+          if (sanitized[key] !== undefined || r[key] !== current[key]) Object.assign(data, { [key]: r[key] });
+        }
+        // An import that drops the job the OTP scheme links to clears the link from
+        // the next unposted month on, as removing the job does.
+        data = rebaseImportedJobLink(data, current, currentMonthKey());
       }
+      // Pension auto-post switched on before switching on stamped the month starts
+      // from now; nothing back-posts.
+      data = stampLoadedPension(data, current, DEFAULT_PENSION, currentMonthKey());
     }
-    // A term saved before the countdown existed counts down from now.
-    if (resetMissing && data.homeowner) data.homeowner = stampLegacyTerm(data.homeowner, currentMonthKey());
-    // Pension auto-post switched on before switching on stamped the month starts
-    // from now; nothing back-posts.
-    // An import that drops the job the OTP scheme links to clears the link from
-    // the next unposted month on, as removing the job does.
-    if (!resetMissing && current) data = rebaseImportedJobLink(data, current, currentMonthKey());
-    data = stampLoadedPension(data, resetMissing ? undefined : current, DEFAULT_PENSION, currentMonthKey());
     applyPersistedFields(PAYLOAD_REGISTRY, setters, data, resetMissing);
   }, []);
 
@@ -2089,32 +1969,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [demoMode, saveFailed]);
 
   // Auto-categorize the single ingest chokepoint for bank-synced rows, imports,
-  // and legacy backfill. Two cases are (re)labelled by the deterministic rule
-  // engine: rows with no category, and auto-labelled 'other' rows (so when the
-  // ruleset improves — e.g. new MCC/keyword coverage — the existing "Annet" pile
-  // upgrades itself on next load without a manual re-sync). Manual labels and
-  // already-confident auto labels are never touched, except ones an older
-  // ruleset got wrong (`isStaleAutoLabel`). Loop-safe: it only writes
-  // when a row actually changes, so once nothing more can be matched it stops.
+  // and legacy backfill (`autoCategorizeRows`: manual labels are never touched).
+  // Loop-safe: it only writes when a row actually changes, so once nothing more
+  // can be matched it stops.
   useEffect(() => {
-    let changed = false;
-    const next = dailyTransactions.map((t) => {
-      if (t.categorySource === 'manual') return t;         // respect user edits
-      const ruleHit = categorizeWithRules({ merchant: t.merchant, description: t.description, mcc: t.mcc, kind: t.kind }, categoryRules);
-      // A user rule wins over any auto label; add/remove a rule and matching rows
-      // re-label. Without a rule, keep confident auto labels and only (re)label
-      // the unlabeled / auto-'other' pile as the built-in ruleset improves.
-      const matchedByRule = categoryRules.some((r) => {
-        const m = normalizeMatchText(r.match);
-        return !!m && buildMatchHaystack(t.merchant, t.description).includes(m);
-      });
-      if (!matchedByRule && t.category && t.category !== 'other' && !isStaleAutoLabel(t.category, t.merchant, t.description)) return t;
-      if (ruleHit.category === t.category) return t;
-      changed = true;
-      return { ...t, category: ruleHit.category, categorySource: ruleHit.source };
-    });
+    const next = autoCategorizeRows(dailyTransactions, categoryRules);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (changed) setDailyTransactions(next);
+    if (next !== dailyTransactions) setDailyTransactions(next);
   }, [dailyTransactions, categoryRules]);
 
   // --- Calculations ---
@@ -2173,28 +2034,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Net monthly income derived from the salary system for an arbitrary month
   // (falls back to the legacy static `income` when no salaries exist).
-  const derivedNetMonthlyFor = useCallback((mKey: string): number => {
-    if (salaries.length === 0) return income;
-    const totalAnnual = calcActiveGrossAnnual(salaries, jobs, mKey);
-    if (totalAnnual === 0) return income;
-    const bsuCredit = bsuTaxCredit;
-    // The year's holiday pay above salary is income too, taxed with the salary.
-    const surplus = holidaySurplusFor(Number(mKey.slice(0, 4)));
-    const baseNetAnnual = calcTaxByRegion(totalAnnual + surplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit).netAnnual;
-    // Bonus/overtime entries opted into the budget: fold this month's opted-in
-    // gross into the annual gross (so it's taxed at the marginal rate) and deliver
-    // the after-tax value in the month it lands, not smeared across the year.
-    const extraGross =
-      bonuses.reduce((s, b) => (b.includeInBudget && b.date.startsWith(mKey) ? s + b.amount : s), 0) +
-      overtime.reduce((s, o) => (o.includeInBudget && o.date.startsWith(mKey) ? s + o.amount : s), 0);
-    // With a skattekort for this month's year, the budget uses the card's
-    // withholding instead of the modelled annual tax (still a flat figure).
-    const onCard = cardNetForMonth(taxCard, region, mKey, totalAnnual, extraGross, pension.ipsAnnualContribution, surplus);
-    if (onCard != null) return onCard;
-    if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
-    const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit).netAnnual;
-    return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
-  }, [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, annualMortgageInterest, bsuTaxCredit, taxCard, holidaySurplusFor]);
+  const derivedNetMonthlyFor = useCallback((mKey: string): number => netMonthlyIncome({
+    salaries, jobs, income, region, customTaxRatePct,
+    ipsAnnualContribution: pension.ipsAnnualContribution,
+    annualMortgageInterest,
+    bsuCredit: bsuTaxCredit,
+    bonuses, overtime, taxCard,
+    feriepengesatsPct: employerCostConfig.feriepengesatsPct,
+  }, mKey), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, annualMortgageInterest, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct]);
 
   const derivedMonthlyIncome = useMemo(
     () => derivedNetMonthlyFor(monthKey),
@@ -2585,7 +2432,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // load/reload from dirtying the data (3.2).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNetWorthHistory(prev => {
-      const v = Math.round(netWorth);
+      const v = netWorthSnapshotValue(assets, debts);
       return prev[monthKey] === v ? prev : { ...prev, [monthKey]: v };
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2595,21 +2442,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // stores it as this month's record, and a projected future month grows it
   // forward (see `useBalanceHistory`). One memo so the two can never disagree
   // about which fields make up "the balance state".
-  const liveBalanceSnapshot = useMemo<BalanceSnapshot>(() => ({
-    // Snapshot rows carry no since/until: they are the co-owners in force that
-    // month. Left out while the list was never set, so a plain load doesn't
-    // rewrite this month's record.
-    assets: assets.coOwners === undefined
-      ? assets
-      : { ...assets, coOwners: snapshotCoOwners(assets.coOwners, currentMonthKey()) },
-    loan, pension, homeowner, transition, housingMode, debts,
-    v: 3,
-    fixedExpenses,
-    savings,
-    assumptions: { savingsTargetPercent, growthReturnRate, houseGrowthRate },
-    categoryBudgets,
-    source: 'auto',
-  }), [assets, loan, pension, homeowner, transition, housingMode, debts,
+  const liveBalanceSnapshot = useMemo<BalanceSnapshot>(() => buildLiveBalanceSnapshot({
+    assets, loan, pension, homeowner, transition, housingMode, debts,
+    fixedExpenses, savings, savingsTargetPercent, growthReturnRate, houseGrowthRate, categoryBudgets,
+  }, currentMonthKey()), [assets, loan, pension, homeowner, transition, housingMode, debts,
        fixedExpenses, savings, savingsTargetPercent, growthReturnRate, houseGrowthRate, categoryBudgets]);
 
   // Capture the full balance state for the current calendar month whenever it
@@ -2846,107 +2682,37 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Multi-month catch-ups awaiting confirmation (view state, not persisted).
   const [pendingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
 
-  // Project the savings and the paydown-bearing fixed expenses to the runner's
-  // rule shape, then append the pension contributions (which have no budget line
-  // of their own — see src/lib/pensionAccrual.ts). One rule list, one runner, so
-  // every source shares the catch-up prompt and the double-apply guard.
+  // The runner's rules (src/lib/automationPlan.ts). The runner always targets the
+  // real current month, so pensionable income is read there too, not at the
+  // month the user happens to be viewing.
   const automationRules = useMemo<AutomationRule[]>(() => {
-    // The runner always targets the real current month, so pensionable income
-    // must be read there too — not at the month the user happens to be viewing.
     const nowKey = currentMonthKey();
-    // Resolve derived savings against the income of the month being POSTED, not
-    // the month being viewed: browsing last March must not decide what moves
-    // today. `liveSavings` is keyed on the viewed month, so it is deliberately
-    // not reused here.
-    const livePaydown = planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode);
-    const postingSavings = resolveSavingsAmounts(
+    return buildAutomationRules({
+      currentMonth: nowKey,
       savings,
-      savingsBase(budgetMonthlyIncomes[nowKey] ?? derivedNetMonthlyFor(nowKey), fixedExpenses),
+      savingsMonthOverrides,
+      fixedExpenses,
+      budgetMonthlyIncomes,
+      netIncomeFor: derivedNetMonthlyFor,
       savingsTargetPercent,
-      livePaydown,
-    );
-    // Adjusted months move their own amount, resolved against that month's income.
-    const adjusted = Object.entries(savingsMonthOverrides).map(([m, kr]) => [m, resolveSavingsForMonth(
-      savings,
-      savingsBase(budgetMonthlyIncomes[m] ?? derivedNetMonthlyFor(m), fixedExpenses),
-      savingsTargetPercent,
-      kr,
-    )] as const);
-    const savingRules: AutomationRule[] = postingSavings
-      .map((sv, i) => ({ sv, amountByMonth: adjusted.length
-        ? Object.fromEntries(adjusted.map(([m, rows]) => [m, rows[i].amount]))
-        : undefined }))
-      .filter(({ sv }) => !sv.paused)
-      .map(({ sv, amountByMonth }) => ({
-        id: sv.id,
-        name: sv.name,
-        amount: sv.amount,
-        amountByMonth,
-        targetKind: sv.destinationKind,
-        savingsAccountId: sv.savingsAccountId,
-        // A saving is stamped with lastPostedMonth on creation, so this fallback
-        // only matters for imported data — start it next month.
-        startMonth: addMonthsKey(nowKey, 1),
-        lastPostedMonth: sv.lastPostedMonth,
-      }));
-    // A paused expense never posts, but its stamp still counts on the loan.
-    const expenseRules: AutomationRule[] = fixedExpenses
-      .filter(e => e.destinationKind)
-      .map(e => ({
-        ...(e.automationPaused ? { paused: true } : {}),
-        id: e.id,
-        name: e.name,
-        amount: e.amount,
-        targetKind: e.destinationKind!,
-        debtId: e.debtId,
-        mortgagePaymentScope: e.mortgagePaymentScope,
-        startMonth: addMonthsKey(nowKey, 1),
-        lastPostedMonth: e.lastPostedMonth,
-        uncoveredMonths: e.uncoveredMonths,
-      }));
-    return [
-      ...savingRules,
-      ...expenseRules,
-      ...departedPaydownRules(assets.departedPaydowns),
-      ...pensionAccrualRules({
-        otpAutoPost: pension.otpAutoPost,
-        ipsAutoPost: pension.ipsAutoPost,
-        otpEmployerPct: pension.otpEmployerPct,
-        otpEmployeePct: pension.otpEmployeePct,
-        // Same cap the Pension page applies, so the posted amount always matches
-        // the "contribution per year" figure shown there.
-        ipsAnnualContribution: Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION),
-        otpLastPostedMonth: pension.otpLastPostedMonth,
-        ipsLastPostedMonth: pension.ipsLastPostedMonth,
-        pensionableIncome: calcActiveGrossAnnual(salaries, jobs, nowKey),
-        otpIncludesBonuses: pension.otpIncludesBonuses,
-        otpIncludesOvertime: pension.otpIncludesOvertime,
-        otpJobId: otpSchemeFor(pension, jobs).otpJobId,
-        otpBonusPostedByYear: pension.otpBonusPostedByYear,
-        bonuses,
-        overtime,
-        currentMonth: nowKey,
-      }, { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName }),
-    ];
+      savingsAllocations,
+      debts,
+      housingMode,
+      pension,
+      pensionableIncome: calcActiveGrossAnnual(salaries, jobs, nowKey),
+      jobs,
+      bonuses,
+      overtime,
+      departedPaydowns: assets.departedPaydowns,
+      pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
+    });
   }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns]);
 
   // Build the runner's balance/rate snapshot from live state (memoized so the
   // effect and the confirm/decline handlers share one source).
-  const automationState = useMemo<AutomationState>(() => ({
-    savings: Object.fromEntries((assets.savingsAccounts ?? []).map(s => [s.id, s.balance])),
-    scalars: {
-      bufferAccount: assets.bufferAccount,
-      portfolio: assets.portfolio,
-      bsu: assets.bsu,
-      pensionOtp: pension.otpBalance,
-      pensionIps: pension.ipsBalance,
-    },
-    // The current loan in both owner modes (first_buyer posts nothing).
-    ...automationMortgage(currentMortgageNow),
-    coOwners: assets.coOwners,
-    debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
-    housingMode,
-    bsuUsed: assets.bsuUsed,
+  const automationState = useMemo<AutomationState>(() => buildAutomationState({
+    assets, pension, debts, housingMode, mortgage: currentMortgageNow,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [assets.savingsAccounts, assets.bufferAccount, assets.portfolio, assets.bsu, assets.coOwners,
       pension.otpBalance, pension.ipsBalance, housingMode, currentMortgageNow, debts, assets.bsuUsed]);
 
@@ -2956,130 +2722,39 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [viewFixedExpenses, automationState],
   );
 
-  // Apply a resolved posting's absolute new balance to the right slice. Debt
-  // writes are batched by the caller (a single setDebts) to avoid stale-closure
-  // clobber; savings/mortgage use functional setters and compose safely.
+  // Apply resolved postings' absolute new balances to the right slices. Debt
+  // writes are one setDebts to avoid stale-closure clobber; the other slices use
+  // functional setters and compose safely. A mortgage write stamps its month on
+  // the homeowner slice, as updateAsset does.
   const applyPostingBalances = useCallback((postings: ResolvedPosting[]) => {
-    const debtPatch: Record<string, number> = {};
-    let hasDebtPatch = false;
-    for (const p of postings) {
-      if (p.noChange) continue;
-      if (p.targetKind === 'savingsAccount' && p.savingsAccountId) {
-        updateSavingsAccount(p.savingsAccountId, { balance: p.newBalance });
-      } else if (p.targetKind === 'bufferAccount') {
-        updateAsset('bufferAccount', p.newBalance);
-      } else if (p.targetKind === 'portfolio') {
-        // Only the balance moves: a contribution grows the cost basis, so
-        // `unrealizedGain` is deliberately left alone. That leaves the gain
-        // stale against the real account — market movement has no source here —
-        // so the posting also marks the month for the user to reconcile.
-        setAssets(prev => ({
-          ...prev,
-          portfolio: p.newBalance,
-          ...markGainReview(prev, currentMonthKey(), p.newBalance - prev.portfolio),
-        }));
-      } else if (p.targetKind === 'bsu') {
-        // A tracked deposit total follows the posting (and its corrections), so the lifetime room stays right.
-        setAssets(prev => {
-          const deposited = bsuDepositedAfterPosting(prev.bsuTotalDeposited, prev.bsu, p.newBalance);
-          return { ...prev, bsu: p.newBalance, ...(deposited !== undefined ? { bsuTotalDeposited: deposited } : {}) };
-        });
-      } else if (p.targetKind === 'pensionOtp') {
-        updatePension('otpBalance', p.newBalance);
-      } else if (p.targetKind === 'pensionIps') {
-        updatePension('ipsBalance', p.newBalance);
-      } else if (p.targetKind === 'mortgage') {
-        // updateAsset stamps the balance date on the homeowner slice.
-        updateAsset('houseDebt', p.newBalance);
-      } else if (p.targetKind === 'debt' && p.debtId) {
-        debtPatch[p.debtId] = p.newBalance;
-        hasDebtPatch = true;
-      }
-    }
-    if (hasDebtPatch) setDebts(debts.map(d => (d.id in debtPatch ? { ...d, balance: debtPatch[d.id] } : d)));
-  }, [updateSavingsAccount, updateAsset, updatePension, debts]);
+    const month = currentMonthKey();
+    setAssets(prev => postToAssets(prev, postings, month));
+    if (postsMortgage(postings)) setHomeowner(prev => ({ ...prev, currentMortgageBalanceAsOf: month }));
+    setPension(prev => postToPension(prev, postings));
+    const nextDebts = postToDebts(debts, postings);
+    if (nextDebts !== debts) setDebts(nextDebts);
+  }, [debts]);
 
-  // Stamp lastPostedMonth on the posted rules. Savings and fixed expenses each
-  // carry their own stamp; the two synthesized pension rules stamp onto the
-  // pension slice. Ids are uuids, so blind-patching both arrays by id is safe —
-  // a rule belongs to exactly one of them.
+  // Stamp lastPostedMonth on the posted rules (see the stamp* helpers).
   const stampPosted = useCallback((ids: Set<string>, month: string, posted: ResolvedPosting[] = []) => {
-    const rowIds = new Set([...ids].filter(id => !isPensionRuleId(id)));
-    // What each saving moved for `month`, so an adjustment made later in the
-    // month can correct the balance by the difference.
-    const moved = new Map(posted.map(p => [p.rule.id, p.rule.amountByMonth?.[month] ?? p.rule.amount]));
-    // A loan posting that skipped or fell short of months rewrites them; an empty record drops the field.
-    const uncovered = new Map(posted.filter(p => p.uncoveredMonths).map(p => [p.rule.id, p.uncoveredMonths!]));
-    if (rowIds.size) {
-      setSavings(prev => prev.map(sv => (rowIds.has(sv.id)
-        ? { ...sv, lastPostedMonth: month, postedAmount: moved.get(sv.id) }
-        : sv)));
-      setFixedExpenses(prev => prev.map(e => {
-        if (!rowIds.has(e.id)) return e;
-        if (!uncovered.has(e.id)) return { ...e, lastPostedMonth: month };
-        const { uncoveredMonths: _old, ...rest } = e;
-        const months = uncovered.get(e.id)!;
-        return { ...rest, lastPostedMonth: month, ...(Object.keys(months).length ? { uncoveredMonths: months } : {}) };
-      }));
-    }
-    const otp = ids.has(PENSION_OTP_RULE_ID);
-    const ips = ids.has(PENSION_IPS_RULE_ID);
-    // The bonus share the OTP posting carried (always in its newest month, which
-    // every applied posting includes), added to what is recorded per year.
-    const otpBonus = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear;
-    if (otp || ips) {
-      setPension(prev => ({
-        ...prev,
-        ...(otp ? { otpLastPostedMonth: month } : {}),
-        ...(otp && otpBonus ? { otpBonusPostedByYear: addOtpBonusPosted(prev.otpBonusPostedByYear, otpBonus, month) } : {}),
-        ...(ips ? { ipsLastPostedMonth: month } : {}),
-      }));
-    }
+    setSavings(prev => stampSavings(prev, ids, month, posted));
+    setFixedExpenses(prev => stampFixedExpenses(prev, ids, month, posted));
+    setPension(prev => stampPension(prev, ids, month, posted));
   }, []);
 
   // The monthly runner. Modeled on the balanceSnapshots effect: gated by
   // `loaded.current`, targets the real current month, and only writes when there
   // is something to do (so a plain load/reload never dirties data). Single-month
   // posts apply immediately; a ≥2-month gap is deferred to `pendingCatchups`.
+  // The master switch off resolves to no postings at all, which clears any
+  // prompt and skips every write; each rule keeps its stamp, so flipping it back
+  // on resumes rather than restarts.
   useEffect(() => {
     if (!loaded.current) return;
     const currentMonth = currentMonthKey();
-    // The master switch: off resolves to no postings at all, which clears any
-    // prompt below and skips every write. Each rule keeps its config and its
-    // stamp, so flipping it back on resumes rather than restarts (a long pause
-    // then surfaces as a catch-up prompt).
-    const postings = automationEnabled
-      ? computeAutomationPostings(automationRules, automationState, currentMonth)
-      : [];
-
-    // A no-change posting has nothing to confirm: it is stamped with this month's.
-    const multi = postings.filter(p => p.monthsDue >= 2 && !p.noChange);
-    const nextPending: PendingCatchup[] = multi.map(batched => {
-      // What confirming this prompt alone moves: in the batch a loan's balance
-      // carries every rule paying it.
-      const [p = batched] = computeAutomationPostings(
-        [batched.rule], automationState, currentMonth, undefined, automationRules);
-      const base = p.targetKind === 'savingsAccount' ? (automationState.savings[p.savingsAccountId!] ?? 0)
-        : p.targetKind === 'mortgage' ? automationState.mortgage
-        : p.targetKind === 'debt' ? (automationState.debts[p.debtId!]?.balance ?? 0)
-        : automationState.scalars[p.targetKind];
-      return {
-        expenseId: p.rule.id,
-        name: p.rule.name,
-        targetKind: p.targetKind,
-        monthsDue: p.monthsDue,
-        deltaFull: p.newBalance - base,
-        monthsShort: p.monthsShort ?? 0,
-      };
-    });
-    setPendingCatchups(prev => (stableStringify(prev) === stableStringify(nextPending) ? prev : nextPending));
-
-    const immediateIds = new Set(postings.filter(p => p.monthsDue === 1 || p.noChange).map(p => p.rule.id));
-    if (immediateIds.size === 0) return;
-    // Re-resolve without the deferred rules, so a pending catch-up can't take a
-    // month's loan interest (or stack its balance) ahead of a posting applied now.
-    const immediate = computeAutomationPostings(
-      automationRules.filter(r => immediateIds.has(r.id)), automationState, currentMonth, undefined, automationRules);
+    const { pending, immediate } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    setPendingCatchups(prev => (stableStringify(prev) === stableStringify(pending) ? prev : pending));
+    if (immediate.length === 0) return;
     // Deliberate: post this month's automations into persisted state. The
     // lastPostedMonth stamp + no-op guard make a re-run converge (monthsDue → 0),
     // same shape as the balance-snapshot effect above.
@@ -3089,24 +2764,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [automationRules, automationState, automationEnabled]);
 
-  const confirmCatchup = useCallback((expenseId: string) => {
+  // Answer a catch-up prompt: confirm posts every due month, decline posts one
+  // and stamps to current so the skipped months don't re-prompt.
+  const answerCatchup = useCallback((expenseId: string, choice: 'all' | 'one') => {
     const currentMonth = currentMonthKey();
-    const [posting] = computeAutomationPostings(
-      automationRules.filter(r => r.id === expenseId), automationState, currentMonth, undefined, automationRules);
+    const posting = catchupPosting(automationRules, automationState, currentMonth, expenseId, choice);
     if (posting) applyPostingBalances([posting]);
     stampPosted(new Set([expenseId]), currentMonth, posting ? [posting] : []);
     setPendingCatchups(prev => prev.filter(p => p.expenseId !== expenseId));
   }, [automationRules, automationState, applyPostingBalances, stampPosted]);
-
-  const declineCatchup = useCallback((expenseId: string) => {
-    const currentMonth = currentMonthKey();
-    // Apply a single month, then stamp to current so the skipped months don't re-prompt.
-    const [posting] = computeAutomationPostings(
-      automationRules.filter(r => r.id === expenseId), automationState, currentMonth, 1, automationRules);
-    if (posting) applyPostingBalances([posting]);
-    stampPosted(new Set([expenseId]), currentMonth, posting ? [posting] : []);
-    setPendingCatchups(prev => prev.filter(p => p.expenseId !== expenseId));
-  }, [automationRules, automationState, applyPostingBalances, stampPosted]);
+  const confirmCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'all'), [answerCatchup]);
+  const declineCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'one'), [answerCatchup]);
 
   // Adjust (or with null, reset) one month's saving. When the current month's
   // transfers were already posted, the balances are corrected by the difference

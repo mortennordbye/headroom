@@ -60,8 +60,10 @@ import {
 } from '../src/lib/norwegianTax';
 import { restskattEstimate } from '../src/lib/restskatt';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
-import { cardNetForMonth, sanitizeTaxCard } from '../src/lib/forskuddstrekk';
+import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { feriepengerSurplus } from '../src/lib/feriepenger';
+import { netMonthlyIncome } from '../src/lib/netIncome';
+import { DEFAULT_PENSION } from '../src/lib/appDefaults';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
@@ -160,7 +162,7 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
  * `currentMortgageNow`, with the app's defaults (5.5 %, 25 years) for a rate or
  * term an old blob lacks, as the app's load merges them in.
  */
-function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
+export function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
   const h = blob.homeowner;
   const homeowner = { ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 };
   return currentMortgage(blob.housingMode, blob.assets, homeowner, blob.transition, monthKey);
@@ -209,28 +211,25 @@ export function holidaySurplus(blob: ExportPayload, year: number): number {
  * `derivedNetMonthlyFor`; falls back to the static `income` without salaries.
  */
 export function netMonthlyFor(blob: ExportPayload, monthKey: string): number {
-  const income = blob.income ?? 0;
-  if ((blob.salaries ?? []).length === 0) return income;
-  const totalAnnual = activeGrossAnnual(blob, monthKey);
-  if (totalAnnual === 0) return income;
-  const surplus = holidaySurplus(blob, Number(monthKey.slice(0, 4)));
-  const baseNetAnnual = taxFor(blob, totalAnnual + surplus).netAnnual;
-  const extraGross =
-    (blob.bonuses ?? []).reduce((s, b) => (b.includeInBudget && b.date.startsWith(monthKey) ? s + b.amount : s), 0) +
-    (blob.overtime ?? []).reduce((s, o) => (o.includeInBudget && o.date.startsWith(monthKey) ? s + o.amount : s), 0);
-  const onCard = cardNetForMonth(
-    blob.taxCard, blob.region ?? 'no', monthKey,
-    totalAnnual, extraGross, blob.pension?.ipsAnnualContribution ?? 0, surplus,
-  );
-  if (onCard != null) return onCard;
-  if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
-  const netWithExtra = taxFor(blob, totalAnnual + surplus + extraGross).netAnnual;
-  return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
+  return netMonthlyIncome({
+    salaries: blob.salaries ?? [],
+    jobs: blob.jobs ?? [],
+    income: blob.income ?? 0,
+    region: blob.region ?? 'no',
+    customTaxRatePct: customTaxRate(blob),
+    ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
+    annualMortgageInterest: annualMortgageInterest(blob),
+    bsuCredit: bsuCredit(blob),
+    bonuses: blob.bonuses ?? [],
+    overtime: blob.overtime ?? [],
+    taxCard: blob.taxCard,
+    feriepengesatsPct: blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT,
+  }, monthKey);
 }
 
 /** The month-income overrides the budget uses: a payslip month less the outlays
  *  refunded in it (src/lib/outlays.ts). Mirrors FinanceContext `budgetMonthlyIncomes`. */
-function budgetIncomes(blob: ExportPayload): Record<string, number> {
+export function budgetIncomes(blob: ExportPayload): Record<string, number> {
   return outlayAdjustedIncomes(blob.monthlyIncomes ?? {}, blob.payslips ?? {}, blob.dailyTransactions ?? []);
 }
 
@@ -798,18 +797,6 @@ export function payslipList(blob: ExportPayload) {
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([month, p]) => ({ month, ...p, incomeOverride: blob.monthlyIncomes?.[month] ?? null }));
 }
-
-/**
- * Copy of FinanceContext DEFAULT_PENSION (that module pulls in React). The app
- * merges a stored pension over it on load, so a partial object never reaches the
- * math; this does the same.
- */
-const DEFAULT_PENSION: Pension = {
-  otpBalance: 0, otpEmployerPct: 5, otpEmployeePct: 0, otpGrowthRate: 5, otpIncludesBonuses: false, otpIncludesOvertime: false,
-  ipsBalance: 0, pkbBalance: 0, ipsAnnualContribution: 0, ipsGrowthRate: 7,
-  birthYear: 0, retirementAge: 67, folketrygdBeholdning: 0, folketrygdSingle: true,
-  pensionPayoutYears: 10, afpEligible: false, otpAutoPost: false, ipsAutoPost: false,
-};
 
 /** Percent to one decimal, or null. */
 const pct1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);

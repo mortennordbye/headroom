@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { categorize, categorizeWithRules, isStaleAutoLabel, recategorizeAuto, type CategoryRule } from './categorize';
+import { autoCategorizeRows, categorize, categorizeWithRules, isStaleAutoLabel, recategorizeAuto, type CategoryRule } from './categorize';
 import { isCategoryKey } from './categories';
 
 describe('categorize', () => {
@@ -227,5 +227,24 @@ describe('recategorizeAuto', () => {
   it('labels an auto row with no category', () => {
     const { changes } = recategorizeAuto([{ id: 'a', merchant: 'Spotify', categorySource: 'auto' }], []);
     expect(changes).toEqual([{ id: 'a', from: undefined, to: 'subscriptions' }]);
+  });
+});
+
+describe('autoCategorizeRows (the ingest categorizer)', () => {
+  const rules: CategoryRule[] = [{ id: 'r1', match: 'kiwi', category: 'dining' }];
+  it('labels unlabeled rows, follows a user rule, and never touches a manual label', () => {
+    const rows = [
+      { id: 'a', merchant: 'KIWI 123', kind: 'expense' as const },
+      { id: 'b', merchant: 'KIWI 456', kind: 'expense' as const, category: 'groceries', categorySource: 'manual' as const },
+      { id: 'c', merchant: 'Ukjent butikk', kind: 'expense' as const },
+    ];
+    const out = autoCategorizeRows(rows, rules);
+    expect(out[0]).toMatchObject({ category: 'dining', categorySource: 'auto' });
+    expect(out[1]).toBe(rows[1]);
+    expect(out[2]).toMatchObject({ category: 'other', categorySource: 'auto' });
+  });
+  it('returns the same array when nothing changes', () => {
+    const rows = [{ id: 'a', merchant: 'KIWI', kind: 'expense' as const, category: 'dining', categorySource: 'auto' as const }];
+    expect(autoCategorizeRows(rows, rules)).toBe(rows);
   });
 });

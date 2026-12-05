@@ -89,9 +89,10 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 
 | Tool | What it returns |
 | --- | --- |
-| `get_overview` | Net worth, gross income, equity breakdown, debt-to-income, mortgage status |
-| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, this month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status |
-| `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring |
+| `get_overview` | Net worth, gross income, equity breakdown, debt-to-income, mortgage status, `monthlyWorkDue` |
+| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, this month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, `monthlyWorkDue` |
+| `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
+| `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
 | `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress |
 | `get_recommendations` | Budget plan, savings-rate status, history-based insights |
@@ -118,7 +119,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Area | Tools |
 | --- | --- |
 | Budget | `set_category_budget`, `add_fixed_expense`, `update_fixed_expense`, `delete_fixed_expense` |
-| Savings | `add_savings_transfer`, `update_savings_transfer`, `delete_savings_transfer`, `set_savings_month_override`, `add_savings_allocation`, `update_savings_allocation`, `delete_savings_allocation` |
+| Savings | `add_savings_transfer`, `update_savings_transfer`, `delete_savings_transfer`, `set_savings_month_override`, `add_savings_allocation`, `update_savings_allocation`, `delete_savings_allocation`, `create_plan_transfers` and `sync_plan_amounts` (the savings plan's two buttons) |
+| Monthly work | `run_monthly_work` (`dryRun`), `answer_catch_up` (`ruleId` or `all`, `choice`: `all` / `one`), `resolve_gain_review` (`unrealizedGain` and `portfolio`, or `skip`) |
 | Goals | `add_goal`, `update_goal`, `delete_goal` |
 | Transactions | `add_transaction`, `update_transaction`, `delete_transaction`, `mark_outlays_refunded` (`ids`, `month`, `clear`) |
 | Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer` / `outlay`) |
@@ -127,7 +129,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
 | Settings | `update_assumptions`, `set_ai_context`, `set_profile` |
-| Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
+| Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it) |
 | Undo | `restore_revision` |
 
 Notes on a few of them:
@@ -245,6 +247,44 @@ the tab empties it.
 
 `get_overview` includes a `notes` field — the user's free-text plans/goals context
 (editable in Settings → "Context for the AI assistant"); `set_ai_context` writes it.
+
+### Monthly work
+
+Some work only runs while the app is open in a browser: it gives new bank rows a
+category, posts the month's automatic transfers and loan paydowns, asks about
+months that were missed, and saves the month's net-worth and balance snapshots.
+`run_monthly_work` does the same work on the stored data, with the same
+`src/lib` functions FinanceContext calls (`src/lib/automationPlan.ts`), in the
+app's order:
+
+1. drop departed paydown stamps no catch-up needs (`pruneDepartedPaydowns`);
+2. categorize bank rows across all history (`autoCategorizeRows`): rows without a category,
+   auto «other» rows, stale auto labels and any row a category rule matches. Rows labelled by
+   hand never change;
+3. post every rule due for exactly one month, as the app does silently on open.
+   A rule due for two months or more posts nothing and comes back as a catch-up
+   question. A portfolio posting leaves the gain-review question;
+4. remove a buffer builder that reached its target;
+5. save this month's (Oslo time) `netWorthHistory` and `balanceSnapshots` entries.
+
+Nothing posts while `automationEnabled` is false. A pension auto-post that was
+switched on but never stamped waits for the app: the app stamps it with the month
+it next opens (`stampLoadedPension`), and it posts from the month after. It is one rev-checked write, so
+`undo_change` reverts all of it, and a second run in the same month changes
+nothing. `dryRun: true` returns the same summary and writes nothing.
+
+Read tools never write. `get_overview`, `get_budget_summary`,
+`get_spending_analysis` and `get_pending_questions` return `monthlyWorkDue: true`
+with a `monthlyWorkReason` when the run would change something (rows to
+categorize, a posting due, a snapshot to save); their descriptions tell the
+assistant to call `run_monthly_work` first. `questionsWaiting: true` means a
+catch-up or the gain review waits: `get_pending_questions` lists them. The
+snapshots are built from the state the app holds after loading the data, so an
+app open after a run does not rewrite them. If the flags cannot be computed, the
+read still answers without them.
+`answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
+posts one month and skips the rest; it asks for `run_monthly_work` first when a
+one-month posting has not run yet.
 
 Write tools are annotated `destructiveHint`/`idempotentHint` so clients can prompt
 for confirmation. They change exactly one blob slice (the mirroring cases

@@ -7,8 +7,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
-import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg } from '../client';
-import { companyContext, effectiveIncome } from '../derive';
+import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg, getData } from '../client';
+import { companyContext, effectiveIncome, netMonthlyFor } from '../derive';
+import { runMonthlyWork, answerCatchUp } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
@@ -93,6 +94,10 @@ import {
   addSavingsAllocation,
   updateSavingsAllocation,
   deleteSavingsAllocation,
+  createPlanTransfers,
+  syncPlanAmounts,
+  resolveGainReview,
+  type PlanMonth,
 } from '../mutations';
 import type { CompanyAccounts } from '../../src/lib/companyAccounts';
 import { isValidOrgnr } from '../../src/lib/validators';
@@ -217,7 +222,146 @@ export async function run(build: (blob: ExportPayload) => FieldChange[]) {
   }
 }
 
+/**
+ * Like run(), for a write that reports more than the diff (the monthly work, a
+ * plan button). One rev-checked write, so undo_change reverts all of it. The
+ * result lists the changed top-level fields and the builder's own report
+ * instead of every before/after value (a categorized month of bank rows would
+ * be thousands of lines).
+ */
+export async function runReport<R extends object>(build: (blob: ExportPayload) => { changes: FieldChange[]; report: R }) {
+  try {
+    let out: { changes: FieldChange[]; report: R } = { changes: [], report: {} as R };
+    const fields = () => [...new Set(out.changes.map((c) => c.field.replace(/\[[^\]]*\]/g, '').split('.')[0]))];
+    const { rev, unchanged } = await applyMutation(
+      (blob) => {
+        out = build(blob);
+        return blob;
+      },
+      () => fields().join(', '),
+    );
+    if (unchanged) return jsonResult({ ok: true, rev, unchanged: true, ...out.report });
+    return jsonResult({ ok: true, rev, changedFields: fields(), ...out.report, undo: `undo_change with rev ${rev}` });
+  } catch (e) {
+    if (e instanceof RevConflictError) {
+      return errorResult('the data changed on the server during the write; nothing was saved, try again');
+    }
+    return errorResult(String((e as Error).message));
+  }
+}
+
+/** The current month as the allocation panel sizes it (see PlanMonth). */
+const planMonth = (blob: ExportPayload): PlanMonth => {
+  const monthKey = osloMonthKey();
+  return { monthKey, planIncome: blob.monthlyIncomes?.[monthKey] ?? netMonthlyFor(blob, monthKey), viewIncome: effectiveIncome(blob, monthKey) };
+};
+
 export function registerWriteTools(server: McpServer) {
+  server.registerTool(
+    'run_monthly_work',
+    {
+      title: 'Run the monthly work',
+      description:
+        'Do the work the app does by itself when it is opened in a browser, on the stored data, in the same order and with the same code: ' +
+        'drop old paydown stamps, categorize bank rows with the app\'s own categorizer across all history: rows without a category, rows auto-labelled «other», auto labels an older ruleset got wrong, and any row a category rule matches get relabelled; rows the user labelled by hand never change, ' +
+        'post this month\'s automatic transfers and loan paydowns for every rule due for exactly one month, mark a portfolio posting for a gain review, ' +
+        'remove a buffer builder that reached its target, and save this month\'s net-worth and balance snapshots. ' +
+        'A rule due for two months or more posts nothing: it comes back in pendingQuestions.catchUps, answer it with answer_catch_up. ' +
+        'Nothing posts while automation is off (automationEnabled false). Running it twice in a month changes nothing the second time. ' +
+        'Call it first whenever a read tool returns monthlyWorkDue: true. dryRun true returns the same summary and writes nothing. One undoable write.',
+      inputSchema: { dryRun: z.boolean().optional().describe('true = report what would change, write nothing.') },
+      annotations: { title: 'Run the monthly work', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    async ({ dryRun }) => {
+      const month = osloMonthKey();
+      if (dryRun) {
+        try {
+          const { blob } = await getData();
+          const { changes, summary } = runMonthlyWork(structuredClone(blob), month);
+          return jsonResult({ ok: true, dryRun: true, wouldChangeFields: [...new Set(changes.map((c) => c.field))], ...summary });
+        } catch (e) {
+          return errorResult(String((e as Error).message));
+        }
+      }
+      return runReport((blob) => {
+        const { changes, summary } = runMonthlyWork(blob, month);
+        return { changes, report: summary };
+      });
+    },
+  );
+
+  server.registerTool(
+    'answer_catch_up',
+    {
+      title: 'Answer a catch-up question',
+      description:
+        'Answer an automatic transfer or loan paydown that is two months or more behind (get_pending_questions catchUps), as the app\'s prompt does. ' +
+        'choice "all" posts every month that is due; "one" posts only one month and skips the rest. Either way the rule is then up to date, so it does not ask again. ' +
+        'Give ruleId for one question, or all: true for every waiting question (answered one after another). Call run_monthly_work first. One undoable write.',
+      inputSchema: {
+        ruleId: z.string().min(1).optional().describe('ruleId from get_pending_questions catchUps.'),
+        all: z.boolean().optional().describe('true = answer every waiting catch-up question with the same choice.'),
+        choice: z.enum(['all', 'one']),
+      },
+      annotations: { title: 'Answer a catch-up question', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    (args) => runReport((blob) => {
+      const { changes, answered } = answerCatchUp(blob, args, osloMonthKey());
+      return { changes, report: { answered } };
+    }),
+  );
+
+  server.registerTool(
+    'resolve_gain_review',
+    {
+      title: 'Answer the portfolio gain review',
+      description:
+        'After an automatic transfer into the fund portfolio the app asks the user to read the real figures off the broker, because a deposit does not change the gain (get_pending_questions gainReview). ' +
+        'Give both unrealizedGain (may be negative) and portfolio (the total value) as the user reads them, or skip: true to keep the figures. Either way the question clears. One undoable write.',
+      inputSchema: {
+        unrealizedGain: z.number().optional().describe('Unrealized gain in kr; negative for a loss.'),
+        portfolio: kr.optional().describe('Total portfolio value in kr.'),
+        skip: z.boolean().optional().describe('true = keep the figures, only clear the question.'),
+      },
+      annotations: { title: 'Answer the portfolio gain review', ...readWrite, destructiveHint: true, idempotentHint: false },
+    },
+    (args) => run((blob) => resolveGainReview(blob, args)),
+  );
+
+  server.registerTool(
+    'create_plan_transfers',
+    {
+      title: 'Create transfers from the savings plan',
+      description:
+        'Turn the savings plan rows (savingsAllocations) that nothing moves to yet into live transfers, as the plan\'s «Aktiver fordelingen» button does: ' +
+        'a savings target becomes a savings transfer, the mortgage or a debt a fixed expense that pays it down. The first move is next month. ' +
+        'Refused when the plan is over-allocated or every row already has a transfer. Returns the created transfers. One undoable write.',
+      inputSchema: {},
+      annotations: { title: 'Create transfers from the savings plan', ...readWrite, destructiveHint: false, idempotentHint: false },
+    },
+    () => runReport((blob) => {
+      const { changes, created } = createPlanTransfers(blob, planMonth(blob));
+      return { changes, report: { created } };
+    }),
+  );
+
+  server.registerTool(
+    'sync_plan_amounts',
+    {
+      title: 'Sync the savings plan amounts',
+      description:
+        'Bring the transfers the savings plan created back in line with the plan after it was edited, as the plan\'s «Oppdater beløpene» button does. ' +
+        'Only transfers made from a plan row change, never one set up by hand; a percent transfer gets a new percent, the others a new amount. ' +
+        'Returns each change (name, field, from, to). Refused when nothing differs. One undoable write.',
+      inputSchema: {},
+      annotations: { title: 'Sync the savings plan amounts', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    () => runReport((blob) => {
+      const { changes, synced } = syncPlanAmounts(blob, planMonth(blob));
+      return { changes, report: { synced } };
+    }),
+  );
+
   server.registerTool(
     'set_category_budget',
     {
