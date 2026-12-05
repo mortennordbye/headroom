@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
-import { runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled } from './monthlyWork';
+import { runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled, assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from './monthlyWork';
 import { createPlanTransfers, syncPlanAmounts, resolveGainReview, type PlanMonth } from './mutations';
 import { computeAutomationPostings } from '../src/lib/automation';
 import { addMonthsKey } from '../src/lib/date';
@@ -310,5 +310,41 @@ describe('assertPensionPostingsSettled (update_pension)', () => {
   it('with automation off nothing is due, so nothing is refused', () => {
     const b = { ...due(1), automationEnabled: false };
     expect(() => assertPensionPostingsSettled(b, { otpEmployerPct: 6 }, M)).not.toThrow();
+  });
+});
+
+describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
+  /** The fixture with its mortgage expense paying the loan, last posted `back` months before M. */
+  function mortgageDue(back: number): ExportPayload {
+    const b = fullFixture();
+    b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1' ? { ...e, destinationKind: 'mortgage' as const, lastPostedMonth: addMonthsKey(M, -back) } : e));
+    return b;
+  }
+  const mortgage = (b: ExportPayload, fields: object) => () => assertPostingsSettled(b, fields, MORTGAGE_POSTING_FIELDS, 'any', M);
+
+  it('a due posting blocks the mortgage balance, its date and rate, not the other fields', () => {
+    const b = mortgageDue(1);
+    for (const field of MORTGAGE_POSTING_FIELDS) expect(mortgage(b, { [field]: 1 })).toThrow(/call run_monthly_work first/);
+    expect(mortgage(b, { termingebyr: 70, originalLoanAmount: 1, accountLabel: 'x' })).not.toThrow();
+    runMonthlyWork(b, M);
+    expect(mortgage(b, { balance: 1 })).not.toThrow();
+  });
+
+  it('any catch-up blocks the mortgage until answered (the rate and balance size the waiting postings)', () => {
+    const other = due(3);
+    runMonthlyWork(other, M);
+    expect(mortgage(other, { rente: 6.5 })).toThrow(/answer_catch_up/);
+    const b = mortgageDue(3);
+    runMonthlyWork(b, M);
+    expect(mortgage(b, { balance: 1 })).toThrow(/run_monthly_work and answer_catch_up/);
+    answerCatchUp(b, { ruleId: 'f1', choice: 'one' }, M);
+    expect(mortgage(b, { balance: 1 })).not.toThrow();
+  });
+
+  it('the housing mode and the BSU mark wait for any catch-up', () => {
+    const b = due(3);
+    runMonthlyWork(b, M);
+    expect(() => assertPostingsSettled(b, { housingMode: 'first_buyer' }, ['housingMode'], 'any', M)).toThrow(/answer_catch_up/);
+    expect(() => assertPostingsSettled(b, { bsuUsed: true }, ['bsuUsed'], 'any', M)).toThrow(/answer_catch_up/);
   });
 });

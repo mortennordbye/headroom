@@ -94,19 +94,19 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
 | `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
-| `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress |
+| `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
 | `get_recommendations` | Budget plan, savings-rate status, history-based insights |
 | `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change (`year` optional) |
 | `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
 | `list_payslips` | Every stored payslip, newest month first, with the month's income override |
 | `get_pension` | OTP/IPS/PKB balances (with imported PKB positions), projection to retirement, retirement income (folketrygd, AFP, OTP, IPS) gross and net, replacement rate |
 | `get_forecast` | Year-by-year net-worth projection from the saved forecast assumptions; any lever can be overridden for a what-if |
-| `get_mortgage` | Active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners |
-| `get_housing` | Borrowing capacity (with manual overrides), planned purchase, second-home scenarios and portfolio |
+| `get_mortgage` | Active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners; `currentLoan` (account name, original amount, balance date, start month, fee) and, when transitioning, `sale` (sale and bridge-loan settings, agent cost, net proceeds, your part, bridge cost) |
+| `get_housing` | Borrowing capacity (with manual overrides and the stored `overrides`), planned purchase, second-home scenarios and portfolio |
 | `get_employer_cost` | Employer cost, break-even/target/billed hourly rate, margin, fair salary |
 | `get_company_model` | The company model behind the employer-cost page's Avansert mode (groups, cost lines, hours, bonus, levers) and its results: your own and real cost, your overhead share, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax, KPIs, and the change against the levers at 0. `forYou` has what the company keeps on you (kr and % of what you invoice), the fair salary at the target margin and the salary ceiling (keep = 0; null = no solution), your and the company's salary share of revenue (lønnsandel), what +100 000 kr gross costs and the bonus-pool drop, and the target margin (default: the company margin before bonus, 0 when that is 0 or below; `targetClampedToZero` says so). `quick` is the page's quick setup (answers, guess flags, `edited` after a hand edit of groups or costs), or null; `model.self` is your own billable share and rate where they differ from your group. `ranges` (null without a quick setup) has low, mid and high of keep, keep %, fair salary, ceiling and the company margin before bonus, from the setup's `uncertain` and `dontKnow` answers, and `drivers` ("what matters most"): the guesses sorted by how much they move the fair salary. `model.accounts` is the company's newest public annual accounts from Brønnøysund once fetched (year, SELSKAP or KONSERN, revenue, operating result, net finance, result before tax, årsresultat and equity when filed, employees as persons, and `fittedAt`/`fitMoves` after a fit). `accountsMatch` (`match`, `mismatch`, `unknown`) compares the model with them (more than 10 % of revenue apart is a mismatch), and `basis` is `accounts` when the model was fitted and still matches, else `guesses`. `money` is where the revenue goes: the revenue as one line, every krone by recipient (employees, the state, suppliers, depreciation and interest, kept, owners), the dividend per owner, the guess guide (every input with a typical band, a verdict and what a small step does to the operating result) and your pay today and at `model.salaryTarget` against what the client pays for you |
 | `simulate_company` | Saves nothing. Lever values, group and cost-line patches (add, change or remove by id) and the money settings (`resale`, `depreciation`, `financeNet`, `payoutPct`) on the stored company model; returns current, simulated and delta, and `ranges` for the current and the simulated model |
-| `get_assets_and_debts` | Every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, imported holdings (as of the last import) |
+| `get_assets_and_debts` | Every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, `history` (every recorded month: the recorded net worth and the snapshot's source and balances), imported holdings (as of the last import) |
 | `query_transactions` | Filter by date, category, text, amount, kind; totals and per-category sums over all matches |
 | `what_if` | `prepay_vs_invest` or `extra_debt_payment` scenarios |
 | `list_history` | Recent saved revisions (newest first) with timestamps and sizes |
@@ -124,7 +124,9 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Goals | `add_goal`, `update_goal`, `delete_goal` |
 | Transactions | `add_transaction`, `update_transaction`, `delete_transaction`, `mark_outlays_refunded` (`ids`, `month`, `clear`) |
 | Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer` / `outlay`) |
-| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
+| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
+| Housing | `set_housing_mode`, `update_transition` (sale and bridge-loan costs, share of the next home), `set_capacity_overrides` |
+| History | `set_history_month` (backfill or correct a past month), `delete_history_month`, `clear_history` |
 | Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
 | Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
 | Pension | `update_pension` (balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
@@ -143,9 +145,35 @@ Notes on a few of them:
   month on the `homeowner` slice; `houseValue` is mirrored into the `transition`
   slice, as the app does.
 - `update_current_mortgage` edits the mortgage the user has (rate, fee, start
-  month, balance, remaining term as `termYears` + `termMonths`). The term counts
-  down from the month it was set; `balance` is written to `assets.houseDebt`.
+  month, balance, remaining term as `termYears` + `termMonths`, original loan
+  amount, account name, balance date). The term counts down from the month it
+  was set; `balance` is written to `assets.houseDebt` and dated this month, and
+  `balanceAsOf` sets that date (it wins in the same call).
   `update_loan` is the planned purchase loan in first-buyer / buy-and-sell modes.
+- Writes that change what posts this month wait for the monthly work, as the app
+  posts before a page can be touched: the mortgage balance (`update_asset`
+  `houseDebt`, `update_current_mortgage` `balance`, `balanceAsOf`, `rente`),
+  `set_housing_mode` and `set_bsu_used` are refused while an automatic posting is
+  due this month, or any catch-up question waits (these fields change the net
+  income that sizes the waiting postings). Call `run_monthly_work` (and
+  `answer_catch_up`) first.
+- `set_housing_mode` mirrors the mode control: an owner mode dates the mortgage
+  balance to this month when it has no date; nothing else changes. In
+  first_buyer no mortgage paydown posts; a linked expense keeps its link and its
+  months come back as a catch-up when an owner mode returns, as in the app.
+- `set_bsu_used` with `used: true` sets the BSU to 0 and closes it (no tax
+  deduction, transfers or new goals to it); `used: false` removes only the mark.
+- Goals: `source: "savingsAccount"` needs `savingsAccountId`. As in the goal
+  dialog, a goal that leaves `manual` drops `manualCurrent` (a manual goal stores
+  0 when none is given), one that leaves `savingsAccount` drops the link, and
+  `deadline` / `notes` set to null (or `""`) are removed. A used BSU stays only on
+  a goal that already tracks it.
+- `set_history_month` is the history manager's month editor: the month starts
+  from its own record, else the nearest recorded month, else today's balances,
+  and is stored as entered by hand (`source: "manual"`) with the co-owners in
+  force then. Only months before this month. `delete_history_month` removes only
+  a month entered by hand; `clear_history` keeps only this month. The
+  net-worth figure the app recorded for a month is left as the app leaves it.
 - `set_co_owners` replaces the whole co-owner list of the current home (the shares
   must validate together). Home value and loan stay the full amounts; the user's
   share is what the co-owners leave. Stored snapshots are rewritten from each

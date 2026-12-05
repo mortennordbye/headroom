@@ -137,7 +137,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Savings & goals',
       description:
-        'Emergency-fund adequacy (both the total-fixed and essential-runway measures), buffer recommendation, and per-goal progress with pace/required-monthly.',
+        'Emergency-fund adequacy (both the total-fixed and essential-runway measures), buffer recommendation, and per-goal progress with pace/required-monthly. Each goal also has its stored savingsAccountId (source savingsAccount), manualCurrent (source manual) and notes.',
       inputSchema: {},
       annotations: { title: 'Savings & goals', ...readOnly },
     },
@@ -327,7 +327,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Mortgage',
       description:
-        'The mortgage the housing mode follows: loanKind "current" is a homeowner\'s real mortgage, "planned" is the loan being planned for a purchase (first-buyer / transitioning). Balance, rate, term, monthly payment, remaining interest and yearly amortization; for homeowners also payoff timeline, loan-to-value and purchase-vs-value metrics. Includes actual paydown vs plan from recorded snapshots. When transitioning, `current` is the loan still owed on the home being sold (balance, rate, remaining term, payment) and `planned` the purchase loan; both are null in the other modes.',
+        'The mortgage the housing mode follows: loanKind "current" is a homeowner\'s real mortgage, "planned" is the loan being planned for a purchase (first-buyer / transitioning). Balance, rate, term, monthly payment, remaining interest and yearly amortization; for homeowners also payoff timeline, loan-to-value and purchase-vs-value metrics. Includes actual paydown vs plan from recorded snapshots. When transitioning, `current` is the loan still owed on the home being sold (balance, rate, remaining term, payment) and `planned` the purchase loan; both are null in the other modes. sale (transitioning only, else null) has the sale and bridge-loan settings (update_transition) with the agent cost, net sale proceeds, your part of them and the bridge cost. currentLoan has the stored current-loan fields in every mode (account name, original loan amount, balance date, start month, fee), or null.',
       inputSchema: {},
       annotations: { title: 'Mortgage', ...readOnly },
     },
@@ -346,7 +346,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Housing & borrowing capacity',
       description:
-        'Borrowing capacity for a purchase, as the Bolig page\'s calculator computes it (5x income and 15% equity rules, stress test, the planned loan\'s rate and term), from live data with the user\'s manual overrides. Existing debt here is non-mortgage debt only: it sizes a purchase that replaces the current home. For room to borrow on top of the current mortgage, use get_overview debt.debtToIncome.borrowingHeadroom. Also the planned purchase and second-home / rental scenarios with their portfolio aggregate.',
+        'Borrowing capacity for a purchase, as the Bolig page\'s calculator computes it (5x income and 15% equity rules, stress test, the planned loan\'s rate and term), from live data with the user\'s manual overrides. Existing debt here is non-mortgage debt only: it sizes a purchase that replaces the current home. For room to borrow on top of the current mortgage, use get_overview debt.debtToIncome.borrowingHeadroom. Also the planned purchase and second-home / rental scenarios with their portfolio aggregate. borrowingCapacity.overrides are the stored overrides (set_capacity_overrides; null = derived).',
       inputSchema: {},
       annotations: { title: 'Housing & borrowing capacity', ...readOnly },
     },
@@ -441,7 +441,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Assets & debts',
       description:
-        'Every balance with its id: assets (incl. savings accounts), equity breakdown, debts, mortgage/loan settings, savingsTransfers (recurring transfers to savings), savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, and lastPostedMonth, the last month the automation posted), BSU room against the annual and lifetime caps (lifetimeBasis says whether it counts entered deposits or falls back to the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. `holdings` (null when no broker import exists) lists the imported portfolio positions with value, cost, gain, return % (of cost, cash left out), fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import: every figure is as of `importedAt`, the last import date, not a live price. Use the debt, savings-account, savings-transfer, savings-allocation and fixed-expense ids with the matching write tools.',
+        'Every balance with its id: assets (incl. savings accounts), equity breakdown, debts, mortgage/loan settings, savingsTransfers (recurring transfers to savings), savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, and lastPostedMonth, the last month the automation posted), BSU room against the annual and lifetime caps (lifetimeBasis says whether it counts entered deposits or falls back to the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. history lists every recorded month, newest first: recordedNetWorth (the figure the app saved that month) and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids set_history_month edits; null for a month with only a net-worth figure). assets.bsuUsed is true once the BSU is marked used (set_bsu_used). `holdings` (null when no broker import exists) lists the imported portfolio positions with value, cost, gain, return % (of cost, cash left out), fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import: every figure is as of `importedAt`, the last import date, not a live price. Use the debt, savings-account, savings-transfer, savings-allocation and fixed-expense ids with the matching write tools.',
       inputSchema: {},
       annotations: { title: 'Assets & debts', ...readOnly },
     },

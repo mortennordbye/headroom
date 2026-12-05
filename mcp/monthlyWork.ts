@@ -361,12 +361,35 @@ export const PENSION_POSTING_FIELDS = [
  * they post with the settings in force before the change.
  */
 export function assertPensionPostingsSettled(blob: ExportPayload, fields: object, month: string): void {
-  const given = PENSION_POSTING_FIELDS.filter((k) => (fields as Record<string, unknown>)[k] !== undefined);
+  assertPostingsSettled(blob, fields, PENSION_POSTING_FIELDS, ['pensionOtp', 'pensionIps'], month);
+}
+
+/** The fields of the housing and BSU tools that change what posts this month. */
+export const MORTGAGE_POSTING_FIELDS = ['rente', 'balance', 'balanceAsOf', 'houseDebt'] as const;
+
+/**
+ * Refuse a change to `postingFields` (the ones given in `fields`) while a
+ * posting is due for `month`: any rule due for one month, or a catch-up
+ * question waiting on one of `waitingKinds` ('any' = every kind). The app posts
+ * those when it opens, before a page can be touched, so they post with the
+ * data in force before the change. Shared by update_pension (pension rules),
+ * the mortgage writes (a balance, its date or the rate the paydown is priced
+ * at), set_housing_mode (the mode decides whether the mortgage posts and sizes
+ * a "rest" transfer) and set_bsu_used (a used BSU posts nothing).
+ */
+export function assertPostingsSettled(
+  blob: ExportPayload,
+  fields: object,
+  postingFields: readonly string[],
+  waitingKinds: readonly string[] | 'any',
+  month: string,
+): void {
+  const given = postingFields.filter((k) => (fields as Record<string, unknown>)[k] !== undefined);
   if (given.length === 0) return;
   const { rules, state } = automationInputs(blob, month);
   const { pending, immediate } = planMonthlyRun(rules, state, month, blob.automationEnabled ?? true);
-  const pensionWaits = pending.some((p) => p.targetKind === 'pensionOtp' || p.targetKind === 'pensionIps');
-  if (immediate.length > 0 || pensionWaits) {
-    throw new Error(`${given.join(', ')} can only change once this month's automatic postings are done: call run_monthly_work${pensionWaits ? ' and answer_catch_up' : ''} first`);
+  const waits = pending.some((p) => waitingKinds === 'any' || waitingKinds.includes(p.targetKind));
+  if (immediate.length > 0 || waits) {
+    throw new Error(`${given.join(', ')} can only change once this month's automatic postings are done: call run_monthly_work${waits ? ' and answer_catch_up' : ''} first`);
   }
 }

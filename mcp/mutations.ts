@@ -28,6 +28,10 @@
 //   as the payslip import does.
 // - setCoOwners also rewrites the co-owners stored in `balanceSnapshots`, as
 //   FinanceContext.setCoOwners does, so history shows the share in force each month.
+// - setHousingMode to an owner mode also dates the mortgage balance on
+//   `homeowner` when it has no date, as FinanceContext.changeHousingMode does.
+// - clearHistory empties both `netWorthHistory` and `balanceSnapshots` (all but
+//   the current month), as FinanceContext.clearHistory does.
 // - createPlanTransfers and syncPlanAmounts write both `savings` and
 //   `fixedExpenses`, as the savings plan panel's two buttons do.
 // - The monthly work (mcp/monthlyWork.ts) writes every slice the app's
@@ -62,6 +66,9 @@ import type {
   SavingDestinationKind,
   ExpenseDestinationKind,
   AllocationDestinationKind,
+  BalanceSnapshot,
+  HousingMode,
+  TransitionData,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
 import { birthYearFrom } from '../src/lib/profile';
@@ -81,7 +88,7 @@ import {
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
-import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
+import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import {
@@ -124,7 +131,14 @@ import { pensionAfterJobRemoved, changeOtpScheme, switchAutoPostOn } from '../sr
 import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
 import { IPS_MAX_DEDUCTION, TAX_YEAR } from '../src/lib/norwegianTax';
 import { activeJobBreakdown } from '../src/lib/salary';
-import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import {
+  DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
+} from '../src/lib/appDefaults';
+import { DEFAULT_CAPACITY_OVERRIDES, type CapacityOverrides } from '../src/lib/capacityOverrides';
+import {
+  nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
+} from '../src/lib/snapshots';
+import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { parseTableNumber, sanitizeTaxCard, type TaxCard, type PayPeriod } from '../src/lib/forskuddstrekk';
 
 // The app's own category list, so every category the UI offers is writable here.
@@ -157,53 +171,87 @@ export function setCategoryBudget(
   return [diff(`categoryBudgets.${args.category}`, before, args.amount)];
 }
 
+/** The goal dialog's fields; null (or '') clears deadline and notes. */
+export interface GoalFields {
+  name?: string;
+  target?: number;
+  source?: GoalSource;
+  /** The linked savings account, for source "savingsAccount". */
+  savingsAccountId?: string;
+  /** The current amount, for source "manual". */
+  manualCurrent?: number;
+  deadline?: string | null;
+  notes?: string | null;
+}
+
+/**
+ * Build the goal the dialog (GoalsSection) saves from `prev` and the given
+ * fields. Like the dialog it stores manualCurrent only for a manual goal (0 when
+ * none was given) and savingsAccountId only for an account goal, trims the name
+ * and notes, and drops an empty deadline or notes. A used BSU is offered only to
+ * a goal that already tracks it.
+ */
+function buildGoal(blob: ExportPayload, id: string, prev: Goal | undefined, f: GoalFields): Goal {
+  const name = (f.name ?? prev?.name ?? '').trim();
+  if (!name) throw new Error('name must not be blank');
+  const target = f.target ?? prev?.target ?? 0;
+  if (!Number.isFinite(target) || target < 0) throw new Error('target must be 0 or more');
+  const source = f.source ?? prev?.source ?? 'manual';
+  if (source === 'bsu' && blob.assets.bsuUsed && prev?.source !== 'bsu') {
+    throw new Error('the BSU is used (closed), so a goal cannot start tracking it');
+  }
+  if (f.manualCurrent !== undefined && source !== 'manual') throw new Error('manualCurrent is only for source "manual"');
+  if (f.savingsAccountId !== undefined && source !== 'savingsAccount') throw new Error('savingsAccountId is only for source "savingsAccount"');
+  let savingsAccountId: string | undefined;
+  if (source === 'savingsAccount') {
+    savingsAccountId = f.savingsAccountId ?? (prev?.source === 'savingsAccount' ? prev.savingsAccountId : undefined);
+    if (!savingsAccountId) throw new Error('source "savingsAccount" needs savingsAccountId');
+    const changed = f.savingsAccountId !== undefined || prev?.source !== 'savingsAccount';
+    if (changed && !(blob.assets.savingsAccounts ?? []).some((a) => a.id === savingsAccountId)) {
+      throw new Error(`no savings account with id "${savingsAccountId}"`);
+    }
+  }
+  const manualCurrent = f.manualCurrent ?? prev?.manualCurrent ?? 0;
+  if (source === 'manual' && (!Number.isFinite(manualCurrent) || manualCurrent < 0)) throw new Error('manualCurrent must be 0 or more');
+  const deadline = f.deadline === undefined ? prev?.deadline : f.deadline || undefined;
+  if (deadline !== undefined && !isValidYearMonth(deadline)) throw new Error("deadline must be 'YYYY-MM'");
+  const notes = (f.notes === undefined ? prev?.notes : f.notes ?? undefined)?.trim() || undefined;
+  return {
+    id,
+    name,
+    target,
+    source,
+    ...(savingsAccountId ? { savingsAccountId } : {}),
+    ...(source === 'manual' ? { manualCurrent } : {}),
+    ...(deadline ? { deadline } : {}),
+    ...(notes ? { notes } : {}),
+  };
+}
+
 export function addGoal(
   blob: ExportPayload,
-  args: {
-    id: string; // caller supplies the id (crypto.randomUUID) so this stays deterministic in tests
-    name: string;
-    target: number;
-    source?: GoalSource;
-    manualCurrent?: number;
-    deadline?: string;
-    notes?: string;
-  },
+  // The caller supplies the id (crypto.randomUUID) so this stays deterministic in tests.
+  args: GoalFields & { id: string; name: string; target: number },
 ): FieldChange[] {
-  const goal: Goal = {
-    id: args.id,
-    name: args.name,
-    target: args.target,
-    source: args.source ?? 'manual',
-    ...(args.manualCurrent != null ? { manualCurrent: args.manualCurrent } : {}),
-    ...(args.deadline ? { deadline: args.deadline } : {}),
-    ...(args.notes ? { notes: args.notes } : {}),
-  };
+  const { id, ...fields } = args;
+  const goal = buildGoal(blob, id, undefined, fields);
   blob.goals = [...(blob.goals ?? []), goal];
   return [diff(`goals[${goal.id}]`, null, goal)];
 }
 
-export function updateGoal(
-  blob: ExportPayload,
-  args: { id: string; name?: string; target?: number; manualCurrent?: number; deadline?: string; notes?: string },
-): FieldChange[] {
+export function updateGoal(blob: ExportPayload, args: GoalFields & { id: string }): FieldChange[] {
   const { id, ...fields } = args;
   // Replace the target element with a new object; never mutate the shared array's
   // element in place, so a caller's pre-mutation snapshot stays valid.
   const goals = [...(blob.goals ?? [])];
   const idx = goals.findIndex((g) => g.id === id);
   if (idx === -1) throw new Error(`no goal with id "${id}"`);
+  if (Object.values(fields).every((v) => v === undefined)) throw new Error('no goal fields provided');
   const before = goals[idx];
-  const after = { ...before };
-  const changes: FieldChange[] = [];
-  for (const [k, v] of Object.entries(fields)) {
-    if (v === undefined) continue;
-    const key = k as keyof Goal;
-    changes.push(diff(`goals[${id}].${k}`, before[key], v));
-    (after[key] as unknown) = v;
-  }
+  const after = buildGoal(blob, id, before, fields);
   goals[idx] = after;
   blob.goals = goals;
-  return changes;
+  return rowChanges('goals', id, before, after);
 }
 
 export const EXPENSE_DESTINATIONS: readonly ExpenseDestinationKind[] = ['mortgage', 'debt'];
@@ -1186,13 +1234,19 @@ export interface CurrentMortgageFields {
   balance?: number;
   termYears?: number;
   termMonths?: number;
+  originalLoanAmount?: number;
+  /** The loan's account name; stored trimmed, '' clears it. */
+  accountLabel?: string;
+  /** The month the balance is as of ('YYYY-MM'). */
+  balanceAsOf?: string;
 }
 
 /**
  * Update the current mortgage (the `homeowner` slice). The remaining term is
  * years + months and stamps the month it was entered, so it counts down; the
  * balance is written to assets.houseDebt and stamps its month, as the app's
- * updateAsset does.
+ * updateAsset does. A balanceAsOf in the same call is applied after that stamp,
+ * as when the page's two rows are edited one after the other.
  */
 export function updateCurrentMortgage(
   blob: ExportPayload,
@@ -1216,8 +1270,11 @@ export function updateCurrentMortgage(
     changes.push(diff('homeowner.notifiedRate', blob.homeowner.notifiedRate, undefined));
     changes.push(diff('homeowner.notifiedRateFrom', blob.homeowner.notifiedRateFrom, undefined));
   }
-  for (const key of ['rente', 'termingebyr', 'startDate'] as const) {
-    const v = args[key];
+  if (args.startDate !== undefined && !isValidYearMonth(args.startDate)) throw new Error("startDate must be 'YYYY-MM'");
+  if (args.balanceAsOf !== undefined && !isValidYearMonth(args.balanceAsOf)) throw new Error("balanceAsOf must be 'YYYY-MM'");
+  const fields = { ...args, ...(args.accountLabel !== undefined ? { accountLabel: args.accountLabel.trim() } : {}) };
+  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel'] as const) {
+    const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`homeowner.${key}`, before[key], v));
     (after[key] as unknown) = v;
@@ -1228,9 +1285,10 @@ export function updateCurrentMortgage(
     after.nedbetalingstid = years;
     after.nedbetalingstidAsOf = monthKey;
   }
-  if (balance !== undefined) {
-    changes.push(diff('homeowner.currentMortgageBalanceAsOf', before.currentMortgageBalanceAsOf, monthKey));
-    after.currentMortgageBalanceAsOf = monthKey;
+  const asOf = args.balanceAsOf ?? (balance !== undefined ? monthKey : undefined);
+  if (asOf !== undefined) {
+    changes.push(diff('homeowner.currentMortgageBalanceAsOf', before.currentMortgageBalanceAsOf, asOf));
+    after.currentMortgageBalanceAsOf = asOf;
   }
   if (changes.length === 0) throw new Error('no mortgage fields provided');
   blob.homeowner = after;
@@ -1275,6 +1333,244 @@ export function setCoOwners(blob: ExportPayload, args: { coOwners: unknown[] }):
       changes.push(diff(`balanceSnapshots.${month}.assets.coOwners`, before, after));
     }
     blob.balanceSnapshots = next;
+  }
+  return changes;
+}
+
+// ── Housing mode, sale and bridge costs, capacity overrides, BSU ────────────
+
+export const HOUSING_MODES: readonly HousingMode[] = ['first_buyer', 'homeowner', 'transitioning'];
+
+/**
+ * Switch the housing mode as the Bolig page's mode control does
+ * (FinanceContext.changeHousingMode): an owner mode stamps the mortgage
+ * balance's month on `homeowner` when it has none. Only the stamp of
+ * migrateMortgageBalance is applied: the stored blob may still hold the old
+ * duplicate balance fields, which the app's load reconciles with every slice
+ * at hand. The tool refuses it while a posting is due (assertPostingsSettled).
+ */
+export function setHousingMode(blob: ExportPayload, args: { mode: HousingMode }, monthKey = osloMonthKey()): FieldChange[] {
+  if (!HOUSING_MODES.includes(args.mode)) throw new Error(`mode must be one of ${HOUSING_MODES.join(', ')}`);
+  const before = blob.housingMode ?? 'first_buyer';
+  if (before === args.mode) return [];
+  const changes = [diff('housingMode', before, args.mode)];
+  blob.housingMode = args.mode;
+  const h = blob.homeowner ?? DEFAULT_HOMEOWNER;
+  if (args.mode !== 'first_buyer' && !isValidYearMonth(h.currentMortgageBalanceAsOf ?? '')) {
+    changes.push(diff('homeowner.currentMortgageBalanceAsOf', h.currentMortgageBalanceAsOf ?? null, monthKey));
+    blob.homeowner = { ...h, currentMortgageBalanceAsOf: monthKey };
+  }
+  return changes;
+}
+
+/** The sale and bridge-loan fields of `transition` (the Bolig page's selling mode). */
+export const TRANSITION_KEYS = [
+  'agentFeePercent', 'documentFee', 'otherSaleCosts', 'bridgeMonths', 'bridgeLoanRate', 'nextHomeOwnershipPct',
+] as const satisfies readonly (keyof TransitionData)[];
+export type TransitionKey = (typeof TRANSITION_KEYS)[number];
+
+/**
+ * Change the sale and bridge-loan inputs as the page's editors do: each is 0 or
+ * more, the share of the next home at most 100. The house value is
+ * update_asset's houseValue (mirrored here by the app). Touches only `transition`.
+ */
+export function updateTransition(blob: ExportPayload, fields: Partial<Record<TransitionKey, number>>): FieldChange[] {
+  const cur: TransitionData = { ...DEFAULT_TRANSITION, ...blob.transition };
+  const out: TransitionData = { ...(blob.transition ?? DEFAULT_TRANSITION) };
+  const changes: FieldChange[] = [];
+  for (const key of TRANSITION_KEYS) {
+    const v = fields[key];
+    if (v === undefined) continue;
+    const max = key === 'nextHomeOwnershipPct' ? 100 : Infinity;
+    if (!Number.isFinite(v) || v < 0 || v > max) throw new Error(`${key} must be ${max === 100 ? '0-100' : '0 or more'}`);
+    changes.push(diff(`transition.${key}`, cur[key] ?? null, v));
+    out[key] = v;
+  }
+  if (changes.length === 0) throw new Error('no transition fields provided');
+  blob.transition = out;
+  return changes;
+}
+
+/**
+ * Set or reset the borrowing-capacity overrides (the Låneevne rows): a number
+ * of 0 or more is the user's figure, null follows the value derived from the
+ * data. Touches only `capacityOverrides`, stored whole as the app holds it.
+ */
+export function setCapacityOverrides(
+  blob: ExportPayload,
+  fields: Partial<Record<keyof CapacityOverrides, number | null>>,
+): FieldChange[] {
+  const cur: CapacityOverrides = { ...DEFAULT_CAPACITY_OVERRIDES, ...blob.capacityOverrides };
+  const next = { ...cur };
+  const changes: FieldChange[] = [];
+  let given = false;
+  for (const key of Object.keys(DEFAULT_CAPACITY_OVERRIDES) as (keyof CapacityOverrides)[]) {
+    const v = fields[key];
+    if (v === undefined) continue;
+    given = true;
+    if (v !== null && (!Number.isFinite(v) || v < 0)) throw new Error(`${key} must be 0 or more, or null`);
+    if (v === cur[key]) continue;
+    changes.push(diff(`capacityOverrides.${key}`, cur[key], v));
+    next[key] = v;
+  }
+  if (!given) throw new Error('no capacity override fields provided');
+  if (changes.length > 0) blob.capacityOverrides = next;
+  return changes;
+}
+
+/**
+ * Mark the BSU used (withdrawn for a home) or undo it, as the asset page does
+ * (FinanceContext.setBsuUsed): used sets the balance to 0; undo only removes
+ * the mark. Touches only `assets`. The tool refuses it while a posting is due.
+ */
+export function setBsuUsed(blob: ExportPayload, args: { used: boolean }): FieldChange[] {
+  const { bsuUsed: wasUsed, ...rest } = blob.assets;
+  if (Boolean(wasUsed) === args.used) return [];
+  const changes = [diff('assets.bsuUsed', wasUsed ?? null, args.used || null)];
+  if (args.used) {
+    if (rest.bsu !== 0) changes.push(diff('assets.bsu', rest.bsu, 0));
+    blob.assets = { ...rest, bsu: 0, bsuUsed: true };
+  } else {
+    blob.assets = rest;
+  }
+  return changes;
+}
+
+// ── Balance history (the history manager) ───────────────────────────────────
+
+/** The balances the history manager's month editor has, all optional. */
+export interface HistoryMonthFields {
+  portfolio?: number;
+  houseValue?: number;
+  houseDebt?: number;
+  crypto?: number;
+  bsu?: number;
+  bufferAccount?: number;
+  otpBalance?: number;
+  ipsBalance?: number;
+  pkbBalance?: number;
+  /** Balances of the month's savings accounts, by id. */
+  savingsAccounts?: { id: string; balance: number }[];
+  /** Balances of the month's debts, by id. */
+  debts?: { id: string; balance: number }[];
+  assumptions?: { savingsTargetPercent?: number; growthReturnRate?: number; houseGrowthRate?: number };
+}
+
+export const HISTORY_NUMBER_KEYS = [
+  'portfolio', 'houseValue', 'houseDebt', 'crypto', 'bsu', 'bufferAccount', 'otpBalance', 'ipsBalance', 'pkbBalance',
+] as const satisfies readonly (keyof SnapshotBalances & keyof HistoryMonthFields)[];
+
+/** A stored month as the history manager shows it: source, net worth and the editor's balances. */
+export function historyMonthSummary(snap: BalanceSnapshot) {
+  const b = snapshotBalances(snap, { savingsTargetPercent: 0, growthReturnRate: 0, houseGrowthRate: 0 });
+  return {
+    source: snap.source === 'manual' ? 'manual' as const : 'auto' as const,
+    netWorth: Math.round(netWorthFromSnapshot(snap)),
+    ...Object.fromEntries(HISTORY_NUMBER_KEYS.map((k) => [k, b[k]])) as Record<(typeof HISTORY_NUMBER_KEYS)[number], number>,
+    savingsAccounts: b.savingsAccounts.map((s) => ({ id: s.id, name: s.name, balance: s.balance })),
+    debts: b.debts.map((d) => ({ id: d.id, name: d.name, balance: d.balance })),
+    assumptions: snap.assumptions ?? null,
+  };
+}
+
+function requirePastMonth(month: string, nowKey: string): void {
+  if (!isValidYearMonth(month)) throw new Error("month must be 'YYYY-MM'");
+  if (month >= nowKey) throw new Error(`only a month before ${nowKey} can be edited; this month is recorded from today's balances`);
+}
+
+/**
+ * Backfill or correct one past month, as the history manager's month editor
+ * does (HistoryManagerModal + setManualSnapshot). The editor starts from the
+ * month's own snapshot, else the nearest recorded month (older first), else
+ * today's state; the given balances replace its values and the rest keep them.
+ * The month is stored with source 'manual' (so it can be deleted later), the
+ * mortgage balance dated to the month, the house value mirrored into
+ * `transition`, and the co-owners in force that month. Assumptions are stored
+ * only when the base recorded them or one is changed. Only
+ * `balanceSnapshots[month]` changes; `netWorthHistory` is left as the app leaves it.
+ */
+export function setHistoryMonth(
+  blob: ExportPayload,
+  args: HistoryMonthFields & { month: string },
+  nowKey = osloMonthKey(),
+): FieldChange[] {
+  const { month } = args;
+  requirePastMonth(month, nowKey);
+  const view = loadedState(blob, nowKey);
+  const snapshots = view.balanceSnapshots ?? {};
+  const live = {
+    savingsTargetPercent: view.savingsTargetPercent ?? DEFAULT_SAVINGS_TARGET_PCT,
+    growthReturnRate: view.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
+    houseGrowthRate: view.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
+  };
+  const base: BalanceSnapshot = snapshots[month] ?? nearestSnapshot(snapshots, month) ?? {
+    assets: view.assets!, loan: view.loan!, pension: view.pension!, homeowner: view.homeowner!, transition: view.transition!,
+    housingMode: view.housingMode!, debts: view.debts!, fixedExpenses: view.fixedExpenses!, categoryBudgets: view.categoryBudgets!,
+    assumptions: live, v: 2, source: 'manual',
+  };
+  const initial = snapshotBalances(base, live);
+  const assumptions = definedOnly(args.assumptions);
+  for (const [k, v] of Object.entries(assumptions)) {
+    if (!Number.isFinite(v)) throw new Error(`assumptions.${k} must be a finite number`);
+  }
+  const edited: SnapshotBalances = { ...initial, assumptions: { ...initial.assumptions!, ...assumptions } };
+  for (const key of HISTORY_NUMBER_KEYS) {
+    const v = args[key];
+    if (v === undefined) continue;
+    if (!Number.isFinite(v)) throw new Error(`${key} must be a finite number`);
+    edited[key] = v;
+  }
+  const patchRows = <T extends { id: string; balance: number }>(rows: T[], given: { id: string; balance: number }[] | undefined, what: string): T[] => {
+    let out = rows;
+    for (const g of given ?? []) {
+      if (!out.some((r) => r.id === g.id)) throw new Error(`no ${what} with id "${g.id}" in ${month} (see get_assets_and_debts history)`);
+      if (!Number.isFinite(g.balance)) throw new Error(`${what} balance must be a finite number`);
+      out = out.map((r) => (r.id === g.id ? { ...r, balance: g.balance } : r));
+    }
+    return out;
+  };
+  edited.savingsAccounts = patchRows(initial.savingsAccounts, args.savingsAccounts, 'savings account');
+  edited.debts = patchRows(initial.debts, args.debts, 'debt');
+  const balances = { ...edited, assumptions: assumptionsToSave(base, initial, edited) };
+  const coOwners = snapshotCoOwners(view.assets?.coOwners, month);
+  // As the app stores it: JSON, so no undefined values.
+  const snap = JSON.parse(JSON.stringify({ ...buildManualSnapshot(base, balances, month, coOwners), source: 'manual', v: 2 })) as BalanceSnapshot;
+  const before = blob.balanceSnapshots?.[month];
+  blob.balanceSnapshots = { ...blob.balanceSnapshots, [month]: snap };
+  return [diff(`balanceSnapshots.${month}`, before ? historyMonthSummary(before) : null, historyMonthSummary(snap))];
+}
+
+/** Delete a month entered by hand, as the history manager does; recorded months stay. */
+export function deleteHistoryMonth(blob: ExportPayload, args: { month: string }, nowKey = osloMonthKey()): FieldChange[] {
+  requirePastMonth(args.month, nowKey);
+  const snap = blob.balanceSnapshots?.[args.month];
+  if (!snap) throw new Error(`no stored month ${args.month}`);
+  if (snap.source !== 'manual') {
+    throw new Error(`${args.month} was recorded by the app, not entered by hand; only a month entered by hand can be deleted (correct it with set_history_month)`);
+  }
+  const { [args.month]: _gone, ...rest } = blob.balanceSnapshots!;
+  blob.balanceSnapshots = rest;
+  return [diff(`balanceSnapshots.${args.month}`, historyMonthSummary(snap), null)];
+}
+
+/**
+ * The history manager's "clear history": every recorded month goes from
+ * `netWorthHistory` and `balanceSnapshots` except the current one, as
+ * FinanceContext.clearHistory does.
+ */
+export function clearHistory(blob: ExportPayload, nowKey = osloMonthKey()): FieldChange[] {
+  const changes: FieldChange[] = [];
+  const nw = blob.netWorthHistory ?? {};
+  const nwGone = Object.keys(nw).filter((m) => m !== nowKey).sort();
+  if (nwGone.length > 0) {
+    changes.push(diff('netWorthHistory', nwGone, nowKey in nw ? [nowKey] : []));
+    blob.netWorthHistory = nowKey in nw ? { [nowKey]: nw[nowKey] } : {};
+  }
+  const snaps = blob.balanceSnapshots ?? {};
+  const snapGone = Object.keys(snaps).filter((m) => m !== nowKey).sort();
+  if (snapGone.length > 0) {
+    changes.push(diff('balanceSnapshots', snapGone, snaps[nowKey] ? [nowKey] : []));
+    blob.balanceSnapshots = snaps[nowKey] ? { [nowKey]: snaps[nowKey] } : {};
   }
   return changes;
 }

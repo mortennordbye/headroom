@@ -958,3 +958,119 @@ describe('monthly work through the MCP protocol', () => {
     expect(stored.savings[0].lastPostedMonth).toBe(addMonthsKey(osloMonthKey(), -1));
   });
 });
+
+describe('housing, goal and history tools through the MCP protocol', () => {
+  let mcp: Client;
+
+  beforeAll(async () => {
+    const { createServer } = await import('./createServer'); // after HEADROOM_URL is set
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createServer().server.connect(serverSide);
+    mcp = new Client({ name: 'test', version: '1.0.0' });
+    await mcp.connect(clientSide);
+  });
+
+  afterAll(async () => {
+    await mcp?.close();
+  });
+
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  }
+
+  async function store(edit: (b: ExportPayload) => void): Promise<ExportPayload> {
+    const blob = await getBlob();
+    edit(blob);
+    const res = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(blob),
+    });
+    if (!res.ok) throw new Error(`store failed (${res.status})`);
+    return getBlob();
+  }
+
+  it('the Bolig page writes are read back by get_mortgage and get_housing, and each undo reverts one', async () => {
+    const before = await getBlob();
+    const r1 = await call<{ rev: number }>('update_current_mortgage', { originalLoanAmount: 3100000, accountLabel: 'Boliglån', balanceAsOf: '2026-05' });
+    const r2 = await call<{ rev: number }>('set_housing_mode', { mode: 'transitioning' });
+    const r3 = await call<{ rev: number }>('update_transition', { agentFeePercent: 2, bridgeMonths: 4 });
+    const r4 = await call<{ rev: number }>('set_capacity_overrides', { arslonn: 800000 });
+    const m = await call<{ currentLoan: object; sale: { settings: object; bridgeCost: number } }>('get_mortgage');
+    expect(m.currentLoan).toMatchObject({ originalLoanAmount: 3100000, accountLabel: 'Boliglån', balanceAsOf: '2026-05' });
+    expect(m.sale.settings).toMatchObject({ agentFeePercent: 2, bridgeMonths: 4 });
+    expect(m.sale.bridgeCost).toBeGreaterThan(0);
+    const h = await call<{ housingMode: string; borrowingCapacity: { inputs: { grossAnnualIncome: number; overridden: { income: boolean } }; overrides: object } }>('get_housing');
+    expect(h.housingMode).toBe('transitioning');
+    expect(h.borrowingCapacity.inputs).toMatchObject({ grossAnnualIncome: 800000, overridden: { income: true } });
+    expect(h.borrowingCapacity.overrides).toEqual({ arslonn: 800000, gjeld: null, egenkapital: null });
+    await expect(call('update_transition', { nextHomeOwnershipPct: 101 })).rejects.toThrow();
+    for (const r of [r4, r3, r2, r1]) await call('undo_change', { rev: r.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('a goal linked to a savings account, with notes cleared, is read back by get_savings_and_goals', async () => {
+    const before = await getBlob();
+    type GoalsRead = { goals: { id: string; name: string; savingsAccountId: string | null; current: number; notes: string | null; deadline: string | null }[] };
+    const r1 = await call<{ rev: number }>('add_goal', { name: 'Car', target: 250000, source: 'savingsAccount', savingsAccountId: 's1', deadline: '2027-01', notes: 'new car' });
+    const car = (await call<GoalsRead>('get_savings_and_goals')).goals.find((g) => g.name === 'Car')!;
+    expect(car).toMatchObject({ savingsAccountId: 's1', current: 80000, notes: 'new car', deadline: '2027-01' });
+    const r2 = await call<{ rev: number }>('update_goal', { id: car.id, notes: null, deadline: null });
+    expect((await call<GoalsRead>('get_savings_and_goals')).goals.find((g) => g.id === car.id)).toMatchObject({ notes: null, deadline: null });
+    await expect(call('add_goal', { name: 'X', target: 1, source: 'savingsAccount', savingsAccountId: 'nope' })).rejects.toThrow(/no savings account/);
+    await call('undo_change', { rev: r2.rev });
+    await call('undo_change', { rev: r1.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('set_bsu_used marks the BSU used and closed; a new BSU goal is then refused', async () => {
+    await call('set_bsu_used', { used: true });
+    const read = await call<{ assets: { bsu: number; bsuUsed?: boolean } }>('get_assets_and_debts');
+    expect(read.assets).toMatchObject({ bsu: 0, bsuUsed: true });
+    await expect(call('add_goal', { name: 'BSU', target: 1, source: 'bsu' })).rejects.toThrow(/BSU is used/);
+    await call('set_bsu_used', { used: false });
+    expect((await getBlob()).assets).toEqual({ ...fullFixture().assets, bsu: 0 });
+  });
+
+  type HistoryRead = { history: { month: string; recordedNetWorth: number | null; snapshot: { source: string; portfolio: number } | null }[] };
+
+  it('a past month is backfilled, corrected, listed in history and deleted; this month is refused', async () => {
+    const before = await getBlob();
+    await call('set_history_month', { month: '2026-05', portfolio: 480000 });
+    await call('set_history_month', { month: '2026-05', bsu: 25000 });
+    const read = await call<HistoryRead>('get_assets_and_debts');
+    expect(read.history.find((h) => h.month === '2026-05')).toMatchObject({ recordedNetWorth: 2130000, snapshot: { source: 'manual', portfolio: 480000, bsu: 25000 } });
+    expect(read.history.find((h) => h.month === '2026-04')).toEqual({ month: '2026-04', recordedNetWorth: 2100000, snapshot: null });
+    await expect(call('set_history_month', { month: osloMonthKey() })).rejects.toThrow(/before/);
+    await call('delete_history_month', { month: '2026-05' });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('clear_history keeps only this month, and undo brings the rest back', async () => {
+    const before = await getBlob();
+    const r = await call<{ rev: number }>('clear_history');
+    const stored = await getBlob();
+    expect(stored.netWorthHistory).toEqual({});
+    expect(stored.balanceSnapshots).toEqual({});
+    await call('undo_change', { rev: r.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('a due mortgage paydown blocks the balance and the mode until run_monthly_work posts it', async () => {
+    await store((b) => {
+      b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1' ? { ...e, destinationKind: 'mortgage' as const, lastPostedMonth: addMonthsKey(osloMonthKey(), -1) } : e));
+    });
+    await expect(call('update_current_mortgage', { balance: 2400000 })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_asset', { houseDebt: 2400000 })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('set_housing_mode', { mode: 'first_buyer' })).rejects.toThrow(/run_monthly_work/);
+    await call('update_current_mortgage', { accountLabel: 'Boliglån ung' });
+    await call('run_monthly_work');
+    await call('update_current_mortgage', { balance: 2400000 });
+    await call('set_housing_mode', { mode: 'first_buyer' });
+    const stored = await getBlob();
+    expect(stored.assets.houseDebt).toBe(2400000);
+    expect(stored.housingMode).toBe('first_buyer');
+  });
+});
