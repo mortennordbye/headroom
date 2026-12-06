@@ -8,6 +8,7 @@
 import type {
   ExportPayload,
   Assets,
+  FixedExpense,
   Goal,
   DailyTransaction,
   Pension,
@@ -314,6 +315,12 @@ export function monthBudgetView(blob: ExportPayload, monthKey: string, nowKey = 
     monthKey, nowKey, income,
   );
   const contributions = savingsContributionTotal(savings);
+  // The month's plan before any adjustment (FinanceContext `planViewSavings`):
+  // a recorded month's savings as captured, else today's plan resolved.
+  const planSavings = fromSnapshot
+    ? snapshots[monthKey].savings ?? []
+    : resolveSavingsAmounts(blob.savings ?? [], pool, target, planPaydown, blob.assets.savingsAccounts ?? []);
+  const planContributions = savingsContributionTotal(planSavings);
   const fixedTotal = fixed.reduce((s, e) => s + e.amount, 0);
   return {
     fixed,
@@ -324,6 +331,7 @@ export function monthBudgetView(blob: ExportPayload, monthKey: string, nowKey = 
     monthSaving,
     planPaydown,
     contributions,
+    planContributions,
     fixedTotal,
     totalFixed: fixedTotal + contributions,
   };
@@ -457,8 +465,8 @@ function seasonalConfig(blob: ExportPayload, monthKey: string) {
     : null;
 }
 
-/** The equity-building part of the paydown expenses. Mirrors FinanceContext `paydownPrincipal`. */
-function paydownPrincipal(blob: ExportPayload, monthKey: string): number {
+/** The equity-building part of the month's paydown expenses (`fixed`). Mirrors FinanceContext `paydownPrincipal`. */
+function paydownPrincipal(blob: ExportPayload, monthKey: string, fixed: FixedExpense[]): number {
   const state = buildAutomationState({
     assets: blob.assets,
     pension: { ...DEFAULT_PENSION, ...blob.pension },
@@ -466,7 +474,7 @@ function paydownPrincipal(blob: ExportPayload, monthKey: string): number {
     housingMode: blob.housingMode ?? 'first_buyer',
     mortgage: mortgageOwed(blob, monthKey),
   });
-  return monthlyPaydownPrincipal(blob.fixedExpenses ?? [], state, monthKey, blob.savingsAllocations);
+  return monthlyPaydownPrincipal(fixed, state, monthKey, blob.savingsAllocations);
 }
 
 /**
@@ -474,9 +482,14 @@ function paydownPrincipal(blob: ExportPayload, monthKey: string): number {
  * planned fixed expenses only, measured against the target restated as a share
  * of income (the stored percent is a share of what's left after expenses).
  */
-function savingsRateHealth(blob: ExportPayload, monthKey: string, v: ReturnType<typeof savingsView>) {
+function savingsRateHealth(
+  blob: ExportPayload,
+  monthKey: string,
+  v: Pick<ReturnType<typeof savingsView>, 'income' | 'fixedTotal' | 'planContributions' | 'planPaydown' | 'target'>,
+  fixed: FixedExpense[] = blob.fixedExpenses ?? [],
+) {
   const months = lastNMonthKeys(monthAnchor(monthKey), 12);
-  const principal = paydownPrincipal(blob, monthKey);
+  const principal = paydownPrincipal(blob, monthKey, fixed);
   const targetRateOfIncomePct = targetRateOfIncome({
     income: v.income,
     fixedTotal: v.fixedTotal,
@@ -490,7 +503,6 @@ function savingsRateHealth(blob: ExportPayload, monthKey: string, v: ReturnType<
 }
 
 export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), nowKey = osloMonthKey()) {
-  const v = savingsView(blob, monthKey);
   // The plan figures for the month on screen: a recorded past month reads its
   // own fixed expenses and savings, as `budgetMonth`'s canSpend does.
   const m = monthBudgetView(blob, monthKey, nowKey);
@@ -511,8 +523,7 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), no
     fixedFor,
     savings,
   );
-  // Health is a trailing measure against today's plan, so it keeps the live view.
-  const health = savingsRateHealth(blob, monthKey, v);
+  const health = savingsRateHealth(blob, monthKey, m, m.fixed);
   return {
     monthKey,
     monthlyNetIncome: income,

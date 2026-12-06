@@ -1209,6 +1209,21 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(june.monthlySavings).toBe(2000);
   });
 
+  it('budget summary measures a recorded past month\'s savings-rate health against that month\'s plan', () => {
+    const b = fullFixture();
+    b.balanceSnapshots = {
+      ...b.balanceSnapshots,
+      '2026-05': { ...b.balanceSnapshots!['2026-06'], fixedExpenses: [b.fixedExpenses[0]], savings: [] },
+    };
+    const may = derive.budgetSummary(b, '2026-05', MONTH);
+    // The same month seen live with the list and plan it recorded gives the same health.
+    const asLive = derive.budgetSummary({ ...b, fixedExpenses: [b.fixedExpenses[0]], savings: [] }, '2026-05', '2026-05');
+    expect(may.savingsRateTargetOfIncomePct).toBe(asLive.savingsRateTargetOfIncomePct);
+    expect(may.savingsRate).toEqual(asLive.savingsRate);
+    // Today's plan would give another target.
+    expect(may.savingsRateTargetOfIncomePct).not.toBe(derive.budgetSummary(b, MONTH, MONTH).savingsRateTargetOfIncomePct);
+  });
+
   it('budget and year review charge each month its own savings', () => {
     const b = fullFixture();
     // May was adjusted down to 500 kr; June follows the 2 000 kr plan.

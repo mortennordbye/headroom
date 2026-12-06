@@ -269,8 +269,8 @@ in git and the CHANGELOG, not here.
   **Why deferred**: each needs its own small change, and (2) and (3) add persisted state.
   **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) and (3) need a
   plan picture; (4) is a check of each other UI edit dialog against `mcp/tools/write.ts`, with
-  tests. **Where**: `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
-  `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
+  tests. **Where**: `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`,
+  `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
 - **Run the monthly work on the server every morning.** `run_monthly_work` (MCP) does the work the
   app does when it is opened (categories, this month's automatic transfers, snapshots), but only
   when an assistant calls it. If nobody opens the app or asks, a month's transfers wait. **Why
