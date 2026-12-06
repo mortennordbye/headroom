@@ -261,6 +261,23 @@ describe('derive (pure, no server)', () => {
     expect(derive.assetsAndDebts(flagged).debts?.find((d) => d.id === 'dx')?.minPaymentUnknown).toBe(true);
   });
 
+  it('debt: a raw blob debt with no payment stored reads as unknown, a linked one does not', () => {
+    // The MCP reads the blob without sanitizePayload, so minPayment can be absent.
+    const raw = { ...blob, debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5 }] } as unknown as ExportPayload;
+    expect(derive.debtAnalysis(raw, 0, 'avalanche', MONTH).debts[0]).toMatchObject({ monthlyPayment: 0, minPaymentUnknown: true });
+    expect(derive.whatIfExtraDebtPayment(raw, 'dx', 1000).debt.minPaymentUnknown).toBe(true);
+    expect(derive.assetsAndDebts(raw).debts?.[0].minPaymentUnknown).toBe(true);
+    // A linked fixed expense pays it: known everywhere, at the linked amount.
+    const linked = {
+      ...raw,
+      debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5, minPaymentUnknown: true }],
+      fixedExpenses: [...blob.fixedExpenses, { id: 'pay-dx', name: 'Loan payment', amount: 1500, type: 'fixed', destinationKind: 'debt', debtId: 'dx' }],
+    } as unknown as ExportPayload;
+    expect(derive.debtAnalysis(linked, 0, 'avalanche', MONTH).debts[0]).toMatchObject({ monthlyPayment: 1500, minPaymentUnknown: false });
+    expect(derive.whatIfExtraDebtPayment(linked, 'dx', 1000).debt.minPaymentUnknown).toBe(false);
+    expect(derive.assetsAndDebts(linked).debts?.[0].minPaymentUnknown).toBeUndefined();
+  });
+
   it('savings & goals: exposes both emergency-fund measures and goal progress', () => {
     const g = derive.savingsAndGoals(blob, MONTH);
     expect(g.emergencyFund.vsEssentialRunway.monthsCovered).toBeCloseTo(120000 / 15200, 4);

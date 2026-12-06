@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import SmartRecommendations from '../components/SmartRecommendations';
 import SpendVsPlan from '../components/SpendVsPlan';
-import { totalMinPayments, paymentUnknown } from '../lib/debt';
+import { debtServiceLine } from '../lib/debt';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
@@ -168,6 +168,7 @@ const BudgetPage: React.FC = () => {
     fixedExpensesFromSnapshot,
     setFixedExpenses,
     debts,
+    savingsAllocations,
     assets,
     housingMode,
     reconciliation,
@@ -245,9 +246,8 @@ const BudgetPage: React.FC = () => {
 
   // Informational only — not folded into totalFixedExpenses (which drives budget
   // math); surfaces the monthly minimum debt service alongside fixed costs.
-  const totalMonthlyDebtService = totalMinPayments(debts);
-  // A counted debt whose payment was never entered adds 0, so say so on the line.
-  const debtServiceUnknown = debts.some(paymentUnknown);
+  // A counted debt whose payment was never entered adds 0, so the line says so.
+  const debtService = debtServiceLine(debts, fixedExpenses, savingsAllocations);
   // Group the fixed-expense list by type so each category (Fast / Variabel /
   // Abonnement / Forsikring) reads as its own labelled block. Every expense is
   // still shown; only the visual grouping changes. Untyped legacy rows fall into
@@ -935,13 +935,13 @@ const BudgetPage: React.FC = () => {
                 <span className="font-mono">{formatCurrency(planPaydown)}</span>
               </div>
             )}
-            {(totalMonthlyDebtService > 0 || debtServiceUnknown) && (
+            {debtService.show && (
               <div className="flex justify-between items-baseline text-[12px]" style={{ color: 'var(--text-3)' }}>
                 <span className="flex flex-col">
                   {t.debtServiceMonthly}
-                  {debtServiceUnknown && <span style={{ color: 'var(--warning)' }}>{t.debtServiceUnknown}</span>}
+                  {debtService.paymentUnknown && <span style={{ color: 'var(--warning)' }}>{t.debtServiceUnknown}</span>}
                 </span>
-                <span className="font-mono">{formatCurrency(totalMonthlyDebtService)}</span>
+                <span className="font-mono">{formatCurrency(debtService.total)}</span>
               </div>
             )}
           </div>

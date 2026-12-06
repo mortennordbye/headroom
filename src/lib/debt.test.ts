@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amortize, planPayoff, formatMonths, sumDebtByType, lendingDebtTotal, creditFrameBreakdown, calcDebtBalanceByYear, debtPaydownVsPlan, extraPaymentSavings, withLinkedPayments, totalMinPayments, paymentUnknown, clearPaymentUnknown, finiteDebt } from './debt';
+import { amortize, planPayoff, formatMonths, sumDebtByType, lendingDebtTotal, creditFrameBreakdown, calcDebtBalanceByYear, debtPaydownVsPlan, extraPaymentSavings, withLinkedPayments, totalMinPayments, paymentUnknown, clearPaymentUnknown, finiteDebt, debtServiceLine } from './debt';
 import { calcMonthlyPayment } from './calculations';
 import { translations } from '../i18n/translations';
 import type { Debt, BalanceSnapshot, FixedExpense } from '../context/FinanceContext';
@@ -467,6 +467,33 @@ describe('totalMinPayments', () => {
 });
 
 describe('unknown payment', () => {
+  it('reads a payment missing from an unsanitized blob as unknown', () => {
+    const raw = { ...debt(), minPayment: undefined } as unknown as Debt;
+    expect(paymentUnknown(raw)).toBe(true);
+    expect(paymentUnknown({ ...raw, revolving: true })).toBe(false);
+  });
+
+  it('a linked expense is the payment, so the mark goes', () => {
+    const link: FixedExpense = { id: 'e', name: 'Avdrag', amount: 2_000, destinationKind: 'debt', debtId: 'd' };
+    const flagged = debt({ id: 'd', minPayment: 0, minPaymentUnknown: true });
+    const [paid] = withLinkedPayments([flagged], [link]);
+    expect(paid.minPayment).toBe(2_000);
+    expect(paymentUnknown(paid)).toBe(false);
+    const raw = { ...debt({ id: 'd' }), minPayment: undefined } as unknown as Debt;
+    expect(paymentUnknown(withLinkedPayments([raw], [link])[0])).toBe(false);
+    // A paused expense pays nothing, so the mark stays.
+    expect(paymentUnknown(withLinkedPayments([flagged], [{ ...link, automationPaused: true }])[0])).toBe(true);
+  });
+
+  it('the Budget debt-service line shows at a 0 total when a payment is unknown', () => {
+    const flagged = debt({ id: 'd', minPayment: 0, minPaymentUnknown: true });
+    expect(debtServiceLine([flagged], [])).toEqual({ total: 0, paymentUnknown: true, show: true });
+    expect(debtServiceLine([debt({ minPayment: 0 })], [])).toEqual({ total: 0, paymentUnknown: false, show: false });
+    expect(debtServiceLine([debt({ minPayment: 1500 })], [])).toEqual({ total: 1500, paymentUnknown: false, show: true });
+    const link = { id: 'e', name: 'Avdrag', amount: 2_000, destinationKind: 'debt', debtId: 'd' } as FixedExpense;
+    expect(debtServiceLine([flagged], [link]).paymentUnknown).toBe(false);
+  });
+
   it('reads the mark, but not on a revolving line', () => {
     expect(paymentUnknown(debt({ minPaymentUnknown: true }))).toBe(true);
     expect(paymentUnknown(debt())).toBe(false);

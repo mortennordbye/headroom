@@ -12,6 +12,7 @@ import type {
   DailyTransaction,
   Pension,
   TransitionData,
+  Debt,
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
@@ -28,7 +29,7 @@ import {
   calcMonthlyPayment,
   calcTransitionNewLoan,
 } from '../src/lib/calculations';
-import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, type PayoffStrategy } from '../src/lib/debt';
+import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, type PayoffStrategy } from '../src/lib/debt';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
@@ -596,14 +597,15 @@ export function debtAnalysis(
     totalBalance: Math.round(totalNonMortgageDebt(blob)),
     // Each debt as the plan pays it (linked expenses included). minPaymentUnknown:
     // no payment was ever entered, so its 0 stands in for an unknown amount.
-    debts: debts.map(finiteDebt).map((d) => ({
+    debts: debts.map((d) => ({
       id: d.id,
       name: d.name,
       type: d.type,
-      balance: d.balance,
-      rate: d.rate,
-      monthlyPayment: d.minPayment,
+      balance: finiteDebt(d).balance,
+      rate: finiteDebt(d).rate,
+      monthlyPayment: finiteDebt(d).minPayment,
       revolving: d.revolving === true,
+      // Read before finiteDebt fills a missing payment with 0.
       minPaymentUnknown: paymentUnknown(d),
     })),
     baseline,
@@ -746,7 +748,7 @@ export function whatIfExtraDebtPayment(
   // The linked expenses' payment (never under the minimum); the extra goes on top.
   const basePayment = debt.minPayment;
   return {
-    debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate, minPaymentUnknown: paymentUnknown(debt) },
+    debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate, minPaymentUnknown: paymentUnknown(found) },
     ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly),
   };
 }
@@ -1404,6 +1406,19 @@ function balanceHistory(blob: ExportPayload) {
   }));
 }
 
+/**
+ * The stored debts, with minPaymentUnknown as get_debt_analysis reads it: set on
+ * a debt with no entered payment (marked, or none stored) that no linked fixed
+ * expense pays, and left off every other debt.
+ */
+function debtsWithPaymentFlag(blob: ExportPayload): Debt[] {
+  const debts = blob.debts ?? [];
+  const unknown = new Set(
+    withLinkedPayments(debts, blob.fixedExpenses ?? [], blob.savingsAllocations).filter(paymentUnknown).map((d) => d.id),
+  );
+  return debts.map((d) => (unknown.has(d.id) ? { ...d, minPaymentUnknown: true } : clearPaymentUnknown(d)));
+}
+
 /** Every balance with its id, for the write tools, plus recent snapshots and wealth tax. */
 export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
   const eq = computeEquityBreakdown(blob.assets, monthKey);
@@ -1415,7 +1430,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     bsuRoom: bsuStatus(blob.assets.bsu, blob.balanceSnapshots ?? {}, yearOf(monthKey), blob.assets.bsuTotalDeposited),
     equityBreakdown: eq,
     netWorth: Math.round(netWorth(blob, monthKey)),
-    debts: blob.debts ?? [],
+    debts: debtsWithPaymentFlag(blob),
     mortgage: { housingMode: blob.housingMode ?? 'first_buyer', homeowner: blob.homeowner ?? null, loan: blob.loan ?? null },
     savingsTransfers: blob.savings ?? [],
     // The plan that splits the savings target (ids for the savings-allocation tools).

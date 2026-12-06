@@ -84,7 +84,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     { key: 'balance', label: d.balance, type: 'number', value: val.balance != null ? String(val.balance) : '' },
     { key: 'revolving', label: d.revolvingLabel, type: 'select', value: val.revolving ? 'yes' : 'no', options: revolvingOptions },
     { key: 'rate', label: d.rate, type: 'number', value: val.rate != null ? String(val.rate) : '' },
-    { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null ? String(val.minPayment) : '' },
+    { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '' },
     // Credit frame — only meaningful for a card / revolving line. The lending-rule
     // debt (gjeldsgrad) counts the full frame, so record it to size headroom right.
     {
@@ -179,7 +179,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       <span className="w-[7px] h-[7px] rounded-[2px] shrink-0" style={{ background: DEBT_TYPE_COLOR[debt.type] }} />
                       <span className="text-[13px] font-medium text-[var(--text-1)] truncate">{debt.name}</span>
                       <span className="text-[10px] uppercase tracking-wider shrink-0" style={{ color: 'var(--text-3)' }}>{d.types[debt.type]}</span>
-                      {paymentUnknown(debt) && (
+                      {paymentUnknown(paidDebts[i]) && (
                         <span title={d.paymentUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.paymentUnknown}</DeltaChip></span>
                       )}
                     </div>

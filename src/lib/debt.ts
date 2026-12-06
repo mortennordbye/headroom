@@ -263,14 +263,19 @@ export function withLinkedPayments(
     const paid = linked.get(d.id);
     const plus = extra.get(d.id) ?? 0;
     if (!paid && !plus) return d;
-    return { ...d, minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus };
+    const paidDebt = { ...d, minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus };
+    // A linked expense is the payment, so it is no longer unknown. A plan paydown
+    // alone comes on top of the instalment and says nothing about it.
+    return paid ? clearPaymentUnknown(paidDebt) : paidDebt;
   });
 }
 
 /** True when the debt's payment was never entered, so its 0 stands in for an
- *  unknown amount. A revolving line is paid in full and has no payment to miss. */
+ *  unknown amount: the load marked it, or (in a blob read without
+ *  `sanitizePayload`, as the MCP does) the payment is not a finite number. A
+ *  revolving line is paid in full and has no payment to miss. */
 export function paymentUnknown(d: Debt): boolean {
-  return d.minPaymentUnknown === true && !d.revolving;
+  return !d.revolving && (d.minPaymentUnknown === true || !Number.isFinite(d.minPayment));
 }
 
 /** The debt without the unknown-payment mark, for when a payment is saved. */
@@ -283,6 +288,19 @@ export function clearPaymentUnknown(d: Debt): Debt {
  *  for callers that read a stored blob without `sanitizePayload` (the MCP). */
 export function finiteDebt(d: Debt): Debt {
   return { ...d, balance: finite(d.balance), rate: finite(d.rate), minPayment: finite(d.minPayment) };
+}
+
+/** The Budget debt-service line: the summed minimums, whether a debt in it has
+ *  an unknown payment (after linked expenses), and whether to show the line. A
+ *  debt with an unknown payment shows the line even when the sum is 0. */
+export function debtServiceLine(
+  debts: Debt[],
+  fixedExpenses: FixedExpense[],
+  allocations?: readonly SavingsAllocation[],
+): { total: number; paymentUnknown: boolean; show: boolean } {
+  const total = totalMinPayments(debts);
+  const unknown = withLinkedPayments(debts, fixedExpenses, allocations).some(paymentUnknown);
+  return { total, paymentUnknown: unknown, show: total > 0 || unknown };
 }
 
 /** Sum of every debt's monthly minimum payment, revolving lines included. A
