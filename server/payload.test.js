@@ -52,11 +52,28 @@ describe('isValidFinancePayload', () => {
       expect(departed([1])).toBe(false);
       expect(departed({ mortgage: [] })).toBe(false);
     });
+
+    it("checks a plan paydown's flag and what it moved", () => {
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', extraPrincipal: true, moved: { '2026-05': 2000 } } })).toBe(true);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', extraPrincipal: 'yes' } })).toBe(false);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', moved: { '2026-05': -1 } } })).toBe(false);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', moved: { May: 1 } } })).toBe(false);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', movedCharged: { '2026-05': 4500 } } })).toBe(true);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', movedCharged: { '2026-05': 'x' } } })).toBe(false);
+    });
   });
 
   it("checks a fixed expense's uncovered months the same way", () => {
     expect(isValidFinancePayload(blob({}, [{ id: 'e', uncoveredMonths: { '2026-05': 0 } }]))).toBe(true);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', uncoveredMonths: { May: 0 } }]))).toBe(false);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', uncoveredMonths: { '2026-05': -5 } }]))).toBe(false);
+  });
+
+  it("checks what a fixed expense moved free of interest the same way", () => {
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { '2026-05': 2000 } }]))).toBe(true);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { May: 1 } }]))).toBe(false);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { '2026-05': NaN } }]))).toBe(false);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', movedCharged: { '2026-05': 4500 } }]))).toBe(true);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', movedCharged: { '2026-05': -1 } }]))).toBe(false);
   });
 });

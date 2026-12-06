@@ -352,7 +352,10 @@ describe('pension auto-post stamp on load and import', () => {
 });
 
 describe("departed paydown stamps (optional assets field)", () => {
-  const departed = { mortgage: { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 } }, 'debt:car': { lastPostedMonth: '2026-04' } };
+  const departed = {
+    mortgage: { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 } },
+    'debt:car': { lastPostedMonth: '2026-04', extraPrincipal: true, moved: { '2026-03': 2000, '2026-04': 2000 } },
+  };
 
   it('a blob without it loads and saves without adding it', () => {
     const saved = loadAndSave(fullBlob({ assets: { bsu: 120_000 } }));

@@ -114,6 +114,8 @@ function oldAutomationRules(i: AutomationRulesInput & { salaries: SalaryEntry[] 
       id: e.id, name: e.name, amount: e.amount, targetKind: e.destinationKind!, debtId: e.debtId,
       mortgagePaymentScope: e.mortgagePaymentScope, startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: e.lastPostedMonth, uncoveredMonths: e.uncoveredMonths,
+      ...(e.moved ? { moved: e.moved } : {}),
+      ...(e.movedCharged ? { movedCharged: e.movedCharged } : {}),
     }));
   return [
     ...savingRules,
@@ -204,12 +206,23 @@ function oldStamp(st: Slices, ids: Set<string>, month: string, posted: ResolvedP
   const uncovered = new Map(posted.filter(p => p.uncoveredMonths).map(p => [p.rule.id, p.uncoveredMonths!]));
   if (rowIds.size) {
     st.savings = st.savings.map(sv => (rowIds.has(sv.id) ? { ...sv, lastPostedMonth: month, postedAmount: moved.get(sv.id) } : sv));
+    // The recorded moves are rewritten like the uncovered months.
+    const moves = (e: FixedExpense) => {
+      const p = posted.find(x => x.rule.id === e.id);
+      let out = e;
+      for (const k of ['moved', 'movedCharged'] as const) {
+        if (!p?.[k]) continue;
+        const { [k]: _old, ...rest } = out;
+        out = { ...rest, ...(Object.keys(p[k]).length ? { [k]: p[k] } : {}) };
+      }
+      return out;
+    };
     st.fixedExpenses = st.fixedExpenses.map(e => {
       if (!rowIds.has(e.id)) return e;
-      if (!uncovered.has(e.id)) return { ...e, lastPostedMonth: month };
+      if (!uncovered.has(e.id)) return moves({ ...e, lastPostedMonth: month });
       const { uncoveredMonths: _old, ...rest } = e;
       const months = uncovered.get(e.id)!;
-      return { ...rest, lastPostedMonth: month, ...(Object.keys(months).length ? { uncoveredMonths: months } : {}) };
+      return moves({ ...rest, lastPostedMonth: month, ...(Object.keys(months).length ? { uncoveredMonths: months } : {}) });
     });
   }
   const otp = ids.has(PENSION_OTP_RULE_ID);
@@ -526,9 +539,29 @@ describe('buildAutomationRules marks a plan paydown as extra principal', () => {
       housingMode: 'homeowner',
       debts: [{ id: 'd1', name: 'Loan', balance: 50_000, rate: 12, minPayment: 2000 } as Debt],
       savingsAllocations: [{ id: 'row', percent: 10, destinationKind: 'debt', debtId: 'd1' }],
-      fixedExpenses: [expense({ id: 'plan', allocationId: 'row' }), expense({ id: 'regular' })],
+      fixedExpenses: [
+        expense({ id: 'plan', allocationId: 'row' }), expense({ id: 'regular' }),
+        expense({ id: 'pausedPlan', allocationId: 'row', automationPaused: true, lastPostedMonth: '2026-04' }),
+      ],
     });
     expect(rules.find(r => r.id === 'plan')?.extraPrincipal).toBe(true);
     expect(rules.find(r => r.id === 'regular')?.extraPrincipal).toBeUndefined();
+    // A paused plan paydown's stamp still counts as extra principal, not as an instalment.
+    expect(rules.find(r => r.id === 'pausedPlan')).toMatchObject({ paused: true, extraPrincipal: true });
+  });
+});
+
+describe('stampFixedExpenses records what a plan paydown moved free of interest', () => {
+  it("writes the posting's record and drops an empty one", () => {
+    const e: FixedExpense = { id: 'plan', name: 'Plan', amount: 2000, destinationKind: 'debt', debtId: 'd1', lastPostedMonth: '2026-04' };
+    const posting = (moved: Record<string, number>) =>
+      [{ rule: { id: 'plan' }, moved }] as unknown as Parameters<typeof stampFixedExpenses>[3];
+    const [stamped] = stampFixedExpenses([e], new Set(['plan']), '2026-07', posting({ '2026-05': 2000 }));
+    expect(stamped).toMatchObject({ lastPostedMonth: '2026-07', moved: { '2026-05': 2000 } });
+    const [cleared] = stampFixedExpenses([stamped], new Set(['plan']), '2026-08', posting({}));
+    expect('moved' in cleared).toBe(false);
+    const charged = [{ rule: { id: 'plan' }, movedCharged: { '2026-08': 4500 } }] as unknown as Parameters<typeof stampFixedExpenses>[3];
+    const [withCharged] = stampFixedExpenses([cleared], new Set(['plan']), '2026-08', charged);
+    expect(withCharged.movedCharged).toEqual({ '2026-08': 4500 });
   });
 });

@@ -104,6 +104,7 @@ import {
   computeAutomationPostings,
   type AutomationRule,
   type AutomationState,
+  type PlanPaydownContext,
 } from '../src/lib/automation';
 import {
   sanitizeCompanyModel,
@@ -352,6 +353,8 @@ function applyExpenseLink(
   setOpt(next, 'automationPaused', paused || undefined);
   setOpt(next, 'lastPostedMonth', stamp.lastPostedMonth);
   setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
+  setOpt(next, 'moved', stamp.moved);
+  setOpt(next, 'movedCharged', stamp.movedCharged);
 }
 
 /** A fixed expense amount must be above 0, as ExpenseDialog requires. */
@@ -377,6 +380,11 @@ export function addFixedExpense(
   blob.fixedExpenses = [...(blob.fixedExpenses ?? []), expense];
   return [diff(`fixedExpenses[${expense.id}]`, null, expense)];
 }
+
+/** What tells a plan paydown from a regular instalment when one leaves its loan. */
+const planPaydownContext = (blob: ExportPayload): PlanPaydownContext => ({
+  allocations: blob.savingsAllocations, debts: blob.debts, housingMode: blob.housingMode ?? 'first_buyer',
+});
 
 /**
  * Change an expense as the edit dialog does. category/match null clears them;
@@ -407,7 +415,7 @@ export function updateFixedExpense(
   blob.fixedExpenses = expenses;
   const changes = rowChanges('fixedExpenses', id, before, after);
   const departedBefore = blob.assets.departedPaydowns;
-  const departedAfter = recordDepartedPaydowns(departedBefore, prevList, expenses);
+  const departedAfter = recordDepartedPaydowns(departedBefore, prevList, expenses, planPaydownContext(blob));
   if (departedAfter !== departedBefore) {
     blob.assets = { ...blob.assets, departedPaydowns: departedAfter };
     changes.push(diff('assets.departedPaydowns', departedBefore ?? null, departedAfter));
@@ -782,7 +790,7 @@ export function deleteFixedExpense(blob: ExportPayload, args: { id: string }): F
   blob.fixedExpenses = list;
   // A paydown leaving its loan keeps its stamp there, as the app's setter does.
   const before = blob.assets.departedPaydowns;
-  const after = recordDepartedPaydowns(before, prev, list);
+  const after = recordDepartedPaydowns(before, prev, list, planPaydownContext(blob));
   if (after !== before) {
     blob.assets = { ...blob.assets, departedPaydowns: after };
     changes.push(diff('assets.departedPaydowns', before ?? null, after));

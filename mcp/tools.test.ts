@@ -1250,6 +1250,22 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(after.totalFixedExpenses).toBe(before.totalFixedExpenses);
   });
 
+  it('a lone plan paydown counts wholly as principal, as the runner posts it', () => {
+    const b = fullFixture();
+    b.monthlyIncomes = {};
+    // 100 000 at 12 %: 1000 interest a month, paid by the lender's instalment outside the app.
+    b.debts = [{ id: 'car', name: 'Car', type: 'consumer', balance: 100_000, rate: 12, minPayment: 2000 }];
+    b.savingsAllocations = [{ id: 'row', percent: 10, destinationKind: 'debt', debtId: 'car' }];
+    b.fixedExpenses = [...b.fixedExpenses,
+      { id: 'fp', name: 'Car extra', amount: 3000, destinationKind: 'debt', debtId: 'car', allocationId: 'row' }];
+    const withInstalment = derive.budgetSummary(b, MONTH);
+    // Without an instalment the paydown carries the month's interest.
+    b.debts = [{ ...b.debts[0], minPayment: 0 }];
+    const without = derive.budgetSummary(b, MONTH);
+    expect(withInstalment.savingsRateTargetOfIncomePct - without.savingsRateTargetOfIncomePct)
+      .toBeCloseTo((1000 / withInstalment.monthlyNetIncome) * 100, 1);
+  });
+
   it('a fixed expense paying a revolving card adds nothing to the savings rate', () => {
     const b = fullFixture();
     b.monthlyIncomes = {};

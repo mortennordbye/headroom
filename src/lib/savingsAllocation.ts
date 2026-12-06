@@ -218,6 +218,17 @@ export function planPaydownRow<R extends SavingsAllocation>(
 }
 
 /**
+ * Whether a paydown expense is the plan's extra principal (`planPaydownRow`),
+ * paused or not: the automation runner reads a paused one's stamp as the
+ * months it paid as extra principal, not as a regular instalment's.
+ */
+export function isPlanPaydown(
+  e: LinkedExpense, byId: ReadonlyMap<string, SavingsAllocation>, debts?: PaydownDebts, housingMode?: HousingMode,
+): boolean {
+  return planPaydownRow({ ...e, automationPaused: false }, byId, debts, housingMode) !== undefined;
+}
+
+/**
  * What the plan's own loan paydowns move a month: the fixed expenses an
  * allocation row created to pay extra on the mortgage or a debt
  * (`planPaydownRow`). Extra principal raises net worth like a deposit, so this
