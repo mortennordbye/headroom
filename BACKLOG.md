@@ -175,14 +175,6 @@ in git and the CHANGELOG, not here.
 
 ## AI assistant (MCP)
 
-- **Risk tolerance and risk profile.** The user can only state a risk profile in the free-text AI
-  context notes. Advice on buffer size, how much cash to hold before a big change (for example going
-  self-employed) and when to move a fund portfolio to safer funds depends on it. **Why deferred**:
-  it adds persisted state and a new field in the UI. **Unblock**: a plan picture for where the
-  profile is set (profile or settings) and which advice reads it, for example the buffer target in
-  `savingsAndGoals` and `recommendations`. **Where**: `src/context/FinanceContext.tsx` (every
-  persist site), `set_profile` in `mcp/tools/write.ts`, `savingsAndGoals` and `recommendations` in
-  `mcp/derive.ts`.
 - **Data the MCP does not return.** Found while helping with a holiday-pay and a self-employment
   question. Each gap made the assistant guess or ask:
   (1) without a holdings import, `get_assets_and_debts` gives the portfolio value and gain, but not

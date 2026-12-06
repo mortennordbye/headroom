@@ -5,23 +5,27 @@ import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { calcEmergencyFundStatus } from '../../lib/calculations';
 import { essentialMonthlyExpenses } from '../../lib/fixedExpenseTotals';
+import { bufferBandFor } from '../../lib/profile';
 import { CHART } from '../../lib/chartColors';
 
 const STATUS_COLOR = { low: CHART.rust, adequate: CHART.brass, strong: CHART.forestLight } as const;
 
 /**
  * Emergency-fund runway as a radial gauge: months of *essential* expenses the
- * buffer account covers, against the conventional 3–6 month band. Discretionary
+ * buffer account covers, against the 3–6 month band (or the band the risk profile sets, see bufferBandFor). Discretionary
  * subscriptions are excluded from the denominator (you'd cancel them in a real
  * emergency), so the runway reflects the spend you actually can't drop.
  */
 export default function EmergencyFundGauge() {
-  const { t, assets, fixedExpenses } = useFinance();
+  const { t, assets, fixedExpenses, profile } = useFinance();
   const reduced = useReducedMotion();
 
   const ef = useMemo(
-    () => calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses)),
-    [assets.bufferAccount, fixedExpenses],
+    () => {
+      const band = bufferBandFor(profile);
+      return calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses), band.minMonths, band.targetMonths);
+    },
+    [assets.bufferAccount, fixedExpenses, profile],
   );
 
   const finite = Number.isFinite(ef.monthsCovered);

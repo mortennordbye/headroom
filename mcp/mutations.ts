@@ -79,7 +79,7 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
-import { birthYearFrom } from '../src/lib/profile';
+import { birthYearFrom, type RiskProfile, type IncomeStability } from '../src/lib/profile';
 import { clearPaymentUnknown } from '../src/lib/debt';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
@@ -455,20 +455,35 @@ export function setAiContext(blob: ExportPayload, args: { text: string }): Field
 }
 
 /**
- * Update the user profile. Only provided fields change. A birth date also writes
+ * Update the user profile. Only provided fields change; a null risk profile or
+ * income stability clears it (back to medium / stable). A birth date also writes
  * its year through to `pension.birthYear`, as the app's updateProfile does (the
  * profile is the single source for it), so pension and BSU math see the age.
  * That second key is a documented exception to the one-key contract.
  */
 export function setProfile(
   blob: ExportPayload,
-  fields: { name?: string; birthDate?: string },
+  fields: {
+    name?: string;
+    birthDate?: string;
+    riskProfile?: RiskProfile | null;
+    incomeStability?: IncomeStability | null;
+  },
 ): FieldChange[] {
   const before = blob.profile ?? {};
   const after = { ...before };
   const changes: FieldChange[] = [];
   if (fields.name !== undefined) { changes.push(diff('profile.name', before.name, fields.name)); after.name = fields.name; }
   if (fields.birthDate !== undefined) { changes.push(diff('profile.birthDate', before.birthDate, fields.birthDate)); after.birthDate = fields.birthDate; }
+  // null clears the field, so the advice falls back to medium / stable.
+  if (fields.riskProfile !== undefined) {
+    changes.push(diff('profile.riskProfile', before.riskProfile, fields.riskProfile ?? undefined));
+    if (fields.riskProfile === null) delete after.riskProfile; else after.riskProfile = fields.riskProfile;
+  }
+  if (fields.incomeStability !== undefined) {
+    changes.push(diff('profile.incomeStability', before.incomeStability, fields.incomeStability ?? undefined));
+    if (fields.incomeStability === null) delete after.incomeStability; else after.incomeStability = fields.incomeStability;
+  }
   if (changes.length === 0) throw new Error('no profile fields provided');
   blob.profile = after;
   const year = fields.birthDate !== undefined ? birthYearFrom(fields.birthDate) : 0;
