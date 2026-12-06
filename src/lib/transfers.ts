@@ -53,41 +53,75 @@ export function normalizeAccountNumber(raw: string | undefined): string {
   return no ? no[1] : s;
 }
 
+function withinWindow(a: DailyTransaction, b: DailyTransaction): boolean {
+  const da = dayNumber(a.date);
+  const db = dayNumber(b.date);
+  return Number.isFinite(da) && Number.isFinite(db) && Math.abs(da - db) <= WINDOW_DAYS;
+}
+
+// Loan accounts (ISO 20022 type LOAN) as the rows know them: the row keys of
+// accounts with any LOAN-typed row, and the account numbers seen on rows of
+// those accounts (a loan row synced before the type was known can still carry
+// its number).
+function loanAccountsOf(txs: DailyTransaction[]): { keys: Set<string>; numbers: Set<string> } {
+  const keys = new Set<string>();
+  for (const t of txs) {
+    if (typeof t.account === 'string' && t.accountType === 'LOAN') keys.add(t.account);
+  }
+  const numbers = new Set<string>();
+  for (const t of txs) {
+    const n = normalizeAccountNumber(t.accountNumber);
+    if (n && keys.has(t.account as string)) numbers.add(n);
+  }
+  return { keys, numbers };
+}
+
+/**
+ * Ids of connected-account expenses that pay into a known loan account: their
+ * counterparty number is a loan account's, or an income of the same amount
+ * lands on a loan account within the transfer window. Debt service, so never
+ * a transfer to suggest.
+ */
+export function findLoanPaymentIds(txs: DailyTransaction[]): Set<string> {
+  const loan = loanAccountsOf(txs);
+  const out = new Set<string>();
+  if (loan.keys.size === 0) return out;
+  const loanIncomes = txs.filter((t) => isCandidate(t) && t.kind === 'income' && loan.keys.has(t.account as string));
+  for (const t of txs) {
+    if (!isCandidate(t) || t.kind === 'income' || loan.keys.has(t.account as string)) continue;
+    const cp = normalizeAccountNumber(t.counterpartyAccountNumber);
+    if ((cp && loan.numbers.has(cp)) || loanIncomes.some((i) => i.amount === t.amount && withinWindow(t, i))) {
+      out.add(t.id);
+    }
+  }
+  return out;
+}
+
 /**
  * Return the ids of transactions that are legs of a detected internal transfer
  * (both the outgoing and incoming side). Empty when nothing matches.
  */
 export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
   const matched = new Set<string>();
-  // Accounts known to be loan accounts (ISO 20022 type LOAN), by row key, from
-  // any row of theirs that carries the type.
-  const loanAccounts = new Set<string>();
-  for (const t of txs) {
-    if (typeof t.account === 'string' && t.accountType === 'LOAN') loanAccounts.add(t.account);
-  }
-  const onLoan = (t: DailyTransaction) => loanAccounts.has(t.account as string);
+  const loan = loanAccountsOf(txs);
+  const onLoan = (t: DailyTransaction) => loan.keys.has(t.account as string);
   // Loan rows stay in these pools for the equal-amount pass, where a payment
   // into a loan account still makes an ambiguous match ambiguous.
   const expenses = txs.filter((t) => isCandidate(t) && t.kind !== 'income');
   const incomes = txs.filter((t) => isCandidate(t) && t.kind === 'income');
-  const withinWindow = (a: DailyTransaction, b: DailyTransaction) => {
-    const da = dayNumber(a.date);
-    const db = dayNumber(b.date);
-    return Number.isFinite(da) && Number.isFinite(db) && Math.abs(da - db) <= WINDOW_DAYS;
-  };
 
   // Own-account matching: the user's own account numbers are the ones stamped on
   // their connected rows; a row paying to / receiving from one of those (and not
   // its own account) is a move between the user's accounts. Loan rows are left
-  // out: a loan row synced before the type was known can still carry its number,
-  // and that number must not count as own.
+  // out, and so is any number of a loan account (a loan row synced before the
+  // type was known can still carry it): it must not count as own.
   const numbered = [...expenses, ...incomes].filter((t) => !onLoan(t));
   // Each own number also maps to the row keys of its account, so a row of that
   // account synced before numbers were stamped can still be the partner leg.
   const own = new Map<string, Set<string>>();
   for (const t of numbered) {
     const n = normalizeAccountNumber(t.accountNumber);
-    if (!n) continue;
+    if (!n || loan.numbers.has(n)) continue;
     const keys = own.get(n) ?? new Set<string>();
     keys.add(t.account as string);
     own.set(n, keys);
@@ -141,21 +175,21 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
 
   if (!expenses.length || !incomes.length) return matched;
 
-  for (const e of expenses) {
-    if (matched.has(e.id)) continue; // already proven by account number
-    const eDay = dayNumber(e.date);
-    if (!Number.isFinite(eDay)) continue;
-    // Candidate incomes: same amount, a DIFFERENT account, within the window,
-    // not already claimed by another expense.
-    const candidates = incomes.filter(
+  // Candidate incomes for an expense: same amount, a DIFFERENT account, within
+  // the window, not already claimed.
+  const candidatesFor = (e: DailyTransaction) =>
+    incomes.filter(
       (i) =>
         !usedIncome.has(i.id) &&
         !matched.has(i.id) &&
         i.account !== e.account &&
         i.amount === e.amount &&
-        Number.isFinite(dayNumber(i.date)) &&
-        Math.abs(dayNumber(i.date) - eDay) <= WINDOW_DAYS,
+        withinWindow(e, i),
     );
+  for (const e of expenses) {
+    if (matched.has(e.id)) continue; // already proven by account number
+    if (!Number.isFinite(dayNumber(e.date))) continue;
+    const candidates = candidatesFor(e);
     // Exactly one unambiguous counterpart → treat as an internal transfer.
     // Zero or several (can't tell which) → leave it in the spend numbers.
     if (candidates.length !== 1) continue;
@@ -163,18 +197,15 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
     // Money into a loan account is debt service, never a transfer. The loan leg
     // stays a candidate above, so a payment that could be it is ambiguous.
     if (onLoan(i)) continue;
-    // The same check from the income side: the income must have this expense as
-    // its only possible counterpart, or the pair is a guess.
-    const iDay = dayNumber(i.date);
-    const counterparts = expenses.filter(
-      (x) =>
-        !matched.has(x.id) &&
-        x.account !== i.account &&
-        x.amount === i.amount &&
-        Number.isFinite(dayNumber(x.date)) &&
-        Math.abs(dayNumber(x.date) - iDay) <= WINDOW_DAYS,
-    );
-    if (counterparts.length === 1) {
+    // Another open expense that can only be this income makes the pair a
+    // guess: two payments, one deposit, and no way to tell which one moved.
+    // Cheap checks first, so the candidate scan runs only for near twins.
+    const rival = expenses.some((x) => {
+      if (x.id === e.id || matched.has(x.id) || x.amount !== i.amount || x.account === i.account || !withinWindow(x, i)) return false;
+      const c = candidatesFor(x);
+      return c.length === 1 && c[0].id === i.id;
+    });
+    if (!rival) {
       usedIncome.add(i.id);
       matched.add(e.id);
       matched.add(i.id);
