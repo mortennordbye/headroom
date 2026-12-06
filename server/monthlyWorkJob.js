@@ -8,15 +8,23 @@
 // only loads the stored blob, runs that code and saves the result, so the server,
 // the MCP tool and the app share one implementation. A rule due for two months or
 // more posts nothing: it stays a catch-up question for the user. With automation
-// off (automationEnabled false) nothing posts.
+// off (automationEnabled false) nothing posts, but rows are still categorized
+// and the month's snapshots saved, as the app does when it opens.
+//
+// Months, days and hours are in the server process's local time zone, as the app
+// uses the browser's: the Docker image sets TZ=Europe/Oslo, and the desktop
+// server runs on the user's own clock.
 
-// The Oslo calendar day ('YYYY-MM-DD') and hour (0-23) of `now`.
-function osloDayAndHour(now) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now);
-  const part = (type) => parts.find((p) => p.type === type)?.value ?? '';
-  return { day: `${part('year')}-${part('month')}-${part('day')}`, hour: Number(part('hour')) };
+const pad = (n) => String(n).padStart(2, '0');
+
+/** The local 'YYYY-MM' month of `now`, as the app's currentMonthKey. */
+function localMonthKey(now = new Date()) {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+}
+
+/** The local calendar day ('YYYY-MM-DD') and hour (0-23) of `now`. */
+function localDayAndHour(now) {
+  return { day: `${localMonthKey(now)}-${pad(now.getDate())}`, hour: now.getHours() };
 }
 
 /**
@@ -43,7 +51,7 @@ function runMonthlyWorkOnce({ readBlob, writeBlob, runMonthlyWork, month }) {
 
 /**
  * Run `run` once a day: on start, then every hour check whether it already ran
- * on this Oslo day, at `hour` o'clock or later. A server that starts or wakes
+ * on this local day, at `hour` o'clock or later. A server that starts or wakes
  * later in the day runs then. A failed run is logged by message only and tried
  * again at the next check. The timers are unref'd so they never keep the
  * process alive on their own.
@@ -51,12 +59,13 @@ function runMonthlyWorkOnce({ readBlob, writeBlob, runMonthlyWork, month }) {
 function startMonthlyWorkSchedule({ run, hour = 5, log = console.log, clock = () => new Date(), checkMs = 3600_000 }) {
   let lastDay = null;
   const tick = () => {
-    const { day, hour: now } = osloDayAndHour(clock());
+    const { day, hour: now } = localDayAndHour(clock());
     if (day === lastDay || now < hour) return;
     try {
       const r = run();
-      lastDay = day;
+      // Before the first save there is nothing to do yet: try again at the next check.
       if (r.skipped) return;
+      lastDay = day;
       const waiting = r.catchUpsWaiting ? `, ${r.catchUpsWaiting} catch-up question(s) wait for the user` : '';
       log(r.changed
         ? `[monthly] ${r.month}: ${r.postings} transfer(s) posted, ${r.rowsCategorized} row(s) categorized, ${r.snapshots} snapshot(s) saved${waiting}`
@@ -78,4 +87,4 @@ function startMonthlyWorkSchedule({ run, hour = 5, log = console.log, clock = ()
   };
 }
 
-module.exports = { osloDayAndHour, runMonthlyWorkOnce, startMonthlyWorkSchedule };
+module.exports = { localMonthKey, localDayAndHour, runMonthlyWorkOnce, startMonthlyWorkSchedule };

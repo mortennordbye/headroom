@@ -333,6 +333,7 @@ All optional — the defaults are sensible and nothing needs to be set.
 | `BIND_HOST` | _(unset — all interfaces)_ | Address to bind to. The desktop app sets `127.0.0.1`; in Docker the loopback restriction comes from the port mapping instead. |
 | `ALLOWED_HOSTS` | _(unset — all hosts allowed)_ | Comma-separated hostname allowlist, e.g. `finance.example.com,localhost`. When unset, no host filtering is applied. |
 | `AUTH_PASSWORD` | _(unset — auth off)_ | When set, forces the [optional password](#optional-password) on with this password, overriding the in-app Settings toggle. |
+| `MONTHLY_WORK_DAILY` | `1` | The server runs the monthly work once a day from 05:00 local time (the image sets `TZ=Europe/Oslo`): it categorizes bank rows, posts this month's automatic transfers and saves the month's snapshots, as the app does when it opens. With automation off in Settings it posts nothing but still categorizes and saves snapshots. Missed months still wait for you. Set `0` to turn it off. |
 | `DEMO_MODE` | _(unset — off)_ | Set to `1` to run this instance as a [public read-only demo](#public-demo-mode). |
 | `TRUST_PROXY` | _(unset)_ | Demo mode only. The reverse proxy in front of the demo, preferably as its IP or CIDR (`10.0.0.0/8`, comma-separated for several), or as a hop count from `1` to `10`. Lets the per-visitor rate limit see the real client IP from `X-Forwarded-For`. Ignored outside demo mode. |
 

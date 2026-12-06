@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fullFixture } from '../mcp/fixture';
 import { addMonthsKey } from '../src/lib/date';
-import { osloDayAndHour, startMonthlyWorkSchedule } from './monthlyWorkJob.js';
+import { localMonthKey, localDayAndHour, startMonthlyWorkSchedule } from './monthlyWorkJob.js';
 
 // The real app on a throwaway DATA_DIR, with the real bundle: build it first,
 // as `npm run build` and the Docker image do.
@@ -90,15 +90,17 @@ describe('the morning monthly work', () => {
 });
 
 describe('startMonthlyWorkSchedule', () => {
-  // 03:30 and 05:30 Oslo time (UTC+2 in summer).
-  const early = new Date('2026-08-03T01:30:00Z');
-  const morning = new Date('2026-08-03T03:30:00Z');
+  // Local time, as the job uses the server process's time zone.
+  const early = new Date(2026, 7, 3, 3, 30);
+  const morning = new Date(2026, 7, 3, 5, 30);
 
-  it('reads the day and hour in Oslo time', () => {
-    expect(osloDayAndHour(new Date('2026-07-31T22:30:00Z'))).toEqual({ day: '2026-08-01', hour: 0 });
+  it('reads the month, day and hour in local time', () => {
+    const d = new Date(2026, 7, 1, 0, 30);
+    expect(localMonthKey(d)).toBe('2026-08');
+    expect(localDayAndHour(d)).toEqual({ day: '2026-08-01', hour: 0 });
   });
 
-  it('runs once per Oslo day from 05:00, and retries a failed run at the next check', () => {
+  it('runs once per local day from 05:00, and retries a failed run at the next check', () => {
     let now = early;
     let calls = 0;
     let fail = false;
@@ -121,8 +123,26 @@ describe('startMonthlyWorkSchedule', () => {
     s.tick();
     expect(calls).toBe(2);
     expect(logs.at(-1)).toBe('[monthly] 2026-08: nothing to do');
-    now = new Date('2026-08-04T03:30:00Z');
+    now = new Date(2026, 7, 4, 5, 30);
     s.tick();
     expect(calls).toBe(3);
+  });
+
+  it('runs again the same day when the first check found no data yet', () => {
+    let calls = 0;
+    let data = false;
+    const run = () => {
+      calls += 1;
+      return data ? { month: '2026-08', changed: true, postings: 1, rowsCategorized: 0, snapshots: 2, catchUpsWaiting: 0 } : { skipped: 'no-data' };
+    };
+    const logs = [];
+    const s = startMonthlyWorkSchedule({ run, clock: () => morning, log: (m) => logs.push(m) });
+    s.stop();
+    s.tick();
+    data = true;
+    s.tick();
+    s.tick();
+    expect(calls).toBe(2);
+    expect(logs).toEqual(['[monthly] 2026-08: 1 transfer(s) posted, 0 row(s) categorized, 2 snapshot(s) saved']);
   });
 });

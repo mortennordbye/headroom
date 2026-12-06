@@ -359,8 +359,9 @@ app's order:
 4. remove a buffer builder that reached its target;
 5. save this month's (Oslo time) `netWorthHistory` and `balanceSnapshots` entries.
 
-The server also runs this work by itself every morning (from 05:00 Oslo time,
-or when it starts later in the day) and saves it as an `auto` revision when it
+The server also runs this work by itself every morning (from 05:00 in the
+server's local time, Oslo in the Docker image, or when it starts later in the
+day; `MONTHLY_WORK_DAILY=0` turns it off) and saves it as an `auto` revision when it
 changed something, so a month's transfers post even when nobody opens the app or
 asks. Catch-up questions still wait for the user.
 

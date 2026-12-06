@@ -62,6 +62,9 @@ COPY --from=frontend-build /app/dist ./dist
 COPY --from=server-build /app/server/monthlyWork.bundle.js ./
 RUN chmod +x docker-entrypoint.sh && mkdir -p /data && chown -R node:node /app /data
 ENV DATA_DIR=/data
+# Local time for the months and the morning run of the monthly work (monthlyWorkJob.js),
+# so the server's month matches the app's in Norway. Node carries its own zone data.
+ENV TZ=Europe/Oslo
 # Commit SHA baked at build time (CI passes --build-arg BUILD_SHA=<sha>); surfaced
 # via /api/version. Defaults to 'dev' for local `docker build` without the arg.
 ARG BUILD_SHA=dev

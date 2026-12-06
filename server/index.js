@@ -22,7 +22,7 @@ const { changedKeys, revertChange } = require('./revert');
 const { migrateHistory, historyStatements } = require('./history');
 const { mountStatic } = require('./staticAssets');
 const { isValidFinancePayload } = require('./payload');
-const { runMonthlyWorkOnce, startMonthlyWorkSchedule } = require('./monthlyWorkJob');
+const { localMonthKey, runMonthlyWorkOnce, startMonthlyWorkSchedule } = require('./monthlyWorkJob');
 const pkg = require('./package.json');
 
 // Public read-only demo instance (see server/demo.js). Off unless DEMO_MODE is
@@ -1403,11 +1403,11 @@ app.post('/api/bank/sync', async (_req, res) => {
 });
 
 // The monthly work (mcp/monthlyWork.ts, bundled by `npm run build:server`) on
-// the stored blob for this month in Oslo, saved as one `auto` revision when it
+// the stored blob for this local month (see monthlyWorkJob.js), saved as one `auto` revision when it
 // changed something. Synchronous from read to write, so no request can save in
 // between. The bundle loads on first use, so a server without it still starts.
 const MONTHLY_WORK_BUNDLE = path.join(__dirname, 'monthlyWork.bundle.js');
-function runMonthlyWorkJob(month = osloMonthKey()) {
+function runMonthlyWorkJob(month = localMonthKey()) {
   const { runMonthlyWork } = require(MONTHLY_WORK_BUNDLE);
   return runMonthlyWorkOnce({
     readBlob,
@@ -1426,7 +1426,7 @@ if (fs.existsSync(DIST)) mountStatic(app, DIST);
 if (require.main === module) {
   // The schedules are pointless on a demo instance — its volume is ephemeral
   // and holds no real data, and it has no bank credentials to sync with.
-  // BACKUP_INTERVAL_HOURS=0 / BANK_SYNC_INTERVAL_HOURS=0 have the same effect;
+  // BACKUP_INTERVAL_HOURS=0 / BANK_SYNC_INTERVAL_HOURS=0 / MONTHLY_WORK_DAILY=0 have the same effect;
   // forcing them here means the demo can't be misconfigured into doing either.
   if (!DEMO_MODE) {
     // Rotating on-disk backups (see backup.js). BACKUP_INTERVAL_HOURS=0 disables it.
@@ -1452,7 +1452,9 @@ if (require.main === module) {
 
     // The monthly work every morning (see monthlyWorkJob.js), so this month's
     // automatic transfers post even when nobody opens the app.
-    if (fs.existsSync(MONTHLY_WORK_BUNDLE)) startMonthlyWorkSchedule({ run: runMonthlyWorkJob });
+    // MONTHLY_WORK_DAILY=0 turns it off.
+    if (process.env.MONTHLY_WORK_DAILY === '0') console.log('[monthly] morning run off (MONTHLY_WORK_DAILY=0)');
+    else if (fs.existsSync(MONTHLY_WORK_BUNDLE)) startMonthlyWorkSchedule({ run: runMonthlyWorkJob });
     else console.warn('[monthly] monthlyWork.bundle.js is missing (run `npm run build:server`): the morning run is off');
   }
 
