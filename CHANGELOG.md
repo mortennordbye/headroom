@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.37.1](https://github.com/mortennordbye/headroom/compare/v3.37.0...v3.37.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* split holiday pay per job after a job change ([#522](https://github.com/mortennordbye/headroom/issues/522)) ([c69a41d](https://github.com/mortennordbye/headroom/commit/c69a41d62c8d6e6eb3b450f099b6561d2763b902))
+
 ## [3.37.0](https://github.com/mortennordbye/headroom/compare/v3.36.12...v3.37.0) (2026-12-06)
 
 
