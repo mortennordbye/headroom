@@ -2039,7 +2039,7 @@ describe('salary page writes mirror the app', () => {
     };
     // b1 (30 000) and ot1 (5 000) posted 1 750 of OTP between them.
     const perRow = {
-      'bonus:b1': { kind: 'bonus', date: '2026-03-15', jobId: 'j1', pay: 30_000, otp: 1_500 },
+      'bonus:b1': { kind: 'bonus', type: 'annual', date: '2026-03-15', jobId: 'j1', pay: 30_000, otp: 1_500 },
       'overtime:ot1': { kind: 'overtime', date: '2026-06-01', jobId: 'j1', pay: 5_000, otp: 250 },
     };
     const fields = ['pension.otpBonusPosted', 'pension.otpBonusPostedByYear'];

@@ -27,12 +27,13 @@ type OtpOvertime = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId'> & { id?: str
  * by the row (`bonus:<id>` or `overtime:<id>`). `pay` is how much of the row's
  * pay is settled and `otp` the OTP share posted for it (or counted as already in
  * the balance). `owed` is a share a settings change left owed for a month
- * already posted; the next posting pays it. `kind`, `date` and `jobId` are the
- * row's as last seen: they find a deleted row typed in again, and drop the entry
- * once its year can no longer settle.
+ * already posted; the next posting pays it. `kind`, `type` (bonuses), `date`
+ * and `jobId` are the row's as last seen: they find a deleted row typed in
+ * again, and drop the entry once its year can no longer settle.
  */
 export interface OtpPostedEntry {
   kind: 'bonus' | 'overtime';
+  type?: string;
   date: string;
   jobId?: string;
   pay: number;
@@ -160,9 +161,17 @@ interface OtpRow {
   amount: number;
   type?: string;
   jobId?: string;
+  /** When the row was made, read from an id the app made (`makeId`); undefined for other ids. */
+  created?: number;
   /** The row in the shape `otpCountedPay` reads, to ask whether a scheme counts it. */
   bonus?: OtpBonus;
   overtime?: OtpOvertime;
+}
+
+/** The time in an id the app made (`makeId`: `<prefix>-<ms in base 36>-<random>`); undefined for any other id. */
+function createdAt(id: string | undefined): number | undefined {
+  const m = id ? /^[a-z]+-([0-9a-z]{6,})-[0-9a-z]+$/.exec(id) : null;
+  return m ? parseInt(m[1], 36) : undefined;
 }
 
 /** The rows with their record keys. A row without an id (test data) is keyed by its fields. */
@@ -170,11 +179,11 @@ function otpRows(bonuses: readonly OtpBonus[], overtime: readonly OtpOvertime[])
   return [
     ...bonuses.map((b): OtpRow => ({
       key: `bonus:${b.id ?? `${b.date}:${b.amount}:${b.type}:${b.jobId ?? ''}`}`,
-      kind: 'bonus', date: b.date, amount: b.amount, type: b.type, jobId: b.jobId, bonus: b,
+      kind: 'bonus', date: b.date, amount: b.amount, type: b.type, jobId: b.jobId, created: createdAt(b.id), bonus: b,
     })),
     ...overtime.map((o): OtpRow => ({
       key: `overtime:${o.id ?? `${o.date}:${o.amount}:${o.jobId ?? ''}`}`,
-      kind: 'overtime', date: o.date, amount: o.amount, jobId: o.jobId, overtime: o,
+      kind: 'overtime', date: o.date, amount: o.amount, jobId: o.jobId, created: createdAt(o.id), overtime: o,
     })),
   ].filter(r => typeof r.date === 'string');
 }
@@ -222,8 +231,14 @@ function rowShares(rows: readonly OtpRow[], scheme: OtpBaseScheme, fixedGross: n
 }
 
 const entryFor = (r: OtpRow, pay: number, otp: number, owed?: number): OtpPostedEntry => ({
-  kind: r.kind, date: r.date, ...(r.jobId ? { jobId: r.jobId } : {}), pay, otp, ...(owed && owed > 0 ? { owed } : {}),
+  kind: r.kind, ...(r.type ? { type: r.type } : {}), date: r.date, ...(r.jobId ? { jobId: r.jobId } : {}), pay, otp, ...(owed && owed > 0 ? { owed } : {}),
 });
+
+/** `e` scaled to the part `pay` of its settled pay. */
+const partOf = (e: OtpPostedEntry, pay: number): OtpPostedEntry => {
+  const f = e.pay > 0 ? Math.min(1, pay / e.pay) : 1;
+  return { ...e, pay: e.pay * f, otp: e.otp * f, ...(e.owed ? { owed: e.owed * f } : {}) };
+};
 
 /**
  * The OTP share to post in `month` for bonus and overtime pay, per row:
@@ -232,18 +247,30 @@ const entryFor = (r: OtpRow, pay: number, otp: number, owed?: number): OtpPosted
  *   back), and is recorded with its pay;
  * - a recorded row posts only for pay above what is recorded as settled (an
  *   amount edited up), at most `pct` of that extra pay and never past its share;
- * - a recorded row with an owed share posts that share;
+ * - a recorded row with an owed share posts that share, scaled down when the
+ *   row was edited down since;
  * - anything else posts nothing: a row edited down, moved to another date or
- *   job, or deleted keeps the OTP already posted for it (never clawed back) and
- *   holds back no other row. A fixed pay or rate change does not re-price a
- *   row already settled.
+ *   job, or deleted keeps the OTP already posted for it (never clawed back). A
+ *   fixed pay or rate change does not re-price a row already settled.
+ *
+ * What new and extra pay posts in a year is capped by the room left: the year's
+ * share for the pay of the rows the scheme counts, less the share for the part
+ * of that pay already settled (each row at most its pay now), both at today's
+ * rate and fixed pay. So a late row dated before a posted one, or an earlier
+ * row edited up, never takes the year past 12G. A row the cap holds back is
+ * recorded as settled only in part, so it posts the rest once room comes back
+ * (a counted row deleted or edited down). A deleted row holds nothing back, and
+ * a row edited down only its pay now. Owed shares are outside the cap: the old
+ * settings owed them.
  *
  * A row with no record takes over the record of a deleted row of the same kind,
- * date and job, so a row deleted and typed in again does not post twice. Rows
- * dated before the first year the posting settles (`firstSettlingYear`) are
- * left alone. Returns what posts per year, the record entries to write and the
- * keys to drop: entries of a year that can no longer settle once `month` is the
- * stamp, and the old key of an entry taken over.
+ * bonus type, date and job (one with the same pay first), so a row deleted and
+ * typed in again does not post twice; a row with less pay takes over only that
+ * part, and the rest is left for another row (a bonus split in two). Rows dated
+ * before the first year the posting settles (`firstSettlingYear`) are left
+ * alone. Returns what posts per year, the record entries to write and the keys
+ * to drop: entries of a year that can no longer settle once `month` is the
+ * stamp, and the old key of an entry taken over in full.
  */
 function settleOtpPay(
   record: OtpPostedRecord,
@@ -260,34 +287,67 @@ function settleOtpPay(
   const drop: string[] = [];
   const live = new Set(rows.map(r => r.key));
   const orphans = Object.entries(record).filter(([key]) => !live.has(key));
+  /** The deleted row's record `r` takes over, or undefined. */
+  const adopt = (r: OtpRow): OtpPostedEntry | undefined => {
+    const same = orphans
+      .map((o, i) => ({ o, i }))
+      .filter(({ o: [, e] }) => e.kind === r.kind && e.date === r.date
+        && (e.type ?? '') === (r.type ?? '') && (e.jobId ?? '') === (r.jobId ?? ''));
+    const hit = same.find(({ o: [, e] }) => e.pay === r.amount) ?? same[0];
+    if (!hit) return undefined;
+    const [key, e] = hit.o;
+    const taken = partOf(e, r.amount);
+    if (e.pay > r.amount) {
+      const rest: OtpPostedEntry = { ...e, pay: e.pay - taken.pay, otp: e.otp - taken.otp };
+      if (e.owed) rest.owed = e.owed - (taken.owed ?? 0);
+      orphans[hit.i] = [key, rest];
+      set[key] = rest;
+    } else {
+      orphans.splice(hit.i, 1);
+      delete set[key];
+      drop.push(key);
+    }
+    return taken;
+  };
   for (let y = firstSettlingYear(stamp, month); y <= year; y++) {
-    const shares = rowShares(rows, scheme, fixedGross, pct, y, y === year ? month : `${y}-12`);
+    const through = y === year ? month : `${y}-12`;
+    const shares = rowShares(rows, scheme, fixedGross, pct, y, through);
+    const inYear = rowsIn(rows, y, through);
+    const entries = new Map<string, OtpPostedEntry>();
+    for (const r of inYear) {
+      const e = record[r.key] ?? adopt(r);
+      if (!e) continue;
+      entries.set(r.key, e);
+      if (!record[r.key]) set[r.key] = e;
+    }
+    // The room left this year: the share of the counted rows' pay less the share of
+    // the part already settled (at most the pay a row has now), both at today's rate.
+    const counted = inYear.filter(r => shares.has(r.key));
+    const settled = counted.map(r => ({ date: r.date, type: r.type, amount: Math.min(r.amount, entries.get(r.key)?.pay ?? 0) }));
+    let room = Math.max(0, [...shares.values()].reduce((a, b) => a + b, 0)
+      - otpBonusShareToDate(fixedGross, settled, pct, `${y}-12`));
     let added = 0;
-    for (const r of rowsIn(rows, y, y === year ? month : `${y}-12`)) {
-      let e = record[r.key];
-      if (!e) {
-        const i = orphans.findIndex(([, o]) => o.kind === r.kind && o.date === r.date && (o.jobId ?? '') === (r.jobId ?? ''));
-        if (i >= 0) {
-          e = orphans[i][1];
-          drop.push(orphans[i][0]);
-          orphans.splice(i, 1);
-          set[r.key] = e;
-        }
-      }
+    for (const r of inYear) {
+      const e = entries.get(r.key);
       const share = shares.get(r.key);
       if (!e) {
         if (share === undefined) continue;
-        set[r.key] = entryFor(r, r.amount, share);
-        added += share;
+        const add = Math.min(share, room);
+        room -= add;
+        set[r.key] = entryFor(r, add < share ? r.amount * (add / share) : r.amount, add);
+        added += add;
         continue;
       }
-      const extra = share !== undefined && r.amount > e.pay
+      const due = share !== undefined && r.amount > e.pay
         ? Math.min((pct / 100) * (r.amount - e.pay), Math.max(0, share - e.otp))
         : 0;
-      const add = (e.owed ?? 0) + extra;
-      const next = entryFor(r, Math.max(e.pay, r.amount), e.otp + add);
+      const extra = Math.min(due, room);
+      room -= extra;
+      const owed = (e.owed ?? 0) * (e.pay > 0 ? Math.min(1, r.amount / e.pay) : 1);
+      const pay = extra < due ? e.pay + (r.amount - e.pay) * (extra / due) : Math.max(e.pay, r.amount);
+      const next = entryFor(r, pay, e.otp + owed + extra);
       if (JSON.stringify(next) !== JSON.stringify(e)) set[r.key] = next;
-      added += add;
+      added += owed + extra;
     }
     byYear[String(y)] = added;
   }
@@ -302,14 +362,23 @@ function settleOtpPay(
 
 /**
  * The per-row OTP record of `pension`. Data saved before the record was kept
- * per row has only a total per year (`otpBonusPostedByYear`); that total is
- * shared out over the rows the scheme counts dated through the stamp, in date
- * order, each up to its share: those rows count as settled for the part
- * covered, a row the total does not reach stays unrecorded (a late entry), a
- * row it covers in part posts the rest as pay above what is settled, and a total
- * above the rows' shares (pay deleted or edited down) is dropped, so it holds
- * nothing back. A year before this one with no total was never tracked: its
- * rows count as settled with nothing posted, so they never back-post.
+ * per row has only a total per year (`otpBonusPostedByYear`), shared out over
+ * the rows the scheme counts dated through the stamp:
+ *
+ * - a total that covers every row's share: each row counts as settled with its
+ *   share (a total above that, from pay deleted or edited down, is dropped, so
+ *   it holds nothing back);
+ * - no total this year: nothing posted, so every row is a late entry and posts;
+ * - a total that covers only some rows: when every row has an id the app made,
+ *   which holds the time it was made, the total goes to the rows in the order
+ *   they were made, each up to its share, as the postings saw them; a row the
+ *   total does not reach stays unrecorded (a late entry), one it covers in part
+ *   posts the rest. Otherwise it cannot be told which rows posted, so every row
+ *   counts as settled with an even part of the total: a late entry's share may
+ *   never post, but no edit or delete can make a row post a second time.
+ *
+ * A year before this one with no total was never tracked: its rows count as
+ * settled with nothing posted, so they never back-post.
  */
 function otpRecordOf(
   pension: { otpLastPostedMonth?: string; otpBonusPosted?: OtpPostedRecord; otpBonusPostedByYear?: Record<string, number> },
@@ -330,16 +399,24 @@ function otpRecordOf(
     const v = pension.otpBonusPostedByYear?.[String(y)];
     const total = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : (y === year ? 0 : undefined);
     const shares = rowShares(rows, scheme, fixedGross, pct, y, through);
-    let left = total ?? 0;
-    for (const r of rowsIn(rows, y, through)) {
-      const share = shares.get(r.key);
-      if (share === undefined) continue;
-      if (total === undefined) { out[r.key] = entryFor(r, r.amount, 0); continue; }
-      const give = Math.min(share, left);
-      left -= give;
-      // A row the total does not reach stays unrecorded: a late entry, posted in full.
-      if (give > 0 || share === 0) out[r.key] = entryFor(r, share > 0 ? r.amount * (give / share) : r.amount, give);
+    const counted = rowsIn(rows, y, through).filter(r => shares.has(r.key));
+    const sum = counted.reduce((a, r) => a + (shares.get(r.key) ?? 0), 0);
+    if (total === undefined || total === 0 || total >= sum || counted.every(r => r.created !== undefined)) {
+      // Untracked, nothing posted, covered in full, or rows in the order they were made.
+      const order = [...counted].sort((a, b) => (a.created ?? 0) - (b.created ?? 0));
+      let left = total ?? 0;
+      for (const r of order) {
+        const share = shares.get(r.key) ?? 0;
+        if (total === undefined) { out[r.key] = entryFor(r, r.amount, 0); continue; }
+        const give = Math.min(share, left);
+        left -= give;
+        // A row the total does not reach stays unrecorded: a late entry, posted in full.
+        if (give > 0 || share === 0) out[r.key] = entryFor(r, share > 0 ? r.amount * (give / share) : r.amount, give);
+      }
+      continue;
     }
+    // Some rows not covered and no way to tell which: all settled, the total shared by share.
+    for (const r of counted) out[r.key] = entryFor(r, r.amount, (shares.get(r.key) ?? 0) * (total / sum));
   }
   return out;
 }

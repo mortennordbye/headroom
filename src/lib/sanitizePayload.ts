@@ -155,12 +155,13 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     out.pension = { ...pension, otpBonusPostedByYear: posted };
   }
   // The OTP share posted per row: keep well-formed entries with finite, non-negative amounts only.
+  // Not an object: drop the key, so an older per-year record is read rather than an empty one.
   const perRow = out.pension as Record<string, unknown> | undefined;
   if (perRow && typeof perRow === 'object' && 'otpBonusPosted' in perRow) {
     const raw = perRow.otpBonusPosted;
-    const entries = raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw as Record<string, unknown>) : [];
+    const isRecord = !!raw && typeof raw === 'object' && !Array.isArray(raw);
     const kept: Record<string, unknown> = {};
-    for (const [key, e] of entries) {
+    for (const [key, e] of isRecord ? Object.entries(raw as Record<string, unknown>) : []) {
       if (!e || typeof e !== 'object') continue;
       const r = e as Record<string, unknown>;
       const pay = coerceNumber(r.pay);
@@ -169,11 +170,13 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
       if ((r.kind !== 'bonus' && r.kind !== 'overtime') || typeof r.date !== 'string') continue;
       if (pay === undefined || pay < 0 || otp === undefined || otp < 0 || (r.owed !== undefined && (owed === undefined || owed < 0))) continue;
       kept[key] = {
-        kind: r.kind, date: r.date, ...(typeof r.jobId === 'string' ? { jobId: r.jobId } : {}),
+        kind: r.kind, ...(typeof r.type === 'string' ? { type: r.type } : {}), date: r.date,
+        ...(typeof r.jobId === 'string' ? { jobId: r.jobId } : {}),
         pay, otp, ...(owed ? { owed } : {}),
       };
     }
-    out.pension = { ...perRow, otpBonusPosted: kept };
+    const { otpBonusPosted: _raw, ...rest } = perRow;
+    out.pension = isRecord ? { ...rest, otpBonusPosted: kept } : rest;
   }
   // The OTP scheme's job link is an id or absent; anything else would match no pay.
   const linked = out.pension as Record<string, unknown> | undefined;

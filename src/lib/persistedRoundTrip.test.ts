@@ -333,7 +333,7 @@ describe('pension auto-post stamp on load and import', () => {
     const p = slice(loadAndSave(fullBlob({ ...pay, pension: unstamped })), 'pension');
     expect(p.otpLastPostedMonth).toBe('2026-10');
     expect(p.ipsLastPostedMonth).toBe('2026-10');
-    expect(p.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', date: '2026-03-01', pay: 100_000, otp: 5_000 } });
+    expect(p.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', type: 'annual', date: '2026-03-01', pay: 100_000, otp: 5_000 } });
     expect(p.otpBonusPostedByYear).toBeUndefined();
   });
 
@@ -342,7 +342,7 @@ describe('pension auto-post stamp on load and import', () => {
     const state = loadAndSave(fullBlob(pay));
     const p = slice(importAndSave(state, { pension: unstamped }), 'pension');
     expect(p.otpLastPostedMonth).toBe('2026-10');
-    expect(p.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', date: '2026-03-01', pay: 100_000, otp: 5_000 } });
+    expect(p.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', type: 'annual', date: '2026-03-01', pay: 100_000, otp: 5_000 } });
     expect(p.otpBonusPostedByYear).toBeUndefined();
   });
 

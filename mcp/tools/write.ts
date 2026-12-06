@@ -1345,7 +1345,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update a bonus',
       description:
         'Change a bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses for older years). Only given fields change. Set jobId to assign an unassigned bonus to a job. ' +
-        'OTP already posted for it is not taken back when it is edited down, and holds back no other pay. Edited up, only the extra pay posts; a new date or job does not make it post again.',
+        'OTP already posted for it is not taken back when it is edited down, and holds back no other pay. Edited up, only the extra pay posts, within the 12G room left for the year; a new date or job does not make it post again.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
@@ -1366,7 +1366,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a bonus',
       description:
         'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses). ' +
-        'OTP already posted for it stays in the balance and holds back no other pay. A row typed in again with the same date and job takes over what was posted for it, so it does not post twice.',
+        'OTP already posted for it stays in the balance and holds back no other pay. A row typed in again with the same date, job and type takes over what was posted for it (a smaller row only its part), so it does not post twice.',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete a bonus', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1401,7 +1401,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update overtime',
       description:
         'Change an overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime for older years). Only given fields change. Set jobId to assign an unassigned row to a job. ' +
-        'OTP already posted for it is not taken back when it is edited down, and holds back no other pay. Edited up, only the extra pay posts; a new date or job does not make it post again.',
+        'OTP already posted for it is not taken back when it is edited down, and holds back no other pay. Edited up, only the extra pay posts, within the 12G room left for the year; a new date or job does not make it post again.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
@@ -1422,7 +1422,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete overtime',
       description:
         'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime). ' +
-        'OTP already posted for it stays in the balance and holds back no other pay. A row typed in again with the same date and job takes over what was posted for it, so it does not post twice.',
+        'OTP already posted for it stays in the balance and holds back no other pay. A row typed in again with the same date and job takes over what was posted for it (a smaller row only its part), so it does not post twice.',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete overtime', ...readWrite, destructiveHint: true, idempotentHint: true },
     },

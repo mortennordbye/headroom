@@ -600,9 +600,10 @@ describe('changing the OTP base settings while auto-post runs', () => {
     });
 
     it('linking a job after another job\'s bonus posted: the late bonus posts in full', () => {
+      // App-made ids hold when each row was made, so the older per-year total goes to the row made first.
       const bonuses = [
-        { date: '2026-06-10', amount: 40_000, type: 'annual' as const, jobId: 'b' },   // already posted
-        { date: '2026-11-25', amount: 50_000, type: 'annual' as const, jobId: 'a' },   // late
+        { id: 'bon-m0000000-aaaaa', date: '2026-06-10', amount: 40_000, type: 'annual' as const, jobId: 'b' },   // already posted
+        { id: 'bon-m1000000-bbbbb', date: '2026-11-25', amount: 50_000, type: 'annual' as const, jobId: 'a' },   // late
       ];
       const p: P = { ...ten, otpIncludesBonuses: true, otpLastPostedMonth: '2026-11', otpBonusPostedByYear: { '2026': 4_000 } };
       const linked = changeOtpScheme(p, { otpJobId: 'a' }, 600_000, bonuses, [], JOBS, '2026-11');
@@ -610,8 +611,8 @@ describe('changing the OTP base settings while auto-post runs', () => {
     });
 
     it('across New Year: a December bonus entered in January posts after overtime is turned off', () => {
-      const overtime = [{ date: '2026-06-10', amount: 10_000 }];                          // already posted
-      const bonuses = [{ date: '2026-12-20', amount: 9_000, type: 'annual' as const }];    // late
+      const overtime = [{ id: 'ot-m0000000-aaaaa', date: '2026-06-10', amount: 10_000 }];                          // already posted
+      const bonuses = [{ id: 'bon-m1000000-bbbbb', date: '2026-12-20', amount: 9_000, type: 'annual' as const }];    // late
       const p: P = {
         ...ten, otpIncludesBonuses: true, otpIncludesOvertime: true,
         otpLastPostedMonth: '2026-12', otpBonusPostedByYear: { '2026': 1_000 },
@@ -695,7 +696,7 @@ describe('changing the OTP base settings while auto-post runs', () => {
 
 describe('the per-row OTP record: edits, deletes, moves, pay and rate changes', () => {
   type P = Parameters<typeof changeOtpScheme>[0];
-  type Row = { id?: string; date: string; amount: number; type: 'annual'; jobId?: string };
+  type Row = { id?: string; date: string; amount: number; type: 'annual' | 'holiday_pay'; jobId?: string };
   type Ot = { id?: string; date: string; amount: number; jobId?: string };
   const STATE: AutomationState = {
     savings: {}, scalars: { bufferAccount: 0, portfolio: 0, bsu: 0, pensionOtp: 0, pensionIps: 0 },
@@ -818,12 +819,88 @@ describe('the per-row OTP record: edits, deletes, moves, pay and rate changes', 
   it('turns an older per-year record into a per-row one before an edit, so the total does not move to other rows', () => {
     const legacy: P = { ...start(), otpBonusPosted: undefined, otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2026': 7_000 } };
     const perRow = pensionBeforePayChange(legacy, 600_000, [B], [], JOBS, '2026-06');
-    expect(perRow.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', date: '2026-03-15', jobId: 'a', pay: 100_000, otp: 7_000 } });
+    expect(perRow.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', type: 'annual', date: '2026-03-15', jobId: 'a', pay: 100_000, otp: 7_000 } });
     expect(perRow.otpBonusPostedByYear).toBeUndefined();
     // B deleted, then a later bonus: it posts in full.
     const later: Row = { id: 'g', date: '2026-06-10', amount: 40_000, type: 'annual', jobId: 'a' };
     expect(post(perRow, '2026-06', [later]).bonus).toBe(2_800);
     expect(pensionBeforePayChange(perRow, 600_000, [], [], JOBS, '2026-06')).toBe(perRow);
+  });
+
+  it('a late bonus dated before one already posted takes only the 12G room left', () => {
+    // Fixed 1 500 000 leaves 138 588 under 12G: 9 701.16 of OTP for the year's bonuses.
+    const june: Row = { ...B, id: 'j', date: '2026-06-10' };
+    const r = run(start(), [['2026-06', [june], [], 1_500_000], ['2026-07', [june, B], [], 1_500_000]]);
+    expect(r.moved['2026-06']).toBe(7_000);
+    expect(r.total).toBeCloseTo(138_588 * 0.07, 1);
+  });
+
+  it('an earlier bonus edited up takes only the 12G room left', () => {
+    const june: Row = { ...B, id: 'j', date: '2026-06-10' };
+    const r = run(start(), [
+      ['2026-06', [{ ...B, amount: 50_000 }, june], [], 1_500_000],
+      ['2026-07', [B, june], [], 1_500_000],
+    ]);
+    expect(r.moved['2026-07']).toBe(0);
+    expect(r.total).toBeCloseTo(138_588 * 0.07, 1);
+    // The room comes back once the June bonus is deleted: March posts the rest of its 7 000.
+    expect(post(r.pension, '2026-08', [B], [], 1_500_000).bonus).toBeCloseTo(7_000 - 3_500, 1);
+  });
+
+  it('a deleted holiday pay row is not taken over by a bonus of another type on the same date', () => {
+    const holiday: Row = { ...B, id: 'h', amount: 60_000, type: 'holiday_pay' };
+    const r = run(start(), [['2026-03', [holiday]], ['2026-04', [{ ...B, id: 'n', amount: 50_000 }]]]);
+    expect(r.moved).toEqual({ '2026-03': 0, '2026-04': 3_500 });
+  });
+
+  it('a posted bonus split into two on the same date posts its OTP once', () => {
+    const r = run(start(), [
+      ['2026-03', [B]],
+      ['2026-04', [{ ...B, id: 's1', amount: 50_000 }, { ...B, id: 's2', amount: 50_000 }]],
+      ['2026-05', [{ ...B, id: 's1', amount: 50_000 }, { ...B, id: 's2', amount: 50_000 }]],
+    ]);
+    expect(r.moved).toEqual({ '2026-03': 7_000, '2026-04': 0, '2026-05': 0 });
+  });
+
+  it('a retyped row takes over the deleted row with the same amount first', () => {
+    const small: Row = { ...B, id: 'sm', amount: 20_000 };
+    const r = run(start(), [
+      ['2026-03', [small, B]],
+      ['2026-04', [{ ...B, id: 'b2' }]],                     // both deleted, B typed in again
+      ['2026-05', [{ ...B, id: 'b2' }, { ...small, id: 'sm2' }]],
+    ]);
+    expect(r.moved).toEqual({ '2026-03': 8_400, '2026-04': 0, '2026-05': 0 });
+  });
+
+  it('a share left owed by a relink is scaled down when the row is edited down', () => {
+    const late: Row = { id: 'l', date: '2026-04-10', amount: 100_000, type: 'annual', jobId: 'a' };
+    const linked = start({ otpEmployerPct: 5, otpJobId: 'a', otpLastPostedMonth: '2026-05' });
+    const relinked = changeOtpScheme(linked, { otpJobId: 'b' }, 600_000, [late], [], JOBS, '2026-05');
+    expect(relinked.otpBonusPosted?.['bonus:l']).toMatchObject({ otp: 0, owed: 5_000 });
+    expect(post(relinked, '2026-06', [{ ...late, amount: 50_000 }]).bonus).toBe(2_500);
+  });
+
+  it('turns an older per-year record into a per-row one in the order the rows were entered, when their ids tell', () => {
+    // Ids from the app carry the time they were made: P was entered first and posted; L is a late entry dated earlier.
+    const P: Row = { ...B, id: 'bon-m0000000-aaaaa', date: '2026-04-10' };
+    const L: Row = { ...B, id: 'bon-m1000000-bbbbb', date: '2026-03-01' };
+    const legacy: P = { ...start(), otpBonusPosted: undefined, otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2026': 7_000 } };
+    const perRow = pensionBeforePayChange(legacy, 600_000, [L, P], [], JOBS, '2026-06');
+    expect(perRow.otpBonusPosted).toEqual({ [`bonus:${P.id}`]: { kind: 'bonus', type: 'annual', date: P.date, jobId: 'a', pay: 100_000, otp: 7_000 } });
+    expect(post(perRow, '2026-06', [L, P]).bonus).toBe(7_000);   // the late entry posts
+    expect(post(perRow, '2026-06', [P]).bonus).toBe(0);          // the late entry deleted: P does not post again
+  });
+
+  it('turns an older per-year record that does not cover every row into one where no delete can post again', () => {
+    // Ids without a time (from the MCP server): every row counts as settled, sharing the total.
+    const P: Row = { ...B, id: '7e3f2b9a-0000-4000-8000-000000000001', date: '2026-04-10' };
+    const L: Row = { ...B, id: '7e3f2b9a-0000-4000-8000-000000000002', date: '2026-03-01' };
+    const legacy: P = { ...start(), otpBonusPosted: undefined, otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2026': 7_000 } };
+    const perRow = pensionBeforePayChange(legacy, 600_000, [L, P], [], JOBS, '2026-06');
+    expect(Object.values(perRow.otpBonusPosted ?? {}).map(e => [e.pay, e.otp])).toEqual([[100_000, 3_500], [100_000, 3_500]]);
+    expect(post(perRow, '2026-06', [P]).bonus).toBe(0);
+    expect(post(perRow, '2026-06', [L]).bonus).toBe(0);
+    expect(post(perRow, '2026-06', [L, P]).bonus).toBe(0);
   });
 
   it('deleting a job whose bonus posted does not hold back the other job\'s later bonus', () => {
