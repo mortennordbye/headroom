@@ -53,6 +53,8 @@ export default async function globalSetup() {
     BIND_HOST: '127.0.0.1',
     BACKUP_INTERVAL_HOURS: '0',
     BANK_SYNC_INTERVAL_HOURS: '0',
+    // The seeded state must not depend on the time of day the tests run.
+    MONTHLY_WORK_DAILY: '0',
   };
   delete env.AUTH_PASSWORD;
   delete env.DEMO_MODE;

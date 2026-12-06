@@ -233,16 +233,6 @@ in git and the CHANGELOG, not here.
   plan picture; (4) is a check of each other UI edit dialog against `mcp/tools/write.ts`, with
   tests. **Where**: `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`,
   `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
-- **Run the monthly work on the server every morning.** `run_monthly_work` (MCP) does the work the
-  app does when it is opened (categories, this month's automatic transfers, snapshots), but only
-  when an assistant calls it. If nobody opens the app or asks, a month's transfers wait. **Why
-  deferred**: the server is plain Node `require` code with no build step, and the work lives in
-  TypeScript in `src/lib`; this change kept the MCP side only. **Unblock**: a server build step
-  that bundles `src/lib/automationPlan.ts` and what it imports (for example an esbuild bundle in
-  the Dockerfile's server stage), then a daily timer beside the bank sync that runs the same steps
-  as `mcp/monthlyWork.ts` and saves with source `auto`. Catch-ups (two months or more) still wait
-  for the user. **Where**: `server/index.js` (bank-sync timer), `Dockerfile:51`,
-  `src/lib/automationPlan.ts`, `mcp/monthlyWork.ts`.
 
 ## Tooling and infrastructure
 
