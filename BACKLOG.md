@@ -258,6 +258,17 @@ in git and the CHANGELOG, not here.
   wording. **Unblock**: add a disabled option for whatever target is missing, as the panel now does
   for a mortgage or a revolving debt. **Where**: `options` in
   `src/components/SavingsAllocationPanel.tsx`, `debtOptions` in `src/components/ExpenseDialog.tsx`.
+- **Two order cases left in the plan-paydown interest rule.** (1) Pausing a regular instalment
+  after a plan paydown's catch-up was answered, while the instalment's own catch-up was still due,
+  still gives a different balance than the other order: at answer time its due months counted as
+  paid by it, so interest was charged. (2) A departed-paydown stamp does not record whether the
+  expense that left was a plan paydown, so its months count as charged, and another plan paydown's
+  catch-up there gets the interest give-back instead of the interest-free path (a slightly lower
+  balance). **Why deferred**: (2) needs a new field on the persisted `PaydownStamp`; both are rare.
+  **Unblock**: store a plan-paydown flag on `PaydownStamp`, then treat such stamps as
+  `extraPrincipal` in the per-month rule. **Where**: `computeAutomationPostings`, `PaydownStamp` and
+  `departedPaydownRules` in `src/lib/automation.ts`, `Assets.departedPaydowns` in
+  `src/context/FinanceContext.tsx`.
 - **The savings-rate principal still charges interest to a lone plan paydown.** The runner now
   puts a plan paydown wholly on the principal in a month no regular instalment rule pays (a debt
   also needs a `minPayment` above 0; `extraPrincipal` on the rule), but `monthlyPaydownPrincipal` builds its rules from the fixed
