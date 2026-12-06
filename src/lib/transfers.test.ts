@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findInternalTransferIds, normalizeAccountNumber } from './transfers';
+import { findInternalTransferIds, formatAccountNumber, normalizeAccountNumber, parseNorwegianAccountNumber } from './transfers';
 import type { DailyTransaction } from '../context/FinanceContext';
 
 const tx = (o: Partial<DailyTransaction>): DailyTransaction => ({
@@ -61,6 +61,25 @@ describe('findInternalTransferIds', () => {
 // Fictitious account numbers (not real accounts).
 const OWN_A = '11112233333';
 const OWN_B = '44445566666';
+
+describe('parseNorwegianAccountNumber', () => {
+  it('accepts the usual spellings of a valid number and returns its 11 digits', () => {
+    for (const raw of ['12345678903', '1234.56.78903', '1234 56 78903', ' 1234-56-78903 ', 'NO93 1234 5678 903']) {
+      expect(parseNorwegianAccountNumber(raw), raw).toBe('12345678903');
+    }
+  });
+
+  it('rejects a wrong control digit, a wrong length and anything else', () => {
+    for (const raw of ['12345678901', '1234567890', '123456789030', 'abcd.ef.ghijk', '', undefined]) {
+      expect(parseNorwegianAccountNumber(raw), String(raw)).toBeNull();
+    }
+  });
+
+  it('formats 11 digits the Norwegian way', () => {
+    expect(formatAccountNumber('12345678903')).toBe('1234.56.78903');
+    expect(formatAccountNumber('SE4550000000058398257466')).toBe('SE4550000000058398257466');
+  });
+});
 
 describe('normalizeAccountNumber', () => {
   it('reduces a Norwegian IBAN to its 11-digit BBAN', () => {

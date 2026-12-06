@@ -1597,6 +1597,19 @@ describe('savings transfers mirror the saving dialog', () => {
     expect('postedAmount' in blob.savings[0]).toBe(false);
   });
 
+  it('sets, keeps and clears the account number', () => {
+    const blob = fresh();
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: 'NO93 1234 5678 903' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', name: 'Buffer' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: null }, JUNE_MONTH);
+    expect('accountNumber' in blob.savings[0]).toBe(false);
+    addSavingsTransfer(blob, { id: 'n', name: 'Ferie', amount: 500, destinationKind: 'portfolio', accountNumber: '1234.56.78903' }, JUNE_MONTH);
+    expect(blob.savings.at(-1)?.accountNumber).toBe('12345678903');
+    expect(() => updateSavingsTransfer(blob, { id: 's1', accountNumber: '1234.56.78901' }, JUNE_MONTH)).toThrow(/valid Norwegian account number/);
+  });
+
   it('switching to percent without a percent keeps the kroner it moves', () => {
     const blob = fresh();
     updateSavingsTransfer(blob, { id: 's1', mode: 'percent' }, JUNE_MONTH);

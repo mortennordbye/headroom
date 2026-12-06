@@ -22,8 +22,19 @@
 // whose savings list is a guess (a past month with no recorded snapshot).
 // A saving with more than one candidate row, or a row more than one saving
 // could claim, matches nothing.
+//
+// A saving with an account number skips all of the above: every spend row whose
+// `counterpartyAccountNumber` is that account is a move to it, whatever its
+// amount or text, so the match takes any drift, a saving split over several
+// transfers, and a 'rest' or percent saving that sent another figure than the
+// plan. Several savings to one account share its rows: one row each when every
+// row is within tolerance of exactly one saving, else split in proportion to
+// the plan when the rows add up to the planned total; otherwise none of them
+// match. A netted row to or from the account skips its savings, as above.
+// Rows to an account a saving holds never go to the name match.
 import type { DailyTransaction, Saving } from '../context/FinanceContext';
 import { isSpend } from './spend';
+import { normalizeAccountNumber } from './transfers';
 import { savingsForMonth, type MonthSavingsInput } from './savingsRate';
 import { planPaydownIds, planPaydownTotal } from './savingsAllocation';
 import { fixedExpensesForMonth } from './snapshots';
@@ -68,8 +79,12 @@ export function cashflowSavingsForMonth(
 ): MonthSavings {
   const recorded = data.balanceSnapshots[monthKey]?.fixedExpenses !== undefined;
   const fixed = fixedExpensesForMonth(data.balanceSnapshots, data.fixedExpenses, monthKey, nowKey);
+  // A recorded month's rows predate any account number set since; the number
+  // is a fact about the destination, so the live saving's applies.
+  const numbers = new Map(data.savings.filter((s) => s.accountNumber).map((s) => [s.id, s.accountNumber]));
   return {
-    savings: savingsForMonth(data, monthKey, nowKey, income),
+    savings: savingsForMonth(data, monthKey, nowKey, income)
+      .map((s) => (s.accountNumber || !numbers.has(s.id) ? s : { ...s, accountNumber: numbers.get(s.id) })),
     matchable: monthKey >= nowKey || recorded,
     paydown: planPaydownTotal(data.savingsAllocations, fixed, data.debts, data.housingMode),
     paydownIds: planPaydownIds(data.savingsAllocations, fixed, data.debts, data.housingMode),
@@ -137,7 +152,10 @@ function isTransferToSaving(tx: DailyTransaction, name: string): boolean {
 export interface SavingMatch {
   savingId: string;
   txId: string;
-  /** What the matched row actually moved. */
+  /**
+   * What the matched row moved for this saving: the whole row, or its share
+   * when one row is split over several savings to the same account.
+   */
   amount: number;
 }
 
@@ -148,7 +166,32 @@ export interface SavingsMatchOptions {
   isClaimed?: (tx: DailyTransaction) => boolean;
 }
 
-/** The one-to-one matches between `savings` and `monthKey`'s spend rows. */
+const planned = (s: Saving) => (Number.isFinite(s.amount) && s.amount > 0 ? s.amount : 0);
+
+/**
+ * Share `rows` (all to one account) among `group` (the savings to it), or null
+ * when that can't be decided safely. See the header for the rules.
+ */
+function shareAccountRows(group: Saving[], rows: DailyTransaction[]): SavingMatch[] | null {
+  if (group.length === 1) return rows.map((tx) => ({ savingId: group[0].id, txId: tx.id, amount: tx.amount }));
+  // One row per saving, each row near exactly one saving's plan.
+  if (rows.length === group.length) {
+    const pairs: SavingMatch[] = [];
+    for (const tx of rows) {
+      const near = group.filter((s) => planned(s) > 0 && Math.abs(tx.amount - s.amount) <= savingsMatchTolerance(s.amount));
+      if (near.length !== 1) break;
+      pairs.push({ savingId: near[0].id, txId: tx.id, amount: tx.amount });
+    }
+    if (pairs.length === rows.length && new Set(pairs.map((p) => p.savingId)).size === group.length) return pairs;
+  }
+  // One transfer (or several) for the lot: split by plan when the totals agree.
+  const total = group.reduce((sum, s) => sum + planned(s), 0);
+  const sent = rows.reduce((sum, tx) => sum + tx.amount, 0);
+  if (!(total > 0) || Math.abs(sent - total) > savingsMatchTolerance(total)) return null;
+  return rows.flatMap((tx) => group.map((s) => ({ savingId: s.id, txId: tx.id, amount: tx.amount * (planned(s) / total) })));
+}
+
+/** The matches between `savings` and `monthKey`'s spend rows: by account number, else one-to-one by name. */
 export function matchSavingsToTransactions(
   savings: Saving[],
   transactions: DailyTransaction[],
@@ -156,12 +199,29 @@ export function matchSavingsToTransactions(
   { netted = [], isClaimed = () => false }: SavingsMatchOptions = {},
 ): SavingMatch[] {
   const inMonth = (tx: DailyTransaction) => tx.date.startsWith(monthKey) && Number.isFinite(tx.amount) && tx.amount > 0;
-  const pool = transactions.filter((tx) => inMonth(tx) && isSpend(tx) && !isClaimed(tx));
+  const spend = transactions.filter((tx) => inMonth(tx) && isSpend(tx) && !isClaimed(tx));
   const nettedInMonth = netted.filter(inMonth);
+  const active = savings.filter((s) => !s.paused);
+  const matches: SavingMatch[] = [];
+
+  const byAccount = new Map<string, Saving[]>();
+  for (const s of active) {
+    const n = normalizeAccountNumber(s.accountNumber);
+    if (n) byAccount.set(n, [...(byAccount.get(n) ?? []), s]);
+  }
+  for (const [n, group] of byAccount) {
+    const touches = (tx: DailyTransaction) => normalizeAccountNumber(tx.counterpartyAccountNumber) === n
+      || normalizeAccountNumber(tx.accountNumber) === n;
+    if (nettedInMonth.some(touches)) continue; // this account's leg was already netted
+    const rows = spend.filter((tx) => normalizeAccountNumber(tx.counterpartyAccountNumber) === n);
+    if (rows.length > 0) matches.push(...(shareAccountRows(group, rows) ?? []));
+  }
+
+  const pool = spend.filter((tx) => !byAccount.has(normalizeAccountNumber(tx.counterpartyAccountNumber)));
   const candidates = new Map<string, DailyTransaction[]>();
   const claimants = new Map<string, number>();
-  for (const s of savings) {
-    if (s.paused || !Number.isFinite(s.amount) || s.amount <= 0) continue;
+  for (const s of active) {
+    if (normalizeAccountNumber(s.accountNumber) || planned(s) === 0) continue;
     const name = normalize(s.name);
     if (name.length < 3) continue;
     const tolerance = savingsMatchTolerance(s.amount);
@@ -171,7 +231,6 @@ export function matchSavingsToTransactions(
     candidates.set(s.id, hits);
     for (const tx of hits) claimants.set(tx.id, (claimants.get(tx.id) ?? 0) + 1);
   }
-  const matches: SavingMatch[] = [];
   for (const [savingId, hits] of candidates) {
     if (hits.length !== 1 || claimants.get(hits[0].id) !== 1) continue;
     matches.push({ savingId, txId: hits[0].id, amount: hits[0].amount });
