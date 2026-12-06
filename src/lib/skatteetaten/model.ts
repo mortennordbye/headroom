@@ -1,0 +1,264 @@
+// Import from Skatteetaten: the file the «Headroom: hent skattedata» bookmarklet
+// downloads from skatt.skatteetaten.no (see bookmarklet.ts), read, checked and
+// planned against the stored payslips and tax card. Pure and React-free so the
+// Salary page's import window and the MCP tool share one parser and one merge.
+//
+// What the file carries, per source:
+// - a-melding (aorinnsyn): per month and employer, gross pay, withheld tax and
+//   fixed salary. Summed over employers into one payslip per month.
+// - fastsatt skattemelding: the year's assessed tax (beregnet skatt).
+// - Min skatt: the current skattekort (prosenttrekk or tabelltrekk).
+// - skattekort: Skatteetaten's forecast of this year's income and tax.
+//
+// A year's settlement is withheld (sum of that year's a-melding trekk) minus
+// the assessed tax: positive = overskytende (refund), negative = restskatt. It
+// leaves out rentegodtgjørelse and interest on restskatt, so it can differ from
+// the skatteoppgjør letter by a few hundred kroner.
+
+import type { MonthlyPayslip } from '../../context/FinanceContext';
+import { sanitizeTaxCard, type TaxCard } from '../forskuddstrekk';
+
+export const EXPORT_FORMAT = 'headroom-skatteetaten';
+export const EXPORT_VERSION = 1;
+
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** One employer's a-melding for one month, as the bookmarklet writes it. */
+export interface ExportMonth {
+  period: string;    // 'YYYY-MM'
+  employer: string;  // display name, only shown in the review
+  gross: number;     // sum of all income lines (Inntekt)
+  withheld: number;  // forskuddstrekk, positive
+  base: number;      // fastlønn
+  holidayPaid: number; // feriepenger paid out this month (part of gross)
+}
+
+export interface SkatteetatenExport {
+  fetchedAt: string; // 'YYYY-MM-DD'
+  months: ExportMonth[];
+  assessments: { year: number; assessedTax: number }[];
+  taxCard: TaxCard | null;
+  prognosis: TaxPrognosis | null;
+}
+
+/** Skatteetaten's forecast behind the skattekort. */
+export interface TaxPrognosis {
+  year: number;
+  income: number; // personinntekt from pay the card assumes
+  tax: number;    // total tax the card assumes
+}
+
+export interface TaxSettlement {
+  year: number;
+  income: number;      // gross pay from the a-melding
+  withheld: number;    // forskuddstrekk from the a-melding
+  assessedTax: number; // beregnet skatt
+}
+
+/** Persisted: what the last Skatteetaten import brought besides payslips. */
+export interface SkatteetatenData {
+  importedAt: string;       // 'YYYY-MM-DD'
+  lastMonth: string | null; // the newest a-melding month in the import
+  settlements: TaxSettlement[];
+  prognosis: TaxPrognosis | null;
+}
+
+export class SkatteetatenFormatError extends Error {}
+
+/** withheld − assessed: > 0 refund (overskytende), < 0 restskatt. */
+export const settlementResult = (s: TaxSettlement): number => s.withheld - s.assessedTax;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isYear = (v: unknown): v is number => finite(v) && Number.isInteger(v) && v >= 2000 && v <= 2100;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function fail(what: string): never {
+  throw new SkatteetatenFormatError(`Filen ser ikke ut som en eksport fra Skatteetaten (${what}).`);
+}
+
+function readTaxCard(v: unknown): TaxCard | null {
+  if (v == null) return null;
+  if (!isObj(v) || !isYear(v.year) || typeof v.value !== 'string') fail('skattekort');
+  const value = v.value.trim().replace(',', '.');
+  if (v.kind === 'prosent') return sanitizeTaxCard({ kind: 'percent', pct: Number(value), year: v.year });
+  if (v.kind === 'tabell') return sanitizeTaxCard({ kind: 'table', table: value, year: v.year });
+  return null; // frikort and other kinds: nothing Headroom models
+}
+
+/**
+ * Read and check the downloaded file. Throws SkatteetatenFormatError with a
+ * Norwegian message on anything that is not a complete, current-version export,
+ * so an import never writes half a file.
+ */
+export function parseSkatteetatenExport(text: string): SkatteetatenExport {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    fail('ikke JSON');
+  }
+  if (!isObj(raw) || raw.format !== EXPORT_FORMAT) fail('feil format');
+  if (raw.version !== EXPORT_VERSION) fail(`versjon ${String(raw.version)}`);
+  if (typeof raw.fetchedAt !== 'string' || !DAY_RE.test(raw.fetchedAt.slice(0, 10))) fail('dato');
+  if (!Array.isArray(raw.months) || !Array.isArray(raw.assessments)) fail('mangler data');
+
+  const months: ExportMonth[] = raw.months.map((m) => {
+    if (!isObj(m) || typeof m.period !== 'string' || !MONTH_RE.test(m.period)) fail('måned');
+    if (!finite(m.gross) || !finite(m.withheld) || !finite(m.base) || !finite(m.holidayPaid)) fail(`beløp i ${m.period}`);
+    return {
+      period: m.period,
+      employer: typeof m.employer === 'string' ? m.employer.slice(0, 120) : '',
+      gross: m.gross,
+      withheld: m.withheld,
+      base: m.base,
+      holidayPaid: m.holidayPaid,
+    };
+  });
+  const assessments = raw.assessments.map((a) => {
+    if (!isObj(a) || !isYear(a.year) || !finite(a.assessedTax) || a.assessedTax < 0) fail('beregnet skatt');
+    return { year: a.year, assessedTax: a.assessedTax };
+  });
+  let prognosis: TaxPrognosis | null = null;
+  if (raw.prognosis != null) {
+    const p = raw.prognosis;
+    if (!isObj(p) || !isYear(p.year) || !finite(p.income) || !finite(p.tax) || p.income < 0 || p.tax < 0) fail('prognose');
+    prognosis = { year: p.year, income: p.income, tax: p.tax };
+  }
+  return { fetchedAt: raw.fetchedAt.slice(0, 10), months, assessments, taxCard: readTaxCard(raw.taxCard), prognosis };
+}
+
+/** One month summed over employers. */
+export interface MonthTotal {
+  month: string;
+  gross: number;
+  tax: number;
+  base: number;
+  holidayPaid: number;
+  employers: string[];
+}
+
+/** Sum the a-melding per month over employers; months with no pay and no trekk drop out. */
+export function monthTotals(exp: SkatteetatenExport): MonthTotal[] {
+  const by = new Map<string, MonthTotal>();
+  for (const m of exp.months) {
+    const t = by.get(m.period) ?? { month: m.period, gross: 0, tax: 0, base: 0, holidayPaid: 0, employers: [] };
+    t.gross += m.gross;
+    t.tax += m.withheld;
+    t.base += m.base;
+    t.holidayPaid += m.holidayPaid;
+    if (m.employer && !t.employers.includes(m.employer)) t.employers.push(m.employer);
+    by.set(m.period, t);
+  }
+  return [...by.values()]
+    .map((t) => ({ ...t, gross: round2(t.gross), tax: round2(t.tax), base: round2(t.base), holidayPaid: round2(t.holidayPaid) }))
+    .filter((t) => t.gross !== 0 || t.tax !== 0)
+    .sort((a, b) => a.month.localeCompare(b.month));
+}
+
+/** A settlement per assessed year that also has a-melding months. */
+export function settlementsFrom(exp: SkatteetatenExport): TaxSettlement[] {
+  const totals = monthTotals(exp);
+  const out: TaxSettlement[] = [];
+  for (const a of exp.assessments) {
+    const months = totals.filter((t) => t.month.startsWith(`${a.year}-`));
+    if (months.length === 0) continue;
+    out.push({
+      year: a.year,
+      income: round2(months.reduce((s, t) => s + t.gross, 0)),
+      withheld: round2(months.reduce((s, t) => s + t.tax, 0)),
+      assessedTax: a.assessedTax,
+    });
+  }
+  return out.sort((a, b) => a.year - b.year);
+}
+
+export type MonthChangeKind = 'new' | 'changed' | 'same';
+
+export interface MonthChange {
+  month: string;
+  kind: MonthChangeKind;
+  before: { gross: number; tax: number } | null;
+  after: { gross: number; tax: number };
+  employers: string[];
+  holidayPaid: number;
+}
+
+export interface SkatteetatenImportPlan {
+  months: MonthChange[];
+  taxCard: { before: TaxCard | null; after: TaxCard } | null; // null = unchanged or none in the file
+  data: SkatteetatenData;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1;
+
+const sameCard = (a: TaxCard | null, b: TaxCard) => a != null && JSON.stringify(a) === JSON.stringify(b);
+
+/** What an import would change, for the review. Writes nothing. */
+export function planSkatteetatenImport(
+  exp: SkatteetatenExport,
+  payslips: Record<string, MonthlyPayslip>,
+  taxCard: TaxCard | null,
+): SkatteetatenImportPlan {
+  const totals = monthTotals(exp);
+  const months: MonthChange[] = totals.map((t) => {
+    const cur = payslips[t.month];
+    const after = { gross: t.gross, tax: t.tax };
+    if (!cur) return { month: t.month, kind: 'new', before: null, after, employers: t.employers, holidayPaid: t.holidayPaid };
+    const before = { gross: cur.gross, tax: cur.tax };
+    const kind: MonthChangeKind = near(cur.gross, t.gross) && near(cur.tax, t.tax) ? 'same' : 'changed';
+    return { month: t.month, kind, before, after, employers: t.employers, holidayPaid: t.holidayPaid };
+  });
+  return {
+    months,
+    taxCard: exp.taxCard && !sameCard(taxCard, exp.taxCard) ? { before: taxCard, after: exp.taxCard } : null,
+    data: {
+      importedAt: exp.fetchedAt,
+      lastMonth: totals.length ? totals[totals.length - 1].month : null,
+      settlements: settlementsFrom(exp),
+      prognosis: exp.prognosis,
+    },
+  };
+}
+
+/**
+ * The payslips after the import. A month already stored gets the a-melding's
+ * gross and tax and keeps everything else (net, base, holiday pay accrued,
+ * reimbursements). A new month gets net = gross − tax, since the a-melding has
+ * no net pay. Months marked 'same' are left as they are.
+ */
+export function applySkatteetatenPayslips(
+  payslips: Record<string, MonthlyPayslip>,
+  plan: SkatteetatenImportPlan,
+  totals: MonthTotal[],
+): Record<string, MonthlyPayslip> {
+  const next = { ...payslips };
+  const byMonth = new Map(totals.map((t) => [t.month, t]));
+  for (const c of plan.months) {
+    if (c.kind === 'same') continue;
+    const cur = next[c.month];
+    if (cur) {
+      next[c.month] = { ...cur, gross: c.after.gross, tax: c.after.tax };
+    } else {
+      const t = byMonth.get(c.month);
+      next[c.month] = { gross: c.after.gross, tax: c.after.tax, net: round2(c.after.gross - c.after.tax), base: t?.base ?? 0 };
+    }
+  }
+  return next;
+}
+
+/** Persisted-field guard: a malformed value reads as null. */
+export function sanitizeSkatteetatenData(v: unknown): SkatteetatenData | null {
+  if (!isObj(v) || typeof v.importedAt !== 'string' || !DAY_RE.test(v.importedAt)) return null;
+  const lastMonth = typeof v.lastMonth === 'string' && MONTH_RE.test(v.lastMonth) ? v.lastMonth : null;
+  const settlements = Array.isArray(v.settlements)
+    ? v.settlements.filter((s): s is TaxSettlement => isObj(s) && isYear(s.year)
+      && finite(s.income) && finite(s.withheld) && finite(s.assessedTax))
+      .map((s) => ({ year: s.year, income: s.income, withheld: s.withheld, assessedTax: s.assessedTax }))
+    : [];
+  const p = v.prognosis;
+  const prognosis = isObj(p) && isYear(p.year) && finite(p.income) && finite(p.tax)
+    ? { year: p.year, income: p.income, tax: p.tax } : null;
+  return { importedAt: v.importedAt, lastMonth, settlements, prognosis };
+}

@@ -1,0 +1,119 @@
+import { describe, it, expect } from 'vitest';
+import type { MonthlyPayslip } from '../../context/FinanceContext';
+import {
+  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, sanitizeSkatteetatenData,
+  settlementResult, settlementsFrom, SkatteetatenFormatError,
+} from './model';
+
+// Made-up figures throughout.
+const file = (over: Record<string, unknown> = {}) => JSON.stringify({
+  format: 'headroom-skatteetaten',
+  version: 1,
+  fetchedAt: '2026-12-06',
+  months: [
+    { period: '2025-11', employer: 'Firma A', gross: 50000, withheld: 15000, base: 45000, holidayPaid: 0 },
+    { period: '2025-12', employer: 'Firma A', gross: 50000, withheld: 7500, base: 45000, holidayPaid: 0 },
+    { period: '2026-01', employer: 'Firma A', gross: 40000, withheld: 12000, base: 40000, holidayPaid: 0 },
+    { period: '2026-01', employer: 'Firma B', gross: 10000, withheld: 4000, base: 10000, holidayPaid: 0 },
+    { period: '2026-02', employer: 'Firma A', gross: 60000.5, withheld: 20000, base: 40000, holidayPaid: 20000.5 },
+    { period: '2026-03', employer: 'Firma A', gross: 0, withheld: 0, base: 0, holidayPaid: 0 },
+  ],
+  assessments: [{ year: 2025, assessedTax: 20000 }, { year: 2024, assessedTax: 1000 }],
+  taxCard: { year: 2026, kind: 'prosent', value: '35' },
+  prognosis: { year: 2026, income: 600000, tax: 180000 },
+  ...over,
+});
+
+const slip = (gross: number, tax: number, extra: Partial<MonthlyPayslip> = {}): MonthlyPayslip => ({ gross, tax, net: gross - tax, base: gross, ...extra });
+
+describe('parseSkatteetatenExport', () => {
+  it('reads a complete file', () => {
+    const exp = parseSkatteetatenExport(file());
+    expect(exp.fetchedAt).toBe('2026-12-06');
+    expect(exp.months).toHaveLength(6);
+    expect(exp.taxCard).toEqual({ kind: 'percent', pct: 35, year: 2026 });
+    expect(exp.prognosis).toEqual({ year: 2026, income: 600000, tax: 180000 });
+  });
+
+  it('reads a table card, and drops a kind Headroom does not model', () => {
+    expect(parseSkatteetatenExport(file({ taxCard: { year: 2026, kind: 'tabell', value: '8100' } })).taxCard)
+      .toEqual({ kind: 'table', table: '8100', year: 2026 });
+    expect(parseSkatteetatenExport(file({ taxCard: { year: 2026, kind: 'frikort', value: '' } })).taxCard).toBeNull();
+    expect(parseSkatteetatenExport(file({ taxCard: null, prognosis: null })).prognosis).toBeNull();
+  });
+
+  it('refuses anything that is not a complete export', () => {
+    const bad = [
+      'not json', '[]', JSON.stringify({ format: 'other' }), file({ version: 2 }), file({ months: 'x' }),
+      file({ months: [{ period: '2026-13', gross: 1, withheld: 0, base: 0, holidayPaid: 0 }] }),
+      file({ months: [{ period: '2026-01', gross: 'x', withheld: 0, base: 0, holidayPaid: 0 }] }),
+      file({ assessments: [{ year: 2025, assessedTax: -1 }] }),
+      file({ prognosis: { year: 2026, income: 'x', tax: 1 } }),
+    ];
+    for (const text of bad) expect(() => parseSkatteetatenExport(text)).toThrow(SkatteetatenFormatError);
+  });
+});
+
+describe('monthTotals and settlements', () => {
+  const exp = parseSkatteetatenExport(file());
+
+  it('sums employers per month and drops empty months', () => {
+    const t = monthTotals(exp);
+    expect(t.map((m) => m.month)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02']);
+    expect(t[2]).toMatchObject({ gross: 50000, tax: 16000, base: 50000, employers: ['Firma A', 'Firma B'] });
+    expect(t[3].holidayPaid).toBe(20000.5);
+  });
+
+  it('builds a settlement only for assessed years with a-melding months', () => {
+    const s = settlementsFrom(exp);
+    expect(s).toEqual([{ year: 2025, income: 100000, withheld: 22500, assessedTax: 20000 }]);
+    expect(settlementResult(s[0])).toBe(2500);
+    expect(settlementResult({ year: 2025, income: 1, withheld: 1000, assessedTax: 3000 })).toBe(-2000);
+  });
+});
+
+describe('planSkatteetatenImport and applySkatteetatenPayslips', () => {
+  const exp = parseSkatteetatenExport(file());
+  const payslips: Record<string, MonthlyPayslip> = {
+    '2025-11': slip(50000, 15000),                                           // same
+    '2025-12': slip(48000, 7500, { net: 40000, base: 45000, holidayPay: 5000, reimbursements: [{ ref: 'r', amount: 100 }] }), // changed
+    '2026-04': slip(1, 1),                                                   // not in the file: untouched
+  };
+  const plan = planSkatteetatenImport(exp, payslips, null);
+
+  it('classifies each month', () => {
+    expect(plan.months.map((m) => [m.month, m.kind])).toEqual([
+      ['2025-11', 'same'], ['2025-12', 'changed'], ['2026-01', 'new'], ['2026-02', 'new'],
+    ]);
+    expect(plan.months[1].before).toEqual({ gross: 48000, tax: 7500 });
+    expect(plan.taxCard).toEqual({ before: null, after: { kind: 'percent', pct: 35, year: 2026 } });
+    expect(plan.data).toMatchObject({ importedAt: '2026-12-06', lastMonth: '2026-02', prognosis: { year: 2026 } });
+    expect(plan.data.settlements).toHaveLength(1);
+  });
+
+  it('leaves the card out of the plan when it is unchanged', () => {
+    expect(planSkatteetatenImport(exp, payslips, { kind: 'percent', pct: 35, year: 2026 }).taxCard).toBeNull();
+  });
+
+  it('updates gross and tax of a stored month and keeps the rest; a new month gets net = gross − tax', () => {
+    const next = applySkatteetatenPayslips(payslips, plan, monthTotals(exp));
+    expect(next['2025-11']).toBe(payslips['2025-11']);
+    expect(next['2025-12']).toEqual({ ...payslips['2025-12'], gross: 50000, tax: 7500 });
+    expect(next['2026-01']).toEqual({ gross: 50000, tax: 16000, net: 34000, base: 50000 });
+    expect(next['2026-02']).toEqual({ gross: 60000.5, tax: 20000, net: 40000.5, base: 40000 });
+    expect(next['2026-04']).toBe(payslips['2026-04']);
+  });
+});
+
+describe('sanitizeSkatteetatenData', () => {
+  it('keeps a valid value and drops bad rows', () => {
+    const v = { importedAt: '2026-12-06', lastMonth: '2026-10', settlements: [{ year: 2025, income: 1, withheld: 2, assessedTax: 3 }, { year: 'x' }], prognosis: { year: 2026, income: 1, tax: 2 } };
+    expect(sanitizeSkatteetatenData(v)).toEqual({ ...v, settlements: [v.settlements[0]] });
+  });
+
+  it('reads malformed values as null', () => {
+    for (const bad of [null, 'x', [], { importedAt: 'yesterday' }]) expect(sanitizeSkatteetatenData(bad)).toBeNull();
+    expect(sanitizeSkatteetatenData({ importedAt: '2026-12-06', lastMonth: 'x', settlements: 'x', prognosis: 'x' }))
+      .toEqual({ importedAt: '2026-12-06', lastMonth: null, settlements: [], prognosis: null });
+  });
+});

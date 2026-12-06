@@ -17,6 +17,13 @@ const isDepartedPaydowns = (v) => isPlainObject(v)
     && (s.moved === undefined || isUncoveredMonths(s.moved))
     && (s.movedCharged === undefined || isUncoveredMonths(s.movedCharged)));
 
+// Optional; null = nothing imported. Settlements are an array of per-year rows.
+const isSkatteetaten = (v) => v === null || (isPlainObject(v)
+  && typeof v.importedAt === 'string'
+  && Array.isArray(v.settlements)
+  && v.settlements.every((s) => isPlainObject(s) && Number.isInteger(s.year)
+    && ['income', 'withheld', 'assessedTax'].every((k) => typeof s[k] === 'number' && Number.isFinite(s[k]))));
+
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   // Expect the core domain keys the client always persists.
@@ -46,6 +53,7 @@ function isValidFinancePayload(body) {
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.rollover === undefined
       || typeof e.rollover === 'boolean') &&
     Array.isArray(body.dailyTransactions) &&
+    (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
     (body.deletedBankTombstones === undefined || (
       Array.isArray(body.deletedBankTombstones)
       && body.deletedBankTombstones.every((t) => typeof t === 'object' && t !== null && typeof t.id === 'string')
