@@ -39,7 +39,7 @@ import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
 import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
 import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercentSavings, isRestSavings } from '../lib/savingsRate';
-import { lastNMonthKeys, isBeforePayday } from '../lib/date';
+import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
 import { incomeEditValue, outlayIncomeCut } from '../lib/outlays';
@@ -247,7 +247,8 @@ const BudgetPage: React.FC = () => {
   // Informational only — not folded into totalFixedExpenses (which drives budget
   // math); surfaces the monthly minimum debt service alongside fixed costs.
   // A counted debt whose payment was never entered adds 0, so the line says so.
-  const debtService = debtServiceLine(debts, fixedExpenses, savingsAllocations);
+  // Deferment is a real-world timeline, so it is measured from the actual month, as on Assets.
+  const debtService = debtServiceLine(debts, fixedExpenses, savingsAllocations, currentMonthKey());
   // Group the fixed-expense list by type so each category (Fast / Variabel /
   // Abonnement / Forsikring) reads as its own labelled block. Every expense is
   // still shown; only the visual grouping changes. Untyped legacy rows fall into

@@ -466,6 +466,37 @@ describe('totalMinPayments', () => {
   });
 });
 
+const NOW = '2026-12';
+
+describe('debtServiceLine', () => {
+  const link = (over: Partial<FixedExpense> = {}): FixedExpense =>
+    ({ id: 'e', name: 'Avdrag', amount: 3_000, destinationKind: 'debt', debtId: 'd', ...over });
+
+  it('counts a linked payment above the minimum in full, as the debt section does', () => {
+    const d = debt({ id: 'd', minPayment: 1_000 });
+    expect(debtServiceLine([d], [link()], undefined, NOW).total).toBe(3_000);
+    // A linked payment below the minimum still pays the minimum.
+    expect(debtServiceLine([d], [link({ amount: 400 })], undefined, NOW).total).toBe(1_000);
+  });
+
+  it('leaves out a loan still deferred, unless a linked payment goes into it', () => {
+    const deferred = debt({ id: 'd', type: 'student', minPayment: 2_000, interestFreeUntil: '2027-08' });
+    expect(debtServiceLine([deferred, debt({ id: 'x', minPayment: 500 })], [], undefined, NOW).total).toBe(500);
+    expect(debtServiceLine([deferred], [link({ amount: 1_000 })], undefined, NOW).total).toBe(1_000);
+    // Once the deferment is over, the minimum is due.
+    expect(debtServiceLine([deferred], [], undefined, '2027-09').total).toBe(2_000);
+    // Nothing is due on it, so an unknown payment is no gap in the line.
+    const unknown = { ...deferred, minPayment: 0, minPaymentUnknown: true };
+    expect(debtServiceLine([unknown], [], undefined, NOW)).toEqual({ total: 0, paymentUnknown: false, show: false });
+  });
+
+  it('leaves out a revolving line, as the payoff plan does', () => {
+    const card = debt({ id: 'c', revolving: true, minPayment: 500 });
+    expect(debtServiceLine([card, debt({ id: 'x', minPayment: 1_000 })], [], undefined, NOW).total).toBe(1_000);
+    expect(debtServiceLine([card], [link({ debtId: 'c' })], undefined, NOW).show).toBe(false);
+  });
+});
+
 describe('unknown payment', () => {
   it('reads a payment missing from an unsanitized blob as unknown', () => {
     const raw = { ...debt(), minPayment: undefined } as unknown as Debt;
@@ -487,11 +518,11 @@ describe('unknown payment', () => {
 
   it('the Budget debt-service line shows at a 0 total when a payment is unknown', () => {
     const flagged = debt({ id: 'd', minPayment: 0, minPaymentUnknown: true });
-    expect(debtServiceLine([flagged], [])).toEqual({ total: 0, paymentUnknown: true, show: true });
-    expect(debtServiceLine([debt({ minPayment: 0 })], [])).toEqual({ total: 0, paymentUnknown: false, show: false });
-    expect(debtServiceLine([debt({ minPayment: 1500 })], [])).toEqual({ total: 1500, paymentUnknown: false, show: true });
+    expect(debtServiceLine([flagged], [], undefined, NOW)).toEqual({ total: 0, paymentUnknown: true, show: true });
+    expect(debtServiceLine([debt({ minPayment: 0 })], [], undefined, NOW)).toEqual({ total: 0, paymentUnknown: false, show: false });
+    expect(debtServiceLine([debt({ minPayment: 1500 })], [], undefined, NOW)).toEqual({ total: 1500, paymentUnknown: false, show: true });
     const link = { id: 'e', name: 'Avdrag', amount: 2_000, destinationKind: 'debt', debtId: 'd' } as FixedExpense;
-    expect(debtServiceLine([flagged], [link]).paymentUnknown).toBe(false);
+    expect(debtServiceLine([flagged], [link], undefined, NOW).paymentUnknown).toBe(false);
   });
 
   it('reads the mark, but not on a revolving line', () => {

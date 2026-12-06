@@ -290,16 +290,27 @@ export function finiteDebt(d: Debt): Debt {
   return { ...d, balance: finite(d.balance), rate: finite(d.rate), minPayment: finite(d.minPayment) };
 }
 
-/** The Budget debt-service line: the summed minimums, whether a debt in it has
- *  an unknown payment (after linked expenses), and whether to show the line. A
- *  debt with an unknown payment shows the line even when the sum is 0. */
+/**
+ * The Budget debt-service line: what is paid on the debts this month, as the
+ * debt section pays them. Each debt counts at its `withLinkedPayments` payment
+ * (a linked expense above the minimum counts in full). A revolving line is left
+ * out, as the payoff plan leaves it out, and so is the minimum of a loan still
+ * deferred at `nowMonthKey` (nothing is due); a linked payment into it still
+ * counts. `paymentUnknown` is true when a counted debt has an unknown payment,
+ * and the line shows then even at a 0 total.
+ */
 export function debtServiceLine(
   debts: Debt[],
   fixedExpenses: FixedExpense[],
-  allocations?: readonly SavingsAllocation[],
+  allocations: readonly SavingsAllocation[] | undefined,
+  nowMonthKey: string,
 ): { total: number; paymentUnknown: boolean; show: boolean } {
-  const total = totalMinPayments(debts);
-  const unknown = withLinkedPayments(debts, fixedExpenses, allocations).some(paymentUnknown);
+  const counted = debts
+    .filter(d => !d.revolving)
+    .map(d => (defermentMonths(d, nowMonthKey) > 0 ? clearPaymentUnknown({ ...d, minPayment: 0 }) : d));
+  const paid = withLinkedPayments(counted, fixedExpenses, allocations);
+  const total = totalMinPayments(paid);
+  const unknown = paid.some(paymentUnknown);
   return { total, paymentUnknown: unknown, show: total > 0 || unknown };
 }
 
