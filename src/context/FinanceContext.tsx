@@ -3196,11 +3196,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const money = useMemo(() => ({
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, locale: intlLocale(lang),
   }), [displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, lang]);
-  const formatCurrency = useCallback((val: number) => formatMoney(val, money, 2), [money]);
+  const formatCurrency = useCallback((val: number) => formatMoney(val, money, 'currency'), [money]);
   // Like formatCurrency but without decimals — for chart labels/legends where
   // 2-decimal precision is noise. Respects the user's display currency so
   // converted values (USD/custom) stay correct.
-  const formatCurrencyShort = useCallback((val: number) => formatMoney(val, money, 0), [money]);
+  const formatCurrencyShort = useCallback((val: number) => formatMoney(val, money, 'none'), [money]);
 
   const dismissDataReloaded = useCallback(() => setDataReloaded(false), []);
 
