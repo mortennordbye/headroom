@@ -73,6 +73,15 @@ export function activeJobBreakdown(
   ));
 }
 
+/**
+ * Each job's gross that month with its end date, for the per-job holiday-pay
+ * split (`holidayPayYear`). Reads the same jobs as `activeJobBreakdown`.
+ */
+export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
+  return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
+    .map(c => ({ jobId: c.jobId, gross: c.gross, endDate: c.job?.endDate ?? null }));
+}
+
 /** A run of consecutive months in which the same two or more jobs all count. */
 export interface JobOverlapRange {
   /** First month of the run ('yyyy-MM'). */

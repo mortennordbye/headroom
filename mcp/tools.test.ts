@@ -456,6 +456,29 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(gain).toBeLessThan(surplus);
   });
 
+  it('salary & tax: a job change pays the old job\'s holiday pay at exit', () => {
+    const b = fullFixture();
+    b.region = 'no';
+    b.employerCostConfig = { ...DEFAULT_EMPLOYER_COST_CONFIG, ...b.employerCostConfig, feriepengesatsPct: 12 };
+    b.jobs = [
+      { id: 'old', startDate: '2024-01', endDate: '2026-03', employer: 'Old AS', role: '', contractedHoursPerWeek: 37.5 },
+      { id: 'new', startDate: '2026-04', endDate: null, employer: 'New AS', role: '', contractedHoursPerWeek: 37.5 },
+    ];
+    b.salaries = [
+      { id: 's1', jobId: 'old', effectiveDate: '2024-01', grossAnnual: 600000, changeType: 'initial' },
+      { id: 's2', jobId: 'new', effectiveDate: '2026-04', grossAnnual: 700000, changeType: 'job_change' },
+    ];
+    const s = derive.salaryAndTax(b, '2026-07');
+    expect(s.holidayPay).toMatchObject({
+      junePay: 0,
+      juneDeduction: Math.round((700000 * 5) / 52),
+      deductionGap: Math.round((700000 * 5) / 52),
+      exitPayouts: [{ jobId: 'old', employer: 'Old AS', month: '2026-03', amount: 90000 }],
+      jobChange: true,
+    });
+    expect(s.holidaySurplusAnnual).toBe(Math.round(90000 - (700000 * 5) / 52));
+  });
+
   it('forecast year one nets the same as the budget income times twelve', () => {
     const b = fullFixture();
     delete b.monthlyIncomes;

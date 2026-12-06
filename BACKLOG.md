@@ -63,14 +63,6 @@ in git and the CHANGELOG, not here.
   subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
   monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
   `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
-- **Holiday pay after a job change.** `feriepengerSurplus` takes last year's base from whichever
-  job was active, so it assumes one employer. After a switch, the old employer pays its holiday pay
-  at exit, and the new one pays next year only on what it paid you, while it still deducts the full
-  5 weeks in its holiday month. The app shows neither the gap nor that the exit payout should cover
-  it. **Why deferred**: found while answering a question with the MCP, and it changes a figure in
-  guarded money maths. **Unblock**: a plan picture for how a job change shows on the Salary page,
-  then split the base per job in `feriepenger.ts` with tests. **Where**: `feriepengerSurplus` in
-  `src/lib/feriepenger.ts`, `holidaySurplus` in `mcp/derive.ts`, `src/pages/SalaryPage.tsx`.
 - **2027 withholding tables aren't out yet.** `TREKK_PARAMS` only has 2026. The Trekk tables
   workflow opens a `tier:review` PR once Skatteetaten publishes (usually December). **Unblock**:
   review and merge that PR. **Where**: `.github/workflows/trekk-tables.yml`,

@@ -1,8 +1,8 @@
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
-import { activeJobBreakdown } from './salary';
+import { activeJobBreakdown, jobGrossFor } from './salary';
 import { calcTaxByRegion, type Region } from './norwegianTax';
 import { cardNetForMonth } from './forskuddstrekk';
-import { feriepengerSurplus } from './feriepenger';
+import { holidayPayYear } from './feriepenger';
 
 /** What the month's net income is derived from. The caller resolves each value
  *  (the app from its state, the MCP from the stored data). */
@@ -35,7 +35,7 @@ export function netMonthlyIncome(i: NetIncomeInput, mKey: string): number {
   const totalAnnual = gross(mKey);
   if (totalAnnual === 0) return i.income;
   // The year's holiday pay above salary is income too, taxed with the salary.
-  const surplus = i.region === 'no' ? feriepengerSurplus(Number(mKey.slice(0, 4)), gross, i.feriepengesatsPct) : 0;
+  const surplus = i.region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct).surplus : 0;
   const tax = (annual: number) =>
     calcTaxByRegion(annual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, i.bsuCredit).netAnnual;
   const baseNetAnnual = tax(totalAnnual + surplus);

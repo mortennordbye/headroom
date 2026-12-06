@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { feriepengerMonthlyNet, feriepengerSurplus, type FeriepengerConfig } from './feriepenger';
+import { feriepengerMonthlyNet, feriepengerSurplus, holidayPayYear, type FeriepengerConfig } from './feriepenger';
+import { activeJobBreakdown, jobGrossFor } from './salary';
+import type { JobEntry, SalaryEntry } from '../context/FinanceContext';
 import { calcNorwegianTax } from './norwegianTax';
 import { parseTableNumber, withholdingByMonth } from './forskuddstrekk';
 
@@ -94,5 +96,99 @@ describe('feriepengerSurplus', () => {
     expect(feriepengerSurplus(2026, flat(600000), 0)).toBe(0);
     expect(feriepengerSurplus(2026, flat(600000), NaN)).toBe(0);
     expect(feriepengerSurplus(2026, () => NaN, 12)).toBe(0);
+  });
+});
+
+describe('holidayPayYear (per job)', () => {
+  const job = (id: string, startDate: string, endDate: string | null): JobEntry => ({
+    id, startDate, endDate, employer: id, role: '', contractedHoursPerWeek: 37.5,
+  });
+  const salary = (jobId: string, effectiveDate: string, grossAnnual: number): SalaryEntry => ({
+    id: `${jobId}-${effectiveDate}`, jobId, effectiveDate, grossAnnual, changeType: 'initial',
+  });
+  const fratrekk = (gross: number) => (gross * 5) / 52;
+  const totalFor = (salaries: SalaryEntry[], jobs: JobEntry[]) => (k: string) =>
+    activeJobBreakdown(salaries, jobs, k).reduce((s, c) => s + c.gross, 0);
+
+  it('gives the same result as before for one job', () => {
+    const jobs = [job('a', '2020-01', null)];
+    const salaries = [salary('a', '2020-01', 550000), salary('a', '2025-07', 600000), salary('a', '2026-04', 640000)];
+    const total = totalFor(salaries, jobs);
+    // The formula before the split: sats × last year's total − this June's fratrekk.
+    let prior = 0;
+    for (let m = 1; m <= 12; m++) prior += total(`2025-${String(m).padStart(2, '0')}`) / 12;
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    expect(hp.surplus).toBe(prior * 0.12 - (640000 * 5) / 52);
+    expect(hp.surplus).toBe(feriepengerSurplus(2026, total, 12));
+    expect(hp).toMatchObject({ exitPayouts: [], exitTotal: 0, deductionGap: 0, jobChange: false });
+  });
+
+  it('gives the same result as before for one job and no history', () => {
+    const jobs = [job('a', '2026-03', null)];
+    const salaries = [salary('a', '2026-03', 600000)];
+    expect(holidayPayYear(2026, jobGrossFor(salaries, jobs), 12).surplus)
+      .toBe(feriepengerSurplus(2026, totalFor(salaries, jobs), 12));
+  });
+
+  // Old job at 600 000 since 2024, ends March 2026; new job at 700 000 from April.
+  const switchJobs = [job('old', '2024-01', '2026-03'), job('new', '2026-04', null)];
+  const switchSalaries = [salary('old', '2024-01', 600000), salary('new', '2026-04', 700000)];
+
+  it('pays the old job\'s holiday pay at exit in a mid-year switch', () => {
+    const hp = holidayPayYear(2026, jobGrossFor(switchSalaries, switchJobs), 12);
+    // Old employer at exit: 12% of last year (600 000) and of Jan to Mar this year (150 000).
+    expect(hp.exitPayouts).toEqual([{ jobId: 'old', month: '2026-03', amount: expect.closeTo(0.12 * 750000, 6) }]);
+    // New employer: nothing earned there last year, but it deducts the 5 weeks in June.
+    expect(hp.junePay).toBe(0);
+    expect(hp.juneDeduction).toBeCloseTo(fratrekk(700000), 6);
+    expect(hp.deductionGap).toBeCloseTo(fratrekk(700000), 6);
+    expect(hp.surplus).toBeCloseTo(0.12 * 750000 - fratrekk(700000), 6);
+    expect(hp.jobChange).toBe(true);
+  });
+
+  it('bases the new employer\'s holiday pay on its own pay after a switch last year', () => {
+    const hp = holidayPayYear(2027, jobGrossFor(switchSalaries, switchJobs), 12);
+    // The old employer paid everything at exit in 2026; the new one paid Apr to Dec.
+    expect(hp.exitPayouts).toEqual([]);
+    expect(hp.junePay).toBeCloseTo(0.12 * 700000 * (9 / 12), 6);
+    expect(hp.surplus).toBeCloseTo(0.12 * 525000 - fratrekk(700000), 6);
+    // Nine months of pay there don't cover five weeks of the full salary.
+    expect(hp.deductionGap).toBeCloseTo(fratrekk(700000) - 0.12 * 525000, 6);
+    expect(hp.jobChange).toBe(true);
+    // The single-employer formula counted the old job's 2026 pay a second time in June 2027.
+    expect(feriepengerSurplus(2027, totalFor(switchSalaries, switchJobs), 12)).toBeGreaterThan(hp.surplus + 10000);
+  });
+
+  it('pays last year\'s part in June and this year\'s at exit when the job ends after June', () => {
+    const jobs = [job('old', '2024-01', '2026-09'), job('new', '2026-10', null)];
+    const salaries = [salary('old', '2024-01', 600000), salary('new', '2026-10', 700000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    expect(hp.junePay).toBeCloseTo(0.12 * 600000, 6);
+    expect(hp.juneDeduction).toBeCloseTo(fratrekk(600000), 6);
+    expect(hp.exitPayouts).toEqual([{ jobId: 'old', month: '2026-09', amount: expect.closeTo(0.12 * 450000, 6) }]);
+  });
+
+  it('lets the new job deduct when the switch is in June', () => {
+    const jobs = [job('old', '2024-01', '2026-06'), job('new', '2026-06', null)];
+    const salaries = [salary('old', '2024-01', 600000), salary('new', '2026-06', 700000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    // June counts only for the new job, so the old one pays everything at exit.
+    expect(hp.juneDeduction).toBeCloseTo(fratrekk(700000), 6);
+    expect(hp.junePay).toBe(0);
+    expect(hp.exitPayouts[0].amount).toBeCloseTo(0.12 * (600000 + 250000), 6);
+  });
+
+  it('keeps two jobs that go on as two June payouts', () => {
+    const jobs = [job('a', '2024-01', null), job('b', '2024-01', null)];
+    const salaries = [salary('a', '2024-01', 400000), salary('b', '2024-01', 200000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    expect(hp.surplus).toBeCloseTo(0.12 * 600000 - fratrekk(600000), 6);
+    expect(hp.jobChange).toBe(false);
+  });
+
+  it('is all zeros without a usable sats and never NaN', () => {
+    expect(holidayPayYear(2026, jobGrossFor(switchSalaries, switchJobs), NaN))
+      .toMatchObject({ surplus: 0, exitTotal: 0, jobChange: false });
+    expect(holidayPayYear(2026, () => [{ jobId: 'x', gross: NaN, endDate: '2026-03' }], 12).surplus).toBe(0);
   });
 });
