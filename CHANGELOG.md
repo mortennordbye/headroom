@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.37.2](https://github.com/mortennordbye/headroom/compare/v3.37.1...v3.37.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* project the plan's mortgage paydown as extra principal ([#520](https://github.com/mortennordbye/headroom/issues/520)) ([112e221](https://github.com/mortennordbye/headroom/commit/112e2214e787f32612d971ee79de8ec31b6c9c4a))
+
 ## [3.37.1](https://github.com/mortennordbye/headroom/compare/v3.37.0...v3.37.1) (2026-12-06)
 
 
