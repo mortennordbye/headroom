@@ -201,14 +201,6 @@ in git and the CHANGELOG, not here.
   wording. **Unblock**: add a disabled option for whatever target is missing, as the panel now does
   for a mortgage or a revolving debt. **Where**: `options` in
   `src/components/SavingsAllocationPanel.tsx`, `debtOptions` in `src/components/ExpenseDialog.tsx`.
-- **`targetRateOfIncome` overshoots once the target is fully automated.** It adds the target share
-  of the residual left after the transfers on top of the transfers themselves, so with the whole
-  target automated the target line reads above what the plan sets aside. **Why deferred**: found
-  in review; changing it moves the savings-rate target line and the on-track status in the app
-  and the MCP. **Unblock**: compute the target as the plan's target saving (as
-  `calcRecommendations` does) over income, plus the paydown principal. **Where**:
-  `targetRateOfIncome` in `src/lib/savingsRate.ts`, `SavingsRateChart.tsx`, `BudgetPage.tsx`,
-  `savingsRateHealth` in `mcp/derive.ts`.
 - **Some one-legged savings transfers are still counted twice in the cashflow.** The cashflow
   and year review match a planned saving to its imported outgoing row only when the payee after
   "Til:" is the saving's name (`savingsMatch.ts`), so a real purchase can never vanish. Accepted

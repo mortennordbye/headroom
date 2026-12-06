@@ -4,6 +4,7 @@
 import type { BalanceSnapshot, FixedExpense, Saving, HousingMode } from '../context/FinanceContext';
 import { feriepengerMonthlyNet, type FeriepengerConfig } from './feriepenger';
 import { fixedExpensesForMonth } from './snapshots';
+import { planMonthlySavingFor } from './calculations';
 import { planPaydownTotal, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
 
 /** Finite-and-non-negative guard against a hand-edited undefined/NaN amount. */
@@ -254,30 +255,52 @@ export function isRestSavings(s: Saving): boolean {
   return s.mode === 'rest';
 }
 
+/** What `targetRateOfIncome` restates. Every figure is the plan's, for one month. */
+export interface TargetRateInput {
+  /** The month's effective net income. */
+  income: number;
+  /** The fixed expenses without the savings transfers, plan paydowns included. */
+  fixedTotal: number;
+  /** What the plan's savings transfers move (`savingsContributionTotal`). */
+  planContributions: number;
+  /** The plan's own loan paydowns (`planPaydownTotal`), a part of `fixedTotal`. */
+  planPaydown: number;
+  /** The principal every paydown expense moves off the loans (`monthlyPaydownPrincipal`). */
+  paydownPrincipal: number;
+  /** `savingsTargetPercent`: a share of the savings base, not of income. */
+  targetPct: number;
+}
+
 /**
  * The user's savings target restated as a share of income, so it can be
  * compared against (and drawn on top of) the income-denominated rate from
- * `monthlyCashflow`.
+ * `planSavingsRateSeries`.
  *
- * `savingsTargetPercent` is a share of the *residual* (income − fixed
- * expenses) — see calcRecommendations — which is a different quantity from the
- * chart's share of *income*. Plotting the raw percent on the rate axis compares
- * two unlike things and makes the target look unreachable.
+ * `savingsTargetPercent` is a share of income minus consumption (see
+ * calcRecommendations), a different quantity from the chart's share of income.
+ * So the target is what the plan sets aside in a month, over income:
  *
- * The plan intends the user to retain their automated contributions plus
- * `targetPct` of what is left over, hence:
- *   (contributions + residual × targetPct) / income
+ * - the cash saving from `planMonthlySavingFor`: the transfers plus whatever of
+ *   the target they leave unallocated. A fully automated target counts once,
+ *   and transfers above the target count in full.
+ * - plus the principal of the paydown expenses, which the rate counts as kept.
+ *   A plan paydown fills part of the target but is left out of the cash figure,
+ *   so it counts once, as principal.
+ *
+ * 0 for a month with no income. Every input is guarded, so a hand-edited NaN
+ * can't reach the chart.
  */
-export function targetRateOfIncome(
-  income: number,
-  totalFixedExpenses: number,
-  contributionTotal: number,
-  targetPct: number,
-): number {
+export function targetRateOfIncome(input: TargetRateInput): number {
+  const income = Number.isFinite(input.income) ? input.income : 0;
   if (income <= 0) return 0;
-  const residual = Math.max(0, income - totalFixedExpenses);
-  const retained = contributionTotal + residual * (targetPct / 100);
-  return Math.round((retained / income) * 1000) / 10;
+  const pct = Number.isFinite(input.targetPct) ? Math.min(100, Math.max(0, input.targetPct)) : 0;
+  // A broken fixed total leaves the savings base unknown: count only the
+  // transfers, not a target share of the whole income.
+  const fixed = Number.isFinite(input.fixedTotal) ? input.fixedTotal : income;
+  const cash = planMonthlySavingFor(income, fixed, amount(input.planContributions), pct,
+    amount(input.planPaydown));
+  const kept = amount(cash) + amount(input.paydownPrincipal);
+  return Math.round((kept / income) * 1000) / 10;
 }
 
 export interface PlanSavingsRow {

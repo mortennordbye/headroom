@@ -23,7 +23,7 @@ export default function SavingsRateChart() {
   const {
     t, lang, currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses,
     region, grossAnnualIncome, employerCostConfig,
-    savingsTargetPercent, savingsContributions, planSavingsContributions, paydownPrincipal,
+    savingsTargetPercent, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal,
   } = useFinance();
   const reduced = useReducedMotion();
   const dateLocale = dateFnsLocale(lang);
@@ -44,13 +44,19 @@ export default function SavingsRateChart() {
       }));
   }, [currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses, savingsContributions, paydownPrincipal, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
-  // The target is a share of residual; the line is a share of income. Restate it
+  // The target is a share of the savings base (income minus consumption); the line is a share of income. Restate it
   // so the reference line and the plotted rate are the same quantity. It is the
   // plan's line, so a month adjusted to save less doesn't move it.
   const targetRate = useMemo(
-    () => targetRateOfIncome(effectiveIncome, totalFixedExpenses - savingsContributions + planSavingsContributions,
-      planSavingsContributions + paydownPrincipal, savingsTargetPercent),
-    [effectiveIncome, totalFixedExpenses, savingsContributions, planSavingsContributions, paydownPrincipal, savingsTargetPercent],
+    () => targetRateOfIncome({
+      income: effectiveIncome,
+      fixedTotal: totalFixedExpenses - savingsContributions,
+      planContributions: planSavingsContributions,
+      planPaydown,
+      paydownPrincipal,
+      targetPct: savingsTargetPercent,
+    }),
+    [effectiveIncome, totalFixedExpenses, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal, savingsTargetPercent],
   );
 
   return (
