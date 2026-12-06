@@ -55,10 +55,8 @@ export default function LtvChart() {
     const anchorValue = assets.houseValue || 0;
     // Remaining term as of today (counts down); ceil so a partial last year is drawn.
     const termYears = effectiveRemainingMonths(homeowner) / 12;
-    // The plan's mortgage paydown, on the whole loan: the user's share of it
-    // grossed back up by that share.
-    const share = mortgage.fullBalance > 0 ? mortgage.balance / mortgage.fullBalance : 0;
-    const extra = share > 0 ? mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations) / share : 0;
+    // The plan's mortgage paydown, on the whole loan.
+    const extra = mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations, { wholeLoan: true });
     const schedule = anchorDebt > 0 && termYears > 0
       ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, extra)
       : [];

@@ -2129,6 +2129,7 @@ export const translations = {
       extraPaymentInterestSaved: 'Rente spart',
       extraPaymentNewPayoff: 'Ny nedbetalingstid',
       extraPaymentNone: 'Dra i knappen for å se effekten.',
+      planPaydownNote: 'Tabellen tar med ekstra nedbetaling fra sparemålet på {amount}/mnd, så lånet blir nedbetalt før bankens plan.',
       // Loan details enrichment
       accountLabel: 'Lånekonto',
       accountLabelPlaceholder: 'F.eks. Boliglån ung',
@@ -5145,6 +5146,7 @@ export const translations = {
       extraPaymentInterestSaved: 'Interest saved',
       extraPaymentNewPayoff: 'New payoff time',
       extraPaymentNone: 'Drag the slider to see the effect.',
+      planPaydownNote: 'The table includes the extra paydown from your savings target, {amount}/mo, so the loan is paid off before the bank\'s schedule.',
       // Loan details enrichment
       accountLabel: 'Loan account',
       accountLabelPlaceholder: 'E.g. Home loan',

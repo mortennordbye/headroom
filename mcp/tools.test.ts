@@ -629,6 +629,24 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(m.timeline).not.toBeNull();
   });
 
+  it('mortgage: the plan\'s paydown shortens the schedule and the payoff month; none leaves it as it was', () => {
+    const b = fullFixture();
+    b.housingMode = 'homeowner';
+    // A hand-made mortgage expense is the regular instalment: nothing changes.
+    const plain = derive.mortgage(b, MONTH);
+    b.fixedExpenses = [...b.fixedExpenses, { id: 'i', name: 'Instalment', amount: 15000, type: 'fixed', destinationKind: 'mortgage' }];
+    expect(derive.mortgage(b, MONTH)).toEqual(plain);
+    expect(plain).not.toHaveProperty('planPaydownMonthly');
+    b.savingsAllocations = [{ id: 'm', percent: 100, destinationKind: 'mortgage' }];
+    b.fixedExpenses = [...b.fixedExpenses, { id: 'p', name: 'Paydown', amount: 4000, type: 'fixed', destinationKind: 'mortgage', allocationId: 'm' }];
+    const paid = derive.mortgage(b, MONTH);
+    expect(paid.planPaydownMonthly).toBe(4000);
+    expect(paid.amortizationByYear).toEqual(calcAmortizationSchedule(2500000, paid.ratePct, 25, 4000));
+    expect(paid.amortizationByYear.length).toBeLessThan(plain.amortizationByYear.length);
+    expect(paid.totalInterestRemaining).toBeLessThan(plain.totalInterestRemaining);
+    expect(paid.payoffMonth! < plain.payoffMonth!).toBe(true);
+  });
+
   it('mortgage: the remaining term counts down while the payment holds', () => {
     // blob = the full fixture: term 25 y entered 2026-06, balance written 2026-06.
     const now = derive.mortgage(blob, MONTH);

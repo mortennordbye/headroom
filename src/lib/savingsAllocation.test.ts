@@ -260,6 +260,13 @@ describe('mortgagePlanPaydown', () => {
     expect(mortgagePlanPaydown(half, [pm], allocs)).toBe(1000);
     expect(mortgagePlanPaydown(half, [{ ...pm, mortgagePaymentScope: 'myShare' }], allocs)).toBe(2000);
   });
+
+  it('on the whole loan: a whole payment as it is, a myShare payment grossed up by the share', () => {
+    const half = { balance: 1_000_000, fullBalance: 2_000_000, amortises: true };
+    expect(mortgagePlanPaydown(half, [pm], allocs, { wholeLoan: true })).toBe(2000);
+    expect(mortgagePlanPaydown(half, [{ ...pm, mortgagePaymentScope: 'myShare' }], allocs, { wholeLoan: true })).toBe(4000);
+    expect(mortgagePlanPaydown(solo, [pm], allocs, { wholeLoan: true })).toBe(2000);
+  });
 });
 
 describe('planPaydownTotal', () => {

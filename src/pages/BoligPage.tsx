@@ -61,7 +61,9 @@ import { loanTimeline, currentResidence, residenceMetrics } from '../lib/propert
 import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners } from '../lib/ownership';
 import { makeId } from '../lib/savingsMigration';
 import { currentMonthKey } from '../lib/date';
-import { currentMortgage } from '../lib/existingMortgage';
+import { currentMortgage, paydownMonthsSaved } from '../lib/existingMortgage';
+import { mortgagePlanPaydown } from '../lib/savingsAllocation';
+import { fixedExpensesForMonth } from '../lib/snapshots';
 import { withNotifiedRate } from '../lib/notifiedRate';
 import {
   effectiveRemainingMonths, paymentTermMonths, splitTermMonths, yearsFromParts, formatTerm, isValidTermParts,
@@ -100,6 +102,7 @@ const BoligPage: React.FC = () => {
     formatCurrency,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     capacityOverrides, setCapacityOverride,
+    fixedExpenses: liveFixedExpenses, balanceSnapshots, savingsAllocations,
   } = useFinance();
   // Hub tab: the mortgage tools ('boliglaan'), the second-home planner
   // ('sekundaerbolig') and the opt-in market data ('marked'). View state only — not persisted.
@@ -122,7 +125,16 @@ const BoligPage: React.FC = () => {
   const housingMode = snap?.housingMode ?? liveHousingMode;
   // The whole loan on the current home (assets.houseDebt; a past month's
   // snapshot may still hold it in its older homeowner/transition copies).
-  const mortgageBalance = currentMortgage(housingMode, assets, homeowner, transition, hist.activeKey).fullBalance;
+  const owedMortgage = currentMortgage(housingMode, assets, homeowner, transition, hist.activeKey);
+  const mortgageBalance = owedMortgage.fullBalance;
+  // The plan's mortgage paydown on the whole loan, from the viewed month's
+  // fixed expenses: extra principal on top of the bank's annuity.
+  const planMortgagePaydown = mortgagePlanPaydown(
+    owedMortgage,
+    fixedExpensesForMonth(balanceSnapshots, liveFixedExpenses, hist.activeKey, currentMonthKey()),
+    savingsAllocations,
+    { wholeLoan: true },
+  );
   const equityBreakdown = useMemo(() => computeEquityBreakdown(assets), [assets]);
   const houseEquity = equityBreakdown.houseEquity;
 
@@ -413,8 +425,8 @@ const BoligPage: React.FC = () => {
   );
 
   const homeownerAmortization = useMemo(
-    () => calcAmortizationSchedule(mortgageBalance, homeowner.rente, paymentTermYears),
-    [mortgageBalance, homeowner.rente, paymentTermYears]
+    () => calcAmortizationSchedule(mortgageBalance, homeowner.rente, paymentTermYears, planMortgagePaydown),
+    [mortgageBalance, homeowner.rente, paymentTermYears, planMortgagePaydown]
   );
   const homeownerChartData = homeownerAmortization.filter((_, i) => i % Math.ceil(homeownerAmortization.length / 15) === 0 || i === homeownerAmortization.length - 1);
 
@@ -430,7 +442,9 @@ const BoligPage: React.FC = () => {
     key ? format(parse(key.slice(0, 7), 'yyyy-MM', new Date()), 'MMM yyyy', { locale: dateFnsLocale(lang) }) : '';
 
   // Payoff date + term elapsed/remaining, derived from the loan's start month.
-  const loanTL = loanTimeline(homeowner.startDate, remainingMonths / 12, hist.activeKey);
+  // The plan's paydown pays the loan off that many months sooner.
+  const paydownSaved = paydownMonthsSaved(mortgageBalance, homeowner.rente, paymentTermYears * 12, planMortgagePaydown);
+  const loanTL = loanTimeline(homeowner.startDate, Math.max(0, remainingMonths - paydownSaved) / 12, hist.activeKey);
   const termValue = remainingMonths > 0
     ? formatTerm(remainingMonths, { years: lp.yearsSuffix, months: lp.monthsSuffix })
     : homeowner.nedbetalingstid > 0 ? lp.termExpired : lp.termNotSet;
@@ -891,7 +905,8 @@ const BoligPage: React.FC = () => {
             formatCurrency={formatCurrency}
             principal={mortgageBalance}
             annualRatePct={homeowner.rente}
-            basePayment={homeownerStatus.monthlyPaymentCalc}
+            basePayment={homeownerStatus.monthlyPaymentCalc + planMortgagePaydown}
+            planPaydown={planMortgagePaydown}
           />
 
           {/* Loan-to-value over time */}
@@ -1084,13 +1099,16 @@ interface AmortizationAccordionProps {
   chartData: ReturnType<typeof calcAmortizationSchedule>;
   t: ReturnType<typeof import('../context/FinanceContext').useFinance>['t'];
   formatCurrency: (n: number) => string;
-  /** Extra-payment what-if inputs: the loan and its scheduled annuity payment. */
+  /** Extra-payment what-if inputs: the loan and what is paid on it a month
+   *  (the annuity plus any plan paydown). */
   principal: number;
   annualRatePct: number;
   basePayment: number;
+  /** The plan's paydown in the schedule (kr a month); 0 or absent shows no note. */
+  planPaydown?: number;
 }
 
-function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatCurrency, principal, annualRatePct, basePayment }: AmortizationAccordionProps) {
+function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatCurrency, principal, annualRatePct, basePayment, planPaydown = 0 }: AmortizationAccordionProps) {
   const reduced = useReducedMotion();
   const [extra, setExtra] = useState(0);
   const savings = useMemo(
@@ -1154,6 +1172,11 @@ function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatC
             )}
           </div>
           <div className="px-5 py-5 md:px-7">
+            {planPaydown > 0 && (
+              <p className="text-[11px] mb-3" style={{ color: 'var(--text-2)' }}>
+                {t.loanPage.planPaydownNote.replace('{amount}', formatCurrency(Math.round(planPaydown)))}
+              </p>
+            )}
             <div className="h-[200px] md:h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>

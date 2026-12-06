@@ -50,7 +50,7 @@ import { openOutlays, outlayAdjustedIncomes, outlayTotal } from '../src/lib/outl
 import { yearReview, availableReportYears } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest } from '../src/lib/existingMortgage';
+import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
   calcTaxByRegion,
@@ -1298,8 +1298,16 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const housingMode = blob.housingMode ?? 'first_buyer';
   const m = activeMortgage(blob, monthKey);
   const remaining = splitTermMonths(m.remainingMonths);
-  const timeline = housingMode === 'homeowner' ? loanTimeline(blob.homeowner?.startDate, m.remainingMonths / 12, monthKey) : null;
-  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears) : [];
+  // The current loan only: the plan's mortgage paydown on the whole loan, extra
+  // principal on top of the annuity, as BoligPage's schedule and payoff date.
+  const planPaydown = housingMode === 'homeowner'
+    ? mortgagePlanPaydown(mortgageOwed(blob, monthKey), blob.fixedExpenses ?? [], blob.savingsAllocations, { wholeLoan: true })
+    : 0;
+  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown);
+  const timeline = housingMode === 'homeowner'
+    ? loanTimeline(blob.homeowner?.startDate, Math.max(0, m.remainingMonths - paydownSaved) / 12, monthKey)
+    : null;
+  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown) : [];
   const houseValue = blob.assets.houseValue;
   const monthlyFee = housingMode === 'homeowner' ? blob.homeowner?.termingebyr ?? 0 : blob.loan?.termingebyr ?? 0;
   const monthlyPayment = calcMonthlyPayment(m.balance, m.ratePct, m.termYears) + monthlyFee;
@@ -1328,6 +1336,8 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     remainingMonths: m.remainingMonths,
     remainingTerm: { years: remaining.years, months: remaining.months },
     payoffMonth: housingMode === 'homeowner' ? timeline?.payoffDate ?? null : null,
+    // The plan's extra paydown in the schedule and payoff month (absent when none).
+    ...(planPaydown > 0 ? { planPaydownMonthly: Math.round(planPaydown) } : {}),
     // Balance, payment and LTV are the whole property's (the bank's view). The
     // ownership block is the user's share; rentefradrag follows the loan share.
     monthlyPayment: Math.round(monthlyPayment),

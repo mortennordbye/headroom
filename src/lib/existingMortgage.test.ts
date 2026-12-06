@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { currentMortgage, annualMortgageInterest } from './existingMortgage';
+import { currentMortgage, annualMortgageInterest, paydownMonthsSaved } from './existingMortgage';
 import { calcAmortizationSchedule } from './calculations';
 
 const NOW = '2026-10';
@@ -130,5 +130,23 @@ describe('annualMortgageInterest', () => {
 
   it('none for a first buyer, even with debt on Assets', () => {
     expect(annualMortgageInterest(currentMortgage('first_buyer', ASSETS, HOMEOWNER, TRANSITION, NOW))).toBe(0);
+  });
+});
+
+describe('paydownMonthsSaved', () => {
+  it('is 0 with no paydown, balance or term', () => {
+    expect(paydownMonthsSaved(2_000_000, 5, 300, 0)).toBe(0);
+    expect(paydownMonthsSaved(2_000_000, 5, 300, NaN)).toBe(0);
+    expect(paydownMonthsSaved(0, 5, 300, 4000)).toBe(0);
+    expect(paydownMonthsSaved(2_000_000, 5, 0, 4000)).toBe(0);
+  });
+
+  it('matches the schedule with the extra principal, also at a 0 rate', () => {
+    const saved = paydownMonthsSaved(2_000_000, 5, 300, 4000);
+    expect(saved).toBeGreaterThan(0);
+    const years = calcAmortizationSchedule(2_000_000, 5, 25, 4000).length;
+    expect(Math.ceil((300 - saved) / 12)).toBe(years);
+    // 0 %: 6 667/month annuity + 6 667 extra clears 2 M in 150 months.
+    expect(paydownMonthsSaved(2_000_000, 0, 300, 2_000_000 / 300)).toBe(150);
   });
 });
