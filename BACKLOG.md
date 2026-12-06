@@ -261,7 +261,8 @@ in git and the CHANGELOG, not here.
 - **Two order cases left in the plan-paydown interest rule.** (1) Pausing a regular instalment
   after a plan paydown's catch-up was answered, while the instalment's own catch-up was still due,
   still gives a different balance than the other order: at answer time its due months counted as
-  paid by it, so interest was charged. (2) A departed-paydown stamp does not record whether the
+  paid by it, so interest was charged. The same holds when the instalment's own catch-up is
+  declined after or before the plan paydown's is answered. (2) A departed-paydown stamp does not record whether the
   expense that left was a plan paydown, so its months count as charged, and another plan paydown's
   catch-up there gets the interest give-back instead of the interest-free path (a slightly lower
   balance). **Why deferred**: (2) needs a new field on the persisted `PaydownStamp`; both are rare.
