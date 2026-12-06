@@ -12,6 +12,7 @@ directories:
 files:
   - main.js
   - update.js
+  - deepLink.js
   - package.json
   - server/**
 
@@ -19,6 +20,13 @@ files:
 # the asar archive.
 asarUnpack:
   - '**/node_modules/better-sqlite3/**'
+
+# The bank link returns over headroom:// (see deepLink.js). This puts the scheme
+# in the macOS Info.plist; on Windows main.js registers it per user at launch.
+protocols:
+  - name: Headroom
+    schemes:
+      - headroom
 
 mac:
   target: dmg

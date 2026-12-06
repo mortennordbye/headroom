@@ -8,6 +8,8 @@ import { Button } from './ui/Button';
 import { ToggleRow } from './ui/ToggleRow';
 import { accountToken } from '../lib/accountColor';
 import { callbackQuery } from '../lib/bankCallback';
+import { DESKTOP_RELAY_URL } from '../lib/bankReturn';
+import { IS_DESKTOP } from '../lib/isDesktop';
 
 interface BankAccount {
   key?: string;
@@ -62,7 +64,11 @@ interface BankStatus {
 // Enable Banking and the server both need an https callback, so an http origin
 // (Docker on localhost) is offered as https. The user then finishes the link by
 // pasting the bank's answer from the browser's error page (see finishFromPaste).
-const defaultRedirect = () => `${window.location.origin.replace(/^http:/, 'https:')}/api/bank/callback`;
+// The desktop app gets the https relay page instead, which opens the app again
+// over headroom:// whatever loopback port it runs on.
+const defaultRedirect = () => (IS_DESKTOP
+  ? DESKTOP_RELAY_URL
+  : `${window.location.origin.replace(/^http:/, 'https:')}/api/bank/callback`);
 const servedOverHttp = () => window.location.protocol === 'http:';
 
 // Warn this many days before a bank consent expires — early enough to re-link
@@ -325,7 +331,9 @@ export function BankSyncCard() {
         </div>
       )}
       <div className={row} style={muted}>{b.redirectHint}</div>
-      {servedOverHttp() && <div className={row} style={{ color: 'var(--warning)' }}>{b.redirectHttpHint}</div>}
+      {IS_DESKTOP
+        ? <div className={row} style={muted}>{b.redirectDesktopHint}</div>
+        : servedOverHttp() && <div className={row} style={{ color: 'var(--warning)' }}>{b.redirectHttpHint}</div>}
     </div>
   );
 

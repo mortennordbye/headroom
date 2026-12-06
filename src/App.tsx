@@ -7,11 +7,10 @@ import CatchupPrompt from './components/CatchupPrompt';
 import GainReviewPrompt from './components/GainReviewPrompt';
 import LoginScreen from './components/LoginScreen';
 import Layout from './components/Layout';
-
-// This component is what registers the service worker. The desktop app serves its
+// UpdatePrompt is what registers the service worker. The desktop app serves its
 // assets locally and updates through its installer, so there it would only re-fetch
 // and re-cache every asset on each launch (desktop/main.js clears it at startup).
-const IS_DESKTOP = navigator.userAgent.includes('Electron');
+import { IS_DESKTOP } from './lib/isDesktop';
 
 // Code-split per route: each page bundle is fetched only when navigated to.
 // Once a bundle has loaded (by a visit or the idle preload below), the page
