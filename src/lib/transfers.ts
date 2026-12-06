@@ -53,6 +53,27 @@ export function normalizeAccountNumber(raw: string | undefined): string {
   return no ? no[1] : s;
 }
 
+const MOD11_WEIGHTS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+
+/**
+ * A Norwegian account number as its 11 digits, or null when it isn't one.
+ * Accepts the usual spellings ("1234.56.78903", "1234 56 78903", the NO IBAN)
+ * and checks the MOD11 control digit, so a typo is caught when it is typed
+ * instead of silently never matching a row.
+ */
+export function parseNorwegianAccountNumber(raw: string | undefined): string | null {
+  const n = normalizeAccountNumber(raw);
+  if (!/^\d{11}$/.test(n)) return null;
+  const sum = MOD11_WEIGHTS.reduce((acc, w, i) => acc + w * Number(n[i]), 0);
+  const check = (11 - (sum % 11)) % 11;
+  return check !== 10 && check === Number(n[10]) ? n : null;
+}
+
+/** 11 digits shown the Norwegian way, "1234.56.78903"; anything else as given. */
+export function formatAccountNumber(n: string): string {
+  return /^\d{11}$/.test(n) ? `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}` : n;
+}
+
 function withinWindow(a: DailyTransaction, b: DailyTransaction): boolean {
   const da = dayNumber(a.date);
   const db = dayNumber(b.date);

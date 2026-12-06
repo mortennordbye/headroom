@@ -184,6 +184,9 @@ const expenseLinkFields = {
 
 const savingDestinationHelp =
   'Where the money goes: "bufferAccount" (the buffer/emergency account), "portfolio" (Aksjer og fond, the fund portfolio), "bsu", or "savingsAccount" with savingsAccountId (from get_assets_and_debts assets.savingsAccounts).';
+const savingAccountNumberHelp =
+  'The destination\'s Norwegian account number (11 digits, "1234.56.78903" or the NO IBAN; checked with MOD11). ' +
+  'With it, the cashflow and year review count every imported payment to that account as this saving, whatever its amount or text; without it they match by name only.';
 const savingModeHelp =
   'How it is sized: "amount" = fixed kr per month (give amount), "percent" = a share of the month\'s income after fixed expenses, so it follows income (give percent), "rest" = what is left of the savings target after the other transfers.';
 
@@ -739,6 +742,7 @@ export function registerWriteTools(server: McpServer) {
         paused: z.boolean().optional().describe('true = set up but not moving money yet.'),
         bufferTargetAmount: z.number().positive().optional()
           .describe('Buffer builder only (destinationKind "bufferAccount", mode "amount"): the buffer balance in kr, above today\'s, at which the transfer removes itself.'),
+        accountNumber: z.string().max(40).optional().describe(savingAccountNumberHelp),
       },
       annotations: { title: 'Add a savings transfer', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
@@ -762,6 +766,7 @@ export function registerWriteTools(server: McpServer) {
         amount: z.number().positive().optional().describe('kr per month; only when the mode is "amount".'),
         percent: z.number().positive().max(100).optional().describe('% of the month\'s income after fixed expenses; only when the mode is "percent".'),
         paused: z.boolean().optional().describe('true stops it without losing its setup; false resumes it from next month.'),
+        accountNumber: z.string().max(40).nullable().optional().describe(`${savingAccountNumberHelp} null clears it.`),
       },
       annotations: { title: 'Update a savings transfer', ...readWrite, destructiveHint: true, idempotentHint: true },
     },

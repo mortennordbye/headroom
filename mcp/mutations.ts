@@ -101,6 +101,7 @@ import { withNotifiedRate } from '../src/lib/notifiedRate';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
+import { parseNorwegianAccountNumber } from '../src/lib/transfers';
 import {
   recordDepartedPaydowns,
   paydownStampOnSave,
@@ -1008,6 +1009,8 @@ export interface SavingFields {
   destinationKind?: SavingDestinationKind;
   savingsAccountId?: string;
   paused?: boolean;
+  /** The destination's Norwegian account number; null or '' clears it. */
+  accountNumber?: string | null;
 }
 
 /**
@@ -1066,6 +1069,11 @@ function buildSaving(
   setOpt(row, 'paused', paused || undefined);
   setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
   setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
+  if (args.accountNumber !== undefined) {
+    const accountNumber = args.accountNumber ? parseNorwegianAccountNumber(args.accountNumber) : undefined;
+    if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits)');
+    setOpt(row, 'accountNumber', accountNumber);
+  }
   if (mode === 'amount') {
     row.amount = amount!;
   } else {

@@ -164,7 +164,8 @@ export function monthlyCashflow(
     return {
       month, income, variable, expenses, saved, net: income - expenses - saved, rate: cashflowRate(income, expenses),
       // A month whose only rows are matched savings legs logged no spending.
-      measured: (countByMonth.get(month) ?? 0) - matches.length > 0,
+      // (One row split over several savings is still one row.)
+      measured: (countByMonth.get(month) ?? 0) - new Set(matches.map((m) => m.txId)).size > 0,
     };
   });
 }
