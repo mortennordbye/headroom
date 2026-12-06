@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.11](https://github.com/mortennordbye/headroom/compare/v3.36.10...v3.36.11) (2026-12-06)
+
+
+### Bug Fixes
+
+* print the shareable pay view without blank pages, and move its sums to the lib ([#512](https://github.com/mortennordbye/headroom/issues/512)) ([be1bf00](https://github.com/mortennordbye/headroom/commit/be1bf00a03e2eae87f5526331ff996c09ce517c4))
+
 ## [3.36.10](https://github.com/mortennordbye/headroom/compare/v3.36.9...v3.36.10) (2026-12-06)
 
 
