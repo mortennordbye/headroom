@@ -32,13 +32,15 @@ in git and the CHANGELOG, not here.
   **Why deferred**: all predate the finite guard, and they change a shown figure. **Unblock**: decide
   what the line means, then build it from `withLinkedPayments`. **Where**: `totalMinPayments` in
   `src/lib/debt.ts`, `totalMonthlyDebtService` in `src/pages/BudgetPage.tsx`.
-- **A missing `minPayment` still reaches the payoff maths.** `coerceBySchema` only coerces a key that
-  exists, so an absent `minPayment` survives loading. `simulatePayoff` then adds `undefined` to its
-  budget in `planPayoff`, and the debt-service line counts that debt as 0 with no sign anything is
-  missing. **Why deferred**: found in review of the debt-service guard, and fixing it at the load
-  boundary touches guarded persistence code. **Unblock**: fill absent schema keys with 0 for debts in
-  `sanitizePayload`, with a way to show a payment is unknown. **Where**: `src/lib/sanitizePayload.ts`,
-  `simulatePayoff` in `src/lib/debt.ts`.
+- **A debt with an unknown payment shows as 0.** Loading now fills an absent or unparseable debt
+  `minPayment` (and `balance`, `rate`) with 0, and `simulatePayoff` treats a non-finite value as 0,
+  so no NaN reaches the payoff maths. But a payment that was never entered still reads as a real 0
+  on the debt-service line and in the payoff plan, with no sign that it is missing. **Why
+  deferred**: the load-boundary fix was kept small; showing "unknown" needs a UI decision.
+  **Unblock**: decide how an unknown payment shows (a marker on the debt row and the debt-service
+  line), and keep a flag for it, since after load an absent value and an entered 0 look the same.
+  **Where**: `ARRAY_ITEM_REQUIRED` in `src/lib/sanitizePayload.ts`, `totalMinPayments` in
+  `src/lib/debt.ts`, `totalMonthlyDebtService` in `src/pages/BudgetPage.tsx`.
 - **Deferred studielån with a linked expense.** While `interestFreeUntil` is in the future, the
   projections hold a student loan flat, but the paydown automation has no notion of deferment and
   posts a linked expense's payment into it every month, so the Assets balance falls while the

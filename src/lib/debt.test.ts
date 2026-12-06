@@ -95,6 +95,24 @@ describe('planPayoff', () => {
     expect(withCard.balanceSeries[0].total).toBe(60_000);
     expect(withCard.perDebt.some(p => p.id === 'card')).toBe(false);
   });
+
+  it('treats a missing or non-finite minPayment or rate as 0, never NaN', () => {
+    const paying = debt({ id: 'a', balance: 50_000, rate: 10, minPayment: 3_000 });
+    const noPayment = { ...debt({ id: 'b', balance: 20_000, rate: 0 }), minPayment: undefined } as unknown as Debt;
+    const nanRate = debt({ id: 'c', balance: 10_000, rate: NaN, minPayment: NaN });
+    const plan = planPayoff([paying, noPayment, nanRate], 1_000, 'avalanche');
+    // Same as the same debts with 0 entered for the missing values.
+    const zeroed = planPayoff(
+      [paying, debt({ id: 'b', balance: 20_000, rate: 0, minPayment: 0 }), debt({ id: 'c', balance: 10_000, rate: 0, minPayment: 0 })],
+      1_000, 'avalanche',
+    );
+    expect(Number.isFinite(plan.months)).toBe(true);
+    expect(Number.isFinite(plan.totalInterest)).toBe(true);
+    expect(plan.balanceSeries.every(p => Number.isFinite(p.total))).toBe(true);
+    expect(plan.months).toBe(zeroed.months);
+    expect(plan.totalInterest).toBeCloseTo(zeroed.totalInterest, 5);
+    expect(calcDebtBalanceByYear([paying, noPayment, nanRate], 3).every(Number.isFinite)).toBe(true);
+  });
 });
 
 describe('formatMonths', () => {

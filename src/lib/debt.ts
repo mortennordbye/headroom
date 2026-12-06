@@ -142,8 +142,9 @@ function simulatePayoff(
   }
 
   const bal = active.map(d => d.balance);
-  const rate = active.map(d => d.rate / 1200);
-  const minP = active.map(d => d.minPayment);
+  // A missing or non-finite rate/payment counts as 0 so NaN never reaches the sums.
+  const rate = active.map(d => finite(d.rate) / 1200);
+  const minP = active.map(d => finite(d.minPayment));
   const interest = active.map(() => 0);
   const payoffMonth = active.map(() => 0);
   // Months each debt is still interest-free / deferred (Lånekassen studielån):
