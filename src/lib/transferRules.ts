@@ -11,7 +11,7 @@
 // unmatched row keeps its current "counts as spend" default. Pure + unit-tested.
 import type { DailyTransaction } from '../context/FinanceContext';
 import { buildMatchHaystack, normalizeMatchText } from './text';
-import { findInternalTransferIds } from './transfers';
+import { findInternalTransfers } from './transfers';
 import { isSpend } from './monthlyCashflow';
 
 export interface TransferRule {
@@ -38,7 +38,10 @@ export function matchesTransferRule(
  * spending: the two-legged pairs the matcher proves automatically
  * (`findInternalTransferIds`), rows the user marked `segment: 'transfer'`, plus
  * one-legged spends to a destination the user marked as their own account via a
- * `TransferRule`.
+ * `TransferRule`. A row marked `segment: 'notTransfer'` is never in the set: the
+ * user's "not a transfer" beats the matcher and the rules. Its matched partner
+ * leg leaves the set too (a pair is one move: half of it can't be a transfer),
+ * unless the user marked that leg `'transfer'` by hand.
  *
  * This is the single source of the app's `internalTransferIds` derivation
  * (FinanceContext) so callers outside React — the MCP server — net transfers out
@@ -48,16 +51,24 @@ export function excludedTransferIds(
   txs: DailyTransaction[],
   rules: TransferRule[],
 ): Set<string> {
-  const ids = findInternalTransferIds(txs);
+  const { ids, partner } = findInternalTransfers(txs);
   // A row the user marked as a transfer by hand, either direction.
   for (const tx of txs) if (tx.segment === 'transfer') ids.add(tx.id);
   if (rules && rules.length) {
     for (const tx of txs) {
-      // A row the user marked as an outlay keeps that meaning: a rule is a
-      // default per merchant, the row's own segment is the user's choice for it.
-      if (tx.segment === 'outlay') continue;
+      // A row the user marked as an outlay (or as not a transfer) keeps that
+      // meaning: a rule is a default per merchant, the row's own segment is the
+      // user's choice for it.
+      if (tx.segment === 'outlay' || tx.segment === 'notTransfer') continue;
       if (isSpend(tx) && matchesTransferRule(tx, rules)) ids.add(tx.id);
     }
+  }
+  const segmentOf = new Map(txs.map((tx) => [tx.id, tx.segment]));
+  for (const tx of txs) {
+    if (tx.segment !== 'notTransfer') continue;
+    ids.delete(tx.id);
+    const other = partner.get(tx.id);
+    if (other !== undefined && segmentOf.get(other) !== 'transfer') ids.delete(other);
   }
   return ids;
 }

@@ -102,7 +102,18 @@ export function findLoanPaymentIds(txs: DailyTransaction[]): Set<string> {
  * (both the outgoing and incoming side). Empty when nothing matches.
  */
 export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
+  return findInternalTransfers(txs).ids;
+}
+
+/**
+ * The detected internal transfers: every leg's id, and for each leg whose other
+ * leg was found, that partner's id (both directions). A row matched by account
+ * number alone, with no partner row imported, has no entry in `partner`.
+ */
+export function findInternalTransfers(txs: DailyTransaction[]): { ids: Set<string>; partner: Map<string, string> } {
   const matched = new Set<string>();
+  const partner = new Map<string, string>();
+  const pair = (a: string, b: string) => { partner.set(a, b); partner.set(b, a); };
   const loan = loanAccountsOf(txs);
   const onLoan = (t: DailyTransaction) => loan.keys.has(t.account as string);
   // Loan rows stay in these pools for the equal-amount pass, where a payment
@@ -170,10 +181,11 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
       (isIncome ? usedIncome : usedExpense).add(t.id);
       usedPool.add(partners[0].id);
       matched.add(partners[0].id);
+      pair(t.id, partners[0].id);
     }
   }
 
-  if (!expenses.length || !incomes.length) return matched;
+  if (!expenses.length || !incomes.length) return { ids: matched, partner };
 
   // Candidate incomes for an expense: same amount, a DIFFERENT account, within
   // the window, not already claimed.
@@ -209,7 +221,8 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
       usedIncome.add(i.id);
       matched.add(e.id);
       matched.add(i.id);
+      pair(e.id, i.id);
     }
   }
-  return matched;
+  return { ids: matched, partner };
 }
