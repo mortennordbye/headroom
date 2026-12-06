@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Script } from 'node:vm';
-import { bookmarkletHref, collectSkatteetatenExport } from './bookmarklet';
+import { Script, runInNewContext } from 'node:vm';
+import { bookmarkletHref, collectorSource } from './bookmarklet';
 import { monthTotals, parseSkatteetatenExport, settlementsFrom } from './model';
 
 // Fake endpoint answers in the shape Skatteetaten's pages get, with made-up figures.
@@ -33,6 +33,10 @@ const answers: Record<string, unknown> = {
   } } },
 };
 const get = (path: string) => Promise.resolve(answers[path] ?? null);
+
+type Collect = (get: (path: string) => Promise<unknown>, today: string) => Promise<object>;
+// Run collect.js as the bookmarklet does: plain source in a fresh context.
+const collectSkatteetatenExport = runInNewContext(`${collectorSource}\ncollectSkatteetatenExport`, {}) as Collect;
 
 describe('collectSkatteetatenExport', () => {
   it('builds a file the import reads', async () => {
