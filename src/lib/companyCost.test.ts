@@ -630,27 +630,36 @@ describe('calcCompany: parental leave', () => {
     expect(base.leave.cost).toBe(0);
   });
 
-  it('full pay: the company pays the person cost less NAV\'s refund of the salary (up to 6G)', () => {
+  // Ferieloven § 10 nr. 4: trygden pays holiday pay (10.2 %, § 10 nr. 2) on foreldrepenger
+  // for 12 weeks at full rate (or 15 weeks at 80 %). NAV refunds it to an employer that
+  // pays the salary (nav.no/arbeidsgiver/feriepenger). 12 weeks = 60 of 260 benefit days.
+  const sixGHolidayRefund = 819_294 * 0.102 * 12 / 52; // ≈ 19 284.92
+
+  it('full pay: the company pays the person cost less NAV\'s refund of the salary (up to 6G) and its holiday pay', () => {
     const r = calcCompany(model({ leave: { count: 2, fullPay: true } }), ctx);
     const gross = 820_000; // your group's salary (Konsulenter)
     expect(r.leave.gross).toBe(gross);
     expect(r.leave.refundPerFte).toBe(sixG); // 820 000 is above 6G
-    expect(r.leave.costPerFte).toBeCloseTo(person(gross) - sixG, 6);
-    expect(r.leave.cost).toBeCloseTo(2 * (person(gross) - sixG), 6);
+    expect(r.leave.holidayRefundPerFte).toBeCloseTo(sixGHolidayRefund, 6);
+    expect(r.leave.costPerFte).toBeCloseTo(person(gross) - sixG - sixGHolidayRefund, 6);
+    expect(r.leave.cost).toBeCloseTo(2 * (person(gross) - sixG - sixGHolidayRefund), 6);
   });
 
-  it('a salary under 6G is refunded in full', () => {
+  it('a salary under 6G is refunded in full, with holiday pay on 12 weeks of it', () => {
     const m = model({ leave: { count: 1, fullPay: true } });
     m.groups[0].avgGross = 600_000;
     const r = calcCompany(m, ctx);
     expect(r.leave.refundPerFte).toBe(600_000);
-    expect(r.leave.costPerFte).toBeCloseTo(person(600_000) - 600_000, 6);
+    expect(r.leave.holidayRefundPerFte).toBeCloseTo(600_000 * 0.102 * 12 / 52, 6); // ≈ 14 123.08
+    expect(r.leave.costPerFte).toBeCloseTo(person(600_000) - 600_000 - 600_000 * 0.102 * 12 / 52, 6);
   });
 
   it('without full pay the salary cost is 0, but the FTE still count as heads', () => {
     const r = calcCompany(model({ leave: { count: 2, fullPay: false } }), ctx);
     expect(r.leave.cost).toBe(0);
     expect(r.leave.refundPerFte).toBe(0);
+    // NAV pays the person's holiday pay on the benefit itself (ferieloven § 10 nr. 4), so none falls on the company.
+    expect(r.leave.holidayRefundPerFte).toBe(0);
     expect(r.heads).toBe(base.heads + 2);
     // Per-head cost lines grow with the extra heads; nothing else changes.
     const perHead = model().costs.filter((c) => c.per === 'head').reduce((s, c) => s + c.amount, 0);

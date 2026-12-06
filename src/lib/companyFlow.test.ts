@@ -86,6 +86,17 @@ describe('companyFlow', () => {
     expect(extra).toBeCloseTo(withLeave.leave.gross - withLeave.leave.refundPerFte, 6);
   });
 
+  it('takes NAV\'s holiday-pay refund off the holiday pay of people on leave', () => {
+    const m = model({ leave: { count: 1, fullPay: true } });
+    const withLeave = calcCompany(m, ctx);
+    const without = calcCompany(model(), ctx);
+    const part = (mm: CompanyModel, r: typeof without, kind: string) => companyFlow(mm, ctx, r).parts.find((p) => p.kind === kind)!.value;
+    const p = personCostParts(withLeave.leave.gross, ctx);
+    const extra = part(m, withLeave, 'holidayPension') - part(model(), without, 'holidayPension');
+    expect(withLeave.leave.holidayRefundPerFte).toBeGreaterThan(0);
+    expect(extra).toBeCloseTo(p.holiday + p.pension - withLeave.leave.holidayRefundPerFte, 6);
+  });
+
   it('says loss when the result after tax is below 0', () => {
     const m = model({ depreciation: 1e9 });
     const f = companyFlow(m, ctx, calcCompany(m, ctx));
