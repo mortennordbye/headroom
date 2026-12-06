@@ -1344,7 +1344,8 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update a bonus',
       description:
-        'Change a bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses for older years). Only given fields change. Set jobId to assign an unassigned bonus to a job.',
+        'Change a bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses for older years). Only given fields change. Set jobId to assign an unassigned bonus to a job. ' +
+        'OTP already posted for it is not taken back when it is edited down, and it does not hold back the OTP share of other pay.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
@@ -1399,7 +1400,8 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update overtime',
       description:
-        'Change an overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime for older years). Only given fields change. Set jobId to assign an unassigned row to a job.',
+        'Change an overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime for older years). Only given fields change. Set jobId to assign an unassigned row to a job. ' +
+        'OTP already posted for it is not taken back when it is edited down, and it does not hold back the OTP share of other pay.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
@@ -1553,7 +1555,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update the pension settings',
       description:
         'Change what the Pension page can edit. Only given fields change; ranges are the page\'s own. The current values are in get_pension settings. ' +
-        'Rates are percent (5 = 5 %). Changing which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page. ' +
+        'Rates are percent (5 = 5 %). Changing the OTP rates or which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page: bonus and overtime OTP already posted is neither posted again nor held back. ' +
         'Switching an auto-post on starts from this month: the first contribution posts next month and the months it was off are not caught up; it is refused when there is nothing to post (see get_pension autoPost). Switching it off keeps the balances. ' +
         'Order in one call: plain fields (rates included), then the OTP base, then the auto-posts. So a rebase in the same call uses the new rates, and a new IPS contribution and ipsAutoPost can go together. ' +
         'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused while an automatic posting is due this month or a pension catch-up question waits: call run_monthly_work (and answer_catch_up) first. Balances, ages, folketrygd and the other fields are always allowed.',

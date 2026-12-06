@@ -90,6 +90,9 @@ export interface AutomationRule {
    *  current month carries on top of the fixed amount, so the stamp can record
    *  it in `Pension.otpBonusPostedByYear`. */
   otpBonusByYear?: Record<string, number>;
+  /** Pension OTP only: the bonus record `otpBonusByYear` is added to (rebased to
+   *  the fixed pay and rate in force now) and that fixed pay and rate, for the stamp. */
+  otpBonusBasis?: { postedByYear: Record<string, number>; fixedGross: number; pct: number };
 }
 
 /** Live balances/rates the runner needs to resolve absolute new values. */

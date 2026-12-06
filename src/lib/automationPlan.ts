@@ -149,6 +149,8 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       otpIncludesOvertime: p.otpIncludesOvertime,
       otpJobId: otpSchemeFor(p, i.jobs).otpJobId,
       otpBonusPostedByYear: p.otpBonusPostedByYear,
+      otpBonusFixedGross: p.otpBonusFixedGross,
+      otpBonusPct: p.otpBonusPct,
       bonuses: i.bonuses,
       overtime: i.overtime,
       currentMonth: nowKey,
@@ -350,12 +352,18 @@ export function stampPension(pension: Pension, ids: Set<string>, month: string, 
   const ips = ids.has(PENSION_IPS_RULE_ID);
   if (!otp && !ips) return pension;
   // The bonus share the OTP posting carried (always in its newest month, which
-  // every applied posting includes), added to what is recorded per year.
-  const otpBonus = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear;
+  // every applied posting includes), added to what is recorded per year, as
+  // rebased to the fixed pay and rate the posting used.
+  const otpRule = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule;
+  const otpBonus = otpRule?.otpBonusByYear;
+  const basis = otpRule?.otpBonusBasis;
   return {
     ...pension,
     ...(otp ? { otpLastPostedMonth: month } : {}),
-    ...(otp && otpBonus ? { otpBonusPostedByYear: addOtpBonusPosted(pension.otpBonusPostedByYear, otpBonus, month) } : {}),
+    ...(otp && otpBonus ? {
+      otpBonusPostedByYear: addOtpBonusPosted(basis ? basis.postedByYear : pension.otpBonusPostedByYear, otpBonus, month),
+      ...(basis ? { otpBonusFixedGross: basis.fixedGross, otpBonusPct: basis.pct } : {}),
+    } : {}),
     ...(ips ? { ipsLastPostedMonth: month } : {}),
   };
 }

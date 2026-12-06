@@ -2045,16 +2045,44 @@ describe('salary page writes mirror the app', () => {
 
     const bonus = fresh();
     stamped(bonus, { '2026': 1_750 });
-    expect(deleteBonus(bonus, { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]', 'pension.otpBonusPostedByYear']);
+    expect(deleteBonus(bonus, { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]', 'pension.otpBonusPostedByYear', 'pension.otpBonusFixedGross', 'pension.otpBonusPct']);
     expect(bonus.pension!.otpBonusPostedByYear).toEqual({ '2026': 250 });
 
     const overtime = fresh();
     stamped(overtime, { '2026': 1_750 });
-    expect(deleteOvertime(overtime, { id: 'ot1' }, JUNE).map((c) => c.field)).toEqual(['overtime[ot1]', 'pension.otpBonusPostedByYear']);
+    expect(deleteOvertime(overtime, { id: 'ot1' }, JUNE).map((c) => c.field)).toEqual(['overtime[ot1]', 'pension.otpBonusPostedByYear', 'pension.otpBonusFixedGross', 'pension.otpBonusPct']);
     expect(overtime.pension!.otpBonusPostedByYear).toEqual({ '2026': 1_500 });
 
     // Without auto-post stamped, nothing in pension changes.
     expect(deleteBonus(fresh(), { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]']);
+  });
+
+  it('update_bonus and update_overtime edited down rebase the OTP bonus record, as the app does', () => {
+    const stamped = (b: ExportPayload) => {
+      b.pension = {
+        ...b.pension!, otpAutoPost: true, otpIncludesBonuses: true, otpIncludesOvertime: true,
+        otpLastPostedMonth: JUNE, otpBonusPostedByYear: { '2026': 1_750 },
+      };
+    };
+    const bonus = fresh();
+    stamped(bonus);
+    expect(updateBonus(bonus, { id: 'b1', amount: 10_000 }, JUNE).map((c) => c.field))
+      .toEqual(['bonuses[b1].amount', 'pension.otpBonusPostedByYear', 'pension.otpBonusFixedGross', 'pension.otpBonusPct']);
+    expect(bonus.pension!.otpBonusPostedByYear).toEqual({ '2026': 750 });
+
+    const overtime = fresh();
+    stamped(overtime);
+    updateOvertime(overtime, { id: 'ot1', jobId: null, amount: 1_000 }, JUNE);
+    expect(overtime.pension!.otpBonusPostedByYear).toEqual({ '2026': 1_550 });
+
+    // An edit up, or one the scheme does not count, leaves the record alone.
+    const up = fresh();
+    stamped(up);
+    updateBonus(up, { id: 'b1', amount: 60_000 }, JUNE);
+    expect(up.pension!.otpBonusPostedByYear).toEqual({ '2026': 1_750 });
+    const notes = fresh();
+    stamped(notes);
+    expect(updateBonus(notes, { id: 'b1', notes: 'x' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1].notes']);
   });
 
   it("delete_job keeps another job's rows and unassigned rows", () => {

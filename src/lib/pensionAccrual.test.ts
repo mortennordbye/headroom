@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pensionAccrualRules, isPensionRuleId, otpBonusBaseline, otpBonusDue, addOtpBonusPosted, switchAutoPostOn, changeOtpScheme, pensionAfterJobRemoved, rebaseImportedJobLink,
-  pensionAfterPayRemoved,
+  pensionAfterPayChanged,
   stampUnstampedAutoPost, stampLoadedPension, PENSION_OTP_RULE_ID, type PensionAccrualInput,
 } from './pensionAccrual';
 import { catchupPosting, stampPension } from './automationPlan';
@@ -535,10 +535,10 @@ describe('changing the OTP base settings while auto-post runs', () => {
     folketrygdSingle: true, pensionPayoutYears: 10, afpEligible: false, otpAutoPost: false, ipsAutoPost: false,
   };
 
-  it('relinking keeps a late entry the old link owed, as far as the new share reaches', () => {
+  it('relinking keeps a late entry the old link owed owed in full', () => {
     // Linked to A, a late A bonus owes 5 000 for a settled month. B's overtime is
-    // settled under the old link, so only the owed A share can post, and only up
-    // to the new settings' share to date (2 500).
+    // settled under the old link, so only the owed A share posts, in full, though
+    // the new settings' share to date is only 2 500 (the record goes below 0).
     const bonuses = [{ date: '2026-03-01', amount: 100_000, type: 'performance' as const, jobId: 'a' }];
     const overtime = [{ date: '2026-02-01', amount: 50_000, jobId: 'b' }];
     const linked: P = {
@@ -546,7 +546,8 @@ describe('changing the OTP base settings while auto-post runs', () => {
       otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2025': 0, '2026': 0 },
     };
     const relinked = changeOtpScheme(linked, { otpJobId: 'b' }, 600_000, bonuses, overtime, JOBS, '2026-05');
-    expect(extra(relinked, bonuses, overtime, '2026-06')).toEqual({ '2025': 0, '2026': 2_500 });
+    expect(relinked.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': -2_500 });
+    expect(extra(relinked, bonuses, overtime, '2026-06')).toEqual({ '2025': 0, '2026': 5_000 });
   });
 
   it('two steps (overtime on, then bonuses off) keep the owed late bonus owed', () => {
@@ -558,9 +559,9 @@ describe('changing the OTP base settings while auto-post runs', () => {
     };
     const step1 = changeOtpScheme(posted, { otpIncludesOvertime: true }, 600_000, bonuses, overtime, JOBS, '2026-05');
     expect(extra(step1, bonuses, overtime, '2026-06')).toEqual({ '2025': 0, '2026': 5_000 });
-    // With bonuses off the new share to date is only the overtime's 1 000, so that is all the owed share can post.
+    // With bonuses off the new share to date is only the overtime's 1 000; the owed 5 000 still posts in full.
     const step2 = changeOtpScheme(step1, { otpIncludesBonuses: false }, 600_000, bonuses, overtime, JOBS, '2026-05');
-    expect(extra(step2, bonuses, overtime, '2026-06')).toEqual({ '2025': 0, '2026': 1_000 });
+    expect(extra(step2, bonuses, overtime, '2026-06')).toEqual({ '2025': 0, '2026': 5_000 });
   });
 
   describe('a late entry for a settled month survives later setting changes (600 000, 10%)', () => {
@@ -669,51 +670,86 @@ describe('changing the OTP base settings while auto-post runs', () => {
   });
 });
 
-describe('deleting bonus and overtime rows while auto-post runs', () => {
-  type P = Parameters<typeof pensionAfterPayRemoved>[0];
+describe('deleting or editing bonus and overtime rows while auto-post runs', () => {
+  type P = Parameters<typeof pensionAfterPayChanged>[0];
+  type Row = { id?: string; date: string; amount: number; type: 'annual'; jobId?: string };
   const JOBS = [{ id: 'a' }, { id: 'b' }];
   const stamped: P = {
     otpAutoPost: true, ipsAutoPost: false, otpEmployerPct: 5, otpEmployeePct: 0, otpIncludesBonuses: true,
     otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2025': 0, '2026': 5_000 },
   };
-  const MARCH = { date: '2026-03-25', amount: 100_000, type: 'annual' as const, jobId: 'a' };   // posted: 5 000
-  const AUGUST = { date: '2026-08-25', amount: 40_000, type: 'annual' as const, jobId: 'b' };
-  const extra = (p: P, bonuses: readonly typeof MARCH[], overtime: { date: string; amount: number }[], month: string, income = 600_000) =>
+  const MARCH: Row = { id: 'm', date: '2026-03-25', amount: 100_000, type: 'annual', jobId: 'a' };   // posted: 5 000
+  const AUGUST: Row = { id: 'g', date: '2026-08-25', amount: 40_000, type: 'annual', jobId: 'b' };
+  const extra = (p: P, bonuses: Row[], overtime: { date: string; amount: number }[], month: string, income = 600_000) =>
     pensionAccrualRules(input({
       ...p, otpAutoPost: true, ipsAutoPost: false, pensionableIncome: income, bonuses, overtime, currentMonth: month,
     }), LABELS)[0].otpBonusByYear;
+  const changed = (p: P, before: Row[], after: Row[], month = '2026-06') =>
+    pensionAfterPayChanged(p, 600_000, { bonuses: before, overtime: [] }, { bonuses: after, overtime: [] }, JOBS, month);
 
   it('a deleted bonus that posted does not hold back a later bonus', () => {
-    const after = pensionAfterPayRemoved(stamped, 600_000, { bonuses: [], overtime: [] }, { bonuses: [MARCH] }, JOBS, '2026-06');
+    const after = changed(stamped, [MARCH], []);
     expect(after.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 0 });
+    expect(after.otpBonusFixedGross).toBe(600_000);
+    expect(after.otpBonusPct).toBe(5);
     expect(extra(after, [AUGUST], [], '2026-08')).toEqual({ '2025': 0, '2026': 2_000 });
   });
 
   it('a deleted overtime row that posted does not hold back later overtime', () => {
     const p: P = { ...stamped, otpIncludesBonuses: false, otpIncludesOvertime: true, otpBonusPostedByYear: { '2026': 1_000 } };
     const row = { date: '2026-02-10', amount: 20_000 };
-    const after = pensionAfterPayRemoved(p, 600_000, { bonuses: [], overtime: [] }, { overtime: [row] }, JOBS, '2026-06');
+    const after = pensionAfterPayChanged(p, 600_000, { bonuses: [], overtime: [row] }, { bonuses: [], overtime: [] }, JOBS, '2026-06');
     expect(after.otpBonusPostedByYear).toEqual({ '2026': 0 });   // no record for 2025 is made up
     expect(extra(after, [], [{ date: '2026-07-10', amount: 10_000 }], '2026-07')).toEqual({ '2026': 500 });
   });
 
   it('deleting a late entry still owed, then typing it in again, posts it once and nothing else twice', () => {
-    const posted = { date: '2026-03-10', amount: 80_000, type: 'annual' as const, jobId: 'b' };   // in the balance: 4 000
-    const late = { date: '2026-04-10', amount: 100_000, type: 'annual' as const, jobId: 'a' };    // owed: 5 000
+    const posted: Row = { date: '2026-03-10', amount: 80_000, type: 'annual', jobId: 'b' };   // in the balance: 4 000
+    const late: Row = { date: '2026-04-10', amount: 100_000, type: 'annual', jobId: 'a' };    // owed: 5 000
     const p: P = { ...stamped, otpBonusPostedByYear: { '2026': 4_000 } };
-    const after = pensionAfterPayRemoved(p, 600_000, { bonuses: [posted], overtime: [] }, { bonuses: [late] }, JOBS, '2026-05');
-    expect(after).toBe(p);
+    const after = changed(p, [posted, late], [posted], '2026-05');
+    expect(after.otpBonusPostedByYear).toEqual({ '2026': 4_000 });
     expect(extra(after, [posted], [], '2026-06')).toEqual({ '2026': 0 });
     expect(extra(after, [posted, late], [], '2026-06')).toEqual({ '2026': 5_000 });
   });
 
-  it('returns the pension itself when the deleted row is pay the scheme does not count, or nothing is stamped', () => {
+  it('returns the pension itself when the counted pay does not change, or nothing is stamped', () => {
     const otherJob = { ...stamped, otpJobId: 'b' };
-    expect(pensionAfterPayRemoved(otherJob, 600_000, { bonuses: [], overtime: [] }, { bonuses: [MARCH] }, JOBS, '2026-06')).toBe(otherJob);
-    expect(pensionAfterPayRemoved(stamped, 600_000, { bonuses: [MARCH], overtime: [] }, { overtime: [{ date: '2026-02-10', amount: 9_000 }] }, JOBS, '2026-06'))
+    expect(changed(otherJob, [MARCH], [])).toBe(otherJob);
+    expect(pensionAfterPayChanged(stamped, 600_000,
+      { bonuses: [MARCH], overtime: [{ date: '2026-02-10', amount: 9_000 }] }, { bonuses: [MARCH], overtime: [] }, JOBS, '2026-06'))
       .toBe(stamped);
     const unstamped = { ...stamped, otpLastPostedMonth: undefined };
-    expect(pensionAfterPayRemoved(unstamped, 600_000, { bonuses: [], overtime: [] }, { bonuses: [MARCH] }, JOBS, '2026-06')).toBe(unstamped);
+    expect(changed(unstamped, [MARCH], [])).toBe(unstamped);
+  });
+
+  it('a bonus edited down that posted does not hold back a later bonus', () => {
+    const down = { ...MARCH, amount: 40_000 };
+    const after = changed(stamped, [MARCH], [down]);
+    expect(after.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 2_000 });
+    expect(extra(after, [down, AUGUST], [], '2026-08')).toEqual({ '2025': 0, '2026': 2_000 });
+  });
+
+  it('a bonus moved out of the linked job does not hold back that job\'s later bonus', () => {
+    const linked = { ...stamped, otpJobId: 'a' };
+    const moved = { ...MARCH, jobId: 'b' };
+    const after = changed(linked, [MARCH], [moved]);
+    expect(after.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 0 });
+    const later: Row = { id: 'l', date: '2026-08-25', amount: 40_000, type: 'annual', jobId: 'a' };
+    expect(extra(after, [moved, later], [], '2026-08')).toEqual({ '2025': 0, '2026': 2_000 });
+  });
+
+  it('a posted bonus moved to a later date in the year does not post again', () => {
+    const moved = { ...MARCH, date: '2026-07-01' };
+    expect(changed(stamped, [MARCH], [moved])).toBe(stamped);
+    expect(extra(stamped, [moved, AUGUST], [], '2026-08')).toEqual({ '2025': 0, '2026': 2_000 });
+  });
+
+  it('a bonus edited up needs no rebase: the extra share posts next', () => {
+    const up = { ...MARCH, amount: 150_000 };
+    const after = changed(stamped, [MARCH], [up]);
+    expect(after.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 5_000 });
+    expect(extra(after, [up], [], '2026-06')).toEqual({ '2025': 0, '2026': 2_500 });
   });
 
   it('deleting a job whose bonus posted does not hold back the other job\'s later bonus', () => {
@@ -728,5 +764,53 @@ describe('deleting bonus and overtime rows while auto-post runs', () => {
     const removed = pensionAfterJobRemoved(stamped, 'a', salaries, jobs, [MARCH], [], '2026-06');
     expect(removed.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 0 });
     expect(extra(removed, [AUGUST], [], '2026-08', 900_000)).toEqual({ '2025': 0, '2026': 2_000 });
+  });
+});
+
+describe('a fixed pay or OTP rate change since the record was written', () => {
+  type P = Parameters<typeof pensionAfterPayChanged>[0];
+  const BONUS = { date: '2026-03-25', amount: 200_000, type: 'annual' as const };
+  const STATE: AutomationState = {
+    savings: {}, scalars: { bufferAccount: 0, portfolio: 0, bsu: 0, pensionOtp: 0, pensionIps: 0 },
+    mortgage: 0, mortgageRate: 0, debts: {}, housingMode: 'homeowner',
+  };
+  const ruleAt = (p: P, month: string, income: number, bonuses = [BONUS]) => pensionAccrualRules(input({
+    ...p, otpAutoPost: true, ipsAutoPost: false, otpIncludesBonuses: true, pensionableIncome: income, bonuses, currentMonth: month,
+  }), LABELS)[0];
+  /** Switched on in May on `income`: the March bonus counts as in the balance. */
+  const onAt = (income: number): P => switchAutoPostOn<P>(
+    { otpAutoPost: false, ipsAutoPost: false, otpEmployerPct: 5, otpEmployeePct: 0, otpIncludesBonuses: true },
+    'otp', income, [BONUS], '2026-05');
+
+  it('a lower salary near 12G does not back-post bonus share for months already posted', () => {
+    const p = onAt(1_500_000);
+    expect(p.otpBonusFixedGross).toBe(1_500_000);
+    expect(p.otpBonusPostedByYear?.['2026']).toBeCloseTo(138_588 * 0.05, 6);   // room left under 12G
+    const rule = ruleAt(p, '2026-06', 1_400_000);
+    expect(rule.otpBonusByYear).toEqual({ '2025': 0, '2026': 0 });
+    // The stamp stores the record measured on the new pay, so the next month posts nothing old either.
+    const [posting] = computeAutomationPostings([rule], STATE, '2026-06');
+    const stamped = stampPension(p as Pension, new Set([PENSION_OTP_RULE_ID]), '2026-06', [posting]);
+    expect(stamped.otpBonusFixedGross).toBe(1_400_000);
+    expect(stamped.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 10_000 });
+    expect(ruleAt(stamped, '2026-07', 1_400_000).otpBonusByYear).toEqual({ '2025': 0, '2026': 0 });
+  });
+
+  it('an OTP rate change posts nothing old and prices later pay on the new rate', () => {
+    const p = { ...onAt(600_000), otpEmployerPct: 10 };
+    expect(ruleAt(p, '2026-06', 600_000).otpBonusByYear).toEqual({ '2025': 0, '2026': 0 });
+    const later = { date: '2026-06-10', amount: 40_000, type: 'annual' as const };
+    expect(ruleAt(p, '2026-06', 600_000, [BONUS, later]).otpBonusByYear).toEqual({ '2025': 0, '2026': 4_000 });
+    // Rate down: the share already posted is not held against later pay.
+    const down = { ...onAt(600_000), otpEmployerPct: 2 };
+    expect(ruleAt(down, '2026-06', 600_000, [BONUS, later]).otpBonusByYear).toEqual({ '2025': 0, '2026': 800 });
+  });
+
+  it('a record saved before the basis was stored is read as measured on the pay and rate of now', () => {
+    const legacy: P = {
+      otpAutoPost: true, ipsAutoPost: false, otpEmployerPct: 5, otpEmployeePct: 0, otpIncludesBonuses: true,
+      otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2026': 10_000 },
+    };
+    expect(ruleAt(legacy, '2026-06', 600_000).otpBonusByYear).toEqual({ '2026': 0 });
   });
 });

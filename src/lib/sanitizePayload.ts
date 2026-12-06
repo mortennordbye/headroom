@@ -147,12 +147,25 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     }
   }
 
-  // The OTP bonus share posted per year: keep finite, non-negative amounts only.
+  // The OTP bonus share posted per year: keep finite amounts only. Below 0 is a
+  // share still owed, carried to the next posting.
   const pension = out.pension as Record<string, unknown> | undefined;
   if (pension && typeof pension === 'object' && 'otpBonusPostedByYear' in pension) {
     const raw = Array.isArray(pension.otpBonusPostedByYear) ? {} : pension.otpBonusPostedByYear;
-    const posted = Object.fromEntries(Object.entries(coerceNumberRecord(raw)).filter(([, v]) => v >= 0));
-    out.pension = { ...pension, otpBonusPostedByYear: posted };
+    out.pension = { ...pension, otpBonusPostedByYear: coerceNumberRecord(raw) };
+  }
+  // What that record is measured on: a finite, non-negative number or absent.
+  for (const key of ['otpBonusFixedGross', 'otpBonusPct'] as const) {
+    const p = out.pension as Record<string, unknown> | undefined;
+    if (p && typeof p === 'object' && key in p) {
+      const c = coerceNumber(p[key]);
+      if (c === undefined || c < 0) {
+        const { [key]: _drop, ...rest } = p;
+        out.pension = rest;
+      } else {
+        out.pension = { ...p, [key]: c };
+      }
+    }
   }
   // The OTP scheme's job link is an id or absent; anything else would match no pay.
   const linked = out.pension as Record<string, unknown> | undefined;

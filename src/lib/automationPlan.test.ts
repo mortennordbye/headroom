@@ -134,6 +134,8 @@ function oldAutomationRules(i: AutomationRulesInput & { salaries: SalaryEntry[] 
       otpIncludesOvertime: pension.otpIncludesOvertime,
       otpJobId: otpSchemeFor(pension, jobs).otpJobId,
       otpBonusPostedByYear: pension.otpBonusPostedByYear,
+      otpBonusFixedGross: pension.otpBonusFixedGross,
+      otpBonusPct: pension.otpBonusPct,
       bonuses, overtime, currentMonth: nowKey,
     }, LABELS),
   ];
@@ -227,13 +229,18 @@ function oldStamp(st: Slices, ids: Set<string>, month: string, posted: ResolvedP
   }
   const otp = ids.has(PENSION_OTP_RULE_ID);
   const ips = ids.has(PENSION_IPS_RULE_ID);
-  const otpBonus = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear;
+  const otpRule = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule;
+  const otpBonus = otpRule?.otpBonusByYear;
+  const basis = otpRule?.otpBonusBasis;
   if (otp || ips) {
     const prev = st.pension;
     st.pension = {
       ...prev,
       ...(otp ? { otpLastPostedMonth: month } : {}),
-      ...(otp && otpBonus ? { otpBonusPostedByYear: addOtpBonusPosted(prev.otpBonusPostedByYear, otpBonus, month) } : {}),
+      ...(otp && otpBonus ? {
+        otpBonusPostedByYear: addOtpBonusPosted(basis ? basis.postedByYear : prev.otpBonusPostedByYear, otpBonus, month),
+        ...(basis ? { otpBonusFixedGross: basis.fixedGross, otpBonusPct: basis.pct } : {}),
+      } : {}),
       ...(ips ? { ipsLastPostedMonth: month } : {}),
     };
   }

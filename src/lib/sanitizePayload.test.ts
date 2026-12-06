@@ -79,14 +79,21 @@ describe('sanitizePayload', () => {
     expect((out.dailyTransactions as Record<string, unknown>[])[0].amount).toBe(1.5);
   });
 
-  it('keeps only finite, non-negative OTP bonus amounts posted per year', () => {
+  it('keeps only finite OTP bonus amounts posted per year (below 0 is a share still owed)', () => {
     const out = sanitizePayload(
       { pension: { otpBalance: 1, otpBonusPostedByYear: { '2025': '1 200', '2026': 300, a: -5, b: 'x', c: null, d: Infinity } } },
       SCHEMAS,
     );
-    expect((out.pension as Record<string, unknown>).otpBonusPostedByYear).toEqual({ '2025': 1200, '2026': 300 });
+    expect((out.pension as Record<string, unknown>).otpBonusPostedByYear).toEqual({ '2025': 1200, '2026': 300, a: -5 });
     const arr = sanitizePayload({ pension: { otpBonusPostedByYear: [5] } }, SCHEMAS);
     expect((arr.pension as Record<string, unknown>).otpBonusPostedByYear).toEqual({});
+  });
+
+  it('keeps the fixed pay and rate the OTP bonus record is measured on only as non-negative numbers', () => {
+    const out = sanitizePayload({ pension: { otpBonusFixedGross: '600 000', otpBonusPct: 5 } }, SCHEMAS);
+    expect(out.pension).toEqual({ otpBonusFixedGross: 600_000, otpBonusPct: 5 });
+    const bad = sanitizePayload({ pension: { otpBalance: 1, otpBonusFixedGross: 'x', otpBonusPct: -1 } }, SCHEMAS);
+    expect(bad.pension).toEqual({ otpBalance: 1 });
   });
 
   it('coerces bonus amounts, so a string amount reaches the OTP base as a number', () => {

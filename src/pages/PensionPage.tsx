@@ -20,7 +20,7 @@ import { SliderRow } from '../components/ui/SliderRow';
 import { ToggleRow } from '../components/ui/ToggleRow';
 import { provenanceOf } from '../lib/provenance';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
-import { changeOtpScheme, switchAutoPostOn } from '../lib/pensionAccrual';
+import { changeOtpScheme, switchAutoPostOn, OTP_RECORD_KEYS } from '../lib/pensionAccrual';
 import { latestInflationPct } from '../lib/inflation';
 import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
 import { currentMonthKey } from '../lib/date';
@@ -113,7 +113,7 @@ const PensionPage: React.FC = () => {
   const changeScheme = (patch: OtpBaseScheme) => {
     const next = changeOtpScheme(livePension, patch, calcActiveGrossAnnual(salaries, jobs, today), bonuses, overtime, jobs, today);
     for (const key of Object.keys(patch) as (keyof OtpBaseScheme)[]) updatePension(key, next[key]);
-    if (next.otpBonusPostedByYear !== livePension.otpBonusPostedByYear) updatePension('otpBonusPostedByYear', next.otpBonusPostedByYear);
+    for (const key of OTP_RECORD_KEYS) if (next[key] !== livePension[key]) updatePension(key, next[key]);
   };
   const otpAnnualContribution = otpContribution(
     otpPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, TAX_YEAR);
@@ -399,7 +399,7 @@ const PensionPage: React.FC = () => {
                 if (on) {
                   const next = switchAutoPostOn(otpSchemeFor(livePension, jobs), 'otp', pensionableIncome, bonuses, today, overtime);
                   updatePension('otpLastPostedMonth', next.otpLastPostedMonth);
-                  updatePension('otpBonusPostedByYear', next.otpBonusPostedByYear);
+                  for (const key of OTP_RECORD_KEYS) updatePension(key, next[key]);
                 }
               }}
               monthly={otpFixedMonthly}
