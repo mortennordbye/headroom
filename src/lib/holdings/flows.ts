@@ -30,6 +30,10 @@ export interface FlowRow {
   /** A securities move with no value in the row (or no direction): `a` is 0
    *  and the account's deposits are unknown while the row is kept. Absent otherwise. */
   u?: true;
+  /** A securities move valued at its Kjøpsverdi (a cost). Counted for a plain
+   *  depot; for an aksjesparekonto it is not the deposit moved, so the
+   *  deposits are unknown. Absent otherwise. */
+  c?: true;
 }
 
 export interface AccountFlows {
@@ -58,7 +62,13 @@ export interface TransactionsSummary {
   /** Of those, rows that are not a deposit, withdrawal or dividend. */
   ignored: number;
   flows: AccountFlows;
+  /** Import only, never stored: the rows that can make the deposits unknown
+   *  (`cost`: valued at Kjøpsverdi, unknown on an aksjesparekonto only). */
+  unknown?: UnknownRow[];
 }
+
+/** A securities move whose deposit is not known: day and transaction type. */
+export interface UnknownRow { d: string; type: string; cost?: true }
 
 export const MAX_FLOW_ACCOUNTS = 50;
 export const MAX_FLOW_ROWS = 5000;
@@ -95,6 +105,7 @@ function sanitizeRow(v: unknown): FlowRow | null {
     d: r.d, k: r.k as FlowKind, a: r.a, key: r.key,
     ...(r.s === true ? { s: true as const } : {}),
     ...(r.u === true ? { u: true as const } : {}),
+    ...(r.c === true ? { c: true as const } : {}),
   };
 }
 
@@ -209,33 +220,43 @@ export function accountTotals(f: AccountFlows): { deposits: number; withdrawals:
   return { deposits: Math.max(0, Math.round(sum.in)), withdrawals: Math.max(0, Math.round(sum.out)), dividends: Math.round(sum.div) };
 }
 
-/** True when a kept row moved securities with no value, so the net deposits are not known. */
-export const depositsUnknown = (f: AccountFlows): boolean => f.rows.some(r => r.u === true);
+/** True when a kept row moved securities with no value, so the net deposits
+ *  are not known. On an aksjesparekonto (`ask`) a move valued at cost counts too. */
+export const depositsUnknown = (f: AccountFlows, ask = false): boolean => f.rows.some(r => r.u === true || (ask && r.c === true));
 
 /** The flows of the given accounts that have any. */
 function pick(flows: FlowsByAccount, ids: string[]): AccountFlows[] {
   return ids.filter(id => Object.prototype.hasOwnProperty.call(flows, id)).map(id => flows[id]);
 }
 
-/** Deposits minus withdrawals over the accounts, with the earliest from-date.
- *  Null without flows. `amount` is null when an account's deposits are unknown. */
-export function netDeposits(flows: FlowsByAccount, ids: string[]): { amount: number | null; from: string } | null {
-  const list = pick(flows, ids);
-  if (list.length === 0) return null;
-  const unknown = list.some(depositsUnknown);
+/**
+ * Deposits minus withdrawals over the accounts whose deposits are known, with
+ * their earliest from-date. `known` and `unknown` split the accounts with
+ * flows; `askIds` are the aksjesparekontoer (see depositsUnknown). Null
+ * without flows; `from` is null when no account is known.
+ */
+export function netDeposits(flows: FlowsByAccount, ids: string[], askIds: ReadonlySet<string> = new Set()):
+  { amount: number; from: string | null; known: string[]; unknown: string[] } | null {
+  const withFlows = ids.filter(id => Object.prototype.hasOwnProperty.call(flows, id));
+  if (withFlows.length === 0) return null;
+  const known: string[] = [];
+  const unknown: string[] = [];
   let amount = 0;
-  let from = list[0].from;
-  for (const f of list) {
+  let from: string | null = null;
+  for (const id of withFlows) {
+    const f = flows[id];
+    if (depositsUnknown(f, askIds.has(id))) { unknown.push(id); continue; }
+    known.push(id);
     const t = accountTotals(f);
     amount += t.deposits - t.withdrawals;
-    if (f.from < from) from = f.from;
+    if (from === null || f.from < from) from = f.from;
   }
-  return { amount: unknown ? null : amount, from };
+  return { amount, from, known, unknown };
 }
 
-/** Market value minus net deposits: the return over the whole period the transactions cover. Null when either is unknown. */
-export function totalReturn(marketValue: number, net: number | null): number | null {
-  if (net === null || !Number.isFinite(marketValue) || !Number.isFinite(net)) return null;
+/** Market value minus net deposits: the return over the whole period the transactions cover. */
+export function totalReturn(marketValue: number, net: number): number | null {
+  if (!Number.isFinite(marketValue) || !Number.isFinite(net)) return null;
   return marketValue - net;
 }
 

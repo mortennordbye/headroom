@@ -9,7 +9,7 @@
 // Only a per-account summary leaves this module (see flows.ts).
 import { isIsoDay } from './dates';
 import {
-  capAccountFlows, MAX_FLOW_AMOUNT, MAX_FLOW_KEY, mergeTransactionFiles, type FlowRow, type TransactionsSummary,
+  capAccountFlows, MAX_FLOW_AMOUNT, MAX_FLOW_KEY, mergeTransactionFiles, type FlowRow, type TransactionsSummary, type UnknownRow,
 } from './flows';
 import type { HoldingsImport } from './model';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles, parseNordnetNumber, splitRow } from './nordnetCsv';
@@ -146,13 +146,11 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
   return { rows: out, cancelled };
 }
 
-/** "INNLEGG VP": securities moved in. Moved out is "UTTAK VP", a withdrawal by its keyword. */
-const SECURITIES_IN = 'INNLEGG';
-
-/** Words of a corporate action or a redemption. A securities row with one is
- *  never a move in or out, whichever way its type points (BYTTE UTTAK VP,
- *  SPLIT INNLEGG VP, FUSJON INNLEGG VP). */
-export const CORPORATE_ACTION_WORDS = ['BYTTE', 'SPLIT', 'FUSJON', 'EMISJON', 'SAMMENSLÅING', 'OMSTEMPLING', 'TILDELING', 'INNLØSN', 'UTBYTTE'];
+/** Securities moved in or out: these exact types, OVERFØRING INN / UT, and a
+ *  plain OVERFØRING. Any other row with a security (a trade, a redemption, a
+ *  corporate action) is no move. */
+const SECURITIES_IN = 'INNLEGG VP';
+const SECURITIES_OUT = 'UTTAK VP';
 
 const usable = (n: number | undefined): n is number => n !== undefined && n !== 0 && Math.abs(n) <= MAX_FLOW_AMOUNT;
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -160,25 +158,25 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 /**
  * A row with a security that moves securities in or out of the account: a
  * deposit or withdrawal at their value, as cash would be, so value minus net
- * deposits stays the gain. Deposit and withdrawal types are read the same way
- * as for cash, plus INNLEGG for in. With a Beløp the row is signed as cash is
- * (a reversal takes the move back off); without one, Kjøpsverdi (in kr) is
- * the value. Without a value, or a plain transfer without a Beløp (no
- * direction), the row is kept with `u` and the account's deposits are
- * unknown. Every row is marked `s`. Null for trades and corporate actions.
+ * deposits stays the gain. With a Beløp the row is signed as cash is (a
+ * reversal takes the move back off). Without one, Kjøpsverdi (in kr) is the
+ * value, marked `c`: it is the cost, so for an aksjesparekonto it is not the
+ * deposit moved and its deposits are unknown. Without a value, or a plain
+ * transfer without a Beløp (no direction), the row is kept with `u`. Every
+ * row is marked `s`. Null when the row is no move.
  */
-function securitiesRow(r: TxRow, kind: TransactionKind): FlowRow | null {
-  if (CORPORATE_ACTION_WORDS.some(w => r.type.includes(w))) return null;
+function securitiesRow(r: TxRow): FlowRow | null {
   const base = { d: r.date, key: r.key, s: true as const };
-  if (kind === 'transfer') {
+  let k: 'in' | 'out';
+  if (r.type === SECURITIES_IN || r.type.includes('OVERFØRING INN')) k = 'in';
+  else if (r.type === SECURITIES_OUT || r.type.includes('OVERFØRING UT')) k = 'out';
+  else if (classifyTransaction(r.type) === 'transfer') {
     if (!usable(r.amount)) return { ...base, k: 'in', a: 0, u: true };
     const a = cents(r.amount);
     return a > 0 ? { ...base, k: 'in', a } : { ...base, k: 'out', a: -a };
-  }
-  const k = kind === 'deposit' || r.type.includes(SECURITIES_IN) ? 'in' : kind === 'withdrawal' ? 'out' : undefined;
-  if (!k) return null;
+  } else return null;
   if (usable(r.amount)) return { ...base, k, a: k === 'in' ? cents(r.amount) : -cents(r.amount) };
-  if (usable(r.value)) return { ...base, k, a: cents(Math.abs(r.value)) };
+  if (usable(r.value)) return { ...base, k, a: cents(Math.abs(r.value)), c: true };
   return { ...base, k, a: 0, u: true };
 }
 
@@ -188,7 +186,7 @@ function securitiesRow(r: TxRow, kind: TransactionKind): FlowRow | null {
  */
 function flowRow(r: TxRow): FlowRow | null {
   const kind = classifyTransaction(r.type);
-  if (r.security && kind !== 'dividend') return securitiesRow(r, kind);
+  if (r.security && kind !== 'dividend') return securitiesRow(r);
   if (kind === 'other' || !usable(r.amount)) return null;
   const a = Math.round(r.amount * 100) / 100;
   // Signed: a reversal (INNSKUDD −10 000) undoes its deposit instead of adding one.
@@ -222,7 +220,14 @@ function summarizeFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): Transac
   const out: TransactionsSummary[] = [];
   for (const [id, perFile] of byId) {
     const merged = mergeTransactionFiles(perFile);
-    const rows = merged.rows.map(flowRow).filter((r): r is FlowRow => r !== null);
+    const rows: FlowRow[] = [];
+    const unknown: UnknownRow[] = [];
+    for (const tx of merged.rows) {
+      const row = flowRow(tx);
+      if (!row) continue;
+      rows.push(row);
+      if (row.u || row.c) unknown.push({ d: tx.date, type: tx.type, ...(row.c ? { cost: true as const } : {}) });
+    }
     const cancelled = merged.cancelled.filter(r => flowRow(r) !== null).map(r => r.key);
     if (merged.rows.length === 0 && cancelled.length === 0) continue;
     const dates = [...merged.rows, ...merged.cancelled].map(r => r.date).sort();
@@ -231,6 +236,7 @@ function summarizeFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): Transac
       read: merged.rows.length,
       ignored: merged.rows.length - rows.length,
       flows: capAccountFlows({ from: dates[0], to: dates[dates.length - 1], rows, cancelled }),
+      ...(unknown.length > 0 ? { unknown } : {}),
     });
   }
   return out;

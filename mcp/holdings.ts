@@ -130,7 +130,7 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
       });
     } else {
       const note = [
-        plan.gainKeptFrom ? `An aksjesparekonto's deposits are unknown, so its gain is value minus the net deposits known on ${plan.gainKeptFrom}.` : '',
+        plan.gainKeptFrom ? `An aksjesparekonto's deposits are unknown, so its part of the gain stays as it was on ${plan.gainKeptFrom}; the rest is new.` : '',
         plan.askDeposits === undefined ? ''
           : plan.askPeriod
             ? `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, from transactions ${plan.askPeriod.from} to ${plan.askPeriod.to}.`
@@ -145,7 +145,8 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
   if (plan.pkb !== undefined) changes.push({ figure: 'pension.pkbBalance', from: pension.pkbBalance ?? 0, to: plan.pkb });
   if (plan.ips !== undefined) changes.push({ figure: 'pension.ipsBalance', from: pension.ipsBalance, to: plan.ips });
   if (plan.otp !== undefined) changes.push({ figure: 'pension.otpBalance', from: pension.otpBalance, to: plan.otp });
-  const txLabel = (id: string) => accountLabel(imp.accounts.find((a) => a.id === id) ?? prev.accounts.find((a) => a.id === id) ?? { id, type: '' }, fallback);
+  const txAccount = (id: string) => imp.accounts.find((a) => a.id === id) ?? prev.accounts.find((a) => a.id === id) ?? { id, type: '' };
+  const txLabel = (id: string) => accountLabel(txAccount(id), fallback);
   const transactions = imp.transactions ?? [];
   return {
     date,
@@ -160,10 +161,13 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
     })),
     transactions: transactions.map((tx) => {
       const t = accountTotals(tx.flows);
+      const ask = isAksjesparekonto(txAccount(tx.id));
+      // The securities moves that leave the deposits unknown (one valued at cost only on an aksjesparekonto).
+      const unknownRows = (tx.unknown ?? []).filter((r) => !r.cost || ask).map((r) => ({ date: r.d, type: r.type }));
       return {
         accountId: tx.id, label: txLabel(tx.id), rowsRead: tx.read, rowsIgnored: tx.ignored,
-        // Null when securities were moved with no value in the row.
-        from: tx.flows.from, to: tx.flows.to, netDeposits: depositsUnknown(tx.flows) ? null : t.deposits - t.withdrawals, dividends: t.dividends,
+        from: tx.flows.from, to: tx.flows.to, netDeposits: depositsUnknown(tx.flows, ask) ? null : t.deposits - t.withdrawals, dividends: t.dividends,
+        ...(unknownRows.length > 0 ? { unknownRows } : {}),
       };
     }),
     transactionsOnly: imp.accounts.length === 0 && transactions.length > 0,
@@ -176,8 +180,11 @@ const accountsView = (accounts: HoldingsAccount[]) =>
   accounts.map((a) => ({ id: a.id, type: a.type, target: a.target, positions: a.holdings.length, value: Math.round(sumHoldings(a.holdings).value) }));
 
 /** A compact view of flows for a diff: the period and the sums per account. */
-const flowsView = (flows: FlowsByAccount | undefined) =>
-  Object.fromEntries(Object.entries(flows ?? {}).map(([id, f]) => [id, { from: f.from, to: f.to, rows: f.rows.length, ...accountTotals(f), depositsUnknown: depositsUnknown(f) }]));
+const flowsView = (flows: FlowsByAccount | undefined, accounts: HoldingsAccount[]) =>
+  Object.fromEntries(Object.entries(flows ?? {}).map(([id, f]) => {
+    const a = accounts.find((x) => x.id === id);
+    return [id, { from: f.from, to: f.to, rows: f.rows.length, ...accountTotals(f), depositsUnknown: depositsUnknown(f, !!a && isAksjesparekonto(a)) }];
+  }));
 
 /** Apply a prepared import, as FinanceContext.applyHoldingsImport does. */
 export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, imp: HoldingsImport, plan: HoldingsPlan, date: string): FieldChange[] {
@@ -189,7 +196,7 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
   if (!same(prev.importedAt, next.importedAt)) changes.push(diff('holdings.importedAt', prev.importedAt ?? null, next.importedAt ?? null));
   if (!same(prev.accounts, next.accounts)) changes.push(diff('holdings.accounts', accountsView(prev.accounts), accountsView(next.accounts)));
   if (!same(prev.history, next.history)) changes.push(diff('holdings.history', prev.history.at(-1) ?? null, next.history.at(-1) ?? null));
-  if (!same(prev.flows, next.flows)) changes.push(diff('holdings.flows', flowsView(prev.flows), flowsView(next.flows)));
+  if (!same(prev.flows, next.flows)) changes.push(diff('holdings.flows', flowsView(prev.flows, prev.accounts), flowsView(next.flows, next.accounts)));
 
   if (plan.portfolio !== undefined) {
     const a = blob.assets;
@@ -227,7 +234,8 @@ export function holdingsView(blob: ExportPayload, now: Date = new Date()) {
   // The tiles of the holdings card: portfolio accounts a transactions import covers.
   const covered = s.accounts.filter((a) => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
   const ids = covered.map((a) => a.id);
-  const net = netDeposits(flows, ids);
+  const askIds = new Set(s.accounts.filter(isAksjesparekonto).map((a) => a.id));
+  const net = netDeposits(flows, ids, askIds);
   const sinceStart = returnSinceStart(s.accounts);
   const change = changeSinceLastImport(s.history);
   const saving = net ? avgMonthlySaving(flows, ids, now) : null;
@@ -260,14 +268,18 @@ export function holdingsView(blob: ExportPayload, now: Date = new Date()) {
       return {
         accountId: id, from: f.from, to: f.to, asOf: f.asOf ?? null, rows: f.rows.length,
         deposits: t.deposits, withdrawals: t.withdrawals, dividends: t.dividends,
-        netDeposits: depositsUnknown(f) ? null : t.deposits - t.withdrawals,
+        netDeposits: depositsUnknown(f, askIds.has(id)) ? null : t.deposits - t.withdrawals,
       };
     }),
     // The holdings card's tiles. Null without transactions for a portfolio account.
+    // Net deposits and total return over the accounts whose deposits are known; the rest are listed.
     portfolioFlows: net ? {
-      netDeposits: net.amount,
+      netDeposits: net.known.length > 0 ? net.amount : null,
       since: net.from,
-      totalReturn: totalReturn(sumHoldings(covered.flatMap((a) => a.holdings)).value, net.amount),
+      totalReturn: net.known.length > 0
+        ? totalReturn(sumHoldings(covered.filter((a) => net.known.includes(a.id)).flatMap((a) => a.holdings)).value, net.amount)
+        : null,
+      depositsUnknownAccounts: covered.filter((a) => net.unknown.includes(a.id)).map((a) => ({ id: a.id, label: accountLabel(a, fallback) })),
       dividendsThisYear: dividendsInYear(flows, ids, now.getFullYear()),
       avgMonthlySaving: saving === null ? null : Math.round(saving),
     } : null,

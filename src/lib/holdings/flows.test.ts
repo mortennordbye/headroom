@@ -223,14 +223,14 @@ const FLOWS = { a: flowsA, b: flowsB };
 describe('flow calcs', () => {
   it('netDeposits sums deposits minus withdrawals and takes the earliest from-date', () => {
     // a: 219 776 in − 40 000 out; b: 10 000 in.
-    expect(netDeposits(FLOWS, ['a', 'b', 'missing'])).toEqual({ amount: 189776, from: '2019-03-03' });
+    expect(netDeposits(FLOWS, ['a', 'b', 'missing'])).toEqual({ amount: 189776, from: '2019-03-03', known: ['a', 'b'], unknown: [] });
     expect(netDeposits(FLOWS, ['missing'])).toBeNull();
     expect(netDeposits(FLOWS, [])).toBeNull();
   });
   it('netDeposits clamps deposits and withdrawals at 0 when only a reversal is stored', () => {
     // The deposit fell out of the stored rows; only its reversal (−5 000 in) is left.
     const lone = { r: fl('2026-01-01', '2026-02-28', [['2026-02-10', 'in', -5000], ['2026-02-11', 'out', -200]]) };
-    expect(netDeposits(lone, ['r'])).toEqual({ amount: 0, from: '2026-01-01' });
+    expect(netDeposits(lone, ['r'])).toEqual({ amount: 0, from: '2026-01-01', known: ['r'], unknown: [] });
   });
   it('accountTotals rounds the sums to whole kr', () => {
     expect(accountTotals(fl('2026-01-01', '2026-01-31', [['2026-01-02', 'in', 0.3], ['2026-01-03', 'in', 0.3], ['2026-01-04', 'div', 10.6]])))
@@ -387,7 +387,7 @@ describe('nextHoldingsFlows', () => {
   });
   it('a later import of the last 30 days does not wipe the full history', () => {
     const next = importAll(file(dep('2019-03-03', '100 000'), dep('2026-10-25', '2 500')), file(dep('2026-11-25', '2 500')));
-    expect(netDeposits(next.flows ?? {}, ['12345678'])).toEqual({ amount: 105000, from: '2019-03-03' });
+    expect(netDeposits(next.flows ?? {}, ['12345678'])).toEqual({ amount: 105000, from: '2019-03-03', known: ['12345678'], unknown: [] });
     expect(next.flows?.['12345678'].to).toBe('2026-11-25');
   });
   it('a re-import that starts mid-month keeps the earlier days of that month', () => {
@@ -580,37 +580,51 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(classifyTransaction('INNLØSN. UTTAK VP')).toBe('other');
   });
 
+  it('only explicit move types count: a deposit or withdrawal type with a security does not', () => {
+    expect(accountTotals(parse(line('INNSKUDD', '5000', 'Fond C')).flows).deposits).toBe(0);
+    expect(parse(line('UTTAK INTERNT', '-300', 'Fond C')).flows.rows).toEqual([]);
+    expect(parse(line('BYTTE INNLEGG VP', '', 'Fond B', '', '900'), line('FUSJON UTTAK VP', '', 'Fond A', 'V2', '900')).flows.rows).toEqual([]);
+  });
+
   it('securities moved in count as deposits at their value', () => {
-    expect(accountTotals(parse(line('INNSKUDD', '5000', 'Fond C')).flows).deposits).toBe(5000);
-    // No cash amount: the Kjøpsverdi the move was booked at.
-    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00', 'NOK'), line('INNSKUDD', '1000', '', 'V2'));
-    expect(accountTotals(tx.flows)).toEqual({ deposits: 13_000, withdrawals: 0, dividends: 0 });
+    // No cash amount: the Kjøpsverdi the move was booked at, marked as a cost.
+    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00', 'NOK'), line('INNSKUDD', '1000', '', 'V2'), line('OVERFØRING INN', '2000', 'Fond D', 'V3'));
+    expect(accountTotals(tx.flows)).toEqual({ deposits: 15_000, withdrawals: 0, dividends: 0 });
     expect(depositsUnknown(tx.flows)).toBe(false);
+    expect(tx.unknown).toEqual([{ d: '2026-03-02', type: 'INNLEGG VP', cost: true }]);
+  });
+
+  it('on an aksjesparekonto a move valued at Kjøpsverdi leaves the deposits unknown', () => {
+    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00'));
+    expect(depositsUnknown(tx.flows)).toBe(false);
+    expect(depositsUnknown(tx.flows, true)).toBe(true);
+    expect(netDeposits({ x: tx.flows }, ['x'], new Set(['x']))).toMatchObject({ known: [], unknown: ['x'] });
   });
 
   it('securities moved out count as withdrawals at their value', () => {
-    const tx = parse(line('INNSKUDD', '10000', '', 'V1'), line('UTTAK VP', '', 'Fond C', 'V2', '4 000,00'));
-    expect(accountTotals(tx.flows)).toMatchObject({ deposits: 10_000, withdrawals: 4_000 });
+    const tx = parse(line('INNSKUDD', '10000', '', 'V1'), line('UTTAK VP', '', 'Fond C', 'V2', '4 000,00'), line('OVERFØRING UT', '-500', 'Fond C', 'V3'));
+    expect(accountTotals(tx.flows)).toMatchObject({ deposits: 10_000, withdrawals: 4_500 });
   });
 
-  it('securities moved with no value in kr make the deposits unknown, but not the dividends or saving', () => {
+  it('securities moved with no value make the deposits unknown, but not the dividends or saving', () => {
     for (const tx of [
       parse(line('INNLEGG VP', '', 'Fond C')),
       parse(line('INNLEGG VP', '', 'Fond C', '', '500', 'USD')),
       parse(line('UTTAK VP', '0', 'Fond C')),
     ]) {
       expect(depositsUnknown(tx.flows)).toBe(true);
-      expect(netDeposits({ x: tx.flows }, ['x'])).toEqual({ amount: null, from: '2026-03-02' });
-      expect(totalReturn(1000, null)).toBeNull();
+      expect(tx.unknown).toHaveLength(1);
+      expect(netDeposits({ x: tx.flows }, ['x'])).toEqual({ amount: 0, from: null, known: [], unknown: ['x'] });
     }
     const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1'), line('UTBYTTE', '30', 'Fond A', 'V2'), line('INNSKUDD', '100', '', 'V3'));
     expect(dividendsInYear({ x: tx.flows }, ['x'], 2026)).toBe(30);
     expect(avgMonthlySaving({ x: tx.flows }, ['x'], new Date(2026, 3, 15))).toBe(100);
   });
 
-  it('only the account with unknown deposits is unknown', () => {
+  it('net deposits sum the known accounts and name the unknown ones', () => {
     const known = parse(line('INNSKUDD', '100'));
-    expect(netDeposits({ k: known.flows }, ['k'])).toEqual({ amount: 100, from: '2026-03-02' });
+    const unknown = parse(line('INNLEGG VP', '', 'Fond C'));
+    expect(netDeposits({ k: known.flows, u: unknown.flows }, ['k', 'u'])).toEqual({ amount: 100, from: '2026-03-02', known: ['k'], unknown: ['u'] });
   });
 
   it('a plain transfer of securities without a Beløp has no direction, so the deposits are unknown', () => {
@@ -626,29 +640,12 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(accountTotals(tx.flows).deposits).toBe(0);
   });
 
-  it('withdrawal types with a security count like deposit types, corporate actions on neither side', () => {
-    const tx = parse(line('INNSKUDD', '10000', '', 'V1'), line('UTTAK INTERNT', '-300', 'Fond C', 'V2'));
-    expect(accountTotals(tx.flows)).toMatchObject({ deposits: 10_000, withdrawals: 300 });
-    const ca = parse(line('FUSJON INNLEGG VP', '', 'Fond B', 'V1', '900'), line('FUSJON UTTAK VP', '', 'Fond A', 'V2', '900'));
-    expect(ca.flows.rows).toEqual([]);
-  });
-
   it('securities moved in are not monthly saving', () => {
     const tx = parse(line('INNSKUDD', '1000', '', 'V1'), line('INNLEGG VP', '', 'Fond C', 'V2', '12 000,00'));
     expect(accountTotals(tx.flows).deposits).toBe(13_000);
     expect(avgMonthlySaving({ x: tx.flows }, ['x'], new Date(2026, 3, 15))).toBe(1000);
-    // The marker survives storage.
-    expect(sanitizeFlows({ x: tx.flows }).x.rows.filter(r => r.s)).toHaveLength(1);
-  });
-
-  it('trades, redemptions and corporate actions are still not deposits or withdrawals', () => {
-    const tx = parse(
-      line('KJØPT', '-900', 'Fond A', 'V1', '900'), line('BYTTE UTTAK VP', '', 'Fond A', 'V2', '900'),
-      line('BYTTE INNLEGG VP', '', 'Fond B', 'V3', '900'), line('SPLIT INNLEGG VP', '', 'Fond B', 'V4'),
-      line('INNLØSN. UTTAK VP', '700', 'Fond B', 'V5'),
-    );
-    expect(tx.flows.rows).toEqual([]);
-    expect(depositsUnknown(tx.flows)).toBe(false);
+    // The markers survive storage.
+    expect(sanitizeFlows({ x: tx.flows }).x.rows.filter(r => r.s && r.c)).toHaveLength(1);
   });
 
   it('an unknown-value row survives storage and merging, and a cancellation clears it', () => {
@@ -661,11 +658,15 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(sanitizeFlows({ x: { ...stored, rows: [{ ...stored.rows[0], u: 'yes' }] } }).x.rows[0].u).toBeUndefined();
   });
 
-  it('an ASK with securities moved in without a value has unknown deposits for the gain', () => {
-    const tx = parse(line('INNSKUDD', '1000', '', 'V1'), line('INNLEGG VP', '', 'Fond C', 'V2'));
+  it('an ASK with securities moved in without a value, or at cost, has unknown deposits for the gain', () => {
     const ask: HoldingsAccount = { id: '12345678', type: 'Aksjesparekonto', target: 'portfolio', holdings: [{ name: 'F', kind: 'fund', value: 5000, cost: 3000 }] };
-    expect(planHoldingsMerge(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [ask], transactions: [tx] }, '2026-03-02'))
-      .toMatchObject({ gainUnknown: true });
+    for (const tx of [
+      parse(line('INNSKUDD', '1000', '', 'V1'), line('INNLEGG VP', '', 'Fond C', 'V2')),
+      parse(line('INNSKUDD', '1000', '', 'V1'), line('INNLEGG VP', '', 'Fond C', 'V2', '3 000,00')),
+    ]) {
+      expect(planHoldingsMerge(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [ask], transactions: [tx] }, '2026-03-02'))
+        .toMatchObject({ gainUnknown: true });
+    }
   });
 
   it('the real spelling Verifikationsnummer is part of the match key', () => {

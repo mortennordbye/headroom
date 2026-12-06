@@ -7,11 +7,11 @@ import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import {
-  accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, PROVIDER_NAME, withKnownAccounts,
+  accountLabel, HOLDING_TARGETS, isAksjesparekonto, isEmptyAccount, planHoldingsMerge, PROVIDER_NAME, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
 import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles } from '../../lib/holdings/nordnetCsv';
-import { accountTotals, depositsUnknown } from '../../lib/holdings/flows';
+import { accountTotals } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
@@ -310,6 +310,10 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.transactionsTitle}</div>
               {transactions.map(tx => {
                 const totals = accountTotals(tx.flows);
+                // Cost-valued moves make the deposits unknown on an aksjesparekonto only.
+                const known = imp?.accounts.find(a => a.id === tx.id) ?? holdings.accounts.find(a => a.id === tx.id);
+                const ask = !!known && isAksjesparekonto(known);
+                const why = (tx.unknown ?? []).filter(r => !r.cost || ask).map(r => `${r.type} ${longDate(r.d)}`).join(', ');
                 return (
                   <div key={tx.id} className="rounded-[6px] border px-3 py-2.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-card)' }}>
                     <span className="block text-[13px] font-semibold text-[var(--text-1)] [overflow-wrap:anywhere]">{txLabel(tx.id)}</span>
@@ -317,7 +321,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
                       {m.txRead.replace('{n}', String(tx.read)).replace('{from}', longDate(tx.flows.from)).replace('{to}', longDate(tx.flows.to))}
                     </span>
                     <span className="block text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
-                      {(depositsUnknown(tx.flows) ? m.txSummaryUnknown : m.txSummary).replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
+                      {(why ? m.txSummaryUnknown.replace('{rows}', why) : m.txSummary).replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
                     </span>
                   </div>
                 );

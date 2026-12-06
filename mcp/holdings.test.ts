@@ -142,11 +142,17 @@ describe('import_holdings: an aksjesparekonto and its transactions', () => {
       '2\t2022-05-03\t11112222\tUTBYTTE\tNorsk aksje\tNO0000000001\t500,00\tNOK\t',
       '3\t2023-01-05\t11112222\tINNLEGG VP\tFond\tNO0000000002\t\tNOK\t',
     ]) };
+    const { prev, imp, plan } = prepareHoldingsImport(b, { files: [moved] }, DATE);
+    expect(holdingsImportPreview(b, prev, imp, plan, DATE).transactions[0])
+      .toMatchObject({ netDeposits: null, unknownRows: [{ date: '2023-01-05', type: 'INNLEGG VP' }] });
     const changes = importInto(b, { files: [moved] });
     expect(changes.find((c) => c.field === 'holdings.flows')?.after).toMatchObject({ 11112222: { depositsUnknown: true } });
     const view = holdingsView(b, new Date('2026-08-16T12:00:00Z'))!;
     expect(view.flows).toEqual([expect.objectContaining({ netDeposits: null })]);
-    expect(view.portfolioFlows).toMatchObject({ netDeposits: null, totalReturn: null, dividendsThisYear: 0, since: '2020-01-10' });
+    expect(view.portfolioFlows).toMatchObject({
+      netDeposits: null, totalReturn: null, dividendsThisYear: 0, since: null,
+      depositsUnknownAccounts: [{ id: '11112222', label: expect.any(String) }],
+    });
   });
 
   it('a transactions-only import stores the flows and changes no figure; overlapping files count once', () => {

@@ -13,7 +13,7 @@ import { AXIS_PROPS, AXIS_PROPS_Y, CHART, GRID_PROPS } from '../../lib/chartColo
 import { dateFnsLocale, intlLocale } from '../../i18n/locale';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
-  accountLabel, changeSinceLastImport, estimateHoldings, holdingsFor, PROVIDER_NAME, type PriceQuote, returnPct, returnSinceStart, shareOfTotal, sumHoldings, yearlyFundFee,
+  accountLabel, changeSinceLastImport, estimateHoldings, holdingsFor, isAksjesparekonto, PROVIDER_NAME, type PriceQuote, returnPct, returnSinceStart, shareOfTotal, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
 import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
@@ -79,17 +79,20 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
     const flows = holdings.flows ?? {};
     const accounts = shown.accounts.filter(a => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
     const ids = accounts.map(a => a.id);
-    const net = netDeposits(flows, ids);
+    const net = netDeposits(flows, ids, new Set(accounts.filter(isAksjesparekonto).map(a => a.id)));
     if (!net) return null;
-    const value = sumHoldings(accounts.flatMap(a => a.holdings)).value;
+    // Net deposits and return over the accounts whose deposits are known; the others are named.
+    const value = sumHoldings(accounts.filter(a => net.known.includes(a.id)).flatMap(a => a.holdings)).value;
+    const unknown = accounts.filter(a => net.unknown.includes(a.id)).map(a => accountLabel(a, t.holdings.modal.accountFallback)).join(', ');
     const now = new Date();
     return {
       net,
-      total: totalReturn(value, net.amount),
+      unknown,
+      total: net.known.length > 0 ? totalReturn(value, net.amount) : null,
       dividends: dividendsInYear(flows, ids, now.getFullYear()),
       saving: avgMonthlySaving(flows, ids, now),
     };
-  }, [holdings.flows, shown.accounts]);
+  }, [holdings.flows, shown.accounts, t.holdings.modal.accountFallback]);
 
   if (items.length === 0) return null;
 
@@ -188,11 +191,18 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
 
       {flowTiles && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          <SummaryTile label={c.netDeposits} value={flowTiles.net.amount === null ? '—' : formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
+          <SummaryTile
+            label={c.netDeposits}
+            value={flowTiles.net.known.length > 0 ? formatCurrencyShort(flowTiles.net.amount) : '—'}
+            sub={flowTiles.unknown ? c.depositsUnknownSub.replace('{accounts}', flowTiles.unknown) : c.netDepositsSub}
+          />
           {sinceStart === null && <SummaryTile
             label={c.totalReturn}
             value={flowTiles.total === null ? '—' : signed(flowTiles.total)}
-            sub={c.totalReturnSub.replace('{date}', format(parseISO(flowTiles.net.from), 'd. MMMM yyyy', { locale: dateLocale }))}
+            sub={[
+              flowTiles.net.from ? c.totalReturnSub.replace('{date}', format(parseISO(flowTiles.net.from), 'd. MMMM yyyy', { locale: dateLocale })) : '',
+              flowTiles.unknown ? c.depositsUnknownSub.replace('{accounts}', flowTiles.unknown) : '',
+            ].filter(Boolean).join(' ')}
             color={toneColor(flowTiles.total)}
             subColor={toneColor(flowTiles.total)}
           />}
