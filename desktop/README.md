@@ -21,10 +21,18 @@ What differs from the container:
 
 `update.js` asks the GitHub releases API for the latest tag once per launch and, if it is newer than
 `app.getVersion()`, `main.js` offers **Download / Later / Skip this version**. Download opens the
-releases page in the browser; Skip writes the version to `update-state.json` in the app-data dir
-(next to `data/`, not inside it — that folder is the user's financial data and what the backups
-promise to hold). Every failure path is silent: offline, rate-limited, unparseable tag. A check
-nobody asked for should not interrupt anyone with its own problems.
+releases page in the browser. A Homebrew install (a `headroom-finance` entry in
+`/opt/homebrew/Caskroom` or `/usr/local/Caskroom`) gets **Copy command / Later / Skip this version**
+instead: the notice tells the user to run `brew update && brew upgrade --cask headroom-finance`, and
+Copy command puts that on the clipboard. `brew update` comes first because brew refreshes the tap on
+its own only about once a day. The notice for the Intel build running under Rosetta does the same
+with `brew update && brew reinstall --cask headroom-finance` when the cask is in `/opt/homebrew`
+(the Apple Silicon brew, which picks the arm64 build). An Intel brew in `/usr/local` would install
+the Intel build again, so that case keeps the download page. Skip writes the version to
+`update-state.json` in the app-data dir (next to `data/`, not inside it — that folder is the user's
+financial data and what the backups promise to hold). Every failure path is silent: offline,
+rate-limited, unparseable tag. A check nobody asked for should not interrupt anyone with its own
+problems.
 
 It does not install anything. A self-installing updater needs a real signature to work on macOS —
 Squirrel.Mac refuses the ad-hoc signature these builds carry — so it would be Windows-only, which is
