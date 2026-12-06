@@ -59,32 +59,56 @@ export interface MoneyDisplay {
   locale: string;
 }
 
+/** `'currency'` keeps the currency's own fraction digits (2 for NOK, none for JPY); `'none'` drops them. */
+export type MoneyFractionDigits = 'currency' | 'none';
+
+// One formatter per locale, currency and digits, so a long list does not build
+// a new Intl.NumberFormat for every value.
+const moneyFormatters = new Map<string, (n: number) => string>();
+
+function moneyFormatter(locale: string, currency: string, fractionDigits: MoneyFractionDigits): (n: number) => string {
+  const key = `${locale}|${currency}|${fractionDigits}`;
+  let fmt = moneyFormatters.get(key);
+  if (!fmt) {
+    // The minimum is set too: engines before Intl.NumberFormat v3 throw a
+    // RangeError when the maximum is below the currency's default minimum of 2.
+    const digits = fractionDigits === 'none' ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {};
+    // An amount that rounds to zero is formatted as 0, so it shows no minus
+    // ("-0 kr"). signDisplay: 'negative' would do this, but needs Intl v3.
+    const noNegativeZero = (nf: Intl.NumberFormat) => {
+      const scale = 10 ** (nf.resolvedOptions().maximumFractionDigits ?? 0);
+      return (n: number) => nf.format(Math.round(Math.abs(n) * scale) === 0 ? 0 : n);
+    };
+    try {
+      fmt = noNegativeZero(new Intl.NumberFormat(locale, { style: 'currency', currency, ...digits }));
+    } catch {
+      // A code Intl rejects: the code, then the number grouped for the same locale.
+      const places = fractionDigits === 'none' ? 0 : 2;
+      const plain = noNegativeZero(new Intl.NumberFormat(locale, { minimumFractionDigits: places, maximumFractionDigits: places }));
+      fmt = (n) => `${currency} ${plain(n)}`;
+    }
+    moneyFormatters.set(key, fmt);
+  }
+  return fmt;
+}
+
 /**
- * Formats a NOK amount in the user's display currency. `decimals: 2` keeps the
- * currency's own default fraction digits; `0` drops them (chart labels). A
- * custom code that Intl rejects falls back to "CODE 12.50" / "CODE 1,235".
+ * Formats a NOK amount in the user's display currency, with the fraction
+ * digits `fractionDigits` asks for. A custom code that Intl rejects falls back
+ * to the code and the number grouped like a valid custom code ("CODE 1,234.50").
  * A value that is not finite (a NaN leak upstream) renders as an em dash.
  */
-export function formatMoney(val: number, s: MoneyDisplay, decimals: 0 | 2): string {
+export function formatMoney(val: number, s: MoneyDisplay, fractionDigits: MoneyFractionDigits): string {
   if (!Number.isFinite(val)) return '—';
-  // The minimum is set too: engines before Intl.NumberFormat v3 throw a
-  // RangeError when the maximum is below the currency's default minimum of 2.
-  const digits = decimals === 0 ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {};
   if (s.displayCurrency === 'USD') {
-    if (!Number.isFinite(val * s.nokToUsd)) return '—';
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', ...digits }).format(val * s.nokToUsd);
+    const converted = val * s.nokToUsd;
+    if (!Number.isFinite(converted)) return '—';
+    return moneyFormatter('en-US', 'USD', fractionDigits)(converted);
   }
   if (s.displayCurrency === 'custom' && s.customCurrencyCode) {
-    const code = s.customCurrencyCode.toUpperCase();
     const converted = val * s.customCurrencyRate;
     if (!Number.isFinite(converted)) return '—';
-    try {
-      return new Intl.NumberFormat('en', { style: 'currency', currency: code, ...digits }).format(converted);
-    } catch {
-      return decimals === 0
-        ? `${code} ${Math.round(converted).toLocaleString('en-US')}`
-        : `${code} ${converted.toFixed(2)}`;
-    }
+    return moneyFormatter('en', s.customCurrencyCode.toUpperCase(), fractionDigits)(converted);
   }
-  return new Intl.NumberFormat(s.locale, { style: 'currency', currency: 'NOK', ...digits }).format(val);
+  return moneyFormatter(s.locale, 'NOK', fractionDigits)(val);
 }
