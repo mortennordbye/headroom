@@ -82,8 +82,12 @@ export function capAccountFlows(f: AccountFlows): AccountFlows {
   const kept = others.slice(Math.max(0, others.length - (MAX_FLOW_ROWS - unknown.length)));
   const rows = [...unknown, ...kept].sort((x, y) => x.d.localeCompare(y.d));
   // When old rows are dropped, "since {from}" must move with them.
-  const firstKept = kept.length > 0 ? kept[0].d : undefined;
-  const from = kept.length < others.length && firstKept && firstKept > f.from ? firstKept : f.from;
+  // `from` follows the cash rows: a kept move with no value can be older, but
+  // it already makes the deposits unknown. If the moves fill the whole cap, no
+  // cash row is covered, so the period starts at its end.
+  const dropped = kept.length < others.length;
+  const firstKept = kept.length > 0 ? kept[0].d : f.to;
+  const from = dropped && firstKept > f.from ? firstKept : f.from;
   return {
     from,
     to: f.to,

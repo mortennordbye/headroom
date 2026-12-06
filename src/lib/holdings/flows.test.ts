@@ -711,6 +711,14 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(out.from > '2000-01-02').toBe(true);
   });
 
+  it('when moves with no value fill the whole cap, the period starts at its end', () => {
+    const rows = Array.from({ length: 5001 }, (_, i) => ({ d: '2025-01-01', k: 'in' as const, a: 0, key: `2025-01-01|INNLEGG VP|${i}`, u: true, s: true }));
+    rows.push({ d: '2024-06-01', k: 'in' as const, a: 100, key: '2024-06-01|INNSKUDD|cash' } as typeof rows[0]);
+    const out = sanitizeFlows({ x: { from: '2024-01-01', to: '2025-01-28', rows, cancelled: [] } }).x;
+    expect(out.rows.some(r => !r.u)).toBe(false);
+    expect(out.from).toBe('2025-01-28');
+  });
+
   it('cost-valued moves that cancel out do not leave the deposits unknown', () => {
     const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00'), line('INNLEGG VP', '', 'Fond C', 'V2', '-12 000,00'));
     expect(depositsUnknown(tx.flows, true)).toBe(false);
