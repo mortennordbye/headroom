@@ -62,7 +62,13 @@ jobs:
       - name: Auto-merge the release PR
         if: env.HAS_APP == 'true' && steps.release.outputs.release_created != 'true'
         run: |
-          pr=$(gh pr list --state open --label "autorelease: pending" --json number --jq '.[0].number')
+          # A PR release-please opened seconds ago can be missing from the
+          # list for a short time, so look again before giving up.
+          for _ in 1 2 3 4 5 6; do
+            pr=$(gh pr list --state open --label "autorelease: pending" --json number --jq '.[0].number')
+            [ -n "$pr" ] && break
+            sleep 10
+          done
           if [ -z "$pr" ]; then
             echo "No open release PR."
             exit 0
