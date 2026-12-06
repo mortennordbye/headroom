@@ -51,12 +51,18 @@ describe('applyHoldingsImport', () => {
     expect(latest!.holdings.accounts.map(a => a.id).sort()).toEqual(['111', '222']);
     expect(latest!.assets.portfolio).toBe(150_000);
   });
-  it('an aksjesparekonto without transactions leaves the unrealized gain as it was', async () => {
+  it('an aksjesparekonto without transactions writes value minus cost as an estimate', async () => {
     await act(async () => { root.render(<FinanceProvider><Probe /></FinanceProvider>); await Promise.resolve(); });
-    const before = latest!.assets.unrealizedGain;
     const imp = oneAccount('111', 100_000);
     imp.accounts[0].holdings[0].cost = 40_000;
     act(() => latest!.applyHoldingsImport(imp));
+    expect(latest!.assets.portfolio).toBe(100_000);
+    expect(latest!.assets.unrealizedGain).toBe(60_000);
+  });
+  it('an aksjesparekonto alone with neither transactions nor a cost leaves the unrealized gain as it was', async () => {
+    await act(async () => { root.render(<FinanceProvider><Probe /></FinanceProvider>); await Promise.resolve(); });
+    const before = latest!.assets.unrealizedGain;
+    act(() => latest!.applyHoldingsImport(oneAccount('111', 100_000)));
     expect(latest!.assets.portfolio).toBe(100_000);
     expect(latest!.assets.unrealizedGain).toBe(before);
   });

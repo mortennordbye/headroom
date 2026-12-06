@@ -117,14 +117,30 @@ describe('import_holdings: an aksjesparekonto and its transactions', () => {
     '4\t2022-06-01\t11112222\tINNSKUDD\t\t\t99 999,00\tNOK\t2022-06-02',
   ]) };
 
-  it('without transactions the gain stays as it is, and the preview says so', () => {
+  it('without transactions the ASK gain is an estimate, and the preview says so and how to fix it', () => {
     const b = askBlob();
     const { prev, imp, plan } = prepareHoldingsImport(b, { files: [FUNDS] }, DATE);
-    expect(plan.gainUnknown).toBe(true);
+    expect(plan.unknownAsks).toEqual([{ id: '11112222', part: 'estimate', moves: [], moreMoves: 0 }]);
     const preview = holdingsImportPreview(b, prev, imp, plan, DATE);
-    expect(preview.changes.find((c) => c.figure === 'assets.unrealizedGain')).toMatchObject({ to: null });
+    const gain = preview.changes.find((c) => c.figure === 'assets.unrealizedGain')!;
+    expect(gain).toMatchObject({ to: (169640 + 70200) - (128440 + 52790) });
+    expect(gain.note).toMatch(/estimate.*transactions CSV/);
     applyPreparedImport(b, prev, imp, plan, DATE);
-    expect(b.assets.unrealizedGain).toBe(fullFixture().assets.unrealizedGain);
+    expect(b.assets.unrealizedGain).toBe((169640 + 70200) - (128440 + 52790));
+  });
+
+  it('a securities move as the cause is named, not a request for the CSV again', () => {
+    const b = askBlob();
+    const moved = { fileName: 'transactions_konto-11112222.csv', text: tx([
+      '1\t2020-01-10\t11112222\tINNSKUDD\t\t\t200 000,00\tNOK\t',
+      ...[2, 3, 4, 5].map((i) => `${i}\t2023-01-0${i}\t11112222\tINNLEGG VP\tFond\tNO000000000${i}\t\tNOK\t`),
+    ]) };
+    const { prev, imp, plan } = prepareHoldingsImport(b, { files: [FUNDS, moved] }, DATE);
+    const preview = holdingsImportPreview(b, prev, imp, plan, DATE);
+    const note = preview.changes.find((c) => c.figure === 'assets.unrealizedGain')!.note!;
+    expect(note).toContain('INNLEGG VP 2023-01-02, INNLEGG VP 2023-01-03, INNLEGG VP 2023-01-04 and 1 more');
+    expect(note).not.toMatch(/transactions CSV/);
+    expect(preview.transactions[0]).toMatchObject({ unknownRows: [{ date: '2023-01-02' }, { date: '2023-01-03' }, { date: '2023-01-04' }], moreUnknownRows: 1 });
   });
 
   it('with transactions in the same import the gain is value minus net deposits', () => {
@@ -144,7 +160,7 @@ describe('import_holdings: an aksjesparekonto and its transactions', () => {
     ]) };
     const { prev, imp, plan } = prepareHoldingsImport(b, { files: [moved] }, DATE);
     expect(holdingsImportPreview(b, prev, imp, plan, DATE).transactions[0])
-      .toMatchObject({ netDeposits: null, unknownRows: [{ date: '2023-01-05', type: 'INNLEGG VP' }] });
+      .toMatchObject({ netDeposits: null, unknownRows: [{ date: '2023-01-05', type: 'INNLEGG VP' }], moreUnknownRows: 0 });
     const changes = importInto(b, { files: [moved] });
     expect(changes.find((c) => c.field === 'holdings.flows')?.after).toMatchObject({ 11112222: { depositsUnknown: true } });
     const view = holdingsView(b, new Date('2026-08-16T12:00:00Z'))!;

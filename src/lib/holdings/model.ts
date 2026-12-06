@@ -3,7 +3,7 @@
 // Provider parsers (nordnetCsv, nordnetLink) produce a `HoldingsImport`; the
 // import modal shows it, and `planHoldingsImport` computes what changes.
 import { isIsoDay } from './dates';
-import { accountTotals, depositsUnknown, mergeAccountFlows, sanitizeFlows, type AccountFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
+import { accountTotals, depositsUnknown, mergeAccountFlows, unknownMoves, sanitizeFlows, type AccountFlows, type FlowsByAccount, type TransactionsSummary } from './flows';
 
 export type HoldingKind = 'fund' | 'stock' | 'cash' | 'other';
 
@@ -252,22 +252,37 @@ export function totalsByTarget(accounts: HoldingsAccount[]): Partial<Record<Excl
  *  absent, so importing one account never zeroes another figure. */
 export interface HoldingsPlan {
   portfolio?: number;
-  /** Absent with a portfolio when an aksjesparekonto's net deposits are unknown: the gain is then left as it is. */
+  /** Absent with a portfolio only when no account's part is known: the gain is then left as it is. */
   unrealizedGain?: number;
   /** Net deposits of the aksjesparekontoer the gain was taken from, in kr, and
    *  (when any came from imported transactions) the first and last booking day
    *  of those transactions. Absent period: all from the provider. */
   askDeposits?: number;
   askPeriod?: { from: string; to: string };
-  /** True when the gain is left as it is because an aksjesparekonto's net deposits are unknown. */
+  /** True when the gain is left as it is: every portfolio account is an
+   *  aksjesparekonto left out (see unknownAsks). */
   gainUnknown?: boolean;
-  /** Set when an aksjesparekonto's net deposits are unknown but an earlier
-   *  import stored its part of the gain: that part is held as it was, the
-   *  rest is new. The oldest day a held part was worked out. */
+  /** The oldest day of a held part (see unknownAsks). */
   gainKeptFrom?: string;
+  /** The aksjesparekontoer whose net deposits are unknown in this import, and
+   *  how each one's part of the gain was taken. The others are worked out as usual. */
+  unknownAsks?: UnknownAsk[];
   pkb?: number;
   ips?: number;
   otp?: number;
+}
+
+/** An aksjesparekonto whose net deposits are unknown, and how its part of the gain was taken. */
+export interface UnknownAsk {
+  id: string;
+  /** held: the stored part, as it was on `at`. estimate: value minus the
+   *  holdings' cost. none: left out, with no stored part and no cost. */
+  part: 'held' | 'estimate' | 'none';
+  at?: string;
+  /** Securities moves that leave the deposits unknown (see unknownMoves); empty
+   *  when the cause is missing or stale transactions. */
+  moves: { d: string; type: string }[];
+  moreMoves: number;
 }
 
 export const isAksjesparekonto = (a: Pick<HoldingsAccount, 'type'>): boolean => a.type.toLowerCase().includes('aksjesparekonto');
@@ -300,17 +315,21 @@ function currentNetDeposits(f: AccountFlows, date: string | undefined): number |
  * `date` when worked out now.
  */
 function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined, stored: Record<string, GainPart> = {}):
-  { gain: number; parts: Record<string, GainPart>; keptFrom?: string; askDeposits?: number; askPeriod?: { from: string; to: string } } | null {
+  { gain: number; parts: Record<string, GainPart>; known: boolean; unknownAsks: UnknownAsk[]; keptFrom?: string; askDeposits?: number; askPeriod?: { from: string; to: string } } {
   let gain = 0;
+  let known = false;
   const parts: [string, GainPart][] = [];
+  const unknownAsks: UnknownAsk[] = [];
   let keptFrom: string | undefined;
   let askDeposits: number | undefined;
   let askPeriod: { from: string; to: string } | undefined;
   const at = date ?? '';
-  const add = (id: string, g: number, partAt = at) => {
+  // `store` false: an estimate, worked out again next time rather than held.
+  const add = (id: string, g: number, partAt = at, store = true) => {
     const part = Math.round(g);
     gain += part;
-    parts.push([id, { gain: part, at: partAt }]);
+    known = true;
+    if (store) parts.push([id, { gain: part, at: partAt }]);
   };
   for (const a of accounts) {
     if (a.target !== 'portfolio' || isEmptyAccount(a)) continue;
@@ -326,10 +345,19 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
     const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
     const net = f ? currentNetDeposits(f, date) : null;
     if (f === undefined || net === null) {
+      const m = f ? unknownMoves(f, true) : { rows: [], more: 0 };
+      const why = { id: a.id, moves: m.rows, moreMoves: m.more };
       const s = Object.prototype.hasOwnProperty.call(stored, a.id) ? stored[a.id] : undefined;
-      if (!s) return null;
-      add(a.id, s.gain, s.at);
-      if (!keptFrom || s.at < keptFrom) keptFrom = s.at;
+      if (s) {
+        add(a.id, s.gain, s.at);
+        if (!keptFrom || s.at < keptFrom) keptFrom = s.at;
+        unknownAsks.push({ ...why, part: 'held', at: s.at });
+      } else if (hasCostBasis(a)) {
+        add(a.id, t.gain, at, false);
+        unknownAsks.push({ ...why, part: 'estimate' });
+      } else {
+        unknownAsks.push({ ...why, part: 'none' });
+      }
       continue;
     }
     add(a.id, t.value - net);
@@ -339,7 +367,14 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
       ? { from: f.from > askPeriod.from ? f.from : askPeriod.from, to: f.to < askPeriod.to ? f.to : askPeriod.to }
       : { from: f.from, to: f.to };
   }
-  return { gain, parts: Object.fromEntries(parts), keptFrom, askDeposits, askPeriod };
+  return { gain, parts: Object.fromEntries(parts), known, unknownAsks, keptFrom, askDeposits, askPeriod };
+}
+
+/** Every non-cash holding has a cost of its own (an average price, or a cost
+ *  apart from its value), so value minus cost is a gain and not 0 by default. */
+function hasCostBasis(a: HoldingsAccount): boolean {
+  const held = a.holdings.filter(h => h.kind !== 'cash');
+  return held.length > 0 && held.every(h => h.avgPrice !== undefined || h.cost !== h.value);
 }
 
 function importPlan(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined, stored?: Record<string, GainPart>):
@@ -350,7 +385,8 @@ function importPlan(accounts: HoldingsAccount[], flows: FlowsByAccount, date: st
   if (t.portfolio) {
     plan.portfolio = Math.round(t.portfolio.value);
     const g = portfolioGain(accounts, flows, date, stored);
-    if (g === null) plan.gainUnknown = true;
+    if (g.unknownAsks.length > 0) plan.unknownAsks = g.unknownAsks;
+    if (!g.known) plan.gainUnknown = true;
     else {
       plan.unrealizedGain = g.gain;
       parts = g.parts;
@@ -450,6 +486,7 @@ function mergePlan(prev: HoldingsState, imp: HoldingsImport, date?: string): { p
     if (plan.gainUnknown) out.gainUnknown = true;
     else out.unrealizedGain = plan.unrealizedGain ?? 0;
     if (plan.gainKeptFrom) out.gainKeptFrom = plan.gainKeptFrom;
+    if (plan.unknownAsks) out.unknownAsks = plan.unknownAsks;
     if (plan.askDeposits !== undefined) out.askDeposits = plan.askDeposits;
     if (plan.askPeriod) out.askPeriod = plan.askPeriod;
   }
@@ -495,6 +532,15 @@ export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date
   if (prev.importedAt) for (const k of APPLIED_KEYS) if (prev.applied?.[k] !== undefined && !appliedAt[k]) appliedAt[k] = prev.importedAt;
   for (const k of APPLIED_KEYS) if (plan[k] !== undefined) appliedAt[k] = date;
   return { ...prev, provider: imp.provider, importedAt: date, accounts, history, applied, appliedAt };
+}
+
+/** The oldest day of a part of the stored gain that an earlier import worked
+ *  out (an aksjesparekonto part held as it was), or undefined when none is. */
+export function heldGainFrom(state: Pick<HoldingsState, 'applied' | 'appliedAt' | 'importedAt'>): string | undefined {
+  const at = state.appliedAt?.unrealizedGain ?? state.importedAt;
+  if (!at) return undefined;
+  return Object.values(state.applied?.gainByAccount ?? {})
+    .reduce<string | undefined>((o, p) => (p.at < at && (!o || p.at < o) ? p.at : o), undefined);
 }
 
 /** Holdings of the accounts that feed a target, for the cards. */

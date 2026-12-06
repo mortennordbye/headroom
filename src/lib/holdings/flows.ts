@@ -62,13 +62,7 @@ export interface TransactionsSummary {
   /** Of those, rows that are not a deposit, withdrawal or dividend. */
   ignored: number;
   flows: AccountFlows;
-  /** Import only, never stored: the rows that can make the deposits unknown
-   *  (`cost`: valued at Kjøpsverdi, unknown on an aksjesparekonto only). */
-  unknown?: UnknownRow[];
 }
-
-/** A securities move whose deposit is not known: day and transaction type. */
-export interface UnknownRow { d: string; type: string; cost?: true }
 
 export const MAX_FLOW_ACCOUNTS = 50;
 export const MAX_FLOW_ROWS = 5000;
@@ -81,13 +75,15 @@ const KINDS: readonly FlowKind[] = ['in', 'out', 'div'];
 /** Rows sorted by day with the newest MAX_FLOW_ROWS kept, and the newest MAX_FLOW_CANCELLED cancelled keys. */
 export function capAccountFlows(f: AccountFlows): AccountFlows {
   const sorted = [...f.rows].sort((x, y) => x.d.localeCompare(y.d));
-  const rows = sorted.slice(-MAX_FLOW_ROWS);
+  const newest = sorted.slice(-MAX_FLOW_ROWS);
+  // A move that leaves the deposits unknown is never dropped: without it they would look known.
+  const unknown = sorted.slice(0, sorted.length - newest.length).filter(r => r.u || r.c).slice(-MAX_FLOW_ROWS);
   // When old rows are dropped, "since {from}" must move with them.
-  const from = rows.length < sorted.length && rows[0].d > f.from ? rows[0].d : f.from;
+  const from = newest.length < sorted.length && newest[0].d > f.from ? newest[0].d : f.from;
   return {
     from,
     to: f.to,
-    rows,
+    rows: [...unknown, ...newest],
     // A key starts with its day, so key order is day order.
     cancelled: [...f.cancelled].sort().slice(-MAX_FLOW_CANCELLED),
     ...(f.asOf ? { asOf: f.asOf } : {}),
@@ -224,6 +220,22 @@ export function accountTotals(f: AccountFlows): { deposits: number; withdrawals:
  *  are not known. On an aksjesparekonto (`ask`) a move valued at cost counts too. */
 export const depositsUnknown = (f: AccountFlows, ask = false): boolean => f.rows.some(r => r.u === true || (ask && r.c === true));
 
+/** How many moves unknownMoves names; the rest are counted. */
+export const MAX_UNKNOWN_SHOWN = 3;
+
+/**
+ * The securities moves that leave the deposits unknown (see depositsUnknown),
+ * by day and transaction type: the first MAX_UNKNOWN_SHOWN, and how many more.
+ * The type is read from the row's key (day|type|...), so no other text is stored.
+ */
+export function unknownMoves(f: AccountFlows, ask = false): { rows: { d: string; type: string }[]; more: number } {
+  const all = f.rows.filter(r => r.u === true || (ask && r.c === true));
+  return {
+    rows: all.slice(0, MAX_UNKNOWN_SHOWN).map(r => ({ d: r.d, type: r.key.split('|')[1] ?? '' })),
+    more: Math.max(0, all.length - MAX_UNKNOWN_SHOWN),
+  };
+}
+
 /** The flows of the given accounts that have any. */
 function pick(flows: FlowsByAccount, ids: string[]): AccountFlows[] {
   return ids.filter(id => Object.prototype.hasOwnProperty.call(flows, id)).map(id => flows[id]);
@@ -258,6 +270,20 @@ export function netDeposits(flows: FlowsByAccount, ids: string[], askIds: Readon
 export function totalReturn(marketValue: number, net: number): number | null {
   if (!Number.isFinite(marketValue) || !Number.isFinite(net)) return null;
   return marketValue - net;
+}
+
+/**
+ * Net deposits and total return over the accounts whose deposits are known,
+ * with their earliest from-date; `unknown` lists the other accounts with
+ * flows. Both figures null when no account is known. Null without flows.
+ */
+export function knownReturn(flows: FlowsByAccount, accounts: { id: string; value: number; ask: boolean }[]):
+  { netDeposits: number | null; totalReturn: number | null; from: string | null; unknown: string[] } | null {
+  const net = netDeposits(flows, accounts.map(a => a.id), new Set(accounts.filter(a => a.ask).map(a => a.id)));
+  if (!net) return null;
+  if (net.known.length === 0) return { netDeposits: null, totalReturn: null, from: null, unknown: net.unknown };
+  const value = accounts.filter(a => net.known.includes(a.id)).reduce((s, a) => s + a.value, 0);
+  return { netDeposits: net.amount, totalReturn: totalReturn(value, net.amount), from: net.from, unknown: net.unknown };
 }
 
 /** Net dividends in calendar year `year` over the accounts, in whole kr. Null without flows. */

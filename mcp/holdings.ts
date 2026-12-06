@@ -17,7 +17,7 @@ import {
   returnSinceStart, sanitizeHoldings, sumHoldings, withKnownAccounts,
   type HoldingTarget, type HoldingsAccount, type HoldingsImport, type HoldingsPlan, type HoldingsState,
 } from '../src/lib/holdings/model';
-import { accountTotals, avgMonthlySaving, depositsUnknown, dividendsInYear, netDeposits, totalReturn, type FlowsByAccount } from '../src/lib/holdings/flows';
+import { accountTotals, avgMonthlySaving, depositsUnknown, dividendsInYear, knownReturn, unknownMoves, type FlowsByAccount } from '../src/lib/holdings/flows';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles } from '../src/lib/holdings/nordnetCsv';
 import { isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv } from '../src/lib/holdings/nordnetTransactions';
 import { stableStringify } from '../src/lib/stableStringify';
@@ -113,6 +113,10 @@ export function postedFigures(plan: HoldingsPlan): Record<string, number | undef
 
 const label = (blob: ExportPayload) => (blob.lang === 'en' ? 'Account {id}' : 'Konto {id}');
 
+/** "INNLEGG VP 2023-01-05, … and 2 more": the moves that leave deposits unknown. */
+const movesText = (moves: { d: string; type: string }[], more: number) =>
+  moves.map((r) => `${r.type} ${r.d}`).join(', ') + (more > 0 ? ` and ${more} more` : '');
+
 /**
  * What the review step shows: each account read, each account's transactions,
  * and every figure with its value now and after (`to` null = stays as it is).
@@ -123,24 +127,26 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
   const changes: { figure: string; from: number; to: number | null; note?: string }[] = [];
   if (plan.portfolio !== undefined) {
     changes.push({ figure: 'assets.portfolio', from: blob.assets.portfolio, to: plan.portfolio });
-    if (plan.gainUnknown) {
-      changes.push({
-        figure: 'assets.unrealizedGain', from: blob.assets.unrealizedGain, to: null,
-        note: 'An aksjesparekonto\'s deposits are unknown, so the gain stays as it is. Import its transactions CSV, exported today and reaching back to when the account was opened, in the same call.',
-      });
-    } else {
-      const note = [
-        plan.gainKeptFrom ? `An aksjesparekonto's deposits are unknown, so its part of the gain stays as it was on ${plan.gainKeptFrom}; the rest is new.` : '',
-        plan.askDeposits === undefined ? ''
-          : plan.askPeriod
-            ? `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, from transactions ${plan.askPeriod.from} to ${plan.askPeriod.to}.`
-            : `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, as the provider reported them.`,
-      ].filter(Boolean).join(' ');
-      changes.push({
-        figure: 'assets.unrealizedGain', from: blob.assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
-        ...(note ? { note } : {}),
-      });
-    }
+    // Per aksjesparekonto with unknown deposits: how its part was taken, and why.
+    const askNotes = (plan.unknownAsks ?? []).map((u) => {
+      const account = accountLabel(imp.accounts.find((a) => a.id === u.id) ?? prev.accounts.find((a) => a.id === u.id) ?? { id: u.id, type: '' }, fallback);
+      const part = u.part === 'held' ? `its part of the gain stays as it was on ${u.at}`
+        : u.part === 'estimate' ? 'its part of the gain is an estimate, value minus cost'
+          : 'it is left out of the gain, as neither its deposits nor its cost are known';
+      const cause = u.moves.length > 0
+        ? `Its deposits are unknown because of ${movesText(u.moves, u.moreMoves)}.`
+        : 'Its deposits are unknown: import its transactions CSV, exported today and reaching back to when the account was opened, in the same call.';
+      return `${account}: ${part}. ${cause}`;
+    });
+    const depositsNote = plan.askDeposits === undefined ? ''
+      : plan.askPeriod
+        ? `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, from transactions ${plan.askPeriod.from} to ${plan.askPeriod.to}.`
+        : `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, as the provider reported them.`;
+    const note = [...askNotes, depositsNote].filter(Boolean).join(' ');
+    changes.push({
+      figure: 'assets.unrealizedGain', from: blob.assets.unrealizedGain, to: plan.gainUnknown ? null : plan.unrealizedGain ?? 0,
+      ...(note ? { note } : {}),
+    });
   }
   if (plan.pkb !== undefined) changes.push({ figure: 'pension.pkbBalance', from: pension.pkbBalance ?? 0, to: plan.pkb });
   if (plan.ips !== undefined) changes.push({ figure: 'pension.ipsBalance', from: pension.ipsBalance, to: plan.ips });
@@ -162,12 +168,12 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
     transactions: transactions.map((tx) => {
       const t = accountTotals(tx.flows);
       const ask = isAksjesparekonto(txAccount(tx.id));
-      // The securities moves that leave the deposits unknown (one valued at cost only on an aksjesparekonto).
-      const unknownRows = (tx.unknown ?? []).filter((r) => !r.cost || ask).map((r) => ({ date: r.d, type: r.type }));
+      // The securities moves that leave the deposits unknown: the first few, and how many more.
+      const m = unknownMoves(tx.flows, ask);
       return {
         accountId: tx.id, label: txLabel(tx.id), rowsRead: tx.read, rowsIgnored: tx.ignored,
         from: tx.flows.from, to: tx.flows.to, netDeposits: depositsUnknown(tx.flows, ask) ? null : t.deposits - t.withdrawals, dividends: t.dividends,
-        ...(unknownRows.length > 0 ? { unknownRows } : {}),
+        ...(m.rows.length > 0 ? { unknownRows: m.rows.map((r) => ({ date: r.d, type: r.type })), moreUnknownRows: m.more } : {}),
       };
     }),
     transactionsOnly: imp.accounts.length === 0 && transactions.length > 0,
@@ -235,7 +241,7 @@ export function holdingsView(blob: ExportPayload, now: Date = new Date()) {
   const covered = s.accounts.filter((a) => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
   const ids = covered.map((a) => a.id);
   const askIds = new Set(s.accounts.filter(isAksjesparekonto).map((a) => a.id));
-  const net = netDeposits(flows, ids, askIds);
+  const net = knownReturn(flows, covered.map((a) => ({ id: a.id, value: sumHoldings(a.holdings).value, ask: askIds.has(a.id) })));
   const sinceStart = returnSinceStart(s.accounts);
   const change = changeSinceLastImport(s.history);
   const saving = net ? avgMonthlySaving(flows, ids, now) : null;
@@ -274,11 +280,9 @@ export function holdingsView(blob: ExportPayload, now: Date = new Date()) {
     // The holdings card's tiles. Null without transactions for a portfolio account.
     // Net deposits and total return over the accounts whose deposits are known; the rest are listed.
     portfolioFlows: net ? {
-      netDeposits: net.known.length > 0 ? net.amount : null,
+      netDeposits: net.netDeposits,
       since: net.from,
-      totalReturn: net.known.length > 0
-        ? totalReturn(sumHoldings(covered.filter((a) => net.known.includes(a.id)).flatMap((a) => a.holdings)).value, net.amount)
-        : null,
+      totalReturn: net.totalReturn,
       depositsUnknownAccounts: covered.filter((a) => net.unknown.includes(a.id)).map((a) => ({ id: a.id, label: accountLabel(a, fallback) })),
       dividendsThisYear: dividendsInYear(flows, ids, now.getFullYear()),
       avgMonthlySaving: saving === null ? null : Math.round(saving),

@@ -1,7 +1,7 @@
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
 import { dateFnsLocale } from '../../i18n/locale';
-import { PROVIDER_NAME, type AppliedKey } from '../../lib/holdings/model';
+import { heldGainFrom, PROVIDER_NAME, type AppliedKey } from '../../lib/holdings/model';
 
 /**
  * "Nordnet · 5. des." next to a figure the last holdings import wrote. It shows
@@ -15,13 +15,16 @@ export function ImportSourceBadge({ field, current }: { field: AppliedKey; curre
   const at = holdings.appliedAt?.[field] ?? holdings.importedAt;
   if (applied === undefined || !at || Math.round(current) !== Math.round(applied)) return null;
   const provider = PROVIDER_NAME[holdings.provider ?? ''] ?? holdings.provider ?? '';
-  const date = format(parseISO(at), 'd. MMM', { locale: dateFnsLocale(lang) });
+  const fmt = (d: string) => format(parseISO(d), 'd. MMM', { locale: dateFnsLocale(lang) });
+  const date = fmt(at);
+  // The gain may hold an aksjesparekonto's part from an earlier import: show its day too.
+  const held = field === 'unrealizedGain' ? heldGainFrom(holdings) : undefined;
   return (
     <span
       className="inline-flex items-center rounded-[4px] font-semibold h-[18px] px-[7px] text-[10px] whitespace-nowrap"
       style={{ background: 'var(--positive-bg)', color: 'var(--positive)' }}
     >
-      {t.holdings.sourceBadge.replace('{provider}', provider).replace('{date}', date)}
+      {(held ? t.holdings.sourceBadgeHeld.replace('{held}', fmt(held)) : t.holdings.sourceBadge).replace('{provider}', provider).replace('{date}', date)}
     </span>
   );
 }

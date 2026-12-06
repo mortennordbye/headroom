@@ -9,7 +9,7 @@
 // Only a per-account summary leaves this module (see flows.ts).
 import { isIsoDay } from './dates';
 import {
-  capAccountFlows, MAX_FLOW_AMOUNT, MAX_FLOW_KEY, mergeTransactionFiles, type FlowRow, type TransactionsSummary, type UnknownRow,
+  capAccountFlows, MAX_FLOW_AMOUNT, MAX_FLOW_KEY, mergeTransactionFiles, type FlowRow, type TransactionsSummary,
 } from './flows';
 import type { HoldingsImport } from './model';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles, parseNordnetNumber, splitRow } from './nordnetCsv';
@@ -161,7 +161,8 @@ const cents = (n: number) => Math.round(n * 100) / 100;
  * deposits stays the gain. With a Beløp the row is signed as cash is (a
  * reversal takes the move back off). Without one, Kjøpsverdi (in kr) is the
  * value, marked `c`: it is the cost, so for an aksjesparekonto it is not the
- * deposit moved and its deposits are unknown. Without a value, or a plain
+ * deposit moved and its deposits are unknown. Kjøpsverdi is signed along the
+ * move (positive for a move either way), so a negative one is a reversal. Without a value, or a plain
  * transfer without a Beløp (no direction), the row is kept with `u`. Every
  * row is marked `s`. Null when the row is no move.
  */
@@ -176,7 +177,7 @@ function securitiesRow(r: TxRow): FlowRow | null {
     return a > 0 ? { ...base, k: 'in', a } : { ...base, k: 'out', a: -a };
   } else return null;
   if (usable(r.amount)) return { ...base, k, a: k === 'in' ? cents(r.amount) : -cents(r.amount) };
-  if (usable(r.value)) return { ...base, k, a: cents(Math.abs(r.value)), c: true };
+  if (usable(r.value)) return { ...base, k, a: cents(r.value), c: true };
   return { ...base, k, a: 0, u: true };
 }
 
@@ -220,14 +221,7 @@ function summarizeFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): Transac
   const out: TransactionsSummary[] = [];
   for (const [id, perFile] of byId) {
     const merged = mergeTransactionFiles(perFile);
-    const rows: FlowRow[] = [];
-    const unknown: UnknownRow[] = [];
-    for (const tx of merged.rows) {
-      const row = flowRow(tx);
-      if (!row) continue;
-      rows.push(row);
-      if (row.u || row.c) unknown.push({ d: tx.date, type: tx.type, ...(row.c ? { cost: true as const } : {}) });
-    }
+    const rows = merged.rows.map(flowRow).filter((r): r is FlowRow => r !== null);
     const cancelled = merged.cancelled.filter(r => flowRow(r) !== null).map(r => r.key);
     if (merged.rows.length === 0 && cancelled.length === 0) continue;
     const dates = [...merged.rows, ...merged.cancelled].map(r => r.date).sort();
@@ -236,7 +230,6 @@ function summarizeFiles(files: { rows: TxRow[]; cancelled: TxRow[] }[]): Transac
       read: merged.rows.length,
       ignored: merged.rows.length - rows.length,
       flows: capAccountFlows({ from: dates[0], to: dates[dates.length - 1], rows, cancelled }),
-      ...(unknown.length > 0 ? { unknown } : {}),
     });
   }
   return out;

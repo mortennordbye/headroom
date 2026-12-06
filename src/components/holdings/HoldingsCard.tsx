@@ -15,7 +15,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
   accountLabel, changeSinceLastImport, estimateHoldings, holdingsFor, isAksjesparekonto, PROVIDER_NAME, type PriceQuote, returnPct, returnSinceStart, shareOfTotal, sumHoldings, yearlyFundFee,
 } from '../../lib/holdings/model';
-import { avgMonthlySaving, dividendsInYear, netDeposits, totalReturn } from '../../lib/holdings/flows';
+import { avgMonthlySaving, dividendsInYear, knownReturn } from '../../lib/holdings/flows';
 import { HoldingIcon } from './HoldingIcon';
 
 /** A gain in green, a loss in red, no colour when there is no figure. */
@@ -79,16 +79,14 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
     const flows = holdings.flows ?? {};
     const accounts = shown.accounts.filter(a => a.target === 'portfolio' && Object.prototype.hasOwnProperty.call(flows, a.id));
     const ids = accounts.map(a => a.id);
-    const net = netDeposits(flows, ids, new Set(accounts.filter(isAksjesparekonto).map(a => a.id)));
-    if (!net) return null;
     // Net deposits and return over the accounts whose deposits are known; the others are named.
-    const value = sumHoldings(accounts.filter(a => net.known.includes(a.id)).flatMap(a => a.holdings)).value;
+    const net = knownReturn(flows, accounts.map(a => ({ id: a.id, value: sumHoldings(a.holdings).value, ask: isAksjesparekonto(a) })));
+    if (!net) return null;
     const unknown = accounts.filter(a => net.unknown.includes(a.id)).map(a => accountLabel(a, t.holdings.modal.accountFallback)).join(', ');
     const now = new Date();
     return {
       net,
       unknown,
-      total: net.known.length > 0 ? totalReturn(value, net.amount) : null,
       dividends: dividendsInYear(flows, ids, now.getFullYear()),
       saving: avgMonthlySaving(flows, ids, now),
     };
@@ -193,18 +191,18 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
           <SummaryTile
             label={c.netDeposits}
-            value={flowTiles.net.known.length > 0 ? formatCurrencyShort(flowTiles.net.amount) : '—'}
+            value={flowTiles.net.netDeposits === null ? '—' : formatCurrencyShort(flowTiles.net.netDeposits)}
             sub={flowTiles.unknown ? c.depositsUnknownSub.replace('{accounts}', flowTiles.unknown) : c.netDepositsSub}
           />
           {sinceStart === null && <SummaryTile
             label={c.totalReturn}
-            value={flowTiles.total === null ? '—' : signed(flowTiles.total)}
+            value={flowTiles.net.totalReturn === null ? '—' : signed(flowTiles.net.totalReturn)}
             sub={[
               flowTiles.net.from ? c.totalReturnSub.replace('{date}', format(parseISO(flowTiles.net.from), 'd. MMMM yyyy', { locale: dateLocale })) : '',
               flowTiles.unknown ? c.depositsUnknownSub.replace('{accounts}', flowTiles.unknown) : '',
             ].filter(Boolean).join(' ')}
-            color={toneColor(flowTiles.total)}
-            subColor={toneColor(flowTiles.total)}
+            color={toneColor(flowTiles.net.totalReturn)}
+            subColor={toneColor(flowTiles.net.totalReturn)}
           />}
           <SummaryTile label={c.dividends} value={formatCurrencyShort(flowTiles.dividends ?? 0)} sub={c.dividendsSub} />
           <SummaryTile label={c.saving} value={flowTiles.saving === null ? '—' : formatCurrencyShort(flowTiles.saving)} sub={c.savingSub} />

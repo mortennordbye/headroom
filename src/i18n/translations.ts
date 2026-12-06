@@ -1604,6 +1604,7 @@ export const translations = {
     holdings: {
       importButton: 'Importer beholdning',
       sourceBadge: '{provider} · {date}',
+      sourceBadgeHeld: '{provider} · {date} · del fra {held}',
       modal: {
         title: 'Importer beholdning',
         step: 'Steg {n} av 3',
@@ -1656,7 +1657,11 @@ export const translations = {
         bookmarkRenew: 'Lag nytt',
         gainUnknown: 'Innskudd ukjent. Importer transaksjonene (CSV) fra kontoen ble åpnet, i dag.',
         gainUnknownBookmark: 'Innskudd ukjent. Bruk et nytt bokmerke.',
-        gainKept: 'Innskudd ukjent for en aksjesparekonto. Gevinsten der står som den var {date}.',
+        gainAskHeld: '{account}: gevinsten står som den var {date}.',
+        gainAskEstimate: '{account}: anslag, verdi minus kostpris.',
+        gainAskNone: '{account}: utelatt, verken innskudd eller kostpris er kjent.',
+        gainAskMoves: 'Innskudd ukjent på grunn av {rows}.',
+        moreRows: '+{n} til',
         unchanged: 'endres ikke',
         back: 'Tilbake',
         apply: 'Oppdater',
@@ -4612,6 +4617,7 @@ export const translations = {
     holdings: {
       importButton: 'Import holdings',
       sourceBadge: '{provider} · {date}',
+      sourceBadgeHeld: '{provider} · {date} · part from {held}',
       modal: {
         title: 'Import holdings',
         step: 'Step {n} of 3',
@@ -4664,7 +4670,11 @@ export const translations = {
         bookmarkRenew: 'Make a new one',
         gainUnknown: 'Deposits unknown. Import the transactions (CSV) from when the account was opened, today.',
         gainUnknownBookmark: 'Deposits unknown. Use a new bookmark.',
-        gainKept: 'Deposits unknown for an aksjesparekonto. Its gain stays as it was on {date}.',
+        gainAskHeld: '{account}: its gain stays as it was on {date}.',
+        gainAskEstimate: '{account}: an estimate, value minus cost.',
+        gainAskNone: '{account}: left out, neither deposits nor cost are known.',
+        gainAskMoves: 'Deposits unknown because of {rows}.',
+        moreRows: '+{n} more',
         unchanged: 'not changed',
         back: 'Back',
         apply: 'Update',
