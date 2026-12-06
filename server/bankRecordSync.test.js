@@ -156,7 +156,7 @@ describe('fetchMappedTransactions + recordSync', () => {
   };
   const numbers = (rows) => Object.fromEntries(rows.map((r) => [r.account, r.accountNumber]));
 
-  it('leaves the number off rows from loan and card accounts, keeping unknown types', async () => {
+  it('leaves the number off rows from loan accounts, keeping card and unknown types', async () => {
     writeStore({ connections: [{ ...conn('aaaa1111', []), accounts: [
       { uid: 'u1', iban: '11112233333', cash_account_type: 'CACC' },
       { uid: 'u2', iban: '44445566666', cash_account_type: 'LOAN' },
@@ -166,7 +166,7 @@ describe('fetchMappedTransactions + recordSync', () => {
     stubAccounts();
     const { rows } = await bank.fetchMappedTransactions();
     expect(numbers(rows)).toEqual({
-      'aaaa1111:u1': '11112233333', 'aaaa1111:u2': undefined, 'aaaa1111:u3': undefined, 'aaaa1111:u4': '12121212121',
+      'aaaa1111:u1': '11112233333', 'aaaa1111:u2': undefined, 'aaaa1111:u3': '77778899999', 'aaaa1111:u4': '12121212121',
     });
   });
 

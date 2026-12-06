@@ -14,10 +14,12 @@
 // connected accounts (as stamped by bank sync) is an internal transfer outright,
 // whatever the amount or timing: the bank itself says where the money went.
 //
-// A leg on a loan or card account is never a transfer: a payment to one is debt
+// A leg on a loan account is never a transfer: a payment to one is debt
 // service. Bank sync stamps the account type on rows (`accountType`); a row
-// synced before that counts as on a debt account when any other row of the
-// same account carries a debt type.
+// synced before that counts as on a loan account when any other row of the
+// same account carries the LOAN type. A card account is netted like any other:
+// its purchases are synced and counted as spending already, so the payment
+// that clears the card would count them twice.
 import type { DailyTransaction } from '../context/FinanceContext';
 
 // Max days between the two legs of an internal transfer. Own-account moves
@@ -33,11 +35,6 @@ function dayNumber(iso: string): number {
 // `account` key) — a manual cash row can't be an internal bank transfer.
 function isCandidate(t: DailyTransaction): boolean {
   return typeof t.account === 'string' && t.account.length > 0 && Number.isFinite(t.amount) && t.amount > 0;
-}
-
-// ISO 20022 cash account types whose balance is debt.
-function isDebtAccountType(type: string | undefined): boolean {
-  return type === 'LOAN' || type === 'CARD';
 }
 
 /**
@@ -59,13 +56,13 @@ export function normalizeAccountNumber(raw: string | undefined): string {
  */
 export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
   const matched = new Set<string>();
-  // Accounts known to be loan or card accounts, by row key, from any row of
-  // theirs that carries the type. Their rows never take part in matching.
-  const debtAccounts = new Set<string>();
+  // Accounts known to be loan accounts (ISO 20022 type LOAN), by row key, from
+  // any row of theirs that carries the type. Their rows never take part in matching.
+  const loanAccounts = new Set<string>();
   for (const t of txs) {
-    if (typeof t.account === 'string' && isDebtAccountType(t.accountType)) debtAccounts.add(t.account);
+    if (typeof t.account === 'string' && t.accountType === 'LOAN') loanAccounts.add(t.account);
   }
-  const eligible = (t: DailyTransaction) => isCandidate(t) && !debtAccounts.has(t.account as string);
+  const eligible = (t: DailyTransaction) => isCandidate(t) && !loanAccounts.has(t.account as string);
   const expenses = txs.filter((t) => eligible(t) && t.kind !== 'income');
   const incomes = txs.filter((t) => eligible(t) && t.kind === 'income');
   const withinWindow = (a: DailyTransaction, b: DailyTransaction) => {
@@ -77,16 +74,18 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
   // Own-account matching: the user's own account numbers are the ones stamped on
   // their connected rows; a row paying to / receiving from one of those (and not
   // its own account) is a move between the user's accounts.
-  const own = new Set<string>();
+  // Each own number also maps to the row key of its account, so a row of that
+  // account synced before numbers were stamped can still be the partner leg.
+  const own = new Map<string, string>();
   for (const t of [...expenses, ...incomes]) {
     const n = normalizeAccountNumber(t.accountNumber);
-    if (n) own.add(n);
+    if (n && !own.has(n)) own.set(n, t.account as string);
   }
   // Only a row that itself sits on an own account (has `accountNumber`) can
-  // start a match: rows from loan and card accounts carry no number (server
+  // start a match: rows from loan accounts carry no number (server
   // `ownAccountNumber`), and their legs are debt service, not transfers. A loan
-  // or card row synced before the type was known can still carry its number;
-  // it is not a candidate, so that number never joins the own set.
+  // row synced before the type was known can still carry its number; it is not
+  // a candidate, so that number never joins the own set.
   const byNumber: DailyTransaction[] = [];
   for (const t of [...expenses, ...incomes]) {
     const mine = normalizeAccountNumber(t.accountNumber);
@@ -113,10 +112,11 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
     const partners = (isIncome ? expenses : incomes).filter(
       (p) => {
         const pcp = normalizeAccountNumber(p.counterpartyAccountNumber);
+        const pn = normalizeAccountNumber(p.accountNumber);
         return (
           !usedPool.has(p.id) &&
           (!pcp || pcp === mine) &&
-          normalizeAccountNumber(p.accountNumber) === cp &&
+          (pn ? pn === cp : p.account === own.get(cp)) &&
           p.amount === t.amount &&
           withinWindow(t, p)
         );

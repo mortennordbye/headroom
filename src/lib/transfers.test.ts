@@ -139,7 +139,7 @@ describe('findInternalTransferIds own-account matching', () => {
     expect([...findInternalTransferIds([out, own, gift])]).toEqual(['e1']);
   });
 
-  it('never starts a match from a row without its own account number (loan or card account)', () => {
+  it('never starts a match from a row without its own account number (loan account)', () => {
     // Checking pays a linked loan account. The loan account's rows carry no
     // accountNumber; its incoming instalment names the checking account.
     const pay = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, kind: 'expense', amount: 5000, date: '2026-07-05' });
@@ -164,26 +164,42 @@ describe('findInternalTransferIds with loan and card accounts', () => {
     expect(findInternalTransferIds([out, inn]).size).toBe(0);
   });
 
-  it('does not net a checking-to-card payment by equal amount', () => {
+  it('nets a checking-to-card payment by equal amount', () => {
     const out = tx({ id: 'e1', account: 'A', accountType: 'CACC', kind: 'expense', amount: 5000, date: '2026-07-05' });
     const inn = tx({ id: 'i1', account: 'C', accountType: 'CARD', kind: 'income', amount: 5000, date: '2026-07-06' });
+    expect([...findInternalTransferIds([out, inn])].sort()).toEqual(['e1', 'i1']);
+  });
+
+  it('does not net a checking-to-loan payment by account number', () => {
+    // A loan row stamped with its number before the type was known: the number
+    // never joins the own set, so the payment naming it stays spending.
+    const out = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: OWN_B, kind: 'expense', amount: 5000 });
+    const inn = tx({ id: 'i1', account: 'L', accountNumber: OWN_B, accountType: 'LOAN', kind: 'income', amount: 5000 });
     expect(findInternalTransferIds([out, inn]).size).toBe(0);
   });
 
-  it('treats an untyped row as on a debt account when another row of that account is typed', () => {
+  it('nets a checking-to-card payment by account number, whatever the amounts', () => {
+    const out = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: OWN_B, kind: 'expense', amount: 5000 });
+    const inn = tx({ id: 'i1', account: 'C', accountNumber: OWN_B, counterpartyAccountNumber: OWN_A, accountType: 'CARD', kind: 'income', amount: 4999 });
+    expect([...findInternalTransferIds([out, inn])].sort()).toEqual(['e1', 'i1']);
+  });
+
+  it('treats an untyped row as on a loan account when another row of that account is typed', () => {
     const out = tx({ id: 'e1', account: 'A', kind: 'expense', amount: 5000, date: '2026-07-05' });
     const legacy = tx({ id: 'i1', account: 'L', kind: 'income', amount: 5000, date: '2026-07-05' });
     const later = tx({ id: 'i2', account: 'L', accountType: 'LOAN', kind: 'income', amount: 5000, date: '2026-08-05' });
     expect(findInternalTransferIds([out, legacy, later]).size).toBe(0);
   });
 
-  it('keeps a loan number stamped before the type was known out of own-account matching', () => {
-    const out = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: OWN_B, kind: 'expense', amount: 5000 });
-    const inn = tx({ id: 'i1', account: 'L', accountNumber: OWN_B, accountType: 'LOAN', kind: 'income', amount: 5000 });
-    expect(findInternalTransferIds([out, inn]).size).toBe(0);
+  it('takes a card row synced before numbers were stamped as the partner leg, by its account', () => {
+    // The card's old row has no number; a newer row of the same card carries it.
+    const out = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: OWN_B, kind: 'expense', amount: 5000, date: '2026-07-05' });
+    const old = tx({ id: 'i1', account: 'C', accountType: 'CARD', kind: 'income', amount: 5000, date: '2026-07-06' });
+    const newer = tx({ id: 'c2', account: 'C', accountNumber: OWN_B, accountType: 'CARD', kind: 'expense', amount: 300, date: '2026-08-01' });
+    expect([...findInternalTransferIds([out, old, newer])].sort()).toEqual(['e1', 'i1']);
   });
 
-  it('still nets a move between two non-debt accounts when a debt account is present', () => {
+  it('still nets moves between other accounts when a loan account is present', () => {
     const rows = [
       tx({ id: 'e1', account: 'A', accountType: 'CACC', kind: 'expense', amount: 5000, date: '2026-07-05' }),
       tx({ id: 'i1', account: 'S', accountType: 'SVGS', kind: 'income', amount: 5000, date: '2026-07-05' }),
