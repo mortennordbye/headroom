@@ -262,3 +262,20 @@ export function sanitizeSkatteetatenData(v: unknown): SkatteetatenData | null {
     ? { year: p.year, income: p.income, tax: p.tax } : null;
   return { importedAt: v.importedAt, lastMonth, settlements, prognosis };
 }
+
+/**
+ * Skatteetaten's forecast income next to this year's projected gross, when
+ * they differ by more than `thresholdPct` of the forecast. Null when there is
+ * no forecast for `year`, or the two agree. A large gap means the skattekort
+ * was set for a different income, so the trekk will be off.
+ */
+export function prognosisIncomeGap(
+  prognosis: TaxPrognosis | null,
+  year: number,
+  projectedAnnualGross: number,
+  thresholdPct = 5,
+): { prognosisIncome: number; projectedIncome: number } | null {
+  if (!prognosis || prognosis.year !== year || !(prognosis.income > 0) || !finite(projectedAnnualGross)) return null;
+  const gapPct = (Math.abs(prognosis.income - projectedAnnualGross) / prognosis.income) * 100;
+  return gapPct > thresholdPct ? { prognosisIncome: prognosis.income, projectedIncome: projectedAnnualGross } : null;
+}
