@@ -3026,15 +3026,6 @@ export const translations = {
       second: 'Sekundlønn',
       footnote: 'Før skatt. 37,5t/uke · 260 dager · 52 uker · 1950t/år.',
     },
-    // The https page Enable Banking sends the browser to for the desktop app
-    // (bank-return.html). It hands the bank's answer to the app.
-    bankReturn: {
-      title: 'Tilbake til Headroom',
-      opening: 'Åpner Headroom for å fullføre bankkoblingen.',
-      openButton: 'Åpne Headroom',
-      fallback: 'Skjer det ingenting? Kopier hele adressen fra adresselinjen og lim den inn i Innstillinger → Banksynk → «Fullfør koblingen».',
-      noAnswer: 'Denne adressen har ikke noe svar fra banken. Start koblingen på nytt fra Innstillinger i Headroom.',
-    },
   },
   en: {
     title: 'Headroom',
@@ -6056,13 +6047,6 @@ export const translations = {
       minute: 'Per minute',
       second: 'Per second',
       footnote: 'Before tax. 37.5h/week · 260 days · 52 weeks · 1950h/year.',
-    },
-    bankReturn: {
-      title: 'Back to Headroom',
-      opening: 'Opening Headroom to finish linking the bank.',
-      openButton: 'Open Headroom',
-      fallback: 'Nothing happened? Copy the full address from the address bar and paste it into Settings → Bank sync → "Finish linking".',
-      noAnswer: 'This address holds no answer from the bank. Start the link again from Settings in Headroom.',
     },
   }
 };

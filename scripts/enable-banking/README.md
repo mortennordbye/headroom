@@ -44,7 +44,7 @@ private key, which never leaves the server.
 
 ### Desktop app
 
-Register `https://headroom.nordbye.it/bank-return.html` (Settings fills it in). After BankID that
+Register `https://mortennordbye.github.io/headroom/bank-return.html` (Settings fills it in). After BankID that
 page opens the app over `headroom://`, whatever port the app runs on. See
 [`desktop/README.md`](../../desktop/README.md#bank-linking).
 

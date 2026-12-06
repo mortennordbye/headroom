@@ -272,6 +272,5 @@ in git and the CHANGELOG, not here.
   through the relay page is in place and its pure parts are unit-tested, but nobody has checked
   that Enable Banking accepts the relay URL and that the browser hands `headroom://` to an installed
   build. Not done because it needs a packaged install, an Enable Banking application and a BankID
-  login by a person. **Unblock**: after the relay page is live on the public instance, link a bank
-  from an installed build on macOS and on Windows. **Where**: `desktop/main.js`,
-  `desktop/deepLink.js`, `src/bankReturn.tsx`.
+  login by a person. **Unblock**: link a bank from an installed build on macOS and on Windows.
+  **Where**: `desktop/main.js`, `desktop/deepLink.js`, `relay/`.

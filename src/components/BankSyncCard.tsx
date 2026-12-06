@@ -8,7 +8,7 @@ import { Button } from './ui/Button';
 import { ToggleRow } from './ui/ToggleRow';
 import { accountToken } from '../lib/accountColor';
 import { callbackQuery } from '../lib/bankCallback';
-import { PUBLIC_RELAY_URL } from '../lib/bankReturn';
+import { DESKTOP_RELAY_URL } from '../lib/bankReturn';
 import { IS_DESKTOP } from '../lib/isDesktop';
 
 interface BankAccount {
@@ -67,7 +67,7 @@ interface BankStatus {
 // The desktop app gets the https relay page instead, which opens the app again
 // over headroom:// whatever loopback port it runs on.
 const defaultRedirect = () => (IS_DESKTOP
-  ? PUBLIC_RELAY_URL
+  ? DESKTOP_RELAY_URL
   : `${window.location.origin.replace(/^http:/, 'https:')}/api/bank/callback`);
 const servedOverHttp = () => window.location.protocol === 'http:';
 

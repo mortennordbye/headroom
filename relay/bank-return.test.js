@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { desktopReturnUrl } from './bankReturn';
+import { desktopReturnUrl } from './bank-return.js';
 
 describe('desktopReturnUrl', () => {
   it('passes the code and state on to the headroom:// scheme', () => {
@@ -18,8 +18,10 @@ describe('desktopReturnUrl', () => {
     expect(desktopReturnUrl('?code=a%2Bb%26c&state=s')).toBe('headroom://bank-callback?code=a%2Bb%26c&state=s');
   });
 
-  it('returns null when the address holds no answer', () => {
+  it('returns null without an answer, without a state, or with an oversized value', () => {
     expect(desktopReturnUrl('')).toBeNull();
     expect(desktopReturnUrl('?state=s-1')).toBeNull();
+    expect(desktopReturnUrl('?code=abc')).toBeNull();
+    expect(desktopReturnUrl(`?code=${'a'.repeat(5000)}&state=s`)).toBeNull();
   });
 });

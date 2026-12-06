@@ -1,7 +1,7 @@
 'use strict';
 
 // The bank link comes back to the desktop app as headroom://bank-callback?code=…&state=…
-// (sent by the https relay page, src/bankReturn.tsx). Any web page can open a
+// (sent by the static https relay page, relay/bank-return.html). Any web page can open a
 // headroom:// address, so the input is hostile: only the bank's three answer
 // fields pass, each with a length cap, and only to the app's own callback route.
 // The server then checks `state` against the link it started.

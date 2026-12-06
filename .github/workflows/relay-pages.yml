@@ -1,0 +1,52 @@
+name: Bank relay page
+
+# Publishes relay/ to GitHub Pages (https://mortennordbye.github.io/headroom/).
+# It is the desktop app's Enable Banking redirect URL: a static page that hands
+# the bank's answer to the app over headroom:// (see desktop/README.md). Only
+# relay/ is published, and nothing in it is built: what is in git is what is served.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'relay/**'
+      - '.github/workflows/relay-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The tests stay in git, not on the site.
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cp relay/index.html relay/bank-return.html relay/bank-return.js relay/relay.css site/
+
+      - name: Upload
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
