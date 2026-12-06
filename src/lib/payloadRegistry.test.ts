@@ -74,6 +74,7 @@ const canonicalAssets: Assets = {
   savingsAccounts: [{ id: 'sav-1', name: 'Sparekonto', balance: 444 }],
   houseValue: 555, houseDebt: 666, crypto: 777, cryptoUnrealizedGain: 888, cryptoTaxRate: 20, bufferAccount: 999,
   coOwners: [{ id: 'coo-1', name: 'Medeier 1', ownershipPct: 50, debtSharePct: 40, since: '2024-03', until: '2026-01' }],
+  bufferEarmarks: [{ id: 'em-1', label: 'Feriepengetrekk', amount: 25000, until: '2027-06' }, { id: 'em-2', label: 'Bilservice', amount: 6000 }],
   bsuTotalDeposited: 321,
   bsuUsed: true,
 };
@@ -281,6 +282,22 @@ describe('payloadRegistry — co-owners', () => {
     const { coOwners: _drop, ...noCo } = canonicalAssets;
     const state = roundTrip({ ...fullPayload(), assets: noCo }, true);
     expect('coOwners' in (state.assets as Assets)).toBe(false);
+  });
+});
+
+describe('payloadRegistry — buffer earmarks', () => {
+  it('leaves bufferEarmarks absent when the stored blob has none', () => {
+    const { bufferEarmarks: _drop, ...none } = canonicalAssets;
+    const state = roundTrip({ ...fullPayload(), assets: none }, true);
+    expect('bufferEarmarks' in (state.assets as Assets)).toBe(false);
+  });
+
+  it('cleans a broken stored row on load', () => {
+    const state = roundTrip({
+      ...fullPayload(),
+      assets: { ...canonicalAssets, bufferEarmarks: [{ id: 'em-1', label: 'Ferie', amount: '1 000', until: 'soon' }] } as unknown as Assets,
+    }, true);
+    expect((state.assets as Assets).bufferEarmarks).toEqual([{ id: 'em-1', label: 'Ferie', amount: 1000 }]);
   });
 });
 

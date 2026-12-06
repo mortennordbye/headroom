@@ -17,6 +17,12 @@ const isDepartedPaydowns = (v) => isPlainObject(v)
     && (s.moved === undefined || isUncoveredMonths(s.moved))
     && (s.movedCharged === undefined || isUncoveredMonths(s.movedCharged)));
 
+// Parts of the buffer set aside for known costs: { id, label, amount ≥ 0, until?: 'YYYY-MM' }.
+const isBufferEarmarks = (v) => Array.isArray(v) && v.every((e) => isPlainObject(e)
+  && typeof e.id === 'string' && typeof e.label === 'string'
+  && typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount >= 0
+  && (e.until === undefined || isMonthKey(e.until)));
+
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   // Expect the core domain keys the client always persists.
@@ -32,6 +38,8 @@ function isValidFinancePayload(body) {
     (body.assets.bsuUsed === undefined || typeof body.assets.bsuUsed === 'boolean') &&
     // Optional; older blobs don't carry it.
     (body.assets.departedPaydowns === undefined || isDepartedPaydowns(body.assets.departedPaydowns)) &&
+    // Optional; older blobs don't carry it.
+    (body.assets.bufferEarmarks === undefined || isBufferEarmarks(body.assets.bufferEarmarks)) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined

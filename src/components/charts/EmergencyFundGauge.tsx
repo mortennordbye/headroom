@@ -5,6 +5,8 @@ import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { calcEmergencyFundStatus } from '../../lib/calculations';
 import { essentialMonthlyExpenses } from '../../lib/fixedExpenseTotals';
+import { bufferSplit } from '../../lib/bufferEarmarks';
+import { currentMonthKey } from '../../lib/date';
 import { CHART } from '../../lib/chartColors';
 
 const STATUS_COLOR = { low: CHART.rust, adequate: CHART.brass, strong: CHART.forestLight } as const;
@@ -20,8 +22,12 @@ export default function EmergencyFundGauge() {
   const reduced = useReducedMotion();
 
   const ef = useMemo(
-    () => calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses)),
-    [assets.bufferAccount, fixedExpenses],
+    // Only the free part of the buffer: earmarks are set aside for known costs.
+    () => calcEmergencyFundStatus(
+      bufferSplit(assets.bufferAccount, assets.bufferEarmarks, currentMonthKey()).free,
+      essentialMonthlyExpenses(fixedExpenses),
+    ),
+    [assets.bufferAccount, assets.bufferEarmarks, fixedExpenses],
   );
 
   const finite = Number.isFinite(ef.monthsCovered);
