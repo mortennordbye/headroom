@@ -6,7 +6,7 @@ import { useFinance, type Saving, type SavingDestinationKind } from '../context/
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isNonEmpty } from '../lib/validators';
 import { resolveSavingsAmounts, savingsBase, percentOfSavingsBase, draftSavingsRows } from '../lib/savingsRate';
-import { formatAccountNumber, parseNorwegianAccountNumber } from '../lib/transfers';
+import { formatAccountNumber, parseAccountNumber } from '../lib/transfers';
 import { connectedAccountNamed } from '../lib/account';
 
 // The add/edit dialog for a saving. Deliberately NOT the fixed-expense dialog:
@@ -76,7 +76,13 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
     const account = target.startsWith('savingsAccount:') ? accounts.find(a => `savingsAccount:${a.id}` === target) : undefined;
     return account ? connectedAccountNamed(dailyTransactions, accountLabels, account.name) : null;
   }, [target, accounts, dailyTransactions, accountLabels]);
-  const offer = connected && parseNorwegianAccountNumber(accountNumber) !== connected.accountNumber ? connected : null;
+  const offer = connected && parseAccountNumber(accountNumber) !== connected.accountNumber ? connected : null;
+  // The number belongs to the destination: a new destination starts blank, and
+  // the new one's connected account (if any) is offered again.
+  const chooseTarget = (v: string) => {
+    if (v !== target) setAccountNumber('');
+    setTarget(v);
+  };
 
   const typedAmount = parseLocaleNumber(amount);
   const typedPercent = parseLocaleNumber(percent);
@@ -129,7 +135,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
     if (!isNonEmpty(name)) { setError(t.savingDialog.nameLabel + t.validation.requiredSuffix); return; }
     if (mode === 'amount' && !(typedAmount > 0)) { setError(t.expenseDialog.amountLabel + t.validation.positiveAmountSuffix); return; }
     if (mode === 'percent' && !(typedPercent > 0)) { setError(t.savingsAllocation.percentLabel + t.validation.positiveAmountSuffix); return; }
-    const parsedAccount = accountNumber.trim() ? parseNorwegianAccountNumber(accountNumber) : undefined;
+    const parsedAccount = accountNumber.trim() ? parseAccountNumber(accountNumber) : undefined;
     if (parsedAccount === null) { setError(t.savingDialog.accountNumberInvalid); return; }
     // A derived saving stores this month's kroner too: every reader that hasn't
     // been through the resolver (an export, a snapshot) still sees a real
@@ -245,7 +251,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
             <select
               className={`${input} appearance-none cursor-pointer pr-9`}
               value={target}
-              onChange={e => setTarget(e.target.value)}
+              onChange={e => chooseTarget(e.target.value)}
             >
               {targetOptions.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
             </select>
@@ -265,7 +271,6 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
           <input
             id="saving-account-number"
             className={`${input} font-mono tabular-nums`}
-            inputMode="numeric"
             autoComplete="off"
             value={accountNumber}
             onChange={e => setAccountNumber(e.target.value)}
