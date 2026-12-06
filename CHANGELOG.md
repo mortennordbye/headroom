@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.36.2](https://github.com/mortennordbye/headroom/compare/v3.36.1...v3.36.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* delete a job's bonus, overtime and hours rows with the job ([#487](https://github.com/mortennordbye/headroom/issues/487)) ([b8bad6f](https://github.com/mortennordbye/headroom/commit/b8bad6ff03f677644ce3a21e71fbbaa0ff4ae3b3))
+* put a plan paydown wholly on principal when no instalment is linked ([#489](https://github.com/mortennordbye/headroom/issues/489)) ([f823fdb](https://github.com/mortennordbye/headroom/commit/f823fdb01cd7c0cdfd6c6e634f188e179a2ff307))
+
 ## [3.36.1](https://github.com/mortennordbye/headroom/compare/v3.36.0...v3.36.1) (2026-12-06)
 
 
