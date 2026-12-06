@@ -109,8 +109,10 @@ export interface AutomationState {
   coOwners?: CoOwner[];
   /** By debtId; rate is annual %. `revolving` marks a card cleared every month.
    *  `minPayment` is the lender's instalment: above 0, a plan paydown can count
-   *  on it to cover the interest (`extraPrincipal`). */
-  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number }>;
+   *  on it to cover the interest (`extraPrincipal`). `interestFreeUntil` (YYYY-MM)
+   *  is a deferred student loan's first month of interest: months before it
+   *  accrue none, so a payment then all goes to principal. */
+  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number; interestFreeUntil?: string }>;
   housingMode: HousingMode;
   /** The BSU is used (`assets.bsuUsed`): the account is closed, so a BSU rule posts nothing. */
   bsuUsed?: boolean;
@@ -311,6 +313,9 @@ export function computeAutomationPostings(
     // Nothing owed on a balance at or below 0 (or a broken one), as in applyAmortization.
     const start = balance > 0 ? balance : 0;
     const ratePct = debt ? debt.rate : state.mortgageRate;
+    // A deferred student loan accrues no interest before its interest-free month.
+    const freeUntil = debt?.interestFreeUntil;
+    const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0 : ratePct);
     // A month no regular instalment rule has paid: the instalment outside the
     // app covers its interest, so a plan paydown pays none of it. A regular
     // rule has paid a month its stamp covers without a 0 in `uncoveredMonths`
@@ -360,7 +365,7 @@ export function computeAutomationPostings(
       // the moves plan paydowns posted free of interest from it on (a negative
       // amount already paid adds that interest).
       let paid = free ? Infinity : paidBefore(loan, m);
-      if (paid !== Infinity) paid -= movedFrom(m) * ratePct / 1200;
+      if (paid !== Infinity) paid -= movedFrom(m) * rateAt(m) / 1200;
       // Charged by an earlier call, on a balance this call's payments had not
       // yet reduced: give back the interest on what they moved.
       // The give-back moves the balance too: it is recorded with the month's
@@ -368,7 +373,7 @@ export function computeAutomationPostings(
       let givenBack = 0;
       if (!free && paid === Infinity) {
         const before = bal;
-        bal = Math.max(0, bal - (start - bal) * ratePct / 1200);
+        bal = Math.max(0, bal - (start - bal) * rateAt(m) / 1200);
         givenBack = before - bal;
       }
       // The largest payment first, so a small extra payment is never judged
@@ -376,7 +381,7 @@ export function computeAutomationPostings(
       const payers = plans.filter(p => p.paying.has(m)).sort((a, b) => b.pay(m) - a.pay(m));
       for (const p of payers) {
         const amount = p.pay(m);
-        const res = applyAmortization(bal, ratePct, amount, 1, [paid]);
+        const res = applyAmortization(bal, rateAt(m), amount, 1, [paid]);
         const kr = bal - res.balance + givenBack;
         givenBack = 0;
         if (Number.isFinite(kr) && kr > 0) (extraOnly ? p.freeMoved : p.chargedMoved)[m] = kr;

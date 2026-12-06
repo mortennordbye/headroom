@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.36.6](https://github.com/mortennordbye/headroom/compare/v3.36.5...v3.36.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* keep loan legs out of transfer pairing and net card payments ([#500](https://github.com/mortennordbye/headroom/issues/500)) ([0e6deb7](https://github.com/mortennordbye/headroom/commit/0e6deb7a1177699e722b56e0b165be2bdbdcab4a))
+* pay a linked expense into a deferred student loan in projections ([#501](https://github.com/mortennordbye/headroom/issues/501)) ([4ea55e5](https://github.com/mortennordbye/headroom/commit/4ea55e513dfeea16bb1c1f878b81f35c5e902446))
+
+## [3.36.5](https://github.com/mortennordbye/headroom/compare/v3.36.4...v3.36.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* stop the savings-rate target from overshooting once the target is automated ([#499](https://github.com/mortennordbye/headroom/issues/499)) ([b461f39](https://github.com/mortennordbye/headroom/commit/b461f397825f0dc4fd71057986382c4e540dfc63))
+
 ## [3.36.4](https://github.com/mortennordbye/headroom/compare/v3.36.3...v3.36.4) (2026-12-06)
 
 

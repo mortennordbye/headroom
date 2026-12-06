@@ -218,6 +218,17 @@ describe('computeAutomationPostings — amortization-aware paydown', () => {
     expect(p.newBalance).toBe(Math.round(2_000_000 - (12_000 - 2_000_000 * 0.04 / 12)));
   });
 
+  it('charges no interest on a deferred student loan before its interest-free month, then charges it', () => {
+    const s = state({ debts: { 'debt-1': { balance: 50_000, rate: 12, minPayment: 2_000, interestFreeUntil: '2026-07' } } });
+    // 2026-06 is still interest-free: the whole 5 000 goes to principal.
+    const [june] = computeAutomationPostings([debtRule({ lastPostedMonth: '2026-05' })], s, '2026-06');
+    expect(june.newBalance).toBe(45_000);
+    expect(june.infeasible).toBe(false);
+    // A catch-up across the boundary: June free, July charged at 12 % on 45 000.
+    const [both] = computeAutomationPostings([debtRule({ lastPostedMonth: '2026-05' })], s, '2026-07');
+    expect(both.newBalance).toBe(Math.round(45_000 + 45_000 * 0.01 - 5_000));
+  });
+
   it('skips (without stamping) a debt rule whose debt was deleted', () => {
     expect(computeAutomationPostings([debtRule({ lastPostedMonth: '2026-06', debtId: 'gone' })], state(), '2026-07')).toHaveLength(0);
   });
@@ -1034,6 +1045,11 @@ describe('monthlyPaydownPrincipal', () => {
     expect(monthlyPaydownPrincipal([{ amount: 5_000, destinationKind: 'mortgage' }], state, MONTH)).toBe(0);
     expect(monthlyPaydownPrincipal([{ amount: 3_000, destinationKind: 'debt', debtId: 'gone' }], state, MONTH)).toBe(0);
     expect(monthlyPaydownPrincipal([{ amount: 15_000, destinationKind: 'mortgage' }], { ...state, housingMode: 'first_buyer' }, MONTH)).toBe(0);
+  });
+
+  it('a payment into a deferred student loan is all principal', () => {
+    const deferred = { ...state, debts: { lan: { balance: 300_000, rate: 4, minPayment: 3_000, interestFreeUntil: '2027-08' } } };
+    expect(monthlyPaydownPrincipal([{ amount: 1_000, destinationKind: 'debt', debtId: 'lan' }], deferred, MONTH)).toBe(1_000);
   });
 
   it('a revolving card cleared every month keeps nothing', () => {
