@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { runInNewContext, Script } from 'node:vm';
 import { createHash } from 'node:crypto';
 import {
-  accountLabel, allocationByKind, defaultTarget, EMPTY_HOLDINGS, holdingsFor, nextHoldingsFlows, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
+  accountLabel, allocationByKind, defaultTarget, EMPTY_HOLDINGS, heldGainFrom, holdingsFor, nextHoldingsAfterImport, nextHoldingsFlows, nextHoldingsState, planHoldingsImport, planHoldingsMerge,
   estimateHoldings, returnSinceStart, sanitizeHoldings, sanitizeHoldingsAccount, withKnownAccounts, yearlyFundFee,
-  type Holding, type HoldingsAccount, type HoldingsImport,
+  type Holding, type HoldingsAccount, type HoldingsImport, type HoldingsState,
 } from './model';
 import {
   accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles, parseNordnetHoldingsCsv, parseNordnetNumber,
@@ -126,7 +126,8 @@ describe('gain on an aksjesparekonto', () => {
     });
   });
   it('is unknown without transactions, with transactions imported on an earlier day, or with a gap between files', () => {
-    const unknown = { portfolio: 292_000, gainUnknown: true };
+    // A new import of the full transactions fixes it, so no estimate is written.
+    const unknown = { portfolio: 292_000, gainUnknown: true, unknownAsks: [{ id: 'ask', part: 'unknown', moves: [], moreMoves: 0 }] };
     expect(planHoldingsImport([ask], {}, '2026-12-05')).toEqual(unknown);
     // A deposit after 1 Dec would count as gain.
     expect(planHoldingsImport([ask], flows('2026-12-01'), '2026-12-05')).toEqual(unknown);
@@ -147,7 +148,7 @@ describe('gain on an aksjesparekonto', () => {
     let st = nextHoldingsFlows(EMPTY_HOLDINGS, { transactions: [{ id: 'ask', read: 1, ignored: 0, flows: june }] }, '2026-06-30');
     st = nextHoldingsFlows(st, { transactions: [{ id: 'ask', read: 1, ignored: 0, flows: nov }] }, '2026-12-05');
     expect(st.flows!.ask).toMatchObject({ from: '2021-01-04', asOf: '2026-12-05', fileFrom: '2026-11-05' });
-    expect(planHoldingsImport([ask], st.flows, '2026-12-05')).toMatchObject({ gainUnknown: true });
+    expect(planHoldingsImport([ask], st.flows, '2026-12-05')).toMatchObject({ gainUnknown: true, unknownAsks: [{ id: 'ask', part: 'unknown' }] });
     // The full export again today closes the gap.
     st = nextHoldingsFlows(st, { transactions: [{ id: 'ask', read: 2, ignored: 0, flows: { ...june, to: '2026-12-04', rows: [...june.rows, ...nov.rows] } }] }, '2026-12-05');
     expect(planHoldingsImport([ask], st.flows, '2026-12-05')).toMatchObject({ askDeposits: 202_500 });
@@ -177,8 +178,130 @@ describe('gain on an aksjesparekonto', () => {
   it('an unknown gain keeps the figure and the marker of the last import that wrote it', () => {
     const first = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [depot] }, '2026-11-05');
     const next = nextHoldingsState(first, { provider: 'nordnet', accounts: [depot, ask] }, '2026-12-05');
-    expect(next.applied).toEqual({ portfolio: 342_000, unrealizedGain: 10_000 });
+    expect(next.applied).toEqual({ portfolio: 342_000, unrealizedGain: 10_000, gainByAccount: { dep: { gain: 10_000, at: '2026-11-05' } } });
     expect(next.appliedAt).toEqual({ portfolio: '2026-12-05', unrealizedGain: '2026-11-05' });
+  });
+  describe('a securities move without its deposit (no new import can fix it)', () => {
+    // Full, current transactions, but one INNLEGG VP has no value.
+    const moved = () => ({ ask: {
+      from: '2021-01-04', to: '2026-12-01', asOf: '2026-12-05', fileFrom: '2021-01-04', cancelled: [],
+      rows: [
+        { d: '2021-01-04', k: 'in' as const, a: 200_000, key: '2021-01-04|INNSKUDD|200000||V1' },
+        { d: '2023-01-05', k: 'in' as const, a: 0, key: '2023-01-05|INNLEGG VP||NO1|V2', s: true as const, u: true as const },
+      ],
+    } });
+    it('uses value minus cost as a marked estimate, and updates the rest', () => {
+      expect(planHoldingsImport([ask, depot], moved(), '2026-12-05')).toEqual({
+        portfolio: 342_000, unrealizedGain: 30_000 + 10_000,
+        unknownAsks: [{ id: 'ask', part: 'estimate', moves: [{ d: '2023-01-05', type: 'INNLEGG VP' }], moreMoves: 0 }],
+      });
+      // The estimate is not stored as a part: the next import works it out again.
+      const next = nextHoldingsAfterImport(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [ask, depot], transactions: [{ id: 'ask', read: 2, ignored: 0, flows: moved().ask }] }, '2026-12-05');
+      expect(next.applied?.gainByAccount).toEqual({ dep: { gain: 10_000, at: '2026-12-05' } });
+    });
+    it('without a cost basis leaves the whole gain as it is, never a total without the ASK', () => {
+      const bare: HoldingsAccount = { ...ask, holdings: [fund(292_000, 292_000)] };
+      expect(planHoldingsImport([bare, depot], moved(), '2026-12-05')).toEqual({
+        portfolio: 342_000, gainUnknown: true,
+        unknownAsks: [{ id: 'ask', part: 'unknown', moves: [{ d: '2023-01-05', type: 'INNLEGG VP' }], moreMoves: 0 }],
+      });
+      // A holding with its average price has a cost basis even when cost equals value.
+      expect(planHoldingsImport([{ ...bare, holdings: [{ ...fund(292_000, 292_000), avgPrice: 10 }] }], moved(), '2026-12-05'))
+        .toMatchObject({ unrealizedGain: 0, unknownAsks: [{ part: 'estimate' }] });
+    });
+  });
+});
+
+describe('an aksjesparekonto with unknown deposits does not freeze the rest of the gain', () => {
+  const fund = (value: number, cost: number) => ({ name: 'F', kind: 'fund' as const, value, cost });
+  const ask = (value: number, id = 'ask'): HoldingsAccount => ({ id, type: 'Aksjesparekonto', target: 'portfolio', holdings: [fund(value, 262_000)] });
+  const depot = (value: number): HoldingsAccount => ({ id: 'dep', type: 'Aksje- og fondskonto', target: 'portfolio', holdings: [fund(value, 40_000)] });
+  const askFlows = { from: '2021-01-04', to: '2026-11-01', cancelled: [], rows: [{ d: '2021-01-04', k: 'in' as const, a: 225_000, key: 'a' }] };
+  // Both accounts and the full ASK transactions, imported on 5 Nov: ASK 67 000 + depot 10 000.
+  const first = nextHoldingsAfterImport(EMPTY_HOLDINGS, {
+    provider: 'nordnet', accounts: [ask(292_000), depot(50_000)], transactions: [{ id: 'ask', read: 1, ignored: 0, flows: askFlows }],
+  }, '2026-11-05');
+
+  it('stores the gain per account with its day', () => {
+    expect(first.applied).toMatchObject({
+      unrealizedGain: 77_000,
+      gainByAccount: { ask: { gain: 67_000, at: '2026-11-05' }, dep: { gain: 10_000, at: '2026-11-05' } },
+    });
+  });
+  it('a depot-only import a month later updates the depot part and holds the ASK part', () => {
+    const imp: HoldingsImport = { provider: 'nordnet', accounts: [depot(60_000)] };
+    expect(planHoldingsMerge(first, imp, '2026-12-05')).toEqual({
+      portfolio: 352_000, unrealizedGain: 87_000, gainKeptFrom: '2026-11-05',
+      unknownAsks: [{ id: 'ask', part: 'held', at: '2026-11-05', moves: [], moreMoves: 0 }],
+    });
+    const next = nextHoldingsState(first, imp, '2026-12-05');
+    expect(next.applied?.gainByAccount).toEqual({ ask: { gain: 67_000, at: '2026-11-05' }, dep: { gain: 20_000, at: '2026-12-05' } });
+    expect(next.appliedAt?.unrealizedGain).toBe('2026-12-05');
+  });
+  it('a monthly saver with holdings-only imports keeps the held ASK gain: new money is not gain', () => {
+    // 5 000 a month put in, so the value grows by that without any gain.
+    let st = first;
+    for (const [i, day] of ['2026-12-05', '2027-01-05', '2027-02-05'].entries()) {
+      const imp: HoldingsImport = { provider: 'nordnet', accounts: [ask(292_000 + 5_000 * (i + 1)), depot(50_000)] };
+      expect(planHoldingsMerge(st, imp, day)).toMatchObject({ unrealizedGain: 77_000, gainKeptFrom: '2026-11-05' });
+      st = nextHoldingsState(st, imp, day);
+    }
+    expect(st.applied?.gainByAccount?.ask).toEqual({ gain: 67_000, at: '2026-11-05' });
+  });
+  it('securities moved in without a value do not raise the gain', () => {
+    const moved = { d: '2026-12-01', k: 'in' as const, a: 0, key: 'm', s: true as const, u: true as const };
+    const imp: HoldingsImport = {
+      provider: 'nordnet', accounts: [ask(392_000), depot(50_000)],
+      transactions: [{ id: 'ask', read: 2, ignored: 0, flows: { ...askFlows, to: '2026-12-01', rows: [...askFlows.rows, moved] } }],
+    };
+    expect(planHoldingsMerge(first, imp, '2026-12-05')).toMatchObject({ unrealizedGain: 77_000, gainKeptFrom: '2026-11-05' });
+  });
+  it('with two held ASK parts the note shows the oldest day', () => {
+    const prev: HoldingsState = {
+      provider: 'nordnet', importedAt: '2026-11-01', history: [], accounts: [ask(100, 'a1'), ask(100, 'a2')],
+      applied: { unrealizedGain: 0, gainByAccount: { a1: { gain: 10, at: '2026-11-01' }, a2: { gain: 20, at: '2026-10-01' } } },
+    };
+    expect(planHoldingsMerge(prev, { provider: 'nordnet', accounts: [ask(150, 'a1')] }, '2026-12-05'))
+      .toMatchObject({ unrealizedGain: 30, gainKeptFrom: '2026-10-01' });
+  });
+  it('a new ASK with no stored part and no transactions leaves the whole gain as it is', () => {
+    expect(planHoldingsMerge(first, { provider: 'nordnet', accounts: [ask(292_000, 'ask2'), depot(60_000)] }, '2026-12-05')).toMatchObject({
+      gainUnknown: true, unknownAsks: [{ id: 'ask', part: 'held' }, { id: 'ask2', part: 'unknown' }],
+    });
+  });
+  it('a blob from before the parts were stored: a holdings-only import leaves the gain as it was', () => {
+    const old = { ...first, applied: { portfolio: 342_000, unrealizedGain: 77_000 } };
+    const imp: HoldingsImport = { provider: 'nordnet', accounts: [depot(60_000)] };
+    expect(planHoldingsMerge(old, imp, '2026-12-05')).toMatchObject({ gainUnknown: true, unknownAsks: [{ id: 'ask', part: 'unknown', moves: [], moreMoves: 0 }] });
+    expect(nextHoldingsState(old, imp, '2026-12-05').applied?.unrealizedGain).toBe(77_000);
+  });
+  it('another provider never reuses the parts, and its import drops them', () => {
+    const other = { ...first, provider: 'other' };
+    expect(planHoldingsMerge(other, { provider: 'nordnet', accounts: [ask(292_000), depot(60_000)] }, '2026-12-05'))
+      .toMatchObject({ gainUnknown: true, unknownAsks: [{ id: 'ask', part: 'unknown', moves: [], moreMoves: 0 }] });
+    expect(nextHoldingsState(other, { provider: 'nordnet', accounts: [ask(292_000)] }, '2026-12-05').applied?.gainByAccount).toBeUndefined();
+    expect(nextHoldingsState(other, { provider: 'nordnet', accounts: [depot(60_000)] }, '2026-12-05').applied?.gainByAccount)
+      .toEqual({ dep: { gain: 20_000, at: '2026-12-05' } });
+  });
+  it('the gain is the sum of the rounded parts', () => {
+    const imp: HoldingsImport = { provider: 'nordnet', accounts: [acc('a', 'portfolio', [[100.4, 100]]), acc('b', 'portfolio', [[100.4, 100]])] };
+    const next = nextHoldingsState(EMPTY_HOLDINGS, imp, '2026-12-05');
+    const parts = Object.values(next.applied!.gainByAccount!).reduce((s, p) => s + p.gain, 0);
+    expect(next.applied!.unrealizedGain).toBe(0);
+    expect(parts).toBe(0);
+  });
+  it('heldGainFrom gives the oldest held day, for the source badge', () => {
+    const next = nextHoldingsState(first, { provider: 'nordnet', accounts: [depot(60_000)] }, '2026-12-05');
+    expect(heldGainFrom(next)).toBe('2026-11-05');
+    expect(heldGainFrom(first)).toBeUndefined();
+    expect(heldGainFrom(EMPTY_HOLDINGS)).toBeUndefined();
+  });
+  it('sanitizes the stored parts', () => {
+    const s = sanitizeHoldings({ accounts: [], history: [], applied: { unrealizedGain: 5, gainByAccount: {
+      a: { gain: 3, at: '2026-12-05' }, c: { gain: Infinity, at: '2026-12-05' }, d: { gain: 1, at: 'bad' }, e: 4, '': { gain: 1, at: '2026-12-05' },
+    } } });
+    expect(s.applied).toEqual({ unrealizedGain: 5, gainByAccount: { a: { gain: 3, at: '2026-12-05' } } });
+    expect(sanitizeHoldings({ accounts: [], history: [], applied: { gainByAccount: [1] } }).applied).toEqual({});
   });
 });
 
@@ -213,7 +336,7 @@ describe('nextHoldingsState', () => {
     expect(s.accounts.map(a => a.id)).toEqual(['ask']);
     expect(s.history).toEqual([{ date: '2026-11-05', value: 150, cost: 100 }, { date: '2026-12-05', value: 170, cost: 100 }]);
     expect(s.importedAt).toBe('2026-12-05');
-    expect(s.applied).toEqual({ portfolio: 170, unrealizedGain: 70 });
+    expect(s.applied).toEqual({ portfolio: 170, unrealizedGain: 70, gainByAccount: { ask: { gain: 70, at: '2026-12-05' } } });
   });
 });
 
@@ -286,7 +409,7 @@ describe('Nordnet bookmark payload', () => {
     expect(imp.accounts[0].holdings[1]).toMatchObject({ kind: 'stock', value: 35100, cost: 28800 });
     expect(imp.accounts[0].holdings[2]).toEqual({ name: '', kind: 'cash', value: 17540, cost: 17540 });
     // An aksjesparekonto without transactions: the gain is unknown, not value minus cost.
-    expect(planHoldingsImport(imp.accounts)).toEqual({ portfolio: 222280, gainUnknown: true, pkb: 41800 });
+    expect(planHoldingsImport(imp.accounts)).toMatchObject({ portfolio: 222280, gainUnknown: true, pkb: 41800, unknownAsks: [{ id: '111', part: 'unknown' }] });
   });
   it('reads the account name, labels the account with it and sends an EPK to OTP', () => {
     const imp = parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [
@@ -357,7 +480,7 @@ describe('Nordnet bookmark payload', () => {
       { id: '1', type: 'Aksjesparekonto', dep: 'x', pos: [{ n: 'F', g: 'FND', v: 292_000, k: 262_000 }] },
     ] }) as HoldingsImport;
     expect(imp.accounts[0].netDeposits).toBeUndefined();
-    expect(planHoldingsImport(imp.accounts)).toMatchObject({ gainUnknown: true });
+    expect(planHoldingsImport(imp.accounts)).toMatchObject({ gainUnknown: true, unknownAsks: [{ id: '1', part: 'unknown' }] });
   });
   it('a CSV re-import of the account drops the deposits sent with the older holdings', () => {
     const stored = nextHoldingsState(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [
@@ -519,7 +642,7 @@ describe('imports merge by account', () => {
     const next = nextHoldingsState(base, one, '2026-12-05');
     expect(next.accounts.map(a => a.id).sort()).toEqual(['1', '2', '3']);
     expect(next.history.at(-1)).toEqual({ date: '2026-12-05', value: 170, cost: 130 });
-    expect(next.applied).toEqual({ portfolio: 170, unrealizedGain: 40, pkb: 30 });
+    expect(next.applied).toEqual({ portfolio: 170, unrealizedGain: 40, pkb: 30, gainByAccount: { 1: { gain: 40, at: '2026-12-05' }, 2: { gain: 0, at: '2026-12-05' } } });
   });
 
   it('a pension-only import leaves the portfolio, its history point and its marker alone', () => {
