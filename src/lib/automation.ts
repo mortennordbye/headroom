@@ -307,7 +307,8 @@ export function computeAutomationPostings(
     const outsideInstalment = !debt || (Number.isFinite(debt.minPayment) && debt.minPayment! > 0);
     const regulars = (loanRules[loan] ?? []).filter(r => !r.extraPrincipal);
     const unpaidByStamps = (m: string) => outsideInstalment && !regulars.some(r =>
-      r.lastPostedMonth !== undefined && m <= r.lastPostedMonth && r.uncoveredMonths?.[m] !== 0);
+      r.lastPostedMonth !== undefined && m <= r.lastPostedMonth && r.uncoveredMonths?.[m] !== 0
+      && r.moved?.[m] === undefined);
     // What the plan paydowns already stamped moved off the principal from `m`
     // on, in the months they posted free of interest, as they recorded it.
     const movedFrom = (m: string) => {
@@ -352,7 +353,8 @@ export function computeAutomationPostings(
       for (const p of payers) {
         const amount = p.pay(m);
         const res = applyAmortization(bal, ratePct, amount, 1, [paid]);
-        if (extraOnly) p.freeMoved[m] = bal - res.balance;
+        const kr = bal - res.balance;
+        if (extraOnly && Number.isFinite(kr) && kr > 0) p.freeMoved[m] = kr;
         if (res.infeasible) { p.short[m] = amount; paid += amount; } else { bal = res.balance; paid = Infinity; }
       }
     }
@@ -476,32 +478,41 @@ export interface PaydownStamp {
    *  principal (`AutomationRule.extraPrincipal`), not as a regular instalment
    *  that paid its months' interest. Absent = a regular instalment. */
   extraPrincipal?: boolean;
-  /** Plan paydowns only: their `moved` (what they moved free of interest per
-   *  month), for the months an expense still behind may catch up. */
+  /** What the expenses that left moved free of interest per month (their
+   *  `moved`), for the months an expense still behind may catch up. */
   moved?: Record<string, number>;
 }
 
 /**
  * Two stamps on one loan as one: a month counts as charged when either
- * charged it; otherwise what each put toward its interest adds up. The merged
- * stamp is a plan paydown's only when both are, and then what each moved adds up.
+ * charged it; otherwise what each put toward its interest adds up. A month a
+ * stamp moved free of interest (`moved`) it did not charge. What each moved
+ * free of interest adds up, in the months the other did not charge. The merged
+ * stamp is a plan paydown's only when both are.
  */
 export function mergePaydownStamps(a: PaydownStamp | undefined, b: PaydownStamp): PaydownStamp {
   if (!a) return b;
   const [later, earlier] = a.lastPostedMonth >= b.lastPostedMonth ? [a, b] : [b, a];
   const uncovered = Object.entries(later.uncoveredMonths ?? {}).flatMap(([m, kr]): [string, number][] => {
     if (m > earlier.lastPostedMonth) return [[m, kr]];
-    const part = earlier.uncoveredMonths?.[m];
+    const part = earlier.uncoveredMonths?.[m] ?? (earlier.moved?.[m] !== undefined ? 0 : undefined);
     return part === undefined ? [] : [[m, kr + part]];
   });
-  const plan = !!a.extraPrincipal && !!b.extraPrincipal;
-  const moved: Record<string, number> = { ...a.moved };
-  for (const [m, kr] of Object.entries(b.moved ?? {})) moved[m] = (moved[m] ?? 0) + kr;
+  // A month the later stamp moved free of interest: the earlier one's record stands.
+  for (const [m, kr] of Object.entries(earlier.uncoveredMonths ?? {})) {
+    if (later.moved?.[m] !== undefined && later.uncoveredMonths?.[m] === undefined) uncovered.push([m, kr]);
+  }
+  const charged = (s: PaydownStamp, m: string) =>
+    m <= s.lastPostedMonth && s.uncoveredMonths?.[m] === undefined && s.moved?.[m] === undefined;
+  const moved: Record<string, number> = {};
+  for (const [s, other] of [[a, b], [b, a]] as const) {
+    for (const [m, kr] of Object.entries(s.moved ?? {})) if (!charged(other, m)) moved[m] = (moved[m] ?? 0) + kr;
+  }
   return {
     lastPostedMonth: later.lastPostedMonth,
     ...(uncovered.length ? { uncoveredMonths: Object.fromEntries(uncovered) } : {}),
-    ...(plan ? { extraPrincipal: true } : {}),
-    ...(plan && Object.keys(moved).length ? { moved } : {}),
+    ...(a.extraPrincipal && b.extraPrincipal ? { extraPrincipal: true } : {}),
+    ...(Object.keys(moved).length ? { moved } : {}),
   };
 }
 
@@ -539,13 +550,12 @@ export function recordDepartedPaydowns(
       && n.lastPostedMonth !== undefined && n.lastPostedMonth < stamp).map(n => n.lastPostedMonth!);
     if (!behindStamps.length) continue;
     const left: PaydownStamp = { lastPostedMonth: stamp, ...(e.uncoveredMonths ? { uncoveredMonths: e.uncoveredMonths } : {}) };
-    if (isPlanPaydown({ ...e, amount: e.amount ?? 0 }, byId, plan.debts, plan.housingMode)) {
-      left.extraPrincipal = true;
-      // What it moved free of interest in the months an expense behind may still catch up.
-      const earliest = behindStamps.reduce((x, y) => (y < x ? y : x));
-      const moved = Object.entries(e.moved ?? {}).filter(([m]) => m > earliest);
-      if (moved.length) left.moved = Object.fromEntries(moved);
-    }
+    if (isPlanPaydown({ ...e, amount: e.amount ?? 0 }, byId, plan.debts, plan.housingMode)) left.extraPrincipal = true;
+    // What it moved free of interest in the months an expense behind may still
+    // catch up, whether or not it still counts as a plan paydown (its row may be gone).
+    const earliest = behindStamps.reduce((x, y) => (y < x ? y : x));
+    const moved = Object.entries(e.moved ?? {}).filter(([m]) => m > earliest);
+    if (moved.length) left.moved = Object.fromEntries(moved);
     out = { ...out, [loan]: mergePaydownStamps(out?.[loan], left) };
   }
   return out;

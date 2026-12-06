@@ -760,6 +760,14 @@ describe('computeAutomationPostings — the order catch-ups are answered in', ()
     expect(b.newBalance).toBe(a.newBalance);
   });
 
+  it('records no free move for a broken amount', () => {
+    const st = state({ debts: { 'debt-1': { balance: 50_000, rate: 12, minPayment: 2000 } } });
+    for (const amount of [NaN, 0]) {
+      const [p] = computeAutomationPostings([{ ...start.plan, amount }], st, NOW, undefined, [start.main, start.plan]);
+      expect(p.moved ?? {}).toEqual({});
+    }
+  });
+
   it('keeps what it moved only while another rule is behind', () => {
     const st = state({ debts: { 'debt-1': { balance: 50_000, rate: 12, minPayment: 2000 } } });
     // The instalment is up to date: nothing to keep, and an old record is dropped.
@@ -793,9 +801,9 @@ describe('departed plan paydowns', () => {
     expect(recordDepartedPaydowns(undefined, [P1, P2], [P2], plan)).toEqual({
       'debt:debt-1': { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 }, extraPrincipal: true, moved: { '2026-06': 2000 } },
     });
-    // Without the plan's rows it is a regular instalment, as before.
+    // Without the plan's rows it is a regular instalment, but what it moved free of interest stays.
     expect(recordDepartedPaydowns(undefined, [P1, P2], [P2])).toEqual({
-      'debt:debt-1': { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 } },
+      'debt:debt-1': { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 }, moved: { '2026-06': 2000 } },
     });
   });
 
@@ -827,7 +835,48 @@ describe('departed plan paydowns', () => {
     const a = { lastPostedMonth: '2026-06', extraPrincipal: true, moved: { '2026-05': 2000, '2026-06': 2000 } };
     const b = { lastPostedMonth: '2026-05', extraPrincipal: true, moved: { '2026-05': 1000 } };
     expect(mergePaydownStamps(a, b)).toEqual({ lastPostedMonth: '2026-06', extraPrincipal: true, moved: { '2026-05': 3000, '2026-06': 2000 } });
-    expect(mergePaydownStamps(a, { lastPostedMonth: '2026-05' })).toEqual({ lastPostedMonth: '2026-06' });
+    // The regular stamp charged May; June it never reached, so the move free of interest stays.
+    expect(mergePaydownStamps(a, { lastPostedMonth: '2026-05' })).toEqual({ lastPostedMonth: '2026-06', moved: { '2026-06': 2000 } });
+    // A month the regular stamp skipped stays free too, and counts as not covered by either.
+    expect(mergePaydownStamps(a, { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 } }))
+      .toEqual({ lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 }, moved: { '2026-05': 2000 } });
+  });
+
+  // 50 000 at 12 % with a lender's instalment of 2000; it is July.
+  const NOW = '2026-07';
+  const debtExpense = (id: string, amount: number, lastPostedMonth: string, over: Partial<FixedExpense> = {}) =>
+    expense({ id, name: id, amount, lastPostedMonth, allocationId: undefined, ...over });
+  // R's catch-up, given the other rules on the loan.
+  const catchUp = (R: FixedExpense, balance: number, others: AutomationRule[]) =>
+    computeAutomationPostings([asRule(R, false)], st(balance), NOW, undefined, [asRule(R, false), ...others])[0].newBalance;
+
+  it("keeps what a paydown moved free of interest when its plan row was removed before it left", () => {
+    const R = debtExpense('R', 5000, '2026-04');
+    const P = debtExpense('P', 2000, '2026-04', { allocationId: 'row' });
+    // P is answered first: May to July free of interest, recorded while R is behind.
+    const [p] = computeAutomationPostings([asRule(P)], st(), NOW, undefined, [asRule(R, false), asRule(P)]);
+    expect(p.newBalance).toBe(44_000);
+    const posted = { ...P, lastPostedMonth: NOW, moved: p.moved };
+    // The row is removed (P no longer counts as the plan's), then P is deleted.
+    const departed = departedPaydownRules(recordDepartedPaydowns(undefined, [R, posted], [R], {}));
+    const [together] = computeAutomationPostings([asRule(R, false), asRule(P)], st(), NOW);
+    expect(together.newBalance).toBe(30_304);
+    expect(catchUp(R, 44_000, departed)).toBe(30_304);
+  });
+
+  it('keeps the free moves when a plan stamp merges with a regular one', () => {
+    const R = debtExpense('R', 5000, '2026-03');
+    const R3 = debtExpense('R3', 1000, '2026-04');
+    const P = debtExpense('P', 2000, '2026-04', { allocationId: 'row' });
+    const [p] = computeAutomationPostings([asRule(P)], st(), NOW, undefined, [asRule(R, false), asRule(R3, false), asRule(P)]);
+    expect(p.newBalance).toBe(44_000);
+    const posted = { ...P, lastPostedMonth: NOW, moved: p.moved };
+    const staying = catchUp(R, 44_000, [asRule(R3, false), asRule(posted)]);
+    // P leaves, then R3.
+    const afterP = recordDepartedPaydowns(undefined, [R, R3, posted], [R, R3], plan);
+    const afterR3 = recordDepartedPaydowns(afterP, [R, R3], [R], plan);
+    expect(catchUp(R, 44_000, departedPaydownRules(afterR3))).toBe(staying);
+    expect(staying).toBe(25_153);
   });
 });
 
