@@ -17,12 +17,15 @@ import { dateFnsLocale } from '../../i18n/locale';
  * via `debtPaydownVsPlan`. Hidden until ≥2 recorded months exist.
  */
 export default function DebtPaydownVsPlanChart() {
-  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
+  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots, fixedExpenses, savingsAllocations } = useFinance();
   const reduced = useReducedMotion();
   const d = t.debt;
   const dateLocale = dateFnsLocale(lang);
 
-  const result = useMemo(() => debtPaydownVsPlan(balanceSnapshots), [balanceSnapshots]);
+  const result = useMemo(
+    () => debtPaydownVsPlan(balanceSnapshots, 'avalanche', fixedExpenses, savingsAllocations),
+    [balanceSnapshots, fixedExpenses, savingsAllocations],
+  );
 
   const data = useMemo(() => {
     const recorded = result.points.map((p): { key: string; actual: number | null; plan: number | null } => ({ key: p.monthKey, actual: Math.round(p.actual), plan: p.plan }));

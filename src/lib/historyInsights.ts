@@ -1,8 +1,9 @@
-import type { BalanceSnapshot } from '../context/FinanceContext';
+import type { BalanceSnapshot, FixedExpense } from '../context/FinanceContext';
 import { addMonthsKey } from './date';
 import { netWorthFromSnapshot } from './netWorth';
 import { paydownVsPlan } from './paydown';
 import { debtPaydownVsPlan } from './debt';
+import type { SavingsAllocation } from './savingsAllocation';
 
 // Dashboard "history highlights": turns the accumulated snapshots into a few
 // glanceable numbers where the user actually looks. Pure + tested; each insight
@@ -56,9 +57,12 @@ export function computeHistoryInsights(
   history: Record<string, number>,
   currentNetWorth: number,
   nowKey: string,
+  fixedExpenses: FixedExpense[] = [],
+  allocations?: readonly SavingsAllocation[],
 ): HistoryInsights {
   const mortgage = paydownVsPlan(snapshots);
-  const debt = debtPaydownVsPlan(snapshots);
+  // The debt plan pays each debt as its linked expenses do (`withLinkedPayments`).
+  const debt = debtPaydownVsPlan(snapshots, 'avalanche', fixedExpenses, allocations);
   return {
     mortgageMonthsAhead: mortgage.points.length >= 2 ? mortgage.monthsAhead : null,
     debtAheadBy: debt.points.length >= 2 ? debt.aheadBy : null,

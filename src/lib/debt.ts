@@ -166,6 +166,10 @@ function simulatePayoff(
     .map((_, i) => i)
     .sort((a, b) => (strategy === 'avalanche' ? rate[b] - rate[a] : bal[a] - bal[b]));
 
+  // A deferred loan cleared before its deferment ends never starts its minimum:
+  // what it frees for the other debts is the voluntary payment, for good.
+  const clearedDeferred = active.map(() => false);
+
   const extra = Math.max(0, extraMonthly);
   const balanceSeries: { month: number; total: number }[] = [{ month: 0, total: startTotal }];
 
@@ -174,9 +178,15 @@ function simulatePayoff(
     // Budget this month: extra + each debt's payment: its minimum once the
     // deferment has ended, its voluntary payment while deferred (a deferred
     // student loan's minimum joins the budget only once repayment starts).
-    const due = (i: number) => (month >= defer[i] ? minP[i] : deferredP[i]);
+    const due = (i: number) => (month >= defer[i] && !clearedDeferred[i] ? minP[i] : deferredP[i]);
     let budget = extra;
-    for (let i = 0; i < minP.length; i++) budget += due(i);
+    // The part of it a still-deferred loan with a balance takes for itself: it
+    // pays none of the other debts' interest.
+    let earmarked = 0;
+    for (let i = 0; i < minP.length; i++) {
+      budget += due(i);
+      if (month < defer[i] && bal[i] > EPS) earmarked += Math.min(deferredP[i], bal[i]);
+    }
 
     // Accrue interest (deferred debts accrue nothing).
     let monthInterest = 0;
@@ -191,7 +201,7 @@ function simulatePayoff(
     // Infeasible: the available budget can't even cover this month's interest.
     // Guarded by monthInterest > 0 so an all-deferred month (0 interest, maybe 0
     // budget) doesn't read as infeasible.
-    if (stopWhenInfeasible && monthInterest > 0 && budget <= monthInterest) {
+    if (stopWhenInfeasible && monthInterest > 0 && budget - earmarked <= monthInterest) {
       return { months: Infinity, totalInterest: Infinity, feasible: false, perDebt: [], balanceSeries };
     }
 
@@ -215,10 +225,13 @@ function simulatePayoff(
       }
     }
 
-    month += 1;
     for (let i = 0; i < bal.length; i++) {
-      if (bal[i] <= EPS && payoffMonth[i] === 0) payoffMonth[i] = month;
+      if (bal[i] <= EPS && payoffMonth[i] === 0) {
+        payoffMonth[i] = month + 1;
+        if (month < defer[i]) clearedDeferred[i] = true;
+      }
     }
+    month += 1;
     const total = bal.reduce((s, b) => s + Math.max(0, b), 0);
     balanceSeries.push({ month, total });
     if (total <= EPS) break;
@@ -371,8 +384,10 @@ export function calcDebtBalanceByYear(debts: Debt[], years: number, nowMonthKey?
 
 // ── Non-mortgage debt payoff: plan vs actual (HISTORY_PLAN §6.4) ─────────────
 // Mirrors the mortgage `paydownVsPlan`, against `planPayoff` instead of an
-// amortization schedule. Plan = the minimums-only rollover from the earliest
-// recorded debts; actual = the recorded total each month. All from snapshots.
+// amortization schedule. Plan = the rollover from the earliest recorded debts,
+// each paid as `withLinkedPayments` pays it (minimum, or the linked expenses
+// above it, a deferred loan's voluntary payment); actual = the recorded total
+// each month. All from snapshots.
 
 export interface DebtPaydownPoint {
   monthKey: string;
@@ -400,6 +415,8 @@ function activeDebtTotal(debts: Debt[] | undefined): number {
 export function debtPaydownVsPlan(
   snapshots: Record<string, BalanceSnapshot>,
   strategy: PayoffStrategy = 'avalanche',
+  fixedExpenses: FixedExpense[] = [],
+  allocations?: readonly SavingsAllocation[],
 ): DebtPaydownVsPlan {
   const empty: DebtPaydownVsPlan = { points: [], anchorMonth: null, aheadBy: 0, principalPaid: 0 };
   const months = Object.keys(snapshots).sort();
@@ -408,7 +425,8 @@ export function debtPaydownVsPlan(
 
   const anchorIdx = monthIndex(anchorMonth);
   // Deferment is measured from the plan's anchor month, not "now".
-  const series = planPayoff(snapshots[anchorMonth].debts ?? [], 0, strategy, anchorMonth).balanceSeries;
+  const anchorDebts = withLinkedPayments(snapshots[anchorMonth].debts ?? [], fixedExpenses, allocations);
+  const series = planPayoff(anchorDebts, 0, strategy, anchorMonth).balanceSeries;
   const planAt = (k: number) => series[Math.min(Math.max(0, k), series.length - 1)]?.total ?? 0;
 
   const points: DebtPaydownPoint[] = months
