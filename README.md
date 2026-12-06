@@ -178,7 +178,7 @@ For how the wrapper works and how releases are cut, see [`desktop/README.md`](de
 
 New versions never touch your data. To move to a newer version:
 
-**The desktop app (A), installed with Homebrew:** run `brew upgrade --cask headroom-finance`.
+**The desktop app (A), installed with Homebrew:** run `brew update && brew upgrade --cask headroom-finance`.
 
 **Moving a downloaded desktop app to Homebrew:** quit Headroom, then run the command below. It replaces
 the app in Applications, and your data stays where it is in a separate folder. You will likely need to

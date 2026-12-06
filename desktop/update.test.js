@@ -4,7 +4,7 @@
 // to end as silence, not as a dialog and not as a throw.
 
 import { describe, it, expect, vi } from 'vitest';
-import { parseVersion, isNewer, findUpdate } from './update.js';
+import { parseVersion, isNewer, findUpdate, homebrewPrefix } from './update.js';
 
 const ok = (body) => vi.fn().mockResolvedValue({ ok: true, json: async () => body });
 
@@ -78,5 +78,32 @@ describe('findUpdate', () => {
     for (const body of [{}, { tag_name: null }, { tag_name: 'nightly' }]) {
       await expect(findUpdate({ currentVersion: '3.4.0', fetchImpl: ok(body) })).resolves.toBeNull();
     }
+  });
+});
+
+describe('homebrewPrefix', () => {
+  const only = (path) => (p) => p === path;
+
+  it('returns the prefix of the Homebrew that holds the cask', () => {
+    expect(homebrewPrefix({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom-finance') })).toBe('/opt/homebrew');
+    expect(homebrewPrefix({ platform: 'darwin', exists: only('/usr/local/Caskroom/headroom-finance') })).toBe('/usr/local');
+  });
+
+  it('prefers the Apple Silicon Homebrew when both hold the cask', () => {
+    expect(homebrewPrefix({ platform: 'darwin', exists: () => true })).toBe('/opt/homebrew');
+  });
+
+  it('is null for a downloaded app with no Caskroom entry', () => {
+    expect(homebrewPrefix({ platform: 'darwin', exists: () => false })).toBeNull();
+  });
+
+  it('ignores another cask, such as the unrelated plain headroom', () => {
+    expect(homebrewPrefix({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom') })).toBeNull();
+  });
+
+  it('is null off macOS without looking at the disk', () => {
+    const exists = vi.fn(() => true);
+    expect(homebrewPrefix({ platform: 'win32', exists })).toBeNull();
+    expect(exists).not.toHaveBeenCalled();
   });
 });

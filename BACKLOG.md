@@ -71,9 +71,6 @@ in git and the CHANGELOG, not here.
   guarded money maths. **Unblock**: a plan picture for how a job change shows on the Salary page,
   then split the base per job in `feriepenger.ts` with tests. **Where**: `feriepengerSurplus` in
   `src/lib/feriepenger.ts`, `holidaySurplus` in `mcp/derive.ts`, `src/pages/SalaryPage.tsx`.
-- **Public holidays after 2027.** `norwegianCalendar.ts` has 2026 and 2027; later years fall back
-  to the 2027 count. **Unblock**: add each year's weekday holidays with a source. **Where**:
-  `src/lib/norwegianCalendar.ts`.
 - **2027 withholding tables aren't out yet.** `TREKK_PARAMS` only has 2026. The Trekk tables
   workflow opens a `tier:review` PR once Skatteetaten publishes (usually December). **Unblock**:
   review and merge that PR. **Where**: `.github/workflows/trekk-tables.yml`,
@@ -130,12 +127,6 @@ in git and the CHANGELOG, not here.
   sample with refund lines. **Unblock**: such a sample. **Where**:
   `src/lib/payslip/parseVismaPayslip.ts`.
 
-- **Two small transaction-log issues from the #443 review.** (1) With no days in `dailyData`
-  the end-of-period balance shows 0 in the negative colour (`undefined >= 0`), at both footers.
-  (2) CSV export revokes the blob URL right after `a.click()`, which some browsers may do before
-  the download starts. **Why deferred**: a month always has days, and the download works in the
-  browsers tested; neither was reproduced. **Unblock**: a report of either, or the next change
-  to the log. **Where**: the footers and `exportCSV` in `src/pages/budget/TransactionLog.tsx`.
 - **`BudgetPage.tsx` is still about 1,200 lines.** The transaction log moved to
   `src/pages/budget/TransactionLog.tsx`; the fixed-expenses card (`renderGroup`) and the savings
   card (`renderSavings`) are the next candidates. **Why deferred**: they share the expense and
@@ -237,11 +228,9 @@ in git and the CHANGELOG, not here.
   exports);
   (2) part of the buffer account cannot be marked as set aside for a known cost (for example holiday
   pay saved for next year's holiday deduction), so the buffer looks larger than it is;
-  (3) `get_savings_and_goals` gives months covered but not the monthly total-fixed and essential
-  amounts behind them;
-  (4) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
+  (3) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
   when that period ends, and a credit card paid in full every month looks like debt;
-  (5) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
+  (4) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
   savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
   payday, payslips), the Pension page (`update_pension`), the savings plan's two buttons
@@ -257,17 +246,12 @@ in git and the CHANGELOG, not here.
   the UI can make has an MCP tool.
   Reads now also return the salary history for every year, a budget month's can-spend and each
   fixed expense's posting status, the asset projection, forecast scenario B, bands and FIRE, and
-  the whole bank sync log. One gap is left there: with `month`, `get_budget_summary`'s plan figures
-  (`totalFixedExpenses`, `monthlySavings`) still use today's fixed expenses for a recorded past
-  month, while its `canSpend` reads the month's snapshot. It was left so that change did not
-  also rework `budgetSummary`; to close it, give `budgetSummary` in `mcp/derive.ts` the
-  snapshot-aware view that `budgetMonth` in `mcp/deriveExtra.ts` uses, with a test.
-  **Why deferred**: each needs its own small change, and (2) and (4) add persisted state.
-  **Unblock**: (3) is a read-only addition to `mcp/derive.ts`; (1) needs a way to enter the
-  account type and deposits by hand; (2) and (4) need a plan picture; (5) is a check of each
-  other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**:
-  `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`, `mcp/tools/read.ts`,
-  `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
+  the whole bank sync log.
+  **Why deferred**: each needs its own small change, and (2) and (3) add persisted state.
+  **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) and (3) need a
+  plan picture; (4) is a check of each other UI edit dialog against `mcp/tools/write.ts`, with
+  tests. **Where**: `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`,
+  `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
 - **Run the monthly work on the server every morning.** `run_monthly_work` (MCP) does the work the
   app does when it is opened (categories, this month's automatic transfers, snapshots), but only
   when an assistant calls it. If nobody opens the app or asks, a month's transfers wait. **Why
@@ -281,15 +265,6 @@ in git and the CHANGELOG, not here.
 
 ## Tooling and infrastructure
 
-- **`formatMoney` review notes from #442.** (1) The fallback for a currency code Intl rejects
-  prints `XX1 2469135.78` with 2 decimals but `XX1 2,469,136` with 0. (2) `decimals: 2` means
-  "the currency's default" (JPY shows none), so a name such as `short: boolean` would read
-  truer. (3) The tests compare exact Intl strings (no-break space, U+2212), which an ICU change
-  in a Node upgrade can break. (4) A new `Intl.NumberFormat` is built for every value; the two
-  formatters could be built once per settings change. **Why deferred**: none is a bug a user
-  hits today. **Unblock**: (1) changes visible text, so it needs a yes; the rest are free to do.
-  **Where**: `formatMoney` in `src/lib/format.ts`, `src/lib/format.test.ts`, `money` in
-  `src/context/FinanceContext.tsx`.
 - **`typescript` 7 is blocked upstream.** `typescript-eslint` peers `typescript <6.1.0`.
   **Unblock**: a release widening it. **Where**: `package.json`.
 - **Dev-only audit alerts with no usable fix.** minimatch GHSA-g3hv-75wg-m249 is fixed only in
@@ -314,11 +289,6 @@ in git and the CHANGELOG, not here.
   because it would silently bypass the check for everyone. **Unblock**: a free way to sign, or the
   owner changing that decision. **Where**: `desktop/electron-builder.yml`,
   `desktop/build/entitlements.mac.plist`.
-- **The update notice ignores Homebrew.** A brew install still gets the new-version notice and the
-  offer to open the download page, when it should run `brew upgrade --cask headroom-finance`. **Why
-  deferred**: noted while documenting the move to brew; the app can't yet tell how it was installed.
-  **Unblock**: detect a brew install (for example the Caskroom) or mention the brew command in the
-  notice for everyone. **Where**: `desktop/update.js`, `desktop/main.js`.
 - **The update check only notifies.** Self-install needs both platforms signed, and macOS stays
   unsigned. **Where**:
   `desktop/update.js`, `desktop/main.js`.

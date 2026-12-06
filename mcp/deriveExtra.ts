@@ -10,9 +10,6 @@ import { myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { withLinkedPayments } from '../src/lib/debt';
 import { DEFAULT_GROWTH_RATES } from '../src/lib/appDefaults';
 import { osloMonthKey, yearOf } from '../src/lib/date';
-import { fixedExpensesForMonth } from '../src/lib/snapshots';
-import { savingsBase, savingsContributionTotal, savingsForMonth } from '../src/lib/savingsRate';
-import { planPaydownTotal } from '../src/lib/savingsAllocation';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { isOutlay, withoutOneOffs } from '../src/lib/segments';
 import { discretionarySpendForMonth, reconcile } from '../src/lib/envelopes';
@@ -24,9 +21,9 @@ import { EMPTY_SCENARIO, scenarioOver } from '../src/lib/forecastProjection';
 import { salaryMonthSeries, salaryYoyByYear, compByYear, hoursVsHourlyByYear } from '../src/lib/salaryHistory';
 import {
   budgetPlan,
-  effectiveIncome,
   forecast,
   incomeStats,
+  monthBudgetView,
   mortgageOwed,
   netWorth,
   savingsView,
@@ -56,38 +53,11 @@ const osloDayOfMonth = (d: Date = new Date()): number => Number(OSLO_DAY.format(
  * its envelope for the month. `todayDay` is today's day of the month in Oslo.
  */
 export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = osloMonthKey(), todayDay = osloDayOfMonth()) {
-  const snapshots = blob.balanceSnapshots ?? {};
   const live = blob.fixedExpenses ?? [];
-  const viewFixed = fixedExpensesForMonth(snapshots, live, monthKey, nowKey);
-  const fromSnapshot = monthKey < nowKey && snapshots[monthKey]?.fixedExpenses !== undefined;
-  const housingMode = blob.housingMode ?? 'first_buyer';
-  // A recorded month keeps the housing mode it had (FinanceContext `viewHousingMode`).
-  const viewHousingMode = monthKey < nowKey ? snapshots[monthKey]?.housingMode ?? housingMode : housingMode;
-
-  const income = effectiveIncome(blob, monthKey);
-  const pool = savingsBase(income, viewFixed);
-  const planPaydown = planPaydownTotal(blob.savingsAllocations, viewFixed, blob.debts ?? [], viewHousingMode);
-  const target = blob.savingsTargetPercent ?? 20;
-  const overrides = blob.savingsMonthOverrides ?? {};
-  const viewSavings = savingsForMonth(
-    {
-      savings: blob.savings ?? [],
-      savingsTargetPercent: target,
-      savingsMonthOverrides: overrides,
-      balanceSnapshots: snapshots,
-      fixedExpenses: live,
-      savingsAllocations: blob.savingsAllocations,
-      debts: blob.debts ?? [],
-      housingMode,
-      savingsAccounts: blob.assets.savingsAccounts ?? [],
-    },
-    monthKey, nowKey, income,
-  );
-  const contributions = savingsContributionTotal(viewSavings);
-  const totalFixed = viewFixed.reduce((s, e) => s + e.amount, 0) + contributions;
+  const { fixed: viewFixed, fromSnapshot, income, pool, planPaydown, target, monthSaving, contributions, totalFixed } =
+    monthBudgetView(blob, monthKey, nowKey);
   const { average, volatility } = incomeStats(blob, monthKey);
   // A month adjustment restated as the percent calcRecommendations takes (FinanceContext `monthSavingsTargetPercent`).
-  const monthSaving = overrides[monthKey];
   const targetPool = pool + planPaydown;
   const monthTargetPct = monthSaving === undefined
     ? target

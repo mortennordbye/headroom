@@ -54,6 +54,7 @@ const type = (input: HTMLInputElement, value: string) => act(() => {
 });
 
 beforeEach(() => {
+  ctx.dailyData = [day];
   ctx.dailyTransactions = [];
   ctx.setDailyTransactions.mockReset();
   host = document.createElement('div');
@@ -103,5 +104,17 @@ describe('TransactionLog', () => {
     createObjectURL.mockRestore();
 
     expect(csv.split('\n')[1]).toBe('2026-12-01,Tuesday,"Lunch","Mat ""ute""",120');
+  });
+
+  it('shows a 0 end balance in the non-negative colour when the period has no days', () => {
+    ctx.dailyData = [];
+    render();
+    click(translations.en.operationalLog);
+    const totals = [...document.querySelectorAll('span')].filter(el => el.textContent === 'kr 0' && el.className.includes('font-bold'));
+    expect(totals).toHaveLength(2);
+    for (const el of totals) {
+      expect(el.className).toContain('text-[var(--accent)]');
+      expect(el.className).not.toContain('text-[var(--negative)]');
+    }
   });
 });
