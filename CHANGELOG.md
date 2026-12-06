@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.38.0](https://github.com/mortennordbye/headroom/compare/v3.37.2...v3.38.0) (2026-12-06)
+
+
+### Features
+
+* let an envelope roll unused room into next month ([#527](https://github.com/mortennordbye/headroom/issues/527)) ([7800f79](https://github.com/mortennordbye/headroom/commit/7800f79c0f2c973bfe04805921ba789afecf5f97))
+
 ## [3.37.2](https://github.com/mortennordbye/headroom/compare/v3.37.1...v3.37.2) (2026-12-06)
 
 
