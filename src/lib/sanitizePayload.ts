@@ -93,6 +93,14 @@ const ARRAY_ITEM_SCHEMAS: Record<string, object> = {
   },
 };
 
+// Keys an array item must carry: an absent one is filled with this value (a
+// present but unparseable one is already zeroed by the 'zero' mode). The payoff
+// maths reads a debt's balance, rate and minPayment, so none may be missing;
+// creditLimit stays optional (absent = no credit frame).
+const ARRAY_ITEM_REQUIRED: Record<string, object> = {
+  debts: { balance: 0, rate: 0, minPayment: 0 },
+};
+
 // Schemas (default objects) for the nested numeric objects, keyed by their
 // payload field name. Passed in by the caller so this stays decoupled from the
 // context (no import cycle) — only the numeric-typed keys are coerced. `object`
@@ -145,7 +153,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     if (Array.isArray(out[key])) {
       out[key] = (out[key] as unknown[]).map((item) =>
         item && typeof item === 'object' && !Array.isArray(item)
-          ? coerceBySchema(item, schema, 'zero')
+          ? { ...ARRAY_ITEM_REQUIRED[key], ...coerceBySchema(item, schema, 'zero') }
           : item,
       );
     }
@@ -170,7 +178,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
         if (Array.isArray(s.debts)) {
           s.debts = (s.debts as unknown[]).map((item) =>
             item && typeof item === 'object' && !Array.isArray(item)
-              ? coerceBySchema(item, ARRAY_ITEM_SCHEMAS.debts, 'zero')
+              ? { ...ARRAY_ITEM_REQUIRED.debts, ...coerceBySchema(item, ARRAY_ITEM_SCHEMAS.debts, 'zero') }
               : item,
           );
         }
