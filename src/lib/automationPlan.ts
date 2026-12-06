@@ -64,6 +64,8 @@ export interface AutomationRulesInput {
   bonuses: BonusEntry[];
   overtime: OvertimeEntry[];
   departedPaydowns: Assets['departedPaydowns'];
+  /** The savings accounts that exist: a saving to one that is gone moves nothing. */
+  savingsAccounts?: Assets['savingsAccounts'];
   pensionRuleNames: PensionAccrualLabels;
 }
 
@@ -84,6 +86,7 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
     savingsBase(incomeFor(nowKey), i.fixedExpenses),
     i.savingsTargetPercent,
     livePaydown,
+    i.savingsAccounts,
   );
   // Adjusted months move their own amount, resolved against that month's income.
   const adjusted = Object.entries(i.savingsMonthOverrides).map(([m, kr]) => [m, resolveSavingsForMonth(
@@ -91,6 +94,8 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
     savingsBase(incomeFor(m), i.fixedExpenses),
     i.savingsTargetPercent,
     kr,
+    undefined,
+    i.savingsAccounts,
   )] as const);
   const savingRules: AutomationRule[] = postingSavings
     .map((sv, idx) => ({ sv, amountByMonth: adjusted.length

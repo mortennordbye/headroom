@@ -39,7 +39,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
   const {
     t, assets, formatCurrency, savings, viewFixedExpenses, effectiveIncome, savingsTargetPercent, planPaydown,
   } = useFinance();
-  const accounts = assets.savingsAccounts ?? [];
+  const accounts = useMemo(() => assets.savingsAccounts ?? [], [assets.savingsAccounts]);
   const targetOptions = [
     { v: 'bufferAccount', l: t.expenseDestination.buffer },
     { v: 'portfolio', l: t.expenseDestination.portfolio },
@@ -93,9 +93,9 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
     // A blank or garbage share moves nothing — say 0 rather than falling back on
     // the kroner stored underneath, which is only what it last resolved to.
     if (mode === 'percent' && !(typedPercent > 0)) return 0;
-    return resolveSavingsAmounts(draftRows, base, savingsTargetPercent, planPaydown)
+    return resolveSavingsAmounts(draftRows, base, savingsTargetPercent, planPaydown, accounts)
       .find(s => s.id === draftId)?.amount ?? 0;
-  }, [mode, typedAmount, typedPercent, draftRows, draftId, base, savingsTargetPercent, planPaydown]);
+  }, [mode, typedAmount, typedPercent, draftRows, draftId, base, savingsTargetPercent, planPaydown, accounts]);
 
   // Carry the current figure across when the unit changes: leaving kr for % takes
   // the share that keeps the same kroner moving, and coming back pins whatever

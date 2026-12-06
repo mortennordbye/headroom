@@ -17,6 +17,7 @@ const YearReviewPage: React.FC = () => {
     t, lang, formatCurrency,
     nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor,
     fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, netWorth,
+    assets,
   } = useFinance();
   const ty = t.yearReview;
   const dateLocale = dateFnsLocale(lang);
@@ -39,7 +40,7 @@ const YearReviewPage: React.FC = () => {
       incomeByMonth[m] = monthlyIncomes[m] ?? derivedNetMonthlyFor(m);
     }
     // Each month is reconciled against its own fixed expenses and savings, as CashflowChart does.
-    const savingsData = { savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode };
+    const savingsData = { savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode, savingsAccounts: assets.savingsAccounts ?? [] };
     const fixedFor = (month: string) => fixedExpensesForMonth(balanceSnapshots, fixedExpenses, month, nowMonthKey);
     const totalFor = (month: string) => fixedFor(month).reduce((sum, item) => sum + item.amount, 0);
     const cashflowSavings = {
@@ -52,7 +53,7 @@ const YearReviewPage: React.FC = () => {
       payslips, snapshots: balanceSnapshots, netWorthHistory,
       currentNetWorth: netWorth, nowMonthKey,
     });
-  }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, netWorth, nowMonthKey]);
+  }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, payslips, balanceSnapshots, netWorthHistory, netWorth, nowMonthKey]);
 
   const hasData = review.months.length > 0 && (review.totalIncome > 0 || review.totalSpending > 0);
   const monthLabel = (m: string) => format(new Date(`${m}-01T00:00:00`), 'MMM', { locale: dateLocale });

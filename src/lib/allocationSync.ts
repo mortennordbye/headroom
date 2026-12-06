@@ -3,9 +3,9 @@
 // is authoritative, but only for what it made: a saving or expense is matched
 // by its `allocationId` and nothing else, so a transfer set up by hand is never
 // rewritten.
-import type { FixedExpense, HousingMode, Saving } from '../context/FinanceContext';
+import type { FixedExpense, HousingMode, Saving, SavingsAccount } from '../context/FinanceContext';
 import {
-  destinationKey, governingRow, isCreatableRow, planPaydownRow, resolveAllocation,
+  destinationKey, governingRow, isCreatableRow, isMissingTarget, planPaydownRow, resolveAllocation,
   type AllocationPlan, type AllocationRow, type PaydownDebts, type SavingsAllocation,
 } from './savingsAllocation';
 import { unpaidStampMonths } from './automation';
@@ -45,7 +45,9 @@ const isPaydown = (a: Pick<SavingsAllocation, 'destinationKind'>) =>
  *
  * A paydown row the budget doesn't count as saving (its expense paused, its debt
  * revolving, or a mortgage a first-time buyer doesn't have) takes 0 kr of the target and is marked `excluded`, so a rest
- * row is the same amount here as the live transfer it resolves to.
+ * row is the same amount here as the live transfer it resolves to. So does a
+ * row whose debt (with `debts`) or savings account (with `savingsAccounts`) no
+ * longer exists: the runner moves nothing there.
  */
 export function sizeAllocation(
   allocations: SavingsAllocation[],
@@ -55,6 +57,7 @@ export function sizeAllocation(
   creating: ReadonlySet<string> = new Set(),
   debts?: PaydownDebts,
   housingMode?: HousingMode,
+  savingsAccounts?: readonly Pick<SavingsAccount, 'id'>[],
 ): AllocationSizing {
   const byId = new Map(allocations.map(a => [a.id, a]));
   const linked = new Set<string>();
@@ -70,6 +73,7 @@ export function sizeAllocation(
     }
   }
   const excludedAs = (a: SavingsAllocation): AllocationRow['excluded'] => {
+    if (isMissingTarget(a, { debts, savingsAccounts })) return 'missing';
     if (a.destinationKind === 'mortgage' && housingMode === 'first_buyer') return 'noMortgage';
     if (a.destinationKind === 'debt' && debts?.some(d => d.id === a.debtId && d.revolving)) return 'revolving';
     return paused.has(a.id) && !linked.has(a.id) ? 'paused' : undefined;
@@ -201,16 +205,20 @@ export function allocationSyncPlan(
 /**
  * What each destination already moves every month, from the month's savings
  * and expenses. It stops a second "create" duplicating a transfer, and lets
- * each plan row show what is running rather than only what is planned.
+ * each plan row show what is running rather than only what is planned. A
+ * transfer to a savings account or debt that no longer exists (with `lists`)
+ * moves nothing, so it isn't counted.
  */
 export function committedByDestination(
   savings: Saving[],
   fixedExpenses: FixedExpense[],
   housingMode: HousingMode,
+  lists: { debts?: PaydownDebts; savingsAccounts?: readonly Pick<SavingsAccount, 'id'>[] } = {},
 ): Map<string, number> {
   const m = new Map<string, number>();
   for (const sv of savings) {
     if (sv.paused) continue;
+    if (isMissingTarget(sv, lists)) continue;
     const k = destinationKey({ destinationKind: sv.destinationKind, savingsAccountId: sv.savingsAccountId });
     m.set(k, (m.get(k) ?? 0) + sv.amount);
   }
@@ -220,6 +228,7 @@ export function committedByDestination(
     if (!e.destinationKind || e.automationPaused) continue;
     // The runner posts nothing to a mortgage a first-time buyer doesn't have.
     if (e.destinationKind === 'mortgage' && housingMode === 'first_buyer') continue;
+    if (isMissingTarget({ destinationKind: e.destinationKind, debtId: e.debtId }, lists)) continue;
     const k = destinationKey({ destinationKind: e.destinationKind, debtId: e.debtId });
     m.set(k, (m.get(k) ?? 0) + e.amount);
   }

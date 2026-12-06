@@ -995,7 +995,8 @@ function resolveSavings(blob: ExportPayload, savings: Saving[], month: SavingsMo
     savings,
     savingsBase(month.income, fixed),
     blob.savingsTargetPercent ?? 20,
-    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts, blob.housingMode ?? 'first_buyer'),
+    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts ?? [], blob.housingMode ?? 'first_buyer'),
+    blob.assets.savingsAccounts ?? [],
   );
 }
 
@@ -1158,7 +1159,8 @@ export function setSavingsMonthOverride(
     savingsBase(month.income, fixed),
     blob.savingsTargetPercent ?? 20,
     next,
-    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts, blob.housingMode ?? 'first_buyer'),
+    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts ?? [], blob.housingMode ?? 'first_buyer'),
+    blob.assets.savingsAccounts ?? [],
   );
   const corrections: AutomationRule[] = [];
   const nowMoved: Record<string, number> = {};
@@ -1300,7 +1302,7 @@ export function updateSavingsAllocation(
     // expenses, the base target percent).
     const plan = sizeAllocation(
       blob.savingsAllocations ?? [], month.income, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
-      undefined, blob.debts, blob.housingMode ?? 'first_buyer',
+      undefined, blob.debts ?? [], blob.housingMode ?? 'first_buyer', blob.assets.savingsAccounts ?? [],
     ).plan;
     const row = plan.rows.find((r) => r.id === id);
     after.mode = args.mode;
@@ -2896,7 +2898,7 @@ export interface PlanTransferRow {
 
 const planSizing = (blob: ExportPayload, month: PlanMonth, creating?: ReadonlySet<string>) => sizeAllocation(
   blob.savingsAllocations ?? [], month.planIncome, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
-  creating, blob.debts, blob.housingMode ?? 'first_buyer',
+  creating, blob.debts ?? [], blob.housingMode ?? 'first_buyer', blob.assets.savingsAccounts ?? [],
 );
 
 /**
@@ -2921,12 +2923,13 @@ export function createPlanTransfers(
   const monthSavings = savingsForMonth({
     savings, savingsTargetPercent: blob.savingsTargetPercent ?? 20, savingsMonthOverrides: blob.savingsMonthOverrides ?? {},
     balanceSnapshots: blob.balanceSnapshots ?? {}, fixedExpenses: fixed, savingsAllocations: blob.savingsAllocations, debts, housingMode,
+    savingsAccounts: blob.assets.savingsAccounts ?? [],
   }, month.monthKey, month.monthKey, month.viewIncome);
   const creatable = creatableRows(
     plan,
     (blob.assets.savingsAccounts ?? []).map((s) => s.id),
     debts.filter((d) => !d.revolving).map((d) => d.id),
-    committedByDestination(monthSavings, fixed, housingMode),
+    committedByDestination(monthSavings, fixed, housingMode, { debts, savingsAccounts: blob.assets.savingsAccounts ?? [] }),
   );
   if (creatable.length === 0) throw new Error('every plan row already has a transfer (or none has a valid target and an amount above 0)');
   const t = blob.lang === 'en' ? translations.en : translations.nb;

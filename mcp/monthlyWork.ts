@@ -51,6 +51,7 @@ export function automationInputs(blob: ExportPayload, month: string): { rules: A
     bonuses: blob.bonuses ?? [],
     overtime: blob.overtime ?? [],
     departedPaydowns: blob.assets.departedPaydowns,
+    savingsAccounts: blob.assets.savingsAccounts ?? [],
     pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
   });
   // The stored blob is not sanitized here, so a missing balance or rate counts as 0.

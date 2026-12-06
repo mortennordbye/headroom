@@ -37,9 +37,11 @@ export interface AllocationRow extends SavingsAllocation {
   amount: number;
   /** A loan paydown row that is not counted as saving: its expense is paused,
    *  its debt is revolving, or it pays a mortgage a first-time buyer doesn't
-   *  have (`planPaydownRow`). It takes nothing from the target (`amount` 0), so
-   *  the other rows split it as the budget does. */
-  excluded?: 'paused' | 'revolving' | 'noMortgage';
+   *  have (`planPaydownRow`). Or any row whose savings account or debt no
+   *  longer exists ('missing'): the runner moves nothing there. It takes
+   *  nothing from the target (`amount` 0), so the other rows split it as the
+   *  budget does. */
+  excluded?: 'paused' | 'revolving' | 'noMortgage' | 'missing';
 }
 
 /**
@@ -200,13 +202,29 @@ export function governingRow<R extends SavingsAllocation>(
 export type PaydownDebts = readonly Pick<Debt, 'id' | 'revolving'>[] | undefined;
 
 /**
+ * Whether a target's savings account or debt is gone (deleted, or never set).
+ * The automation runner posts nothing to it. Unknown when the list it would be
+ * looked up in isn't given, so that reads as not missing.
+ */
+export function isMissingTarget(
+  d: Pick<SavingsAllocation, 'destinationKind' | 'savingsAccountId' | 'debtId'>,
+  lists: { debts?: PaydownDebts; savingsAccounts?: readonly Pick<SavingsAccount, 'id'>[] },
+): boolean {
+  if (d.destinationKind === 'debt') return !!lists.debts && !lists.debts.some(x => x.id === d.debtId);
+  if (d.destinationKind === 'savingsAccount') {
+    return !!lists.savingsAccounts && !lists.savingsAccounts.some(x => x.id === d.savingsAccountId);
+  }
+  return false;
+}
+
+/**
  * The row an expense pays down a loan for, when it counts as the plan's saving:
  * its row still governs it (`governingRow`), it isn't paused (a paused expense
  * moves nothing onto the loan, as `withLinkedPayments` and
  * `monthlyPaydownPrincipal` read it), it doesn't pay a revolving debt (a
  * balance cleared every month is spending, never principal), and it doesn't pay
- * the mortgage of a first-time buyer (there is none, so the automation runner
- * posts nothing).
+ * the mortgage of a first-time buyer or a debt that no longer exists (there is
+ * none, so the automation runner posts nothing).
  */
 export function planPaydownRow<R extends SavingsAllocation>(
   e: LinkedExpense, byId: ReadonlyMap<string, R>, debts?: PaydownDebts, housingMode?: HousingMode,
@@ -214,6 +232,7 @@ export function planPaydownRow<R extends SavingsAllocation>(
   if (e.automationPaused) return undefined;
   if (e.destinationKind === 'mortgage' && housingMode === 'first_buyer') return undefined;
   if (e.destinationKind === 'debt' && debts?.some(d => d.id === e.debtId && d.revolving)) return undefined;
+  if (e.destinationKind && isMissingTarget({ destinationKind: e.destinationKind, debtId: e.debtId }, { debts })) return undefined;
   return governingRow(e, byId);
 }
 
@@ -266,6 +285,7 @@ export interface AllocationTargetOption {
  * value encodes both kind and target id (`destinationKey`). A used BSU, a
  * first-time buyer's mortgage and a revolving debt are kept only while a row
  * still points at them, marked invalid, so the select shows the real target.
+ * A target that no longer exists gets its option per row (`withMissingTarget`).
  */
 export function allocationTargetOptions(
   t: Pick<Translations, 'expenseDestination' | 'savingsAllocation'>,
@@ -299,4 +319,34 @@ export function allocationTargetOptions(
         invalid: !!debt.revolving,
       })),
   ];
+}
+
+/**
+ * `options` plus a disabled one for `key` when none has it: a stored target
+ * whose savings account or debt is gone. Without it the select would show the
+ * first option as if that were the target, and a save could move onto it.
+ * Added per select, so only the row that points there lists it.
+ */
+export function withMissingTarget(
+  options: AllocationTargetOption[], key: string | undefined, label: string,
+): AllocationTargetOption[] {
+  return !key || options.some(o => o.v === key) ? options : [...options, { v: key, l: label, invalid: true }];
+}
+
+/**
+ * The loans a paydown expense can pay, for the expense dialog, as
+ * `destinationKey` values. `stored` is the expense's current target: a
+ * first-time buyer's mortgage, or a debt that is gone, keeps a disabled option
+ * so the select shows it and a save leaves it as it is.
+ */
+export function paydownTargetOptions(
+  t: Pick<Translations, 'expenseDestination'>,
+  d: { debts: Pick<Debt, 'id' | 'name'>[]; housingMode: HousingMode; stored?: string },
+): AllocationTargetOption[] {
+  const mortgage = t.expenseDestination.mortgagePayment;
+  return withMissingTarget([
+    ...(d.housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: mortgage }]
+      : d.stored === 'mortgage' ? [{ v: 'mortgage', l: t.expenseDestination.mortgageFirstBuyer, invalid: true }] : []),
+    ...d.debts.map(debt => ({ v: `debt:${debt.id}`, l: `${t.expenseDestination.debt}: ${debt.name}` })),
+  ], d.stored, t.expenseDestination.targetMissing);
 }

@@ -1705,6 +1705,15 @@ describe('savings allocations mirror the allocation panel', () => {
     expect(blob.savingsAllocations[0]).toEqual({ id: 'a9', percent: 10, mode: 'percent', amount: 500, destinationKind: 'debt', debtId: 'd2' });
   });
 
+  it('a row whose savings account is gone takes nothing, so switching it pins no kroner', () => {
+    const blob = fresh();
+    blob.assets.savingsAccounts = [];
+    blob.savingsAllocations = [blob.savingsAllocations![0], { ...blob.savingsAllocations![1], percent: 7, mode: 'rest' }];
+    // Counted, the rest row would take 3 865 kr and switch to 40 %.
+    updateSavingsAllocation(blob, { id: 'a2', mode: 'percent' }, JUNE_MONTH);
+    expect(blob.savingsAllocations[1]).toEqual({ id: 'a2', percent: 7, mode: 'percent', destinationKind: 'savingsAccount', savingsAccountId: 's1' });
+  });
+
   it('leaving mode amount drops the kroner and keeps the stored percent', () => {
     const blob = fresh();
     updateSavingsAllocation(blob, { id: 'a1', mode: 'amount', amount: 3000 }, JUNE_MONTH);

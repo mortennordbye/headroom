@@ -1,11 +1,14 @@
 // Trailing savings-rate health, derived from the same `monthlyCashflow` rows
 // that feed SavingsRateChart. Pure + unit-tested so the Budget page can flag a
 // slipping rate without re-deriving the money math in a component.
-import type { BalanceSnapshot, FixedExpense, Saving, HousingMode } from '../context/FinanceContext';
+import type { BalanceSnapshot, FixedExpense, Saving, SavingsAccount, HousingMode } from '../context/FinanceContext';
 import { feriepengerMonthlyNet, type FeriepengerConfig } from './feriepenger';
 import { fixedExpensesForMonth } from './snapshots';
 import { planMonthlySavingFor } from './calculations';
-import { planPaydownTotal, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
+import { isMissingTarget, planPaydownTotal, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
+
+/** The savings accounts a transfer can still reach (`isMissingTarget`). */
+type AccountIds = readonly Pick<SavingsAccount, 'id'>[];
 
 /** Finite-and-non-negative guard against a hand-edited undefined/NaN amount. */
 const amount = (n: number | undefined): number => (Number.isFinite(n) ? Math.max(0, n as number) : 0);
@@ -89,26 +92,35 @@ export function savingsTargetAmount(base: number, savingsTargetPercent: number):
  * saving, so they are out of the spending the target is a share of and they
  * already fill part of it: a 'rest' row takes what is left after them too. A
  * '%' row stays a share of `base`, the pool it was activated against.
+ *
+ * With `savingsAccounts`, a transfer to an account that no longer exists
+ * resolves to 0 kr: the runner moves nothing there, so it is no saving and
+ * claims nothing of the target a 'rest' row splits.
  */
 export function resolveSavingsAmounts(
   savings: Saving[],
   base: number,
   savingsTargetPercent: number,
   paydown: number = 0,
+  savingsAccounts?: AccountIds,
 ): Saving[] {
   const paid = amount(paydown);
-  return resolveAgainstTarget(savings, base, Math.max(0, savingsTargetAmount(base + paid, savingsTargetPercent) - paid));
+  return resolveAgainstTarget(
+    savings, base, Math.max(0, savingsTargetAmount(base + paid, savingsTargetPercent) - paid), savingsAccounts);
 }
 
-function resolveAgainstTarget(savings: Saving[], base: number, target: number): Saving[] {
+function resolveAgainstTarget(savings: Saving[], base: number, target: number, savingsAccounts?: AccountIds): Saving[] {
+  const gone = (s: Saving) => isMissingTarget(s, { savingsAccounts });
+  const anyGone = !!savingsAccounts && savings.some(gone);
   const hasPercent = savings.some(s => isPercentSavings(s));
   // A paused rest row moves nothing, so it takes no share of the pool.
-  const restCount = savings.reduce((n, s) => (isRestSavings(s) && !s.paused ? n + 1 : n), 0);
-  if (!hasPercent && restCount === 0) return savings;
+  const restCount = savings.reduce((n, s) => (isRestSavings(s) && !s.paused && !gone(s) ? n + 1 : n), 0);
+  if (!hasPercent && restCount === 0 && !anyGone) return savings;
   const resolved = savings.map(s =>
-    isPercentSavings(s)
-      ? { ...s, amount: Math.round((Math.max(0, base) * (s.percent as number)) / 100) }
-      : s,
+    gone(s) ? { ...s, amount: 0 }
+      : isPercentSavings(s)
+        ? { ...s, amount: Math.round((Math.max(0, base) * (s.percent as number)) / 100) }
+        : s,
   );
   if (restCount === 0) return resolved;
   // What the other savings already claim of the target — percentages resolved
@@ -125,7 +137,7 @@ function resolveAgainstTarget(savings: Saving[], base: number, target: number): 
   // asking for "the rest" get half each. Same rule as resolveAllocation.
   const each = Math.floor(pool / restCount);
   let extra = pool - each * restCount;
-  return resolved.map(s => (isRestSavings(s) && !s.paused ? { ...s, amount: each + (extra-- > 0 ? 1 : 0) } : s));
+  return resolved.map(s => (isRestSavings(s) && !s.paused && !gone(s) ? { ...s, amount: each + (extra-- > 0 ? 1 : 0) } : s));
 }
 
 /**
@@ -163,6 +175,7 @@ export function draftSavingsRows(
  *
  * The adjustment is what the savings TRANSFERS move. The plan's loan paydowns
  * are fixed expenses an adjustment never cuts, so they come on top of it.
+ * `savingsAccounts` as in `resolveSavingsAmounts`.
  */
 export function resolveSavingsForMonth(
   savings: Saving[],
@@ -170,10 +183,11 @@ export function resolveSavingsForMonth(
   savingsTargetPercent: number,
   monthSaving: number | undefined,
   paydown: number = 0,
+  savingsAccounts?: AccountIds,
 ): Saving[] {
-  if (monthSaving === undefined) return resolveSavingsAmounts(savings, base, savingsTargetPercent, paydown);
+  if (monthSaving === undefined) return resolveSavingsAmounts(savings, base, savingsTargetPercent, paydown, savingsAccounts);
   const target = amount(Math.round(monthSaving));
-  return capSavingsToTotal(resolveAgainstTarget(savings, base, target), target);
+  return capSavingsToTotal(resolveAgainstTarget(savings, base, target, savingsAccounts), target);
 }
 
 /**
@@ -206,6 +220,8 @@ export interface MonthSavingsInput {
   debts?: PaydownDebts;
   /** So a first-time buyer's mortgage paydown stays spending (`planPaydownRow`). */
   housingMode: HousingMode;
+  /** So a transfer to an account that is gone moves nothing (`resolveSavingsAmounts`). */
+  savingsAccounts?: AccountIds;
 }
 
 /**
@@ -229,7 +245,7 @@ export function savingsForMonth(
   }
   const fixed = fixedExpensesForMonth(data.balanceSnapshots, data.fixedExpenses, monthKey, nowKey);
   return resolveSavingsForMonth(data.savings, savingsBase(income, fixed), data.savingsTargetPercent, monthSaving,
-    planPaydownTotal(data.savingsAllocations, fixed, data.debts, data.housingMode));
+    planPaydownTotal(data.savingsAllocations, fixed, data.debts, data.housingMode), data.savingsAccounts);
 }
 
 /** What `monthKey` moved into savings: the total of `savingsForMonth`. */
