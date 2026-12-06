@@ -16,6 +16,8 @@ export interface MappedTransaction {
   // or another identifier the bank uses, whitespace removed.
   accountNumber?: string;
   counterpartyAccountNumber?: string;
+  // The account's ISO 20022 cash account type (CACC, SVGS, LOAN, CARD, ...), when known.
+  accountType?: string;
   // Categories are assigned client-side; the server only carries them forward
   // across a re-sync (see mergeTransactions).
   category?: string;
@@ -41,6 +43,7 @@ export interface MapOptions {
   bank?: string;
   accountName?: string;
   accountNumber?: string;
+  accountType?: string;
 }
 
 export const EB_ID_PREFIX: string;
@@ -61,6 +64,7 @@ export function connectionPrefixes(): string[];
 export function lastSyncAgeMs(nowMs?: number): number;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function normalizeAccount(a: any): { uid?: string; name?: string; product?: string; currency?: string; iban?: string; cash_account_type?: string };
+export function stampAccountTypes(txs: MappedTransaction[], types: Record<string, string>): MappedTransaction[];
 export function carryAccountKeys<T extends { uid?: string; iban?: string; key_uid?: string }>(prevAccounts: T[] | undefined, nextAccounts: T[]): T[];
 
 export function getAspsps(): Promise<{ name: string; country?: string; logo: string | null }[]>;
@@ -70,7 +74,7 @@ export function finishLink(code: string, state: string): Promise<{ accounts: num
 export function getStatus(): Record<string, any>;
 export function isFreshPending(mtimeMs: number, now?: number): boolean;
 export interface SyncedConnection { connectionId: string; sessionId: string; complete: boolean }
-export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[] }>;
+export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[]; accountTypes: Record<string, string> }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function recordSync(outcome?: { ok?: boolean; synced?: SyncedConnection[]; [k: string]: any }): void;
 export function removeConnection(id: string): { removed: number };

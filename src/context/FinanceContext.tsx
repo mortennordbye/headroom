@@ -304,6 +304,12 @@ export interface DailyTransaction {
   accountNumber?: string;
   counterpartyAccountNumber?: string;
   /**
+   * The bank account's ISO 20022 type from bank sync (CACC, SVGS, LOAN, CARD,
+   * ...). A payment into a LOAN account never pairs as an internal transfer
+   * (src/lib/transfers.ts). Absent when the bank doesn't say, and on manual rows.
+   */
+  accountType?: string;
+  /**
    * How `category` was set. 'auto' = the rule engine; 'manual' = a user edit.
    * Manual labels are never overwritten by re-sync or re-categorization.
    * Missing on legacy rows — treat as 'auto'.

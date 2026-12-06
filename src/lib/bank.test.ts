@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 // The Enable Banking mapping lives in the CommonJS server engine (server/bank.js)
 // so it ships in the production image; it's tested here via Vitest.
-import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, normalizeAccount, carryAccountKeys } from '../../server/bank.js';
+import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, normalizeAccount, carryAccountKeys, stampAccountTypes } from '../../server/bank.js';
 import type { MappedTransaction } from '../../server/bank';
 import { dedupeBankTransactions } from './bankDedup';
 import type { DailyTransaction } from '../context/FinanceContext';
@@ -89,6 +89,11 @@ describe('mapEBTransaction', () => {
     const r = mapEBTransaction(tx());
     expect(r.accountNumber).toBeUndefined();
     expect(r.counterpartyAccountNumber).toBeUndefined();
+  });
+
+  it('stamps the account type from the map options, and omits it when unknown', () => {
+    expect(mapEBTransaction(tx(), { accountType: 'LOAN' }).accountType).toBe('LOAN');
+    expect(mapEBTransaction(tx())).not.toHaveProperty('accountType');
   });
 
   it('omits merchant/mcc when the feed does not carry them', () => {
@@ -559,5 +564,25 @@ describe('carryAccountKeys', () => {
 
   it('handles no previous accounts', () => {
     expect(carryAccountKeys(undefined, [{ uid: 'b', iban: 'NO1' }])).toEqual([{ uid: 'b', iban: 'NO1' }]);
+  });
+});
+
+describe('stampAccountTypes', () => {
+  const row = (o: Partial<MappedTransaction>): MappedTransaction => ({ id: 'x', date: '2026-07-05', description: 'x', amount: 1, kind: 'expense', ...o });
+
+  it('fills the type on rows of a known account that carry none', () => {
+    const out = stampAccountTypes([row({ id: 'a', account: 'k:loan' }), row({ id: 'b', account: 'k:chk' })], { 'k:loan': 'LOAN' });
+    expect(out.map((r) => r.accountType)).toEqual(['LOAN', undefined]);
+  });
+
+  it('keeps a type the row already has, and leaves manual rows alone', () => {
+    const out = stampAccountTypes([row({ id: 'a', account: 'k:1', accountType: 'CACC' }), row({ id: 'b' })], { 'k:1': 'LOAN' });
+    expect(out.map((r) => r.accountType)).toEqual(['CACC', undefined]);
+  });
+
+  it('returns the rows as they are when no type is known', () => {
+    const rows = [row({ account: 'k:1' })];
+    expect(stampAccountTypes(rows, {})).toBe(rows);
+    expect(stampAccountTypes(rows, undefined as unknown as Record<string, string>)).toBe(rows);
   });
 });
