@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.36.12](https://github.com/mortennordbye/headroom/compare/v3.36.11...v3.36.12) (2026-12-06)
+
+
+### Bug Fixes
+
+* count NAV's holiday-pay refund on parental leave with full pay ([#517](https://github.com/mortennordbye/headroom/issues/517)) ([299ae67](https://github.com/mortennordbye/headroom/commit/299ae676512c4fa43d65dec9b107ba5bfeb19643))
+* keep saving apart from spending in the year review ([#519](https://github.com/mortennordbye/headroom/issues/519)) ([848caca](https://github.com/mortennordbye/headroom/commit/848caca4e5688e842a166bd72a5b5d9c3bd83287))
+
 ## [3.36.11](https://github.com/mortennordbye/headroom/compare/v3.36.10...v3.36.11) (2026-12-06)
 
 
