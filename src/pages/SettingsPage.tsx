@@ -43,6 +43,7 @@ import {
 import { summarizeExport, totalRecords, type SummaryItem } from '../lib/exportSummary';
 import { IMPORT_SECTIONS, filterPayloadToSections, type ImportSectionKey } from '../lib/importSections';
 import { formatBytes } from '../lib/format';
+import { downloadBlob } from '../lib/download';
 import { NAV_GROUPS, ALWAYS_VISIBLE_NAV } from '../components/navItems';
 import { ToggleRow } from '../components/ui/ToggleRow';
 import { Card } from '../components/ui/Card';
@@ -201,12 +202,7 @@ export default function SettingsPage() {
       currentMonth: format(currentMonth, 'yyyy-MM'),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, filename);
   };
 
   // Auto-save a timestamped copy of the current data right before a destructive

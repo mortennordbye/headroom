@@ -14,7 +14,8 @@ import { buildMatchHaystack, normalizeMatchText } from '../../lib/text';
 import { parsePositiveNumber } from '../../lib/validators';
 import { categoryMeta, isCategoryKey, CATEGORIES, type CategoryKey } from '../../lib/categories';
 import { envelopeKeyForTx } from '../../lib/envelopes';
-import { sumLedgerSpent } from '../../lib/spentTotals';
+import { sumLedgerSpent, endPeriodBalance } from '../../lib/spentTotals';
+import { downloadBlob } from '../../lib/download';
 import { isOneOff, isOutlay, oneOffSpend } from '../../lib/segments';
 import { CHART } from '../../lib/chartColors';
 
@@ -218,17 +219,13 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
 
     const csv = [header, ...rows].map(r => r.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = scope === 'all' ? 'budget-all.csv' : `budget-${monthStr}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, scope === 'all' ? 'budget-all.csv' : `budget-${monthStr}.csv`);
   };
 
   // Raw ledger total (envelope-covered included) — the Dashboard deliberately
   // shows discretionary spend instead; see src/lib/spentTotals.ts.
   const totalSpentThisMonth = sumLedgerSpent(dailyData);
+  const endBalance = endPeriodBalance(dailyData);
   // One-offs sit outside the running balance; shown as their own line under it.
   const oneOffThisMonth = oneOffSpend(dailyData.flatMap(d => d.transactions).filter(tx => !internalTransferIds.has(tx.id)));
 
@@ -462,8 +459,8 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
           <div className="p-4 flex justify-between items-center bg-[var(--bg-raised)]">
             <SectionLabel>{t.endPeriodSurplus}</SectionLabel>
             <div className="text-right">
-              <span className={`text-[15px] font-bold font-mono ${dailyData[dailyData.length - 1]?.balance >= 0 ? 'text-[var(--accent)]' : 'text-[var(--negative)]'}`}>
-                {formatCurrency(dailyData[dailyData.length - 1]?.balance || 0)}
+              <span className={`text-[15px] font-bold font-mono ${endBalance >= 0 ? 'text-[var(--accent)]' : 'text-[var(--negative)]'}`}>
+                {formatCurrency(endBalance)}
               </span>
               {oneOffThisMonth > 0 && (
                 <div className="text-[11px] font-mono text-[var(--text-3)] mt-0.5">{t.budgetPage.oneOffTotal.replace('{amount}', formatCurrency(oneOffThisMonth))}</div>
@@ -573,8 +570,8 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                 </td>
                 <td className="px-7 py-5 text-right">
                   <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--text-2)]">{t.endPeriodSurplus}</div>
-                  <span className={`mt-1 inline-block text-xl font-bold font-mono ${dailyData[dailyData.length - 1]?.balance >= 0 ? 'text-[var(--accent)]' : 'text-[var(--negative)]'}`}>
-                    {formatCurrency(dailyData[dailyData.length - 1]?.balance || 0)}
+                  <span className={`mt-1 inline-block text-xl font-bold font-mono ${endBalance >= 0 ? 'text-[var(--accent)]' : 'text-[var(--negative)]'}`}>
+                    {formatCurrency(endBalance)}
                   </span>
                 </td>
               </tr>
