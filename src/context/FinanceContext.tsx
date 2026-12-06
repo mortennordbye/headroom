@@ -225,6 +225,14 @@ export interface Saving {
    *  job and self-removes. Presence marks a "buffer builder"; once
    *  `assets.bufferAccount` reaches it, the saving is deleted automatically. */
   bufferTargetAmount?: number;
+  /**
+   * The destination's account number as `parseAccountNumber` gives it: 11
+   * digits, or a foreign IBAN. When set, the cashflow and year review match
+   * this saving to the imported outgoing rows whose `counterpartyAccountNumber`
+   * is this account (savingsMatch.ts), with no name or amount check; rows
+   * without a counterparty number still match by name. Absent = by name only.
+   */
+  accountNumber?: string;
 }
 
 // Non-mortgage debts (studielån, forbrukslån, kredittkort, …). Modeled separately

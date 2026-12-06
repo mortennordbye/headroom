@@ -1033,6 +1033,10 @@ export const translations = {
       restModeHint: 'Resten av sparemålet når de andre sparepostene har fått sitt – {amount} denne måneden.',
       explain: 'Hver måned flyttes {amount} til {target}. Første gang neste måned – saldoen vokser av seg selv.',
       pauseHint: 'Sparingen telles ikke med i budsjettet og slutter å flytte saldoen, så beløpet blir tilgjengelig å bruke. Når du starter den igjen, fortsetter den fra inneværende måned – månedene i pausen tas ikke igjen.',
+      accountNumberLabel: 'Kontonummer (valgfritt)',
+      accountNumberHint: 'Kontoen pengene går til. Betalinger fra en tilkoblet konto til dette nummeret telles da som sparing, ikke som forbruk, også når beløpet avviker fra planen. Det trengs mest når sparekontoen ikke er tilkoblet: flytt mellom to tilkoblede kontoer regnes allerede som overføring.',
+      accountNumberInvalid: 'Kontonummeret er ikke gyldig. Skriv et norsk kontonummer med 11 siffer (for eksempel 1234.56.78903) eller et IBAN.',
+      accountNumberUse: 'Bruk {number} fra {account}',
       save: 'Lagre sparing',
     },
     settings: {
@@ -4064,6 +4068,10 @@ export const translations = {
       restModeHint: 'Whatever is left of the savings target once the other savings have taken their share — {amount} this month.',
       explain: 'Each month {amount} moves to {target}. Starting next month — the balance grows on its own.',
       pauseHint: 'The saving is left out of your budget and stops moving the balance, so the amount becomes free to spend. When you start it again it resumes from the current month — the paused months are not caught up.',
+      accountNumberLabel: 'Account number (optional)',
+      accountNumberHint: 'The account the money goes to. Payments from a connected account to this number then count as saving, not spending, also when the amount differs from the plan. It matters most when the savings account is not connected: moves between two connected accounts already count as transfers.',
+      accountNumberInvalid: 'This account number is not valid. Enter a Norwegian account number with 11 digits (for example 1234.56.78903) or an IBAN.',
+      accountNumberUse: 'Use {number} from {account}',
       save: 'Save',
     },
     settings: {
