@@ -35,8 +35,8 @@ import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../
 import type { PayslipReimbursement } from '../lib/payslip/types';
 import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
-import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, type Reconciliation } from '../lib/envelopes';
-import { fixedExpensesForMonth } from '../lib/snapshots';
+import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
+import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
@@ -110,6 +110,13 @@ export interface FixedExpense {
    * broad category. When set, it takes priority over `category` for matching.
    */
   match?: string;
+  /**
+   * Envelope rollover ("Overfør ubrukt"), off when absent. When on, room this
+   * envelope did not use last month adds to this month's room; overspending is
+   * not carried (see `envelopeCarryIn` in src/lib/envelopes.ts). Only means
+   * something together with `category` or `match`.
+   */
+  rollover?: boolean;
   /**
    * Optional paydown destination. When set, this recurring expense pays down the
    * mortgage or a debt by the principal portion every month (amortization-aware,
@@ -2380,26 +2387,53 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // reserved up front (in totalFixedExpenses) AND their real transactions draw the
   // envelope down instead of hitting the daily budget a second time. Single source
   // of truth shared with the budget UI and charts (src/lib/envelopes.ts).
+  // Rollover envelopes bring last month's unused room in (src/lib/envelopes.ts
+  // `envelopeCarryIn`), read from the recorded months only. Empty when no
+  // envelope rolls over, so nothing changes until the user turns it on.
+  // The chain reads only the finished months' fixed-expense lists. Their text is
+  // the memo key, so the live capture of the current month's snapshot (which
+  // replaces `balanceSnapshots` whenever a balance moves) does not rerun it.
+  const recordedFixedKey = useMemo(() => {
+    const nowKey = currentMonthKey();
+    const lists: Record<string, FixedExpense[]> = {};
+    for (const m of Object.keys(balanceSnapshots)) {
+      const list = recordedFixedExpenses(balanceSnapshots, m, nowKey);
+      if (list) lists[m] = list;
+    }
+    return stableStringify(lists);
+  }, [balanceSnapshots]);
+  const recordedFixed = useMemo(() => {
+    const lists = JSON.parse(recordedFixedKey) as Record<string, FixedExpense[]>;
+    return (m: string) => lists[m];
+  }, [recordedFixedKey]);
+  const envelopeChain = useMemo(
+    () => envelopeCarryIn(budgetTransactions, viewFixedExpenses, monthKey, recordedFixed),
+    [budgetTransactions, viewFixedExpenses, monthKey, recordedFixed],
+  );
+  const envelopeCarry = envelopeChain.carry;
   const reconciliation = useMemo(
-    () => reconcile(viewFixedExpenses, budgetTransactions, monthKey),
-    [viewFixedExpenses, budgetTransactions, monthKey],
+    () => reconcile(viewFixedExpenses, budgetTransactions, monthKey, envelopeCarry),
+    [viewFixedExpenses, budgetTransactions, monthKey, envelopeCarry],
   );
 
   // Both sides of the "vs last month" chip, measured identically: income and
   // internal transfers excluded, envelope-covered spend excluded — only
   // discretionary spend counts, so the chip compares like with like instead of
   // counting salary deposits or own-account moves as spending.
+  // A recorded month before reuses the chain's reconciliation (with its own carry).
   const prevMonthSpending = useMemo(
-    () => discretionarySpendForMonth(
-      budgetTransactions,
-      fixedExpensesForMonth(balanceSnapshots, fixedExpenses, prevMonthKey, currentMonthKey()),
-      prevMonthKey,
-    ),
-    [budgetTransactions, balanceSnapshots, fixedExpenses, prevMonthKey],
+    () => (envelopeChain.prevRec
+      ? discretionarySpendFromReconciliation(envelopeChain.prevRec, budgetTransactions, prevMonthKey)
+      : discretionarySpendForMonth(
+        budgetTransactions,
+        fixedExpensesForMonth(balanceSnapshots, fixedExpenses, prevMonthKey, currentMonthKey()),
+        prevMonthKey,
+      )),
+    [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, prevMonthKey],
   );
   const currentMonthSpending = useMemo(
-    () => discretionarySpendForMonth(budgetTransactions, viewFixedExpenses, monthKey),
-    [budgetTransactions, viewFixedExpenses, monthKey],
+    () => discretionarySpendForMonth(budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry),
+    [budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry],
   );
 
   // Per-account view (Budget page only, not persisted). Accounts are grouped by

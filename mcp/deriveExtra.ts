@@ -12,7 +12,8 @@ import { DEFAULT_GROWTH_RATES } from '../src/lib/appDefaults';
 import { osloMonthKey, yearOf } from '../src/lib/date';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { isOutlay, withoutOneOffs } from '../src/lib/segments';
-import { discretionarySpendForMonth, reconcile } from '../src/lib/envelopes';
+import { discretionarySpendForMonth, envelopeCarryIn, reconcile } from '../src/lib/envelopes';
+import { recordedFixedExpenses } from '../src/lib/snapshots';
 import { postingStatus } from '../src/lib/postingStatus';
 import { assetGrowthProjection } from '../src/lib/assetProjection';
 import { forecastBands } from '../src/lib/scenarioBands';
@@ -51,7 +52,9 @@ const osloDayOfMonth = (d: Date = new Date()): number => Number(OSLO_DAY.format(
  * month that is over. Each fixed expense gets its posting status
  * (src/lib/postingStatus.ts) from today's destination, pause switch and stamp,
  * also for a recorded month, and, when linked to a category or match pattern,
- * its envelope for the month. `todayDay` is today's day of the month in Oslo.
+ * its envelope for the month: a rollover envelope's room includes what it
+ * `carried` in from last month (FinanceContext `envelopeCarry`), and so does the
+ * envelope-aware `spentSoFar`. `todayDay` is today's day of the month in Oslo.
  */
 export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = osloMonthKey(), todayDay = osloDayOfMonth()) {
   const live = blob.fixedExpenses ?? [];
@@ -69,8 +72,10 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   const txs = blob.dailyTransactions ?? [];
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
   const budgetTx = withoutOneOffs(txs.filter((tx) => !excluded.has(tx.id) && !isOutlay(tx)));
-  const spent = discretionarySpendForMonth(budgetTx, viewFixed, monthKey);
-  const rec = reconcile(viewFixed, budgetTx, monthKey);
+  const snapshots = blob.balanceSnapshots ?? {};
+  const { carry } = envelopeCarryIn(budgetTx, viewFixed, monthKey, (m) => recordedFixedExpenses(snapshots, m, nowKey));
+  const spent = discretionarySpendForMonth(budgetTx, viewFixed, monthKey, carry);
+  const rec = reconcile(viewFixed, budgetTx, monthKey, carry);
   const [y, m] = monthKey.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
   const canSpend = round(plan.recommendedSpending);
@@ -104,7 +109,7 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
         startsMonth: posting.startsMonth,
         lastPostedMonth: stamp.lastPostedMonth ?? null,
         envelope: env
-          ? { budgeted: round(env.budgeted), spent: round(env.actual), left: round(env.remaining), status: env.status, shared: env.expenseIds.length > 1 }
+          ? { budgeted: round(env.budgeted), carried: round(env.carried), spent: round(env.actual), left: round(env.remaining), status: env.status, shared: env.expenseIds.length > 1 }
           : null,
       };
     }),

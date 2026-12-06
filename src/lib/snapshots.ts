@@ -22,6 +22,21 @@ export function nearestSnapshot(
 }
 
 /**
+ * The fixed expenses a finished month recorded: a past month's captured copy,
+ * else undefined (the current month is not over, and a future month or a past
+ * month without a snapshot has no record). The envelope rollover chain
+ * (`envelopeCarryIn`) reads only these, so it never carries room from a month
+ * nobody recorded, and nothing carries into a month after the current one.
+ */
+export function recordedFixedExpenses(
+  snapshots: Record<string, BalanceSnapshot>,
+  monthKey: string,
+  nowKey: string,
+): FixedExpense[] | undefined {
+  return monthKey < nowKey ? snapshots[monthKey]?.fixedExpenses : undefined;
+}
+
+/**
  * The fixed expenses that applied in `monthKey`: that month's captured copy for a
  * past month that recorded one, otherwise the live list. Current and future
  * months always read live config.

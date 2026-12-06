@@ -36,7 +36,8 @@ export default function FunBudget() {
 
   if (!funEnvelope) return null;
 
-  const funBudget = funEnvelope.budgeted;
+  // A rollover envelope's room includes what it carried in from last month.
+  const funBudget = funEnvelope.budgeted + funEnvelope.carried;
   const funSpent = funEnvelope.actual;
   const funRemaining = funEnvelope.remaining;
   const pct = funBudget > 0 ? Math.min(100, (funSpent / funBudget) * 100) : 0;

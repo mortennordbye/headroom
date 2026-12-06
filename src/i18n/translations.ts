@@ -74,6 +74,7 @@ export const translations = {
     trackCategoryHint: 'Faktiske transaksjoner i denne kategorien trekkes fra dette beløpet i stedet for dagsbudsjettet, så maten ikke telles to ganger. Overforbruk trekkes fra det du har igjen.',
     envelopeLeft: 'igjen',
     envelopeOver: 'over',
+    envelopeCarried: '+{amount} fra forrige måned',
     envelopeCovered: 'Dekket av {name}',
     envelopeManagedNote: 'Kategorier med egen konvolutt styres under Faste utgifter og vises ikke her.',
     envelopeTracked: 'Spores mot en konvolutt',
@@ -1010,6 +1011,8 @@ export const translations = {
     },
     expenseDialog: {
       addTitle: 'Ny fast utgift',
+      rolloverLabel: 'Overfør ubrukt',
+      rolloverHint: 'Det som er igjen i konvolutten når måneden er over, legges til neste måned. Overforbruk føres ikke videre: det er allerede trukket fra den månedens frie forbruk. Valget gjelder hele konvolutten: andre faste utgifter i samme kategori får samme valg.',
       subtitle: 'Et fast månedlig beløp i budsjettet ditt.',
       amountLabel: 'Beløp per måned',
       perMonth: 'kr / mnd',
@@ -3105,6 +3108,7 @@ export const translations = {
     trackCategoryHint: "Real transactions in this category draw down from this amount instead of your daily budget, so food isn't counted twice. Overspend comes out of what's left.",
     envelopeLeft: 'left',
     envelopeOver: 'over',
+    envelopeCarried: '+{amount} from last month',
     envelopeCovered: 'Covered by {name}',
     envelopeManagedNote: 'Categories with their own envelope are managed under Fixed expenses and are hidden here.',
     envelopeTracked: 'Tracked by an envelope',
@@ -4041,6 +4045,8 @@ export const translations = {
     },
     expenseDialog: {
       addTitle: 'New fixed expense',
+      rolloverLabel: 'Roll over unused',
+      rolloverHint: 'What is left in the envelope at the end of the month adds to next month. Overspending does not carry over: it already came off that month\'s free spending. The choice applies to the whole envelope: other fixed expenses in the same category get the same choice.',
       subtitle: 'A recurring monthly amount in your budget.',
       amountLabel: 'Amount per month',
       perMonth: 'kr / mo',

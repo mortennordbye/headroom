@@ -49,7 +49,7 @@ describe('budgetMonth', () => {
     const rows = budgetMonth(blob, MONTH, MONTH).fixedExpenseStatus;
     expect(rows.map((e) => [e.id, e.status])).toEqual([['f1', 'due'], ['f2', 'paused'], ['f3', 'notStarted'], ['f4', 'manual']]);
     expect(rows.map((e) => e.startsMonth)).toEqual([null, null, '2026-07', null]);
-    expect(rows[3].envelope).toEqual({ budgeted: 6000, spent: 5000, left: 1000, status: 'under', shared: false });
+    expect(rows[3].envelope).toEqual({ budgeted: 6000, carried: 0, spent: 5000, left: 1000, status: 'under', shared: false });
     expect(rows[0].envelope).toBeNull();
     expect(budgetMonth(blob, '2026-05', MONTH).fixedExpenseStatus[0].status).toBe('posted');
   });
@@ -68,6 +68,22 @@ describe('budgetMonth', () => {
     expect(r.fixedExpenseStatus[0]).toMatchObject({ amount: 13000, status: 'uncovered', lastPostedMonth: '2026-05' });
     // The May grocery row has no envelope that month, so it is all discretionary.
     expect(r.canSpend.spentSoFar).toBe(4500);
+  });
+
+  it('a rollover envelope brings last month\'s unused room in, and spentSoFar counts it', () => {
+    const blob = fullFixture();
+    // 1 200 more groceries: 6 200 of a 6 000 budget, so 200 spills over without a carry.
+    blob.dailyTransactions.push({ id: 'g2', date: '2026-06-20', description: 'Grocery store', amount: 1200, category: 'groceries', kind: 'expense' });
+    expect(budgetMonth(blob, MONTH, MONTH).canSpend.spentSoFar).toBe(2200);
+    const f4 = { ...blob.fixedExpenses.find((e) => e.id === 'f4')!, rollover: true };
+    blob.fixedExpenses = blob.fixedExpenses.map((e) => (e.id === 'f4' ? f4 : e));
+    // May is recorded with the same envelope: 4 500 of 6 000 used, 1 500 carries.
+    blob.balanceSnapshots!['2026-05'] = { ...blob.balanceSnapshots!['2026-06'], fixedExpenses: [f4] };
+    const r = budgetMonth(blob, MONTH, MONTH);
+    expect(r.fixedExpenseStatus.find((e) => e.id === 'f4')?.envelope).toMatchObject({ budgeted: 6000, carried: 1500, spent: 6200, left: 1300 });
+    expect(r.canSpend.spentSoFar).toBe(2000);
+    // Next month gets no carry: the current month is not over.
+    expect(budgetMonth(blob, '2026-07', MONTH).fixedExpenseStatus.find((e) => e.id === 'f4')?.envelope).toMatchObject({ carried: 0 });
   });
 
   it('a one-month saving adjustment changes what is left to spend', () => {

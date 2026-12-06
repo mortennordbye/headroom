@@ -35,7 +35,7 @@ import EditTransactionModal from '../components/EditTransactionModal';
 import { parsePositiveNumber } from '../lib/validators';
 import { TransactionLog } from './budget/TransactionLog';
 import { isCategoryKey } from '../lib/categories';
-import { suggestEnvelopeLinks, type Envelope, type EnvelopeStatus } from '../lib/envelopes';
+import { shareEnvelopeRollover, suggestEnvelopeLinks, type Envelope, type EnvelopeStatus } from '../lib/envelopes';
 import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
 import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
@@ -100,19 +100,21 @@ const ENVELOPE_STATUS_COLOR: Record<EnvelopeStatus, string> = {
 
 // Slim actual-vs-budgeted meter shown under a linked fixed expense: how much of
 // the envelope real spending has drawn down, and what's left (or overspent).
+// A rollover envelope's room is its budget plus what it carried in.
 function EnvelopeBar({ envelope, formatCurrency, labels }: {
   envelope: Envelope;
   formatCurrency: (n: number) => string;
-  labels: { left: string; over: string };
+  labels: { left: string; over: string; carried: string };
 }) {
   const color = ENVELOPE_STATUS_COLOR[envelope.status];
-  const pct = envelope.budgeted > 0 ? Math.min(100, (envelope.actual / envelope.budgeted) * 100) : 0;
+  const room = envelope.budgeted + envelope.carried;
+  const pct = room > 0 ? Math.min(100, (envelope.actual / room) * 100) : 0;
 
   return (
     <div className="mt-2 pl-[15px] space-y-1">
       <ProgressBar pct={pct} heightClass="h-[3px]" color={color} />
       <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-2)]">
-        <span>{formatCurrency(envelope.actual)} / {formatCurrency(envelope.budgeted)}</span>
+        <span>{formatCurrency(envelope.actual)} / {formatCurrency(room)}</span>
         <span
           className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold"
           style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}
@@ -122,6 +124,11 @@ function EnvelopeBar({ envelope, formatCurrency, labels }: {
             : `${formatCurrency(envelope.remaining)} ${labels.left}`}
         </span>
       </div>
+      {envelope.carried > 0 && (
+        <div className="text-[11px] font-mono text-[var(--text-3)]">
+          {labels.carried.replace('{amount}', formatCurrency(envelope.carried))}
+        </div>
+      )}
     </div>
   );
 }
@@ -328,11 +335,14 @@ const BudgetPage: React.FC = () => {
   const [expenseDialog, setExpenseDialog] = useState<{ editing?: FixedExpense } | null>(null);
   const openExpenseDialog = (editing?: FixedExpense) => setExpenseDialog({ editing });
   const saveExpense = (payload: Omit<FixedExpense, 'id'>) => {
-    setFixedExpenses(
+    const id = expenseDialog?.editing?.id ?? crypto.randomUUID();
+    // The rollover switch belongs to the envelope: expenses sharing it follow.
+    setFixedExpenses(shareEnvelopeRollover(
       expenseDialog?.editing
-        ? fixedExpenses.map(e => (e.id === expenseDialog.editing!.id ? { ...e, ...payload } : e))
-        : [...fixedExpenses, { id: crypto.randomUUID(), ...payload }],
-    );
+        ? fixedExpenses.map(e => (e.id === id ? { ...e, ...payload } : e))
+        : [...fixedExpenses, { id, ...payload }],
+      id,
+    ));
     setExpenseDialog(null);
   };
 
@@ -499,11 +509,11 @@ const BudgetPage: React.FC = () => {
               <div className="px-3.5">
               {group.expenses.map((expense) => {
             // Envelope reconciliation, shown only for a linked expense that has
-            // real spend this month (keeps the list quiet for non-syncers). When
+            // real spend or carried-in room this month (keeps the list quiet for non-syncers). When
             // several expenses share a category, the shared bar renders once,
             // under the first of them.
             const envelope = reconciliation.byExpenseId.get(expense.id);
-            const showEnvelope = !!envelope && envelope.actual > 0 && envelope.expenseIds[0] === expense.id;
+            const showEnvelope = !!envelope && (envelope.actual > 0 || envelope.carried > 0) && envelope.expenseIds[0] === expense.id;
             const isOver = envelope?.status === 'over';
             return (
             <div
@@ -563,7 +573,7 @@ const BudgetPage: React.FC = () => {
                   <span aria-hidden>→</span> {destinationLabelFor(expense)}
                 </div>
               )}
-              {showEnvelope && <EnvelopeBar envelope={envelope} formatCurrency={formatCurrency} labels={{ left: t.envelopeLeft, over: t.envelopeOver }} />}
+              {showEnvelope && <EnvelopeBar envelope={envelope} formatCurrency={formatCurrency} labels={{ left: t.envelopeLeft, over: t.envelopeOver, carried: t.envelopeCarried }} />}
             </div>
             );
               })}

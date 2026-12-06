@@ -180,6 +180,8 @@ const expenseLinkFields = {
     .describe('Mortgage with co-owners only: "whole" (default) = amount is the whole joint instalment, "myShare" = amount is only your share of it. Without co-owners carrying part of the loan it is ignored and the stored value is kept, as in the app.'),
   automationPaused: z.boolean().optional()
     .describe('true keeps the loan link but stops moving the balance. Setting it back to false resumes from next month; paused months are never back-posted.'),
+  rollover: z.boolean().optional()
+    .describe('Envelope only (with category or match): true rolls the room left at month end into next month ("Overfør ubrukt"). Overspending does not carry. false turns it off (the default).'),
 };
 
 const savingDestinationHelp =
