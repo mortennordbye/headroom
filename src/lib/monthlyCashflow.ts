@@ -7,10 +7,10 @@
 // can be measured against the fixed expenses it recorded.
 import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { feriepengerMonthlyNet, type FeriepengerConfig } from './feriepenger';
-import { envelopeKeyForTx, reconcile } from './envelopes';
+import { envelopeKeyForTx, reconcile, type Reconciliation } from './envelopes';
 import { isSpend } from './spend';
 import { savingsContributionTotal } from './savingsRate';
-import { matchSavingsToTransactions, type CashflowSavings } from './savingsMatch';
+import { matchSavingsToTransactions, type CashflowSavings, type MonthSavings, type SavingMatch } from './savingsMatch';
 
 // Re-exported so existing importers keep working; the definition lives in
 // spend.ts so envelopes.ts can use it too (this module imports envelopes).
@@ -49,6 +49,44 @@ export interface MonthlyCashflowRow {
 /** Share of income not spent, in percent to one decimal; 0 when income ≤ 0. */
 export function cashflowRate(income: number, expenses: number): number {
   return income > 0 ? Math.round(((income - expenses) / income) * 1000) / 10 : 0;
+}
+
+/** The month's savings matched to their imported outgoing rows. A row a
+ *  fixed-expense envelope already owns can't also be a saving. */
+function legMatches(
+  month: string,
+  txs: DailyTransaction[],
+  { savings, matchable }: MonthSavings,
+  rec: Reconciliation | null,
+  netted: DailyTransaction[] | undefined,
+): SavingMatch[] {
+  if (!matchable) return [];
+  return matchSavingsToTransactions(savings, txs, month, {
+    netted,
+    isClaimed: rec ? (tx) => envelopeKeyForTx(tx, rec) !== undefined : undefined,
+  });
+}
+
+/**
+ * Ids of the rows `monthlyCashflow` counts as a saving, not as spending, over
+ * `months` with the same inputs. A caller that lists spending row by row (the
+ * year review's top categories) leaves these out, so a matched savings leg is
+ * not shown as spending there either.
+ */
+export function savingsLegIds(
+  months: string[],
+  txs: DailyTransaction[],
+  fixedExpenses: FixedExpense[] | ((month: string) => FixedExpense[]) | undefined,
+  savings: CashflowSavings | undefined,
+): Set<string> {
+  const ids = new Set<string>();
+  if (!savings) return ids;
+  for (const month of months) {
+    const fixedRows = typeof fixedExpenses === 'function' ? fixedExpenses(month) : fixedExpenses;
+    const rec = fixedRows?.length ? reconcile(fixedRows, txs, month) : null;
+    for (const m of legMatches(month, txs, savings.forMonth(month), rec, savings.netted)) ids.add(m.txId);
+  }
+  return ids;
 }
 
 export function monthlyCashflow(
@@ -97,13 +135,7 @@ export function monthlyCashflow(
     // Their rows stay in the reconciliation, so an imported payment is still
     // absorbed by its envelope rather than counted as spending.
     const fixedTotal = (typeof totalFixedExpenses === 'function' ? totalFixedExpenses(month) : totalFixedExpenses) - paydown;
-    // A row a fixed-expense envelope already owns can't also be a saving.
-    const matches = matchable
-      ? matchSavingsToTransactions(monthSavings, txs, month, {
-        netted: savings?.netted,
-        isClaimed: rec ? (tx) => envelopeKeyForTx(tx, rec) !== undefined : undefined,
-      })
-      : [];
+    const matches = legMatches(month, txs, { savings: monthSavings, matchable }, rec, savings?.netted);
     const matchedIds = new Set(matches.map((m) => m.savingId));
     const matchedSpend = matches.reduce((sum, m) => sum + m.amount, 0);
     // A matched row is the saving, not spending: it leaves `variable` too.

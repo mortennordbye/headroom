@@ -179,7 +179,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Annual review',
       description:
-        'Consolidated year-in-review for a calendar year: total income, tax paid, savings rate, top spending categories, and net-worth change. Own-account transfers are netted out and the year is capped at the current month. Omit `year` for the most recent year with data; `availableYears` lists the choices.',
+        'Consolidated year-in-review for a calendar year: total income, tax paid, savings rate, top spending categories, and net-worth change. Saving (savings transfers and plan loan paydowns) is reported apart from spending, as in get_budget_summary\'s cashflow: `totalSpending` and each month\'s `expenses` leave it out, `totalSaved` and `saved` hold it, and `totalNet` / `net` is income minus spending minus saving. `savingsRate` is the share of income not spent, (income - spending) / income. Own-account transfers are netted out and the year is capped at the current month. Omit `year` for the most recent year with data; `availableYears` lists the choices.',
       inputSchema: {
         year: z
           .number()
