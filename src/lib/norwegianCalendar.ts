@@ -1,47 +1,59 @@
 /**
- * Year-keyed Norwegian constants for the company model (companyCost.ts): the
- * public holidays that fall on a weekday, and the corporate tax rate. Same
- * pattern as `TAX_PARAMS` in norwegianTax.ts: add next year's entry here.
+ * Norwegian calendar and constants for the company model (companyCost.ts): the
+ * public holidays that fall on a weekday (computed for any year), and the
+ * year-keyed corporate tax rate. The rate tables follow `TAX_PARAMS` in
+ * norwegianTax.ts: add next year's entry here.
  */
 
-// Public holidays (helligdager and the two høytidsdager 1 and 17 May), ISO dates.
-// Weekend dates are listed too, so the list is the full year and the weekday
-// count is derived, not typed in.
-// Sources: lov om helligdager og helligdagsfred § 2
+// Public holidays (helligdager and the two høytidsdager 1 and 17 May), computed
+// for any year. Sources: lov om helligdager og helligdagsfred § 2
 // (https://lovdata.no/dokument/NL/lov/1995-02-24-12) for the days, lov om
 // 1. og 17. mai som høgtidsdager (https://lovdata.no/dokument/NL/lov/1947-04-26-1).
-// Easter Sunday 2026 is 5 April; the other movable days follow from it (§ 2).
-export const PUBLIC_HOLIDAYS: Record<number, string[]> = {
-  2026: [
-    '2026-01-01', // Første nyttårsdag (Thu)
-    '2026-04-02', // Skjærtorsdag (Thu)
-    '2026-04-03', // Langfredag (Fri)
-    '2026-04-05', // Første påskedag (Sun)
-    '2026-04-06', // Andre påskedag (Mon)
-    '2026-05-01', // Offentlig høytidsdag (Fri)
-    '2026-05-14', // Kristi himmelfartsdag (Thu)
-    '2026-05-17', // Grunnlovsdag (Sun)
-    '2026-05-24', // Første pinsedag (Sun)
-    '2026-05-25', // Andre pinsedag (Mon)
-    '2026-12-25', // Første juledag (Fri)
-    '2026-12-26', // Andre juledag (Sat)
-  ],
-  // Easter Sunday 2027 is 28 March. Andre pinsedag falls on 17 May, so that
-  // date is listed once.
-  2027: [
-    '2027-01-01', // Første nyttårsdag (Fri)
-    '2027-03-25', // Skjærtorsdag (Thu)
-    '2027-03-26', // Langfredag (Fri)
-    '2027-03-28', // Første påskedag (Sun)
-    '2027-03-29', // Andre påskedag (Mon)
-    '2027-05-01', // Offentlig høytidsdag (Sat)
-    '2027-05-06', // Kristi himmelfartsdag (Thu)
-    '2027-05-16', // Første pinsedag (Sun)
-    '2027-05-17', // Andre pinsedag and Grunnlovsdag (Mon)
-    '2027-12-25', // Første juledag (Sat)
-    '2027-12-26', // Andre juledag (Sun)
-  ],
-};
+// The movable days follow from Easter Sunday (§ 2).
+
+/** Easter Sunday (Gregorian, anonymous Meeus/Butcher algorithm) as a UTC date. */
+export function easterSunday(year: number): Date {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return new Date(Date.UTC(year, Math.floor(n / 31) - 1, (n % 31) + 1));
+}
+
+/**
+ * All public holidays in `year` as sorted ISO dates, weekends included. A date
+ * that is two holidays (17 May 2027 is also Andre pinsedag) is listed once.
+ */
+export function publicHolidays(year: number): string[] {
+  const easter = easterSunday(year);
+  const fromEaster = (days: number) =>
+    new Date(Date.UTC(year, easter.getUTCMonth(), easter.getUTCDate() + days)).toISOString().slice(0, 10);
+  const fixed = (month: number, day: number) =>
+    new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+  return [...new Set([
+    fixed(1, 1), // Første nyttårsdag
+    fromEaster(-3), // Skjærtorsdag
+    fromEaster(-2), // Langfredag
+    fromEaster(0), // Første påskedag
+    fromEaster(1), // Andre påskedag
+    fixed(5, 1), // Offentlig høytidsdag
+    fixed(5, 17), // Grunnlovsdag
+    fromEaster(39), // Kristi himmelfartsdag
+    fromEaster(49), // Første pinsedag
+    fromEaster(50), // Andre pinsedag
+    fixed(12, 25), // Første juledag
+    fixed(12, 26), // Andre juledag
+  ])].sort();
+}
 
 // Corporate income tax (skatt på alminnelig inntekt for selskap), percent.
 // Source: regjeringen.no, Skattesatser 2026
@@ -79,13 +91,9 @@ export function weekdaysInYear(year: number): number {
   return n;
 }
 
-/**
- * Public holidays that fall on a weekday (2026: 8). A year without a list uses
- * the newest known year's count, as an estimate.
- */
+/** Public holidays that fall on a weekday (2026: 8, 2027: 6). */
 export function weekdayHolidays(year: number): number {
-  const list = PUBLIC_HOLIDAYS[knownYear(PUBLIC_HOLIDAYS, year)];
-  return list.filter((iso) => isWeekday(new Date(`${iso}T00:00:00Z`))).length;
+  return publicHolidays(year).filter((iso) => isWeekday(new Date(`${iso}T00:00:00Z`))).length;
 }
 
 /** Corporate tax % for `year` (the newest known year when not listed). */
