@@ -445,6 +445,9 @@ function mapEBTransaction(tx, opts = {}) {
     // net out moves between the user's own accounts. Absent when unknown.
     ...(opts.accountNumber ? { accountNumber: opts.accountNumber } : {}),
     ...(counterpartyAccountNumber ? { counterpartyAccountNumber } : {}),
+    // The account's ISO 20022 type (CACC, SVGS, LOAN, CARD, ...), when known, so
+    // the client keeps legs on loan and card accounts out of transfer pairing.
+    ...(opts.accountType ? { accountType: opts.accountType } : {}),
     // Provisional until the bank books it (only present when includePending let
     // this row through). A booked twin later evicts it — see evictSupersededPending.
     ...(tx.status && tx.status !== 'BOOK' ? { pending: true } : {}),
@@ -809,6 +812,19 @@ function ownAccountNumber(acc) {
   return String(acc.iban).replace(/\s+/g, '');
 }
 
+// Stamp the account type on stored rows that have none, by their `account` key
+// (`types` maps key to type). Rows synced before the type was stamped then stop
+// pairing as transfers when they sit on a loan or card account. Rows that
+// already carry a type, and rows of accounts with no known type, are left as
+// they are. Pure.
+function stampAccountTypes(txs, types) {
+  if (!types || Object.keys(types).length === 0) return txs;
+  return txs.map((t) => {
+    const type = t && !t.accountType && typeof t.account === 'string' ? types[t.account] : undefined;
+    return type ? { ...t, accountType: type } : t;
+  });
+}
+
 // Fill in the account type (and IBAN, if missing) for accounts linked before it
 // was captured, from GET /accounts/{uid}/details under the existing consent.
 // An account whose details can't be fetched is returned unchanged and counted
@@ -1059,6 +1075,7 @@ async function fetchMappedTransactions() {
             bank: c.aspsp || undefined,
             accountName: acc.name || acc.product || '',
             accountNumber: ownAccountNumber(acc),
+            accountType: acc.cash_account_type,
           }).map((row) => (c.relinked ? { ...row, relinkPrefix: c.idPrefix } : row)),
         );
       }
@@ -1077,7 +1094,15 @@ async function fetchMappedTransactions() {
     e.needsRelink = true;
     throw e;
   }
-  return { rows: mapped, synced };
+  // The known type of every linked account, by row key, so the caller can stamp
+  // it on rows stored before the type was (stampAccountTypes).
+  const accountTypes = {};
+  for (const c of store.connections) {
+    for (const acc of c.accounts || []) {
+      if (acc && acc.cash_account_type) accountTypes[accountKey(c, acc)] = acc.cash_account_type;
+    }
+  }
+  return { rows: mapped, synced, accountTypes };
 }
 
 // How many recent sync outcomes to keep in the rolling log (oldest pruned).
@@ -1182,6 +1207,7 @@ module.exports = {
   dropStaleBareTwins,
   connectionPrefixes,
   normalizeAccount,
+  stampAccountTypes,
   carryAccountKeys,
   lastSyncAgeMs,
   // flow

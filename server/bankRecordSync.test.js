@@ -170,6 +170,20 @@ describe('fetchMappedTransactions + recordSync', () => {
     });
   });
 
+  it('stamps the account type on rows and reports the type of every linked account', async () => {
+    writeStore({ connections: [{ ...conn('aaaa1111', []), accounts: [
+      { uid: 'u1', iban: '11112233333', cash_account_type: 'CACC' },
+      { uid: 'u2', iban: '44445566666', cash_account_type: 'LOAN' },
+      { uid: 'u3', iban: '12121212121' },
+    ] }] });
+    stubAccounts();
+    const { rows, accountTypes } = await bank.fetchMappedTransactions();
+    expect(Object.fromEntries(rows.map((r) => [r.account, r.accountType]))).toEqual({
+      'aaaa1111:u1': 'CACC', 'aaaa1111:u2': 'LOAN', 'aaaa1111:u3': undefined,
+    });
+    expect(accountTypes).toEqual({ 'aaaa1111:u1': 'CACC', 'aaaa1111:u2': 'LOAN' });
+  });
+
   it('fetches the missing account type once for accounts linked before it was captured', async () => {
     writeStore({ connections: [{ ...conn('aaaa1111', []), accounts: [
       { uid: 'u1', iban: '11112233333' },

@@ -13,6 +13,11 @@
 // Separately, a row whose counterparty account number is one of the user's own
 // connected accounts (as stamped by bank sync) is an internal transfer outright,
 // whatever the amount or timing: the bank itself says where the money went.
+//
+// A leg on a loan or card account is never a transfer: a payment to one is debt
+// service. Bank sync stamps the account type on rows (`accountType`); a row
+// synced before that counts as on a debt account when any other row of the
+// same account carries a debt type.
 import type { DailyTransaction } from '../context/FinanceContext';
 
 // Max days between the two legs of an internal transfer. Own-account moves
@@ -28,6 +33,11 @@ function dayNumber(iso: string): number {
 // `account` key) — a manual cash row can't be an internal bank transfer.
 function isCandidate(t: DailyTransaction): boolean {
   return typeof t.account === 'string' && t.account.length > 0 && Number.isFinite(t.amount) && t.amount > 0;
+}
+
+// ISO 20022 cash account types whose balance is debt.
+function isDebtAccountType(type: string | undefined): boolean {
+  return type === 'LOAN' || type === 'CARD';
 }
 
 /**
@@ -49,8 +59,15 @@ export function normalizeAccountNumber(raw: string | undefined): string {
  */
 export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
   const matched = new Set<string>();
-  const expenses = txs.filter((t) => isCandidate(t) && t.kind !== 'income');
-  const incomes = txs.filter((t) => isCandidate(t) && t.kind === 'income');
+  // Accounts known to be loan or card accounts, by row key, from any row of
+  // theirs that carries the type. Their rows never take part in matching.
+  const debtAccounts = new Set<string>();
+  for (const t of txs) {
+    if (typeof t.account === 'string' && isDebtAccountType(t.accountType)) debtAccounts.add(t.account);
+  }
+  const eligible = (t: DailyTransaction) => isCandidate(t) && !debtAccounts.has(t.account as string);
+  const expenses = txs.filter((t) => eligible(t) && t.kind !== 'income');
+  const incomes = txs.filter((t) => eligible(t) && t.kind === 'income');
   const withinWindow = (a: DailyTransaction, b: DailyTransaction) => {
     const da = dayNumber(a.date);
     const db = dayNumber(b.date);
@@ -67,7 +84,9 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
   }
   // Only a row that itself sits on an own account (has `accountNumber`) can
   // start a match: rows from loan and card accounts carry no number (server
-  // `ownAccountNumber`), and their legs are debt service, not transfers.
+  // `ownAccountNumber`), and their legs are debt service, not transfers. A loan
+  // or card row synced before the type was known can still carry its number;
+  // it is not a candidate, so that number never joins the own set.
   const byNumber: DailyTransaction[] = [];
   for (const t of [...expenses, ...incomes]) {
     const mine = normalizeAccountNumber(t.accountNumber);

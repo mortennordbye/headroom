@@ -1330,7 +1330,7 @@ app.get('/api/bank/callback', async (req, res) => {
 // throws `.noBlob` (the app was never opened) and is not logged as a failure.
 async function runBankSyncUnlocked() {
   try {
-    const { rows: mapped, synced } = await bank.fetchMappedTransactions();
+    const { rows: mapped, synced, accountTypes } = await bank.fetchMappedTransactions();
     const stored = readBlob();
     if (!stored) { const e = new Error('no finance data yet — open the app first'); e.noBlob = true; throw e; }
     const blob = stored.content;
@@ -1340,7 +1340,11 @@ async function runBankSyncUnlocked() {
     const existingIds = new Set(existing.map((tx) => tx.id));
     const deletedIds = Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [];
     const tombstones = Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [];
-    const merged = bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes());
+    // Rows stored before the account type was stamped get it from the account
+    // list, so legs on loan and card accounts stop pairing as transfers.
+    const merged = bank.stampAccountTypes(
+      bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes()), accountTypes,
+    );
     // New rows to a merchant the user marked "always outlay" become outlays.
     blob.dailyTransactions = bank.applyOutlayRules(
       merged, new Set(merged.filter((tx) => !existingIds.has(tx.id)).map((tx) => tx.id)), blob.outlayRules, blob.transferRules,
