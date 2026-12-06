@@ -34,7 +34,7 @@ export function monthsAhead(fromMonth: string, toMonth: string): number {
 
 /** Compound `annualPct` over `months`, as a multiplier. A non-finite or
  *  non-positive rate leaves the balance alone rather than poisoning it. */
-function growth(annualPct: number, months: number): number {
+export function growth(annualPct: number, months: number): number {
   if (!Number.isFinite(annualPct) || annualPct <= 0 || months <= 0) return 1;
   return (1 + annualPct / 100) ** (months / 12);
 }

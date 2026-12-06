@@ -72,6 +72,9 @@ import { StatCard } from '../components/ui/StatCard';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
+import { ProvenanceBadge } from '../components/ui/ProvenanceBadge';
+import { provenanceOf } from '../lib/provenance';
+import { DEFAULT_LOAN, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION } from '../lib/appDefaults';
 import SecondHomePanel from './bolig/SecondHomePanel';
 import MarketPanel from './bolig/MarketPanel';
 import { format, parse } from 'date-fns';
@@ -100,6 +103,7 @@ const BoligPage: React.FC = () => {
     formatCurrency,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     capacityOverrides, setCapacityOverride,
+    touched,
   } = useFinance();
   // Hub tab: the mortgage tools ('boliglaan'), the second-home planner
   // ('sekundaerbolig') and the opt-in market data ('marked'). View state only — not persisted.
@@ -120,6 +124,10 @@ const BoligPage: React.FC = () => {
   const transition = snap?.transition ?? liveTransition;
   const assets = snap?.assets ?? liveAssets;
   const housingMode = snap?.housingMode ?? liveHousingMode;
+  // Default or Yours on an editable input, live only (a past month is a record).
+  const prov = (path: string, value: number, defaultValue: number) => (hist.isLive
+    ? <ProvenanceBadge kind={provenanceOf(value, defaultValue, path in touched)} />
+    : undefined);
   // The whole loan on the current home (assets.houseDebt; a past month's
   // snapshot may still hold it in its older homeowner/transition copies).
   const mortgageBalance = currentMortgage(housingMode, assets, homeowner, transition, hist.activeKey).fullBalance;
@@ -572,7 +580,8 @@ const BoligPage: React.FC = () => {
                   resetLabel={lp.resetAuto} />
                 <LoanRow label={lp.loanSum} notes={lp.loanSumNote}
                   value={fmtNum(loan.laanebelop)}
-                  onEdit={() => editNum(lp.loanSum, 'laanebelop', loan.laanebelop)} />
+                  onEdit={() => editNum(lp.loanSum, 'laanebelop', loan.laanebelop)}
+                  badge={prov('loan.laanebelop', loan.laanebelop, DEFAULT_LOAN.laanebelop)} />
                 <LoanRow label={lp.equityLabel} notes={lp.equityAutoNote}
                   value={fmtNum(effEgenkapital)}
                   onEdit={() => editOverride(lp.equityLabel, effEgenkapital, 'egenkapital')}
@@ -598,20 +607,25 @@ const BoligPage: React.FC = () => {
               <div className="space-y-1">
                 <LoanRow label={lp.loanAmount} notes={lp.loanAmountNote}
                   value={fmtNum(loan.laanebelop)}
-                  onEdit={() => editNum(lp.loanAmount, 'laanebelop', loan.laanebelop)} />
+                  onEdit={() => editNum(lp.loanAmount, 'laanebelop', loan.laanebelop)}
+                  badge={prov('loan.laanebelop', loan.laanebelop, DEFAULT_LOAN.laanebelop)} />
                 <LoanRow label={lp.nominalRate} notes={lp.nominalRateNote}
                   value={fmtPct(loan.rente)}
-                  onEdit={() => editNum(lp.rateEditTitle, 'rente', loan.rente)} />
+                  onEdit={() => editNum(lp.rateEditTitle, 'rente', loan.rente)}
+                  badge={prov('loan.rente', loan.rente, DEFAULT_LOAN.rente)} />
                 <LoanRow label={lp.repaymentTerm} notes={lp.repaymentTermNote}
                   value={`${loan.nedbetalingstid} ${lp.yearsSuffix}`}
-                  onEdit={() => editNum(lp.repaymentTermEditTitle, 'nedbetalingstid', loan.nedbetalingstid)} />
+                  onEdit={() => editNum(lp.repaymentTermEditTitle, 'nedbetalingstid', loan.nedbetalingstid)}
+                  badge={prov('loan.nedbetalingstid', loan.nedbetalingstid, DEFAULT_LOAN.nedbetalingstid)} />
                 <LoanRow label={lp.paymentsPerYear} notes={lp.paymentsPerYearNote} value="12" />
                 <LoanRow label={lp.setupFee} notes={lp.setupFeeNote}
                   value={fmtNum(loan.etableringsgebyr)}
-                  onEdit={() => editNum(lp.setupFee, 'etableringsgebyr', loan.etableringsgebyr)} />
+                  onEdit={() => editNum(lp.setupFee, 'etableringsgebyr', loan.etableringsgebyr)}
+                  badge={prov('loan.etableringsgebyr', loan.etableringsgebyr, DEFAULT_LOAN.etableringsgebyr)} />
                 <LoanRow label={lp.termFee} notes={lp.termFeeNote}
                   value={fmtNum(loan.termingebyr)}
-                  onEdit={() => editNum(lp.termFee, 'termingebyr', loan.termingebyr)} />
+                  onEdit={() => editNum(lp.termFee, 'termingebyr', loan.termingebyr)}
+                  badge={prov('loan.termingebyr', loan.termingebyr, DEFAULT_LOAN.termingebyr)} />
                 <LoanRow label={lp.monthlyExFees} notes={lp.monthlyExFeesNote}
                   value={fmtNum(calc.monthlyPaymentBase)} />
                 <LoanRow label={lp.monthlyInclFee} notes={lp.monthlyInclFeeNote}
@@ -658,13 +672,16 @@ const BoligPage: React.FC = () => {
               <div className="space-y-1">
                 <LoanRow label={lp.conditionalLoan} notes={lp.conditionalLoanNote}
                   value={fmtNum(loan.betingetLaan)}
-                  onEdit={() => editNum(lp.conditionalLoan, 'betingetLaan', loan.betingetLaan)} />
+                  onEdit={() => editNum(lp.conditionalLoan, 'betingetLaan', loan.betingetLaan)}
+                  badge={prov('loan.betingetLaan', loan.betingetLaan, DEFAULT_LOAN.betingetLaan)} />
                 <LoanRow label={lp.equityLabel} notes={lp.equityProofNote}
                   value={fmtNum(loan.egenkapital)}
-                  onEdit={() => editNum(lp.equityLabel, 'egenkapital', loan.egenkapital)} />
+                  onEdit={() => editNum(lp.equityLabel, 'egenkapital', loan.egenkapital)}
+                  badge={prov('loan.egenkapital', loan.egenkapital, DEFAULT_LOAN.egenkapital)} />
                 <LoanRow label={lp.maxPurchase} notes={lp.maxPurchaseNote}
                   value={fmtNum(loan.kjoepesum)}
-                  onEdit={() => editNum(lp.maxPurchase, 'kjoepesum', loan.kjoepesum)} />
+                  onEdit={() => editNum(lp.maxPurchase, 'kjoepesum', loan.kjoepesum)}
+                  badge={prov('loan.kjoepesum', loan.kjoepesum, DEFAULT_LOAN.kjoepesum)} />
                 <LoanRow label={lp.totalPrice} notes={lp.totalPriceNote}
                   value={fmtNum(calc.totalpris)} highlight highlightColor="brass" />
               </div>
@@ -749,10 +766,12 @@ const BoligPage: React.FC = () => {
                   onEdit={() => editMortgageBalance(t.currentMortgageBalance)} />
                 <LoanRow label={t.originalLoanAmount}
                   value={fmtNum(homeowner.originalLoanAmount)}
-                  onEdit={() => editHomeowner(t.originalLoanAmount, 'originalLoanAmount', homeowner.originalLoanAmount)} />
+                  onEdit={() => editHomeowner(t.originalLoanAmount, 'originalLoanAmount', homeowner.originalLoanAmount)}
+                  badge={prov('homeowner.originalLoanAmount', homeowner.originalLoanAmount, DEFAULT_HOMEOWNER.originalLoanAmount)} />
                 <LoanRow label={lp.nominalRate}
                   value={fmtPct(homeowner.rente)}
-                  onEdit={() => editHomeowner(lp.rateEditTitle, 'rente', homeowner.rente)} />
+                  onEdit={() => editHomeowner(lp.rateEditTitle, 'rente', homeowner.rente)}
+                  badge={prov('homeowner.rente', homeowner.rente, DEFAULT_HOMEOWNER.rente)} />
                 {homeowner.notifiedRate != null && homeowner.notifiedRate > 0 && (
                   <LoanRow label={lp.notifiedRate}
                     notes={homeowner.notifiedRateFrom ? `${lp.notifiedRateFrom} ${fmtMonthKey(homeowner.notifiedRateFrom)}` : undefined}
@@ -760,7 +779,8 @@ const BoligPage: React.FC = () => {
                 )}
                 <LoanRow label={t.yearsRemaining}
                   value={termValue}
-                  onEdit={editHomeownerTerm} />
+                  onEdit={editHomeownerTerm}
+                  badge={prov('homeowner.nedbetalingstid', homeowner.nedbetalingstid, DEFAULT_HOMEOWNER.nedbetalingstid)} />
                 <LoanRow label={lp.loanStartDate}
                   value={homeowner.startDate ? fmtMonthKey(homeowner.startDate) : '–'}
                   onEdit={() => editHomeownerMonth(lp.loanStartDate, 'startDate', homeowner.startDate ?? '')} />
@@ -769,7 +789,8 @@ const BoligPage: React.FC = () => {
                 )}
                 <LoanRow label={lp.termFee}
                   value={fmtNum(homeowner.termingebyr)}
-                  onEdit={() => editHomeowner(lp.termFee, 'termingebyr', homeowner.termingebyr)} />
+                  onEdit={() => editHomeowner(lp.termFee, 'termingebyr', homeowner.termingebyr)}
+                  badge={prov('homeowner.termingebyr', homeowner.termingebyr, DEFAULT_HOMEOWNER.termingebyr)} />
                 <LoanRow label={t.monthlyPaymentCalc}
                   value={paymentTermYears > 0 ? fmtNum(monthlyPaymentFull) : '–'}
                   highlight />
@@ -933,22 +954,27 @@ const BoligPage: React.FC = () => {
                     slice): projections pay it down until the mode is switched. */}
                 <LoanRow label={lp.nominalRate}
                   value={fmtPct(homeowner.rente)}
-                  onEdit={() => editHomeowner(lp.rateEditTitle, 'rente', homeowner.rente)} />
+                  onEdit={() => editHomeowner(lp.rateEditTitle, 'rente', homeowner.rente)}
+                  badge={prov('homeowner.rente', homeowner.rente, DEFAULT_HOMEOWNER.rente)} />
                 <LoanRow label={t.yearsRemaining}
                   value={termValue}
-                  onEdit={editHomeownerTerm} />
+                  onEdit={editHomeownerTerm}
+                  badge={prov('homeowner.nedbetalingstid', homeowner.nedbetalingstid, DEFAULT_HOMEOWNER.nedbetalingstid)} />
                 <LoanRow label={lp.balanceAsOf}
                   value={homeowner.currentMortgageBalanceAsOf ? fmtMonthKey(homeowner.currentMortgageBalanceAsOf) : '–'}
                   onEdit={() => editHomeownerMonth(lp.balanceAsOf, 'currentMortgageBalanceAsOf', homeowner.currentMortgageBalanceAsOf ?? '')} />
                 <LoanRow label={t.agentFeePercent}
                   value={fmtPct(transition.agentFeePercent)}
-                  onEdit={() => editTransition(t.agentFeePercent, 'agentFeePercent', transition.agentFeePercent)} />
+                  onEdit={() => editTransition(t.agentFeePercent, 'agentFeePercent', transition.agentFeePercent)}
+                  badge={prov('transition.agentFeePercent', transition.agentFeePercent, DEFAULT_TRANSITION.agentFeePercent)} />
                 <LoanRow label={t.documentFee}
                   value={fmtNum(transition.documentFee)}
-                  onEdit={() => editTransition(t.documentFee, 'documentFee', transition.documentFee)} />
+                  onEdit={() => editTransition(t.documentFee, 'documentFee', transition.documentFee)}
+                  badge={prov('transition.documentFee', transition.documentFee, DEFAULT_TRANSITION.documentFee)} />
                 <LoanRow label={t.otherSaleCosts}
                   value={fmtNum(transition.otherSaleCosts)}
-                  onEdit={() => editTransition(t.otherSaleCosts, 'otherSaleCosts', transition.otherSaleCosts)} />
+                  onEdit={() => editTransition(t.otherSaleCosts, 'otherSaleCosts', transition.otherSaleCosts)}
+                  badge={prov('transition.otherSaleCosts', transition.otherSaleCosts, DEFAULT_TRANSITION.otherSaleCosts)} />
                 <LoanRow label={t.agentCost} value={fmtNum(saleProceeds.agentCost)} />
                 <LoanRow
                   label={t.netSaleProceeds}
@@ -974,10 +1000,12 @@ const BoligPage: React.FC = () => {
               <div className="space-y-1">
                 <LoanRow label={t.bridgeMonths}
                   value={`${transition.bridgeMonths} ${t.common.moAbbr}`}
-                  onEdit={() => editTransition(t.bridgeMonths, 'bridgeMonths', transition.bridgeMonths)} />
+                  onEdit={() => editTransition(t.bridgeMonths, 'bridgeMonths', transition.bridgeMonths)}
+                  badge={prov('transition.bridgeMonths', transition.bridgeMonths, DEFAULT_TRANSITION.bridgeMonths)} />
                 <LoanRow label={t.bridgeLoanRate}
                   value={fmtPct(transition.bridgeLoanRate)}
-                  onEdit={() => editTransition(t.bridgeLoanRate, 'bridgeLoanRate', transition.bridgeLoanRate)} />
+                  onEdit={() => editTransition(t.bridgeLoanRate, 'bridgeLoanRate', transition.bridgeLoanRate)}
+                  badge={prov('transition.bridgeLoanRate', transition.bridgeLoanRate, DEFAULT_TRANSITION.bridgeLoanRate)} />
                 <LoanRow label={t.bridgeCost}
                   value={fmtNum(bridgeCost)}
                   highlight />
@@ -993,7 +1021,8 @@ const BoligPage: React.FC = () => {
               <div className="space-y-1">
                 <LoanRow label={lp.purchasePrice}
                   value={fmtNum(loan.kjoepesum)}
-                  onEdit={() => editNum(lp.purchasePrice, 'kjoepesum', loan.kjoepesum)} />
+                  onEdit={() => editNum(lp.purchasePrice, 'kjoepesum', loan.kjoepesum)}
+                  badge={prov('loan.kjoepesum', loan.kjoepesum, DEFAULT_LOAN.kjoepesum)} />
                 <LoanRow label={om.nextHomeShare}
                   value={fmtPct(nextHomePct)}
                   onEdit={() => editTransition(om.nextHomeShare, 'nextHomeOwnershipPct', nextHomePct, 100)} />
@@ -1002,14 +1031,17 @@ const BoligPage: React.FC = () => {
                 )}
                 <LoanRow label={lp.nominalRate}
                   value={fmtPct(loan.rente)}
-                  onEdit={() => editNum(lp.rateEditTitle, 'rente', loan.rente)} />
+                  onEdit={() => editNum(lp.rateEditTitle, 'rente', loan.rente)}
+                  badge={prov('loan.rente', loan.rente, DEFAULT_LOAN.rente)} />
                 <LoanRow label={lp.repaymentTerm}
                   value={`${loan.nedbetalingstid} ${lp.yearsSuffix}`}
-                  onEdit={() => editNum(lp.repaymentTermEditTitle, 'nedbetalingstid', loan.nedbetalingstid)} />
+                  onEdit={() => editNum(lp.repaymentTermEditTitle, 'nedbetalingstid', loan.nedbetalingstid)}
+                  badge={prov('loan.nedbetalingstid', loan.nedbetalingstid, DEFAULT_LOAN.nedbetalingstid)} />
                 <LoanRow label={t.additionalEquity}
                   notes={lp.extraEquityNote}
                   value={fmtNum(loan.egenkapital)}
-                  onEdit={() => editNum(lp.extraEquityEditTitle, 'egenkapital', loan.egenkapital)} />
+                  onEdit={() => editNum(lp.extraEquityEditTitle, 'egenkapital', loan.egenkapital)}
+                  badge={prov('loan.egenkapital', loan.egenkapital, DEFAULT_LOAN.egenkapital)} />
                 <LoanRow label={t.equityFromSale}
                   value={fmtNum(transitionNewLoan.equityFromSale)} />
                 <LoanRow label={t.totalEquityNew}

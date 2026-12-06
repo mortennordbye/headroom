@@ -28,6 +28,7 @@ import { sanitizeTaxCard } from './forskuddstrekk';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
+import { sanitizeTouched } from './provenance';
 
 // Every persisted field. `currentMonth` is view state — added by the callers
 // that need it, never built here — so it is the one `ExportPayload` key excluded.
@@ -244,6 +245,12 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     // Pre-feature blobs have no flag — absent → true on load, so the fixed-expense
     // destinations that already posted before the master switch existed keep working.
     automationEnabled: { group: 'reset', demo: 'preference', read: whenBoolean('automationEnabled'), default: true },
+    // The fields the user has set or confirmed, with the month (src/lib/provenance.ts).
+    // Older blobs have none: provenance then falls back to the value check.
+    touched: {
+      group: 'reset', demo: 'personal', default: {},
+      read: (data) => (data.touched === undefined ? ABSENT : (sanitizeTouched(data.touched) ?? {})),
+    },
 
     // ── Group B: apply only when present (identical on load + import) ──
     lang: { group: 'preserve', demo: 'preference', read: whenTruthy('lang') },

@@ -26,6 +26,7 @@ import { calcDebtBalanceByYear, withLinkedPayments } from '../lib/debt';
 import { essentialMonthlyExpenses } from '../lib/fixedExpenseTotals';
 import GoalsSection from '../components/GoalsSection';
 import InsightBanner from '../components/InsightBanner';
+import BalanceCheckCard from '../components/BalanceCheckCard';
 import HistoryInsights from '../components/HistoryInsights';
 import {
   AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid,
@@ -415,6 +416,9 @@ const DashboardPage: React.FC = () => {
 
         {/* ─── Auto-generated spending headline (hidden when nothing notable) ─── */}
         <InsightBanner />
+
+        {/* ─── Typed-in balances not updated for a while (hidden when none) ─── */}
+        <BalanceCheckCard />
 
         {/* ─── HERO: Net Equity (span 7, row 1) ─── */}
         <Card variant="hero" padding="lg" className="md:col-span-7 md:row-span-2 flex flex-col">
