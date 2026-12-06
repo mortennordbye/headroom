@@ -126,6 +126,7 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: e.lastPostedMonth,
       uncoveredMonths: e.uncoveredMonths,
+      ...(e.moved ? { moved: e.moved } : {}),
     }));
   const p = i.pension;
   return [
@@ -321,14 +322,22 @@ export function stampFixedExpenses(
 ): FixedExpense[] {
   const rowIds = rowIdsOf(ids);
   if (!rowIds.size) return expenses;
-  // A loan posting that skipped or fell short of months rewrites them; an empty record drops the field.
-  const uncovered = new Map(posted.filter(p => p.uncoveredMonths).map(p => [p.rule.id, p.uncoveredMonths!]));
+  // A loan posting that skipped or fell short of months rewrites them, and one
+  // that moved free of interest rewrites `moved`; an empty record drops the field.
+  const byId = new Map(posted.map(p => [p.rule.id, p]));
   return expenses.map(e => {
     if (!rowIds.has(e.id)) return e;
-    if (!uncovered.has(e.id)) return { ...e, lastPostedMonth: month };
-    const { uncoveredMonths: _old, ...rest } = e;
-    const months = uncovered.get(e.id)!;
-    return { ...rest, lastPostedMonth: month, ...(Object.keys(months).length ? { uncoveredMonths: months } : {}) };
+    const p = byId.get(e.id);
+    let out: FixedExpense = { ...e, lastPostedMonth: month };
+    if (p?.uncoveredMonths) {
+      const { uncoveredMonths: _old, ...rest } = out;
+      out = { ...rest, ...(Object.keys(p.uncoveredMonths).length ? { uncoveredMonths: p.uncoveredMonths } : {}) };
+    }
+    if (p?.moved) {
+      const { moved: _old, ...rest } = out;
+      out = { ...rest, ...(Object.keys(p.moved).length ? { moved: p.moved } : {}) };
+    }
+    return out;
   });
 }
 

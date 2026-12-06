@@ -35,6 +35,9 @@ function isValidFinancePayload(body) {
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined
       || isUncoveredMonths(e.uncoveredMonths)) &&
+    // Optional per expense: what a plan paydown moved free of interest (same shape).
+    body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.moved === undefined
+      || isUncoveredMonths(e.moved)) &&
     Array.isArray(body.dailyTransactions) &&
     (body.deletedBankTombstones === undefined || (
       Array.isArray(body.deletedBankTombstones)

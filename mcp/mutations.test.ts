@@ -1763,8 +1763,9 @@ describe('delete_fixed_expense on a paydown expense', () => {
     expect(blob.assets.departedPaydowns).toEqual({ mortgage: {
       lastPostedMonth: '2026-06', uncoveredMonths: { '2026-06': 100 }, extraPrincipal: true,
     } });
-    // June is listed as not covered, so nothing it moved is kept; a covered month would be.
-    blob.fixedExpenses.push({ ...fullFixture().fixedExpenses.find((e) => e.id === 'f2')!, id: 'f3', destinationKind: 'mortgage', lastPostedMonth: '2026-07', allocationId: 'row' });
+    // f2 moved nothing free of interest; f3 did, and May is before f1 (behind since May) needs it.
+    blob.fixedExpenses.push({ ...fullFixture().fixedExpenses.find((e) => e.id === 'f2')!, id: 'f3', destinationKind: 'mortgage',
+      lastPostedMonth: '2026-07', allocationId: 'row', moved: { '2026-05': amount, '2026-06': amount, '2026-07': amount } });
     delete blob.assets.departedPaydowns;
     deleteFixedExpense(blob, { id: 'f3' });
     expect(blob.assets.departedPaydowns).toEqual({ mortgage: {

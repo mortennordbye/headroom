@@ -66,4 +66,10 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload(blob({}, [{ id: 'e', uncoveredMonths: { May: 0 } }]))).toBe(false);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', uncoveredMonths: { '2026-05': -5 } }]))).toBe(false);
   });
+
+  it("checks what a fixed expense moved free of interest the same way", () => {
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { '2026-05': 2000 } }]))).toBe(true);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { May: 1 } }]))).toBe(false);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { '2026-05': NaN } }]))).toBe(false);
+  });
 });

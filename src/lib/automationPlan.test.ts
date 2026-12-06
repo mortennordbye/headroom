@@ -537,3 +537,15 @@ describe('buildAutomationRules marks a plan paydown as extra principal', () => {
     expect(rules.find(r => r.id === 'pausedPlan')).toMatchObject({ paused: true, extraPrincipal: true });
   });
 });
+
+describe('stampFixedExpenses records what a plan paydown moved free of interest', () => {
+  it("writes the posting's record and drops an empty one", () => {
+    const e: FixedExpense = { id: 'plan', name: 'Plan', amount: 2000, destinationKind: 'debt', debtId: 'd1', lastPostedMonth: '2026-04' };
+    const posting = (moved: Record<string, number>) =>
+      [{ rule: { id: 'plan' }, moved }] as unknown as Parameters<typeof stampFixedExpenses>[3];
+    const [stamped] = stampFixedExpenses([e], new Set(['plan']), '2026-07', posting({ '2026-05': 2000 }));
+    expect(stamped).toMatchObject({ lastPostedMonth: '2026-07', moved: { '2026-05': 2000 } });
+    const [cleared] = stampFixedExpenses([stamped], new Set(['plan']), '2026-08', posting({}));
+    expect('moved' in cleared).toBe(false);
+  });
+});
