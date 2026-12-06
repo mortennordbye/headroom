@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.37.0](https://github.com/mortennordbye/headroom/compare/v3.36.12...v3.37.0) (2026-12-06)
+
+
+### Features
+
+* run the monthly work on the server every morning ([#521](https://github.com/mortennordbye/headroom/issues/521)) ([c069baa](https://github.com/mortennordbye/headroom/commit/c069baae2703785a0918322418d3a960fd1dab52))
+
+
+### Bug Fixes
+
+* let the user mark a matched transfer as not a transfer ([#518](https://github.com/mortennordbye/headroom/issues/518)) ([f4faf4e](https://github.com/mortennordbye/headroom/commit/f4faf4e377e605b68f835c8958a82aeae655a5f6))
+
 ## [3.36.12](https://github.com/mortennordbye/headroom/compare/v3.36.11...v3.36.12) (2026-12-06)
 
 
