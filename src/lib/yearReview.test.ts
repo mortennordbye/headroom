@@ -107,6 +107,34 @@ describe('yearReview', () => {
     expect(r.totalSaved).toBe(3000);
   });
 
+  it('leaves the imported payment of a plan paydown out of top spending, as it is saved', () => {
+    const month = '2025-03';
+    const fixed: FixedExpense[] = [
+      { id: 'p', name: 'Ekstra nedbetaling', amount: 3000, type: 'fixed', destinationKind: 'mortgage', allocationId: 'm', match: 'ekstra avdrag' },
+    ];
+    const data = {
+      savings: [], savingsTargetPercent: 0, savingsMonthOverrides: {}, balanceSnapshots: {}, fixedExpenses: fixed,
+      savingsAllocations: [{ id: 'm', percent: 100, destinationKind: 'mortgage' as const }],
+      debts: [], housingMode: 'homeowner' as const,
+    };
+    const payment = tx({ id: 'pay', date: '2025-03-20', amount: 3000, kind: 'expense', category: 'housing', description: 'Ekstra avdrag boliglån' });
+    const shop = tx({ id: 'shop', date: '2025-03-03', amount: 500, kind: 'expense', category: 'groceries', description: 'Kiwi' });
+    const r = yearReview(2025, baseInput({
+      nowMonthKey: month,
+      incomeByMonth: { [month]: 50000 },
+      totalFixedExpenses: (m: string) => (m === month ? 3000 : 0),
+      fixedExpenses: (m: string) => (m === month ? fixed : []),
+      transactions: [payment, shop],
+      savings: {
+        forMonth: (m) => (m === month ? cashflowSavingsForMonth(data, m, month, 50000) : { savings: [], matchable: false }),
+        netted: [],
+      },
+    }));
+    expect(r.totalSaved).toBe(3000);
+    expect(r.totalSpending).toBe(500);
+    expect(r.topCategories).toEqual([{ category: 'groceries', amount: 500 }]);
+  });
+
   describe('saving is kept apart from spending, as in the cashflow chart', () => {
     const month = '2025-06';
     const buffer: Saving = { id: 's1', name: 'Buffer', amount: 3000, destinationKind: 'savingsAccount' };

@@ -69,9 +69,11 @@ function legMatches(
 
 /**
  * Ids of the rows `monthlyCashflow` counts as a saving, not as spending, over
- * `months` with the same inputs. A caller that lists spending row by row (the
- * year review's top categories) leaves these out, so a matched savings leg is
- * not shown as spending there either.
+ * `months` with the same inputs: a savings transfer's matched outgoing row, and
+ * a row drawn by the envelope of one of the plan's loan paydowns (that envelope
+ * is reported as `saved`). A caller that lists spending row by row (the year
+ * review's top categories) leaves these out, so they are not shown as spending
+ * there either.
  */
 export function savingsLegIds(
   months: string[],
@@ -84,7 +86,19 @@ export function savingsLegIds(
   for (const month of months) {
     const fixedRows = typeof fixedExpenses === 'function' ? fixedExpenses(month) : fixedExpenses;
     const rec = fixedRows?.length ? reconcile(fixedRows, txs, month) : null;
-    for (const m of legMatches(month, txs, savings.forMonth(month), rec, savings.netted)) ids.add(m.txId);
+    const monthSavings = savings.forMonth(month);
+    for (const m of legMatches(month, txs, monthSavings, rec, savings.netted)) ids.add(m.txId);
+    // An envelope whose every fixed expense is a plan paydown is saving.
+    const paydownIds = new Set(monthSavings.paydownIds ?? []);
+    if (!rec || paydownIds.size === 0) continue;
+    const paydownKeys = new Set(rec.envelopes
+      .filter((env) => env.expenseIds.length > 0 && env.expenseIds.every((id) => paydownIds.has(id)))
+      .map((env) => env.key));
+    for (const tx of txs) {
+      if (!tx.date.startsWith(month)) continue;
+      const key = envelopeKeyForTx(tx, rec);
+      if (key !== undefined && paydownKeys.has(key)) ids.add(tx.id);
+    }
   }
   return ids;
 }

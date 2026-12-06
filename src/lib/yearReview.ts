@@ -7,7 +7,9 @@
 // chart (`monthlyCashflow`): saving (savings transfers and the plan's loan
 // paydowns) is kept apart from spending, net is what is left after both, and
 // the savings rate is the share of income not spent, (income - spending) /
-// income, the same `cashflowRate` the Budget page's savings-rate health reads.
+// income (`cashflowRate`): what actually happened, the same rate as the cashflow
+// chart and get_budget_summary's `cashflowLast12`. The Budget page's
+// savings-rate banner is plan-based (`planSavingsRateSeries`), so it can differ.
 import type { BalanceSnapshot, DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { monthlyCashflow, cashflowRate, isSpend, savingsLegIds, type MonthlyCashflowRow } from './monthlyCashflow';
 import type { CashflowSavings } from './savingsMatch';
