@@ -23,7 +23,7 @@ export default function SavingsRateChart() {
   const {
     t, lang, currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses,
     region, grossAnnualIncome, employerCostConfig,
-    savingsTargetPercent, savingsContributions, planSavingsContributions, paydownPrincipal,
+    savingsTargetPercent, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal,
   } = useFinance();
   const reduced = useReducedMotion();
   const dateLocale = dateFnsLocale(lang);
@@ -48,9 +48,15 @@ export default function SavingsRateChart() {
   // so the reference line and the plotted rate are the same quantity. It is the
   // plan's line, so a month adjusted to save less doesn't move it.
   const targetRate = useMemo(
-    () => targetRateOfIncome(effectiveIncome, totalFixedExpenses - savingsContributions + planSavingsContributions,
-      planSavingsContributions + paydownPrincipal, savingsTargetPercent),
-    [effectiveIncome, totalFixedExpenses, savingsContributions, planSavingsContributions, paydownPrincipal, savingsTargetPercent],
+    () => targetRateOfIncome({
+      income: effectiveIncome,
+      fixedTotal: totalFixedExpenses - savingsContributions,
+      planContributions: planSavingsContributions,
+      planPaydown,
+      paydownPrincipal,
+      targetPct: savingsTargetPercent,
+    }),
+    [effectiveIncome, totalFixedExpenses, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal, savingsTargetPercent],
   );
 
   return (

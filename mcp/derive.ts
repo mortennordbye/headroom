@@ -425,7 +425,14 @@ function paydownPrincipal(blob: ExportPayload, monthKey: string): number {
 function savingsRateHealth(blob: ExportPayload, monthKey: string, v: ReturnType<typeof savingsView>) {
   const months = lastNMonthKeys(monthAnchor(monthKey), 12);
   const principal = paydownPrincipal(blob, monthKey);
-  const targetRateOfIncomePct = targetRateOfIncome(v.income, v.fixedTotal + v.planContributions, v.planContributions + principal, v.target);
+  const targetRateOfIncomePct = targetRateOfIncome({
+    income: v.income,
+    fixedTotal: v.fixedTotal,
+    planContributions: v.planContributions,
+    planPaydown: v.planPaydown,
+    paydownPrincipal: principal,
+    targetPct: v.target,
+  });
   const rows = planSavingsRateSeries(months, budgetIncomes(blob), Math.round(v.income), v.fixedTotal - principal, seasonalConfig(blob, monthKey));
   return { targetRateOfIncomePct, status: savingsRateStatus(rows, targetRateOfIncomePct) };
 }
