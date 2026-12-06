@@ -8,7 +8,17 @@ export interface Profile {
   /** Full date of birth 'YYYY-MM-DD'. Age is derived, never stored; the year is
    *  the single source for the Pension page's birth year. */
   birthDate?: string;
+  /** How much risk the user accepts. Unset reads as 'medium', so the advice
+   *  for a user who never picked one is the same as before the field existed. */
+  riskProfile?: RiskProfile;
+  /** 'variable' for self-employed or commission pay. Unset reads as 'stable'. */
+  incomeStability?: IncomeStability;
 }
+
+export type RiskProfile = 'low' | 'medium' | 'high';
+export type IncomeStability = 'stable' | 'variable';
+export const RISK_PROFILES: readonly RiskProfile[] = ['low', 'medium', 'high'];
+export const INCOME_STABILITIES: readonly IncomeStability[] = ['stable', 'variable'];
 
 export const DEFAULT_PROFILE: Profile = {};
 
@@ -17,4 +27,36 @@ export function birthYearFrom(birthDate: string | undefined): number {
   if (!birthDate) return 0;
   const year = Number(birthDate.slice(0, 4));
   return Number.isInteger(year) && year > 1900 ? year : 0;
+}
+
+export interface BufferBand {
+  /** Months of expenses the buffer should cover at least. */
+  minMonths: number;
+  /** Months of expenses where the buffer counts as strong. */
+  targetMonths: number;
+}
+
+/**
+ * The emergency-fund band, in months of expenses, for a risk profile.
+ *
+ * The common personal-finance guidance (Norwegian banks and most consumer
+ * sources) is a buffer of 3 to 6 months of necessary expenses. That band is
+ * the 'medium' profile and the value for an unset profile, so nothing changes
+ * for a user who has not picked one.
+ * - 'low' (wants safety first): at least 6 months, strong at 9.
+ * - 'high' (accepts more risk): the 3-month floor stays, strong at 4, so less
+ *   cash is held back from investing.
+ * - Variable income (self-employed, commission) adds 3 months to both ends: the
+ *   income itself can drop for months, and the self-employed have no sick pay for
+ *   the first 16 days and no unemployment benefit from NAV, so the usual advice
+ *   for them is 6 to 12 months.
+ * An unknown value (for example from an old or hand-edited backup) reads as unset.
+ */
+export function bufferBandFor(profile: Pick<Profile, 'riskProfile' | 'incomeStability'> | undefined): BufferBand {
+  const base: BufferBand =
+    profile?.riskProfile === 'low' ? { minMonths: 6, targetMonths: 9 }
+    : profile?.riskProfile === 'high' ? { minMonths: 3, targetMonths: 4 }
+    : { minMonths: 3, targetMonths: 6 };
+  const extra = profile?.incomeStability === 'variable' ? 3 : 0;
+  return { minMonths: base.minMonths + extra, targetMonths: base.targetMonths + extra };
 }

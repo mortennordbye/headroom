@@ -94,8 +94,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
 | `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
-| `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
-| `get_recommendations` | Budget plan, savings-rate status, history-based insights |
+| `get_savings_and_goals` | Emergency-fund adequacy (two measures, band set by the risk profile), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
+| `get_recommendations` | Budget plan, savings-rate status, buffer target from the risk profile, history-based insights |
 | `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change (`year` optional) |
 | `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
 | `get_salary_history` | The Salary page's history for every year: base, on-call, bonus, overtime and total; change against the year before with CPI next to it; hours a week and effective hourly. With `year`: that year's months, salary rows, bonuses, overtime and hours rows |

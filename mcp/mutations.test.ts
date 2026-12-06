@@ -234,6 +234,26 @@ const cases: {
     },
   },
   {
+    name: 'set_profile (risk profile and income stability)',
+    touched: ['profile'],
+    mutate: (b) => setProfile(b, { riskProfile: 'low', incomeStability: 'variable' }),
+    assertChange: (b) => {
+      expect(b.profile).toMatchObject({ name: 'Alex Doe', riskProfile: 'low', incomeStability: 'variable' });
+    },
+  },
+  {
+    name: 'set_profile (null clears the risk profile)',
+    touched: ['profile'],
+    mutate: (b) => {
+      b.profile = { ...b.profile, riskProfile: 'high', incomeStability: 'variable' };
+      return setProfile(b, { riskProfile: null });
+    },
+    assertChange: (b) => {
+      expect(b.profile && 'riskProfile' in b.profile).toBe(false);
+      expect(b.profile?.incomeStability).toBe('variable'); // untouched
+    },
+  },
+  {
     name: 'set_profile (birth date also sets the pension birth year, as the app does)',
     touched: ['profile', 'pension'],
     mutate: (b) => setProfile(b, { birthDate: '1985-03-02' }),

@@ -325,6 +325,40 @@ describe('derive (pure, no server)', () => {
     expect(goal.progressPct).toBe(20); // 120000 / 600000
   });
 
+  it('savings & goals and recommendations: an unset risk profile keeps the 3 to 6 month band', () => {
+    const unset = { ...blob, profile: { name: 'A' } } as ExportPayload;
+    const medium = { ...blob, profile: { name: 'A', riskProfile: 'medium', incomeStability: 'stable' } } as ExportPayload;
+    const g = derive.savingsAndGoals(unset, MONTH);
+    expect(g.emergencyFund.vsTotalFixed).toMatchObject({ minMonths: 3, targetMonths: 6 });
+    expect(g.emergencyFund.vsEssentialRunway).toMatchObject({ minMonths: 3, targetMonths: 6 });
+    expect(g.emergencyFund.riskProfile).toBeNull();
+    // 'medium' + 'stable' give the same numbers as unset.
+    const { riskProfile: _a, incomeStability: _b, ...unsetRest } = g.emergencyFund;
+    const { riskProfile: _c, incomeStability: _d, ...mediumRest } = derive.savingsAndGoals(medium, MONTH).emergencyFund;
+    expect(mediumRest).toEqual(unsetRest);
+    const r = derive.recommendations(unset, MONTH).bufferTarget;
+    expect(r).toMatchObject({ riskProfile: null, incomeStability: null, minMonths: 3, targetMonths: 6, minAmount: 3 * 15200 });
+    expect(r.monthsCovered).toBeCloseTo(120000 / 15200, 1);
+    expect(derive.overview(unset, MONTH).profile).toMatchObject({ riskProfile: null, incomeStability: null });
+  });
+
+  it('savings & goals and recommendations: the risk profile and variable income move the buffer band', () => {
+    const withProfile = (riskProfile: string, incomeStability?: string) =>
+      ({ ...blob, profile: { riskProfile, incomeStability } }) as ExportPayload;
+    // Buffer 120 000 over 15 200 essential is about 7.9 months.
+    const low = derive.recommendations(withProfile('low'), MONTH).bufferTarget;
+    expect(low).toMatchObject({ minMonths: 6, targetMonths: 9, status: 'adequate', shortfallToMin: 0 });
+    const high = derive.recommendations(withProfile('high'), MONTH).bufferTarget;
+    expect(high).toMatchObject({ minMonths: 3, targetMonths: 4, status: 'strong' });
+    const lowVariable = derive.recommendations(withProfile('low', 'variable'), MONTH).bufferTarget;
+    expect(lowVariable).toMatchObject({ riskProfile: 'low', incomeStability: 'variable', minMonths: 9, targetMonths: 12, status: 'low' });
+    expect(lowVariable.shortfallToMin).toBe(9 * 15200 - 120000);
+    expect(lowVariable.recommendation.action).toBe('build');
+    const g = derive.savingsAndGoals(withProfile('low', 'variable'), MONTH).emergencyFund;
+    expect(g.vsEssentialRunway).toMatchObject({ minMonths: 9, targetMonths: 12, status: 'low' });
+    expect(g.vsTotalFixed.recommendation.action).toBe('build');
+  });
+
   it('what_if prepay_vs_invest returns a winner', () => {
     const r = derive.whatIfPrepayVsInvest(blob, 5000, 15, 7);
     expect(['invest', 'prepay', 'tie']).toContain(r.winner);

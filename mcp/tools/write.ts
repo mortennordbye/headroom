@@ -635,10 +635,14 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Set user profile',
       description:
-        "Update the user's optional profile. Only provided fields change (the other is left as-is). `birthDate` also drives the pension birth year.",
+        "Update the user's optional profile. Only provided fields change (the others are left as-is). `birthDate` also drives the pension birth year. `riskProfile` and `incomeStability` set the emergency-fund band in get_savings_and_goals and get_recommendations: low 6 to 9 months, medium (or unset) 3 to 6, high 3 to 4, and variable income adds 3 months to both ends.",
       inputSchema: {
         name: z.string().optional().describe("The user's display name."),
         birthDate: isoDate.optional().describe("Date of birth as 'YYYY-MM-DD'."),
+        riskProfile: z.enum(['low', 'medium', 'high']).nullable().optional()
+          .describe('How much risk the user accepts. null clears it (then read as medium).'),
+        incomeStability: z.enum(['stable', 'variable']).nullable().optional()
+          .describe('"variable" for self-employed or commission pay. null clears it (then read as stable).'),
       },
       annotations: { title: 'Set user profile', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
