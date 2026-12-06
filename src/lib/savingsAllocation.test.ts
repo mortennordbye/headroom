@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  resolveAllocation, isCreatableRow, destinationKey, planPaydownTotal, allocationTargetOptions, withMissingTarget,
+  resolveAllocation, isCreatableRow, destinationKey, planPaydownTotal, mortgagePlanPaydown, allocationTargetOptions, withMissingTarget,
   paydownTargetOptions, isMissingTarget,
   type SavingsAllocation, type AllocationRow,
 } from './savingsAllocation';
@@ -226,6 +226,46 @@ describe('resolveAllocation — rest rows', () => {
     const plan = resolveAllocation([krRow('a', 500), restRow('b')], 0);
     expect(plan.rows.map(r => r.amount)).toEqual([500, 0]);
     expect(plan.overReason).toBe('fixed');
+  });
+});
+
+describe('mortgagePlanPaydown', () => {
+  const allocs: SavingsAllocation[] = [
+    { id: 'm', percent: 20, destinationKind: 'mortgage' },
+    { id: 'd', percent: 10, destinationKind: 'debt', debtId: 'card' },
+  ];
+  const e = (p: Partial<FixedExpense> & Pick<FixedExpense, 'id' | 'amount'>): FixedExpense => ({ name: p.id, ...p });
+  const solo = { balance: 2_000_000, fullBalance: 2_000_000, amortises: true };
+  const pm = e({ id: 'pm', amount: 2000, destinationKind: 'mortgage', allocationId: 'm' });
+
+  it('is the plan\'s mortgage paydowns only: not a hand-made instalment, a debt paydown or a paused one', () => {
+    expect(mortgagePlanPaydown(solo, [
+      pm,
+      e({ id: 'instalment', amount: 12000, destinationKind: 'mortgage' }),
+      e({ id: 'pd', amount: 500, destinationKind: 'debt', debtId: 'card', allocationId: 'd' }),
+      e({ id: 'paused', amount: 900, destinationKind: 'mortgage', allocationId: 'm', automationPaused: true }),
+      e({ id: 'bad', amount: NaN, destinationKind: 'mortgage', allocationId: 'm' }),
+    ], allocs)).toBe(2000);
+  });
+
+  it('is 0 without a plan, a loan that amortises or a balance', () => {
+    expect(mortgagePlanPaydown(solo, [pm], undefined)).toBe(0);
+    expect(mortgagePlanPaydown(solo, [pm], [])).toBe(0);
+    expect(mortgagePlanPaydown({ ...solo, amortises: false }, [pm], allocs)).toBe(0);
+    expect(mortgagePlanPaydown({ balance: 0, fullBalance: 0, amortises: true }, [pm], allocs)).toBe(0);
+  });
+
+  it('counts a whole payment at the user\'s share and a myShare payment as it is', () => {
+    const half = { balance: 1_000_000, fullBalance: 2_000_000, amortises: true };
+    expect(mortgagePlanPaydown(half, [pm], allocs)).toBe(1000);
+    expect(mortgagePlanPaydown(half, [{ ...pm, mortgagePaymentScope: 'myShare' }], allocs)).toBe(2000);
+  });
+
+  it('on the whole loan: a whole payment as it is, a myShare payment grossed up by the share', () => {
+    const half = { balance: 1_000_000, fullBalance: 2_000_000, amortises: true };
+    expect(mortgagePlanPaydown(half, [pm], allocs, { wholeLoan: true })).toBe(2000);
+    expect(mortgagePlanPaydown(half, [{ ...pm, mortgagePaymentScope: 'myShare' }], allocs, { wholeLoan: true })).toBe(4000);
+    expect(mortgagePlanPaydown(solo, [pm], allocs, { wholeLoan: true })).toBe(2000);
   });
 });
 

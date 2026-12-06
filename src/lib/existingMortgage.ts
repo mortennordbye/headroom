@@ -1,5 +1,6 @@
 import type { CoOwner } from '../context/FinanceContext';
-import { calcAmortizationSchedule } from './calculations';
+import { calcAmortizationSchedule, calcMonthlyPayment } from './calculations';
+import { extraPaymentSavings } from './debt';
 import { effectiveRemainingMonths, paymentTermMonths, type TermFields } from './loanTerm';
 import { migrateMortgageBalance, validHousingMode, type MortgageSliceFields } from './mortgageSlices';
 import { withNotifiedRate, type NotifiedRateFields } from './notifiedRate';
@@ -99,4 +100,13 @@ export function annualMortgageInterest(m: CurrentMortgage): number {
   const years = m.paymentTermMonths / 12;
   if (!m.amortises || !(m.balance > 0) || !(m.ratePct > 0) || !(years > 0)) return 0;
   return calcAmortizationSchedule(m.balance, m.ratePct, years)[0]?.interestPaid ?? 0;
+}
+
+/** Months the plan's mortgage paydown (`mortgagePlanPaydown`, `extraMonthly` on
+ *  top of the annuity) takes off a loan of `balance` over `termMonths`: the
+ *  payoff date moves this much earlier. 0 with no paydown, balance or term. */
+export function paydownMonthsSaved(balance: number, ratePct: number, termMonths: number, extraMonthly: number): number {
+  if (!(extraMonthly > 0) || !(balance > 0) || !(termMonths > 0)) return 0;
+  const s = extraPaymentSavings(balance, ratePct, calcMonthlyPayment(balance, ratePct, termMonths / 12), extraMonthly);
+  return s.feasible && Number.isFinite(s.monthsSaved) ? Math.max(0, s.monthsSaved) : 0;
 }

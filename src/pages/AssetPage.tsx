@@ -44,6 +44,7 @@ import { computeEquityBreakdown, sumSavings } from '../lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';
+import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { calcWealthTax, TAX_YEAR, WEALTH_PARAMS } from '../lib/norwegianTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
@@ -302,7 +303,10 @@ const AssetPage: React.FC = () => {
     () => assetGrowthProjection({
       start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity },
       homeValue: myValue,
-      mortgage: { balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm },
+      mortgage: {
+        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm,
+        extraMonthly: mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations),
+      },
       annualSavings,
       rates: { stocks: projGrowthReturn, crypto: cryptoGrowthRate, cash: cashGrowthRate, house: projHouseGrowth },
       debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
@@ -311,7 +315,7 @@ const AssetPage: React.FC = () => {
       ownShare: shares.own,
       years: 15,
     }),
-    [netInvestment, netCrypto, cashStart, houseEquity, myValue, mortgage.balance, mortgage.ratePct, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own]
+    [netInvestment, netCrypto, cashStart, houseEquity, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own]
   );
   const projectionData = growth.points;
   const mortgageBalances = growth.mortgageByYear;

@@ -66,10 +66,18 @@ export interface AmortizationYear {
   balance: number;
 }
 
+/**
+ * The annuity's year-by-year schedule. `extraMonthly` is extra principal paid
+ * each month on top of the annuity (a plan's mortgage paydown,
+ * `mortgagePlanPaydown`): the payment stays the one priced on `principal` and
+ * `years`, so the extra clears the loan early and the interest falls with the
+ * balance. 0 (the default) gives the plain annuity.
+ */
 export function calcAmortizationSchedule(
   principal: number,
   annualRate: number,
-  years: number
+  years: number,
+  extraMonthly = 0,
 ): AmortizationYear[] {
   const monthlyRate = annualRate / 100 / 12;
   const monthlyPayment = calcMonthlyPayment(principal, annualRate, years);
@@ -78,6 +86,7 @@ export function calcAmortizationSchedule(
   // Loop the term in months so a fractional-year term (12.25) runs all 147
   // payments; the last year row is then a partial year.
   const n = Math.round(years * 12);
+  const extra = Number.isFinite(extraMonthly) && extraMonthly > 0 ? extraMonthly : 0;
 
   for (let y = 1; (y - 1) * 12 < n; y++) {
     let yearPrincipal = 0;
@@ -85,7 +94,7 @@ export function calcAmortizationSchedule(
     for (let m = 0; m < 12 && (y - 1) * 12 + m < n; m++) {
       if (balance < 0.01) break;
       const interest = balance * monthlyRate;
-      const principalPaid = Math.min(monthlyPayment - interest, balance);
+      const principalPaid = Math.min(monthlyPayment - interest + extra, balance);
       yearInterest += interest;
       yearPrincipal += principalPaid;
       balance -= principalPaid;
@@ -448,13 +457,50 @@ export interface WealthTaxProjectionConfig {
 }
 
 /**
+ * The mortgage balance at the end of each year, index 0..years (year 0 is
+ * `houseDebt`), not rounded. With a term it follows the annuity
+ * (`calcAmortizationSchedule`, with `extraMonthly` extra principal a month) and
+ * is 0 once paid off. With no term (≤ 0) the instalment is unknown, so the debt
+ * is carried flat rather than vanished; only `extraMonthly` moves it then, as
+ * pure principal (the instalment outside the app covers the interest, as the
+ * automation runner reads a plan paydown alone on a loan).
+ */
+function mortgageDebtByYear(
+  houseDebt: number,
+  loanRate: number,
+  loanTermYears: number,
+  years: number,
+  extraMonthly: number,
+): number[] {
+  const extra = Number.isFinite(extraMonthly) && extraMonthly > 0 ? extraMonthly : 0;
+  const schedule =
+    houseDebt > 0 && loanTermYears > 0
+      ? calcAmortizationSchedule(houseDebt, loanRate, loanTermYears, extra)
+      : [];
+  const out: number[] = [];
+  for (let y = 0; y <= years; y++) {
+    // schedule[y - 1] is the balance at the end of year y; once the loan is
+    // paid off the schedule runs out and the remaining balance is 0.
+    out.push(
+      y === 0
+        ? houseDebt
+        : schedule.length > 0
+          ? schedule[y - 1]?.balance ?? 0
+          : houseDebt > 0 && extra > 0 ? Math.max(0, houseDebt - extra * 12 * y) : houseDebt,
+    );
+  }
+  return out;
+}
+
+/**
  * Project housing equity forward year by year.
  *
  * Equity = market value − remaining mortgage. The appreciation rate applies to
  * the full property value (not to the equity), and the mortgage balance declines
  * each year per its amortization schedule. Because the debt shrinks while the
  * whole asset appreciates, equity grows considerably faster than the bare
- * appreciation rate would suggest (the leverage effect).
+ * appreciation rate would suggest (the leverage effect). `extraMonthly` is the
+ * plan's paydown on top of the annuity (`mortgagePlanPaydown`).
  *
  * Returns equity for years 0..years (index 0 = today).
  */
@@ -464,26 +510,14 @@ export function calcHouseEquityByYear(
   appreciationRate: number,
   loanRate: number,
   loanTermYears: number,
-  years: number
+  years: number,
+  extraMonthly = 0,
 ): number[] {
-  const schedule =
-    houseDebt > 0 && loanTermYears > 0
-      ? calcAmortizationSchedule(houseDebt, loanRate, loanTermYears)
-      : [];
+  const debt = mortgageDebtByYear(houseDebt, loanRate, loanTermYears, years, extraMonthly);
   const equity: number[] = [];
   let value = houseValue;
   for (let y = 0; y <= years; y++) {
-    // schedule[y - 1] is the balance at the end of year y; once the loan is
-    // paid off the schedule runs out and the remaining balance is 0. But when
-    // there's NO schedule at all (term ≤ 0), the debt doesn't amortize — carry
-    // houseDebt forward instead of vanishing it to 0.
-    const debt =
-      y === 0
-        ? houseDebt
-        : schedule.length > 0
-          ? schedule[y - 1]?.balance ?? 0
-          : houseDebt;
-    equity.push(value - debt);
+    equity.push(value - debt[y]);
     value = value * (1 + appreciationRate / 100);
   }
   return equity;
@@ -491,31 +525,20 @@ export function calcHouseEquityByYear(
 
 /**
  * Mortgage balance remaining at the end of each year, index 0..years (year 0 is
- * the current balance). Mirrors the debt half of `calcHouseEquityByYear`: once
- * the loan amortizes away the balance is 0; with no term (≤ 0) the debt can't
- * amortize, so it's carried flat rather than vanished.
+ * the current balance), rounded and never below 0. The debt half of
+ * `calcHouseEquityByYear`: once the loan amortizes away the balance is 0; with
+ * no term (≤ 0) the debt can't amortize, so it's carried flat rather than
+ * vanished. `extraMonthly` is the plan's paydown on top of the annuity.
  */
 export function calcMortgageBalanceByYear(
   houseDebt: number,
   loanRate: number,
   loanTermYears: number,
-  years: number
+  years: number,
+  extraMonthly = 0,
 ): number[] {
-  const schedule =
-    houseDebt > 0 && loanTermYears > 0
-      ? calcAmortizationSchedule(houseDebt, loanRate, loanTermYears)
-      : [];
-  const out: number[] = [];
-  for (let y = 0; y <= years; y++) {
-    const debt =
-      y === 0
-        ? houseDebt
-        : schedule.length > 0
-          ? schedule[y - 1]?.balance ?? 0
-          : houseDebt;
-    out.push(Math.round(Math.max(0, debt)));
-  }
-  return out;
+  return mortgageDebtByYear(houseDebt, loanRate, loanTermYears, years, extraMonthly)
+    .map(debt => Math.round(Math.max(0, debt)));
 }
 
 /**

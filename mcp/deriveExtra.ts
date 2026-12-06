@@ -19,6 +19,7 @@ import { forecastBands } from '../src/lib/scenarioBands';
 import { fireFigures } from '../src/lib/fire';
 import { EMPTY_SCENARIO, scenarioOver } from '../src/lib/forecastProjection';
 import { salaryMonthSeries, salaryYoyByYear, compByYear, hoursVsHourlyByYear } from '../src/lib/salaryHistory';
+import { mortgagePlanPaydown } from '../src/lib/savingsAllocation';
 import {
   budgetPlan,
   forecast,
@@ -132,7 +133,10 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
   const { points } = assetGrowthProjection({
     start: { stocks: eq.netInvestment, crypto: eq.netCrypto, cash: sumSavings(assets) + assets.bsu + assets.bufferAccount, house: eq.houseEquity },
     homeValue: myHouseValue(assets, nowKey),
-    mortgage: { balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12 },
+    mortgage: {
+      balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12,
+      extraMonthly: mortgagePlanPaydown(m, blob.fixedExpenses ?? [], blob.savingsAllocations),
+    },
     annualSavings,
     rates,
     debts: withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations),

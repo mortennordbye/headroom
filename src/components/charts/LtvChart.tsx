@@ -22,8 +22,10 @@ interface LtvRow {
  * snapshot houseDebt / houseValue); the amortization projection continues from
  * the latest actual point (dashed) instead of always starting at "now". The 85%
  * line is Norway's borrowing cap. Every division guards houseValue 0 → 0, never NaN.
+ * `planPaydown` is the plan's mortgage paydown on the whole loan (kr a month,
+ * the Bolig page's `mortgagePlanPaydown`), amortized on top of the annuity.
  */
-export default function LtvChart() {
+export default function LtvChart({ planPaydown }: { planPaydown: number }) {
   const { t, lang, homeowner, assets, houseGrowthRate, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const c = t.charts;
@@ -55,7 +57,7 @@ export default function LtvChart() {
     // Remaining term as of today (counts down); ceil so a partial last year is drawn.
     const termYears = effectiveRemainingMonths(homeowner) / 12;
     const schedule = anchorDebt > 0 && termYears > 0
-      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears)
+      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, planPaydown)
       : [];
     const years = Math.max(1, Math.ceil(termYears));
     const projected: LtvRow[] = Array.from({ length: years + 1 }, (_, y) => {
@@ -75,7 +77,7 @@ export default function LtvChart() {
       return [...actual, ...projected.slice(1)];
     }
     return projected;
-  }, [balanceSnapshots, homeowner, assets.houseValue, assets.houseDebt, houseGrowthRate, dateLocale]);
+  }, [balanceSnapshots, homeowner, assets.houseValue, assets.houseDebt, houseGrowthRate, dateLocale, planPaydown]);
 
   return (
     <div role="img" aria-label={c.aria.ltv} className="w-full h-full">
