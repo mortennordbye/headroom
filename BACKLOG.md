@@ -6,18 +6,6 @@ in git and the CHANGELOG, not here.
 
 ## Calculations and money figures
 
-- **Securities moved into an ASK are not counted as deposits.** The transactions parser drops every
-  row with a security, so a transfer of funds into an aksjesparekonto is missing from its net
-  deposits, and the gain taken from them is too high. **Why deferred**: counting them needs a new
-  flow kind in the persisted `flows` rows. **Unblock**: store security transfers in as deposits at
-  their value, or mark the account's deposits as unknown when such rows exist. **Where**:
-  `flowRow` in `src/lib/holdings/nordnetTransactions.ts`, `src/lib/holdings/flows.ts`.
-- **One ASK with unknown deposits freezes the whole portfolio gain.** When an aksjesparekonto's
-  deposits are unknown, the import does not change Urealisert gevinst at all, so the value-minus-cost
-  gain of a plain depot in the same portfolio is not updated either. **Why deferred**: updating only
-  the depot part needs the last ASK part, which is not stored. **Unblock**: store the gain per
-  account in `applied`, and update the parts that are known. **Where**: `portfolioGain` and
-  `nextHoldingsState` in `src/lib/holdings/model.ts`.
 - **Wealth tax simplifications.** Single-person bunnfradrag (no spousal doubling), the forecast
   splits financial assets by today's shares-vs-other ratio, and Pengestrøm shows no wealth-tax
   line. Documented in code. **Where**:

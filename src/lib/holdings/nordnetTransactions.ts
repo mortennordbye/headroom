@@ -3,7 +3,8 @@
 // decimal comma. About 30 columns; the ones read here are found by header name
 // because the exact layout has not been checked against a real file:
 //   Bokføringsdag (or Handelsdag / Oppgjørsdag), Portefølje (account number),
-//   Transaksjonstype, Beløp (signed, account currency), Makuleringsdato.
+//   Transaksjonstype, Beløp (signed, account currency), Makuleringsdato, and
+//   Kjøpsverdi with the Valuta column after it (the value of securities moved).
 // "Valuta" repeats in the header; the first match of a name wins.
 // Only a per-account summary leaves this module (see flows.ts).
 import { isIsoDay } from './dates';
@@ -79,8 +80,10 @@ interface TxRow {
   date: string;
   type: string;
   amount: number | undefined;
-  /** The row names a security (Verdipapir or ISIN): a trade or a corporate action, not money in or out. */
+  /** The row names a security (Verdipapir or ISIN): a trade, a corporate action or securities moved, not cash. */
   security: boolean;
+  /** Kjøpsverdi in kr, when the row has one in NOK (or with no currency given). */
+  value: number | undefined;
   /** Same transaction in two files → same key. */
   key: string;
 }
@@ -115,6 +118,9 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
   const iSecurity = col('Verdipapir');
   // The real export spells it "Verifikationsnummer".
   const iVerification = col('Verifikationsnummer', 'Verifikasjonsnummer');
+  const iValue = col('Kjøpsverdi');
+  // Its currency is the Valuta column right after it, when there is one.
+  const iValueCur = iValue >= 0 && header[iValue + 1] === 'valuta' ? iValue + 1 : -1;
   const cell = (cells: string[], i: number) => (i >= 0 ? (cells[i] ?? '').trim() : '');
 
   const out: TxRow[] = [];
@@ -133,9 +139,36 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
     const key = [date, type, amount ?? amountCell, cell(cells, iIsin), cell(cells, iVerification)]
       .join('|').slice(0, MAX_FLOW_KEY);
     const security = cell(cells, iSecurity) !== '' || cell(cells, iIsin) !== '';
-    (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, security, key });
+    const valueCur = cell(cells, iValueCur).toUpperCase();
+    const value = valueCur === '' || valueCur === 'NOK' ? parseNordnetNumber(cell(cells, iValue)) : undefined;
+    (cell(cells, iCancelled) !== '' ? cancelled : out).push({ account, date, type, amount, security, value, key });
   }
   return { rows: out, cancelled };
+}
+
+/** Types that move securities in or out as a whole. Matched exactly, so a
+ *  corporate action (BYTTE UTTAK VP, SPLIT INNLEGG VP) is never one. */
+export const SECURITIES_IN = ['INNLEGG VP'];
+export const SECURITIES_OUT = ['UTTAK VP'];
+
+const usable = (n: number | undefined): n is number => n !== undefined && n !== 0 && Math.abs(n) <= MAX_FLOW_AMOUNT;
+
+/**
+ * A row with a security that moves securities in or out of the account: a
+ * deposit at their value, as cash would be, so value minus net deposits stays
+ * the gain. The value is |Beløp| when the row has one, else Kjøpsverdi (in kr).
+ * Without either the row is kept with `u` and the account's deposits are
+ * unknown. Null for trades, redemptions and corporate actions.
+ */
+function securitiesRow(r: TxRow, kind: TransactionKind): FlowRow | null {
+  let k: 'in' | 'out' | undefined;
+  if (SECURITIES_IN.includes(r.type) || kind === 'deposit') k = 'in';
+  else if (SECURITIES_OUT.includes(r.type) || r.type.includes('OVERFØRING UT')) k = 'out';
+  else if (kind === 'transfer') k = usable(r.amount) && r.amount < 0 ? 'out' : 'in';
+  if (!k) return null;
+  const v = usable(r.amount) ? r.amount : usable(r.value) ? r.value : undefined;
+  if (v === undefined) return { d: r.date, k, a: 0, key: r.key, u: true };
+  return { d: r.date, k, a: Math.round(Math.abs(v) * 100) / 100, key: r.key };
 }
 
 /**
@@ -144,10 +177,8 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
  */
 function flowRow(r: TxRow): FlowRow | null {
   const kind = classifyTransaction(r.type);
-  // Money in and out has no security. A row with one (a redemption, securities
-  // moved in from another broker) is not a deposit or withdrawal, whatever its type.
-  if (r.security && kind !== 'dividend') return null;
-  if (kind === 'other' || r.amount === undefined || r.amount === 0 || Math.abs(r.amount) > MAX_FLOW_AMOUNT) return null;
+  if (r.security && kind !== 'dividend') return securitiesRow(r, kind);
+  if (kind === 'other' || !usable(r.amount)) return null;
   const a = Math.round(r.amount * 100) / 100;
   // Signed: a reversal (INNSKUDD −10 000) undoes its deposit instead of adding one.
   if (kind === 'dividend') return { d: r.date, k: 'div', a, key: r.key };

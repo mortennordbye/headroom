@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  accountTotals, avgMonthlySaving, dividendsInYear, mergeAccountFlows, netDeposits, sanitizeFlows, totalReturn,
+  accountTotals, avgMonthlySaving, depositsUnknown, dividendsInYear, mergeAccountFlows, netDeposits, sanitizeFlows, totalReturn,
   type AccountFlows, type FlowKind,
 } from './flows';
 import {
@@ -8,7 +8,9 @@ import {
   parseNordnetTransactionsCsv, TRANSACTION_KEYWORDS,
 } from './nordnetTransactions';
 import { decodeCsvBytes, NordnetCsvError } from './nordnetCsv';
-import { nextHoldingsAfterImport, nextHoldingsFlows, sanitizeHoldings, type HoldingsState } from './model';
+import {
+  EMPTY_HOLDINGS, nextHoldingsAfterImport, nextHoldingsFlows, planHoldingsMerge, sanitizeHoldings, type HoldingsAccount, type HoldingsState,
+} from './model';
 
 const HEADER = [
   'Id', 'Bokføringsdag', 'Handelsdag', 'Oppgjørsdag', 'Portefølje', 'Transaksjonstype', 'Verdipapir', 'ISIN',
@@ -552,11 +554,12 @@ describe('final review fixes', () => {
 describe('the real Nordnet export layout (synthetic values)', () => {
   // Column names and type names as in a real 2026 export; every value here is made up.
   const REAL = HEADER.map(h => (h === 'Verifikasjonsnummer' ? 'Verifikationsnummer' : h));
-  const line = (type: string, amount: string, security = '', verif = '') => {
+  const line = (type: string, amount: string, security = '', verif = '', value = '', valueCur = '') => {
     const c = REAL.map(() => '');
     const set = (n: string, v: string) => { c[REAL.indexOf(n)] = v; };
     set('Id', '1'); set('Bokføringsdag', '2026-03-02'); set('Portefølje', '12345678');
     set('Transaksjonstype', type); set('Beløp', amount); set('Verdipapir', security); set('Verifikationsnummer', verif);
+    set('Kjøpsverdi', value); c[REAL.indexOf('Kjøpsverdi') + 1] = valueCur;
     return c.join('\t');
   };
   const parse = (...rows: string[]) =>
@@ -577,8 +580,56 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(classifyTransaction('INNLØSN. UTTAK VP')).toBe('other');
   });
 
-  it('securities moved in (a row with a security) are not deposits', () => {
-    expect(accountTotals(parse(line('INNSKUDD', '5000', 'Fond C')).flows).deposits).toBe(0);
+  it('securities moved in count as deposits at their value', () => {
+    expect(accountTotals(parse(line('INNSKUDD', '5000', 'Fond C')).flows).deposits).toBe(5000);
+    // No cash amount: the Kjøpsverdi the move was booked at.
+    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00', 'NOK'), line('INNSKUDD', '1000', '', 'V2'));
+    expect(accountTotals(tx.flows)).toEqual({ deposits: 13_000, withdrawals: 0, dividends: 0 });
+    expect(depositsUnknown(tx.flows)).toBe(false);
+  });
+
+  it('securities moved out count as withdrawals at their value', () => {
+    const tx = parse(line('INNSKUDD', '10000', '', 'V1'), line('UTTAK VP', '', 'Fond C', 'V2', '4 000,00'));
+    expect(accountTotals(tx.flows)).toMatchObject({ deposits: 10_000, withdrawals: 4_000 });
+  });
+
+  it('securities moved with no value in kr make the deposits unknown', () => {
+    for (const tx of [
+      parse(line('INNLEGG VP', '', 'Fond C')),
+      parse(line('INNLEGG VP', '', 'Fond C', '', '500', 'USD')),
+      parse(line('UTTAK VP', '0', 'Fond C')),
+    ]) {
+      expect(depositsUnknown(tx.flows)).toBe(true);
+      expect(netDeposits({ x: tx.flows }, ['x'])).toBeNull();
+      expect(avgMonthlySaving({ x: tx.flows }, ['x'], new Date(2026, 5, 1))).toBeNull();
+    }
+  });
+
+  it('trades, redemptions and corporate actions are still not deposits or withdrawals', () => {
+    const tx = parse(
+      line('KJØPT', '-900', 'Fond A', 'V1', '900'), line('BYTTE UTTAK VP', '', 'Fond A', 'V2', '900'),
+      line('BYTTE INNLEGG VP', '', 'Fond B', 'V3', '900'), line('SPLIT INNLEGG VP', '', 'Fond B', 'V4'),
+      line('INNLØSN. UTTAK VP', '700', 'Fond B', 'V5'),
+    );
+    expect(tx.flows.rows).toEqual([]);
+    expect(depositsUnknown(tx.flows)).toBe(false);
+  });
+
+  it('an unknown-value row survives storage and merging, and a cancellation clears it', () => {
+    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1'));
+    const stored = sanitizeFlows({ x: tx.flows }).x;
+    expect(depositsUnknown(stored)).toBe(true);
+    expect(depositsUnknown(mergeAccountFlows(stored, { ...stored, rows: [] }))).toBe(true);
+    expect(depositsUnknown(mergeAccountFlows(stored, { ...stored, rows: [], cancelled: [stored.rows[0].key] }))).toBe(false);
+    // Only `true` is kept from a stored blob.
+    expect(sanitizeFlows({ x: { ...stored, rows: [{ ...stored.rows[0], u: 'yes' }] } }).x.rows[0].u).toBeUndefined();
+  });
+
+  it('an ASK with securities moved in without a value has unknown deposits for the gain', () => {
+    const tx = parse(line('INNSKUDD', '1000', '', 'V1'), line('INNLEGG VP', '', 'Fond C', 'V2'));
+    const ask: HoldingsAccount = { id: '12345678', type: 'Aksjesparekonto', target: 'portfolio', holdings: [{ name: 'F', kind: 'fund', value: 5000, cost: 3000 }] };
+    expect(planHoldingsMerge(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [ask], transactions: [tx] }, '2026-03-02'))
+      .toMatchObject({ gainUnknown: true });
   });
 
   it('the real spelling Verifikationsnummer is part of the match key', () => {

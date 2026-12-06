@@ -11,7 +11,7 @@ import {
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
 import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles } from '../../lib/holdings/nordnetCsv';
-import { accountTotals } from '../../lib/holdings/flows';
+import { accountTotals, depositsUnknown } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
@@ -113,20 +113,23 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
         ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: !fromCsv && (imp?.bookmarkVersion ?? 0) < BOOKMARK_VERSION ? m.gainUnknownBookmark : m.gainUnknown }
         : {
           label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
-          note: plan.askDeposits === undefined ? undefined
-            : plan.askPeriod
-              ? m.gainFromDeposits
-                .replace('{amount}', formatCurrencyShort(plan.askDeposits))
-                .replace('{from}', longDate(plan.askPeriod.from))
-                .replace('{to}', longDate(plan.askPeriod.to))
-              : m.gainFromProvider.replace('{amount}', formatCurrencyShort(plan.askDeposits)),
+          note: [
+            plan.gainKeptFrom ? m.gainKept.replace('{date}', longDate(plan.gainKeptFrom)) : undefined,
+            plan.askDeposits === undefined ? undefined
+              : plan.askPeriod
+                ? m.gainFromDeposits
+                  .replace('{amount}', formatCurrencyShort(plan.askDeposits))
+                  .replace('{from}', longDate(plan.askPeriod.from))
+                  .replace('{to}', longDate(plan.askPeriod.to))
+                : m.gainFromProvider.replace('{amount}', formatCurrencyShort(plan.askDeposits)),
+          ].filter(Boolean).join(' ') || undefined,
         });
     }
     if (plan.pkb !== undefined) rows.push({ label: h.targets.pkb, from: pension.pkbBalance ?? 0, to: plan.pkb });
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainUnknownBookmark, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate, fromCsv, imp?.bookmarkVersion]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainUnknownBookmark, m.gainKept, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate, fromCsv, imp?.bookmarkVersion]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
@@ -314,7 +317,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
                       {m.txRead.replace('{n}', String(tx.read)).replace('{from}', longDate(tx.flows.from)).replace('{to}', longDate(tx.flows.to))}
                     </span>
                     <span className="block text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
-                      {m.txSummary.replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
+                      {(depositsUnknown(tx.flows) ? m.txSummaryUnknown : m.txSummary).replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
                     </span>
                   </div>
                 );

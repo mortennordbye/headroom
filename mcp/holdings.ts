@@ -17,7 +17,7 @@ import {
   returnSinceStart, sanitizeHoldings, sumHoldings, withKnownAccounts,
   type HoldingTarget, type HoldingsAccount, type HoldingsImport, type HoldingsPlan, type HoldingsState,
 } from '../src/lib/holdings/model';
-import { accountTotals, avgMonthlySaving, dividendsInYear, netDeposits, totalReturn, type FlowsByAccount } from '../src/lib/holdings/flows';
+import { accountTotals, avgMonthlySaving, depositsUnknown, dividendsInYear, netDeposits, totalReturn, type FlowsByAccount } from '../src/lib/holdings/flows';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles } from '../src/lib/holdings/nordnetCsv';
 import { isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv } from '../src/lib/holdings/nordnetTransactions';
 import { stableStringify } from '../src/lib/stableStringify';
@@ -129,13 +129,16 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
         note: 'An aksjesparekonto\'s deposits are unknown, so the gain stays as it is. Import its transactions CSV, exported today and reaching back to when the account was opened, in the same call.',
       });
     } else {
-      changes.push({
-        figure: 'assets.unrealizedGain', from: blob.assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
-        ...(plan.askDeposits === undefined ? {} : {
-          note: plan.askPeriod
+      const note = [
+        plan.gainKeptFrom ? `An aksjesparekonto's deposits are unknown, so its part of the gain is kept from the import on ${plan.gainKeptFrom}; the rest is new.` : '',
+        plan.askDeposits === undefined ? ''
+          : plan.askPeriod
             ? `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, from transactions ${plan.askPeriod.from} to ${plan.askPeriod.to}.`
             : `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, as the provider reported them.`,
-        }),
+      ].filter(Boolean).join(' ');
+      changes.push({
+        figure: 'assets.unrealizedGain', from: blob.assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
+        ...(note ? { note } : {}),
       });
     }
   }
@@ -159,7 +162,8 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
       const t = accountTotals(tx.flows);
       return {
         accountId: tx.id, label: txLabel(tx.id), rowsRead: tx.read, rowsIgnored: tx.ignored,
-        from: tx.flows.from, to: tx.flows.to, netDeposits: t.deposits - t.withdrawals, dividends: t.dividends,
+        // Null when securities were moved with no value in the row.
+        from: tx.flows.from, to: tx.flows.to, netDeposits: depositsUnknown(tx.flows) ? null : t.deposits - t.withdrawals, dividends: t.dividends,
       };
     }),
     transactionsOnly: imp.accounts.length === 0 && transactions.length > 0,
@@ -255,7 +259,8 @@ export function holdingsView(blob: ExportPayload, now: Date = new Date()) {
       const t = accountTotals(f);
       return {
         accountId: id, from: f.from, to: f.to, asOf: f.asOf ?? null, rows: f.rows.length,
-        deposits: t.deposits, withdrawals: t.withdrawals, netDeposits: t.deposits - t.withdrawals, dividends: t.dividends,
+        deposits: t.deposits, withdrawals: t.withdrawals, dividends: t.dividends,
+        netDeposits: depositsUnknown(f) ? null : t.deposits - t.withdrawals,
       };
     }),
     // The holdings card's tiles. Null without transactions for a portfolio account.

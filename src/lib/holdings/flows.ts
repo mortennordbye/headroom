@@ -24,6 +24,9 @@ export interface FlowRow {
   a: number;
   /** Content key (day, type, amount, ISIN, Verifikasjonsnummer): the same row in two exports has the same key. */
   key: string;
+  /** Securities moved in or out with no value in the row: `a` is 0 and the
+   *  account's deposits are unknown while the row is kept. Absent otherwise. */
+  u?: true;
 }
 
 export interface AccountFlows {
@@ -85,7 +88,7 @@ function sanitizeRow(v: unknown): FlowRow | null {
   if (!isIsoDay(r.d) || !KINDS.includes(r.k as FlowKind)) return null;
   if (typeof r.a !== 'number' || !Number.isFinite(r.a) || Math.abs(r.a) > MAX_FLOW_AMOUNT) return null;
   if (!validKey(r.key)) return null;
-  return { d: r.d, k: r.k as FlowKind, a: r.a, key: r.key };
+  return { d: r.d, k: r.k as FlowKind, a: r.a, key: r.key, ...(r.u === true ? { u: true as const } : {}) };
 }
 
 function validKey(k: unknown): k is string {
@@ -199,15 +202,19 @@ export function accountTotals(f: AccountFlows): { deposits: number; withdrawals:
   return { deposits: Math.max(0, Math.round(sum.in)), withdrawals: Math.max(0, Math.round(sum.out)), dividends: Math.round(sum.div) };
 }
 
+/** True when a kept row moved securities with no value, so the net deposits are not known. */
+export const depositsUnknown = (f: AccountFlows): boolean => f.rows.some(r => r.u === true);
+
 /** The flows of the given accounts that have any. */
 function pick(flows: FlowsByAccount, ids: string[]): AccountFlows[] {
   return ids.filter(id => Object.prototype.hasOwnProperty.call(flows, id)).map(id => flows[id]);
 }
 
-/** Deposits minus withdrawals over the accounts, with the earliest from-date. Null without flows. */
+/** Deposits minus withdrawals over the accounts, with the earliest from-date.
+ *  Null without flows, or when an account's deposits are unknown. */
 export function netDeposits(flows: FlowsByAccount, ids: string[]): { amount: number; from: string } | null {
   const list = pick(flows, ids);
-  if (list.length === 0) return null;
+  if (list.length === 0 || list.some(depositsUnknown)) return null;
   let amount = 0;
   let from = list[0].from;
   for (const f of list) {
@@ -244,11 +251,12 @@ const monthKey = (y: number, m0: number) => {
  * are complete for: before the month of the last import (`asOf`), or before
  * `today` when that is earlier or unknown. Months before the first booking day
  * are left out, so a young account is not averaged down. A covered month with
- * no booking counts as 0. Null when no month is covered.
+ * no booking counts as 0. Null when no month is covered, or when an account's
+ * deposits are unknown.
  */
 export function avgMonthlySaving(flows: FlowsByAccount, ids: string[], today: Date): number | null {
   const list = pick(flows, ids);
-  if (list.length === 0) return null;
+  if (list.length === 0 || list.some(depositsUnknown)) return null;
   const firstMonth = list.reduce((m, f) => (f.from.slice(0, 7) < m ? f.from.slice(0, 7) : m), list[0].from.slice(0, 7));
   const netByMonth = new Map<string, number>();
   for (const f of list) {
