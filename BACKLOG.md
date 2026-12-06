@@ -89,8 +89,9 @@ in git and the CHANGELOG, not here.
   this year and last year, so a catch-up from 2025-10 opened in 2027-02 never settles the 2026
   bonus share, with confirm or decline. Found while checking the declined catch-up. **Why
   deferred**: rare (the app must be closed for over a year) and it changes posted pension figures.
-  **Unblock**: let `otpBonusDue` walk every year from the last posted month to now. **Where**:
-  `otpBonusDue` in `src/lib/pensionAccrual.ts`, `catchupPosting` and `stampPension` in
+  **Unblock**: let `otpBonusDue` walk every year from the last posted month to now, count the years
+  between as tracked from the stamp, and let `addOtpBonusPosted` record them too. **Where**:
+  `otpBonusDue` and `addOtpBonusPosted` in `src/lib/pensionAccrual.ts`, `stampPension` in
   `src/lib/automationPlan.ts`.
 - **OTP rate change mid-year is not rebased.** Changing `otpEmployerPct` or `otpEmployeePct`
   changes every year's bonus share to date, so the record no longer matches what was posted and
