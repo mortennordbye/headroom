@@ -29,6 +29,7 @@ import { formatAxisInt } from '../lib/format';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import { allSalariedJobsEnded } from '../lib/salary';
 import { withLinkedPayments } from '../lib/debt';
+import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 
 const ForecastPage: React.FC = () => {
   const {
@@ -165,7 +166,10 @@ const ForecastPage: React.FC = () => {
   // it is the current loan, which also carries the rentefradrag; a first buyer's
   // Assets debt is held flat and is no deductible mortgage (no tile).
   const shares = ownershipShares(assets);
-  const mortgage = useMemo(() => forecastMortgage(currentMortgage), [currentMortgage]);
+  const mortgage = useMemo(
+    () => forecastMortgage(currentMortgage, mortgagePlanPaydown(currentMortgage, fixedExpenses, savingsAllocations)),
+    [currentMortgage, fixedExpenses, savingsAllocations],
+  );
   const startingMortgage = mortgage.amortises ? mortgage.balance : 0;
 
   // Non-assumption inputs shared by both scenarios (the user's real position).

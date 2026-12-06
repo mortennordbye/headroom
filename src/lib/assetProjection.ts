@@ -20,8 +20,9 @@ export interface AssetProjectionInput {
   start: BucketAmounts;
   /** The user's share of the home's value. */
   homeValue: number;
-  /** The mortgage the projection amortises (the user's share), its rate and term. */
-  mortgage: { balance: number; ratePct: number; termYears: number };
+  /** The mortgage the projection amortises (the user's share), its rate and
+   *  term, and the plan's paydown on top of the annuity (`mortgagePlanPaydown`). */
+  mortgage: { balance: number; ratePct: number; termYears: number; extraMonthly?: number };
   /** Saving a year, added to stocks. */
   annualSavings: number;
   rates: BucketRates;
@@ -44,9 +45,9 @@ export function assetGrowthProjection(i: AssetProjectionInput): AssetProjection 
   const { mortgage: m, years } = i;
   // Projected on the user's share: amortization is linear in the principal, so
   // scaling the inputs is exact.
-  const houseByYear = calcHouseEquityByYear(i.homeValue, m.balance, i.rates.house, m.ratePct, m.termYears, years);
+  const houseByYear = calcHouseEquityByYear(i.homeValue, m.balance, i.rates.house, m.ratePct, m.termYears, years, m.extraMonthly);
   const debtByYear = calcDebtBalanceByYear(i.debts, years, i.monthKey);
-  const mortgageByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.termYears, years);
+  const mortgageByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.termYears, years, m.extraMonthly);
   const run = (r: BucketRates) => calcNetWorthProjectionByBucket(
     i.start,
     i.annualSavings,

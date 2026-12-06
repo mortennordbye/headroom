@@ -12,7 +12,7 @@ import { currentMortgage } from '../src/lib/existingMortgage';
 import { myHouseDebt, ownershipShares } from '../src/lib/ownership';
 import { calcPensionIncomeTax, calcTaxByRegion, TAX_YEAR } from '../src/lib/norwegianTax';
 import { fullFixture } from './fixture';
-import { budgetMonth } from './deriveExtra';
+import { assetProjection, budgetMonth } from './deriveExtra';
 import { prepayVsInvestFor } from '../src/lib/prepayVsInvest';
 import { DEFAULT_FORECAST_ASSUMPTIONS, EMPTY_SCENARIO } from '../src/lib/forecastProjection';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
@@ -743,6 +743,24 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     old.homeowner = { ...old.homeowner!, nedbetalingstid: undefined as unknown as number, nedbetalingstidAsOf: undefined };
     const rows = derive.forecast(old, { years: 15 }, MONTH).projection;
     expect(rows.map((r) => r.homeDebt)).toEqual(calcMortgageBalanceByYear(myHouseDebt(old.assets, MONTH), 5.5, 25, 15));
+  });
+
+  it('forecast and asset projection: the plan\'s mortgage paydown is extra principal, at the user\'s share', () => {
+    const b = fullFixture();
+    b.housingMode = 'homeowner';
+    b.assets.coOwners = [{ id: 'c', name: 'Samboer', ownershipPct: 50, since: '2020-01' }];
+    b.savingsAllocations = [{ id: 'm', percent: 100, destinationKind: 'mortgage' }];
+    b.fixedExpenses = [...b.fixedExpenses, { id: 'p', name: 'Paydown', amount: 4000, type: 'fixed', destinationKind: 'mortgage', allocationId: 'm' }];
+    const h = b.homeowner;
+    const m = currentMortgage(b.housingMode, b.assets, { ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 }, b.transition, MONTH);
+    // A 'whole' payment pays the user's half down by 2000 a month.
+    const expected = calcMortgageBalanceByYear(m.balance, m.ratePct, m.paymentTermMonths / 12, 15, 2000);
+    const rows = derive.forecast(b, { years: 15 }, MONTH).projection;
+    expect(rows.map((r) => r.homeDebt)).toEqual(expected);
+    expect(rows[5].homeDebt).toBeLessThan(pageHomeDebt(b, 15)[5]);
+    const points = assetProjection(b, 15, MONTH).points;
+    const plain = assetProjection({ ...b, savingsAllocations: [] }, 15, MONTH).points;
+    expect(points[5].homeEquity).toBeGreaterThan(plain[5].homeEquity);
   });
 
   it('forecast: the mortgage tile and the net-worth home debt agree, at the user\'s share', () => {

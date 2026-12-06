@@ -101,7 +101,7 @@ import {
   targetRateOfIncome,
   planSavingsRateSeries,
 } from '../src/lib/savingsRate';
-import { planPaydownTotal } from '../src/lib/savingsAllocation';
+import { planPaydownTotal, mortgagePlanPaydown } from '../src/lib/savingsAllocation';
 import {
   calcCompany,
   breakEvenUtilization,
@@ -1222,12 +1222,13 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
     extraMonthly: a?.extraMonthly ?? 5000,
   };
   // Mirrors ForecastPage: the user's share of the mortgage and of the home.
+  const owed = mortgageOwed(blob, monthKey);
   const eq = computeEquityBreakdown(blob.assets, monthKey);
   const shares = ownershipShares(blob.assets, monthKey);
   const rows = projectForecast(
     {
       currentGross,
-      mortgage: forecastMortgage(mortgageOwed(blob, monthKey)),
+      mortgage: forecastMortgage(owed, mortgagePlanPaydown(owed, blob.fixedExpenses ?? [], blob.savingsAllocations)),
       region: blob.region ?? 'no',
       customTaxRatePct: customTaxRate(blob),
       ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,

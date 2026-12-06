@@ -324,6 +324,63 @@ describe('calcMortgageBalanceByYear', () => {
   });
 });
 
+describe('mortgage projection with a plan paydown (extra principal)', () => {
+  it('gives exactly the plain annuity with no paydown', () => {
+    for (const [debt, rate, term] of [[2_500_000, 4.5, 25], [1_000_000, 0, 10], [500_000, 5, 0], [0, 5, 20], [3_000_000, 6, 24.25]]) {
+      expect(calcMortgageBalanceByYear(debt, rate, term, 30, 0)).toEqual(calcMortgageBalanceByYear(debt, rate, term, 30));
+      expect(calcHouseEquityByYear(4_000_000, debt, 3, rate, term, 30, 0)).toEqual(calcHouseEquityByYear(4_000_000, debt, 3, rate, term, 30));
+      expect(calcAmortizationSchedule(debt, rate, term, 0)).toEqual(calcAmortizationSchedule(debt, rate, term));
+    }
+  });
+
+  it('shortens the payoff and lowers the interest', () => {
+    const plain = calcAmortizationSchedule(2_000_000, 5, 25);
+    const extra = calcAmortizationSchedule(2_000_000, 5, 25, 3000);
+    expect(extra.length).toBeLessThan(plain.length);
+    const interest = (s: typeof plain) => s.reduce((sum, y) => sum + y.interestPaid, 0);
+    expect(interest(extra)).toBeLessThan(interest(plain));
+    // The first year already pays less interest, and every later balance is lower.
+    expect(extra[0].interestPaid).toBeLessThan(plain[0].interestPaid);
+    const b0 = calcMortgageBalanceByYear(2_000_000, 5, 25, 25);
+    const b1 = calcMortgageBalanceByYear(2_000_000, 5, 25, 25, 3000);
+    for (let y = 1; y <= 25; y++) expect(b1[y]).toBeLessThanOrEqual(b0[y]);
+    expect(b1[1]).toBeLessThan(b0[1]);
+    const payoff = b1.findIndex(b => b === 0);
+    expect(payoff).toBeGreaterThan(0);
+    expect(payoff).toBeLessThan(b0.findIndex(b => b === 0));
+    // The same principal moves equity: the house side follows the balance.
+    const eq0 = calcHouseEquityByYear(3_000_000, 2_000_000, 0, 5, 25, 5);
+    const eq1 = calcHouseEquityByYear(3_000_000, 2_000_000, 0, 5, 25, 5, 3000);
+    expect(eq1[0]).toBe(eq0[0]);
+    expect(eq1[5]).toBeGreaterThan(eq0[5]);
+  });
+
+  it('never takes the balance below 0, even with a paydown larger than the loan', () => {
+    const b = calcMortgageBalanceByYear(100_000, 5, 25, 5, 1_000_000);
+    expect(b).toEqual([100_000, 0, 0, 0, 0, 0]);
+    const s = calcAmortizationSchedule(100_000, 5, 25, 1_000_000);
+    expect(s).toHaveLength(1);
+    expect(s[0].balance).toBe(0);
+    expect(s[0].principalPaid).toBeCloseTo(100_000, 6);
+    expect(calcHouseEquityByYear(200_000, 100_000, 0, 5, 25, 3, 1_000_000)).toEqual([100_000, 200_000, 200_000, 200_000]);
+  });
+
+  it('is finite with a 0 rate, a 0 balance or no term', () => {
+    const zeroRate = calcMortgageBalanceByYear(1_200_000, 0, 10, 12, 5000);
+    expect(zeroRate.every(Number.isFinite)).toBe(true);
+    // 10 000/month annuity + 5 000 extra: 180 000 a year.
+    expect(zeroRate[1]).toBe(1_020_000);
+    expect(calcAmortizationSchedule(1_200_000, 0, 10, 5000).every(y => y.interestPaid === 0)).toBe(true);
+    expect(calcMortgageBalanceByYear(0, 5, 20, 3, 5000)).toEqual([0, 0, 0, 0]);
+    expect(calcHouseEquityByYear(1_000_000, 0, 2, 0, 0, 2, 5000).every(Number.isFinite)).toBe(true);
+    // No term: the instalment is unknown, so only the paydown moves the debt.
+    expect(calcMortgageBalanceByYear(200_000, 5, 0, 3, 5000)).toEqual([200_000, 140_000, 80_000, 20_000]);
+    expect(calcMortgageBalanceByYear(200_000, 5, 0, 5, 5000)[4]).toBe(0);
+    // A broken paydown adds nothing.
+    expect(calcMortgageBalanceByYear(1_000_000, 5, 10, 3, NaN)).toEqual(calcMortgageBalanceByYear(1_000_000, 5, 10, 3));
+  });
+});
+
 describe('calcBorrowingCapacity', () => {
   it('is income-bound when equity is ample', () => {
     // income 600k → maxDebt 3.0M; equity 2M → LTV cap = 2M/0.10 = 20M.

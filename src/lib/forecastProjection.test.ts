@@ -209,6 +209,46 @@ describe('projectForecast — one mortgage series', () => {
   });
 });
 
+describe('projectForecast — the plan\'s mortgage paydown', () => {
+  const paid: ForecastInputs = { ...inputs, mortgage: { ...inputs.mortgage, extraMonthly: 4000 } };
+
+  it('gives the same rows as today with no paydown', () => {
+    const s = scenario({ years: 25 });
+    expect(projectForecast({ ...inputs, mortgage: { ...inputs.mortgage, extraMonthly: 0 } }, s)).toEqual(projectForecast(inputs, s));
+    const m = currentMortgage('homeowner', { houseDebt: 2_000_000 }, { rente: 5, nedbetalingstid: 25 }, undefined, '2026-10');
+    expect(forecastMortgage(m, 0)).toEqual(forecastMortgage(m));
+  });
+
+  it('amortises the mortgage with the extra principal and pays it off sooner', () => {
+    const rows = projectForecast(paid, scenario({ years: 25 }));
+    expect(rows.map((r) => r.homeDebt)).toEqual(calcMortgageBalanceByYear(2_000_000, 5, 25, 25, 4000));
+    expect(rows.map((r) => r.mortgage)).toEqual(rows.map((r) => r.homeDebt));
+    const plain = projectForecast(inputs, scenario({ years: 25 }));
+    expect(rows[5].homeDebt).toBeLessThan(plain[5].homeDebt);
+    expect(rows[5].netWorth).toBeGreaterThan(plain[5].netWorth);
+    expect(rows.findIndex((r) => r.homeDebt === 0)).toBeLessThan(plain.findIndex((r) => r.homeDebt === 0));
+    expect(rows.every((r) => r.homeDebt >= 0 && Number.isFinite(r.netWorth))).toBe(true);
+  });
+
+  it('deducts less interest as the paydown lowers the balance, and keeps year 0 at today\'s tax', () => {
+    const rows = projectForecast(paid, scenario({ years: 2, raisePct: 0 }));
+    const interest = calcAmortizationSchedule(2_000_000, 5, 25, 4000)[2].interestPaid;
+    expect(interest).toBeLessThan(calcAmortizationSchedule(2_000_000, 5, 25)[2].interestPaid);
+    expect(rows[2].net).toBe(Math.round(calcTaxByRegion(600000, 'generic', 30, 0, interest).netAnnual));
+    expect(rows[0].net).toBe(projectForecast(inputs, scenario({ years: 2, raisePct: 0 }))[0].net);
+  });
+
+  it('ignores a paydown on a debt that does not amortise, and stays finite at a 0 rate', () => {
+    const flat: ForecastInputs = { ...inputs, mortgage: { balance: 3_400_000, ratePct: 0, termYears: 0, amortises: false, extraMonthly: 4000 } };
+    expect(projectForecast(flat, scenario({ years: 3 })).every((r) => r.homeDebt === 3_400_000)).toBe(true);
+    const m = currentMortgage('first_buyer', { houseDebt: 3_400_000 }, undefined, undefined, '2026-10');
+    expect(forecastMortgage(m, 4000).extraMonthly).toBeUndefined();
+    const free: ForecastInputs = { ...inputs, mortgage: { ...inputs.mortgage, ratePct: 0, extraMonthly: 4000 } };
+    const rows = projectForecast(free, scenario({ years: 25 }));
+    expect(rows.every((r) => Number.isFinite(r.net) && Number.isFinite(r.homeDebt) && r.homeDebt >= 0)).toBe(true);
+  });
+});
+
 describe('Dashboard and Forecast project the same home equity', () => {
   // The Dashboard: calcHouseEquityByYear on `currentMortgage`. The Forecast:
   // projectForecast with only the home (no financial assets, no savings, no

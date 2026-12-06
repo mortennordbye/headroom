@@ -73,11 +73,18 @@ export interface ForecastMortgage {
    *  on the mortgage tile. A first buyer's Assets debt is neither: it only
    *  counts, flat, in net worth. */
   amortises: boolean;
+  /** Extra principal a month on top of the annuity: the plan's mortgage
+   *  paydown (`mortgagePlanPaydown`). Absent or 0 gives the plain annuity. */
+  extraMonthly?: number;
 }
 
-/** The forecast's mortgage input from the shared resolver (Forecast page and MCP). */
-export function forecastMortgage(m: CurrentMortgage): ForecastMortgage {
-  return { balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12, amortises: m.amortises };
+/** The forecast's mortgage input from the shared resolver (Forecast page and
+ *  MCP), with the plan's paydown (`mortgagePlanPaydown`) as extra principal. */
+export function forecastMortgage(m: CurrentMortgage, extraMonthly = 0): ForecastMortgage {
+  return {
+    balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12, amortises: m.amortises,
+    ...(m.amortises && extraMonthly > 0 ? { extraMonthly } : {}),
+  };
 }
 
 export interface ForecastInputs {
@@ -143,7 +150,8 @@ export interface ForecastRow {
 /**
  * Project net worth, salary, tax and mortgage over `s.years` years. Year 0 is
  * today (no growth applied yet); each subsequent year applies the raise, mortgage
- * paydown (`calcMortgageBalanceByYear`, the Dashboard's schedule), savings
+ * paydown (`calcMortgageBalanceByYear` with the plan's extra principal, the
+ * Dashboard's schedule), savings
  * contribution and investment return, then deflates to today's kroner by the
  * inflation assumption.
  */
@@ -153,14 +161,21 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     startHomeValue, houseGrowthPct, startShares, startOtherAssets,
     debts, monthKey, homeOwnShare = 1,
     startHolidaySurplus = 0, feriepengesatsPct = 0 } = inputs;
-  // The interest actually paid each year on the amortising schedule: the
-  // rentefradrag base, so year 0 matches the app's `annualMortgageInterest`.
-  const interestByYear = m.amortises && m.balance > 0 && m.ratePct > 0 && m.termYears > 0
-    ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears).map(y => y.interestPaid)
+  // The interest actually paid each year on the amortising schedule, the plan's
+  // paydown included, so it falls as the extra principal lowers the balance: the
+  // rentefradrag base. Year 0 is today's tax, so it keeps the app's
+  // `annualMortgageInterest` (the plain annuity's first year), as the budget does.
+  const extraMonthly = m.amortises ? m.extraMonthly ?? 0 : 0;
+  const hasSchedule = m.amortises && m.balance > 0 && m.ratePct > 0 && m.termYears > 0;
+  const interestByYear = hasSchedule
+    ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, extraMonthly).map(y => y.interestPaid)
     : [];
+  if (hasSchedule && extraMonthly > 0) {
+    interestByYear[0] = calcAmortizationSchedule(m.balance, m.ratePct, m.termYears)[0]?.interestPaid ?? 0;
+  }
   const financialBase = Math.max(0, startShares + startOtherAssets);
   const sharesRatio = financialBase > 0 ? Math.max(0, startShares) / financialBase : 0;
-  const homeDebtByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.amortises ? m.termYears : 0, s.years);
+  const homeDebtByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.amortises ? m.termYears : 0, s.years, extraMonthly);
   const otherDebtByYear = calcDebtBalanceByYear(debts, s.years, monthKey);
   const out: ForecastRow[] = [];
   let gross = currentGross;

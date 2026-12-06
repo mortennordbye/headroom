@@ -273,6 +273,33 @@ export function planPaydownTotal(
   );
 }
 
+/**
+ * The extra principal the plan's mortgage paydowns (`planPaydownRow`) put on
+ * the user's share of the mortgage each month: what a projection amortizes the
+ * mortgage with on top of its annuity, as `withLinkedPayments` does for debts.
+ * A 'whole' payment reaches the loan as it is, so the user's share of it counts
+ * (a co-owner's part pays their share down); a 'myShare' payment is the user's
+ * part already. The share is `balance / fullBalance` (`currentMortgage`). A loan
+ * that does not amortise (a first buyer's Assets debt) or is not owed takes none.
+ * Hand-made mortgage expenses are the regular instalment, which the annuity
+ * already models, so they add nothing.
+ */
+export function mortgagePlanPaydown(
+  m: { balance: number; fullBalance: number; amortises: boolean },
+  fixedExpenses: readonly (LinkedExpense & Pick<FixedExpense, 'mortgagePaymentScope'>)[],
+  allocations: readonly SavingsAllocation[] | undefined,
+): number {
+  if (!m.amortises || !allocations?.length || !(m.balance > 0) || !(m.fullBalance > 0)) return 0;
+  const share = Math.min(1, m.balance / m.fullBalance);
+  const byId = new Map(allocations.map(a => [a.id, a]));
+  const total = fixedExpenses.reduce((sum, e) => {
+    if (e.destinationKind !== 'mortgage' || !planPaydownRow(e, byId)) return sum;
+    if (!Number.isFinite(e.amount) || !(e.amount > 0)) return sum;
+    return sum + (e.mortgagePaymentScope === 'myShare' ? e.amount : e.amount * share);
+  }, 0);
+  return Number.isFinite(total) ? total : 0;
+}
+
 /** A target the allocation panel offers, as `destinationKey` value and label. */
 export interface AllocationTargetOption {
   v: string;

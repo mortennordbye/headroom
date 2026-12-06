@@ -7,6 +7,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { calcAmortizationSchedule } from '../../lib/calculations';
 import { effectiveRemainingMonths } from '../../lib/loanTerm';
 import { currentMortgage } from '../../lib/existingMortgage';
+import { mortgagePlanPaydown } from '../../lib/savingsAllocation';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
 import { dateFnsLocale } from '../../i18n/locale';
@@ -24,7 +25,7 @@ interface LtvRow {
  * line is Norway's borrowing cap. Every division guards houseValue 0 → 0, never NaN.
  */
 export default function LtvChart() {
-  const { t, lang, homeowner, assets, houseGrowthRate, balanceSnapshots } = useFinance();
+  const { t, lang, homeowner, assets, houseGrowthRate, balanceSnapshots, currentMortgage: mortgage, fixedExpenses, savingsAllocations } = useFinance();
   const reduced = useReducedMotion();
   const c = t.charts;
   const dateLocale = dateFnsLocale(lang);
@@ -54,8 +55,12 @@ export default function LtvChart() {
     const anchorValue = assets.houseValue || 0;
     // Remaining term as of today (counts down); ceil so a partial last year is drawn.
     const termYears = effectiveRemainingMonths(homeowner) / 12;
+    // The plan's mortgage paydown, on the whole loan: the user's share of it
+    // grossed back up by that share.
+    const share = mortgage.fullBalance > 0 ? mortgage.balance / mortgage.fullBalance : 0;
+    const extra = share > 0 ? mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations) / share : 0;
     const schedule = anchorDebt > 0 && termYears > 0
-      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears)
+      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, extra)
       : [];
     const years = Math.max(1, Math.ceil(termYears));
     const projected: LtvRow[] = Array.from({ length: years + 1 }, (_, y) => {
@@ -75,7 +80,7 @@ export default function LtvChart() {
       return [...actual, ...projected.slice(1)];
     }
     return projected;
-  }, [balanceSnapshots, homeowner, assets.houseValue, assets.houseDebt, houseGrowthRate, dateLocale]);
+  }, [balanceSnapshots, homeowner, assets.houseValue, assets.houseDebt, houseGrowthRate, dateLocale, mortgage, fixedExpenses, savingsAllocations]);
 
   return (
     <div role="img" aria-label={c.aria.ltv} className="w-full h-full">
