@@ -130,7 +130,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Goals | `add_goal`, `update_goal`, `delete_goal` |
 | Transactions | `add_transaction`, `update_transaction`, `delete_transaction`, `mark_outlays_refunded` (`ids`, `month`, `clear`) |
 | Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer` / `outlay`) |
-| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
+| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `set_buffer_earmarks`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
 | Housing | `set_housing_mode`, `update_transition` (sale and bridge-loan costs, share of the next home), `set_capacity_overrides` |
 | History | `set_history_month` (backfill or correct a past month), `delete_history_month`, `clear_history` |
 | Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
@@ -207,7 +207,12 @@ Notes on a few of them:
 - `set_monthly_income` removes a month's override with `clear: true`; `amount: 0`
   is stored as a real zero-income month.
 - `upsert_savings_account` / `upsert_debt` create when called without `id` and
-  update only the provided fields when called with one.
+  update only the provided fields when called with one. On a debt, `rateUnknown`
+  marks the rate as a placeholder and `interestFreeUntil` (any debt type, `null`
+  removes it) is the first month interest is charged; `rate` is then the rate
+  after the period.
+- `set_buffer_earmarks` replaces the list of parts of the buffer set aside for
+  known costs; the emergency-fund figures count only the free part.
 - `add_rule` replaces an existing rule of the same type with the same match text.
   An `outlay` rule marks new bank rows at sync, and the stored unmarked expense rows
   dated after the last payday (as the app does). A row the user set back from

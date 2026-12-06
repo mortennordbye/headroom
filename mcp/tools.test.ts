@@ -334,6 +334,53 @@ describe('derive (pure, no server)', () => {
     expect(goal.progressPct).toBe(20); // 120000 / 600000
   });
 
+  it('savings & goals: the emergency fund counts only the buffer not set aside', () => {
+    const b: ExportPayload = {
+      ...blob,
+      assets: {
+        ...blob.assets,
+        bufferEarmarks: [
+          { id: 'e1', label: 'Holiday-pay deduction', amount: 30000, until: '2027-06' },
+          { id: 'e2', label: 'Old tax bill', amount: 5000, until: '2026-05' }, // ended before MONTH
+        ],
+      },
+    };
+    const g = derive.savingsAndGoals(b, MONTH);
+    expect(g.bufferAccount).toBe(120000);
+    expect(g.bufferEarmarked).toBe(30000);
+    expect(g.bufferFree).toBe(90000);
+    expect(g.bufferEarmarks.map((e) => e.active)).toEqual([true, false]);
+    expect(g.emergencyFund.vsEssentialRunway.monthsCovered).toBeCloseTo(90000 / 15200, 4);
+    expect(g.emergencyFund.vsTotalFixed.monthsCovered).toBeCloseTo(90000 / 15350, 4);
+    // The goal on the buffer still tracks the whole balance.
+    expect(g.goals[0].current).toBe(120000);
+  });
+
+  it('debt: rateStatus, the interest-free warning and the paid-in-full balance', () => {
+    const b: ExportPayload = {
+      ...blob,
+      debts: [
+        { id: 'free', name: 'Sofa', type: 'consumer', balance: 20000, rate: 19.9, minPayment: 1000, interestFreeUntil: '2026-08' },
+        { id: 'unk', name: 'Loan', type: 'other', balance: 10000, rate: 0, minPayment: 500, rateUnknown: true },
+        { id: 'card', name: 'Card', type: 'credit_card', balance: 8000, rate: 0, minPayment: 0, revolving: true },
+      ],
+    };
+    const a = derive.debtAnalysis(b, 0, 'avalanche', MONTH);
+    expect(a.debts.find((d) => d.id === 'free')).toMatchObject({
+      rateStatus: 'interestFree', interestFreeUntil: '2026-08', interestFreeEndsInMonths: 2, monthlyPayment: 1000,
+    });
+    expect(a.debts.find((d) => d.id === 'unk')).toMatchObject({ rateStatus: 'unknown', interestFreeEndsInMonths: null });
+    expect(a.debts.find((d) => d.id === 'card')).toMatchObject({ rateStatus: 'known', revolving: true });
+    expect(a.totalBalance).toBe(38000);
+    expect(a.paidInFullBalance).toBe(8000);
+    // The card stays out of the plan: only the two others are paid down.
+    expect(a.baseline.balanceSeries[0].total).toBe(30000);
+    // Not a warning any more once the period is further out.
+    expect(derive.debtAnalysis(b, 0, 'avalanche', '2026-01').debts[0].interestFreeEndsInMonths).toBeNull();
+    // The stored rows carry the status too.
+    expect(derive.assetsAndDebts(b, MONTH).debts?.map((d) => d.rateStatus)).toEqual(['interestFree', 'unknown', 'known']);
+  });
+
   it('what_if prepay_vs_invest returns a winner', () => {
     const r = derive.whatIfPrepayVsInvest(blob, 5000, 15, 7);
     expect(['invest', 'prepay', 'tie']).toContain(r.winner);

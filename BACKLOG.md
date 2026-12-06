@@ -189,11 +189,7 @@ in git and the CHANGELOG, not here.
   the account type (ASK or plain depot) or the deposits, so the tax-free ASK withdrawal room is a
   guess (with an import, `get_holdings` has them, and `import_holdings` takes the Nordnet CSV
   exports);
-  (2) part of the buffer account cannot be marked as set aside for a known cost (for example holiday
-  pay saved for next year's holiday deduction), so the buffer looks larger than it is;
-  (3) a debt with `rate: 0` does not say whether the rate is unknown or an interest-free period, or
-  when that period ends, and a credit card paid in full every month looks like debt;
-  (4) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
+  (2) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
   savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
   payday, payslips), the Pension page (`update_pension`), the savings plan's two buttons
@@ -210,11 +206,10 @@ in git and the CHANGELOG, not here.
   Reads now also return the salary history for every year, a budget month's can-spend and each
   fixed expense's posting status, the asset projection, forecast scenario B, bands and FIRE, and
   the whole bank sync log.
-  **Why deferred**: each needs its own small change, and (2) and (3) add persisted state.
-  **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) and (3) need a
-  plan picture; (4) is a check of each other UI edit dialog against `mcp/tools/write.ts`, with
-  tests. **Where**: `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`,
-  `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
+  **Why deferred**: each needs its own small change.
+  **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) is a check of
+  each other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**: `holdingsSummary`
+  in `mcp/derive.ts`, `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
 
 ## Tooling and infrastructure
 

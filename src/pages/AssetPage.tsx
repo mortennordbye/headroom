@@ -24,7 +24,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
-import { useFinance, DEFAULT_TAX_RATES, type NumericAssetKey, type Debt, type Pension, type SavingsAccount } from '../context/FinanceContext';
+import { useFinance, DEFAULT_TAX_RATES, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -48,7 +48,8 @@ import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { calcWealthTax, TAX_YEAR, WEALTH_PARAMS } from '../lib/norwegianTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
-import { parseLocaleNumber } from '../lib/validators';
+import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
+import { bufferSplit, earmarkActive } from '../lib/bufferEarmarks';
 import { formatAxisInt } from '../lib/format';
 import { currentMortgage } from '../lib/existingMortgage';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -68,6 +69,7 @@ interface ModalConfig {
   title: string;
   fields: ModalField[];
   onSave: (values: Record<string, string>) => void;
+  error?: string;
 }
 
 // Stable fallback for snapshots recorded before debts were historized, so the
@@ -91,6 +93,7 @@ const AssetPage: React.FC = () => {
     addSavingsAccount,
     updateSavingsAccount,
     removeSavingsAccount,
+    setBufferEarmarks,
     formatCurrency,
     debts: liveDebts,
     growthReturnRate,
@@ -257,6 +260,36 @@ const AssetPage: React.FC = () => {
       },
     });
     };
+
+    // Add or edit a part of the buffer set aside for a known cost (label, amount, optional last month).
+    const bufferEarmarks = liveAssets.bufferEarmarks ?? [];
+    const editEarmark = (e?: BufferEarmark) => {
+    const config: ModalConfig = {
+      title: e ? e.label : t.assetPage.earmarkAdd,
+      fields: [
+        { key: 'label', label: t.assetPage.earmarkLabel, type: 'text', value: e?.label ?? '' },
+        { key: 'amount', label: t.assetPage.earmarkAmount, type: 'number', value: e ? e.amount.toString() : '' },
+        { key: 'until', label: t.assetPage.earmarkUntil, type: 'monthpicker', pickerMode: 'month', value: e?.until ?? '', hint: t.assetPage.earmarkUntilHint },
+      ],
+      onSave: (vals) => {
+        const label = vals.label.trim();
+        const amount = parseLocaleNumber(vals.amount);
+        if (!label || isNaN(amount) || amount < 0) {
+          setModal({ ...config, error: t.validation.fillAllFields });
+          return;
+        }
+        const next: BufferEarmark = {
+          id: e?.id ?? crypto.randomUUID(), label, amount,
+          ...(isValidYearMonth(vals.until) ? { until: vals.until } : {}),
+        };
+        setBufferEarmarks(e ? bufferEarmarks.map(x => (x.id === e.id ? next : x)) : [...bufferEarmarks, next]);
+        closeModal();
+      },
+    };
+    openModal(config);
+    };
+    const nowKey = currentMonthKey();
+    const buffer = bufferSplit(liveAssets.bufferAccount, bufferEarmarks, nowKey);
 
     const savingsAccounts = assets.savingsAccounts ?? [];
     const annualSavings = Math.max(0, currentPlanMonthlySaving * 12);
@@ -633,6 +666,40 @@ const AssetPage: React.FC = () => {
                 formatCurrency={formatCurrency}
                 icon={<Shield size={12} className="text-[var(--text-2)]" />}
               />
+              {/* Parts of the buffer set aside for known costs. Live only: they
+                  are not recorded in history. */}
+              {hist.isLive && (
+                <div className="pl-4">
+                  {bufferEarmarks.map(e => (
+                    <SavingsAccountRow
+                      key={e.id}
+                      account={{
+                        id: e.id,
+                        name: `${e.label}${e.until ? ` · ${(earmarkActive(e, nowKey) ? t.assetPage.earmarkUntilTag : t.assetPage.earmarkExpiredTag).replace('{date}', e.until)}` : ''}`,
+                        balance: e.amount,
+                      }}
+                      formatCurrency={formatCurrency}
+                      onEdit={() => editEarmark(e)}
+                      onRemove={() => setBufferEarmarks(bufferEarmarks.filter(x => x.id !== e.id))}
+                      removeLabel={`${t.delete} — ${e.label}`}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => editEarmark()}
+                    className="flex items-center gap-1.5 py-3 text-[12px] font-medium transition-colors"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    <Plus size={13} /> {t.assetPage.earmarkAdd}
+                  </button>
+                  {buffer.earmarked > 0 && (
+                    <div className="flex justify-between items-baseline text-[12px] pb-2">
+                      <span style={{ color: 'var(--text-2)' }}>{t.assetPage.bufferFree}</span>
+                      <span className="font-mono font-medium text-[var(--text-1)]">{formatCurrency(buffer.free)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </Card>
 

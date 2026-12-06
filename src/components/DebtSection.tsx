@@ -8,7 +8,7 @@ import EditModal, { type ModalField } from './EditModal';
 import ConfirmModal from './ConfirmModal';
 import ChartTooltip from './ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, DEBT_TYPES, type PayoffStrategy } from '../lib/debt';
+import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
@@ -64,7 +64,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const nowKey = currentMonthKey();
   // A student loan is deferred (interest-free, no payment) while its
   // interest-free month is still in the future — Lånekassen "while studying".
-  const isDeferred = (dbt: Debt) => dbt.interestFreeUntil != null && dbt.interestFreeUntil > nowKey;
+  const isDeferred = (dbt: Debt) => paymentDeferred(dbt, nowKey);
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Debt | null>(null);
   const [strategy, setStrategy] = useState<PayoffStrategy>('avalanche');
@@ -78,12 +78,35 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     { value: 'no', label: d.revolvingNo },
     { value: 'yes', label: d.revolvingYes },
   ];
+  const rateStatusOptions: { value: DebtRateStatus; label: string }[] = [
+    { value: 'known', label: d.rateKnown },
+    { value: 'unknown', label: d.rateUnknownOption },
+    { value: 'interestFree', label: d.rateInterestFree },
+  ];
+  // The form's starting status: a stored period (even a past one) shows as one,
+  // so saving keeps it unless the user picks another status.
+  const formRateStatus = (val: Partial<Debt>): DebtRateStatus =>
+    val.interestFreeUntil && !val.revolving ? 'interestFree' : val.rateUnknown ? 'unknown' : 'known';
+  const notRevolving = (v: Record<string, string>) => v.revolving !== 'yes';
   const debtFields = (val: Partial<Debt>): ModalField[] => [
     { key: 'name', label: d.name, type: 'text', value: val.name ?? '' },
     { key: 'type', label: d.typeLabel, type: 'select', value: val.type ?? 'student', options: typeOptions },
     { key: 'balance', label: d.balance, type: 'number', value: val.balance != null ? String(val.balance) : '' },
-    { key: 'revolving', label: d.revolvingLabel, type: 'select', value: val.revolving ? 'yes' : 'no', options: revolvingOptions },
-    { key: 'rate', label: d.rate, type: 'number', value: val.rate != null ? String(val.rate) : '' },
+    { key: 'revolving', label: d.revolvingLabel, type: 'select', value: val.revolving ? 'yes' : 'no', options: revolvingOptions, hint: d.revolvingHint },
+    { key: 'rateStatus', label: d.rateStatusLabel, type: 'select', value: formRateStatus(val), options: rateStatusOptions, showWhen: notRevolving },
+    // Interest-free period: the first month interest is charged. A student loan
+    // (Lånekassen) also waits with the payment until then.
+    {
+      key: 'interestFreeUntil', label: d.interestFreeLabel, type: 'monthpicker', pickerMode: 'month',
+      value: val.interestFreeUntil ?? '',
+      hintFor: (v) => (v.type === 'student' ? d.interestFreeHint : d.interestFreeHintOther),
+      showWhen: (v) => notRevolving(v) && v.rateStatus === 'interestFree',
+    },
+    {
+      key: 'rate', label: d.rate, type: 'number', value: val.rate != null && !val.rateUnknown ? String(val.rate) : '',
+      hintFor: (v) => (v.rateStatus === 'interestFree' ? d.rateAfterHint : v.rateStatus === 'unknown' ? d.rateUnknownHint : ''),
+      showWhen: notRevolving,
+    },
     { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '' },
     // Credit frame — only meaningful for a card / revolving line. The lending-rule
     // debt (gjeldsgrad) counts the full frame, so record it to size headroom right.
@@ -92,12 +115,6 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       value: val.creditLimit != null ? String(val.creditLimit) : '', hint: d.creditLimitHint,
       showWhen: (v) => v.type === 'credit_card' || v.revolving === 'yes',
     },
-    // Lånekassen interest-free/deferred month — only meaningful for student loans.
-    {
-      key: 'interestFreeUntil', label: d.interestFreeLabel, type: 'monthpicker', pickerMode: 'month',
-      value: val.interestFreeUntil ?? '', hint: d.interestFreeHint,
-      showWhen: (v) => v.type === 'student',
-    },
   ];
 
   const validate = (v: Record<string, string>) => {
@@ -105,9 +122,14 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     const balance = parseNum(v.balance);
     if (!v.name.trim() || balance === null) return null;
     // A revolving card is paid in full → rate/minPayment are irrelevant (default 0
-    // and never used in the payoff plan). Otherwise both are required.
+    // and never used in the payoff plan). Otherwise both are required, except a
+    // rate marked unknown (or unknown after an interest-free period): blank = 0.
+    const status = v.rateStatus as DebtRateStatus;
     const rate = parseNum(v.rate), minPayment = parseNum(v.minPayment);
-    if (!revolving && (rate === null || minPayment === null)) return null;
+    const rateOptional = status === 'unknown' || status === 'interestFree';
+    if (!revolving && ((rate === null && !(rateOptional && v.rate.trim() === '')) || minPayment === null)) return null;
+    const interestFree = !revolving && status === 'interestFree';
+    if (interestFree && !isValidYearMonth(v.interestFreeUntil)) return null;
     // A credit frame is only kept for a card / revolving line (else it's meaningless);
     // blank or invalid leaves it unset so the lending math falls back to the balance.
     const isCard = v.type === 'credit_card' || revolving;
@@ -116,13 +138,13 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       name: v.name.trim(),
       type: v.type as DebtType,
       balance,
-      rate: revolving ? 0 : rate!,
+      rate: revolving ? 0 : rate ?? 0,
       minPayment: revolving ? 0 : minPayment!,
       revolving,
       creditLimit: isCard && creditLimit !== null ? creditLimit : undefined,
-      // Persist an interest-free month only for a (non-revolving) student loan.
-      interestFreeUntil: v.type === 'student' && !revolving && isValidYearMonth(v.interestFreeUntil)
-        ? v.interestFreeUntil : undefined,
+      interestFreeUntil: interestFree ? v.interestFreeUntil : undefined,
+      // Unknown: marked so, or an interest-free period with no rate after it.
+      rateUnknown: !revolving && (status === 'unknown' || (interestFree && rate === null)) ? true : undefined,
     };
   };
   const err = () => setModal(p => p && { ...p, error: t.validation.fillAllFields });
@@ -165,7 +187,13 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
             {debts.map((debt, i) => {
               const deferred = isDeferred(debt);
               const payment = paidDebts[i].minPayment;
-              const a = debt.revolving || deferred ? null : amortize(debt.balance, debt.rate, payment);
+              const rateStatus = debtRateStatus(debt, nowKey);
+              const endsIn = interestFreeEndingSoon(debt, nowKey);
+              // A rate that is a placeholder gives no payoff figures; an
+              // interest-free debt is planned month by month (0% until the end).
+              const a = debt.revolving || deferred || debt.rateUnknown ? null
+                : rateStatus === 'interestFree' ? planPayoff([paidDebts[i]], 0, strategy, nowKey)
+                : amortize(debt.balance, debt.rate, payment);
               return (
                 <div key={debt.id} className="flex items-center justify-between group py-3 border-b border-[var(--border)] last:border-0 gap-3">
                   <button
@@ -182,6 +210,12 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       {!readOnly && paymentUnknown(paidDebts[i]) && (
                         <span title={d.paymentUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.paymentUnknown}</DeltaChip></span>
                       )}
+                      {!readOnly && debt.rateUnknown && !debt.revolving && (
+                        <span title={d.rateUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.rateUnknownChip}</DeltaChip></span>
+                      )}
+                      {!readOnly && endsIn !== null && (
+                        <span className="shrink-0"><DeltaChip tone="warning" size="sm">{d.interestStartsChip.replace('{date}', debt.interestFreeUntil ?? '')}</DeltaChip></span>
+                      )}
                     </div>
                     <div className="text-[11px] mt-0.5 ml-[15px]" style={{ color: 'var(--text-3)' }}>
                       {debt.revolving ? (
@@ -189,10 +223,15 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       ) : deferred ? (
                         d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')
                       ) : !a ? (
-                        d.revolvingBadge
+                        <>
+                          {rateStatus === 'interestFree' && `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · `}
+                          {formatCurrency(payment)}/{t.common.moAbbr}
+                        </>
                       ) : (
                         <>
-                          {debt.rate.toFixed(1)}% · {formatCurrency(payment)}/{t.common.moAbbr}
+                          {rateStatus === 'interestFree'
+                            ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
+                            : `${debt.rate.toFixed(1)}%`} · {formatCurrency(payment)}/{t.common.moAbbr}
                           {' · '}
                           {a.feasible
                             ? `${d.payoffIn} ${formatMonths(a.months, d.duration)} · ${formatCurrency(Math.round(a.totalInterest))} ${d.interestLabel}`
