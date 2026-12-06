@@ -19,9 +19,16 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY tsconfig*.json vite.config.ts index.html ./
 COPY src ./src
 COPY public ./public
-RUN npm run build
+RUN npm run build:web
 
-# Stage 2: production
+# Stage 2: bundle the monthly work the server runs each morning (mcp/monthlyWork.ts
+# and the src/lib code it calls) into one CommonJS file. Built on top of stage 1
+# for its node_modules (esbuild) and src/, so mcp/ changes only redo this step.
+FROM frontend-build AS server-build
+COPY mcp ./mcp
+RUN npm run build:server
+
+# Stage 3: production
 FROM base
 WORKDIR /app
 # su-exec lets the entrypoint drop from root to `node` after fixing volume perms.
@@ -52,6 +59,7 @@ COPY server/*.js server/docker-entrypoint.sh ./
 # postnummer.js reads ./data/postnummer.tsv relative to its own dir (/app).
 COPY server/data ./data
 COPY --from=frontend-build /app/dist ./dist
+COPY --from=server-build /app/server/monthlyWork.bundle.js ./
 RUN chmod +x docker-entrypoint.sh && mkdir -p /data && chown -R node:node /app /data
 ENV DATA_DIR=/data
 # Commit SHA baked at build time (CI passes --build-arg BUILD_SHA=<sha>); surfaced

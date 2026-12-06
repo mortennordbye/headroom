@@ -22,6 +22,7 @@ const { changedKeys, revertChange } = require('./revert');
 const { migrateHistory, historyStatements } = require('./history');
 const { mountStatic } = require('./staticAssets');
 const { isValidFinancePayload } = require('./payload');
+const { runMonthlyWorkOnce, startMonthlyWorkSchedule } = require('./monthlyWorkJob');
 const pkg = require('./package.json');
 
 // Public read-only demo instance (see server/demo.js). Off unless DEMO_MODE is
@@ -350,8 +351,8 @@ const DATA_HISTORY_MAX_BYTES = 200 * 1024 * 1024;
 // one, and its session started less than UI_FOLD_SESSION_MS ago.
 const UI_FOLD_GAP_MS = 10 * 60 * 1000;
 const UI_FOLD_SESSION_MS = 30 * 60 * 1000;
-// Who may label their own writes via X-Headroom-Source. bank-sync, restore and
-// undo are set by the server itself.
+// Who may label their own writes via X-Headroom-Source. bank-sync, auto (the
+// morning monthly work), restore and undo are set by the server itself.
 const CLIENT_SOURCES = new Set(['ui', 'mcp', 'import']);
 
 const {
@@ -414,7 +415,7 @@ function appendHistory(rev, content, prevContent, prevRev, meta) {
 
 // Persist `content` for `id`, bumping rev from `prevRev`. Returns the new rev.
 // Writes to the primary 'headroom' blob are snapshotted into finance_history,
-// attributed to `meta.source` (ui | mcp | import | bank-sync | restore | undo).
+// attributed to `meta.source` (ui | mcp | import | bank-sync | auto | restore | undo).
 function writeBlob(id, content, prevRev, meta = { source: 'ui' }) {
   const prior = id === 'headroom' ? getStmt.get(id) : null;
   const rev = (prevRev ?? 0) + 1;
@@ -1401,6 +1402,21 @@ app.post('/api/bank/sync', async (_req, res) => {
   }
 });
 
+// The monthly work (mcp/monthlyWork.ts, bundled by `npm run build:server`) on
+// the stored blob for this month in Oslo, saved as one `auto` revision when it
+// changed something. Synchronous from read to write, so no request can save in
+// between. The bundle loads on first use, so a server without it still starts.
+const MONTHLY_WORK_BUNDLE = path.join(__dirname, 'monthlyWork.bundle.js');
+function runMonthlyWorkJob(month = osloMonthKey()) {
+  const { runMonthlyWork } = require(MONTHLY_WORK_BUNDLE);
+  return runMonthlyWorkOnce({
+    readBlob,
+    writeBlob: (content, prevRev) => writeBlob('headroom', content, prevRev, { source: 'auto', label: null }),
+    runMonthlyWork,
+    month,
+  });
+}
+
 const DIST = path.join(__dirname, 'dist');
 if (fs.existsSync(DIST)) mountStatic(app, DIST);
 
@@ -1408,7 +1424,7 @@ if (fs.existsSync(DIST)) mountStatic(app, DIST);
 // When required (integration tests import the app for supertest), skip both so
 // no port is bound and no backup timer/files are created.
 if (require.main === module) {
-  // Both schedules are pointless on a demo instance — its volume is ephemeral
+  // The schedules are pointless on a demo instance — its volume is ephemeral
   // and holds no real data, and it has no bank credentials to sync with.
   // BACKUP_INTERVAL_HOURS=0 / BANK_SYNC_INTERVAL_HOURS=0 have the same effect;
   // forcing them here means the demo can't be misconfigured into doing either.
@@ -1433,6 +1449,11 @@ if (require.main === module) {
     });
     const bankSyncSchedule = bankSyncController.apply();
     if (bankSyncSchedule) console.log(`[bank] scheduled sync enabled → every ${bankSyncSchedule.intervalHours}h`);
+
+    // The monthly work every morning (see monthlyWorkJob.js), so this month's
+    // automatic transfers post even when nobody opens the app.
+    if (fs.existsSync(MONTHLY_WORK_BUNDLE)) startMonthlyWorkSchedule({ run: runMonthlyWorkJob });
+    else console.warn('[monthly] monthlyWork.bundle.js is missing (run `npm run build:server`): the morning run is off');
   }
 
   const PORT = process.env.PORT || 3001;
@@ -1445,3 +1466,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.runMonthlyWorkJob = runMonthlyWorkJob;

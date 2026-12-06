@@ -359,6 +359,11 @@ app's order:
 4. remove a buffer builder that reached its target;
 5. save this month's (Oslo time) `netWorthHistory` and `balanceSnapshots` entries.
 
+The server also runs this work by itself every morning (from 05:00 Oslo time,
+or when it starts later in the day) and saves it as an `auto` revision when it
+changed something, so a month's transfers post even when nobody opens the app or
+asks. Catch-up questions still wait for the user.
+
 Nothing posts while `automationEnabled` is false. A pension auto-post that was
 switched on but never stamped waits for the app: the app stamps it with the month
 it next opens (`stampLoadedPension`), and it posts from the month after. It is one rev-checked write, so
@@ -390,7 +395,7 @@ leaks into exports. It is a fine-grained undo net on top of the coarse nightly
 `.sqlite` backups.
 
 - **Who and what.** Each revision records its `source` (`ui`, `mcp`, `import`,
-  `bank-sync`, `restore`, `undo`), a `label`, the top-level keys it changed, and the
+  `bank-sync`, `auto`, `restore`, `undo`), a `label`, the top-level keys it changed, and the
   revision it was saved on top of (its "before"). MCP writes send
   `X-Headroom-Source: mcp` and label the revision with the fields they touched. The
   app tags an import or a reset as `import`. Clients can only claim `ui`, `mcp` or

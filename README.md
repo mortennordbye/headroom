@@ -245,6 +245,7 @@ For iterating on the frontend you can run the API and Vite dev server directly:
 
 ```bash
 npm install
+npm run build:server          # bundle the monthly work the server runs each morning
 node server/index.js          # API on :3001 (writes to ./data)
 npm run dev                   # Vite on :5173, proxies /api → :3001
 make seed-local               # optional: seed ./data with demo data
