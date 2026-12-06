@@ -123,6 +123,27 @@ describe('sanitizePayload', () => {
     expect(debt.type).toBe('credit_card');
   });
 
+  it('fills an absent debt balance, rate and minPayment with 0 (payoff maths reads them)', () => {
+    const out = sanitizePayload(
+      {
+        debts: [{ id: 'd1', name: 'Loan', type: 'other' }],
+        balanceSnapshots: { '2026-06': { debts: [{ id: 'd1', name: 'Loan', balance: 5000 }] } },
+      },
+      SCHEMAS,
+    );
+    const debt = (out.debts as Record<string, unknown>[])[0];
+    expect(debt.balance).toBe(0);
+    expect(debt.rate).toBe(0);
+    expect(debt.minPayment).toBe(0);
+    expect(debt.name).toBe('Loan');
+    // creditLimit is optional (absent = no credit frame), so it stays absent.
+    expect('creditLimit' in debt).toBe(false);
+    const snap = (out.balanceSnapshots as Record<string, Record<string, unknown>>)['2026-06'];
+    const snapDebt = (snap.debts as Record<string, unknown>[])[0];
+    expect(snapDebt.balance).toBe(5000);
+    expect(snapDebt.minPayment).toBe(0);
+  });
+
   it('zeroes garbage array-item numbers (no default merge exists to restore them)', () => {
     const out = sanitizePayload(
       {
