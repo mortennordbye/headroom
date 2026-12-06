@@ -128,7 +128,9 @@ const BoligPage: React.FC = () => {
   const owedMortgage = currentMortgage(housingMode, assets, homeowner, transition, hist.activeKey);
   const mortgageBalance = owedMortgage.fullBalance;
   // The plan's mortgage paydown on the whole loan, from the viewed month's
-  // fixed expenses: extra principal on top of the bank's annuity.
+  // fixed expenses (allocations are not snapshotted, so the live ones): extra
+  // principal on top of the bank's annuity. The one figure the table, the
+  // payoff date, the LTV chart and the extra-payment slider all use.
   const planMortgagePaydown = mortgagePlanPaydown(
     owedMortgage,
     fixedExpensesForMonth(balanceSnapshots, liveFixedExpenses, hist.activeKey, currentMonthKey()),
@@ -442,12 +444,20 @@ const BoligPage: React.FC = () => {
     key ? format(parse(key.slice(0, 7), 'yyyy-MM', new Date()), 'MMM yyyy', { locale: dateFnsLocale(lang) }) : '';
 
   // Payoff date + term elapsed/remaining, derived from the loan's start month.
-  // The plan's paydown pays the loan off that many months sooner.
+  // The plan's paydown pays the loan off that many months sooner: the payoff
+  // date and the remaining years follow it, the term elapsed stays against the
+  // contract term.
   const paydownSaved = paydownMonthsSaved(mortgageBalance, homeowner.rente, paymentTermYears * 12, planMortgagePaydown);
-  const loanTL = loanTimeline(homeowner.startDate, Math.max(0, remainingMonths - paydownSaved) / 12, hist.activeKey);
+  const paydownRemaining = Math.max(0, remainingMonths - paydownSaved);
+  const contractTL = loanTimeline(homeowner.startDate, remainingMonths / 12, hist.activeKey);
+  const loanTL = paydownSaved > 0 ? loanTimeline(homeowner.startDate, paydownRemaining / 12, hist.activeKey) : contractTL;
   const termValue = remainingMonths > 0
     ? formatTerm(remainingMonths, { years: lp.yearsSuffix, months: lp.monthsSuffix })
     : homeowner.nedbetalingstid > 0 ? lp.termExpired : lp.termNotSet;
+  // The current loan card: the remaining years with the paydown, the contract term under it.
+  const homeownerTermValue = paydownSaved > 0 && paydownRemaining > 0
+    ? formatTerm(paydownRemaining, { years: lp.yearsSuffix, months: lp.monthsSuffix })
+    : termValue;
 
   // Homeowner KPI tiles: equity, value, debt, LTV + purchase-vs-value metrics.
   const propMetrics = residenceMetrics(currentResidence(residences), assets.houseValue);
@@ -773,7 +783,8 @@ const BoligPage: React.FC = () => {
                     value={fmtPct(homeowner.notifiedRate)} />
                 )}
                 <LoanRow label={t.yearsRemaining}
-                  value={termValue}
+                  value={homeownerTermValue}
+                  notes={paydownSaved > 0 ? `${lp.contractTerm}: ${termValue}` : undefined}
                   onEdit={editHomeownerTerm} />
                 <LoanRow label={lp.loanStartDate}
                   value={homeowner.startDate ? fmtMonthKey(homeowner.startDate) : '–'}
@@ -795,13 +806,18 @@ const BoligPage: React.FC = () => {
                 <LoanRow label={lp.ofWhichPrincipal}
                   value={paymentTermYears > 0 ? fmtNum(homeownerStatus.monthlyPrincipal) : '–'} />
               </div>
-              {loanTL.elapsedPct != null && (
+              {paydownSaved > 0 && (
+                <p className="text-[11px]" style={{ color: 'var(--text-2)' }}>
+                  {lp.planPaydownCardNote.replace('{amount}', fmtNum(planMortgagePaydown))}
+                </p>
+              )}
+              {contractTL.elapsedPct != null && (
                 <div className="pt-1">
                   <div className="flex justify-between text-[11px] text-[var(--text-2)] mb-1.5">
                     <span>{lp.yearsElapsed}</span>
-                    <span className="font-mono font-medium text-[var(--text-1)]">{loanTL.elapsedPct.toFixed(0)}%</span>
+                    <span className="font-mono font-medium text-[var(--text-1)]">{contractTL.elapsedPct.toFixed(0)}%</span>
                   </div>
-                  <ProgressBar pct={loanTL.elapsedPct} color="var(--positive)" />
+                  <ProgressBar pct={contractTL.elapsedPct} color="var(--positive)" />
                 </div>
               )}
             </Card>
@@ -916,7 +932,7 @@ const BoligPage: React.FC = () => {
               <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.ltvSub}</p>
             </div>
             <div className="h-[240px] w-full">
-              <Suspense fallback={<ChartSkeleton />}><LtvChart /></Suspense>
+              <Suspense fallback={<ChartSkeleton />}><LtvChart planPaydown={planMortgagePaydown} /></Suspense>
             </div>
           </Card>
 
@@ -1136,7 +1152,11 @@ function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatC
           <div className="px-5 py-5 md:px-7 space-y-4 border-b border-[var(--border)]">
             <div>
               <h4 className="text-[12px] font-semibold text-[var(--text-1)]">{t.loanPage.extraPaymentTitle}</h4>
-              <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-2)' }}>{t.loanPage.extraPaymentDesc}</p>
+              <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-2)' }}>
+                {planPaydown > 0
+                  ? t.loanPage.extraPaymentDescWithPlan.replace('{amount}', formatCurrency(Math.round(planPaydown)))
+                  : t.loanPage.extraPaymentDesc}
+              </p>
             </div>
             <div className="flex items-center gap-3">
               <input

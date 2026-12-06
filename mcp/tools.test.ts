@@ -636,11 +636,16 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const plain = derive.mortgage(b, MONTH);
     b.fixedExpenses = [...b.fixedExpenses, { id: 'i', name: 'Instalment', amount: 15000, type: 'fixed', destinationKind: 'mortgage' }];
     expect(derive.mortgage(b, MONTH)).toEqual(plain);
-    expect(plain).not.toHaveProperty('planPaydownMonthly');
+    expect(plain).not.toHaveProperty('planPaydown');
     b.savingsAllocations = [{ id: 'm', percent: 100, destinationKind: 'mortgage' }];
     b.fixedExpenses = [...b.fixedExpenses, { id: 'p', name: 'Paydown', amount: 4000, type: 'fixed', destinationKind: 'mortgage', allocationId: 'm' }];
     const paid = derive.mortgage(b, MONTH);
-    expect(paid.planPaydownMonthly).toBe(4000);
+    expect(paid.planPaydown?.monthly).toBe(4000);
+    // The contract term stays; the paydown's remaining months sit beside it.
+    expect(paid.remainingMonths).toBe(plain.remainingMonths);
+    expect(paid.timeline).toEqual(plain.timeline);
+    expect(paid.planPaydown!.remainingMonths).toBe(plain.remainingMonths - paid.planPaydown!.monthsSaved);
+    expect(paid.planPaydown!.contractPayoffMonth).toBe(plain.payoffMonth);
     expect(paid.amortizationByYear).toEqual(calcAmortizationSchedule(2500000, paid.ratePct, 25, 4000));
     expect(paid.amortizationByYear.length).toBeLessThan(plain.amortizationByYear.length);
     expect(paid.totalInterestRemaining).toBeLessThan(plain.totalInterestRemaining);
