@@ -1303,7 +1303,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a job',
       description:
         `Delete a job (${jobIdHelp}) as the Salary page does: its salary entries, bonuses, overtime and hours rows are deleted too, and an OTP pension scheme linked to the job falls back to the pay of every job from the next unposted month. ` +
-        'Unassigned rows and other jobs\' rows stay. To record that you left a job, use update_job with endDate instead.',
+        'Unassigned rows and other jobs\' rows stay. OTP already posted for the deleted bonuses is not taken back, so it holds back the OTP share of later bonuses this year until they pass it. To record that you left a job, use update_job with endDate instead.',
       inputSchema: { id: z.string().min(1).describe(jobIdHelp) },
       annotations: { title: 'Delete a job', ...readWrite, destructiveHint: true, idempotentHint: true },
     },

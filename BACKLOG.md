@@ -101,6 +101,14 @@ in git and the CHANGELOG, not here.
   between as tracked from the stamp, and let `addOtpBonusPosted` record them too. **Where**:
   `otpBonusDue` and `addOtpBonusPosted` in `src/lib/pensionAccrual.ts`, `stampPension` in
   `src/lib/automationPlan.ts`.
+- **Deleting a job's bonuses holds back later OTP bonus posts.** `otpBonusPostedByYear` keeps the
+  OTP share already posted for the deleted job's bonuses and overtime, so the remaining jobs' later
+  bonuses this year post nothing until their share passes it. The same happens when one bonus is
+  deleted (documented in `pensionAccrual.ts`). **Why deferred**: found in review of the job-delete
+  cascade; the fix changes guarded pension maths. **Unblock**: when counted bonus or overtime rows
+  are deleted, rebase the record as `changeOtpScheme` does (new share minus the owed part of the old
+  share), with a test. **Where**: `removeJob` in `src/context/FinanceContext.tsx`, `deleteJob` in
+  `mcp/mutations.ts`, `otpBonusDue` and `changeOtpScheme` in `src/lib/pensionAccrual.ts`.
 - **OTP rate change mid-year is not rebased.** Changing `otpEmployerPct` or `otpEmployeePct`
   changes every year's bonus share to date, so the record no longer matches what was posted and
   the next posting back-posts or holds back the difference. Predates the overtime and job-link
