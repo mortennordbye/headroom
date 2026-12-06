@@ -24,7 +24,10 @@ What differs from the container:
 releases page in the browser. A Homebrew install (a `headroom-finance` entry in
 `/opt/homebrew/Caskroom` or `/usr/local/Caskroom`) gets **Copy command / Later / Skip this version**
 instead: the notice tells the user to run `brew upgrade --cask headroom-finance`, and Copy command
-puts that on the clipboard. Skip writes the version to `update-state.json` in the app-data dir
+puts that on the clipboard. The notice for the Intel build running under Rosetta does the same with
+`brew reinstall --cask headroom-finance` when the cask is in `/opt/homebrew` (the Apple Silicon
+brew, which picks the arm64 build). An Intel brew in `/usr/local` would install the Intel build
+again, so that case keeps the download page. Skip writes the version to `update-state.json` in the app-data dir
 (next to `data/`, not inside it — that folder is the user's financial data and what the backups
 promise to hold). Every failure path is silent: offline, rate-limited, unparseable tag. A check
 nobody asked for should not interrupt anyone with its own problems.

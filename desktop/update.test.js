@@ -84,22 +84,26 @@ describe('findUpdate', () => {
 describe('isHomebrewInstall', () => {
   const only = (path) => (p) => p === path;
 
-  it('finds the cask under either Homebrew prefix', () => {
-    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom-finance') })).toBe(true);
-    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/usr/local/Caskroom/headroom-finance') })).toBe(true);
+  it('returns the prefix of the Homebrew that holds the cask', () => {
+    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom-finance') })).toBe('/opt/homebrew');
+    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/usr/local/Caskroom/headroom-finance') })).toBe('/usr/local');
   });
 
-  it('is false for a downloaded app with no Caskroom entry', () => {
-    expect(isHomebrewInstall({ platform: 'darwin', exists: () => false })).toBe(false);
+  it('prefers the Apple Silicon Homebrew when both hold the cask', () => {
+    expect(isHomebrewInstall({ platform: 'darwin', exists: () => true })).toBe('/opt/homebrew');
+  });
+
+  it('is null for a downloaded app with no Caskroom entry', () => {
+    expect(isHomebrewInstall({ platform: 'darwin', exists: () => false })).toBeNull();
   });
 
   it('ignores another cask, such as the unrelated plain headroom', () => {
-    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom') })).toBe(false);
+    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom') })).toBeNull();
   });
 
-  it('is false off macOS without looking at the disk', () => {
+  it('is null off macOS without looking at the disk', () => {
     const exists = vi.fn(() => true);
-    expect(isHomebrewInstall({ platform: 'win32', exists })).toBe(false);
+    expect(isHomebrewInstall({ platform: 'win32', exists })).toBeNull();
     expect(exists).not.toHaveBeenCalled();
   });
 });
