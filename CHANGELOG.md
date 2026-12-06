@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.4](https://github.com/mortennordbye/headroom/compare/v3.36.3...v3.36.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* track OTP bonus posts per row so edits, deletes and pay changes post each bonus once ([#494](https://github.com/mortennordbye/headroom/issues/494)) ([07e0484](https://github.com/mortennordbye/headroom/commit/07e0484f97f4c5c517a56d988e910e4aaecd0b62))
+
 ## [3.36.3](https://github.com/mortennordbye/headroom/compare/v3.36.2...v3.36.3) (2026-12-06)
 
 
