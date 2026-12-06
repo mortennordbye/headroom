@@ -85,13 +85,6 @@ in git and the CHANGELOG, not here.
   changes, as `changeOtpScheme` does for the base settings, or price each month on the pay of
   that month. **Where**: `otpBonusShareToDate` in `src/lib/pension.ts`, `otpBonusDue` and
   `pensionAccrualRules` in `src/lib/pensionAccrual.ts`.
-- **Declined OTP catch-up leaves the new year untracked.** Declining a catch-up stamps the
-  month without updating `otpBonusPostedByYear`, so a skip into a new year leaves that year with
-  no record and last year's bonuses can no longer settle. Predates the overtime and job-link
-  work. **Unblock**: on decline, record the skipped months' bonus share (as switching auto-post
-  on does with its baseline). **Where**: the decline handling in `src/context/FinanceContext.tsx`
-  (`declineCatchup` and the pension stamp next to it), `otpBonusBaseline` in
-  `src/lib/pensionAccrual.ts`.
 - **OTP rate change mid-year is not rebased.** Changing `otpEmployerPct` or `otpEmployeePct`
   changes every year's bonus share to date, so the record no longer matches what was posted and
   the next posting back-posts or holds back the difference. Predates the overtime and job-link
