@@ -231,6 +231,13 @@ export interface Debt {
   rate: number;         // annual nominal interest rate, %
   minPayment: number;   // normal monthly payment
   /**
+   * The payment was never entered: loading filled an absent or unparseable
+   * `minPayment` with 0 (see `sanitizePayload`). The 0 then stands in for an
+   * unknown amount, so the debt row and the Budget debt-service line say so.
+   * Saving a payment clears it.
+   */
+  minPaymentUnknown?: boolean;
+  /**
    * A revolving balance paid in full every month (e.g. a credit card you always
    * clear). It's a real current liability — it still reduces net worth — but it
    * never amortizes and accrues no modelled interest, so it's excluded from the

@@ -28,7 +28,7 @@ import {
   calcMonthlyPayment,
   calcTransitionNewLoan,
 } from '../src/lib/calculations';
-import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, type PayoffStrategy } from '../src/lib/debt';
+import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, type PayoffStrategy } from '../src/lib/debt';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
@@ -309,7 +309,7 @@ export function budgetPlan(blob: ExportPayload, monthKey: string) {
 
 /** Total non-mortgage debt. Mirrors FinanceContext.tsx:1834. */
 export function totalNonMortgageDebt(blob: ExportPayload): number {
-  return (blob.debts ?? []).reduce((s, d) => s + Math.max(0, d.balance), 0);
+  return (blob.debts ?? []).reduce((s, d) => s + Math.max(0, finiteDebt(d).balance), 0);
 }
 
 /** Net worth. Mirrors FinanceContext.tsx:1831-1835. `monthKey` picks the
@@ -409,7 +409,7 @@ function paydownPrincipal(blob: ExportPayload, monthKey: string): number {
   return monthlyPaydownPrincipal(blob.fixedExpenses ?? [], {
     ...automationMortgage(m),
     coOwners: blob.assets.coOwners,
-    debts: Object.fromEntries((blob.debts ?? []).map((d) => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
+    debts: Object.fromEntries((blob.debts ?? []).map(finiteDebt).map((d) => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
     housingMode: blob.housingMode ?? 'first_buyer',
   }, monthKey);
 }
@@ -594,6 +594,18 @@ export function debtAnalysis(
     strategy,
     extraMonthly,
     totalBalance: Math.round(totalNonMortgageDebt(blob)),
+    // Each debt as the plan pays it (linked expenses included). minPaymentUnknown:
+    // no payment was ever entered, so its 0 stands in for an unknown amount.
+    debts: debts.map(finiteDebt).map((d) => ({
+      id: d.id,
+      name: d.name,
+      type: d.type,
+      balance: d.balance,
+      rate: d.rate,
+      monthlyPayment: d.minPayment,
+      revolving: d.revolving === true,
+      minPaymentUnknown: paymentUnknown(d),
+    })),
     baseline,
     withExtra,
     monthsSaved: baseline.feasible && withExtra.feasible ? baseline.months - withExtra.months : 0,
@@ -726,12 +738,15 @@ export function whatIfExtraDebtPayment(
   debtId: string,
   extraMonthly: number,
 ) {
-  const debt = withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations).find((d) => d.id === debtId);
-  if (!debt) throw new Error(`no debt with id "${debtId}"`);
+  const found = withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations).find((d) => d.id === debtId);
+  if (!found) throw new Error(`no debt with id "${debtId}"`);
+  // The MCP reads the stored blob without sanitizePayload, so a missing or
+  // broken balance, rate or payment counts as 0 here rather than reaching the maths.
+  const debt = finiteDebt(found);
   // The linked expenses' payment (never under the minimum); the extra goes on top.
   const basePayment = debt.minPayment;
   return {
-    debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate },
+    debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate, minPaymentUnknown: paymentUnknown(debt) },
     ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly),
   };
 }

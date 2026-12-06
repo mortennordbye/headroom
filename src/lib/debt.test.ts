@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amortize, planPayoff, formatMonths, sumDebtByType, lendingDebtTotal, creditFrameBreakdown, calcDebtBalanceByYear, debtPaydownVsPlan, extraPaymentSavings, withLinkedPayments, totalMinPayments } from './debt';
+import { amortize, planPayoff, formatMonths, sumDebtByType, lendingDebtTotal, creditFrameBreakdown, calcDebtBalanceByYear, debtPaydownVsPlan, extraPaymentSavings, withLinkedPayments, totalMinPayments, paymentUnknown, clearPaymentUnknown, finiteDebt } from './debt';
 import { calcMonthlyPayment } from './calculations';
 import { translations } from '../i18n/translations';
 import type { Debt, BalanceSnapshot, FixedExpense } from '../context/FinanceContext';
@@ -463,5 +463,34 @@ describe('totalMinPayments', () => {
   it('includes revolving lines, as the Budget page always has', () => {
     const debts = [debt({ id: 'a', minPayment: 1000 }), debt({ id: 'b', revolving: true, minPayment: 500 })];
     expect(totalMinPayments(debts)).toBe(1500);
+  });
+});
+
+describe('unknown payment', () => {
+  it('reads the mark, but not on a revolving line', () => {
+    expect(paymentUnknown(debt({ minPaymentUnknown: true }))).toBe(true);
+    expect(paymentUnknown(debt())).toBe(false);
+    expect(paymentUnknown(debt({ minPaymentUnknown: true, revolving: true }))).toBe(false);
+  });
+
+  it('saving the debt with a payment drops the mark and keeps the rest', () => {
+    const stored = debt({ id: 'a', minPayment: 0, minPaymentUnknown: true, creditLimit: 5000 });
+    const saved = clearPaymentUnknown({ ...stored, minPayment: 1200 });
+    expect('minPaymentUnknown' in saved).toBe(false);
+    expect(saved).toMatchObject({ id: 'a', minPayment: 1200, creditLimit: 5000 });
+    expect(paymentUnknown(saved)).toBe(false);
+  });
+});
+
+describe('finiteDebt', () => {
+  it('turns a missing or broken balance, rate and payment into 0', () => {
+    const raw = { ...debt({ id: 'a' }), balance: undefined, rate: NaN, minPayment: undefined } as unknown as Debt;
+    expect(finiteDebt(raw)).toMatchObject({ id: 'a', balance: 0, rate: 0, minPayment: 0 });
+    expect(finiteDebt(debt({ balance: 100, rate: 4, minPayment: 50 }))).toMatchObject({ balance: 100, rate: 4, minPayment: 50 });
+  });
+
+  it('keeps a missing balance out of the sums by type', () => {
+    const raw = { ...debt({ type: 'student' }), balance: undefined } as unknown as Debt;
+    expect(sumDebtByType([raw, debt({ type: 'student', balance: 1000 })], 'student')).toBe(1000);
   });
 });

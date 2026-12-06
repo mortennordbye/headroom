@@ -267,6 +267,24 @@ export function withLinkedPayments(
   });
 }
 
+/** True when the debt's payment was never entered, so its 0 stands in for an
+ *  unknown amount. A revolving line is paid in full and has no payment to miss. */
+export function paymentUnknown(d: Debt): boolean {
+  return d.minPaymentUnknown === true && !d.revolving;
+}
+
+/** The debt without the unknown-payment mark, for when a payment is saved. */
+export function clearPaymentUnknown(d: Debt): Debt {
+  const { minPaymentUnknown: _cleared, ...rest } = d;
+  return rest;
+}
+
+/** The debt with a finite balance, rate and payment (non-finite counts as 0),
+ *  for callers that read a stored blob without `sanitizePayload` (the MCP). */
+export function finiteDebt(d: Debt): Debt {
+  return { ...d, balance: finite(d.balance), rate: finite(d.rate), minPayment: finite(d.minPayment) };
+}
+
 /** Sum of every debt's monthly minimum payment, revolving lines included. A
  *  missing, non-finite or negative `minPayment` counts as 0 so one broken row
  *  can't turn the whole total into NaN or cancel another debt's payment. */
@@ -288,7 +306,7 @@ export function totalMinPayments(debts: Debt[]): number {
  * net-worth projections.
  */
 export function calcDebtBalanceByYear(debts: Debt[], years: number, nowMonthKey?: string): number[] {
-  const revolving = debts.reduce((s, d) => (d.revolving ? s + Math.max(0, d.balance) : s), 0);
+  const revolving = debts.reduce((s, d) => (d.revolving ? s + Math.max(0, finite(d.balance)) : s), 0);
   const series = simulatePayoff(debts, 0, 'avalanche', nowMonthKey, years * 12, false).balanceSeries;
   const out: number[] = [];
   for (let y = 0; y <= years; y++) {
@@ -388,7 +406,7 @@ export const DEBT_TYPES: DebtType[] = ['student', 'consumer', 'credit_card', 'ot
  * wealth — so it's worth seeing equity both with and without it.
  */
 export function sumDebtByType(debts: Debt[], type: DebtType): number {
-  return debts.reduce((s, d) => (d.type === type ? s + Math.max(0, d.balance) : s), 0);
+  return debts.reduce((s, d) => (d.type === type ? s + Math.max(0, finite(d.balance)) : s), 0);
 }
 
 /**

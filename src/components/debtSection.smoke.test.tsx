@@ -94,4 +94,10 @@ describe('DebtSection — month resolution', () => {
   it('still shows the empty state through the prop', () => {
     expect(render({ debts: [], readOnly: true })).toContain(translations.nb.debt.none);
   });
+
+  it('marks a debt whose payment was never entered', () => {
+    const unknown: Debt[] = [{ ...LIVE[0], minPayment: 0, minPaymentUnknown: true }];
+    expect(render({ debts: unknown, readOnly: true })).toContain(translations.nb.debt.paymentUnknown);
+    expect(render({ debts: LIVE, readOnly: true })).not.toContain(translations.nb.debt.paymentUnknown);
+  });
 });

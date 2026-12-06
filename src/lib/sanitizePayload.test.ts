@@ -144,6 +144,40 @@ describe('sanitizePayload', () => {
     expect(snapDebt.minPayment).toBe(0);
   });
 
+  it('marks a debt whose payment it fills as unknown, and only that debt', () => {
+    const out = sanitizePayload(
+      {
+        debts: [
+          { id: 'absent', name: 'A', type: 'other', balance: 1000, rate: 5 },
+          { id: 'garbage', name: 'B', type: 'other', balance: 1000, rate: 5, minPayment: 'x' },
+          { id: 'zero', name: 'C', type: 'other', balance: 1000, rate: 5, minPayment: 0 },
+          { id: 'text', name: 'D', type: 'other', balance: 1000, rate: 5, minPayment: '1 500' },
+          { id: 'card', name: 'E', type: 'credit_card', balance: 1000, revolving: true },
+        ],
+        balanceSnapshots: { '2026-06': { debts: [{ id: 'absent', name: 'A', balance: 5000 }] } },
+      },
+      SCHEMAS,
+    );
+    const flags = (out.debts as Record<string, unknown>[]).map((d) => [d.id, d.minPaymentUnknown, d.minPayment]);
+    expect(flags).toEqual([
+      ['absent', true, 0],
+      ['garbage', true, 0],
+      ['zero', undefined, 0],
+      ['text', undefined, 1500],
+      // A revolving line is paid in full, so it has no payment to miss.
+      ['card', undefined, 0],
+    ]);
+    // Snapshots are records of a past month, not the debt the user edits.
+    const snap = (out.balanceSnapshots as Record<string, Record<string, unknown>>)['2026-06'];
+    expect('minPaymentUnknown' in (snap.debts as Record<string, unknown>[])[0]).toBe(false);
+  });
+
+  it('keeps a stored unknown-payment mark through a later load', () => {
+    const once = sanitizePayload({ debts: [{ id: 'd1', name: 'A', type: 'other', balance: 1000, rate: 5 }] }, SCHEMAS);
+    const twice = sanitizePayload(JSON.parse(JSON.stringify(once)), SCHEMAS);
+    expect((twice.debts as Record<string, unknown>[])[0].minPaymentUnknown).toBe(true);
+  });
+
   it('zeroes garbage array-item numbers (no default merge exists to restore them)', () => {
     const out = sanitizePayload(
       {

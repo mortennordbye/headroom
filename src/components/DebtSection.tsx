@@ -8,12 +8,13 @@ import EditModal, { type ModalField } from './EditModal';
 import ConfirmModal from './ConfirmModal';
 import ChartTooltip from './ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { amortize, planPayoff, formatMonths, withLinkedPayments, DEBT_TYPES, type PayoffStrategy } from '../lib/debt';
+import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, DEBT_TYPES, type PayoffStrategy } from '../lib/debt';
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
+import { DeltaChip } from './ui/DeltaChip';
 
 // Debt-type role colours (CHART token mirrors — reused for swatches and the chart).
 const DEBT_TYPE_COLOR: Record<DebtType, string> = {
@@ -132,7 +133,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   });
   const openEdit = (debt: Debt) => setModal({
     title: debt.name, fields: debtFields(debt),
-    onSave: v => { const parsed = validate(v); if (!parsed) return err(); setDebts(debts.map(x => x.id === debt.id ? { ...x, ...parsed } : x)); setModal(null); },
+    onSave: v => { const parsed = validate(v); if (!parsed) return err(); setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x)); setModal(null); },
   });
 
   const plan = planPayoff(paidDebts, extra, strategy, nowKey);
@@ -178,6 +179,9 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       <span className="w-[7px] h-[7px] rounded-[2px] shrink-0" style={{ background: DEBT_TYPE_COLOR[debt.type] }} />
                       <span className="text-[13px] font-medium text-[var(--text-1)] truncate">{debt.name}</span>
                       <span className="text-[10px] uppercase tracking-wider shrink-0" style={{ color: 'var(--text-3)' }}>{d.types[debt.type]}</span>
+                      {paymentUnknown(debt) && (
+                        <span title={d.paymentUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.paymentUnknown}</DeltaChip></span>
+                      )}
                     </div>
                     <div className="text-[11px] mt-0.5 ml-[15px]" style={{ color: 'var(--text-3)' }}>
                       {debt.revolving ? (
