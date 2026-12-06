@@ -232,8 +232,8 @@ Notes on a few of them:
 - `add_job` mirrors the job dialog: a new current job ends every earlier current
   job the month before it starts (`endPreviousJobs: false` keeps them), and
   `initialSalary` also records a salary entry. `delete_job` also deletes the
-  job's salary entries and moves an OTP scheme linked to it to every job's pay, as
-  the app does; its bonus, overtime and hours rows keep their `jobId`.
+  job's salary, bonus, overtime and hours rows and moves an OTP scheme linked to
+  it to every job's pay, as the app does.
 - `set_payslip` stores one month's payslip figures and sets that month's income
   override to the net pay, as the payslip import does. `delete_payslip` leaves
   the income override. Optional `reimbursements` (the slip's expense refund
