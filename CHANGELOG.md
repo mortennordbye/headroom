@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.36.3](https://github.com/mortennordbye/headroom/compare/v3.36.2...v3.36.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* make plan paydown interest order-independent and match it in the savings rate ([#495](https://github.com/mortennordbye/headroom/issues/495)) ([a3e0b5e](https://github.com/mortennordbye/headroom/commit/a3e0b5e019ce47744fe92ce933a9c56664ace3bd))
+* mark a debt with no entered payment as unknown ([#493](https://github.com/mortennordbye/headroom/issues/493)) ([8c3fabb](https://github.com/mortennordbye/headroom/commit/8c3fabb9c8dc4f00772c77f684b909917f8737d0))
+
 ## [3.36.2](https://github.com/mortennordbye/headroom/compare/v3.36.1...v3.36.2) (2026-12-06)
 
 
