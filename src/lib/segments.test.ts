@@ -10,6 +10,7 @@ describe('segments', () => {
   it('accepts only the known segments', () => {
     expect(isTransactionSegment('transfer')).toBe(true);
     expect(isTransactionSegment('oneOff')).toBe(true);
+    expect(isTransactionSegment('notTransfer')).toBe(true);
     expect(isTransactionSegment('fast')).toBe(false);
     expect(isTransactionSegment(undefined)).toBe(false);
   });

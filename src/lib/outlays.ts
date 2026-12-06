@@ -128,7 +128,7 @@ export function matchesOutlayRule(
 
 /**
  * Whether an outlay rule marks this row. Only money out with no segment of its
- * own. A transfer rule wins: a payment to one of the user's own accounts is
+ * own ('notTransfer' counts as none: the row is ordinary spending). A transfer rule wins: a payment to one of the user's own accounts is
  * never an outlay for the employer, whatever text it shares with one.
  * TWIN: `outlayRuleApplies` in server/bank.js (the bank sync), keep the two equal.
  */
@@ -137,7 +137,7 @@ export function outlayRuleApplies(
   outlayRules: OutlayRule[],
   transferRules: TransferRule[],
 ): boolean {
-  return isSpend(tx) && !tx.segment && !tx.outlayOptOut
+  return isSpend(tx) && (!tx.segment || tx.segment === 'notTransfer') && !tx.outlayOptOut
     && matchesOutlayRule(tx, outlayRules) && !matchesTransferRule(tx, transferRules);
 }
 
