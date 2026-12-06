@@ -117,10 +117,10 @@ const DashboardPage: React.FC = () => {
   // otherwise the enveloped amount would be double-counted here. (The Budget
   // ledger deliberately uses the raw total instead — see src/lib/spentTotals.ts.)
   const totalSpent = sumDiscretionarySpent(dailyData);
-  const monthEndSurplus = endPeriodBalance(dailyData);
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const todayEntry = dailyData.find(d => d.dateStr === todayStr);
-  const todayBalance = todayEntry?.balance ?? monthEndSurplus;
+  // Same finite guard as the month end: a day outside this month falls back to it.
+  const todayBalance = endPeriodBalance(todayEntry ? [todayEntry] : dailyData);
 
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
