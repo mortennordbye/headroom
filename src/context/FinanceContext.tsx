@@ -57,7 +57,7 @@ import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
-import { activeJobBreakdown } from '../lib/salary';
+import { activeJobBreakdown, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
 import { sanitizePayload } from '../lib/sanitizePayload';
 import {
@@ -2639,8 +2639,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const updateJob = jobsCrud.update;
   const removeJob = useCallback((id: string) => {
     jobsCrud.remove(id);
-    // Cascade: remove orphaned salaries
-    setSalaries(prev => prev.filter(s => s.jobId !== id));
+    // Cascade: the job's salary, bonus, overtime and hours rows go with it
+    setSalaries(prev => splitJobRows(prev, id).kept);
+    setBonuses(prev => splitJobRows(prev, id).kept);
+    setOvertime(prev => splitJobRows(prev, id).kept);
+    setHoursSnapshots(prev => splitJobRows(prev, id).kept);
     // The OTP scheme linked to this job falls back to every job's pay, from the
     // next unposted month on.
     setPension(prev => pensionAfterJobRemoved(prev, id, salaries, jobs, bonuses, overtime, currentMonthKey()));
