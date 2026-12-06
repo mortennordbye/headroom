@@ -268,6 +268,10 @@ in git and the CHANGELOG, not here.
   the user to move the app. Not fixed because `app.moveToApplicationsFolder()` has not been tried on an
   ad-hoc signed build, and the quarantine cost has not been measured because the Gatekeeper prompt
   needs a person. **Unblock**: try both on a quarantined download. **Where**: `desktop/main.js`.
-- **Bank linking is untested in the desktop app.** The callback lands in the system browser and
-  breaks if the port moves off 3737. **Unblock**: a `headroom://` protocol handler. **Where**:
-  `desktop/main.js`, `server/bank.js`.
+- **A real bank link from the desktop app is not tested end to end.** The `headroom://` return
+  through the relay page is in place and its pure parts are unit-tested, but nobody has checked
+  that Enable Banking accepts the relay URL and that the browser hands `headroom://` to an installed
+  build. Not done because it needs a packaged install, an Enable Banking application and a BankID
+  login by a person. **Unblock**: after the relay page is live on the public instance, link a bank
+  from an installed build on macOS and on Windows. **Where**: `desktop/main.js`,
+  `desktop/deepLink.js`, `src/bankReturn.tsx`.

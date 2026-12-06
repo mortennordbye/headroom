@@ -1281,6 +1281,7 @@ export const translations = {
         redirectHint: 'Registrer nøyaktig denne URL-en på Enable Banking-appen.',
         redirectNeedsHttps: 'Callback-URL-en må starte med https://. Det gjelder også når Headroom kjører på http.',
         redirectHttpHint: 'Headroom kjører på http. Etter BankID viser nettleseren en feilside. Det er ventet: kopier adressen fra den siden og lim den inn i «Fullfør koblingen» her.',
+        redirectDesktopHint: 'I skrivebordsappen sender banken nettleseren til denne https-siden etter BankID, og siden åpner Headroom igjen. Det virker uansett hvilken port appen bruker.',
         finishTitle: 'Fullfør koblingen',
         finishHint: 'Fikk du en feilside etter BankID? Kopier hele adressen fra nettleseren og lim den inn her.',
         finishButton: 'Fullfør',
@@ -3025,6 +3026,15 @@ export const translations = {
       second: 'Sekundlønn',
       footnote: 'Før skatt. 37,5t/uke · 260 dager · 52 uker · 1950t/år.',
     },
+    // The https page Enable Banking sends the browser to for the desktop app
+    // (bank-return.html). It hands the bank's answer to the app.
+    bankReturn: {
+      title: 'Tilbake til Headroom',
+      opening: 'Åpner Headroom for å fullføre bankkoblingen.',
+      openButton: 'Åpne Headroom',
+      fallback: 'Skjer det ingenting? Kopier hele adressen fra adresselinjen og lim den inn i Innstillinger → Banksynk → «Fullfør koblingen».',
+      noAnswer: 'Denne adressen har ikke noe svar fra banken. Start koblingen på nytt fra Innstillinger i Headroom.',
+    },
   },
   en: {
     title: 'Headroom',
@@ -4302,6 +4312,7 @@ export const translations = {
         redirectHint: 'Register this exact URL on your Enable Banking app.',
         redirectNeedsHttps: 'The callback URL must start with https://. This also applies when Headroom runs on http.',
         redirectHttpHint: 'Headroom runs on http. After BankID the browser shows an error page. That is expected: copy the address from that page and paste it into "Finish linking" here.',
+        redirectDesktopHint: 'In the desktop app, the bank sends the browser to this https page after BankID, and the page opens Headroom again. This works whatever port the app uses.',
         finishTitle: 'Finish linking',
         finishHint: 'Did you get an error page after BankID? Copy the full address from the browser and paste it here.',
         finishButton: 'Finish',
@@ -6045,6 +6056,13 @@ export const translations = {
       minute: 'Per minute',
       second: 'Per second',
       footnote: 'Before tax. 37.5h/week · 260 days · 52 weeks · 1950h/year.',
+    },
+    bankReturn: {
+      title: 'Back to Headroom',
+      opening: 'Opening Headroom to finish linking the bank.',
+      openButton: 'Open Headroom',
+      fallback: 'Nothing happened? Copy the full address from the address bar and paste it into Settings → Bank sync → "Finish linking".',
+      noAnswer: 'This address holds no answer from the bank. Start the link again from Settings in Headroom.',
     },
   }
 };

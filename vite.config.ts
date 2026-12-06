@@ -49,6 +49,12 @@ export default defineConfig({
     // serve-static directory redirect and no over-broad 404 guard needed.
     assetsDir: 'static',
     rollupOptions: {
+      // bank-return.html is the https page the desktop app's bank link returns
+      // to (src/bankReturn.tsx). A page of its own, so it never boots the app.
+      input: {
+        main: 'index.html',
+        bankReturn: 'bank-return.html',
+      },
       output: {
         // Pin the two heaviest shared vendors to their own chunks so the
         // lazy-chart / date-fns boundary is stable across builds (charts still
