@@ -96,6 +96,7 @@ import {
   resolveSavingsAmounts,
   resolveSavingsForMonth,
   savingsContributionTotal,
+  savingsForMonth,
   targetRateOfIncome,
   planSavingsRateSeries,
 } from '../src/lib/savingsRate';
@@ -278,6 +279,56 @@ export function savingsView(blob: ExportPayload, monthKey: string) {
   };
 }
 
+/**
+ * The month on the Budget page, as FinanceContext derives it for the month on
+ * screen: a past month with a recorded snapshot reads that month's fixed
+ * expenses, housing mode and savings (`viewFixedExpenses`, `viewHousingMode`,
+ * `viewSavings`); any other month uses today's, resolved against the month's
+ * income. For `nowKey` itself this matches `savingsView`.
+ */
+export function monthBudgetView(blob: ExportPayload, monthKey: string, nowKey = osloMonthKey()) {
+  const snapshots = blob.balanceSnapshots ?? {};
+  const live = blob.fixedExpenses ?? [];
+  const fixed = fixedExpensesForMonth(snapshots, live, monthKey, nowKey);
+  const fromSnapshot = monthKey < nowKey && snapshots[monthKey]?.fixedExpenses !== undefined;
+  const housingMode = blob.housingMode ?? 'first_buyer';
+  // A recorded month keeps the housing mode it had (FinanceContext `viewHousingMode`).
+  const viewHousingMode = monthKey < nowKey ? snapshots[monthKey]?.housingMode ?? housingMode : housingMode;
+  const income = effectiveIncome(blob, monthKey);
+  const pool = savingsBase(income, fixed);
+  const planPaydown = planPaydownTotal(blob.savingsAllocations, fixed, blob.debts ?? [], viewHousingMode);
+  const target = blob.savingsTargetPercent ?? 20;
+  const monthSaving = blob.savingsMonthOverrides?.[monthKey];
+  const savings = savingsForMonth(
+    {
+      savings: blob.savings ?? [],
+      savingsTargetPercent: target,
+      savingsMonthOverrides: blob.savingsMonthOverrides ?? {},
+      balanceSnapshots: snapshots,
+      fixedExpenses: live,
+      savingsAllocations: blob.savingsAllocations,
+      debts: blob.debts ?? [],
+      housingMode,
+      savingsAccounts: blob.assets.savingsAccounts ?? [],
+    },
+    monthKey, nowKey, income,
+  );
+  const contributions = savingsContributionTotal(savings);
+  const fixedTotal = fixed.reduce((s, e) => s + e.amount, 0);
+  return {
+    fixed,
+    fromSnapshot,
+    income,
+    pool,
+    target,
+    monthSaving,
+    planPaydown,
+    contributions,
+    fixedTotal,
+    totalFixed: fixedTotal + contributions,
+  };
+}
+
 /** Last-12-month net income series, its mean and volatility. Mirrors `incomeSeries`/`averageIncome`/`incomeVolatility`. */
 export function incomeStats(blob: ExportPayload, monthKey: string) {
   const values = lastNMonthKeys(monthAnchor(monthKey), 12).map(
@@ -438,15 +489,18 @@ function savingsRateHealth(blob: ExportPayload, monthKey: string, v: ReturnType<
   return { targetRateOfIncomePct, status: savingsRateStatus(rows, targetRateOfIncomePct) };
 }
 
-export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
+export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), nowKey = osloMonthKey()) {
   const v = savingsView(blob, monthKey);
+  // The plan figures for the month on screen: a recorded past month reads its
+  // own fixed expenses and savings, as `budgetMonth`'s canSpend does.
+  const m = monthBudgetView(blob, monthKey, nowKey);
   const months = lastNMonthKeys(monthAnchor(monthKey), 12);
   const seasonal = seasonalConfig(blob, monthKey);
-  const income = Math.round(v.income);
+  const income = Math.round(m.income);
   // Cashflow, as CashflowChart: transfers netted out, budgeted bills reconciled
   // against their imported payments, each month against its own fixed expenses.
   // Each month's own savings are reported apart as `saved`, not as spending.
-  const { fixedFor, fixedTotalFor, savings } = perMonthFixed(blob, osloMonthKey());
+  const { fixedFor, fixedTotalFor, savings } = perMonthFixed(blob, nowKey);
   const rows = monthlyCashflow(
     months,
     nonTransferTransactions(blob),
@@ -457,22 +511,23 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
     fixedFor,
     savings,
   );
+  // Health is a trailing measure against today's plan, so it keeps the live view.
   const health = savingsRateHealth(blob, monthKey, v);
   return {
     monthKey,
     monthlyNetIncome: income,
-    totalFixedExpenses: Math.round(v.totalFixed),
-    essentialMonthlyExpenses: Math.round(essentialMonthlyExpenses(blob.fixedExpenses ?? [])),
-    fixedByType: fixedExpenseTotalsByType(blob.fixedExpenses ?? []),
-    savingsTargetPercent: v.target,
+    totalFixedExpenses: Math.round(m.totalFixed),
+    essentialMonthlyExpenses: Math.round(essentialMonthlyExpenses(m.fixed)),
+    fixedByType: fixedExpenseTotalsByType(m.fixed),
+    savingsTargetPercent: m.target,
     // This month's savings TRANSFERS only, resolved to kroner. `monthAdjustment`
     // is the one-month amount the user set for those transfers (null = follows
     // the plan). The allocation plan's own loan paydowns are saving too but are
     // fixed expenses, reported apart as `planLoanPaydown` (inside
     // `totalFixedExpenses`).
-    monthlySavings: Math.round(v.contributions),
-    planLoanPaydown: Math.round(v.planPaydown),
-    monthAdjustment: v.monthSaving ?? null,
+    monthlySavings: Math.round(m.contributions),
+    planLoanPaydown: Math.round(m.planPaydown),
+    monthAdjustment: m.monthSaving ?? null,
     // Every month with an adjustment, 'YYYY-MM' -> kr (set_savings_month_override).
     savingsMonthAdjustments: blob.savingsMonthOverrides ?? {},
     // `savingsRate.trailingRate` is a share of income: compare it with
@@ -698,6 +753,9 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
     monthKey,
     bufferAccount: Math.round(buffer),
     emergencyFund: {
+      // The monthly amounts each monthsCovered divides the buffer by.
+      monthlyTotalFixed: Math.round(fixedTotal),
+      monthlyEssential: Math.round(essential),
       vsTotalFixed: { ...efDashboard, recommendation: bufferRecommendation(efDashboard) },
       vsEssentialRunway: efRunway,
     },

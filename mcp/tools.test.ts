@@ -3,7 +3,7 @@ import type { ExportPayload } from '../src/context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG } from '../src/lib/employerCost';
 import * as derive from './derive';
 import { computeEquityBreakdown } from '../src/lib/equity';
-import { essentialMonthlyExpenses } from '../src/lib/fixedExpenseTotals';
+import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { calcDebtToIncome } from '../src/lib/calculations';
 import { spendByCategory } from '../src/lib/categoryStats';
 import { excludedTransferIds } from '../src/lib/transferRules';
@@ -12,6 +12,7 @@ import { currentMortgage } from '../src/lib/existingMortgage';
 import { myHouseDebt, ownershipShares } from '../src/lib/ownership';
 import { calcPensionIncomeTax, calcTaxByRegion, TAX_YEAR } from '../src/lib/norwegianTax';
 import { fullFixture } from './fixture';
+import { budgetMonth } from './deriveExtra';
 import { prepayVsInvestFor } from '../src/lib/prepayVsInvest';
 import { DEFAULT_FORECAST_ASSUMPTIONS, EMPTY_SCENARIO } from '../src/lib/forecastProjection';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
@@ -316,6 +317,9 @@ describe('derive (pure, no server)', () => {
     const g = derive.savingsAndGoals(blob, MONTH);
     expect(g.emergencyFund.vsEssentialRunway.monthsCovered).toBeCloseTo(120000 / 15200, 4);
     expect(g.emergencyFund.vsTotalFixed.monthsCovered).toBeCloseTo(120000 / 15350, 4);
+    // The monthly amounts behind each months-covered figure.
+    expect(g.emergencyFund.monthlyTotalFixed).toBe(15350);
+    expect(g.emergencyFund.monthlyEssential).toBe(15200);
     const goal = g.goals[0];
     expect(goal.current).toBe(120000); // source bufferAccount
     expect(goal.progressPct).toBe(20); // 120000 / 600000
@@ -1183,6 +1187,26 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const review = derive.yearReviewSummary(b, 2026, MONTH);
     expect(review.monthly.find((r) => r.month === '2026-05')!.expenses).toBe(may.expenses + may.saved);
     expect(review.monthly.find((r) => r.month === '2026-06')!.expenses).toBe(june.expenses + june.saved);
+  });
+
+  it('budget summary plans a recorded past month from its own fixed expenses and savings', () => {
+    const b = fullFixture();
+    // May recorded only the 14 000 mortgage line and no savings; today has more of both.
+    b.balanceSnapshots = {
+      ...b.balanceSnapshots,
+      '2026-05': { ...b.balanceSnapshots!['2026-06'], fixedExpenses: [b.fixedExpenses[0]], savings: [] },
+    };
+    const may = derive.budgetSummary(b, '2026-05', MONTH);
+    expect(may.totalFixedExpenses).toBe(14000);
+    expect(may.monthlySavings).toBe(0);
+    expect(may.fixedByType).toEqual(fixedExpenseTotalsByType([b.fixedExpenses[0]]));
+    expect(may.essentialMonthlyExpenses).toBe(Math.round(essentialMonthlyExpenses([b.fixedExpenses[0]])));
+    // The same view as the month's canSpend.
+    expect(budgetMonth(b, '2026-05', MONTH).fixedExpensesFromSnapshot).toBe(true);
+    // The live month still uses today's list and plan.
+    const june = derive.budgetSummary(b, MONTH, MONTH);
+    expect(june.totalFixedExpenses).toBe(derive.totalFixedExpenses(b, MONTH));
+    expect(june.monthlySavings).toBe(2000);
   });
 
   it('budget and year review charge each month its own savings', () => {
