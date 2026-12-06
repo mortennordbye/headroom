@@ -18,7 +18,8 @@ export interface EquityChange {
 export interface HistoryInsights {
   /** Mortgage ahead(+)/behind(−) the amortization plan, in months. */
   mortgageMonthsAhead: number | null;
-  /** Non-mortgage debt ahead(+)/behind(−) the minimums-only plan, in kr. */
+  /** Non-mortgage debt ahead(+)/behind(−) the plan of minimum payments, plus
+   *  voluntary payments into loans still interest-free (`debtPaydownVsPlan`), in kr. */
   debtAheadBy: number | null;
   /** Net-worth change over the trailing 6 and 12 months. */
   equity6: EquityChange | null;
