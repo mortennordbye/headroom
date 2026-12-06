@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   pensionAccrualRules, isPensionRuleId, otpBonusBaseline, otpBonusDue, addOtpBonusPosted, switchAutoPostOn, changeOtpScheme, pensionAfterJobRemoved, rebaseImportedJobLink,
-  stampUnstampedAutoPost, stampLoadedPension, type PensionAccrualInput,
+  stampUnstampedAutoPost, stampLoadedPension, PENSION_OTP_RULE_ID, type PensionAccrualInput,
 } from './pensionAccrual';
+import { catchupPosting, stampPension } from './automationPlan';
 import { computeAutomationPostings, type AutomationState } from './automation';
 import { addMonthsKey } from './date';
 import type { Pension } from '../context/FinanceContext';
@@ -242,6 +243,28 @@ describe('pensionAccrualRules — OTP bonuses', () => {
       otpLastPostedMonth: '2025-11', currentMonth: '2026-01' }), LABELS)[0];
     expect(rule.amount).toBeCloseTo(12 * 136_549 * 0.05 / 12, 6);
     expect(rule.amountByMonth).toEqual({ '2025-12': 12 * 130_160 * 0.05 / 12 });
+  });
+
+  it('a declined catch-up across New Year records the new year, and last year\'s late bonus still settles', () => {
+    const nov: Bonus = { date: '2025-11-20', amount: 100_000, type: 'annual' };
+    const jan: Bonus = { date: '2026-01-20', amount: 40_000, type: 'annual' };
+    const dec: Bonus = { date: '2025-12-15', amount: 20_000, type: 'annual' };
+    const rulesAt = (month: string, pension: Pension, bonuses: Bonus[]) => pensionAccrualRules(input({
+      ...base, otpIncludesBonuses: true, bonuses,
+      otpBonusPostedByYear: pension.otpBonusPostedByYear, otpLastPostedMonth: pension.otpLastPostedMonth, currentMonth: month,
+    }), LABELS);
+    // Last posted in October; the app is next opened in February and the user declines.
+    let pension = { otpLastPostedMonth: '2025-10', otpBonusPostedByYear: { '2025': 0 } } as Partial<Pension> as Pension;
+    const declined = catchupPosting(rulesAt('2026-02', pension, [nov, jan]), STATE, '2026-02', PENSION_OTP_RULE_ID, 'one')!;
+    expect(declined.monthsDue).toBe(1);
+    expect(declined.newBalance).toBe(2_500 + 5_000 + 2_000);   // one fixed twelfth plus the bonus share to date
+    pension = stampPension(pension, new Set([PENSION_OTP_RULE_ID]), '2026-02', [declined]);
+    expect(pension.otpLastPostedMonth).toBe('2026-02');
+    expect(pension.otpBonusPostedByYear).toEqual({ '2025': 5_000, '2026': 2_000 });
+    // A December bonus entered in March settles once, against last year's record.
+    const [march] = rulesAt('2026-03', pension, [nov, dec, jan]);
+    expect(march.otpBonusByYear).toEqual({ '2025': 1_000, '2026': 0 });
+    expect(march.amountByMonth).toEqual({ '2026-03': 2_500 + 1_000 });
   });
 });
 
