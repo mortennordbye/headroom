@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.5](https://github.com/mortennordbye/headroom/compare/v3.36.4...v3.36.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* stop the savings-rate target from overshooting once the target is automated ([#499](https://github.com/mortennordbye/headroom/issues/499)) ([b461f39](https://github.com/mortennordbye/headroom/commit/b461f397825f0dc4fd71057986382c4e540dfc63))
+
 ## [3.36.4](https://github.com/mortennordbye/headroom/compare/v3.36.3...v3.36.4) (2026-12-06)
 
 
