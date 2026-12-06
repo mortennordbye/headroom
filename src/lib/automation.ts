@@ -247,9 +247,11 @@ export function computeAutomationPostings(
   // the co-owners paid its interest, so no rule charges it, whether the
   // 'myShare' rule posts in this call, in a later prompt (`others`), was capped
   // or is already stamped past it. Otherwise the order the prompts are answered
-  // in would change the balance. A paused 'myShare' rule counts only up to its stamp.
+  // in would change the balance. A paused 'myShare' rule counts as well: the
+  // co-owners carry the loan in such a month whether or not the user's share
+  // payment is paused, and a pause after another rule's catch-up could not undo it.
   const coOwnersPaid = (m: string) => !(debtShareAt(state, m) > 0) && participants.some(r => isMyShare(r)
-    && ((r.lastPostedMonth !== undefined && m <= r.lastPostedMonth) || (!r.paused && monthsOf(r).dueMonths.includes(m))));
+    && ((r.lastPostedMonth !== undefined && m <= r.lastPostedMonth) || monthsOf(r).dueMonths.includes(m)));
 
   // The largest payment to a loan comes first. Stable, so every other rule
   // keeps its order (two rules on one savings target stack in input order).
@@ -357,14 +359,22 @@ export function computeAutomationPostings(
       if (paid !== Infinity) paid -= movedFrom(m) * ratePct / 1200;
       // Charged by an earlier call, on a balance this call's payments had not
       // yet reduced: give back the interest on what they moved.
-      if (!free && paid === Infinity) bal = Math.max(0, bal - (start - bal) * ratePct / 1200);
+      // The give-back moves the balance too: it is recorded with the month's
+      // first payment, so a later catch-up rebuilding an earlier month's balance counts it.
+      let givenBack = 0;
+      if (!free && paid === Infinity) {
+        const before = bal;
+        bal = Math.max(0, bal - (start - bal) * ratePct / 1200);
+        givenBack = before - bal;
+      }
       // The largest payment first, so a small extra payment is never judged
       // alone against the month's whole interest.
       const payers = plans.filter(p => p.paying.has(m)).sort((a, b) => b.pay(m) - a.pay(m));
       for (const p of payers) {
         const amount = p.pay(m);
         const res = applyAmortization(bal, ratePct, amount, 1, [paid]);
-        const kr = bal - res.balance;
+        const kr = bal - res.balance + givenBack;
+        givenBack = 0;
         if (Number.isFinite(kr) && kr > 0) (extraOnly ? p.freeMoved : p.chargedMoved)[m] = kr;
         if (res.infeasible) { p.short[m] = amount; paid += amount; } else { bal = res.balance; paid = Infinity; }
       }

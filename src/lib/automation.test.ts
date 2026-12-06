@@ -830,6 +830,39 @@ describe('two regular instalments on one loan', () => {
   });
 });
 
+describe('every order of three catch-ups gives the single-call balance', () => {
+  // 50 000 at 12 % with a lender's instalment of 2000; it is July. R1 last paid
+  // March; R2 was linked in May (March to May unpaid); the plan paydown P last paid February.
+  const NOW = '2026-07';
+  const debtRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'debt', debtId: 'debt-1', savingsAccountId: undefined, ...over });
+  const base: Record<'R1' | 'R2' | 'P', AutomationRule> = {
+    R1: debtRule({ id: 'R1', amount: 5000, lastPostedMonth: '2026-03' }),
+    R2: debtRule({ id: 'R2', amount: 3000, lastPostedMonth: '2026-05', uncoveredMonths: { '2026-03': 0, '2026-04': 0, '2026-05': 0 } }),
+    P: debtRule({ id: 'P', amount: 2000, lastPostedMonth: '2026-02', extraPrincipal: true }),
+  };
+  const at = (balance: number) => state({ debts: { 'debt-1': { balance, rate: 12, minPayment: 2000 } } });
+  const run = (order: (keyof typeof base)[]) => {
+    let balance = 50_000;
+    const rules: Record<string, AutomationRule> = { ...base };
+    for (const id of order) {
+      const [p] = computeAutomationPostings([rules[id]], at(balance), NOW, undefined, Object.values(rules));
+      balance = p.newBalance;
+      rules[id] = { ...rules[id], lastPostedMonth: NOW, uncoveredMonths: p.uncoveredMonths ?? rules[id].uncoveredMonths,
+        moved: p.moved, movedCharged: p.movedCharged };
+    }
+    return balance;
+  };
+
+  it('counts an earlier give-back when a later catch-up rebuilds an earlier month', () => {
+    const [single] = computeAutomationPostings(Object.values(base), at(50_000), NOW);
+    expect(single.newBalance).toBe(15_496);
+    const orders: (keyof typeof base)[][] = [
+      ['R1', 'R2', 'P'], ['R1', 'P', 'R2'], ['R2', 'R1', 'P'], ['R2', 'P', 'R1'], ['P', 'R1', 'R2'], ['P', 'R2', 'R1'],
+    ];
+    for (const order of orders) expect(run(order)).toBe(single.newBalance);
+  });
+});
+
 describe('departed plan paydowns', () => {
   // 50 000 at 12 % with a lender's instalment of 2000.
   const st = (balance = 50_000) => state({ debts: { 'debt-1': { balance, rate: 12, minPayment: 2000 } } });
@@ -1264,17 +1297,32 @@ describe('a paydown expense that stops paying a loan keeps the months it paid', 
       .toEqual({ lastPostedMonth: '2026-06' });
   });
 
-  it("a paused 'myShare' expense counts the co-owners' months only up to its stamp", () => {
-    // The co-owner carried the whole loan through September; the paused share
-    // payment was stamped in July, so August and September are charged as usual.
+  it("a paused 'myShare' expense still counts the co-owners' months", () => {
+    // The co-owner carried the whole loan through September: those months the
+    // co-owners paid, whether the share payment is paused or not.
     const s = state({ coOwners: [co(100, { id: 'x', until: '2026-09' })] });
     const B = rule({ id: 'B', targetKind: 'mortgage', savingsAccountId: undefined, amount: 6000, lastPostedMonth: '2026-07' });
     const A = rule({ id: 'A', targetKind: 'mortgage', savingsAccountId: undefined, amount: 9000, mortgagePaymentScope: 'myShare', lastPostedMonth: '2026-07' });
-    const [alone] = computeAutomationPostings([B], s, '2026-09');
     const [withPaused] = computeAutomationPostings([B], s, '2026-09', undefined, [{ ...A, paused: true }]);
     const [withActive] = computeAutomationPostings([B], s, '2026-09', undefined, [A]);
-    expect(withPaused.newBalance).toBe(alone.newBalance);
     expect(withActive.newBalance).toBe(1_000_000 - 12_000);
+    expect(withPaused.newBalance).toBe(withActive.newBalance);
+  });
+
+  it("pausing a 'myShare' expense before or after another catch-up gives the same balance", () => {
+    // 50 000 at 12 %; the co-owner carries the whole loan until May. R1 pays the
+    // user's share, R2 the whole instalment; both stamped April; it is July.
+    const s = state({ mortgage: 50_000, mortgageRate: 12, coOwners: [co(100, { id: 'x', until: '2026-05' })] });
+    const mRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'mortgage', savingsAccountId: undefined, lastPostedMonth: '2026-04', ...over });
+    const R1 = mRule({ id: 'R1', amount: 1000, mortgagePaymentScope: 'myShare' });
+    const R2 = mRule({ id: 'R2', amount: 5000 });
+    // Paused first, then R2's catch-up.
+    const [pausedFirst] = computeAutomationPostings([R2], s, '2026-07', undefined, [{ ...R1, paused: true }, R2]);
+    // R2's catch-up first (R1 still active), then the pause: nothing more posts.
+    const [confirmedFirst] = computeAutomationPostings([R2], s, '2026-07', undefined, [R1, R2]);
+    // May: the co-owners paid its interest; June and July are charged.
+    expect(confirmedFirst.newBalance).toBe(Math.round(((50_000 - 5000) * 1.01 - 5000) * 1.01 - 5000));
+    expect(pausedFirst.newBalance).toBe(confirmedFirst.newBalance);
   });
 });
 
