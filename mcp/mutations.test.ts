@@ -2030,6 +2030,33 @@ describe('salary page writes mirror the app', () => {
     expect(changes.map((c) => c.field)).toContain('pension.otpJobId');
   });
 
+  it('delete_job, delete_bonus and delete_overtime rebase the OTP bonus record, as the app does', () => {
+    const stamped = (b: ExportPayload, record: Record<string, number>) => {
+      b.pension = {
+        ...b.pension!, otpAutoPost: true, otpIncludesBonuses: true, otpIncludesOvertime: true,
+        otpLastPostedMonth: JUNE, otpBonusPostedByYear: record,
+      };
+    };
+    // b1 (30 000) and ot1 (5 000) have posted 1 750 of OTP between them.
+    const job = fresh();
+    stamped(job, { '2026': 1_750 });
+    expect(deleteJob(job, { id: 'j1' }, JUNE).map((c) => c.field)).toContain('pension.otpBonusPostedByYear');
+    expect(job.pension!.otpBonusPostedByYear).toEqual({ '2026': 0 });
+
+    const bonus = fresh();
+    stamped(bonus, { '2026': 1_750 });
+    expect(deleteBonus(bonus, { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]', 'pension.otpBonusPostedByYear']);
+    expect(bonus.pension!.otpBonusPostedByYear).toEqual({ '2026': 250 });
+
+    const overtime = fresh();
+    stamped(overtime, { '2026': 1_750 });
+    expect(deleteOvertime(overtime, { id: 'ot1' }, JUNE).map((c) => c.field)).toEqual(['overtime[ot1]', 'pension.otpBonusPostedByYear']);
+    expect(overtime.pension!.otpBonusPostedByYear).toEqual({ '2026': 1_500 });
+
+    // Without auto-post stamped, nothing in pension changes.
+    expect(deleteBonus(fresh(), { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]']);
+  });
+
   it("delete_job keeps another job's rows and unassigned rows", () => {
     const b = fresh();
     addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });

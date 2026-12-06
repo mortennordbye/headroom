@@ -87,8 +87,10 @@ export function pensionAccrualRules(
   // (`otpBonusPostedByYear`): the newest due month carries whatever bonus share
   // is earned to date and not yet posted. A bonus entered after its month was
   // posted, or dated back, lands in the next posting; nothing posts twice; and
-  // a bonus edited down or deleted is never clawed back, it only holds further
-  // bonus posts until the share to date passes what was posted.
+  // a bonus edited down is never clawed back, it only holds further bonus posts
+  // until the share to date passes what was posted. A deleted bonus or overtime
+  // row is not clawed back either, but deleting it rebases the record so it
+  // holds nothing back (`pensionAfterPayRemoved`).
   const otpPct = input.otpEmployerPct + input.otpEmployeePct;
   const fixedMonthly = (m: string) => otpAnnualContribution(input.pensionableIncome, otpPct, Number(m.slice(0, 4))) / 12;
   const otpMonthly = fixedMonthly(input.currentMonth);
@@ -104,7 +106,8 @@ export function pensionAccrualRules(
   // applies from the next unposted month on. The caller resolves the job link
   // (`otpSchemeFor`).
   const counted = otpCountedPay(input.bonuses ?? [], input.overtime ?? [], input);
-  const bonusByYear = otpBonusDue(input.pensionableIncome, counted, otpPct, input.currentMonth, input.otpBonusPostedByYear);
+  const bonusByYear = otpBonusDue(
+    input.pensionableIncome, counted, otpPct, input.currentMonth, input.otpBonusPostedByYear, input.otpLastPostedMonth);
   const bonusDue = Object.values(bonusByYear).reduce((a, b) => a + b, 0);
   if (bonusDue > 0) otpByMonth[input.currentMonth] = otpMonthly + bonusDue;
   if (input.otpAutoPost && (otpMonthly > 0 || bonusDue > 0)) {
@@ -141,13 +144,39 @@ const postedFor = (posted: Record<string, number> | undefined, year: number): nu
 };
 
 /**
- * Bonus share to post in `month`, per contribution year: this year's share to
- * date less what was posted for it (none recorded = nothing yet), and last
+ * The contribution years an OTP posting in `month` settles, each with the bonus
+ * share already posted for it. They run from the older of last year and the
+ * stamp's year (`stamp`, `otpLastPostedMonth`) up to this year, so a catch-up
+ * across two or more year changes settles every year between. This year counts
+ * as tracked with nothing posted when it has no record. An earlier year is
+ * tracked when it has a record, or when the stamp is before it (none of its
+ * months is posted yet, so none of its share is in the balance). An earlier
+ * year with neither was never tracked and is left out, so turning the setting
+ * on never back-posts it.
+ */
+function settlingYears(posted: Record<string, number> | undefined, stamp: string | undefined, month: string): [number, number][] {
+  const year = Number(month.slice(0, 4));
+  const first = stamp ? Math.min(Number(stamp.slice(0, 4)), year - 1) : year - 1;
+  const out: [number, number][] = [];
+  for (let y = first; y <= year; y++) {
+    const p = postedFor(posted, y);
+    if (p !== undefined) out.push([y, p]);
+    else if (y === year || (stamp !== undefined && stamp < `${y}-01`)) out.push([y, 0]);
+  }
+  return out;
+}
+
+/** The last month of year `y` already posted with the stamp at `stamp`, or undefined when none is. */
+const postedThrough = (stamp: string, y: number): string | undefined =>
+  (stamp < `${y}-01` ? undefined : (stamp < `${y}-12` ? stamp : `${y}-12`));
+
+/**
+ * Bonus share to post in `month`, per contribution year (see `settlingYears`):
+ * this year's share to date less what was posted for it, and each earlier
  * year's full share less what was posted for it, so a December bonus entered in
- * January still lands. Last year settles only when it has a record, so turning
- * the setting on never back-posts a year the rule never tracked. A year whose
- * posted figure is ahead (a bonus edited down) adds nothing. Years with nothing
- * due are kept with 0 so the stamp starts tracking them.
+ * January still lands. A year whose posted figure is ahead (a bonus edited
+ * down) adds nothing. Years with nothing due are kept with 0 so the stamp
+ * starts tracking them. `stamp` is the month posted last (`otpLastPostedMonth`).
  */
 export function otpBonusDue(
   fixedGross: number,
@@ -155,14 +184,13 @@ export function otpBonusDue(
   totalPct: number,
   month: string,
   posted: Record<string, number> | undefined,
+  stamp?: string,
 ): Record<string, number> {
   const year = Number(month.slice(0, 4));
-  const out: Record<string, number> = {
-    [String(year)]: Math.max(0, otpBonusShareToDate(fixedGross, bonuses, totalPct, month) - (postedFor(posted, year) ?? 0)),
-  };
-  const prev = postedFor(posted, year - 1);
-  if (prev !== undefined) {
-    out[String(year - 1)] = Math.max(0, otpBonusShareToDate(fixedGross, bonuses, totalPct, `${year - 1}-12`) - prev);
+  const out: Record<string, number> = {};
+  for (const [y, p] of settlingYears(posted, stamp, month)) {
+    const share = otpBonusShareToDate(fixedGross, bonuses, totalPct, y === year ? month : `${y}-12`);
+    out[String(y)] = Math.max(0, share - p);
   }
   return out;
 }
@@ -188,8 +216,9 @@ export function otpBonusBaseline(
 
 /**
  * The new `otpBonusPostedByYear` after an OTP posting in `month` that carried
- * `byYear`: each year's posted figure grows by what was posted, and only this
- * year and last year are kept (older years can no longer settle).
+ * `byYear`: each year's posted figure grows by what was posted, the years
+ * between included. The posting stamps `month`, so from now on only this year
+ * and last year can settle (see `settlingYears`); older years are dropped.
  */
 export function addOtpBonusPosted(
   posted: Record<string, number> | undefined,
@@ -308,27 +337,72 @@ export function changeOtpScheme<P extends Parameters<typeof stampUnstampedAutoPo
   const pct = pension.otpEmployerPct + pension.otpEmployeePct;
   const oldPay = otpCountedPay(bonuses, overtime, otpSchemeFor(pension, jobs));
   const newPay = otpCountedPay(bonuses, overtime, otpSchemeFor(next, jobs));
-  const year = Number(month.slice(0, 4));
   const record: Record<string, number> = {};
-  for (const y of [year - 1, year]) {
-    const posted = postedFor(pension.otpBonusPostedByYear, y);
-    if (y < year && posted === undefined) continue;   // last year untracked: nothing settles
-    // Months of year y already posted: through the stamp, or none before it.
-    const through = stamp < `${y}-01` ? undefined : (stamp < `${y}-12` ? stamp : `${y}-12`);
+  for (const [y, posted] of settlingYears(pension.otpBonusPostedByYear, stamp, month)) {
+    const through = postedThrough(stamp, y);
     const share = (pay: readonly OtpPay[]) => (through ? otpBonusShareToDate(fixedGross, pay, pct, through) : 0);
-    const owedOld = Math.max(0, share(oldPay) - (posted ?? 0));
+    const owedOld = Math.max(0, share(oldPay) - posted);
     record[String(y)] = Math.max(0, share(newPay) - owedOld);
   }
   return { ...next, otpBonusPostedByYear: record };
 }
 
 /**
- * The pension after the job `jobId` is removed: a scheme linked to that job
- * falls back to every job's pay, applied as a settings change (`changeOtpScheme`).
+ * The pension after bonus or overtime rows are deleted in `month`: `kept` is
+ * the pay that remains, `removed` the deleted rows. OTP already posted for a
+ * deleted row stays in the balance (never clawed back), but it must not hold
+ * back the share of the pay that remains. So each recorded year's posted figure
+ * is capped at the remaining pay's share through the stamp:
+ *
+ *   min(posted, share of the remaining pay through the stamp)
+ *
+ * This is the scheme-change rebase (`changeOtpScheme`) with the deleted rows'
+ * share counted as unposted first. That matters for a late entry still owed:
+ * deleted (and typed in again), its owed share goes with it, and none of the
+ * remaining pay posts a second time. When the deleted rows had posted and the
+ * remaining pay still owed a late share, the record cannot tell the two apart,
+ * and the owed share counts as posted, as it did before the delete.
+ *
+ * A year with no record stays without one (never tracked). Returns `pension`
+ * itself when no deleted row is pay the scheme counts, or nothing changes.
+ * `jobs` resolves the job link (see `otpSchemeFor`).
+ */
+export function pensionAfterPayRemoved<P extends Parameters<typeof stampUnstampedAutoPost>[0]>(
+  pension: P,
+  fixedGross: number,
+  kept: { bonuses: readonly OtpBonus[]; overtime: readonly OtpOvertime[] },
+  removed: { bonuses?: readonly OtpBonus[]; overtime?: readonly OtpOvertime[] },
+  jobs: readonly { id: string }[],
+  month: string,
+): P {
+  const stamp = pension.otpLastPostedMonth;
+  const record = pension.otpBonusPostedByYear;
+  if (!stamp || !record) return pension;
+  const scheme = otpSchemeFor(pension, jobs);
+  if (otpCountedPay(removed.bonuses ?? [], removed.overtime ?? [], scheme).length === 0) return pension;
+  const pay = otpCountedPay(kept.bonuses, kept.overtime, scheme);
+  const pct = pension.otpEmployerPct + pension.otpEmployeePct;
+  const next: Record<string, number> = { ...record };
+  let changed = false;
+  for (const [y, posted] of settlingYears(record, stamp, month)) {
+    if (postedFor(record, y) === undefined) continue;
+    const through = postedThrough(stamp, y);
+    const capped = Math.min(posted, through ? otpBonusShareToDate(fixedGross, pay, pct, through) : 0);
+    if (capped !== posted) { next[String(y)] = capped; changed = true; }
+  }
+  return changed ? { ...pension, otpBonusPostedByYear: next } : pension;
+}
+
+/**
+ * The pension after the job `jobId` is removed with its bonus and overtime rows
+ * (`bonuses` and `overtime` are the rows before the removal). The deleted rows
+ * rebase the record first (`pensionAfterPayRemoved`), so OTP posted for them
+ * does not hold back the other jobs' pay. Then a scheme linked to that job falls
+ * back to every job's pay, applied as a settings change (`changeOtpScheme`).
  * The fixed pay is what the remaining jobs earn, as the next posting will use.
  * The old link is resolved as if the job still exists (it does until this
- * removal), whether `jobs` is the list before or after it. Any other pension is
- * returned as is.
+ * removal), whether `jobs` is the list before or after it. A pension that
+ * neither step changes is returned as is.
  */
 export function pensionAfterJobRemoved<P extends Parameters<typeof stampUnstampedAutoPost>[0]>(
   pension: P,
@@ -339,11 +413,15 @@ export function pensionAfterJobRemoved<P extends Parameters<typeof stampUnstampe
   overtime: readonly OtpOvertime[],
   month: string,
 ): P {
-  if (pension.otpJobId !== jobId) return pension;
   const remaining = jobs.filter(j => j.id !== jobId);
   const fixedGross = activeJobBreakdown(salaries.filter(s => s.jobId !== jobId), remaining, month)
     .reduce((s, c) => s + c.gross, 0);
-  return changeOtpScheme(pension, { otpJobId: undefined }, fixedGross, bonuses, overtime, [...remaining, { id: jobId }], month);
+  const before = [...remaining, { id: jobId }];
+  const kept = { bonuses: bonuses.filter(b => b.jobId !== jobId), overtime: overtime.filter(o => o.jobId !== jobId) };
+  const removed = { bonuses: bonuses.filter(b => b.jobId === jobId), overtime: overtime.filter(o => o.jobId === jobId) };
+  const rebased = pensionAfterPayRemoved(pension, fixedGross, kept, removed, before, month);
+  if (pension.otpJobId !== jobId) return rebased;
+  return changeOtpScheme(rebased, { otpJobId: undefined }, fixedGross, kept.bonuses, kept.overtime, before, month);
 }
 
 type LoadSlice = Pick<ExportPayload, 'pension' | 'salaries' | 'jobs' | 'bonuses' | 'overtime'>;

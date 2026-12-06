@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pensionAccrualRules, isPensionRuleId, otpBonusBaseline, otpBonusDue, addOtpBonusPosted, switchAutoPostOn, changeOtpScheme, pensionAfterJobRemoved, rebaseImportedJobLink,
+  pensionAfterPayRemoved,
   stampUnstampedAutoPost, stampLoadedPension, PENSION_OTP_RULE_ID, type PensionAccrualInput,
 } from './pensionAccrual';
 import { catchupPosting, stampPension } from './automationPlan';
@@ -265,6 +266,45 @@ describe('pensionAccrualRules — OTP bonuses', () => {
     const [march] = rulesAt('2026-03', pension, [nov, dec, jan]);
     expect(march.otpBonusByYear).toEqual({ '2025': 1_000, '2026': 0 });
     expect(march.amountByMonth).toEqual({ '2026-03': 2_500 + 1_000 });
+  });
+
+  it('settles every year between the stamp and now, and still leaves an untracked year out', () => {
+    const pay = [
+      { date: '2025-11-20', amount: 100_000, type: 'annual' as const },
+      { date: '2026-06-10', amount: 100_000, type: 'annual' as const },
+      { date: '2027-01-20', amount: 40_000, type: 'annual' as const },
+    ];
+    expect(otpBonusDue(600_000, pay, 5, '2027-02', { '2025': 0 }, '2025-10')).toEqual({ '2025': 5_000, '2026': 5_000, '2027': 2_000 });
+    // The stamp's year with no record was never tracked: it stays out, the years after it settle.
+    expect(otpBonusDue(600_000, pay, 5, '2027-02', {}, '2025-10')).toEqual({ '2026': 5_000, '2027': 2_000 });
+    // With the stamp this year, last year still settles only with a record.
+    expect(otpBonusDue(600_000, pay, 5, '2027-02', { '2027': 0 }, '2027-01')).toEqual({ '2027': 2_000 });
+  });
+
+  it('a catch-up across two year changes settles the year between, confirmed or declined', () => {
+    const nov: Bonus = { date: '2025-11-20', amount: 100_000, type: 'annual' };
+    const jun: Bonus = { date: '2026-06-10', amount: 100_000, type: 'annual' };
+    const jan: Bonus = { date: '2027-01-20', amount: 40_000, type: 'annual' };
+    const rulesAt = (month: string, pension: Pension, bonuses: Bonus[]) => pensionAccrualRules(input({
+      ...base, otpIncludesBonuses: true, bonuses,
+      otpBonusPostedByYear: pension.otpBonusPostedByYear, otpLastPostedMonth: pension.otpLastPostedMonth, currentMonth: month,
+    }), LABELS);
+    // Last posted in October 2025; the app is next opened in February 2027.
+    const pension = { otpLastPostedMonth: '2025-10', otpBonusPostedByYear: { '2025': 0 } } as Partial<Pension> as Pension;
+    const rules = rulesAt('2027-02', pension, [nov, jun, jan]);
+    expect(rules[0].otpBonusByYear).toEqual({ '2025': 5_000, '2026': 5_000, '2027': 2_000 });
+    const all = catchupPosting(rules, STATE, '2027-02', PENSION_OTP_RULE_ID, 'all')!;
+    expect(all.monthsDue).toBe(16);
+    expect(all.newBalance).toBeCloseTo(16 * 2_500 + 12_000, 6);
+    const declined = catchupPosting(rules, STATE, '2027-02', PENSION_OTP_RULE_ID, 'one')!;
+    expect(declined.monthsDue).toBe(1);
+    expect(declined.newBalance).toBe(2_500 + 12_000);   // one fixed twelfth plus every year's bonus share
+    const stamped = stampPension(pension, new Set([PENSION_OTP_RULE_ID]), '2027-02', [declined]);
+    expect(stamped.otpBonusPostedByYear).toEqual({ '2026': 5_000, '2027': 2_000 });
+    // A December 2026 bonus entered in March settles once, against the year between's record.
+    const dec: Bonus = { date: '2026-12-15', amount: 20_000, type: 'annual' };
+    const [march] = rulesAt('2027-03', stamped, [nov, jun, dec, jan]);
+    expect(march.otpBonusByYear).toEqual({ '2026': 1_000, '2027': 0 });
   });
 });
 
@@ -618,5 +658,75 @@ describe('changing the OTP base settings while auto-post runs', () => {
     const changed = changeOtpScheme(p, { otpIncludesOvertime: true }, 1_500_000, bonuses, overtime, JOBS, '2026-04');
     expect(changed.otpBonusPostedByYear?.['2026']).toBeCloseTo(138_588 * 0.05, 6);
     expect(extra(changed, bonuses, overtime, '2026-06', 1_500_000)).toEqual({ '2025': 0, '2026': 0 });
+  });
+
+  it('a change after two year changes keeps the stamp year tracked, so its unposted pay still settles', () => {
+    const bonuses = [{ date: '2025-11-20', amount: 100_000, type: 'annual' as const }];   // after the stamp, not posted yet
+    const p: P = { ...start, otpAutoPost: true, otpIncludesBonuses: true, otpLastPostedMonth: '2025-10', otpBonusPostedByYear: { '2025': 0 } };
+    const changed = changeOtpScheme(p, { otpIncludesOvertime: true }, 600_000, bonuses, [], JOBS, '2027-02');
+    expect(changed.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 0, '2027': 0 });
+    expect(extra(changed, bonuses, [], '2027-02')).toEqual({ '2025': 5_000, '2026': 0, '2027': 0 });
+  });
+});
+
+describe('deleting bonus and overtime rows while auto-post runs', () => {
+  type P = Parameters<typeof pensionAfterPayRemoved>[0];
+  const JOBS = [{ id: 'a' }, { id: 'b' }];
+  const stamped: P = {
+    otpAutoPost: true, ipsAutoPost: false, otpEmployerPct: 5, otpEmployeePct: 0, otpIncludesBonuses: true,
+    otpLastPostedMonth: '2026-05', otpBonusPostedByYear: { '2025': 0, '2026': 5_000 },
+  };
+  const MARCH = { date: '2026-03-25', amount: 100_000, type: 'annual' as const, jobId: 'a' };   // posted: 5 000
+  const AUGUST = { date: '2026-08-25', amount: 40_000, type: 'annual' as const, jobId: 'b' };
+  const extra = (p: P, bonuses: readonly typeof MARCH[], overtime: { date: string; amount: number }[], month: string, income = 600_000) =>
+    pensionAccrualRules(input({
+      ...p, otpAutoPost: true, ipsAutoPost: false, pensionableIncome: income, bonuses, overtime, currentMonth: month,
+    }), LABELS)[0].otpBonusByYear;
+
+  it('a deleted bonus that posted does not hold back a later bonus', () => {
+    const after = pensionAfterPayRemoved(stamped, 600_000, { bonuses: [], overtime: [] }, { bonuses: [MARCH] }, JOBS, '2026-06');
+    expect(after.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 0 });
+    expect(extra(after, [AUGUST], [], '2026-08')).toEqual({ '2025': 0, '2026': 2_000 });
+  });
+
+  it('a deleted overtime row that posted does not hold back later overtime', () => {
+    const p: P = { ...stamped, otpIncludesBonuses: false, otpIncludesOvertime: true, otpBonusPostedByYear: { '2026': 1_000 } };
+    const row = { date: '2026-02-10', amount: 20_000 };
+    const after = pensionAfterPayRemoved(p, 600_000, { bonuses: [], overtime: [] }, { overtime: [row] }, JOBS, '2026-06');
+    expect(after.otpBonusPostedByYear).toEqual({ '2026': 0 });   // no record for 2025 is made up
+    expect(extra(after, [], [{ date: '2026-07-10', amount: 10_000 }], '2026-07')).toEqual({ '2026': 500 });
+  });
+
+  it('deleting a late entry still owed, then typing it in again, posts it once and nothing else twice', () => {
+    const posted = { date: '2026-03-10', amount: 80_000, type: 'annual' as const, jobId: 'b' };   // in the balance: 4 000
+    const late = { date: '2026-04-10', amount: 100_000, type: 'annual' as const, jobId: 'a' };    // owed: 5 000
+    const p: P = { ...stamped, otpBonusPostedByYear: { '2026': 4_000 } };
+    const after = pensionAfterPayRemoved(p, 600_000, { bonuses: [posted], overtime: [] }, { bonuses: [late] }, JOBS, '2026-05');
+    expect(after).toBe(p);
+    expect(extra(after, [posted], [], '2026-06')).toEqual({ '2026': 0 });
+    expect(extra(after, [posted, late], [], '2026-06')).toEqual({ '2026': 5_000 });
+  });
+
+  it('returns the pension itself when the deleted row is pay the scheme does not count, or nothing is stamped', () => {
+    const otherJob = { ...stamped, otpJobId: 'b' };
+    expect(pensionAfterPayRemoved(otherJob, 600_000, { bonuses: [], overtime: [] }, { bonuses: [MARCH] }, JOBS, '2026-06')).toBe(otherJob);
+    expect(pensionAfterPayRemoved(stamped, 600_000, { bonuses: [MARCH], overtime: [] }, { overtime: [{ date: '2026-02-10', amount: 9_000 }] }, JOBS, '2026-06'))
+      .toBe(stamped);
+    const unstamped = { ...stamped, otpLastPostedMonth: undefined };
+    expect(pensionAfterPayRemoved(unstamped, 600_000, { bonuses: [], overtime: [] }, { bonuses: [MARCH] }, JOBS, '2026-06')).toBe(unstamped);
+  });
+
+  it('deleting a job whose bonus posted does not hold back the other job\'s later bonus', () => {
+    const jobs = [
+      { id: 'a', startDate: '2026-01', endDate: null, employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 },
+      { id: 'b', startDate: '2026-01', endDate: null, employer: 'B', role: 'R', contractedHoursPerWeek: 37.5 },
+    ];
+    const salaries = [
+      { id: 'sa', jobId: 'a', effectiveDate: '2026-01', grossAnnual: 600_000, changeType: 'initial' as const },
+      { id: 'sb', jobId: 'b', effectiveDate: '2026-01', grossAnnual: 900_000, changeType: 'initial' as const },
+    ];
+    const removed = pensionAfterJobRemoved(stamped, 'a', salaries, jobs, [MARCH], [], '2026-06');
+    expect(removed.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 0 });
+    expect(extra(removed, [AUGUST], [], '2026-08', 900_000)).toEqual({ '2025': 0, '2026': 2_000 });
   });
 });

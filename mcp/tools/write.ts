@@ -1303,7 +1303,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a job',
       description:
         `Delete a job (${jobIdHelp}) as the Salary page does: its salary entries, bonuses, overtime and hours rows are deleted too, and an OTP pension scheme linked to the job falls back to the pay of every job from the next unposted month. ` +
-        'Unassigned rows and other jobs\' rows stay. OTP already posted for the deleted bonuses is not taken back, so it holds back the OTP share of later bonuses this year until they pass it. To record that you left a job, use update_job with endDate instead.',
+        'Unassigned rows and other jobs\' rows stay. OTP already posted for the deleted bonuses and overtime stays in the balance, and the OTP share of the remaining pay still posts in full. To record that you left a job, use update_job with endDate instead.',
       inputSchema: { id: z.string().min(1).describe(jobIdHelp) },
       annotations: { title: 'Delete a job', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1363,7 +1363,9 @@ export function registerWriteTools(server: McpServer) {
     'delete_bonus',
     {
       title: 'Delete a bonus',
-      description: 'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses).',
+      description:
+        'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses). ' +
+        'OTP already posted for it stays in the balance, and the OTP share of the remaining bonuses and overtime still posts in full.',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete a bonus', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1416,7 +1418,9 @@ export function registerWriteTools(server: McpServer) {
     'delete_overtime',
     {
       title: 'Delete overtime',
-      description: 'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime).',
+      description:
+        'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime). ' +
+        'OTP already posted for it stays in the balance, and the OTP share of the remaining bonuses and overtime still posts in full.',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete overtime', ...readWrite, destructiveHint: true, idempotentHint: true },
     },

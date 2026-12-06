@@ -52,7 +52,7 @@ import {
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
 } from '../lib/automationPlan';
 import { netMonthlyIncome } from '../lib/netIncome';
-import { stampLoadedPension, pensionAfterJobRemoved, rebaseImportedJobLink } from '../lib/pensionAccrual';
+import { stampLoadedPension, pensionAfterJobRemoved, pensionAfterPayRemoved, rebaseImportedJobLink } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
@@ -2660,8 +2660,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBonuses(prev => splitJobRows(prev, id).kept);
     setOvertime(prev => splitJobRows(prev, id).kept);
     setHoursSnapshots(prev => splitJobRows(prev, id).kept);
-    // The OTP scheme linked to this job falls back to every job's pay, from the
-    // next unposted month on.
+    // OTP posted for the deleted bonuses and overtime holds nothing back, and the
+    // OTP scheme linked to this job falls back to every job's pay, from the next
+    // unposted month on.
     setPension(prev => pensionAfterJobRemoved(prev, id, salaries, jobs, bonuses, overtime, currentMonthKey()));
   }, [jobsCrud, salaries, jobs, bonuses, overtime]);
 
@@ -2683,11 +2684,25 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const addBonus = bonusesCrud.add;
   const updateBonus = bonusesCrud.update;
-  const removeBonus = bonusesCrud.remove;
+  // A deleted bonus or overtime row rebases the OTP bonus record, so OTP posted
+  // for it does not hold back later posts (see pensionAfterPayRemoved).
+  const removeBonus = useCallback((id: string) => {
+    bonusesCrud.remove(id);
+    const month = currentMonthKey();
+    setPension(prev => pensionAfterPayRemoved(
+      prev, calcActiveGrossAnnual(salaries, jobs, month),
+      { bonuses: bonuses.filter(b => b.id !== id), overtime }, { bonuses: bonuses.filter(b => b.id === id) }, jobs, month));
+  }, [bonusesCrud, salaries, jobs, bonuses, overtime]);
 
   const addOvertime = overtimeCrud.add;
   const updateOvertime = overtimeCrud.update;
-  const removeOvertime = overtimeCrud.remove;
+  const removeOvertime = useCallback((id: string) => {
+    overtimeCrud.remove(id);
+    const month = currentMonthKey();
+    setPension(prev => pensionAfterPayRemoved(
+      prev, calcActiveGrossAnnual(salaries, jobs, month),
+      { bonuses, overtime: overtime.filter(o => o.id !== id) }, { overtime: overtime.filter(o => o.id === id) }, jobs, month));
+  }, [overtimeCrud, salaries, jobs, bonuses, overtime]);
 
   const addHoursSnapshot = hoursCrud.add;
   const updateHoursSnapshot = hoursCrud.update;
