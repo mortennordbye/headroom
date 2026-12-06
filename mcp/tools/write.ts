@@ -187,8 +187,9 @@ const expenseLinkFields = {
 const savingDestinationHelp =
   'Where the money goes: "bufferAccount" (the buffer/emergency account), "portfolio" (Aksjer og fond, the fund portfolio), "bsu", or "savingsAccount" with savingsAccountId (from get_assets_and_debts assets.savingsAccounts).';
 const savingAccountNumberHelp =
-  'The destination\'s Norwegian account number (11 digits, "1234.56.78903" or the NO IBAN; checked with MOD11). ' +
-  'With it, the cashflow and year review count every imported payment to that account as this saving, whatever its amount or text; without it they match by name only.';
+  'The destination\'s account number: Norwegian (11 digits, "1234.56.78903", MOD11-checked) or an IBAN (mod-97-checked). ' +
+  'With it, the cashflow and year review count imported payments to that account as this saving even when the amount or text differs from the plan (rows the user marked by hand excepted); rows without an account number still match by name. ' +
+  'It matters mainly for an account that is not connected: moves between two connected accounts are already netted as transfers.';
 const savingModeHelp =
   'How it is sized: "amount" = fixed kr per month (give amount), "percent" = a share of the month\'s income after fixed expenses, so it follows income (give percent), "rest" = what is left of the savings target after the other transfers.';
 

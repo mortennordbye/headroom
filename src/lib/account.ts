@@ -1,5 +1,5 @@
 import type { DailyTransaction } from '../context/FinanceContext';
-import { parseNorwegianAccountNumber } from './transfers';
+import { parseAccountNumber } from './transfers';
 
 /**
  * The label a transaction's account is shown and grouped under: the user's
@@ -25,8 +25,9 @@ export function accountGroupKey(tx: DailyTransaction, accountLabels: Record<stri
 
 /**
  * The connected bank account shown as `name` (its custom or bank name, case and
- * spacing ignored) and its Norwegian account number, from the synced rows; null
- * when no such account carries a valid number, or the name fits more than one.
+ * spacing ignored) and its account number (`parseAccountNumber`), from the
+ * synced rows; null when no such account carries a valid number, or the name
+ * fits more than one.
  * Lets a saving to a savings account offer that account's number.
  */
 export function connectedAccountNamed(
@@ -41,7 +42,7 @@ export function connectedAccountNamed(
   for (const tx of txs) {
     const label = accountGroupLabel(tx, accountLabels);
     if (!label || norm(label) !== want) continue;
-    const n = parseNorwegianAccountNumber(tx.accountNumber);
+    const n = parseAccountNumber(tx.accountNumber);
     if (n) found.set(n, label);
   }
   if (found.size !== 1) return null;

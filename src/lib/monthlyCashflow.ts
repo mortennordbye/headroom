@@ -87,7 +87,9 @@ export function savingsLegIds(
     const fixedRows = typeof fixedExpenses === 'function' ? fixedExpenses(month) : fixedExpenses;
     const rec = fixedRows?.length ? reconcile(fixedRows, txs, month) : null;
     const monthSavings = savings.forMonth(month);
-    for (const m of legMatches(month, txs, monthSavings, rec, savings.netted)) ids.add(m.txId);
+    for (const m of legMatches(month, txs, monthSavings, rec, savings.netted)) {
+      if (!m.netted) ids.add(m.txId);
+    }
     // An envelope whose every fixed expense is a plan paydown is saving.
     const paydownIds = new Set(monthSavings.paydownIds ?? []);
     if (!rec || paydownIds.size === 0) continue;
@@ -151,7 +153,10 @@ export function monthlyCashflow(
     const fixedTotal = (typeof totalFixedExpenses === 'function' ? totalFixedExpenses(month) : totalFixedExpenses) - paydown;
     const matches = legMatches(month, txs, { savings: monthSavings, matchable }, rec, savings?.netted);
     const matchedIds = new Set(matches.map((m) => m.savingId));
-    const matchedSpend = matches.reduce((sum, m) => sum + m.amount, 0);
+    // A netted leg is not among `txs`, so only the other matches leave spending.
+    const rowMatches = matches.filter((m) => !m.netted);
+    const matchedSpend = rowMatches.reduce((sum, m) => sum + m.amount, 0);
+    const matchedNetted = matches.reduce((sum, m) => sum + (m.netted ? m.amount : 0), 0);
     // A matched row is the saving, not spending: it leaves `variable` too.
     const variable = (spendByMonth.get(month) ?? 0) - matchedSpend;
     let expenses = fixedTotal + variable;
@@ -160,12 +165,12 @@ export function monthlyCashflow(
       expenses = fixedTotal + unenveloped + rec.totals.overspent;
     }
     // A matched saving counts what its row actually moved; the rest, as planned.
-    const saved = savingsContributionTotal(monthSavings.filter((s) => !matchedIds.has(s.id))) + matchedSpend + paydown;
+    const saved = savingsContributionTotal(monthSavings.filter((s) => !matchedIds.has(s.id))) + matchedSpend + matchedNetted + paydown;
     return {
       month, income, variable, expenses, saved, net: income - expenses - saved, rate: cashflowRate(income, expenses),
       // A month whose only rows are matched savings legs logged no spending.
       // (One row split over several savings is still one row.)
-      measured: (countByMonth.get(month) ?? 0) - new Set(matches.map((m) => m.txId)).size > 0,
+      measured: (countByMonth.get(month) ?? 0) - new Set(rowMatches.map((m) => m.txId)).size > 0,
     };
   });
 }

@@ -146,7 +146,7 @@ describe('matchSavingsToTransactions by account number', () => {
   it('matches on the account alone, whatever the text', () => {
     expect(ids(buffer, [toAcc({ id: 't1', description: 'Mobiloverføring 4521' })])).toEqual(['s1:t1']);
     // The bank's IBAN spelling of the same account.
-    expect(ids(buffer, [toAcc({ id: 't1', counterpartyAccountNumber: 'NO93 1234 5678 903' })])).toEqual(['s1:t1']);
+    expect(ids(buffer, [toAcc({ id: 't1', counterpartyAccountNumber: 'NO71 1234 5678 903' })])).toEqual(['s1:t1']);
   });
 
   it('takes any drift from the plan and counts what the row moved', () => {
@@ -159,16 +159,36 @@ describe('matchSavingsToTransactions by account number', () => {
     expect(amounts(buffer, rows)).toEqual(['s1:t1:1500', 's1:t2:1600']);
   });
 
-  it('never matches a row to another account, even one named like the saving', () => {
-    expect(ids(buffer, [tx({ description: 'Til: Buffer', counterpartyAccountNumber: OTHER })])).toEqual([]);
-    // A saving with a number does not fall back to the name.
-    expect(ids(buffer, [tx({ description: 'Til: Buffer' })])).toEqual([]);
+  it('never loosely claims a row to another account', () => {
+    expect(ids(buffer, [tx({ description: 'Overføring', counterpartyAccountNumber: OTHER })])).toEqual([]);
+    expect(ids(buffer, [tx({ description: 'Nettgiro til: Buffer AS', counterpartyAccountNumber: OTHER })])).toEqual([]);
+  });
+
+  it('falls back to the strict name match for rows that carry no counterparty number', () => {
+    // An older import, a manual row or a CSV row: no number to compare.
+    expect(ids(buffer, [tx({ id: 't1', description: 'Til: Buffer' })])).toEqual(['s1:t1']);
+    expect(ids(buffer, [tx({ description: 'Overføring' })])).toEqual([]);
+    expect(ids(buffer, [tx({ description: 'Til: Buffer', amount: 4500 })])).toEqual([]);
+    // Not when the account match already found the saving's leg.
+    expect(ids(buffer, [toAcc({ id: 't1' }), tx({ id: 't2', description: 'Til: Buffer' })])).toEqual(['s1:t1']);
+  });
+
+  it('still matches by name a row to the number the saving held before', () => {
+    // A past month: the live number is ACC now, the row went to the old one.
+    expect(ids(buffer, [tx({ id: 't1', description: 'Til: Buffer', counterpartyAccountNumber: OTHER })])).toEqual(['s1:t1']);
   });
 
   it('keeps the name match for a saving without a number, but not for rows to a held account', () => {
     const both = [...buffer, kr('s2', 'Ferie', 3000)];
     expect(ids(both, [tx({ id: 't1', description: 'Til: Ferie' })])).toEqual(['s2:t1']);
     expect(ids(both, [toAcc({ id: 't1', description: 'Til: Ferie' })])).toEqual(['s1:t1']);
+  });
+
+  it('never claims a row the user marked by hand', () => {
+    for (const segment of ['notTransfer', 'oneOff', 'outlay', 'transfer'] as const) {
+      expect(ids(buffer, [toAcc({ segment })]), segment).toEqual([]);
+      expect(ids([kr('s1', 'Buffer', 3000)], [tx({ description: 'Til: Buffer', segment })]), segment).toEqual([]);
+    }
   });
 
   describe('several savings to one account', () => {
@@ -185,17 +205,43 @@ describe('matchSavingsToTransactions by account number', () => {
       expect(amounts(two, rows)).toEqual(['a:t1:1000', 'b:t1:500', 'a:t2:1000', 'b:t2:500']);
     });
 
+    it('pairs first, so one extra row stays spending without undoing the rest', () => {
+      const rows = [toAcc({ id: 't1', amount: 2000 }), toAcc({ id: 't2', amount: 1000 }), toAcc({ id: 't3', amount: 50000 })];
+      expect(amounts(two, rows).sort()).toEqual(['a:t1:2000', 'b:t2:1000']);
+    });
+
+    it('pairs what it can and splits the rest when that adds up', () => {
+      const three = [...two, kr('c', 'Hytte', 4000, { accountNumber: ACC })];
+      const rows = [toAcc({ id: 't1', amount: 1000 }), toAcc({ id: 't2', amount: 6000 })];
+      expect(amounts(three, rows)).toEqual(['b:t1:1000', 'a:t2:2000', 'c:t2:4000']);
+    });
+
     it('leaves them unmatched when the share is not decidable', () => {
       expect(ids(two, [toAcc({ amount: 2500 })])).toEqual([]);
       expect(ids(two, [toAcc({ amount: 1000 }), toAcc({ amount: 1000 })])).toEqual([]);
     });
   });
 
-  it('skips the account when a leg to or from it was already netted that month', () => {
-    const row = toAcc({ id: 't1' });
-    expect(ids(buffer, [row], { netted: [toAcc({ id: 'n1', amount: 999 })] })).toEqual([]);
-    expect(ids(buffer, [row], { netted: [tx({ id: 'n2', kind: 'income', accountNumber: ACC })] })).toEqual([]);
-    expect(ids(buffer, [row], { netted: [toAcc({ id: 'n3', date: '2026-09-25' })] })).toEqual(['s1:t1']);
+  describe('legs already netted as transfers', () => {
+    const row = toAcc({ id: 't1', amount: 500 });
+    const all = (savings: Saving[], txs: DailyTransaction[], netted: DailyTransaction[]) =>
+      matchSavingsToTransactions(savings, txs, MONTH, { netted }).map((m) => `${m.savingId}:${m.txId}:${m.amount}${m.netted ? ':netted' : ''}`);
+
+    it('skips the account when the netted legs alone are the plan', () => {
+      expect(ids(buffer, [row], { netted: [toAcc({ id: 'n1', amount: 2990 })] })).toEqual([]);
+      expect(ids(buffer, [row], { netted: [tx({ id: 'n2', kind: 'income', amount: 3000, accountNumber: ACC })] })).toEqual([]);
+    });
+
+    it('does not let an unrelated netted leg cancel the month', () => {
+      expect(all(buffer, [toAcc({ id: 't1' })], [toAcc({ id: 'n1', amount: 200 })])).toEqual(['s1:t1:3000', 's1:n1:200:netted']);
+      expect(ids(buffer, [toAcc({ id: 't1' })], { netted: [toAcc({ id: 'n3', date: '2026-09-25' })] })).toEqual(['s1:t1']);
+    });
+
+    it('counts a split saving once: the netted leg plus the unnetted one', () => {
+      // Both sides of the netted move are passed; it counts once.
+      const netted = [toAcc({ id: 'n1', amount: 1500 }), tx({ id: 'n2', kind: 'income', amount: 1500, accountNumber: ACC })];
+      expect(all(buffer, [toAcc({ id: 't1', amount: 1500 })], netted)).toEqual(['s1:t1:1500', 's1:n1:1500:netted']);
+    });
   });
 
   it('skips paused savings, income rows, other months and claimed rows', () => {
@@ -287,6 +333,19 @@ describe('cashflowSavingsForMonth', () => {
     expect(row.expenses).toBe(10000);
     expect(row.saved).toBe(3000);
     expect(row.measured).toBe(false);
+  });
+
+  it('counts a netted leg of a split saving as saved, but not off spending', () => {
+    const ACC = '12345678903';
+    const d = data({ savings: [kr('s1', 'Buffer', 3000, { accountNumber: ACC })] });
+    const leg = tx({ id: 'n1', amount: 1000, counterpartyAccountNumber: ACC });
+    const [row] = monthlyCashflow([NOW], [tx({ amount: 1500, counterpartyAccountNumber: ACC })], {}, 40000, 10000, null, undefined, {
+      forMonth: (m) => cashflowSavingsForMonth(d, m, NOW, 40000),
+      netted: [leg],
+    });
+    expect(row.variable).toBe(0);
+    expect(row.expenses).toBe(10000);
+    expect(row.saved).toBe(2500);
   });
 
   it('gives a recorded month\'s saving the account number set on it since', () => {
