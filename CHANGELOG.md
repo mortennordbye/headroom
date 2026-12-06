@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.9](https://github.com/mortennordbye/headroom/compare/v3.36.8...v3.36.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* compute Norwegian public holidays for any year ([#509](https://github.com/mortennordbye/headroom/issues/509)) ([d49d99a](https://github.com/mortennordbye/headroom/commit/d49d99aa4782097488723dfc2e406408fdcbf439))
+
 ## [3.36.8](https://github.com/mortennordbye/headroom/compare/v3.36.7...v3.36.8) (2026-12-06)
 
 
