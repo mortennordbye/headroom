@@ -37,6 +37,24 @@ describe('projectForecast — holiday pay above salary', () => {
     const surplus = 600_000 * 0.12 - (600_000 * 5) / 52;
     expect(rows[1].net).toBe(Math.round(calcTaxByRegion(600_000 + surplus, 'no', 30, 0, 0).netAnnual));
   });
+  it('splits later years per job after a job change', () => {
+    // Old job at 500 000 until March 2026, new job at 600 000 from April.
+    const jobsFor = (k: string) => (k <= '2026-03'
+      ? [{ jobId: 'old', gross: 500_000, endDate: '2026-03' }]
+      : [{ jobId: 'new', gross: 600_000, endDate: null }]);
+    const rows = projectForecast({ ...no, feriepengesatsPct: 12, jobsFor }, scenario({ years: 2, raisePct: 0 }));
+    // 2027: the new employer pays on its 9 months in 2026, not a full year.
+    const y1 = 0.12 * 600_000 * (9 / 12) - (600_000 * 5) / 52;
+    expect(rows[1].net).toBe(Math.round(calcTaxByRegion(600_000 + y1, 'no', 30, 0, 0).netAnnual));
+    const y2 = 0.12 * 600_000 - (600_000 * 5) / 52;
+    expect(rows[2].net).toBe(Math.round(calcTaxByRegion(600_000 + y2, 'no', 30, 0, 0).netAnnual));
+  });
+  it('grows the per-job pay with the raise after the start year', () => {
+    const jobsFor = () => [{ jobId: 'a', gross: 600_000, endDate: null }];
+    const withJobs = projectForecast({ ...no, feriepengesatsPct: 12, jobsFor }, scenario({ years: 3 }));
+    const single = projectForecast({ ...no, feriepengesatsPct: 12 }, scenario({ years: 3 }));
+    for (let y = 1; y <= 3; y++) expect(withJobs[y].net).toBeCloseTo(single[y].net, 0);
+  });
   it('adds nothing outside Norway or without a rate', () => {
     const plain = projectForecast(no, scenario({ years: 1 }));
     expect(plain[1].net).toBe(Math.round(calcTaxByRegion(plain[1].gross, 'no', 30, 0, 0).netAnnual));

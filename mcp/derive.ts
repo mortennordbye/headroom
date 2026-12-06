@@ -42,7 +42,7 @@ import { detectRecurring } from '../src/lib/recurring';
 import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepayVsInvest';
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
-import { activeJobBreakdown } from '../src/lib/salary';
+import { activeJobBreakdown, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { isOutlay, withoutOneOffs } from '../src/lib/segments';
@@ -64,7 +64,7 @@ import {
 import { restskattEstimate } from '../src/lib/restskatt';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
-import { feriepengerSurplus } from '../src/lib/feriepenger';
+import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
@@ -206,11 +206,16 @@ export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit =
   );
 }
 
+/** Holiday pay for an income year, split per job; null outside Norway. Mirrors FinanceContext `holidayPayFor`. */
+export function holidayPay(blob: ExportPayload, year: number): HolidayPayYear | null {
+  if ((blob.region ?? 'no') !== 'no') return null;
+  const sats = blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT;
+  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats);
+}
+
 /** Holiday pay above salary for an income year. Mirrors FinanceContext `holidaySurplusFor`. */
 export function holidaySurplus(blob: ExportPayload, year: number): number {
-  if ((blob.region ?? 'no') !== 'no') return 0;
-  const sats = blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT;
-  return feriepengerSurplus(year, (k) => activeGrossAnnual(blob, k), sats);
+  return holidayPay(blob, year)?.surplus ?? 0;
 }
 
 /**
@@ -855,7 +860,8 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
   const gross = activeGrossAnnual(blob, monthKey);
   const year = yearOf(monthKey);
   // The year's holiday pay above salary is taxed with it, as the budget does.
-  const surplus = gross > 0 ? holidaySurplus(blob, year) : 0;
+  const hp = gross > 0 ? holidayPay(blob, year) : null;
+  const surplus = hp?.surplus ?? 0;
   const tax = gross > 0 ? taxFor(blob, gross + surplus) : null;
   const ips = blob.pension?.ipsAnnualContribution ?? 0;
   const payslips = blob.payslips ?? {};
@@ -875,6 +881,21 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     overlappingJobs: jobs.length > 1,
     grossAnnual: Math.round(gross),
     holidaySurplusAnnual: Math.round(surplus),
+    // The year's holiday pay per job: June payout and fratrekk, and what a job
+    // that ends pays at exit. After a job change the new employer's June payout
+    // only covers its own pay last year; the exit payout covers the gap.
+    holidayPay: hp && {
+      junePay: Math.round(hp.junePay),
+      juneDeduction: Math.round(hp.juneDeduction),
+      deductionGap: Math.round(hp.deductionGap),
+      exitPayouts: hp.exitPayouts.map((p) => ({
+        jobId: p.jobId,
+        employer: (blob.jobs ?? []).find((j) => j.id === p.jobId)?.employer ?? '',
+        month: p.month,
+        amount: Math.round(p.amount),
+      })),
+      jobChange: hp.jobChange,
+    },
     tax,
     // Rate on the next krone of combined gross, after the mortgage-interest
     // deduction. SalaryPage shows it for the latest salary without that deduction,
@@ -1244,6 +1265,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       monthKey,
       startHolidaySurplus,
       feriepengesatsPct,
+      jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
     },
     scenario,
   );

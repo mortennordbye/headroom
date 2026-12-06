@@ -7,7 +7,7 @@ import { calcTaxByRegion, calcWealthTax, type Region } from './norwegianTax';
 import { calcAmortizationSchedule, calcMortgageBalanceByYear } from './calculations';
 import { calcDebtBalanceByYear } from './debt';
 import type { CurrentMortgage } from './existingMortgage';
-import { feriepengerSurplus } from './feriepenger';
+import { feriepengerSurplus, holidayPayYear, type JobGross } from './feriepenger';
 
 /** One saved forecast scenario. Each assumption is null until the user drags its
  *  slider, so the page can keep seeding it from live data until then. */
@@ -123,6 +123,11 @@ export interface ForecastInputs {
   /** Holiday-pay rate (%) for the later years' surplus, from each year's
    *  projected salary and the year before. 0 or unset (and outside Norway) adds none. */
   feriepengesatsPct?: number;
+  /** Each job's gross per month from the salary history (`jobGrossFor`). When
+   *  set, later years' holiday pay is split per job (`holidayPayYear`), so a job
+   *  change pays at exit and the new job's first June is on its own pay only.
+   *  Pay after `startYear` grows with the scenario's raise. Unset: one employer. */
+  jobsFor?: (monthKey: string) => JobGross[];
 }
 
 export interface ForecastRow {
@@ -160,7 +165,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     region, customTaxRatePct, ipsAnnualContribution, startYear,
     startHomeValue, houseGrowthPct, startShares, startOtherAssets,
     debts, monthKey, homeOwnShare = 1,
-    startHolidaySurplus = 0, feriepengesatsPct = 0 } = inputs;
+    startHolidaySurplus = 0, feriepengesatsPct = 0, jobsFor } = inputs;
   // The interest actually paid each year on the amortising schedule, the plan's
   // paydown included, so it falls as the extra principal lowers the balance: the
   // rentefradrag base. Year 0 is today's tax, so it keeps the app's
@@ -200,7 +205,12 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     const holidaySurplus = y === 0
       ? startHolidaySurplus
       : region === 'no'
-        ? feriepengerSurplus(year, (k) => (k < `${year}-01` ? prevGross : gross), feriepengesatsPct)
+        ? jobsFor
+          ? holidayPayYear(year, (k) => {
+            const grown = (1 + s.raisePct / 100) ** Math.max(0, Number(k.slice(0, 4)) - startYear);
+            return jobsFor(k).map(j => ({ ...j, gross: j.gross * grown }));
+          }, feriepengesatsPct).surplus
+          : feriepengerSurplus(year, (k) => (k < `${year}-01` ? prevGross : gross), feriepengesatsPct)
         : 0;
     const net = calcTaxByRegion(gross + holidaySurplus, region, customTaxRatePct, ipsAnnualContribution, mortgageInterest).netAnnual;
     const contribution = Math.max(0, net * (s.savingsPct / 100));

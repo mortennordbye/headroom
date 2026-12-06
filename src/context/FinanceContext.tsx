@@ -17,7 +17,7 @@ import { rewriteSnapshotCoOwners } from '../lib/ownership';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
-import { feriepengerSurplus } from '../lib/feriepenger';
+import { holidayPayYear, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from '../lib/secondHome';
@@ -57,7 +57,7 @@ import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
-import { activeJobBreakdown, splitJobRows } from '../lib/salary';
+import { activeJobBreakdown, jobGrossFor, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
 import { sanitizePayload } from '../lib/sanitizePayload';
 import {
@@ -1084,7 +1084,9 @@ interface FinanceDerivedContextType {
   annualMortgageInterest: number;
   /** The year's BSU tax credit (10%, under-34, non-homeowner); 0 when not eligible. */
   bsuTaxCredit: number;
-  /** Holiday pay above salary for an income year (`feriepengerSurplus`); 0 outside Norway. */
+  /** Holiday pay for an income year split per job (`holidayPayYear`); null outside Norway. */
+  holidayPayFor: (year: number) => HolidayPayYear | null;
+  /** Holiday pay above salary for an income year (`holidayPayYear`); 0 outside Norway. */
   holidaySurplusFor: (year: number) => number;
   totalResidual: number;
   /** Everything that leaves free-to-spend every month: the fixed expenses PLUS
@@ -2077,12 +2079,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }), [assets.bsuAnnualContribution, pension.birthYear, housingMode, assets.bsuUsed]);
 
   // Holiday pay above salary for an income year (Norway only): taxable income
-  // on top of the 12 months of salary.
-  const holidaySurplusFor = useCallback((year: number): number => (
+  // on top of the 12 months of salary. Split per job, so a job change pays the
+  // old employer's holiday pay at exit.
+  const holidayPayFor = useCallback((year: number): HolidayPayYear | null => (
     region === 'no'
-      ? feriepengerSurplus(year, (k) => calcActiveGrossAnnual(salaries, jobs, k), employerCostConfig.feriepengesatsPct)
-      : 0
+      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct)
+      : null
   ), [region, salaries, jobs, employerCostConfig.feriepengesatsPct]);
+  const holidaySurplusFor = useCallback((year: number): number => holidayPayFor(year)?.surplus ?? 0, [holidayPayFor]);
 
   // Net monthly income derived from the salary system for an arbitrary month
   // (falls back to the legacy static `income` when no salaries exist).
@@ -3352,7 +3356,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidaySurplusFor,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
@@ -3362,7 +3366,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidaySurplusFor,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
