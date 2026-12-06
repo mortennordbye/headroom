@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import { Script, runInNewContext } from 'node:vm';
-import { bookmarkletHref, collectorSource } from './bookmarklet';
-import { monthTotals, parseSkatteetatenExport, settlementsFrom } from './model';
+import {
+  bookmarkletSource, buildSkatteetatenBookmarklet, collectorSource, SKATTEETATEN_BOOKMARK_VERSION, SKATTEETATEN_IMPORT_HASH,
+} from './bookmarklet';
+import { decodeLinkPayload } from '../bookmarklet/link';
+import { monthTotals, parseSkatteetatenExport, parseSkatteetatenLink, settlementsFrom } from './model';
 
 // Fake endpoint answers in the shape Skatteetaten's pages get, with made-up figures.
 const aMelding = {
@@ -61,10 +65,80 @@ describe('collectSkatteetatenExport', () => {
   });
 });
 
-describe('bookmarkletHref', () => {
-  it('is a javascript: URL whose body compiles', () => {
-    const href = bookmarkletHref();
-    expect(href.startsWith('javascript:')).toBe(true);
-    expect(() => new Script(decodeURIComponent(href.slice('javascript:'.length)))).not.toThrow();
+const MSG = { notSite: 'NOT_SITE', failed: 'FAILED', changed: 'CHANGED' };
+const TARGET = 'https://h.example/salary';
+const codeOf = (href: string) => {
+  const prefix = 'javascript:';
+  expect(href.slice(0, prefix.length)).toBe(prefix);
+  return decodeURIComponent(href.slice(prefix.length));
+};
+
+describe('buildSkatteetatenBookmarklet', () => {
+  it('is a javascript: URL whose code compiles and opens the Salary page', () => {
+    const code = codeOf(buildSkatteetatenBookmarklet(TARGET, MSG));
+    expect(() => new Script(code)).not.toThrow();
+    expect(code).toContain(`"${TARGET}"+'#${SKATTEETATEN_IMPORT_HASH}'+d`);
+    expect(code).toContain(`bv:${SKATTEETATEN_BOOKMARK_VERSION},src:'skatteetaten',exp`);
+  });
+
+  // Run the real bookmark against fake Skatteetaten answers. A path with no
+  // answer gets 404, as a signed-out session or a year with no data would.
+  const run = async (answers: Record<string, unknown>, hostname = 'skatt.skatteetaten.no') => {
+    const alerts: string[] = [];
+    const location = { hostname, href: '' };
+    const fetch = (u: string) => {
+      const body = answers[u.replace('/api/', '')];
+      return Promise.resolve(body === undefined
+        ? { ok: false, status: 404, headers: { get: (): string => 'text/html' } }
+        : { ok: true, status: 200, headers: { get: (): string => 'application/json' }, json: () => Promise.resolve(body) });
+    };
+    const code = codeOf(buildSkatteetatenBookmarklet(TARGET, MSG));
+    await runInNewContext(code, { location, fetch, alert: (m: string) => alerts.push(m), window: { open: () => null }, btoa, Date });
+    const encoded = location.href.split(`#${SKATTEETATEN_IMPORT_HASH}`)[1];
+    return { alerts, link: encoded === undefined ? undefined : parseSkatteetatenLink(decodeLinkPayload(encoded)) };
+  };
+
+  it('sends the export in the link', async () => {
+    const r = await run(answers);
+    expect(r.alerts).toEqual([]);
+    expect(r.link).toMatchObject({ bookmarkVersion: SKATTEETATEN_BOOKMARK_VERSION });
+    const link = r.link as { exp: ReturnType<typeof parseSkatteetatenExport> };
+    expect(link.exp.months).toHaveLength(1);
+    expect(link.exp.taxCard).toEqual({ kind: 'percent', pct: 33, year: 2026 });
+  });
+  it('says so on another site', async () => {
+    expect(await run(answers, 'www.skatteetaten.no')).toEqual({ alerts: ['NOT_SITE'], link: undefined });
+  });
+  it('fails (not changed) when nothing could be read', async () => {
+    const r = await run({});
+    expect(r.alerts).toHaveLength(1);
+    expect(r.alerts[0]).toMatch(/^FAILED \(/);
+    expect(r.link).toBeUndefined();
+  });
+  it.each([
+    ['the a-melding has no dokumenter array', { ...answers, 'aorinnsyn/dataMedRevisjon?aar=2025': { items: [] } }],
+    ['an income line has no amount', { ...answers, 'aorinnsyn/dataMedRevisjon?aar=2025': { ...aMelding, dokumenter: [{ ...aMelding.dokumenter[0], inntekt: [{ sum: '1' }] }] } }],
+  ])('alerts the changed message when %s', async (_, a) => {
+    expect(await run(a)).toEqual({ alerts: ['CHANGED'], link: undefined });
+  });
+
+  // If this fails, the bookmark's code changed (collect.js included): raise
+  // SKATTEETATEN_BOOKMARK_VERSION and add the new fingerprint as a new line.
+  // Never change an existing line (the test can't see that; review must):
+  // bookmarks made before would get no warning.
+  it('has a new version for every change to the bookmark code', () => {
+    const FINGERPRINTS: Record<number, string> = {
+      1: 'ded43e1ddfa494d5',
+    };
+    // One line per version from 1 up to the current one.
+    expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: SKATTEETATEN_BOOKMARK_VERSION }, (_, i) => i + 1));
+    const href = buildSkatteetatenBookmarklet('https://h.example/salary', { notSite: 'a', failed: 'b', changed: 'c' });
+    expect(createHash('sha256').update(href).digest('hex').slice(0, 16)).toBe(FINGERPRINTS[SKATTEETATEN_BOOKMARK_VERSION]);
+  });
+});
+
+describe('bookmarkletSource', () => {
+  it('is console code that compiles', () => {
+    expect(() => new Script(bookmarkletSource())).not.toThrow();
   });
 });

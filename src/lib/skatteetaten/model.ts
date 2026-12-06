@@ -1,5 +1,6 @@
-// Import from Skatteetaten: the file the «Headroom: hent skattedata» bookmarklet
-// downloads from skatt.skatteetaten.no (see bookmarklet.ts), read, checked and
+// Import from Skatteetaten: what the «Headroom: hent skattedata» bookmark sends
+// in its link, or the file the console code downloads, from
+// skatt.skatteetaten.no (see bookmarklet.ts), read, checked and
 // planned against the stored payslips and tax card. Pure and React-free so the
 // Salary page's import window and the MCP tool share one parser and one merge.
 //
@@ -17,6 +18,7 @@
 
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import { sanitizeTaxCard, type TaxCard } from '../forskuddstrekk';
+import { readLinkEnvelope } from '../bookmarklet/link';
 
 export const EXPORT_FORMAT = 'headroom-skatteetaten';
 export const EXPORT_VERSION = 1;
@@ -65,7 +67,16 @@ export interface SkatteetatenData {
   prognosis: TaxPrognosis | null;
 }
 
-export class SkatteetatenFormatError extends Error {}
+/** `old-version`: a file from an older bookmark or console code; the user should fetch a new one. */
+export type SkatteetatenFormatErrorCode = 'format' | 'old-version';
+
+export class SkatteetatenFormatError extends Error {
+  readonly code: SkatteetatenFormatErrorCode;
+  constructor(message: string, code: SkatteetatenFormatErrorCode = 'format') {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** withheld − assessed: > 0 refund (overskytende), < 0 restskatt. */
 export const settlementResult = (s: TaxSettlement): number => s.withheld - s.assessedTax;
@@ -101,7 +112,37 @@ export function parseSkatteetatenExport(text: string): SkatteetatenExport {
   } catch {
     fail('ikke JSON');
   }
+  return readExport(raw);
+}
+
+/** What a bookmark link gives: see {@link parseSkatteetatenLink}. */
+export type SkatteetatenLinkResult = { exp: SkatteetatenExport; bookmarkVersion: number } | 'changed' | null;
+
+/**
+ * Read the decoded payload of a bookmark link (`{ v: 1, bv, src, exp }`, see
+ * bookmarklet.ts). `exp` is checked as strictly as the file. Returns null when
+ * the link can't be read at all, and `'changed'` when it carries an export that
+ * fails the check (Skatteetaten changed its JSON, or an odd bookmark read it).
+ */
+export function parseSkatteetatenLink(raw: unknown): SkatteetatenLinkResult {
+  const env = readLinkEnvelope(raw, 'skatteetaten');
+  if (!env || !isObj(env.record.exp)) return null;
+  try {
+    return { exp: readExport(env.record.exp), bookmarkVersion: env.bookmarkVersion };
+  } catch {
+    return 'changed';
+  }
+}
+
+/** The check both entries share, on the parsed export. Throws SkatteetatenFormatError. */
+function readExport(raw: unknown): SkatteetatenExport {
   if (!isObj(raw) || raw.format !== EXPORT_FORMAT) fail('feil format');
+  if (typeof raw.version === 'number' && raw.version < EXPORT_VERSION) {
+    throw new SkatteetatenFormatError(
+      'Filen er fra et eldre bokmerke eller en eldre kode. Hent en ny fil med koden fra Headroom.',
+      'old-version',
+    );
+  }
   if (raw.version !== EXPORT_VERSION) fail(`versjon ${String(raw.version)}`);
   if (typeof raw.fetchedAt !== 'string' || !DAY_RE.test(raw.fetchedAt.slice(0, 10))) fail('dato');
   if (!Array.isArray(raw.months) || !Array.isArray(raw.assessments)) fail('mangler data');

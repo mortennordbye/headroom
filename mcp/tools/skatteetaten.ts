@@ -1,5 +1,5 @@
-// Skatteetaten tool: import the file the «Headroom: hent skattedata»
-// bookmarklet downloads, as the Salary page's «Importer fra Skatteetaten» does.
+// Skatteetaten tool: import the file Headroom's Skatteetaten console code
+// («Fil» in the import window) downloads, as the Salary page's «Importer fra Skatteetaten» does.
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -16,7 +16,7 @@ export function registerSkatteetatenTools(server: McpServer) {
     {
       title: 'Import from Skatteetaten',
       description:
-        'Import the file from the «Headroom: hent skattedata» bookmarklet (a-melding per month, assessed tax per year, tax card and Skatteetaten\'s forecast), as the Salary page\'s «Importer fra Skatteetaten» does, with the app\'s own parser and merge. ' +
+        'Import the file from Headroom\'s Skatteetaten console code («Fil» in the import window; a-melding per month, assessed tax per year, tax card and Skatteetaten\'s forecast), as the Salary page\'s «Importer fra Skatteetaten» does, with the app\'s own parser and merge. ' +
         'Per month the a-melding gives gross pay and tax withheld, summed over employers. A month that already has a payslip gets the new gross and tax and keeps its net, base and holiday pay; a new month gets net = cash pay − tax; a new month with no pay (only trekk or a correction) is left out. Budget income (monthly income overrides) is not touched. ' +
         'It also stores the tax card when the file has a different one, and the settlements per year (withheld against assessed tax, shown on the year review) and the forecast (get_salary_and_tax skatteetatenPrognosis). ' +
         'dryRun: true returns the review (months new, changed and the same; the new and changed months with gross and tax before and after; the tax card before and after; the settlement years; the forecast) and saves nothing. Always do that first and show it to the user. ' +

@@ -60,7 +60,10 @@ import { UndoToast } from '../components/ui/UndoToast';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import { Button } from '../components/ui/Button';
-import { prognosisIncomeGap } from '../lib/skatteetaten/model';
+import { parseSkatteetatenLink, prognosisIncomeGap, type SkatteetatenExport } from '../lib/skatteetaten/model';
+import { SKATTEETATEN_IMPORT_HASH } from '../lib/skatteetaten/bookmarklet';
+import { decodeLinkPayload } from '../lib/bookmarklet/link';
+import { useImportHash } from '../hooks/useImportHash';
 import { intlLocale } from '../i18n/locale';
 
 const MoneyFlowSankey = lazy(() => import('../components/charts/MoneyFlowSankey'));
@@ -116,7 +119,18 @@ const SalaryPage: React.FC = () => {
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
   const [assignJobId, setAssignJobId] = useState('');
   const [undo, setUndo] = useState<{ message: string; onUndo: () => void } | null>(null);
-  const [skImportOpen, setSkImportOpen] = useState(false);
+  // Skatteetaten import. The bookmark opens /salary#skatteetaten-import=…; read
+  // that once, drop it from the address, and open the review. `seq` changes on
+  // every open, so a second link while the window is open remounts it with the
+  // new data instead of keeping the old review.
+  const [skImport, setSkImport] = useState<{ seq: number; initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null } | null>(null);
+  const openSkImport = (v: { initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null } = {}) =>
+    setSkImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
+  useImportHash(SKATTEETATEN_IMPORT_HASH, (encoded) => {
+    const parsed = parseSkatteetatenLink(decodeLinkPayload(encoded));
+    const sk = t.salaryPage.skatteetaten;
+    openSkImport(parsed === 'changed' ? { error: sk.bookmarklet.changed } : parsed ? { initial: parsed } : { error: sk.linkError });
+  });
   const [skNotice, setSkNotice] = useState<string | null>(null);
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
@@ -817,7 +831,7 @@ const SalaryPage: React.FC = () => {
               <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
                 {t.salaryPage.restskattMonths.replace('{n}', String(restskatt.monthsRecorded))}
               </span>
-              <Button variant="ghost" size="sm" onClick={() => setSkImportOpen(true)}>{t.salaryPage.skatteetaten.importButton}</Button>
+              <Button variant="ghost" size="sm" onClick={() => openSkImport()}>{t.salaryPage.skatteetaten.importButton}</Button>
             </div>
           </div>
           <div
@@ -876,7 +890,7 @@ const SalaryPage: React.FC = () => {
       )}
 
       {/* Skattekort — monthly withholding from the user's tax table or percentage. */}
-      {!isGeneric && <TaxCardSection onImport={restskatt ? undefined : () => setSkImportOpen(true)} />}
+      {!isGeneric && <TaxCardSection onImport={restskatt ? undefined : () => openSkImport()} />}
 
       {/* Next salary review — forward-looking helper for negotiation moments. */}
       {!isGeneric && reviewContext && (
@@ -1451,9 +1465,15 @@ const SalaryPage: React.FC = () => {
       })()}
 
       {modal && <EditModal {...modal} onCancel={closeModal} />}
-      {skImportOpen && (
+      {skImport && (
         <Suspense fallback={null}>
-          <SkatteetatenImportModal onClose={() => setSkImportOpen(false)} onDone={setSkNotice} />
+          <SkatteetatenImportModal
+            key={skImport.seq}
+            onClose={() => setSkImport(null)}
+            onDone={setSkNotice}
+            initial={skImport.initial}
+            initialError={skImport.error}
+          />
         </Suspense>
       )}
       {confirm && <ConfirmModal {...confirm} onCancel={closeConfirm} />}

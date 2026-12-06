@@ -1,13 +1,30 @@
-// The «Headroom: hent skattedata» bookmarklet's code. It runs on
-// skatt.skatteetaten.no in the user's own signed-in browser, calls the JSON
-// endpoints the Min skatt pages use, and downloads one small file for the
-// import window (format: model.ts).
+// The «Headroom: hent skattedata» code. It runs on skatt.skatteetaten.no in
+// the user's own signed-in browser and calls the JSON endpoints the Min skatt
+// pages use. The bookmark sends the result to Headroom in the link; the console
+// code (the «Fil» tab) downloads it as one small file. Format: model.ts.
 //
 // Plain JavaScript on purpose: bookmarklet.ts imports this file as raw text
-// (`?raw`), so no build step rewrites it. Keep it to the two functions below,
-// with no imports and no outer variables.
+// (`?raw`), so no build step rewrites it. Keep it to the functions below, with
+// no imports and no outer variables.
 
-async function collectSkatteetatenExport(get, today) {
+/** GET /api/<path> on skatt.skatteetaten.no as JSON, or null when it fails or is not JSON. */
+async function skatteetatenGet(path) {
+  try {
+    const res = await fetch('/api/' + path, { credentials: 'same-origin', headers: { accept: 'application/json' } });
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
+    return await res.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Read everything into the export. `ok(cond)` is the bookmark's shape check: it
+ * throws when an endpoint answered with JSON that no longer has the shape read
+ * here, so the user hears that Skatteetaten changed instead of getting wrong
+ * figures. The console code passes none.
+ */
+async function collectSkatteetatenExport(get, today, ok = () => {}) {
   const r2 = (n) => Math.round(n * 100) / 100;
   const num = (v) => {
     const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
@@ -21,7 +38,9 @@ async function collectSkatteetatenExport(get, today) {
   const months = [];
   const assessments = [];
   for (let year = thisYear - 8; year <= thisYear; year++) {
-    const a = obj(await get('aorinnsyn/dataMedRevisjon?aar=' + year));
+    const answer = await get('aorinnsyn/dataMedRevisjon?aar=' + year);
+    if (answer !== null) ok(answer && typeof answer === 'object' && Array.isArray(answer.dokumenter));
+    const a = obj(answer);
     const parter = obj(a.parter);
     for (const d of arr(a.dokumenter)) {
       const doc = obj(d);
@@ -32,7 +51,9 @@ async function collectSkatteetatenExport(get, today) {
       let holidayPaid = 0;
       let withheld = 0;
       for (const i of arr(doc.inntekt)) {
-        const amount = num(obj(i).beloep);
+        const b = obj(i).beloep;
+        ok(typeof b === 'number' || (typeof b === 'string' && b.trim() !== '' && Number.isFinite(Number(b))));
+        const amount = num(b);
         gross += amount;
         if (obj(i).fordel === 'kontantytelse') cash += amount;
         const typed = Object.values(obj(i)).map(obj).find((v) => typeof v.beskrivelse === 'string');
@@ -90,17 +111,8 @@ function runSkatteetatenBookmarklet(collect) {
     alert('Headroom: åpne skatteetaten.no, logg inn og gå til Min side. Klikk bokmerket der.');
     return;
   }
-  const get = async (path) => {
-    try {
-      const res = await fetch('/api/' + path, { credentials: 'same-origin', headers: { accept: 'application/json' } });
-      if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
-      return await res.json();
-    } catch (e) {
-      return null;
-    }
-  };
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Oslo' });
-  collect(get, today).then((data) => {
+  collect(skatteetatenGet, today).then((data) => {
     if (!data.months.length) {
       alert('Headroom: fant ingen inntekt. Er du logget inn? Gå til Min side og prøv igjen.');
       return;

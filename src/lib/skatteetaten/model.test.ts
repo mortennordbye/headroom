@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import {
-  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
+  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, parseSkatteetatenLink, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
   settlementResult, settlementsFrom, SkatteetatenFormatError,
 } from './model';
 
@@ -57,6 +57,36 @@ describe('parseSkatteetatenExport', () => {
       file({ prognosis: { year: 2026, income: 'x', tax: 1 } }),
     ];
     for (const text of bad) expect(() => parseSkatteetatenExport(text)).toThrow(SkatteetatenFormatError);
+  });
+
+  it('keeps its messages, and tells an older file apart', () => {
+    expect(() => parseSkatteetatenExport('not json')).toThrow('Filen ser ikke ut som en eksport fra Skatteetaten (ikke JSON).');
+    expect(() => parseSkatteetatenExport(file({ version: 2 }))).toThrow('(versjon 2)');
+    const codeOf = (text: string) => {
+      try { parseSkatteetatenExport(text); } catch (e) { return (e as SkatteetatenFormatError).code; }
+      return null;
+    };
+    expect(codeOf(file({ version: 0 }))).toBe('old-version');
+    expect(() => parseSkatteetatenExport(file({ version: 0 }))).toThrow(/eldre bokmerke/);
+    expect(codeOf(file({ version: 2 }))).toBe('format');
+    expect(codeOf(file({ version: '0' }))).toBe('format');
+  });
+});
+
+describe('parseSkatteetatenLink', () => {
+  const exp = () => JSON.parse(file()) as Record<string, unknown>;
+  it('reads the export and the bookmark version, as strictly as the file', () => {
+    const r = parseSkatteetatenLink({ v: 1, bv: 1, src: 'skatteetaten', exp: exp() });
+    expect(r).toEqual({ exp: parseSkatteetatenExport(file()), bookmarkVersion: 1 });
+    expect(parseSkatteetatenLink({ v: 1, src: 'skatteetaten', exp: exp() })).toMatchObject({ bookmarkVersion: 0 });
+  });
+  it('calls a link with a bad export changed, and anything else unreadable', () => {
+    expect(parseSkatteetatenLink({ v: 1, src: 'skatteetaten', exp: { ...exp(), months: 'x' } })).toBe('changed');
+    expect(parseSkatteetatenLink({ v: 1, src: 'skatteetaten', exp: { ...exp(), format: 'other' } })).toBe('changed');
+    expect(parseSkatteetatenLink({ v: 1, src: 'skatteetaten' })).toBeNull();
+    expect(parseSkatteetatenLink({ v: 1, src: 'skatteetaten', exp: [] })).toBeNull();
+    expect(parseSkatteetatenLink({ v: 1, src: 'nordnet', exp: exp() })).toBeNull();
+    expect(parseSkatteetatenLink(null)).toBeNull();
   });
 });
 

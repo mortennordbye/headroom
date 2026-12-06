@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Bookmark, Download, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { intlLocale } from '../i18n/locale';
 import { ModalShell } from './ui/ModalShell';
 import { Button } from './ui/Button';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { BookmarkletInstructions, BookmarkletLink, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from './import/BookmarkletParts';
 import type { TaxCard } from '../lib/forskuddstrekk';
-import { bookmarkletHref, bookmarkletSource } from '../lib/skatteetaten/bookmarklet';
+import { isOutdatedBookmark } from '../lib/bookmarklet/link';
+import { bookmarkletSource, buildSkatteetatenBookmarklet, SKATTEETATEN_BOOKMARK_VERSION } from '../lib/skatteetaten/bookmarklet';
 import {
   applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, SkatteetatenFormatError,
   type SkatteetatenExport,
@@ -14,59 +17,66 @@ import {
 /** 'YYYY-MM-DD' → local Date (no UTC shift). */
 const dayDate = (d: string) => new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
 
+type Method = 'link' | 'file';
+
 /**
- * Import from Skatteetaten in two steps: get the file with the bookmarklet,
- * then review what changes. The file is read in the browser; nothing is saved
+ * Import from Skatteetaten in two steps: get the data (the bookmark, or the
+ * file the console code downloads), then review what changes. Nothing is saved
  * until the import button. `onDone` gets the confirmation text.
+ *
+ * `initial` is an import that arrived from the bookmark (URL fragment); the
+ * window then opens on the review. `initialError` opens step 1 with the error.
  */
-export default function SkatteetatenImportModal({ onClose, onDone }: { onClose: () => void; onDone: (message: string) => void }) {
-  const { t, lang, payslips, taxCard, formatCurrencyShort, applySkatteetatenImport } = useFinance();
+export default function SkatteetatenImportModal({ onClose, onDone, initial, initialError }: {
+  onClose: () => void;
+  onDone: (message: string) => void;
+  initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null;
+  initialError?: string | null;
+}) {
+  const { t, lang, payslips, taxCard, formatCurrencyShort, applySkatteetatenImport, dataReady } = useFinance();
   const m = t.salaryPage.skatteetaten;
   const locale = intlLocale(lang);
 
-  const [exp, setExp] = useState<SkatteetatenExport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [hint, setHint] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
+  const [step, setStep] = useState<'fetch' | 'review'>(initial ? 'review' : 'fetch');
+  const [method, setMethod] = useState<Method>('link');
+  const [exp, setExp] = useState<SkatteetatenExport | null>(initial?.exp ?? null);
+  // The bookmark's version when the import came from the link; null from a file.
+  const [linkVersion, setLinkVersion] = useState<number | null>(initial ? initial.bookmarkVersion : null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
   const [copied, setCopied] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const bookmarkRef = useRef<HTMLAnchorElement>(null);
   const step2Ref = useRef<HTMLParagraphElement>(null);
 
-  // React refuses `javascript:` URLs in JSX, so the href is set on the node.
-  useEffect(() => {
-    bookmarkRef.current?.setAttribute('href', bookmarkletHref());
-  }, [exp]);
+  const bookmarklet = useMemo(
+    () => buildSkatteetatenBookmarklet(`${window.location.origin}/salary`, m.bookmarklet),
+    [m.bookmarklet],
+  );
   const source = useMemo(() => bookmarkletSource(), []);
-  // Step 1 unmounts when the file is read; keep keyboard focus inside the dialog.
+  const reviewing = step === 'review' && exp !== null;
+  // Step 1 unmounts when the review appears; keep keyboard focus inside the dialog.
   useEffect(() => {
-    if (exp) step2Ref.current?.focus();
-  }, [exp]);
+    if (reviewing) step2Ref.current?.focus();
+  }, [reviewing]);
 
   const readFile = async (f: File | undefined) => {
     if (!f) return;
     setError(null);
-    // The bookmarklet's file is tens of kB; refuse anything far larger before reading it.
+    // The console code's file is tens of kB; refuse anything far larger before reading it.
     if (f.size > 5_000_000) {
       setError(m.readError);
       return;
     }
     try {
       setExp(parseSkatteetatenExport(await f.text()));
+      setLinkVersion(null);
+      setStep('review');
     } catch (e) {
       if (e instanceof SkatteetatenFormatError) {
         const detail = /\(([^)]*)\)\.?$/.exec(e.message)?.[1] ?? e.message;
-        setError(m.formatError.replace('{detail}', detail));
+        setError(e.code === 'old-version' ? m.oldFile : m.formatError.replace('{detail}', detail));
       } else {
         setError(m.readError);
       }
     }
-  };
-
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    void readFile(e.dataTransfer.files[0]);
   };
 
   const copy = async () => {
@@ -94,7 +104,7 @@ export default function SkatteetatenImportModal({ onClose, onDone }: { onClose: 
   const shortDate = (d: string) => dayDate(d).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 
   const doImport = () => {
-    if (!exp || !plan) return;
+    if (!exp || !plan || !dataReady) return;
     applySkatteetatenImport({
       payslips: applySkatteetatenPayslips(payslips, plan, monthTotals(exp)),
       taxCard: plan.taxCard?.after ?? null,
@@ -142,66 +152,63 @@ export default function SkatteetatenImportModal({ onClose, onDone }: { onClose: 
       onClose={onClose}
       closeLabel={t.cancel}
       icon={<Download size={16} className="text-[var(--accent)]" />}
-      panelClassName={`${plan ? 'sm:min-w-[600px] sm:max-w-2xl' : 'sm:min-w-[460px] sm:max-w-lg'} space-y-5 max-h-[90vh] overflow-y-auto`}
+      panelClassName={`${reviewing ? 'sm:min-w-[600px] sm:max-w-2xl' : 'sm:min-w-[460px] sm:max-w-lg'} space-y-5 max-h-[90vh] overflow-y-auto`}
     >
-      {!plan && (
+      {step === 'fetch' && (
         <>
-          <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.step1}</p>
-          <ol className="list-decimal pl-5 space-y-2.5 text-[13px]" style={{ color: 'var(--text-2)' }}>
-            <li className="space-y-2">
-              <span className="block">{m.dragIntro}</span>
-              {/* Draggable bookmark. A click inside Headroom does nothing but explain. */}
-              {/* eslint-disable-next-line jsx-a11y/anchor-is-valid -- href is set on the node (React blocks javascript: URLs) */}
-              <a
-                ref={bookmarkRef}
-                href="#"
-                draggable
-                onClick={(e) => { e.preventDefault(); setHint(true); }}
-                title={m.dragNotClick}
-                className="inline-flex items-center gap-2 h-8 px-4 rounded-full text-[12px] font-semibold cursor-grab select-none"
-                style={{ background: 'var(--brass)', color: 'var(--bg-page)', boxShadow: '0 0 0 4px color-mix(in srgb, var(--brass) 20%, transparent)' }}
-              >
-                <Bookmark size={13} /> {m.bookmarkName}
-              </a>
-              {hint && <span role="status" className="block text-[12px]" style={{ color: 'var(--warning)' }}>{m.dragNotClick}</span>}
-            </li>
-            <li>{m.stepLogin}</li>
-            <li>{m.stepClick}</li>
-            <li>{m.stepDrop}</li>
-          </ol>
+          <ImportStepLabel>{m.step1}</ImportStepLabel>
+          <SegmentedControl
+            items={[{ value: 'link', label: m.methodLink }, { value: 'file', label: m.methodFile }]}
+            value={method}
+            onChange={(v) => { setMethod(v); setError(null); }}
+            ariaLabel={m.step1}
+          />
 
-          <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = ''; }} />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={onDrop}
-            className="w-full flex flex-col items-center gap-1 py-6 rounded-[8px] border border-dashed transition-colors"
-            style={{ borderColor: dragOver ? 'var(--accent)' : 'var(--brass-dim)', background: dragOver ? 'var(--accent-bg)' : 'transparent' }}
-          >
-            <Upload size={16} className="text-[var(--text-2)]" />
-            <span className="text-[13px] text-[var(--text-2)]">
-              {m.dropFile} <span className="underline underline-offset-2 font-semibold text-[var(--text-1)]">{m.chooseFile}</span>
-            </span>
-          </button>
-          {error && <p role="alert" className="text-[12px] leading-relaxed" style={{ color: 'var(--negative)' }}>{error}</p>}
-          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>{m.privacy}</p>
-
-          <details className="text-[12px]" style={{ color: 'var(--text-2)' }}>
-            <summary className="cursor-pointer select-none">{m.fallbackTitle}</summary>
-            <div className="mt-2 space-y-2">
-              <p>{m.fallbackHelp}</p>
-              <pre className="max-h-32 overflow-auto rounded-[6px] border border-[var(--border)] bg-[var(--bg-elev)] p-2 text-[10.5px] font-mono whitespace-pre-wrap break-all text-[var(--text-1)]">{source}</pre>
-              <Button variant="secondary" size="sm" onClick={() => void copy()}>{copied ? m.copied : m.copy}</Button>
+          {method === 'link' ? (
+            <BookmarkletInstructions
+              firstTime={m.firstTime}
+              dragHint={m.dragHint}
+              link={<BookmarkletLink href={bookmarklet} label={m.bookmarkName} hint={m.dragNotClick} onClickHint={() => setError(m.dragNotClick)} />}
+              everyTime={m.everyTime}
+              steps={[m.linkStep1, m.linkStep2, m.linkStep3]}
+              privacy={m.linkPrivacy}
+              fallback={m.linkFallback}
+            />
+          ) : (
+            <div className="space-y-4">
+              <ol className="list-decimal pl-5 space-y-1.5 text-[13px]" style={{ color: 'var(--text-2)' }}>
+                <li>{m.fileStep1}</li>
+                <li>{m.fileStep2}</li>
+                <li>{m.fileStep3}</li>
+              </ol>
+              <FileDropZone accept=".json,application/json" title={m.dropFile} onFiles={(files) => void readFile(files[0])} />
+              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>{m.filePrivacy}</p>
+              <details className="text-[12px]" style={{ color: 'var(--text-2)' }}>
+                <summary className="cursor-pointer select-none">{m.showCode}</summary>
+                <div className="mt-2 space-y-2">
+                  <pre className="max-h-32 overflow-auto rounded-[6px] border border-[var(--border)] bg-[var(--bg-elev)] p-2 text-[10.5px] font-mono whitespace-pre-wrap break-all text-[var(--text-1)]">{source}</pre>
+                  <Button variant="secondary" size="sm" onClick={() => void copy()}>{copied ? m.copied : m.copy}</Button>
+                </div>
+              </details>
             </div>
-          </details>
+          )}
+
+          {error && <p role="alert" className="text-[12px] leading-relaxed" style={{ color: 'var(--negative)' }}>{error}</p>}
+          {/* Opened from the outdated-bookmark notice: back goes to the import that was read. */}
+          {exp && (
+            <div className="flex justify-end">
+              <Button variant="ghost" size="sm" onClick={() => { setError(null); setStep('review'); }}>{m.back}</Button>
+            </div>
+          )}
         </>
       )}
 
-      {plan && exp && (
+      {reviewing && plan && exp && (
         <>
           <p ref={step2Ref} tabIndex={-1} className="text-[12px] outline-none" style={{ color: 'var(--text-2)' }}>{m.step2.replace('{date}', shortDate(exp.fetchedAt))}</p>
+          {linkVersion !== null && isOutdatedBookmark(linkVersion, SKATTEETATEN_BOOKMARK_VERSION) && (
+            <OutdatedBookmarkNotice text={m.bookmarkOutdated} action={m.bookmarkRenew} onRenew={() => { setMethod('link'); setError(null); setStep('fetch'); }} />
+          )}
           <div className="flex flex-wrap gap-2">
             {pill(m.countNew.replace('{n}', String(nNew)), 'var(--positive)', 'var(--positive-bg)')}
             {pill(m.countChanged.replace('{n}', String(nChanged)), 'var(--warning)', 'var(--warning-bg)')}
@@ -258,8 +265,9 @@ export default function SkatteetatenImportModal({ onClose, onDone }: { onClose: 
           <p className="text-[12px] leading-relaxed" style={{ color: 'var(--warning)' }}>{m.reviewNote}</p>
 
           <div className="flex gap-2 justify-end">
+            <Button variant="ghost" onClick={() => setStep('fetch')}>{m.back}</Button>
             <Button variant="secondary" onClick={onClose}>{t.cancel}</Button>
-            <Button variant="primary" onClick={doImport}>{importLabel}</Button>
+            <Button variant="primary" onClick={doImport} disabled={!dataReady}>{importLabel}</Button>
           </div>
         </>
       )}
