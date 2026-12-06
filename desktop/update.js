@@ -13,6 +13,20 @@ const REPO = 'mortennordbye/headroom';
 const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const LATEST_PAGE = `https://github.com/${REPO}/releases/latest`;
 
+// The cask in mortennordbye/homebrew-tap (.github/workflows/homebrew-tap.yml).
+const CASK = 'headroom-finance';
+const BREW_UPGRADE = `brew upgrade --cask ${CASK}`;
+// Apple Silicon and Intel Homebrew prefixes. Homebrew keeps a Caskroom entry for
+// every installed cask, so its presence means brew owns the install and a
+// downloaded DMG would only put the app out of step with what brew records.
+const CASKROOMS = ['/opt/homebrew/Caskroom', '/usr/local/Caskroom'];
+
+// `exists` is injected (fs.existsSync in main.js) so this stays testable.
+function isHomebrewInstall({ platform, exists }) {
+  if (platform !== 'darwin') return false;
+  return CASKROOMS.some((dir) => exists(`${dir}/${CASK}`));
+}
+
 // release-please only ever cuts plain x.y.z tags, so there is no prerelease
 // ordering to get right. Anything else is unparseable and treated as "no news".
 function parseVersion(value) {
@@ -53,4 +67,4 @@ async function findUpdate({ currentVersion, skippedVersion = null, fetchImpl = f
   return version === skippedVersion ? null : version;
 }
 
-module.exports = { parseVersion, isNewer, findUpdate, LATEST_PAGE };
+module.exports = { parseVersion, isNewer, findUpdate, isHomebrewInstall, LATEST_PAGE, BREW_UPGRADE };

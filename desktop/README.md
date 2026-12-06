@@ -21,7 +21,10 @@ What differs from the container:
 
 `update.js` asks the GitHub releases API for the latest tag once per launch and, if it is newer than
 `app.getVersion()`, `main.js` offers **Download / Later / Skip this version**. Download opens the
-releases page in the browser; Skip writes the version to `update-state.json` in the app-data dir
+releases page in the browser. A Homebrew install (a `headroom-finance` entry in
+`/opt/homebrew/Caskroom` or `/usr/local/Caskroom`) gets **Copy command / Later / Skip this version**
+instead: the notice tells the user to run `brew upgrade --cask headroom-finance`, and Copy command
+puts that on the clipboard. Skip writes the version to `update-state.json` in the app-data dir
 (next to `data/`, not inside it — that folder is the user's financial data and what the backups
 promise to hold). Every failure path is silent: offline, rate-limited, unparseable tag. A check
 nobody asked for should not interrupt anyone with its own problems.

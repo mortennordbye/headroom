@@ -4,7 +4,7 @@
 // to end as silence, not as a dialog and not as a throw.
 
 import { describe, it, expect, vi } from 'vitest';
-import { parseVersion, isNewer, findUpdate } from './update.js';
+import { parseVersion, isNewer, findUpdate, isHomebrewInstall } from './update.js';
 
 const ok = (body) => vi.fn().mockResolvedValue({ ok: true, json: async () => body });
 
@@ -78,5 +78,28 @@ describe('findUpdate', () => {
     for (const body of [{}, { tag_name: null }, { tag_name: 'nightly' }]) {
       await expect(findUpdate({ currentVersion: '3.4.0', fetchImpl: ok(body) })).resolves.toBeNull();
     }
+  });
+});
+
+describe('isHomebrewInstall', () => {
+  const only = (path) => (p) => p === path;
+
+  it('finds the cask under either Homebrew prefix', () => {
+    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom-finance') })).toBe(true);
+    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/usr/local/Caskroom/headroom-finance') })).toBe(true);
+  });
+
+  it('is false for a downloaded app with no Caskroom entry', () => {
+    expect(isHomebrewInstall({ platform: 'darwin', exists: () => false })).toBe(false);
+  });
+
+  it('ignores another cask, such as the unrelated plain headroom', () => {
+    expect(isHomebrewInstall({ platform: 'darwin', exists: only('/opt/homebrew/Caskroom/headroom') })).toBe(false);
+  });
+
+  it('is false off macOS without looking at the disk', () => {
+    const exists = vi.fn(() => true);
+    expect(isHomebrewInstall({ platform: 'win32', exists })).toBe(false);
+    expect(exists).not.toHaveBeenCalled();
   });
 });

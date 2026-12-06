@@ -5,12 +5,12 @@
 // API. The only things that differ are where the data lives (the OS app-data
 // dir instead of a volume) and that the listener is loopback-only.
 
-const { app, BrowserWindow, dialog, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const { fork } = require('child_process');
-const { findUpdate, LATEST_PAGE } = require('./update');
+const { findUpdate, isHomebrewInstall, LATEST_PAGE, BREW_UPGRADE } = require('./update');
 
 const SERVER_ENTRY = path.join(__dirname, 'server', 'index.js');
 const DATA_DIR = path.join(app.getPath('userData'), 'data');
@@ -158,16 +158,23 @@ async function checkForUpdate() {
   const current = app.getVersion();
   const version = await findUpdate({ currentVersion: current, skippedVersion: readState().skippedVersion ?? null });
   if (!version || !mainWindow || mainWindow.isDestroyed()) return;
+  // A brew install is updated through brew, not a fresh download.
+  const brew = isHomebrewInstall({ platform: process.platform, exists: fs.existsSync });
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'info',
     title: 'Update available',
     message: `Headroom ${version} is available`,
-    detail: `You have ${current}. Installing the new version over this one leaves your data untouched.`,
-    buttons: ['Download', 'Later', 'Skip this version'],
+    detail: brew
+      ? `You have ${current}. Quit Headroom and run this in Terminal:\n\n${BREW_UPGRADE}\n\nYour data stays untouched.`
+      : `You have ${current}. Installing the new version over this one leaves your data untouched.`,
+    buttons: [brew ? 'Copy command' : 'Download', 'Later', 'Skip this version'],
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) shell.openExternal(LATEST_PAGE);
+  if (response === 0) {
+    if (brew) clipboard.writeText(BREW_UPGRADE);
+    else shell.openExternal(LATEST_PAGE);
+  }
   if (response === 2) rememberInState({ skippedVersion: version });
 }
 
