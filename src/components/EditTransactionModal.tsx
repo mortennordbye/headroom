@@ -4,6 +4,7 @@ import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { parseLocaleNumber } from '../lib/validators';
 import { isCategoryKey, CATEGORIES } from '../lib/categories';
 import { matchesTransferRule } from '../lib/transferRules';
+import { findInternalTransfers } from '../lib/transfers';
 import { isTransactionSegment } from '../lib/segments';
 import { matchesOutlayRule, withSegment } from '../lib/outlays';
 
@@ -23,7 +24,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
   const {
     t, fixedExpenses, setFixedExpenses, dailyTransactions, setDailyTransactions,
     addCategoryRule, addLabelRule, transferRules, addTransferRule, removeTransferRule,
-    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule,
+    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, internalTransferIds,
   } = useFinance();
   const [error, setError] = useState<string | undefined>();
 
@@ -53,6 +54,16 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
   // The same for "always an outlay" (new payments to this merchant).
   const matchingOutlayRules = outlayRules.filter(r => matchesOutlayRule(tx, [r]));
   const isAlwaysOutlay = matchingOutlayRules.length > 0;
+  // "Not a transfer" only means something on a row the app nets out as a
+  // transfer (matched pair or transfer rule), or one already marked so.
+  const offerNotTransfer = internalTransferIds.has(id) || segment === 'notTransfer';
+  // The other leg only counts again when the matcher paired this row with one.
+  const notTransferHint = offerNotTransfer
+    ? [
+        segment === 'notTransfer' ? t.budgetPage.segmentNotTransferMarkedHint : t.budgetPage.segmentNotTransferHint,
+        ...(findInternalTransfers(dailyTransactions).partner.has(id) ? [t.budgetPage.segmentNotTransferPairHint] : []),
+      ].join(' ')
+    : '';
 
   const fields: ModalField[] = [
     { key: 'description', label: t.editDescription, type: 'text', value: description },
@@ -66,10 +77,11 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
     // outlay on money in is the refund of one (src/lib/segments.ts). Options and
     // hint follow the kind chosen in the form.
     { key: 'segment', label: t.budgetPage.segment, type: 'select', value: segment ?? '',
-      hintFor: (v) => `${t.budgetPage.segmentHint} ${v.kind === 'income' ? t.budgetPage.segmentOutlayRefundHint : t.budgetPage.segmentOutlayHint}`,
+      hintFor: (v) => `${t.budgetPage.segmentHint} ${v.kind === 'income' ? t.budgetPage.segmentOutlayRefundHint : t.budgetPage.segmentOutlayHint}${notTransferHint ? ` ${notTransferHint}` : ''}`,
       optionsFor: (v) => [
         { value: '', label: t.budgetPage.segmentNormal },
         { value: 'transfer', label: t.budgetPage.segmentTransfer },
+        ...(offerNotTransfer ? [{ value: 'notTransfer', label: t.budgetPage.segmentNotTransfer }] : []),
         ...(v.kind === 'income' ? [] : [{ value: 'oneOff', label: t.budgetPage.segmentOneOff }]),
         { value: 'outlay', label: v.kind === 'income' ? t.budgetPage.segmentOutlayRefund : t.budgetPage.segmentOutlay },
       ] },

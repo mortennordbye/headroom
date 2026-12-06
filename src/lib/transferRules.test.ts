@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { matchesTransferRule, excludedTransferIds, type TransferRule } from './transferRules';
 import type { DailyTransaction } from '../context/FinanceContext';
+import { isSpend } from './spend';
 
 const rules: TransferRule[] = [
   { id: '1', match: 'Til:98765432101' },
@@ -49,5 +50,74 @@ describe('excludedTransferIds', () => {
     expect(ids.has('c')).toBe(true);
     expect(ids.has('d')).toBe(true);
     expect(ids.has('b')).toBe(false); // no rule → the one-legged move counts as spend
+  });
+
+  describe("segment 'notTransfer'", () => {
+    const pair = (over: Record<string, Partial<DailyTransaction>> = {}): DailyTransaction[] => [
+      { id: 'out', date: '2026-06-03', description: 'Overføring', amount: 3000, kind: 'expense', account: 'acc1', ...over.out },
+      { id: 'in', date: '2026-06-03', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2', ...over.in },
+      { id: 'food', date: '2026-06-04', description: 'REMA 1000', amount: 500, kind: 'expense' },
+    ];
+    const spend = (txs: DailyTransaction[], ids: Set<string>) =>
+      txs.filter((tx) => !ids.has(tx.id) && isSpend(tx)).reduce((sum, tx) => sum + tx.amount, 0);
+
+    it('takes a matched leg out of the transfer set and back into spending', () => {
+      const before = pair();
+      expect(spend(before, excludedTransferIds(before, []))).toBe(500);
+      const after = pair({ out: { segment: 'notTransfer' } });
+      const ids = excludedTransferIds(after, []);
+      expect(ids.has('out')).toBe(false);
+      expect(spend(after, ids)).toBe(3500);
+    });
+
+    it('un-pairs the other leg too', () => {
+      expect(excludedTransferIds(pair({ out: { segment: 'notTransfer' } }), []).has('in')).toBe(false);
+      expect(excludedTransferIds(pair({ in: { segment: 'notTransfer' } }), []).size).toBe(0);
+    });
+
+    it('keeps the other leg a transfer when the user marked it so', () => {
+      const ids = excludedTransferIds(pair({ out: { segment: 'notTransfer' }, in: { segment: 'transfer' } }), []);
+      expect([...ids]).toEqual(['in']);
+    });
+
+    it('un-pairs a pair matched by account number', () => {
+      const txs = pair({
+        out: { accountNumber: '1111.22.33333', counterpartyAccountNumber: '4444.55.66666' },
+        in: { accountNumber: '4444.55.66666' },
+      });
+      expect(excludedTransferIds(txs, []).size).toBe(2);
+      expect(excludedTransferIds(txs.map((tx) => (tx.id === 'in' ? { ...tx, segment: 'notTransfer' as const } : tx)), []).size).toBe(0);
+    });
+
+    it('keeps the other leg a transfer when a transfer rule matches it', () => {
+      const ids = excludedTransferIds(pair({ in: { segment: 'notTransfer' }, out: { description: 'Til: MORROW BANK' } }), [{ id: 'r', match: 'MORROW BANK' }]);
+      expect([...ids]).toEqual(['out']);
+    });
+
+    it('takes only the marked row out when its legs were ambiguous', () => {
+      // Matched by account number, but two equal deposits on the other account:
+      // no partner was paired, so the deposits stay as they were.
+      const txs: DailyTransaction[] = [
+        { id: 'out', date: '2026-06-03', description: 'Overføring', amount: 3000, kind: 'expense', account: 'acc1', accountNumber: '1111.22.33333', counterpartyAccountNumber: '4444.55.66666', segment: 'notTransfer' },
+        { id: 'in1', date: '2026-06-03', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2', accountNumber: '4444.55.66666' },
+        { id: 'in2', date: '2026-06-04', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2', accountNumber: '4444.55.66666' },
+      ];
+      expect(excludedTransferIds(txs, []).size).toBe(0);
+      expect(excludedTransferIds(txs.map((tx) => ({ ...tx, segment: undefined })), [])).toEqual(new Set(['out']));
+    });
+
+    it('lets a real pair match when a marked row would have made it ambiguous', () => {
+      const txs: DailyTransaction[] = [
+        { id: 'e', date: '2026-06-03', description: 'Kjøp', amount: 3000, kind: 'expense', account: 'acc1', segment: 'notTransfer' },
+        { id: 'e2', date: '2026-06-03', description: 'Overføring', amount: 3000, kind: 'expense', account: 'acc3' },
+        { id: 'i', date: '2026-06-03', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2' },
+      ];
+      expect(excludedTransferIds(txs, [])).toEqual(new Set(['e2', 'i']));
+    });
+
+    it('beats a transfer rule', () => {
+      const txs = [{ id: 'b', date: '2026-06-02', description: 'Til: MORROW BANK ASA', amount: 9000, kind: 'expense' as const, segment: 'notTransfer' as const }];
+      expect(excludedTransferIds(txs, [{ id: 'r', match: 'MORROW BANK' }]).size).toBe(0);
+    });
   });
 });

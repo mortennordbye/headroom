@@ -324,7 +324,8 @@ export interface DailyTransaction {
   /**
    * The user's override for how this row counts (src/lib/segments.ts):
    * 'transfer' = own-account move, 'oneOff' = spending outside the normal month,
-   * 'outlay' = paid for the employer and paid back (on income: the refund).
+   * 'outlay' = paid for the employer and paid back (on income: the refund),
+   * 'notTransfer' = ordinary, though the transfer matcher or a rule would net it.
    * Absent = ordinary spending. Carried across bank re-sync.
    */
   segment?: TransactionSegment;

@@ -8,13 +8,16 @@
 // it is an outlay, on an income row the refund of one. Either way it is not the
 // user's own money flow, so it leaves spend, cashflow and the savings rate, like
 // a transfer, but it is not a transfer (the ledger does not mark it ⇄).
+// 'notTransfer' is ordinary spending or income that the transfer matcher or a
+// transfer rule would net out: the user's "this is not a move between my own
+// accounts" (excludedTransferIds takes it, and the other leg of its pair, out).
 // Absent = ordinary spending.
 import type { DailyTransaction } from '../context/FinanceContext';
 import { isSpend } from './spend';
 
-export type TransactionSegment = 'transfer' | 'oneOff' | 'outlay';
+export type TransactionSegment = 'transfer' | 'oneOff' | 'outlay' | 'notTransfer';
 
-export const TRANSACTION_SEGMENTS: readonly TransactionSegment[] = ['transfer', 'oneOff', 'outlay'];
+export const TRANSACTION_SEGMENTS: readonly TransactionSegment[] = ['transfer', 'oneOff', 'outlay', 'notTransfer'];
 
 export function isTransactionSegment(v: unknown): v is TransactionSegment {
   return typeof v === 'string' && (TRANSACTION_SEGMENTS as readonly string[]).includes(v);

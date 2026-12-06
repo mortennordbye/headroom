@@ -19,6 +19,11 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);
   });
 
+  it('accepts a row marked as not a transfer', () => {
+    const rows = [{ id: 'a', date: '2026-11-24', description: 'Overføring', amount: 400, segment: 'notTransfer' }];
+    expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

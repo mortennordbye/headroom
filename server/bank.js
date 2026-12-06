@@ -706,7 +706,7 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
 
 // "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
 // new payment to a matching merchant is marked `segment: 'outlay'`. Only money
-// out with no segment yet, and a transfer rule wins (a payment to an own account
+// out with no segment yet ('notTransfer' counts as none), and a transfer rule wins (a payment to an own account
 // is never an outlay), and a row with `outlayOptOut` (the user set it back from
 // outlay, possibly on a pending or bare twin) is skipped. Rows already in the
 // ledger are left alone. Pure.
@@ -725,7 +725,7 @@ function matchesAnyRule(tx, rules) {
 }
 function outlayRuleApplies(tx, outlayRules, transferRules) {
   const spend = tx.kind !== 'income' && tx.category !== 'income';
-  return spend && !tx.segment && !tx.outlayOptOut && matchesAnyRule(tx, outlayRules) && !matchesAnyRule(tx, transferRules);
+  return spend && (!tx.segment || tx.segment === 'notTransfer') && !tx.outlayOptOut && matchesAnyRule(tx, outlayRules) && !matchesAnyRule(tx, transferRules);
 }
 function applyOutlayRules(txs, newIds, outlayRules, transferRules) {
   if (!Array.isArray(outlayRules) || outlayRules.length === 0) return txs;

@@ -123,6 +123,8 @@ describe('outlay rules', () => {
     expect(outlayRuleApplies(tx({}), [rule], [])).toBe(true);
     expect(outlayRuleApplies(tx({ kind: 'income' }), [rule], [])).toBe(false);
     expect(outlayRuleApplies(tx({ segment: 'oneOff' }), [rule], [])).toBe(false);
+    // "Not a transfer" is ordinary spending, so an outlay rule still marks it.
+    expect(outlayRuleApplies(tx({ segment: 'notTransfer' }), [rule], [])).toBe(true);
     expect(outlayRuleApplies(tx({}), [rule], [{ id: 't', match: 'Vipps' }])).toBe(false);
   });
 
