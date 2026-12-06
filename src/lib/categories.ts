@@ -7,11 +7,8 @@
 // Colours are concrete hex from the restrained "old-money" palette used across
 // the budget charts (Recharts sets these as SVG attributes, which do not
 // resolve CSS var()). The palette is deliberately small — identity is carried
-// primarily by the icon + label, colour is a secondary accent.
-import {
-  ShoppingCart, Utensils, Car, HeartPulse, Scissors, Clapperboard, ShoppingBag,
-  Zap, Repeat, Home, Plane, Umbrella, ArrowLeftRight, TrendingUp, Circle, type LucideIcon,
-} from 'lucide-react';
+// primarily by the icon + label, colour is a secondary accent. The icons live
+// in src/components/categoryIcons.ts, so this file stays free of React.
 
 export type CategoryKey =
   | 'groceries'
@@ -33,26 +30,25 @@ export type CategoryKey =
 export interface CategoryMeta {
   key: CategoryKey;
   color: string;   // concrete hex from the chart palette
-  icon: LucideIcon;
 }
 
 // Ordered for stable display (dashboards, legends). `other` last.
 export const CATEGORIES: CategoryMeta[] = [
-  { key: 'groceries',     color: '#1F5A42', icon: ShoppingCart },   // forest
-  { key: 'dining',        color: '#B5533A', icon: Utensils },       // rust
-  { key: 'transport',     color: '#5B7280', icon: Car },            // slate
-  { key: 'travel',        color: '#5B7280', icon: Plane },          // slate
-  { key: 'health',        color: '#3F7373', icon: HeartPulse },     // teal
-  { key: 'personalcare',  color: '#3F7373', icon: Scissors },       // teal
-  { key: 'entertainment', color: '#7FCBA0', icon: Clapperboard },   // forest-light
-  { key: 'shopping',      color: '#B5533A', icon: ShoppingBag },    // rust
-  { key: 'utilities',     color: '#5B7280', icon: Zap },            // slate
-  { key: 'subscriptions', color: '#3F7373', icon: Repeat },         // teal
-  { key: 'insurance',     color: '#5F6555', icon: Umbrella },       // text-dim
-  { key: 'housing',       color: '#1F5A42', icon: Home },           // forest
-  { key: 'transfers',     color: '#5F6555', icon: ArrowLeftRight }, // text-dim
-  { key: 'income',        color: '#7FCBA0', icon: TrendingUp },     // forest-light
-  { key: 'other',         color: '#5F6555', icon: Circle },         // text-dim
+  { key: 'groceries',     color: '#1F5A42' }, // forest
+  { key: 'dining',        color: '#B5533A' }, // rust
+  { key: 'transport',     color: '#5B7280' }, // slate
+  { key: 'travel',        color: '#5B7280' }, // slate
+  { key: 'health',        color: '#3F7373' }, // teal
+  { key: 'personalcare',  color: '#3F7373' }, // teal
+  { key: 'entertainment', color: '#7FCBA0' }, // forest-light
+  { key: 'shopping',      color: '#B5533A' }, // rust
+  { key: 'utilities',     color: '#5B7280' }, // slate
+  { key: 'subscriptions', color: '#3F7373' }, // teal
+  { key: 'insurance',     color: '#5F6555' }, // text-dim
+  { key: 'housing',       color: '#1F5A42' }, // forest
+  { key: 'transfers',     color: '#5F6555' }, // text-dim
+  { key: 'income',        color: '#7FCBA0' }, // forest-light
+  { key: 'other',         color: '#5F6555' }, // text-dim
 ];
 
 const BY_KEY = new Map(CATEGORIES.map((c) => [c.key, c]));

@@ -8,7 +8,7 @@ import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
 import { dateFnsLocale } from '../i18n/locale';
 
-type RevisionSource = 'ui' | 'mcp' | 'import' | 'bank-sync' | 'restore' | 'undo';
+type RevisionSource = 'ui' | 'mcp' | 'import' | 'bank-sync' | 'auto' | 'restore' | 'undo';
 
 /** The card's id, so other pages can link to `/settings#restore-points`. */
 export const RESTORE_POINTS_ANCHOR = 'restore-points';

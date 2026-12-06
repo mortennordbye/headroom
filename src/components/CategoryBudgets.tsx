@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { Pencil, Check } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { CATEGORIES, type CategoryKey } from '../lib/categories';
+import { CATEGORY_ICONS } from './categoryIcons';
 import { budgetProgress } from '../lib/categoryStats';
 import { parseLocaleNumber } from '../lib/validators';
 import { SectionLabel } from './ui/SectionLabel';
@@ -49,7 +50,7 @@ export function CategoryBudgets() {
             <p className="text-[11px] leading-snug" style={{ color: 'var(--text-3)' }}>{t.envelopeManagedNote}</p>
           )}
           {budgetableCategories.map((c) => {
-            const Icon = c.icon;
+            const Icon = CATEGORY_ICONS[c.key];
             return (
               <label key={c.key} className="flex items-center gap-3 text-[13px]">
                 <span className="w-5 h-5 rounded-[5px] grid place-items-center shrink-0" style={{ background: c.color, color: '#fff' }}>
@@ -78,7 +79,7 @@ export function CategoryBudgets() {
         <div className="mt-4 flex flex-col gap-3.5">
           {progress.map((p) => {
             const meta = CATEGORIES.find((c) => c.key === p.category)!;
-            const Icon = meta.icon;
+            const Icon = CATEGORY_ICONS[meta.key];
             const barPct = Math.min(100, p.pct);
             const remaining = p.budget - p.spent;
             return (

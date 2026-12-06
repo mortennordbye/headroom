@@ -3,6 +3,8 @@
 # on every build and could have overwritten the image's own `npm ci` output.
 **/node_modules/
 dist/
+# Built inside the image (server-build stage); a local copy must not ship.
+server/monthlyWork.bundle.js
 desktop/release/
 .git/
 .claude/

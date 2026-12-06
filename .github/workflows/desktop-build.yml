@@ -78,8 +78,9 @@ jobs:
             exit 0
           fi
           echo "Changed files:"; echo "$changed"
-          # Keep this list in step with what the installers actually package.
-          if grep -qE '^(desktop/|server/|package\.json$|package-lock\.json$|\.github/workflows/desktop-build\.yml$)' <<< "$changed"; then
+          # Keep this list in step with what the installers actually package
+          # (src/ and mcp/ feed the server's monthly-work bundle).
+          if grep -qE '^(desktop/|server/|src/|mcp/|package\.json$|package-lock\.json$|\.github/workflows/desktop-build\.yml$)' <<< "$changed"; then
             echo 'packaged=true' >> "$GITHUB_OUTPUT"
           else
             echo 'packaged=false' >> "$GITHUB_OUTPUT"

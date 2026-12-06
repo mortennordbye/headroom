@@ -3,6 +3,7 @@ import { format, subMonths } from 'date-fns';
 import { ChevronRight, TrendingUp, TrendingDown, Circle, Wallet, Search, X } from 'lucide-react';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
+import { CATEGORY_ICONS } from './categoryIcons';
 import { CHART } from '../lib/chartColors';
 import { categoryMoM } from '../lib/categoryStats';
 import { txDisplayName } from '../lib/labelRules';
@@ -96,7 +97,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
             {shown.map((tx) => {
               const cat = tx.category || 'other';
               const meta = categoryMeta(cat);
-              const Icon = meta?.icon ?? Circle;
+              const Icon = meta ? CATEGORY_ICONS[meta.key] : Circle;
               return (
                 <li key={tx.id}>
                   <button
@@ -146,7 +147,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
       {searchBox}
       {rows.map((r) => {
         const meta = categoryMeta(r.category);
-        const Icon = meta?.icon ?? Circle;
+        const Icon = meta ? CATEGORY_ICONS[meta.key] : Circle;
         const pct = total > 0 ? (r.current / total) * 100 : 0;
         const isOpen = open === r.category;
         return (

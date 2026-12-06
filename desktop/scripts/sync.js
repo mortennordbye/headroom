@@ -21,6 +21,11 @@ if (!fs.existsSync(path.join(frontendDist, 'index.html'))) {
   console.error(`No frontend build at ${frontendDist}. Run \`npm run build\` in the repo root first.`);
   process.exit(1);
 }
+// The monthly work the server runs each morning; `npm run build` makes it too.
+if (!fs.existsSync(path.join(serverSrc, 'monthlyWork.bundle.js'))) {
+  console.error(`No server bundle at ${path.join(serverSrc, 'monthlyWork.bundle.js')}. Run \`npm run build\` in the repo root first.`);
+  process.exit(1);
+}
 
 fs.rmSync(target, { recursive: true, force: true });
 fs.mkdirSync(target, { recursive: true });

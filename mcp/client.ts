@@ -145,7 +145,7 @@ export interface HistoryEntry {
   rev: number;
   ts: string;
   bytes: number;
-  /** Who wrote it: ui | mcp | import | bank-sync | restore | undo (null on old revisions). */
+  /** Who wrote it: ui | mcp | import | bank-sync | auto | restore | undo (null on old revisions). */
   source: string | null;
   label: string | null;
   /** Top-level keys the revision changed (null on revisions before change tracking). */
