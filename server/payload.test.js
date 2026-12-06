@@ -58,6 +58,8 @@ describe('isValidFinancePayload', () => {
       expect(departed({ mortgage: { lastPostedMonth: '2026-06', extraPrincipal: 'yes' } })).toBe(false);
       expect(departed({ mortgage: { lastPostedMonth: '2026-06', moved: { '2026-05': -1 } } })).toBe(false);
       expect(departed({ mortgage: { lastPostedMonth: '2026-06', moved: { May: 1 } } })).toBe(false);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', movedCharged: { '2026-05': 4500 } } })).toBe(true);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', movedCharged: { '2026-05': 'x' } } })).toBe(false);
     });
   });
 
@@ -71,5 +73,7 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { '2026-05': 2000 } }]))).toBe(true);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { May: 1 } }]))).toBe(false);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', moved: { '2026-05': NaN } }]))).toBe(false);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', movedCharged: { '2026-05': 4500 } }]))).toBe(true);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', movedCharged: { '2026-05': -1 } }]))).toBe(false);
   });
 });

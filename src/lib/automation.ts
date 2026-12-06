@@ -72,6 +72,12 @@ export interface AutomationRule {
    *  rule on the loan is behind. Such a month's interest is still to be charged
    *  by a regular rule that pays it later, on the balance before these moves. */
   moved?: Record<string, number>;
+  /** 'yyyy-MM' → kr it moved off the loan in each month up to
+   *  `lastPostedMonth` whose interest was paid (by it, another payment or the
+   *  co-owners), kept while another rule on the loan is behind. A rule behind
+   *  that pays an earlier month charges that month's interest on the balance
+   *  before these moves. */
+  movedCharged?: Record<string, number>;
   /** A plan paydown (`isPlanPaydown`): extra principal on top of the loan's own
    *  instalment. In a month no regular instalment rule on the loan pays, that
    *  instalment is paid outside the app and covers the interest, so the runner
@@ -132,6 +138,9 @@ export interface ResolvedPosting {
   /** Set when a plan paydown has (or had) months posted free of interest: its
    *  new `moved`. Empty = nothing to keep. */
   moved?: Record<string, number>;
+  /** Set when a loan posting has (or had) moves another rule behind needs:
+   *  the rule's new `movedCharged`. Empty = nothing to keep. */
+  movedCharged?: Record<string, number>;
   /** Paydown with months whose interest the payment can't cover. Those months
    *  leave the balance unchanged, so the debt never grows; the UI surfaces a warning. */
   infeasible?: boolean;
@@ -184,10 +193,11 @@ export function applyAmortization(
  * month's interest is charged once, then each rule's payment for that month,
  * so the order the rules come in never changes the balance. A month an earlier
  * call already charged was charged on a balance without this call's payments
- * from the months before it, so the interest on those is given back. A month
- * earlier plan paydowns posted without interest (`extraPrincipal`) and a regular
- * rule pays here is charged on a balance those paydowns already reduced for
- * that month and the ones after it, so the interest on what they moved is added.
+ * from the months before it, so the interest on those is given back. A month no
+ * earlier call charged is charged here on a balance the earlier calls already
+ * reduced for that month and the ones after it (a plan paydown posted free of
+ * interest, or another rule that paid a later month), so the interest on what
+ * they moved (`moved`, `movedCharged`) is added.
  * That keeps the balance the same whichever catch-up prompt is answered first.
  */
 export function computeAutomationPostings(
@@ -309,12 +319,12 @@ export function computeAutomationPostings(
     const unpaidByStamps = (m: string) => outsideInstalment && !regulars.some(r =>
       r.lastPostedMonth !== undefined && m <= r.lastPostedMonth && r.uncoveredMonths?.[m] !== 0
       && r.moved?.[m] === undefined);
-    // What the plan paydowns already stamped moved off the principal from `m`
-    // on, in the months they posted free of interest, as they recorded it.
+    // What the rules already stamped moved off the principal from `m` on, as they recorded it.
     const movedFrom = (m: string) => {
       let kr = 0;
       for (const r of loanRules[loan] ?? []) {
-        for (const [k, v] of Object.entries(r.moved ?? {})) if (k >= m) kr += v;
+        for (const [k, v] of Object.entries({ ...r.moved })) if (k >= m) kr += v;
+        for (const [k, v] of Object.entries({ ...r.movedCharged })) if (k >= m) kr += v;
       }
       return Number.isFinite(kr) ? kr : 0;
     };
@@ -328,9 +338,10 @@ export function computeAutomationPostings(
       const pay = (m: string) => (myShare ? rule.amount / debtShareAt(state, m) : rule.amount);
       // Months whose interest this payment couldn't cover → what it put toward it.
       const short: Record<string, number> = {};
-      // Months a plan paydown posted free of interest → what it moved.
+      // Months a plan paydown posted free of interest → what it moved; other months → what it moved.
       const freeMoved: Record<string, number> = {};
-      return { rule, ...months, paying, pay, short, freeMoved };
+      const chargedMoved: Record<string, number> = {};
+      return { rule, ...months, paying, pay, short, freeMoved, chargedMoved };
     });
     let bal = start;
     for (const m of [...new Set(plans.flatMap(p => [...p.paying]))].sort()) {
@@ -354,23 +365,25 @@ export function computeAutomationPostings(
         const amount = p.pay(m);
         const res = applyAmortization(bal, ratePct, amount, 1, [paid]);
         const kr = bal - res.balance;
-        if (extraOnly && Number.isFinite(kr) && kr > 0) p.freeMoved[m] = kr;
+        if (Number.isFinite(kr) && kr > 0) (extraOnly ? p.freeMoved : p.chargedMoved)[m] = kr;
         if (res.infeasible) { p.short[m] = amount; paid += amount; } else { bal = res.balance; paid = Infinity; }
       }
     }
     const newBalance = Math.round(bal);
 
-    for (const { rule, dueMonths, due: dueCount, monthsDue, paying, short, freeMoved } of plans) {
+    for (const { rule, dueMonths, due: dueCount, monthsDue, paying, short, freeMoved, chargedMoved } of plans) {
       // A capped loan catch-up skips its earliest months, and a short payment
       // leaves part of a month's interest. Remember the ones another rule on the
       // loan may still pay, so that payment charges what is left. Months every
       // other active rule's stamp has passed are dropped, from `moved` too.
       const otherNeeds = (m: string) => (loanRules[loan] ?? []).some(r =>
         r.id !== rule.id && !r.paused && r.lastPostedMonth !== undefined && r.lastPostedMonth < m);
-      let moved: Record<string, number> | undefined;
-      if (rule.moved || Object.keys(freeMoved).length) {
-        moved = Object.fromEntries(Object.entries({ ...rule.moved, ...freeMoved }).filter(([m]) => otherNeeds(m)));
-      }
+      const keep = (old: Record<string, number> | undefined, added: Record<string, number>) =>
+        (old || Object.keys(added).length
+          ? Object.fromEntries(Object.entries({ ...old, ...added }).filter(([m]) => otherNeeds(m)))
+          : undefined);
+      const moved = keep(rule.moved, freeMoved);
+      const movedCharged = keep(rule.movedCharged, chargedMoved);
       const monthsShort = Object.keys(short).length;
       let uncoveredMonths: Record<string, number> | undefined;
       if (monthsDue < dueCount || monthsShort > 0) {
@@ -386,6 +399,7 @@ export function computeAutomationPostings(
       post(rule, monthsDue, newBalance, {
         ...(uncoveredMonths ? { uncoveredMonths } : {}),
         ...(moved ? { moved } : {}),
+        ...(movedCharged ? { movedCharged } : {}),
         infeasible: monthsShort > 0,
         ...(monthsShort > 0 ? { monthsShort } : {}),
         ...(paying.size === 0 ? { noChange: true } : {}),
@@ -407,7 +421,7 @@ export interface PaydownExpense {
 }
 
 type StampedExpense = Pick<FixedExpense,
-  'id' | 'destinationKind' | 'debtId' | 'automationPaused' | 'lastPostedMonth' | 'uncoveredMonths' | 'moved'>;
+  'id' | 'destinationKind' | 'debtId' | 'automationPaused' | 'lastPostedMonth' | 'uncoveredMonths' | 'moved' | 'movedCharged'>;
 
 /** The loan a paydown expense pays ('mortgage' or 'debt:<id>'), as the runner keys it. */
 const expenseLoan = (e: Pick<FixedExpense, 'destinationKind' | 'debtId'>) =>
@@ -452,21 +466,23 @@ export function unpaidStampMonths(
  * anything (so the first move is next month and paused months are never
  * back-posted), recording the months it newly covers as unpaid
  * (`unpaidStampMonths`). An unchanged destination keeps the stamp and its
- * record; no destination clears both. What a plan paydown moved free of
- * interest (`moved`) stays while it stays on the same loan.
+ * record; no destination clears both. What it moved (`moved`,
+ * `movedCharged`) stays while it stays on the same loan.
  */
 export function paydownStampOnSave(
   prev: StampedExpense | undefined,
   next: Pick<FixedExpense, 'destinationKind' | 'debtId' | 'automationPaused'>,
   month: string,
   expenses: readonly StampedExpense[],
-): Pick<FixedExpense, 'lastPostedMonth' | 'uncoveredMonths' | 'moved'> {
-  if (!next.destinationKind) return { lastPostedMonth: undefined, uncoveredMonths: undefined, moved: undefined };
+): Pick<FixedExpense, 'lastPostedMonth' | 'uncoveredMonths' | 'moved' | 'movedCharged'> {
+  if (!next.destinationKind) {
+    return { lastPostedMonth: undefined, uncoveredMonths: undefined, moved: undefined, movedCharged: undefined };
+  }
   const sameDest = prev?.destinationKind === next.destinationKind && prev?.debtId === next.debtId;
   const resumed = !!prev?.automationPaused && !next.automationPaused;
-  const moved = sameDest ? prev?.moved : undefined;
-  if (sameDest && !resumed) return { lastPostedMonth: prev?.lastPostedMonth, uncoveredMonths: prev?.uncoveredMonths, moved };
-  return { lastPostedMonth: month, uncoveredMonths: unpaidStampMonths(prev, next, month, expenses), moved };
+  const moves = { moved: sameDest ? prev?.moved : undefined, movedCharged: sameDest ? prev?.movedCharged : undefined };
+  if (sameDest && !resumed) return { lastPostedMonth: prev?.lastPostedMonth, uncoveredMonths: prev?.uncoveredMonths, ...moves };
+  return { lastPostedMonth: month, uncoveredMonths: unpaidStampMonths(prev, next, month, expenses), ...moves };
 }
 
 /** What paydown expenses that left a loan had paid on it: their merged stamp. */
@@ -481,6 +497,8 @@ export interface PaydownStamp {
   /** What the expenses that left moved free of interest per month (their
    *  `moved`), for the months an expense still behind may catch up. */
   moved?: Record<string, number>;
+  /** What they moved in months whose interest was paid (their `movedCharged`), likewise. */
+  movedCharged?: Record<string, number>;
 }
 
 /**
@@ -508,11 +526,15 @@ export function mergePaydownStamps(a: PaydownStamp | undefined, b: PaydownStamp)
   for (const [s, other] of [[a, b], [b, a]] as const) {
     for (const [m, kr] of Object.entries(s.moved ?? {})) if (!charged(other, m)) moved[m] = (moved[m] ?? 0) + kr;
   }
+  // Moves of months whose interest was paid add up as they are.
+  const movedCharged: Record<string, number> = { ...a.movedCharged };
+  for (const [m, kr] of Object.entries(b.movedCharged ?? {})) movedCharged[m] = (movedCharged[m] ?? 0) + kr;
   return {
     lastPostedMonth: later.lastPostedMonth,
     ...(uncovered.length ? { uncoveredMonths: Object.fromEntries(uncovered) } : {}),
     ...(a.extraPrincipal && b.extraPrincipal ? { extraPrincipal: true } : {}),
     ...(Object.keys(moved).length ? { moved } : {}),
+    ...(Object.keys(movedCharged).length ? { movedCharged } : {}),
   };
 }
 
@@ -556,6 +578,8 @@ export function recordDepartedPaydowns(
     const earliest = behindStamps.reduce((x, y) => (y < x ? y : x));
     const moved = Object.entries(e.moved ?? {}).filter(([m]) => m > earliest);
     if (moved.length) left.moved = Object.fromEntries(moved);
+    const movedCharged = Object.entries(e.movedCharged ?? {}).filter(([m]) => m > earliest);
+    if (movedCharged.length) left.movedCharged = Object.fromEntries(movedCharged);
     out = { ...out, [loan]: mergePaydownStamps(out?.[loan], left) };
   }
   return out;
@@ -594,6 +618,7 @@ export function departedPaydownRules(record: Record<string, PaydownStamp> | unde
     ...(stamp.uncoveredMonths ? { uncoveredMonths: stamp.uncoveredMonths } : {}),
     ...(stamp.extraPrincipal ? { extraPrincipal: true } : {}),
     ...(stamp.moved ? { moved: stamp.moved } : {}),
+    ...(stamp.movedCharged ? { movedCharged: stamp.movedCharged } : {}),
     paused: true,
   }));
 }

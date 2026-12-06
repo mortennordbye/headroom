@@ -14,7 +14,8 @@ const isDepartedPaydowns = (v) => isPlainObject(v)
     && (s.uncoveredMonths === undefined || isUncoveredMonths(s.uncoveredMonths))
     // Optional: a plan paydown's stamp, and the kr it moved per month (same shape).
     && (s.extraPrincipal === undefined || typeof s.extraPrincipal === 'boolean')
-    && (s.moved === undefined || isUncoveredMonths(s.moved)));
+    && (s.moved === undefined || isUncoveredMonths(s.moved))
+    && (s.movedCharged === undefined || isUncoveredMonths(s.movedCharged)));
 
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
@@ -38,6 +39,9 @@ function isValidFinancePayload(body) {
     // Optional per expense: what a plan paydown moved free of interest (same shape).
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.moved === undefined
       || isUncoveredMonths(e.moved)) &&
+    // Optional per expense: what a loan expense moved in months whose interest was paid.
+    body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.movedCharged === undefined
+      || isUncoveredMonths(e.movedCharged)) &&
     Array.isArray(body.dailyTransactions) &&
     (body.deletedBankTombstones === undefined || (
       Array.isArray(body.deletedBankTombstones)

@@ -779,6 +779,57 @@ describe('computeAutomationPostings — the order catch-ups are answered in', ()
   });
 });
 
+describe('two regular instalments on one loan', () => {
+  // 50 000 at 12 %: M1 pays 5000, M2 3000, both stamped April; it is July.
+  const NOW = '2026-07';
+  const debtRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'debt', debtId: 'debt-1',
+    savingsAccountId: undefined, lastPostedMonth: '2026-04', ...over });
+  const M1 = debtRule({ id: 'M1', amount: 5000 });
+  const M2 = debtRule({ id: 'M2', amount: 3000 });
+  const at = (balance: number) => state({ debts: { 'debt-1': { balance, rate: 12 } } });
+  // Answer the prompts in turn; each posting stamps its rule with what it recorded.
+  const run = (steps: [AutomationRule, 'all' | 'one'][]) => {
+    let balance = 50_000;
+    const rules: Record<string, AutomationRule> = { M1, M2 };
+    for (const [r, choice] of steps) {
+      const [p] = computeAutomationPostings([rules[r.id]], at(balance), NOW, choice === 'one' ? 1 : undefined, Object.values(rules));
+      balance = p.newBalance;
+      rules[r.id] = { ...rules[r.id], lastPostedMonth: NOW, uncoveredMonths: p.uncoveredMonths,
+        movedCharged: p.movedCharged, moved: p.moved };
+    }
+    return { balance, rules };
+  };
+
+  it('a declined catch-up then the other one gives the same balance as the other order', () => {
+    // May and June only M2 pays; July both. 50 000 + 500 − 3000 = 47 500; + 475 − 3000 = 44 975;
+    // July: + 449.75 − 8000 = 37 424.75.
+    const first = run([[M1, 'one'], [M2, 'all']]);
+    expect(first.balance).toBe(37_425);
+    expect(run([[M2, 'all'], [M1, 'one']]).balance).toBe(37_425);
+  });
+
+  it('records what a posting moved only while another rule is behind', () => {
+    const { rules } = run([[M1, 'one']]);
+    // July: 50 000 + 500 − 5000 moved 4500 off the loan; M2 is still behind.
+    expect(rules.M1.movedCharged).toEqual({ '2026-07': 4500 });
+    const after = run([[M1, 'one'], [M2, 'all']]);
+    expect(after.rules.M2.movedCharged).toEqual({});
+  });
+
+  it('keeps the moves of an instalment that leaves the loan, and merges them', () => {
+    const e = (id: string, lastPostedMonth: string, over: Partial<FixedExpense> = {}): FixedExpense => ({
+      id, name: id, amount: 5000, type: 'fixed', destinationKind: 'debt', debtId: 'debt-1', lastPostedMonth, ...over,
+    });
+    const record = recordDepartedPaydowns(undefined,
+      [e('M1', '2026-07', { movedCharged: { '2026-04': 100, '2026-07': 4500 } }), e('M2', '2026-04')], [e('M2', '2026-04')]);
+    expect(record).toEqual({ 'debt:debt-1': { lastPostedMonth: '2026-07', movedCharged: { '2026-07': 4500 } } });
+    expect(departedPaydownRules(record)[0].movedCharged).toEqual({ '2026-07': 4500 });
+    expect(mergePaydownStamps({ lastPostedMonth: '2026-06', movedCharged: { '2026-06': 1 } },
+      { lastPostedMonth: '2026-07', movedCharged: { '2026-06': 2, '2026-07': 3 } }))
+      .toEqual({ lastPostedMonth: '2026-07', movedCharged: { '2026-06': 3, '2026-07': 3 } });
+  });
+});
+
 describe('departed plan paydowns', () => {
   // 50 000 at 12 % with a lender's instalment of 2000.
   const st = (balance = 50_000) => state({ debts: { 'debt-1': { balance, rate: 12, minPayment: 2000 } } });
@@ -1263,8 +1314,10 @@ describe('paydownStampOnSave — the stamp the edit dialog saves', () => {
 
   it('keeps what a plan paydown moved free of interest only while it stays on the loan', () => {
     const moved = { '2026-05': 2000 };
-    const paused = expense({ automationPaused: true, moved });
+    const paused = expense({ automationPaused: true, moved, movedCharged: moved });
     expect(paydownStampOnSave(paused, { destinationKind: 'mortgage' }, NOW, [main, paused]).moved).toEqual(moved);
+    expect(paydownStampOnSave(paused, { destinationKind: 'mortgage' }, NOW, [main, paused]).movedCharged).toEqual(moved);
+    expect(paydownStampOnSave(paused, {}, NOW, [main, paused]).movedCharged).toBeUndefined();
     expect(paydownStampOnSave(paused, { destinationKind: 'debt', debtId: 'debt-1' }, NOW, [main, paused]).moved).toBeUndefined();
     expect(paydownStampOnSave(paused, {}, NOW, [main, paused]).moved).toBeUndefined();
   });

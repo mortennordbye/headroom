@@ -146,6 +146,10 @@ export interface FixedExpense {
    *  posted free of interest, kept while another expense on the loan is behind
    *  (`AutomationRule.moved`). */
   moved?: Record<string, number>;
+  /** Loan expenses: 'yyyy-MM' → kr it moved off the loan in a month whose
+   *  interest was paid, kept while another expense on the loan is behind
+   *  (`AutomationRule.movedCharged`). */
+  movedCharged?: Record<string, number>;
   /** Id of the savings-allocation row that created this expense; absent on
    *  expenses made by hand. "Sync amounts" only ever touches linked rows. */
   allocationId?: string;

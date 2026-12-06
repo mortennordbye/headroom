@@ -354,6 +354,7 @@ function applyExpenseLink(
   setOpt(next, 'lastPostedMonth', stamp.lastPostedMonth);
   setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
   setOpt(next, 'moved', stamp.moved);
+  setOpt(next, 'movedCharged', stamp.movedCharged);
 }
 
 /** A fixed expense amount must be above 0, as ExpenseDialog requires. */
