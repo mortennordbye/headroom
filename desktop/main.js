@@ -5,12 +5,14 @@
 // API. The only things that differ are where the data lives (the OS app-data
 // dir instead of a volume) and that the listener is loopback-only.
 
-const { app, BrowserWindow, dialog, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, session, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const { fork } = require('child_process');
-const { findUpdate, LATEST_PAGE } = require('./update');
+const {
+  findUpdate, homebrewPrefix, LATEST_PAGE, BREW_UPGRADE, BREW_REINSTALL, ARM_BREW_PREFIX,
+} = require('./update');
 
 const SERVER_ENTRY = path.join(__dirname, 'server', 'index.js');
 const DATA_DIR = path.join(app.getPath('userData'), 'data');
@@ -158,16 +160,23 @@ async function checkForUpdate() {
   const current = app.getVersion();
   const version = await findUpdate({ currentVersion: current, skippedVersion: readState().skippedVersion ?? null });
   if (!version || !mainWindow || mainWindow.isDestroyed()) return;
+  // A brew install is updated through brew, not a fresh download.
+  const brew = homebrewPrefix({ platform: process.platform, exists: fs.existsSync }) !== null;
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'info',
     title: 'Update available',
     message: `Headroom ${version} is available`,
-    detail: `You have ${current}. Installing the new version over this one leaves your data untouched.`,
-    buttons: ['Download', 'Later', 'Skip this version'],
+    detail: brew
+      ? `You have ${current}. Quit Headroom and run this in Terminal:\n\n${BREW_UPGRADE}\n\nYour data stays untouched.`
+      : `You have ${current}. Installing the new version over this one leaves your data untouched.`,
+    buttons: [brew ? 'Copy command' : 'Download', 'Later', 'Skip this version'],
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) shell.openExternal(LATEST_PAGE);
+  if (response === 0) {
+    if (brew) clipboard.writeText(BREW_UPGRADE);
+    else shell.openExternal(LATEST_PAGE);
+  }
   if (response === 2) rememberInState({ skippedVersion: version });
 }
 
@@ -178,16 +187,24 @@ async function checkForUpdate() {
 async function warnIfTranslated() {
   if (!app.isPackaged || process.platform !== 'darwin' || !app.runningUnderARM64Translation) return false;
   if (!mainWindow || mainWindow.isDestroyed() || readState().rosettaNoticeDismissed) return false;
+  // The Apple Silicon brew fetches the arm64 build on a reinstall. The Intel brew
+  // in /usr/local would fetch the Intel build again, so it keeps the download.
+  const brew = homebrewPrefix({ platform: process.platform, exists: fs.existsSync }) === ARM_BREW_PREFIX;
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'info',
     title: 'Wrong version for this Mac',
     message: 'This is the Intel version of Headroom',
-    detail: 'Your Mac has an Apple chip, so this version runs slower than it should. Download the file ending in -arm64.dmg and install it over this one. Your data stays untouched.',
-    buttons: ['Download', 'Later', "Don't show again"],
+    detail: brew
+      ? `Your Mac has an Apple chip, so this version runs slower than it should. Quit Headroom and run this in Terminal:\n\n${BREW_REINSTALL}\n\nYour data stays untouched.`
+      : 'Your Mac has an Apple chip, so this version runs slower than it should. Download the file ending in -arm64.dmg and install it over this one. Your data stays untouched.',
+    buttons: [brew ? 'Copy command' : 'Download', 'Later', "Don't show again"],
     defaultId: 0,
     cancelId: 1,
   });
-  if (response === 0) shell.openExternal(LATEST_PAGE);
+  if (response === 0) {
+    if (brew) clipboard.writeText(BREW_REINSTALL);
+    else shell.openExternal(LATEST_PAGE);
+  }
   if (response === 2) rememberInState({ rosettaNoticeDismissed: true });
   return true;
 }
