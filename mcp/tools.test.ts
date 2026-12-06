@@ -1224,10 +1224,10 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(june.expenses).toBe(live.totalFixedExpenses - live.monthlySavings + 2000);
     expect(june.saved).toBe(live.monthlySavings);
 
-    // The year review still counts savings as money out.
+    // The year review splits saving from spending the same way.
     const review = derive.yearReviewSummary(b, 2026, MONTH);
-    expect(review.monthly.find((r) => r.month === '2026-05')!.expenses).toBe(may.expenses + may.saved);
-    expect(review.monthly.find((r) => r.month === '2026-06')!.expenses).toBe(june.expenses + june.saved);
+    expect(review.monthly.find((r) => r.month === '2026-05')).toEqual(may);
+    expect(review.monthly.find((r) => r.month === '2026-06')).toEqual(june);
   });
 
   it('budget summary plans a recorded past month from its own fixed expenses and savings', () => {
@@ -1283,8 +1283,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(june.net).toBe(june.income - june.expenses - june.saved);
 
     const review = derive.yearReviewSummary(b, 2026, MONTH);
-    expect(review.monthly.find((r) => r.month === '2026-05')!.expenses).toBe(may.expenses + may.saved);
-    expect(review.monthly.find((r) => r.month === '2026-06')!.expenses).toBe(june.expenses + june.saved);
+    expect(review.monthly.find((r) => r.month === '2026-05')).toEqual(may);
+    expect(review.monthly.find((r) => r.month === '2026-06')).toEqual(june);
   });
 
   it('budget summary and year review count a one-legged savings transfer once, as saved', () => {
@@ -1311,7 +1311,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(matched.budget.expenses).toBe(before.budget.expenses);
       expect(matched.budget.variable).toBe(before.budget.variable);
       expect(matched.review.expenses).toBe(before.review.expenses);
-      expect(matched.review.expenses).toBe(matched.budget.expenses + matched.budget.saved);
+      expect(matched.review).toEqual(matched.budget);
       // A same-sized transfer that doesn't name the saving stays spending, in both.
       const other = withRow('Nettgiro til: 9876.54.32109 snekker');
       expect(other.budget.expenses).toBe(before.budget.expenses + 2000);
@@ -1467,9 +1467,9 @@ describe('derive: a plan-linked loan paydown is saving, as in the app', () => {
     expect(row.saved).toBe(6000 + 2000);
     expect(row.expenses).toBe(paused.expenses - 2000);
     expect(row.net).toBe(row.income - row.expenses - row.saved);
-    // The year review still counts all saving as money out, the paydown once.
+    // The year review reports the paydown once, as saved, like the budget summary.
     const review = derive.yearReviewSummary(blob, Number(MONTH.slice(0, 4)), MONTH);
-    expect(review.monthly.find((r) => r.month === MONTH)!.expenses).toBe(row.expenses + row.saved);
+    expect(review.monthly.find((r) => r.month === MONTH)).toEqual(row);
   });
 
   it('the forecast seeds its cash saving without the paydown it amortizes the loan with', () => {

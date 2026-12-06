@@ -24,12 +24,6 @@ in git and the CHANGELOG, not here.
   `src/pages/PensionPage.tsx`, `pensionSummary` in `mcp/derive.ts`.
 - **Not audited yet**: bank import and categorisation.
 
-- **Parental leave without full pay leaves out holiday pay.** With "full lønn" off, the company
-  model gives leave a salary cost of 0. It does not count the holiday pay the employer owes for the
-  first 12 (or 15) weeks of leave, so that cost is a little low. With full pay, holiday pay is in the
-  person cost. **Why deferred**: kept simple in the first version. **Unblock**: decide how many weeks
-  a leave FTE stands for, then add holiday pay on that part. **Where**: `calcCompany` in `src/lib/companyCost.ts`.
-
 ## Income and salary
 
 - **Consultant features.** Commission entries (`CommissionEntry` aggregated in `compByYear`), a
@@ -90,11 +84,6 @@ in git and the CHANGELOG, not here.
   matching only covers rows the bank returns again (sync window). **Unblock**: a one-off full
   re-fetch within the bank's history limit. **Where**: `server/bank.js` (`fetchMappedTransactions`
   window), `src/lib/transfers.ts`.
-- **An auto-matched transfer can't be un-marked.** `segment: 'transfer'` only adds rows to the
-  transfer set; there is no override that takes a row the matcher netted back into spending.
-  **Why deferred**: needs a new segment value (or flag) plus UI. **Unblock**: an explicit
-  "not a transfer" override honoured by `excludedTransferIds`. **Where**: `src/lib/transferRules.ts`,
-  `src/lib/segments.ts`, `src/pages/BudgetPage.tsx`.
 
 ## Budget and savings UI
 
@@ -124,14 +113,6 @@ in git and the CHANGELOG, not here.
 - **The savings target shrinks as you automate, by construction** (it's a share of the
   uncommitted residual). Surfaced in the panel rather than changed. **Where**:
   `calcRecommendations` in `src/lib/calculations.ts`.
-- **Year review counts every saving as spending.** `monthlyCashflow` now reports a plan paydown
-  under `saved` like a savings transfer (#369), but `yearReview` folds `saved` back into
-  `expenses` on purpose (#363), so its "Spending" column, net and savings rate still treat
-  saving, paydown included, as money out. **Why deferred**: showing saving apart there changes
-  the Year review's savings rate for every savings transfer, not just the paydown, which reverses
-  a deliberate choice. **Unblock**: decide whether the Year review should split spending from
-  saving like the cashflow chart. **Where**: `yearReview` in `src/lib/yearReview.ts`,
-  `src/pages/YearReviewPage.tsx`, `yearReviewSummary` in `mcp/derive.ts`.
 - **Some one-legged savings transfers are still counted twice in the cashflow.** The cashflow
   and year review match a planned saving to its imported outgoing row only when the payee after
   "Til:" is the saving's name (`savingsMatch.ts`), so a real purchase can never vanish. Accepted
@@ -236,16 +217,6 @@ in git and the CHANGELOG, not here.
   plan picture; (4) is a check of each other UI edit dialog against `mcp/tools/write.ts`, with
   tests. **Where**: `savingsAndGoals` and `holdingsSummary` in `mcp/derive.ts`,
   `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
-- **Run the monthly work on the server every morning.** `run_monthly_work` (MCP) does the work the
-  app does when it is opened (categories, this month's automatic transfers, snapshots), but only
-  when an assistant calls it. If nobody opens the app or asks, a month's transfers wait. **Why
-  deferred**: the server is plain Node `require` code with no build step, and the work lives in
-  TypeScript in `src/lib`; this change kept the MCP side only. **Unblock**: a server build step
-  that bundles `src/lib/automationPlan.ts` and what it imports (for example an esbuild bundle in
-  the Dockerfile's server stage), then a daily timer beside the bank sync that runs the same steps
-  as `mcp/monthlyWork.ts` and saves with source `auto`. Catch-ups (two months or more) still wait
-  for the user. **Where**: `server/index.js` (bank-sync timer), `Dockerfile:51`,
-  `src/lib/automationPlan.ts`, `mcp/monthlyWork.ts`.
 
 ## Tooling and infrastructure
 

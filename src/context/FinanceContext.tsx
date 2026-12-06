@@ -324,7 +324,8 @@ export interface DailyTransaction {
   /**
    * The user's override for how this row counts (src/lib/segments.ts):
    * 'transfer' = own-account move, 'oneOff' = spending outside the normal month,
-   * 'outlay' = paid for the employer and paid back (on income: the refund).
+   * 'outlay' = paid for the employer and paid back (on income: the refund),
+   * 'notTransfer' = ordinary, though the transfer matcher or a rule would net it.
    * Absent = ordinary spending. Carried across bank re-sync.
    */
   segment?: TransactionSegment;
@@ -1304,6 +1305,9 @@ const FinanceSettingsContext = createContext<FinanceSettingsContextType | undefi
 const FinanceDataContext = createContext<FinanceDataContextType | undefined>(undefined);
 const FinanceDerivedContext = createContext<FinanceDerivedContextType | undefined>(undefined);
 
+// How often a visible window checks the server's data rev (see refetchIfNewer).
+const REV_CHECK_MS = 5 * 60_000;
+
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Language>('nb');
   const [displayCurrency, setDisplayCurrency] = useState<'NOK' | 'USD' | 'custom'>('NOK');
@@ -1917,30 +1921,44 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [applyPayload]);
   useEffect(() => { doSaveRef.current = () => { void doSave(); }; }, [doSave]);
 
-  // When a backgrounded tab regains focus, pull the latest before it can autosave
-  // stale data over a newer write. Skipped if there are unsaved local edits
-  // (saveDirty) so we never silently discard the user's work — that case is left
-  // to the save-time 409 handler.
+  // Pull the latest before this window can autosave stale data over a newer
+  // write (another tab or device, the bank sync, the server's morning monthly
+  // work): when a backgrounded tab becomes visible or the window gets focus
+  // (banner), and every few minutes while it stays visible (silent, since
+  // nothing local is lost: an always-visible desktop window never fires the
+  // other two). A HEAD request reads the rev first, so an idle check moves no
+  // blob. Skipped while there are unsaved local edits (saveDirty), checked again
+  // after each request, so we never silently discard the user's work — that
+  // case is left to the save-time 409 handler.
   useEffect(() => {
-    const onVisible = async () => {
+    const refetchIfNewer = async (notify: boolean) => {
       if (document.visibilityState !== 'visible') return;
       if (!loaded.current || demoMode || saveDirty.current) return;
       try {
+        const head = await fetch('/api/data', { method: 'HEAD' });
+        if (!head.ok || Number(head.headers.get('X-Data-Rev') ?? 0) <= revRef.current) return;
         const r = await fetch('/api/data');
         if (!r.ok) return;
         const serverRev = Number(r.headers.get('X-Data-Rev') ?? 0);
-        if (serverRev > revRef.current) {
+        if (serverRev > revRef.current && !saveDirty.current) {
           const data = await r.json();
+          if (saveDirty.current) return;
           revRef.current = serverRev;
           lastSyncedRef.current = data === null ? null : stableStringify(data);
           applyPayload(data, true);
-          setDataReloaded(true);
+          if (notify) setDataReloaded(true);
         }
       } catch { /* offline — ignore */ }
     };
-    const listener = () => { void onVisible(); };
-    document.addEventListener('visibilitychange', listener);
-    return () => document.removeEventListener('visibilitychange', listener);
+    const onShow = () => { void refetchIfNewer(true); };
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', onShow);
+    const timer = setInterval(() => { void refetchIfNewer(false); }, REV_CHECK_MS);
+    return () => {
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('focus', onShow);
+      clearInterval(timer);
+    };
   }, [applyPayload, demoMode]);
 
   // Manual retry from the banner.

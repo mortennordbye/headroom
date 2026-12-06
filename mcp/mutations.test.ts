@@ -1450,6 +1450,13 @@ describe('transactions: segment and category clearing', () => {
     updateTransaction(blob, { id: 't1', segment: null });
     expect(blob.dailyTransactions[0]).toEqual(fresh().dailyTransactions[0]);
   });
+  it('a row can be marked as not a transfer, on money out and money in', () => {
+    const blob = fresh();
+    updateTransaction(blob, { id: 't1', segment: 'notTransfer' });
+    expect(blob.dailyTransactions[0].segment).toBe('notTransfer');
+    updateTransaction(blob, { id: 't1', kind: 'income' });
+    expect(blob.dailyTransactions[0].segment).toBe('notTransfer');
+  });
 });
 
 describe('transactions: outlays', () => {

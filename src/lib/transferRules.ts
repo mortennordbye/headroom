@@ -11,7 +11,7 @@
 // unmatched row keeps its current "counts as spend" default. Pure + unit-tested.
 import type { DailyTransaction } from '../context/FinanceContext';
 import { buildMatchHaystack, normalizeMatchText } from './text';
-import { findInternalTransferIds } from './transfers';
+import { findInternalTransfers } from './transfers';
 import { isSpend } from './monthlyCashflow';
 
 export interface TransferRule {
@@ -38,7 +38,11 @@ export function matchesTransferRule(
  * spending: the two-legged pairs the matcher proves automatically
  * (`findInternalTransferIds`), rows the user marked `segment: 'transfer'`, plus
  * one-legged spends to a destination the user marked as their own account via a
- * `TransferRule`.
+ * `TransferRule`. A row marked `segment: 'notTransfer'` is never in the set: the
+ * user's "not a transfer" beats the matcher and the rules. Its matched partner
+ * leg leaves the set too (a pair is one move: half of it can't be a transfer),
+ * unless the user marked that leg `'transfer'` by hand, a transfer rule matches
+ * it, or it pairs with another row once the marked row is out of the match.
  *
  * This is the single source of the app's `internalTransferIds` derivation
  * (FinanceContext) so callers outside React — the MCP server — net transfers out
@@ -48,15 +52,36 @@ export function excludedTransferIds(
   txs: DailyTransaction[],
   rules: TransferRule[],
 ): Set<string> {
-  const ids = findInternalTransferIds(txs);
+  // Marked rows take no part in the final match, so they can't block or take
+  // the leg of a real pair.
+  const marked = new Set(txs.filter((tx) => tx.segment === 'notTransfer').map((tx) => tx.id));
+  const { ids, partner: pairedAfter } = findInternalTransfers(txs, marked);
   // A row the user marked as a transfer by hand, either direction.
   for (const tx of txs) if (tx.segment === 'transfer') ids.add(tx.id);
+  const byRule = new Set<string>();
   if (rules && rules.length) {
     for (const tx of txs) {
-      // A row the user marked as an outlay keeps that meaning: a rule is a
-      // default per merchant, the row's own segment is the user's choice for it.
-      if (tx.segment === 'outlay') continue;
-      if (isSpend(tx) && matchesTransferRule(tx, rules)) ids.add(tx.id);
+      // A row the user marked as an outlay (or as not a transfer) keeps that
+      // meaning: a rule is a default per merchant, the row's own segment is the
+      // user's choice for it.
+      if (tx.segment === 'outlay' || tx.segment === 'notTransfer') continue;
+      if (isSpend(tx) && matchesTransferRule(tx, rules)) {
+        ids.add(tx.id);
+        byRule.add(tx.id);
+      }
+    }
+  }
+  if (marked.size) {
+    // The pairs as they were with the marked rows in: a marked row's partner
+    // leg is half of the same move, so it counts again too, unless the user or
+    // a rule says it is a transfer, or it pairs with another row on its own.
+    const { partner: pairedBefore } = findInternalTransfers(txs);
+    const segmentOf = new Map(txs.map((tx) => [tx.id, tx.segment]));
+    for (const id of marked) {
+      const other = pairedBefore.get(id);
+      if (other === undefined || marked.has(other)) continue;
+      if (segmentOf.get(other) === 'transfer' || byRule.has(other) || pairedAfter.has(other)) continue;
+      ids.delete(other);
     }
   }
   return ids;

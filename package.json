@@ -1,11 +1,13 @@
 {
   "name": "headroom",
   "private": true,
-  "version": "3.36.11",
+  "version": "3.36.12",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc -b && vite build",
+    "build": "npm run build:web && npm run build:server",
+    "build:web": "tsc -b && vite build",
+    "build:server": "esbuild mcp/monthlyWork.ts --bundle --platform=node --format=cjs --target=node22 --minify --outfile=server/monthlyWork.bundle.js --log-level=warning",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -36,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.7.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.0.1",

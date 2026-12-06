@@ -179,7 +179,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Annual review',
       description:
-        'Consolidated year-in-review for a calendar year: total income, tax paid, savings rate, top spending categories, and net-worth change. Own-account transfers are netted out and the year is capped at the current month. Omit `year` for the most recent year with data; `availableYears` lists the choices.',
+        'Consolidated year-in-review for a calendar year: total income, tax paid, savings rate, top spending categories, and net-worth change. Saving (savings transfers and plan loan paydowns) is reported apart from spending, as in get_budget_summary\'s cashflow: `totalSpending` and each month\'s `expenses` leave it out, `totalSaved` and `saved` hold it, and `totalNet` / `net` is income minus spending minus saving. `savingsRate` is the share of income not spent, (income - spending) / income. Own-account transfers are netted out and the year is capped at the current month. Omit `year` for the most recent year with data; `availableYears` lists the choices.',
       inputSchema: {
         year: z
           .number()
@@ -518,7 +518,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'List saved revisions',
       description:
-        'Saved revisions of the whole dataset (newest first, kept 90 days): timestamp, size, who made it (source: ui, mcp, import, bank-sync, restore, undo), a label, and the top-level keys it changed. Use a rev with get_history_revision, undo_change (revert one change) or restore_revision (roll everything back).',
+        'Saved revisions of the whole dataset (newest first, kept 90 days): timestamp, size, who made it (source: ui, mcp, import, bank-sync, auto (the server\'s morning monthly work), restore, undo), a label, and the top-level keys it changed. Use a rev with get_history_revision, undo_change (revert one change) or restore_revision (roll everything back).',
       inputSchema: {},
       annotations: { title: 'List saved revisions', ...readOnly },
     },

@@ -67,6 +67,11 @@ describe('suggestTransferRules', () => {
     expect(suggestTransferRules(txs, [{ id: 'r1', match: 'trustly' }])).toEqual([]);
   });
 
+  it('skips a payment the user marked as not a transfer', () => {
+    const txs = [tx({ amount: 23000, description: 'Til: 9046.13.96452 Betalt: 21.05.26', segment: 'notTransfer' })];
+    expect(suggestTransferRules(txs, [])).toEqual([]);
+  });
+
   it('skips a two-legged pair the matcher already proved internal', () => {
     // Same amount, different accounts, within 3 days → netted by transfers.ts.
     const s = suggestTransferRules([

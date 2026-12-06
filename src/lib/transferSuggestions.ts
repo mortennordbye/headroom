@@ -90,6 +90,8 @@ export function suggestTransferRules(
   for (const tx of txs) {
     if (!isSpend(tx)) continue;
     if (alreadyInternal.has(tx.id)) continue;
+    // The user said this row is not a transfer: don't propose a rule for it.
+    if (tx.segment === 'notTransfer') continue;
     if (loanPayments.has(tx.id)) continue;
     if (matchesTransferRule(tx, existingRules)) continue;
     const signals = signalsFor(tx);

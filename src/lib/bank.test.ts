@@ -431,6 +431,10 @@ describe('applyOutlayRules', () => {
     expect(applyOutlayRules(rows, new Set(['n']), [], [])).toBe(rows);
   });
 
+  it('treats a row marked not a transfer as unmarked', () => {
+    expect(applyOutlayRules([row({ segment: 'notTransfer' })], new Set(['n']), rules, [])[0].segment).toBe('outlay');
+  });
+
   it('skips a row the user set back from outlay', () => {
     expect(applyOutlayRules([row({ outlayOptOut: true })], new Set(['n']), rules, [])[0].segment).toBeUndefined();
   });

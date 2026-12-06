@@ -16,13 +16,15 @@
  * It is shared per delivery FTE (your share) and also shown per billable hour.
  * The pool is not clamped; it can be below 0.
  *
- * Parental leave: FTE on leave bill nothing and count as heads. With full pay
- * the company pays the full person cost at your group's salary, and NAV refunds
- * the salary up to 6G, so the cost per FTE is person cost − min(salary, 6G).
- * Without full pay NAV pays the person, and the salary cost is 0. The cost goes
- * into the overhead pool. With full pay the person cost includes holiday pay on
- * the full salary. Simplified: without full pay, the holiday pay the employer
- * owes for the first 12 (or 15) weeks of leave is not counted.
+ * Parental leave: FTE on leave bill nothing and count as heads. One leave FTE
+ * stands for one parent on leave for the whole year, who takes the first 12
+ * weeks of the foreldrepenger period (the only weeks with holiday pay). With full pay the company
+ * pays the full person cost at your group's salary (holiday pay included, as the
+ * salary is arbeidsvederlag), and NAV refunds the salary up to 6G and the
+ * holiday pay on that refund for the first 12 weeks: cost per FTE = person cost
+ * − min(salary, 6G) − holiday refund. Without full pay NAV pays the person, and
+ * NAV (trygden), not the employer, pays the holiday pay on the benefit, so the
+ * company's cost is 0. The cost goes into the overhead pool.
  *
  * Optional company-level items: resold subcontractors (revenue = cost × (1 +
  * mark-up), the cost is a cost), depreciation (a cost before bonus), net finance
@@ -238,7 +240,8 @@ export interface CostLineResult extends CompanyCostLine {
 export interface LeaveResult {
   count: number;
   gross: number;           // the salary used: your group's (else the first delivery group's), with the levers
-  refundPerFte: number;    // NAV's refund, min(gross, 6G); 0 without full pay
+  refundPerFte: number;    // NAV's refund of the salary, min(gross, 6G); 0 without full pay
+  holidayRefundPerFte: number; // NAV's refund of the holiday pay on refundPerFte; 0 without full pay
   costPerFte: number;      // what the company pays per FTE on leave
   cost: number;
 }
@@ -323,6 +326,23 @@ function personCost(gross: number, ctx: CompanyContext): number {
 /** 6G for the year: the most NAV pays in parental benefit per year. */
 export const leaveRefundCap = (year: number) => 6 * folketrygdParamsFor(year).grunnbelop;
 
+/**
+ * NAV's holiday pay on parental benefit. Ferieloven § 10 nr. 4: trygden pays
+ * holiday pay on foreldrepenger "i inntil 12 uker med full sats, eller inntil 15
+ * uker med 80 prosent av full sats", at the statutory 10.2 % (§ 10 nr. 2). When
+ * the employer pays the salary and gets the refund, NAV refunds that holiday pay
+ * to the employer (nav.no/arbeidsgiver/feriepenger). 15 weeks at 80 % is the same
+ * amount as 12 weeks at 100 %, so the coverage choice does not change it. NAV
+ * counts 260 benefit days a year, so 12 weeks (60 days) = 12/52 of the yearly
+ * benefit. The weeks are the first 12 of the whole foreldrepenger period, so
+ * this assumes each leave FTE is one parent who takes them; two parents who
+ * share 1 FTE do not get a second 12-week refund. Not modelled: the extra 2.3 points for an employee over 60.
+ */
+export const LEAVE_HOLIDAY_PAY_PCT = 10.2;
+export const LEAVE_HOLIDAY_PAY_WEEKS = 12;
+export const leaveHolidayRefund = (benefit: number) =>
+  Math.max(0, fin(benefit)) * LEAVE_HOLIDAY_PAY_PCT / 100 * LEAVE_HOLIDAY_PAY_WEEKS / 52;
+
 /** The groups with the levers applied (the "what if"), clamped to valid ranges. */
 function leveredGroup(g: CompanyGroup, l: CompanyLevers): CompanyGroup {
   return {
@@ -356,9 +376,10 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
   const leaveGroup = groups.find((g) => g.id === model.selfGroupId) ?? delivery[0];
   const leaveGross = leaveGroup?.avgGross ?? 0;
   const refundPerFte = fullPay ? Math.min(leaveGross, leaveRefundCap(ctx.year)) : 0;
-  const leaveCostPerFte = fullPay ? Math.max(0, personCost(leaveGross, ctx) - refundPerFte) : 0;
+  const holidayRefundPerFte = leaveHolidayRefund(refundPerFte);
+  const leaveCostPerFte = fullPay ? Math.max(0, personCost(leaveGross, ctx) - refundPerFte - holidayRefundPerFte) : 0;
   const leave: LeaveResult = {
-    count: leaveCount, gross: leaveGross, refundPerFte, costPerFte: leaveCostPerFte, cost: leaveCostPerFte * leaveCount,
+    count: leaveCount, gross: leaveGross, refundPerFte, holidayRefundPerFte, costPerFte: leaveCostPerFte, cost: leaveCostPerFte * leaveCount,
   };
 
   const heads = sum(groups, (g) => g.count) + leaveCount;
