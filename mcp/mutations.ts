@@ -22,8 +22,8 @@
 //   `assets`) and `postedAmount` (in `savings`) of transfers that already
 //   posted, as FinanceContext.setSavingsMonthOverride does.
 // - addJob with an initial salary also adds it to `salaries`; deleteJob also
-//   removes the job's salaries and, when the OTP scheme links to the job,
-//   rebases `pension`, as FinanceContext.removeJob does.
+//   removes the job's salary, bonus, overtime and hours rows and, when the OTP
+//   scheme links to the job, rebases `pension`, as FinanceContext.removeJob does.
 // - setPayslip also sets the month's `monthlyIncomes` override to the net pay,
 //   as the payslip import does.
 // - setCoOwners also rewrites the co-owners stored in `balanceSnapshots`, as
@@ -136,7 +136,7 @@ import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
 import { IPS_MAX_DEDUCTION, TAX_YEAR } from '../src/lib/norwegianTax';
-import { activeJobBreakdown } from '../src/lib/salary';
+import { activeJobBreakdown, splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
 } from '../src/lib/appDefaults';
@@ -2040,24 +2040,40 @@ export function updateJob(blob: ExportPayload, args: JobFields & { id: string })
 }
 
 /**
- * Remove a job as FinanceContext.removeJob does: its salary entries go too
- * (`salaries`), and an OTP scheme linked to it falls back to every job's pay from
- * the next unposted month (`pension`). Bonuses, overtime and hours rows keep
- * their jobId, as in the app.
+ * Remove a job as FinanceContext.removeJob does: its salary, bonus, overtime and
+ * hours rows go too, and an OTP scheme linked to it falls back to every job's pay
+ * from the next unposted month (`pension`).
  */
 export function deleteJob(blob: ExportPayload, args: { id: string }, monthKey = osloMonthKey()): FieldChange[] {
   const jobsBefore = blob.jobs ?? [];
   const salariesBefore = blob.salaries ?? [];
+  const bonusesBefore = blob.bonuses ?? [];
+  const overtimeBefore = blob.overtime ?? [];
   const { list, changes } = removeById(jobsBefore, args.id, 'jobs', 'job');
   blob.jobs = list;
-  const orphans = salariesBefore.filter((s) => s.jobId === args.id);
-  if (orphans.length > 0) {
-    blob.salaries = salariesBefore.filter((s) => s.jobId !== args.id);
-    for (const s of orphans) changes.push(diff(`salaries[${s.id}]`, s, null));
+  const salaries = splitJobRows(salariesBefore, args.id);
+  if (salaries.removed.length > 0) {
+    blob.salaries = salaries.kept;
+    for (const r of salaries.removed) changes.push(diff(`salaries[${r.id}]`, r, null));
+  }
+  const bonuses = splitJobRows(bonusesBefore, args.id);
+  if (bonuses.removed.length > 0) {
+    blob.bonuses = bonuses.kept;
+    for (const r of bonuses.removed) changes.push(diff(`bonuses[${r.id}]`, r, null));
+  }
+  const overtime = splitJobRows(overtimeBefore, args.id);
+  if (overtime.removed.length > 0) {
+    blob.overtime = overtime.kept;
+    for (const r of overtime.removed) changes.push(diff(`overtime[${r.id}]`, r, null));
+  }
+  const hours = splitJobRows(blob.hoursSnapshots ?? [], args.id);
+  if (hours.removed.length > 0) {
+    blob.hoursSnapshots = hours.kept;
+    for (const r of hours.removed) changes.push(diff(`hoursSnapshots[${r.id}]`, r, null));
   }
   const pension = blob.pension;
   if (pension) {
-    const next = pensionAfterJobRemoved(pension, args.id, salariesBefore, jobsBefore, blob.bonuses ?? [], blob.overtime ?? [], monthKey);
+    const next = pensionAfterJobRemoved(pension, args.id, salariesBefore, jobsBefore, bonusesBefore, overtimeBefore, monthKey);
     if (next !== pension) {
       blob.pension = next;
       const keys = [...new Set([...Object.keys(pension), ...Object.keys(next)])] as (keyof Pension)[];

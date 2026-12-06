@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { salaryAt, hoursAt, nominalHourlyRate, WEEKS_PER_MONTH, computeNewGross, priorSalaryForJob, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot } from './salary';
+import { salaryAt, hoursAt, nominalHourlyRate, WEEKS_PER_MONTH, computeNewGross, priorSalaryForJob, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, splitJobRows } from './salary';
 import type { SalaryEntry, JobEntry, HoursSnapshot } from '../context/FinanceContext';
 
 const sal = (id: string, effectiveDate: string, grossAnnual: number, jobId = 'j1'): SalaryEntry => ({
@@ -368,5 +368,19 @@ describe('allSalariedJobsEnded', () => {
   it('is false with no salaries, or before the first salary starts', () => {
     expect(allSalariedJobsEnded([], [], '2026-10')).toBe(false);
     expect(allSalariedJobsEnded([sal('s1', '2027-01', 600_000, 'a')], [jobAt('a', '2027-01', null)], '2026-10')).toBe(false);
+  });
+});
+
+describe('splitJobRows', () => {
+  it("removes job A's rows and keeps job B's and unassigned rows", () => {
+    const rows = [snap('h1', '2026-01', 40, 'A'), snap('h2', '2026-02', 38, 'B'), snap('h3', '2026-03', 37.5), snap('h4', '2026-04', 42, 'A')];
+    const { kept, removed } = splitJobRows(rows, 'A');
+    expect(removed.map(r => r.id)).toEqual(['h1', 'h4']);
+    expect(kept.map(r => r.id)).toEqual(['h2', 'h3']);
+  });
+
+  it('keeps every row when none belong to the job', () => {
+    const rows = [sal('s1', '2020-01', 500000, 'B')];
+    expect(splitJobRows(rows, 'A')).toEqual({ kept: rows, removed: [] });
   });
 });

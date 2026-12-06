@@ -202,6 +202,18 @@ export function jobIdForHoursSnapshot(snapshot: HoursSnapshot, salaries: SalaryE
   return salaryAt(snapshot.periodMonth, salaries)?.jobId || undefined;
 }
 
+/**
+ * Split a job's rows (salaries, bonuses, overtime or hours) from the rest when
+ * the job is deleted: `removed` are the rows linked to `jobId`, which go with
+ * the job; `kept` are other jobs' rows and unassigned rows.
+ */
+export function splitJobRows<T extends { jobId?: string | null }>(rows: T[], jobId: string): { kept: T[]; removed: T[] } {
+  const kept: T[] = [];
+  const removed: T[] = [];
+  for (const row of rows) (row.jobId === jobId ? removed : kept).push(row);
+  return { kept, removed };
+}
+
 /** One month of the salary series, as far as the CPI comparison is concerned. */
 export interface SalaryCpiPoint {
   totalAnnual: number;

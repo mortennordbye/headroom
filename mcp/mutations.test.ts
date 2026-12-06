@@ -961,14 +961,18 @@ const cases: {
     },
   },
   {
-    name: 'delete_job (its salaries go too)',
-    touched: ['jobs', 'salaries'],
+    name: 'delete_job (its salaries, bonuses, overtime and hours go too)',
+    touched: ['jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots'],
     mutate: (b) => deleteJob(b, { id: 'j1' }, JUNE),
-    assertChange: (b) => {
+    assertChange: (b, changes) => {
       expect(b.jobs).toEqual([]);
       expect(b.salaries).toEqual([]);
-      // Bonuses, overtime and hours keep their jobId, as the app does.
-      expect(b.bonuses?.[0].jobId).toBe('j1');
+      expect(b.bonuses).toEqual([]);
+      expect(b.overtime).toEqual([]);
+      expect(b.hoursSnapshots).toEqual([]);
+      expect(changes.map((c) => c.field)).toEqual(
+        expect.arrayContaining(['salaries[sal1]', 'bonuses[b1]', 'overtime[ot1]', 'hoursSnapshots[hs1]']),
+      );
     },
   },
   {
@@ -2004,6 +2008,21 @@ describe('salary page writes mirror the app', () => {
     const changes = deleteJob(b, { id: 'j1' }, JUNE);
     expect(b.pension.otpJobId).toBeUndefined();
     expect(changes.map((c) => c.field)).toContain('pension.otpJobId');
+  });
+
+  it("delete_job keeps another job's rows and unassigned rows", () => {
+    const b = fresh();
+    addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });
+    b.salaries!.push({ id: 'sal2', jobId: 'j2', effectiveDate: '2024-01', grossAnnual: 600000, changeType: 'initial' });
+    b.bonuses!.push({ id: 'b2', date: '2024-03-15', amount: 1000, type: 'annual', jobId: 'j2' }, { id: 'b3', date: '2024-04-15', amount: 2000, type: 'annual' });
+    b.overtime!.push({ id: 'ot2', date: '2024-02-01', hours: 1, amount: 500, jobId: 'j2' }, { id: 'ot3', date: '2024-03-01', hours: 2, amount: 900 });
+    b.hoursSnapshots!.push({ id: 'hs2', periodMonth: '2024-02', actualHoursPerWeek: 38, jobId: 'j2' }, { id: 'hs3', periodMonth: '2024-03', actualHoursPerWeek: 39 });
+    deleteJob(b, { id: 'j1' }, JUNE);
+    expect(b.jobs!.map((j) => j.id)).toEqual(['j2']);
+    expect(b.salaries!.map((r) => r.id)).toEqual(['sal2']);
+    expect(b.bonuses!.map((r) => r.id)).toEqual(['b2', 'b3']);
+    expect(b.overtime!.map((r) => r.id)).toEqual(['ot2', 'ot3']);
+    expect(b.hoursSnapshots!.map((r) => r.id)).toEqual(['hs2', 'hs3']);
   });
 
   it('update_bonus with notes "" removes the notes', () => {
