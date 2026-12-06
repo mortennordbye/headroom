@@ -15,10 +15,12 @@ const LATEST_PAGE = `https://github.com/${REPO}/releases/latest`;
 
 // The cask in mortennordbye/homebrew-tap (.github/workflows/homebrew-tap.yml).
 const CASK = 'headroom-finance';
-const BREW_UPGRADE = `brew upgrade --cask ${CASK}`;
+// Each command refreshes the tap first: brew's own auto-update can be a day old,
+// and an old tap would not know the release this notice is about.
+const BREW_UPGRADE = `brew update && brew upgrade --cask ${CASK}`;
 // The cask has `arch arm: "arm64", intel: "x64"`, so a reinstall with the Apple
 // Silicon brew fetches the arm64 build. Used when an Intel build runs under Rosetta.
-const BREW_REINSTALL = `brew reinstall --cask ${CASK}`;
+const BREW_REINSTALL = `brew update && brew reinstall --cask ${CASK}`;
 // Apple Silicon and Intel Homebrew prefixes, Apple Silicon first. Homebrew keeps
 // a Caskroom entry for every installed cask, so its presence means brew owns the
 // install and a downloaded DMG would only put the app out of step with what brew
@@ -28,7 +30,7 @@ const ARM_BREW_PREFIX = '/opt/homebrew';
 
 // Returns the prefix of the Homebrew that installed the app, or null when brew
 // did not. `exists` is injected (fs.existsSync in main.js) so this stays testable.
-function isHomebrewInstall({ platform, exists }) {
+function homebrewPrefix({ platform, exists }) {
   if (platform !== 'darwin') return null;
   return BREW_PREFIXES.find((prefix) => exists(`${prefix}/Caskroom/${CASK}`)) ?? null;
 }
@@ -77,7 +79,7 @@ module.exports = {
   parseVersion,
   isNewer,
   findUpdate,
-  isHomebrewInstall,
+  homebrewPrefix,
   LATEST_PAGE,
   BREW_UPGRADE,
   BREW_REINSTALL,

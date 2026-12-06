@@ -11,7 +11,7 @@ const fs = require('fs');
 const net = require('net');
 const { fork } = require('child_process');
 const {
-  findUpdate, isHomebrewInstall, LATEST_PAGE, BREW_UPGRADE, BREW_REINSTALL, ARM_BREW_PREFIX,
+  findUpdate, homebrewPrefix, LATEST_PAGE, BREW_UPGRADE, BREW_REINSTALL, ARM_BREW_PREFIX,
 } = require('./update');
 
 const SERVER_ENTRY = path.join(__dirname, 'server', 'index.js');
@@ -161,7 +161,7 @@ async function checkForUpdate() {
   const version = await findUpdate({ currentVersion: current, skippedVersion: readState().skippedVersion ?? null });
   if (!version || !mainWindow || mainWindow.isDestroyed()) return;
   // A brew install is updated through brew, not a fresh download.
-  const brew = isHomebrewInstall({ platform: process.platform, exists: fs.existsSync }) !== null;
+  const brew = homebrewPrefix({ platform: process.platform, exists: fs.existsSync }) !== null;
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'info',
     title: 'Update available',
@@ -189,7 +189,7 @@ async function warnIfTranslated() {
   if (!mainWindow || mainWindow.isDestroyed() || readState().rosettaNoticeDismissed) return false;
   // The Apple Silicon brew fetches the arm64 build on a reinstall. The Intel brew
   // in /usr/local would fetch the Intel build again, so it keeps the download.
-  const brew = isHomebrewInstall({ platform: process.platform, exists: fs.existsSync }) === ARM_BREW_PREFIX;
+  const brew = homebrewPrefix({ platform: process.platform, exists: fs.existsSync }) === ARM_BREW_PREFIX;
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'info',
     title: 'Wrong version for this Mac',
