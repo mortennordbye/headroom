@@ -50,7 +50,7 @@ export function FlexBar({
         {segs.map((s) => (
           <span key={s.key} className="inline-flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-[2px] shrink-0" style={{ background: s.color }} />
-            {s.label} <span className="tabular-nums font-mono font-medium" style={{ color: 'var(--text-1)' }}>{legendFmt(s.value)}</span>
+            {s.label} <span className="tabular-nums font-mono font-medium" style={{ color: s.value < 0 ? 'var(--negative)' : 'var(--text-1)' }}>{legendFmt(s.value)}</span>
           </span>
         ))}
       </div>
