@@ -75,15 +75,19 @@ const KINDS: readonly FlowKind[] = ['in', 'out', 'div'];
 /** Rows sorted by day with the newest MAX_FLOW_ROWS kept, and the newest MAX_FLOW_CANCELLED cancelled keys. */
 export function capAccountFlows(f: AccountFlows): AccountFlows {
   const sorted = [...f.rows].sort((x, y) => x.d.localeCompare(y.d));
-  const newest = sorted.slice(-MAX_FLOW_ROWS);
-  // A move that leaves the deposits unknown is never dropped: without it they would look known.
-  const unknown = sorted.slice(0, sorted.length - newest.length).filter(r => r.u || r.c).slice(-MAX_FLOW_ROWS);
+  // A move with no value is never dropped: without it the deposits would look
+  // known. The oldest other rows make room, so the total stays within the cap.
+  const unknown = sorted.filter(r => r.u).slice(-MAX_FLOW_ROWS);
+  const others = sorted.filter(r => !r.u);
+  const kept = others.slice(Math.max(0, others.length - (MAX_FLOW_ROWS - unknown.length)));
+  const rows = [...unknown, ...kept].sort((x, y) => x.d.localeCompare(y.d));
   // When old rows are dropped, "since {from}" must move with them.
-  const from = newest.length < sorted.length && newest[0].d > f.from ? newest[0].d : f.from;
+  const firstKept = kept.length > 0 ? kept[0].d : undefined;
+  const from = kept.length < others.length && firstKept && firstKept > f.from ? firstKept : f.from;
   return {
     from,
     to: f.to,
-    rows: [...unknown, ...newest],
+    rows,
     // A key starts with its day, so key order is day order.
     cancelled: [...f.cancelled].sort().slice(-MAX_FLOW_CANCELLED),
     ...(f.asOf ? { asOf: f.asOf } : {}),
@@ -218,7 +222,19 @@ export function accountTotals(f: AccountFlows): { deposits: number; withdrawals:
 
 /** True when a kept row moved securities with no value, so the net deposits
  *  are not known. On an aksjesparekonto (`ask`) a move valued at cost counts too. */
-export const depositsUnknown = (f: AccountFlows, ask = false): boolean => f.rows.some(r => r.u === true || (ask && r.c === true));
+export const depositsUnknown = (f: AccountFlows, ask = false): boolean => unknownRows(f, ask).length > 0;
+
+/**
+ * The rows that leave the deposits unknown: every `u` row, and on an
+ * aksjesparekonto the `c` rows of a security and direction whose Kjøpsverdi
+ * does not sum to 0 (a move and its reversal cancel out).
+ */
+function unknownRows(f: AccountFlows, ask: boolean): FlowRow[] {
+  const group = (r: FlowRow) => { const p = r.key.split('|'); return `${r.k}|${p[1] ?? ''}|${p[3] ?? ''}`; };
+  const sums = new Map<string, number>();
+  if (ask) for (const r of f.rows) if (r.c) sums.set(group(r), (sums.get(group(r)) ?? 0) + finite(r.a));
+  return f.rows.filter(r => r.u === true || (ask && r.c === true && Math.abs(sums.get(group(r)) ?? 0) >= 0.005));
+}
 
 /** How many moves unknownMoves names; the rest are counted. */
 export const MAX_UNKNOWN_SHOWN = 3;
@@ -229,7 +245,7 @@ export const MAX_UNKNOWN_SHOWN = 3;
  * The type is read from the row's key (day|type|...), so no other text is stored.
  */
 export function unknownMoves(f: AccountFlows, ask = false): { rows: { d: string; type: string }[]; more: number } {
-  const all = f.rows.filter(r => r.u === true || (ask && r.c === true));
+  const all = unknownRows(f, ask);
   return {
     rows: all.slice(0, MAX_UNKNOWN_SHOWN).map(r => ({ d: r.d, type: r.key.split('|')[1] ?? '' })),
     more: Math.max(0, all.length - MAX_UNKNOWN_SHOWN),

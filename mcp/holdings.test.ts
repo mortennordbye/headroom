@@ -117,16 +117,17 @@ describe('import_holdings: an aksjesparekonto and its transactions', () => {
     '4\t2022-06-01\t11112222\tINNSKUDD\t\t\t99 999,00\tNOK\t2022-06-02',
   ]) };
 
-  it('without transactions the ASK gain is an estimate, and the preview says so and how to fix it', () => {
+  it('without transactions the gain stays as it is, and the preview says how to fix it', () => {
     const b = askBlob();
     const { prev, imp, plan } = prepareHoldingsImport(b, { files: [FUNDS] }, DATE);
-    expect(plan.unknownAsks).toEqual([{ id: '11112222', part: 'estimate', moves: [], moreMoves: 0 }]);
+    expect(plan.gainUnknown).toBe(true);
+    expect(plan.unknownAsks).toEqual([{ id: '11112222', part: 'unknown', moves: [], moreMoves: 0 }]);
     const preview = holdingsImportPreview(b, prev, imp, plan, DATE);
     const gain = preview.changes.find((c) => c.figure === 'assets.unrealizedGain')!;
-    expect(gain).toMatchObject({ to: (169640 + 70200) - (128440 + 52790) });
-    expect(gain.note).toMatch(/estimate.*transactions CSV/);
+    expect(gain).toMatchObject({ to: null });
+    expect(gain.note).toMatch(/whole gain stays as it is.*transactions CSV/);
     applyPreparedImport(b, prev, imp, plan, DATE);
-    expect(b.assets.unrealizedGain).toBe((169640 + 70200) - (128440 + 52790));
+    expect(b.assets.unrealizedGain).toBe(fullFixture().assets.unrealizedGain);
   });
 
   it('a securities move as the cause is named, not a request for the CSV again', () => {

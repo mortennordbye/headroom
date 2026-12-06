@@ -120,7 +120,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
         const acc = imp?.accounts.find(a => a.id === u.id) ?? holdings.accounts.find(a => a.id === u.id) ?? { id: u.id, type: '' };
         const account = accountLabel(acc, m.accountFallback);
         const part = u.part === 'held' ? m.gainAskHeld.replace('{date}', longDate(u.at ?? today))
-          : u.part === 'estimate' ? m.gainAskEstimate : m.gainAskNone;
+          : u.part === 'estimate' ? m.gainAskEstimate : u.moves.length > 0 ? m.gainAskNoCost : m.gainAskUnknown;
         const cause = u.moves.length > 0 ? m.gainAskMoves.replace('{rows}', movesText(u.moves, u.moreMoves)) : importAgain;
         return `${part.replace('{account}', account)} ${cause}`;
       });

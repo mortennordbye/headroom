@@ -698,13 +698,25 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(knownReturn(flows, [{ id: 'none', value: 1, ask: false }])).toBeNull();
   });
 
-  it('capping never drops a move that leaves the deposits unknown', () => {
-    const rows = Array.from({ length: 5001 }, (_, i) => ({ d: '2025-01-01', k: 'in' as const, a: 1, key: `2025-01-01|INNSKUDD|${i}` }));
+  it('capping keeps a move with no value, within the cap, and drops the oldest other rows', () => {
+    const rows = Array.from({ length: 5001 }, (_, i) => ({ d: `2025-01-${String(1 + (i % 28)).padStart(2, '0')}`, k: 'in' as const, a: 1, key: `2025-01-01|INNSKUDD|${i}` }));
     rows[0] = { d: '2000-01-01', k: 'in' as const, a: 0, key: '2000-01-01|INNLEGG VP|', u: true, s: true } as typeof rows[0];
-    const out = sanitizeFlows({ x: { from: '2000-01-01', to: '2025-01-01', rows, cancelled: [] } }).x;
+    rows[1] = { d: '2000-01-02', k: 'in' as const, a: 500, key: '2000-01-02|INNLEGG VP||NO1|', c: true, s: true } as typeof rows[0];
+    const out = sanitizeFlows({ x: { from: '2000-01-01', to: '2025-01-28', rows, cancelled: [] } }).x;
+    expect(out.rows).toHaveLength(5000);
     expect(depositsUnknown(out)).toBe(true);
-    expect(out.rows).toHaveLength(5001);
     expect(unknownMoves(out).rows).toEqual([{ d: '2000-01-01', type: 'INNLEGG VP' }]);
+    // A cost-valued move is not kept past the cap; the period moves forward instead.
+    expect(out.rows.some(r => r.c)).toBe(false);
+    expect(out.from > '2000-01-02').toBe(true);
+  });
+
+  it('cost-valued moves that cancel out do not leave the deposits unknown', () => {
+    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00'), line('INNLEGG VP', '', 'Fond C', 'V2', '-12 000,00'));
+    expect(depositsUnknown(tx.flows, true)).toBe(false);
+    expect(unknownMoves(tx.flows, true)).toEqual({ rows: [], more: 0 });
+    const open = parse(line('INNLEGG VP', '', 'Fond C', 'V1', '12 000,00'), line('INNLEGG VP', '', 'Fond C', 'V2', '-5 000,00'));
+    expect(depositsUnknown(open.flows, true)).toBe(true);
   });
 
   it('the real spelling Verifikationsnummer is part of the match key', () => {

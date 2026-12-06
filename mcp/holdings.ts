@@ -132,7 +132,8 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
       const account = accountLabel(imp.accounts.find((a) => a.id === u.id) ?? prev.accounts.find((a) => a.id === u.id) ?? { id: u.id, type: '' }, fallback);
       const part = u.part === 'held' ? `its part of the gain stays as it was on ${u.at}`
         : u.part === 'estimate' ? 'its part of the gain is an estimate, value minus cost'
-          : 'it is left out of the gain, as neither its deposits nor its cost are known';
+          : u.moves.length > 0 ? 'neither its deposits nor its cost are known, so the whole gain stays as it is'
+            : 'its deposits are unknown, so the whole gain stays as it is';
       const cause = u.moves.length > 0
         ? `Its deposits are unknown because of ${movesText(u.moves, u.moreMoves)}.`
         : 'Its deposits are unknown: import its transactions CSV, exported today and reaching back to when the account was opened, in the same call.';

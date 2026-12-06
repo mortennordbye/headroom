@@ -259,8 +259,8 @@ export interface HoldingsPlan {
    *  of those transactions. Absent period: all from the provider. */
   askDeposits?: number;
   askPeriod?: { from: string; to: string };
-  /** True when the gain is left as it is: every portfolio account is an
-   *  aksjesparekonto left out (see unknownAsks). */
+  /** True when the gain is left as it is: an aksjesparekonto's part can be
+   *  neither held nor estimated (see unknownAsks). */
   gainUnknown?: boolean;
   /** The oldest day of a held part (see unknownAsks). */
   gainKeptFrom?: string;
@@ -276,8 +276,10 @@ export interface HoldingsPlan {
 export interface UnknownAsk {
   id: string;
   /** held: the stored part, as it was on `at`. estimate: value minus the
-   *  holdings' cost. none: left out, with no stored part and no cost. */
-  part: 'held' | 'estimate' | 'none';
+   *  holdings' cost, when a securities move (which no new import can fix)
+   *  leaves the deposits unknown. unknown: neither, so the whole gain is left
+   *  as it is. */
+  part: 'held' | 'estimate' | 'unknown';
   at?: string;
   /** Securities moves that leave the deposits unknown (see unknownMoves); empty
    *  when the cause is missing or stale transactions. */
@@ -318,6 +320,7 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
   { gain: number; parts: Record<string, GainPart>; known: boolean; unknownAsks: UnknownAsk[]; keptFrom?: string; askDeposits?: number; askPeriod?: { from: string; to: string } } {
   let gain = 0;
   let known = false;
+  let blocked = false;
   const parts: [string, GainPart][] = [];
   const unknownAsks: UnknownAsk[] = [];
   let keptFrom: string | undefined;
@@ -352,11 +355,15 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
         add(a.id, s.gain, s.at);
         if (!keptFrom || s.at < keptFrom) keptFrom = s.at;
         unknownAsks.push({ ...why, part: 'held', at: s.at });
-      } else if (hasCostBasis(a)) {
+      } else if (m.rows.length > 0 && hasCostBasis(a)) {
+        // A securities move without its deposit: a new import cannot fix it, so estimate.
         add(a.id, t.gain, at, false);
         unknownAsks.push({ ...why, part: 'estimate' });
       } else {
-        unknownAsks.push({ ...why, part: 'none' });
+        // Missing or stale transactions (an import of the full export fixes
+        // it), or no cost to estimate from: never write a total without this part.
+        unknownAsks.push({ ...why, part: 'unknown' });
+        blocked = true;
       }
       continue;
     }
@@ -367,7 +374,7 @@ function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date:
       ? { from: f.from > askPeriod.from ? f.from : askPeriod.from, to: f.to < askPeriod.to ? f.to : askPeriod.to }
       : { from: f.from, to: f.to };
   }
-  return { gain, parts: Object.fromEntries(parts), known, unknownAsks, keptFrom, askDeposits, askPeriod };
+  return { gain, parts: Object.fromEntries(parts), known: known && !blocked, unknownAsks, keptFrom, askDeposits, askPeriod };
 }
 
 /** Every non-cash holding has a cost of its own (an average price, or a cost
