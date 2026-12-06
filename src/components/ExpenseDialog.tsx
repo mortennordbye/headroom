@@ -59,6 +59,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const invalidTarget = !!debtOptions.find(o => o.v === debtTarget)?.invalid;
   const [category, setCategory] = useState<string>(expense?.category ?? '');
   const [match, setMatch] = useState(expense?.match ?? '');
+  const [rollover, setRollover] = useState(!!expense?.rollover);
   const [advOpen, setAdvOpen] = useState(!!(expense?.category || expense?.match));
   const [error, setError] = useState('');
 
@@ -67,6 +68,8 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
     ...CATEGORIES.filter(c => c.key !== 'income').map(c => ({ value: c.key, label: t.categoryLabels[c.key] })),
   ];
 
+  // Rollover only means something for an envelope (a category or match link).
+  const isEnvelope = isCategoryKey(category) || !!match.trim();
   const typedAmount = parseLocaleNumber(amount);
   const showScope = flow === 'debt' && debtTarget === 'mortgage' && !invalidTarget && debtShare < 1;
   const loanPaydown = scope === 'myShare' && debtShare > 0 ? typedAmount / debtShare : typedAmount;
@@ -92,6 +95,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
       type,
       category: isCategoryKey(category) ? category : undefined,
       match: match.trim() || undefined,
+      rollover: isEnvelope && rollover ? true : undefined,
       destinationKind,
       debtId,
       mortgagePaymentScope: chosenScope === 'myShare' ? 'myShare' : undefined,
@@ -288,6 +292,20 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                 <input className={input} value={match} onChange={e => setMatch(e.target.value)} placeholder={t.budgetPage.matchPatternPlaceholder} />
                 <p className="text-[11px] text-[var(--text-3)] mt-1.5 leading-snug">{t.budgetPage.matchPatternHint}</p>
               </div>
+              {isEnvelope && (
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rollover}
+                    onChange={e => setRollover(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 shrink-0 accent-[var(--forest)] cursor-pointer"
+                  />
+                  <span>
+                    <span className="block text-[12.5px] font-medium text-[var(--text-1)]">{t.expenseDialog.rolloverLabel}</span>
+                    <span className="block text-[11px] text-[var(--text-3)] mt-0.5 leading-snug">{t.expenseDialog.rolloverHint}</span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
         </div>

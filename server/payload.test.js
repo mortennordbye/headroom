@@ -81,4 +81,9 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload(blob({}, [{ id: 'e', movedCharged: { '2026-05': 4500 } }]))).toBe(true);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', movedCharged: { '2026-05': -1 } }]))).toBe(false);
   });
+
+  it("accepts a fixed expense's rollover switch only as a boolean", () => {
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', rollover: true }]))).toBe(true);
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', rollover: 'yes' }]))).toBe(false);
+  });
 });

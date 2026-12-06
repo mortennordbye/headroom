@@ -117,8 +117,6 @@ in git and the CHANGELOG, not here.
   row's `counterpartyAccountNumber` (captured since #358); that match needs no name or amount
   heuristics. **Where**: `src/lib/savingsMatch.ts`, `src/context/FinanceContext.tsx` (`Saving`),
   `src/lib/transfers.ts` (`normalizeAccountNumber`).
-- **Cross-month envelope rollover.** Unused envelope room doesn't carry over. **Where**:
-  `src/lib/envelopes.ts`, `src/context/FinanceContext.tsx`.
 
 ## Balances, history and provenance
 

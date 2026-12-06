@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
+import type { BalanceSnapshot, DailyTransaction, FixedExpense } from '../context/FinanceContext';
+import { recordedFixedExpenses } from './snapshots';
+import { addMonthsKey } from './date';
 import {
   reconcile, createEnvelopeLedger, runningEnvelopeBalance,
-  discretionarySpendForMonth,
+  discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, shareEnvelopeRollover,
   suggestCategoryForExpenseName, suggestEnvelopeLinks, NEAR_THRESHOLD,
 } from './envelopes';
 
@@ -391,5 +393,157 @@ describe('pattern (match) envelopes', () => {
     );
     expect(r.byExpenseId.get('mat')?.actual).toBe(800);
     expect(r.byCategory.get('groceries')?.budgeted).toBe(5000);
+  });
+});
+
+describe('envelope rollover (envelopeCarryIn)', () => {
+  // Same id every month, as a snapshot copies the live row.
+  const mat = (over: Partial<FixedExpense> = {}) => fe({ id: 'mat', name: 'Mat', amount: 6000, category: 'groceries', ...over });
+  const recorded = (byMonth: Record<string, FixedExpense[]>) => (m: string) => byMonth[m];
+  const groceries = (date: string, amount: number) => tx({ date, amount, category: 'groceries' });
+
+  it('carries nothing and changes nothing while rollover is off', () => {
+    const txs = [groceries('2026-06-10', 4000), groceries('2026-07-10', 7000)];
+    const fixed = [mat()];
+    const carry = envelopeCarryIn(txs, fixed, '2026-07', recorded({ '2026-06': fixed, '2026-07': fixed })).carry;
+    expect(carry.size).toBe(0);
+    expect(reconcile(fixed, txs, '2026-07', carry)).toEqual(reconcile(fixed, txs, '2026-07'));
+    expect(discretionarySpendForMonth(txs, fixed, '2026-07', carry)).toBe(discretionarySpendForMonth(txs, fixed, '2026-07'));
+    expect(reconcile(fixed, txs, '2026-07').byCategory.get('groceries')?.carried).toBe(0);
+  });
+
+  it('adds last month\'s unused room to this month and lets it cover spend', () => {
+    const txs = [groceries('2026-06-10', 4000), groceries('2026-07-10', 7000)];
+    const fixed = [mat({ rollover: true })];
+    const carry = envelopeCarryIn(txs, fixed, '2026-07', recorded({ '2026-06': fixed })).carry;
+    expect(carry.get('groceries')).toBe(2000);
+    const r = reconcile(fixed, txs, '2026-07', carry);
+    expect(r.byCategory.get('groceries')).toMatchObject({
+      budgeted: 6000, carried: 2000, actual: 7000, remaining: 1000, overspent: 0, unused: 1000, status: 'near',
+    });
+    expect(r.budgetByKey.get('groceries')).toBe(8000);
+    // The 1000 over the budget is covered by the carried room, so it is no discretionary spend.
+    expect(discretionarySpendForMonth(txs, fixed, '2026-07')).toBe(1000);
+    expect(discretionarySpendForMonth(txs, fixed, '2026-07', carry)).toBe(0);
+  });
+
+  it('does not carry overspending as a negative (it already spilled into that month)', () => {
+    const txs = [groceries('2026-06-10', 7500)];
+    const fixed = [mat({ rollover: true })];
+    const carry = envelopeCarryIn(txs, fixed, '2026-07', recorded({ '2026-06': fixed })).carry;
+    expect(carry.size).toBe(0);
+    expect(reconcile(fixed, txs, '2026-07', carry).byCategory.get('groceries')).toMatchObject({ carried: 0, remaining: 6000 });
+    // June itself: the 1500 over was June's discretionary spend.
+    expect(discretionarySpendForMonth(txs, fixed, '2026-06')).toBe(1500);
+  });
+
+  it('chains through recorded months: carried room that stays unused carries again', () => {
+    const fixed = [mat({ rollover: true })];
+    const txs = [groceries('2026-05-10', 5000), groceries('2026-06-10', 4000)];
+    // May carried nothing in (April has no record): 1000 left. June: 6000 + 1000 − 4000 = 3000.
+    const carry = envelopeCarryIn(txs, fixed, '2026-07', recorded({ '2026-05': fixed, '2026-06': fixed })).carry;
+    expect(carry.get('groceries')).toBe(3000);
+  });
+
+  it('stops at a month without a snapshot', () => {
+    const fixed = [mat({ rollover: true })];
+    const txs = [groceries('2026-05-10', 1000)];
+    // June is not recorded, so neither June nor May carries into July.
+    expect(envelopeCarryIn(txs, fixed, '2026-07', recorded({ '2026-05': fixed })).carry.size).toBe(0);
+    // August reads July (recorded) but May's leftover does not jump the gap.
+    const aug = envelopeCarryIn(txs, fixed, '2026-08', recorded({ '2026-05': fixed, '2026-07': fixed })).carry;
+    expect(aug.get('groceries')).toBe(6000);
+  });
+
+  it('carries nothing into the first recorded month', () => {
+    const fixed = [mat({ rollover: true })];
+    expect(envelopeCarryIn([], fixed, '2026-07', recorded({})).carry.size).toBe(0);
+  });
+
+  it('lets the receiving month decide, so a switch turned on today brings last month in', () => {
+    const txs = [groceries('2026-06-10', 4000)];
+    const carry = envelopeCarryIn(txs, [mat({ rollover: true })], '2026-07', recorded({ '2026-06': [mat()] })).carry;
+    expect(carry.get('groceries')).toBe(2000);
+  });
+
+  it('carries a pattern envelope by its own key', () => {
+    const ruter = fe({ id: 'r', name: 'Ruter', amount: 900, match: 'ruter', rollover: true });
+    const txs = [tx({ date: '2026-06-03', amount: 600, merchant: 'Ruter', category: 'transport' })];
+    const carry = envelopeCarryIn(txs, [ruter], '2026-07', recorded({ '2026-06': [ruter] })).carry;
+    expect(carry.get('exp:r')).toBe(300);
+    expect(reconcile([ruter], txs, '2026-07', carry).byExpenseId.get('r')).toMatchObject({ carried: 300, remaining: 1200 });
+  });
+
+  it('never lets a NaN amount or carry leak into the room', () => {
+    const fixed = [mat({ rollover: true })];
+    const carry = envelopeCarryIn([groceries('2026-06-10', NaN)], fixed, '2026-07', recorded({ '2026-06': fixed })).carry;
+    expect(carry.size).toBe(0);
+    const r = reconcile(fixed, [], '2026-07', new Map([['groceries', NaN]]));
+    expect(r.byCategory.get('groceries')).toMatchObject({ carried: 0, remaining: 6000 });
+    expect(reconcile(fixed, [], '2026-07', new Map([['groceries', -500]])).byCategory.get('groceries')?.carried).toBe(0);
+  });
+});
+
+describe('envelope rollover with the real month records', () => {
+  const mat = fe({ id: 'mat', name: 'Mat', amount: 6000, category: 'groceries', rollover: true });
+  const snapshots = { '2026-06': { fixedExpenses: [mat] } } as unknown as Record<string, BalanceSnapshot>;
+  const recorded = (m: string) => recordedFixedExpenses(snapshots, m, '2026-07');
+  const txs = [tx({ date: '2026-06-10', amount: 4000, category: 'groceries' }), tx({ date: '2026-07-03', amount: 1000, category: 'groceries' })];
+
+  it('carries into the current month from the finished month before', () => {
+    expect(envelopeCarryIn(txs, [mat], '2026-07', recorded).carry.get('groceries')).toBe(2000);
+  });
+
+  it('carries nothing into next month: the current month is not over', () => {
+    const next = envelopeCarryIn(txs, [mat], '2026-08', recorded);
+    expect(next.carry.size).toBe(0);
+    expect(next.prevRec).toBeUndefined();
+  });
+
+  it('gives back the month before reconciled, for "vs last month"', () => {
+    const r = envelopeCarryIn(txs, [mat], '2026-07', recorded);
+    expect(r.prevRec?.byCategory.get('groceries')).toMatchObject({ actual: 4000, carried: 0 });
+    expect(discretionarySpendFromReconciliation(r.prevRec!, txs, '2026-06'))
+      .toBe(discretionarySpendForMonth(txs, [mat], '2026-06', r.prevCarry));
+  });
+
+  it('stays fast: 60 recorded months and 24 000 transactions', () => {
+    const lists: Record<string, FixedExpense[]> = {};
+    const many: DailyTransaction[] = [];
+    let month = '2021-07';
+    for (let i = 0; i < 60; i++) {
+      lists[month] = [mat, fe({ id: 'ruter', amount: 2000, match: 'ruter', rollover: true }), fe({ id: 'rent', amount: 12000 })];
+      for (let d = 0; d < 400; d++) {
+        many.push(tx({ id: `${month}-${d}`, date: `${month}-${String((d % 28) + 1).padStart(2, '0')}`, amount: 13, category: d % 2 ? 'groceries' : 'dining', merchant: d % 5 ? 'Rema' : 'Ruter' }));
+      }
+      month = addMonthsKey(month, 1);
+    }
+    const started = performance.now();
+    const r = envelopeCarryIn(many, lists[addMonthsKey(month, -1)], month, (m) => lists[m]);
+    const ms = performance.now() - started;
+    expect(r.carry.size).toBe(2);
+    // About 10 ms on a laptop; the bound only catches a return to per-month scans.
+    expect(ms).toBeLessThan(200);
+  });
+});
+
+describe('shareEnvelopeRollover', () => {
+  it('gives every expense in the same category envelope the switch of the one saved', () => {
+    const list = [
+      fe({ id: 'a', category: 'groceries', rollover: true }),
+      fe({ id: 'b', category: 'groceries' }),
+      fe({ id: 'c', category: 'dining' }),
+      fe({ id: 'd', category: 'groceries', match: 'rema' }),
+    ];
+    const out = shareEnvelopeRollover(list, 'a');
+    expect(out.map((e) => !!e.rollover)).toEqual([true, true, false, false]);
+    const off = shareEnvelopeRollover(out.map((e) => (e.id === 'b' ? { ...e, rollover: undefined } : e)), 'b');
+    expect(off.find((e) => e.id === 'a')).not.toHaveProperty('rollover');
+  });
+
+  it('returns the same list when nothing changes or the expense is a pattern envelope', () => {
+    const list = [fe({ id: 'a', category: 'groceries' }), fe({ id: 'b', category: 'groceries' }), fe({ id: 'p', match: 'x', rollover: true })];
+    expect(shareEnvelopeRollover(list, 'a')).toBe(list);
+    expect(shareEnvelopeRollover(list, 'p')).toBe(list);
   });
 });

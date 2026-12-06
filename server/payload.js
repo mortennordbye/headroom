@@ -42,6 +42,9 @@ function isValidFinancePayload(body) {
     // Optional per expense: what a loan expense moved in months whose interest was paid.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.movedCharged === undefined
       || isUncoveredMonths(e.movedCharged)) &&
+    // Optional per expense: envelope rollover switch.
+    body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.rollover === undefined
+      || typeof e.rollover === 'boolean') &&
     Array.isArray(body.dailyTransactions) &&
     (body.deletedBankTombstones === undefined || (
       Array.isArray(body.deletedBankTombstones)
