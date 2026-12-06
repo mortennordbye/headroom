@@ -426,6 +426,8 @@ export interface PaySide {
   left: number;
   /** Salary per 100 kr the client pays for you. */
   per100: number;
+  /** Pay, employer's tax and what is left, per 100 kr the client pays for you (each at least 0). */
+  split: { pay: number; aga: number; left: number };
 }
 
 export interface PayComparison {
@@ -435,7 +437,8 @@ export interface PayComparison {
   billedPerHour: number;
   now: PaySide;
   target: PaySide | null;
-  change: { salary: number; cost: number; hours: number; weeks: number; sharePct: number } | null;
+  /** salaryPct: the target salary against today's, in % (0 when there is no salary today). */
+  change: { salary: number; salaryPct: number; cost: number; hours: number; weeks: number; sharePct: number } | null;
   /** What you have billed so far this year, from the months on assignment. */
   billedSoFar: number | null;
 }
@@ -457,7 +460,13 @@ export function payComparison(
   const side = (gross: number): PaySide => {
     const y = gross === atNow.gross ? atNow : youEconomics(model, ctx, r, gross, atNow);
     const p = personCostParts(y.gross, ctx);
-    return { gross: y.gross, pay: p.gross + p.holiday + p.pension, aga: p.aga, cost: y.ownCost, left: y.revenue - y.ownCost, per100: y.salarySharePct };
+    const pay = p.gross + p.holiday + p.pension;
+    const left = y.revenue - y.ownCost;
+    const per100 = (v: number) => div(Math.max(0, v), revenue) * 100;
+    return {
+      gross: y.gross, pay, aga: p.aga, cost: y.ownCost, left, per100: y.salarySharePct,
+      split: { pay: per100(pay), aga: per100(p.aga), left: per100(left) },
+    };
   };
   const now = side(atNow.gross);
   const t = model.salaryTarget;
@@ -465,7 +474,8 @@ export function payComparison(
   const change = target ? (() => {
     const cost = target.cost - now.cost;
     const h = div(cost, billedPerHour);
-    return { salary: target.gross - now.gross, cost, hours: h, weeks: div(h, ctx.hoursPerDay * 5), sharePct: div(cost, revenue) * 100 };
+    const salaryPct = now.gross > 0 ? (target.gross / now.gross - 1) * 100 : 0;
+    return { salary: target.gross - now.gross, salaryPct, cost, hours: h, weeks: div(h, ctx.hoursPerDay * 5), sharePct: div(cost, revenue) * 100 };
   })() : null;
   const months = t?.monthsOnAssignment;
   return { revenue, hours, billedPerHour, now, target, change, billedSoFar: months != null ? revenue * months / 12 : null };

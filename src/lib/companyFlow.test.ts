@@ -299,6 +299,42 @@ describe('payComparison', () => {
     expect(p.target!.per100).toBeCloseTo(youEconomics(m, ctx, r, 868_000).salarySharePct, 9);
   });
 
+  it('gives the salary change in % and splits each 100 kr the client pays', () => {
+    const m = model({ salaryTarget: { gross: 868_000 } });
+    const p = payComparison(m, ctx, calcCompany(m, ctx));
+    expect(p.change!.salaryPct).toBeCloseTo((868_000 / 768_000 - 1) * 100, 9);
+    for (const s of [p.now, p.target!]) {
+      expect(s.split.pay).toBeCloseTo(s.pay / p.revenue * 100, 9);
+      expect(s.split.aga).toBeCloseTo(s.aga / p.revenue * 100, 9);
+      expect(s.split.left).toBeCloseTo(s.left / p.revenue * 100, 9);
+      expect(s.split.pay + s.split.aga + s.split.left).toBeCloseTo(100, 6);
+    }
+    const down = model({ salaryTarget: { gross: 691_200 } });
+    expect(payComparison(down, ctx, calcCompany(down, ctx)).change!.salaryPct).toBeCloseTo(-10, 9);
+  });
+
+  it('shows no loss below 0 kr in the split', () => {
+    // A salary far above what the client pays leaves less than nothing; the split shows 0 for it.
+    const m = model({ salaryTarget: { gross: 50_000_000 } });
+    const p = payComparison(m, ctx, calcCompany(m, ctx));
+    expect(p.target!.left).toBeLessThan(0);
+    expect(p.target!.split.left).toBe(0);
+  });
+
+  it('stays finite with no salary today and with no revenue', () => {
+    const noSalary = { ...ctx, ownGross: 0 };
+    const m = model({ salaryTarget: { gross: 868_000 } });
+    const p = payComparison(m, noSalary, calcCompany(m, noSalary));
+    expect(p.now.gross).toBe(0);
+    expect(p.change!.salaryPct).toBe(0);
+
+    const idle = model({ groups: [], selfGroupId: null, salaryTarget: { gross: 868_000 } });
+    const q = payComparison(idle, ctx, calcCompany(idle, ctx));
+    expect(q.revenue).toBe(0);
+    for (const s of [q.now, q.target!]) expect(Object.values(s.split)).toEqual([0, 0, 0]);
+    expect(Object.values(q.change!).every(Number.isFinite)).toBe(true);
+  });
+
   it('has no target and no "so far" without them', () => {
     const p = payComparison(model(), ctx, calcCompany(model(), ctx));
     expect(p.target).toBeNull();

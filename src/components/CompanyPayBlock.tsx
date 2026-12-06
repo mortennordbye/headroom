@@ -59,11 +59,11 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
 
   const per100 = (s: PaySide) => f.nf(s.per100, 1);
   const bar = (s: PaySide) => [
-    { key: 'pay', label: c.payBarPay, value: p.revenue > 0 ? Math.max(0, s.pay) / p.revenue * 100 : 0, color: 'var(--teal)', hint: c.payBarPayHint },
-    { key: 'aga', label: c.payBarAga, value: p.revenue > 0 ? Math.max(0, s.aga) / p.revenue * 100 : 0, color: 'var(--rust)', hint: c.payBarAga },
-    { key: 'left', label: c.payBarLeft, value: p.revenue > 0 ? Math.max(0, s.left) / p.revenue * 100 : 0, color: 'var(--forest-light)', hint: c.payBarLeftHint },
+    { key: 'pay', label: c.payBarPay, value: s.split.pay, color: 'var(--teal)', hint: c.payBarPayHint },
+    { key: 'aga', label: c.payBarAga, value: s.split.aga, color: 'var(--rust)', hint: c.payBarAga },
+    { key: 'left', label: c.payBarLeft, value: s.split.left, color: 'var(--forest-light)', hint: c.payBarLeftHint },
   ];
-  const up = p.target && p.now.gross > 0 ? (p.target.gross / p.now.gross - 1) * 100 : 0;
+  const up = p.change?.salaryPct ?? 0;
 
   return (
     <div className="space-y-6">

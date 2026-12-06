@@ -24,6 +24,14 @@ export interface TaxParams {
   personfradrag: number;
   /** Trinnskatt brackets (NOK lower bound, rate). */
   trinnskatt: Array<{ from: number; rate: number }>;
+  /**
+   * Upward adjustment factor (oppjusteringsfaktor) for dividends paid to a
+   * person: the dividend is multiplied by it and taxed at `skattAlminneligRate`.
+   * Source: Skatteetaten, faktor for oppjustering av gevinst/tap eller utbytte
+   * på aksjer
+   * (https://www.skatteetaten.no/en/rates/factor-for-upward-adjustment-of-gainloss-or-dividend-on-shares/).
+   */
+  dividendUpwardFactor: number;
 }
 
 export const TAX_PARAMS: Record<number, TaxParams> = {
@@ -42,6 +50,7 @@ export const TAX_PARAMS: Record<number, TaxParams> = {
       { from: 942_400,    rate: 0.167  },
       { from: 1_410_750,  rate: 0.177  },
     ],
+    dividendUpwardFactor: 1.72,
   },
   // Skatteetaten, Forskuddsutskrivingen 2026 (final adopted figures).
   2026: {
@@ -59,6 +68,7 @@ export const TAX_PARAMS: Record<number, TaxParams> = {
       { from: 980_100,    rate: 0.168  },
       { from: 1_467_200,  rate: 0.178  },
     ],
+    dividendUpwardFactor: 1.72,
   },
 };
 
