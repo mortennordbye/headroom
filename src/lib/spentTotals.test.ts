@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sumLedgerSpent, sumDiscretionarySpent } from './spentTotals';
+import { sumLedgerSpent, sumDiscretionarySpent, endPeriodBalance } from './spentTotals';
 
 const days = [
   { spent: 500, discretionary: 200 }, // 300 envelope-covered
@@ -19,5 +19,19 @@ describe('spentTotals', () => {
   it('both are 0 on an empty month', () => {
     expect(sumLedgerSpent([])).toBe(0);
     expect(sumDiscretionarySpent([])).toBe(0);
+  });
+});
+
+describe('endPeriodBalance', () => {
+  it('is the last day\'s balance', () => {
+    expect(endPeriodBalance([{ balance: 100 }, { balance: -40 }])).toBe(-40);
+  });
+
+  it('is 0 with no days, as the running balance opens at 0', () => {
+    expect(endPeriodBalance([])).toBe(0);
+  });
+
+  it('is 0 when the last balance is not a finite number', () => {
+    expect(endPeriodBalance([{ balance: NaN }])).toBe(0);
   });
 });

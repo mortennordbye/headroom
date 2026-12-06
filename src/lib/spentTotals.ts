@@ -21,3 +21,13 @@ export function sumLedgerSpent(days: SpendDay[]): number {
 export function sumDiscretionarySpent(days: SpendDay[]): number {
   return days.reduce((sum, d) => sum + d.discretionary, 0);
 }
+
+/**
+ * The running balance at the end of the period: the last day's balance. The
+ * running balance opens at 0 (see `runningEnvelopeBalance`), so a period with no
+ * days, or a non-finite last balance, ends at 0.
+ */
+export function endPeriodBalance(days: Pick<DailyDataEntry, 'balance'>[]): number {
+  const last = days[days.length - 1]?.balance;
+  return Number.isFinite(last) ? last : 0;
+}

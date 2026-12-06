@@ -137,12 +137,6 @@ in git and the CHANGELOG, not here.
   sample with refund lines. **Unblock**: such a sample. **Where**:
   `src/lib/payslip/parseVismaPayslip.ts`.
 
-- **Two small transaction-log issues from the #443 review.** (1) With no days in `dailyData`
-  the end-of-period balance shows 0 in the negative colour (`undefined >= 0`), at both footers.
-  (2) CSV export revokes the blob URL right after `a.click()`, which some browsers may do before
-  the download starts. **Why deferred**: a month always has days, and the download works in the
-  browsers tested; neither was reproduced. **Unblock**: a report of either, or the next change
-  to the log. **Where**: the footers and `exportCSV` in `src/pages/budget/TransactionLog.tsx`.
 - **`BudgetPage.tsx` is still about 1,200 lines.** The transaction log moved to
   `src/pages/budget/TransactionLog.tsx`; the fixed-expenses card (`renderGroup`) and the savings
   card (`renderSavings`) are the next candidates. **Why deferred**: they share the expense and

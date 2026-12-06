@@ -38,7 +38,7 @@ import { netWorthSeriesFrom } from '../lib/netWorth';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { sumSavings } from '../lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
-import { sumDiscretionarySpent } from '../lib/spentTotals';
+import { sumDiscretionarySpent, endPeriodBalance } from '../lib/spentTotals';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct } from '../lib/income';
 import { categoryMoM } from '../lib/categoryStats';
@@ -117,10 +117,10 @@ const DashboardPage: React.FC = () => {
   // otherwise the enveloped amount would be double-counted here. (The Budget
   // ledger deliberately uses the raw total instead — see src/lib/spentTotals.ts.)
   const totalSpent = sumDiscretionarySpent(dailyData);
-  const monthEndSurplus = dailyData[dailyData.length - 1]?.balance ?? 0;
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const todayEntry = dailyData.find(d => d.dateStr === todayStr);
-  const todayBalance = todayEntry?.balance ?? monthEndSurplus;
+  // Same finite guard as the month end: a day outside this month falls back to it.
+  const todayBalance = endPeriodBalance(todayEntry ? [todayEntry] : dailyData);
 
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
