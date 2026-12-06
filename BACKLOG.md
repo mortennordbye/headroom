@@ -58,42 +58,6 @@ in git and the CHANGELOG, not here.
   the job link should narrow fixed pay (it would zero the base after a job change unless
   relinked). **Where**: `otpCountedPay` and `otpPensionableIncome` in `src/lib/pension.ts`,
   `src/pages/PensionPage.tsx`, `pensionSummary` in `mcp/derive.ts`.
-- **OTP owed share capped at the new share.** The OTP posted record (`otpBonusPostedByYear`)
-  never goes below 0, so a rebase after a settings change can only carry an owed share as far
-  as the new settings' share to date reaches. A late entry followed by a relink or a dropped
-  kind before the next post under-posts: relinking from job A to job B posts 2 500 of the 5 000
-  a late A bonus owed. Deferred to keep the setting-change rebase small. **Unblock**: allow a
-  negative record, or keep the owed share in a separate carry field that the next posting pays
-  out. **Where**: `changeOtpScheme` in `src/lib/pensionAccrual.ts`.
-- **OTP bonus room moves with a salary change.** The bonus and overtime share to date is taken
-  on the current fixed pay, so near 12G a salary change changes the room retroactively: going
-  from 1.5M to 1.4M back-posts about 6 000 of bonus share for months already posted. Predates
-  the overtime and job-link work. **Unblock**: rebase `otpBonusPostedByYear` when fixed pay
-  changes, as `changeOtpScheme` does for the base settings, or price each month on the pay of
-  that month. **Where**: `otpBonusShareToDate` in `src/lib/pension.ts`, `otpBonusDue` and
-  `pensionAccrualRules` in `src/lib/pensionAccrual.ts`.
-- **An OTP catch-up across two year changes skips the year between.** The bonus record keeps only
-  this year and last year, so a catch-up from 2025-10 opened in 2027-02 never settles the 2026
-  bonus share, with confirm or decline. Found while checking the declined catch-up. **Why
-  deferred**: rare (the app must be closed for over a year) and it changes posted pension figures.
-  **Unblock**: let `otpBonusDue` walk every year from the last posted month to now, count the years
-  between as tracked from the stamp, and let `addOtpBonusPosted` record them too. **Where**:
-  `otpBonusDue` and `addOtpBonusPosted` in `src/lib/pensionAccrual.ts`, `stampPension` in
-  `src/lib/automationPlan.ts`.
-- **Deleting a job's bonuses holds back later OTP bonus posts.** `otpBonusPostedByYear` keeps the
-  OTP share already posted for the deleted job's bonuses and overtime, so the remaining jobs' later
-  bonuses this year post nothing until their share passes it. The same happens when one bonus is
-  deleted (documented in `pensionAccrual.ts`). **Why deferred**: found in review of the job-delete
-  cascade; the fix changes guarded pension maths. **Unblock**: when counted bonus or overtime rows
-  are deleted, rebase the record as `changeOtpScheme` does (new share minus the owed part of the old
-  share), with a test. **Where**: `removeJob` in `src/context/FinanceContext.tsx`, `deleteJob` in
-  `mcp/mutations.ts`, `otpBonusDue` and `changeOtpScheme` in `src/lib/pensionAccrual.ts`.
-- **OTP rate change mid-year is not rebased.** Changing `otpEmployerPct` or `otpEmployeePct`
-  changes every year's bonus share to date, so the record no longer matches what was posted and
-  the next posting back-posts or holds back the difference. Predates the overtime and job-link
-  work. **Unblock**: run the same rebase as `changeOtpScheme` when the rate changes. **Where**:
-  `changeOtpScheme` in `src/lib/pensionAccrual.ts`, the rate sliders in
-  `src/pages/PensionPage.tsx`.
 - **Not audited yet**: bank import and categorisation.
 
 - **Parental leave without full pay leaves out holiday pay.** With "full lønn" off, the company

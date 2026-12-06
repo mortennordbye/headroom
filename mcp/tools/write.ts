@@ -15,6 +15,7 @@ import {
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
+import { makeId } from '../../src/lib/savingsMigration';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
   CATEGORY_KEYS,
@@ -1242,7 +1243,8 @@ export function registerWriteTools(server: McpServer) {
       },
       annotations: { title: 'Add a bonus', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
-    (args) => run((blob) => addBonus(blob, { id: crypto.randomUUID(), ...args })),
+    // An app-made id holds the time the row was made, which the OTP record reads (pensionAccrual otpRecordOf).
+    (args) => run((blob) => addBonus(blob, { id: makeId('bon'), ...args })),
   );
 
   // ── Salary page: jobs, salary rows, tax card, payday, payslips ────────────
@@ -1303,7 +1305,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Delete a job',
       description:
         `Delete a job (${jobIdHelp}) as the Salary page does: its salary entries, bonuses, overtime and hours rows are deleted too, and an OTP pension scheme linked to the job falls back to the pay of every job from the next unposted month. ` +
-        'Unassigned rows and other jobs\' rows stay. OTP already posted for the deleted bonuses is not taken back, so it holds back the OTP share of later bonuses this year until they pass it. To record that you left a job, use update_job with endDate instead.',
+        'Unassigned rows and other jobs\' rows stay. OTP already posted for the deleted bonuses and overtime stays in the balance, and the OTP share of the remaining pay still posts in full. To record that you left a job, use update_job with endDate instead.',
       inputSchema: { id: z.string().min(1).describe(jobIdHelp) },
       annotations: { title: 'Delete a job', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1344,7 +1346,8 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update a bonus',
       description:
-        'Change a bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses for older years). Only given fields change. Set jobId to assign an unassigned bonus to a job.',
+        'Change a bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses for older years). Only given fields change. Set jobId to assign an unassigned bonus to a job. ' +
+        'OTP already posted for it is not taken back when it is edited down, and holds back no other pay. Edited up, only the extra pay posts, within the 12G room left for the year; a new date or job does not make it post again.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
@@ -1363,7 +1366,9 @@ export function registerWriteTools(server: McpServer) {
     'delete_bonus',
     {
       title: 'Delete a bonus',
-      description: 'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses).',
+      description:
+        'Delete one bonus (id from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses). ' +
+        'OTP already posted for it stays in the balance and holds back no other pay. A row typed in again with the same date, job and type takes over what was posted for it (a smaller row only its part), so it does not post twice.',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete a bonus', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1389,7 +1394,7 @@ export function registerWriteTools(server: McpServer) {
       },
       annotations: { title: 'Add overtime', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
-    (args) => run((blob) => addOvertime(blob, { id: crypto.randomUUID(), ...args })),
+    (args) => run((blob) => addOvertime(blob, { id: makeId('ot'), ...args })),
   );
 
   server.registerTool(
@@ -1397,7 +1402,8 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update overtime',
       description:
-        'Change an overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime for older years). Only given fields change. Set jobId to assign an unassigned row to a job.',
+        'Change an overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime for older years). Only given fields change. Set jobId to assign an unassigned row to a job. ' +
+        'OTP already posted for it is not taken back when it is edited down, and holds back no other pay. Edited up, only the extra pay posts, within the 12G room left for the year; a new date or job does not make it post again.',
       inputSchema: {
         id: z.string().min(1),
         date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'."),
@@ -1416,7 +1422,9 @@ export function registerWriteTools(server: McpServer) {
     'delete_overtime',
     {
       title: 'Delete overtime',
-      description: 'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime).',
+      description:
+        'Delete one overtime row (id from get_salary_and_tax overtimeThisYear, or get_raw_data overtime). ' +
+        'OTP already posted for it stays in the balance and holds back no other pay. A row typed in again with the same date and job takes over what was posted for it (a smaller row only its part), so it does not post twice.',
       inputSchema: { id: z.string().min(1) },
       annotations: { title: 'Delete overtime', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1549,7 +1557,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update the pension settings',
       description:
         'Change what the Pension page can edit. Only given fields change; ranges are the page\'s own. The current values are in get_pension settings. ' +
-        'Rates are percent (5 = 5 %). Changing which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page. ' +
+        'Rates are percent (5 = 5 %). Changing the OTP rates or which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page: bonus and overtime OTP already posted is neither posted again nor held back. ' +
         'Switching an auto-post on starts from this month: the first contribution posts next month and the months it was off are not caught up; it is refused when there is nothing to post (see get_pension autoPost). Switching it off keeps the balances. ' +
         'Order in one call: plain fields (rates included), then the OTP base, then the auto-posts. So a rebase in the same call uses the new rates, and a new IPS contribution and ipsAutoPost can go together. ' +
         'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused while an automatic posting is due this month or a pension catch-up question waits: call run_monthly_work (and answer_catch_up) first. Balances, ages, folketrygd and the other fields are always allowed.',
