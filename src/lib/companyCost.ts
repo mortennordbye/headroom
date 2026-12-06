@@ -17,7 +17,8 @@
  * The pool is not clamped; it can be below 0.
  *
  * Parental leave: FTE on leave bill nothing and count as heads. One leave FTE
- * stands for one person on leave for the whole year. With full pay the company
+ * stands for one parent on leave for the whole year, who takes the first 12
+ * weeks of the foreldrepenger period (the only weeks with holiday pay). With full pay the company
  * pays the full person cost at your group's salary (holiday pay included, as the
  * salary is arbeidsvederlag), and NAV refunds the salary up to 6G and the
  * holiday pay on that refund for the first 12 weeks: cost per FTE = person cost
@@ -333,7 +334,9 @@ export const leaveRefundCap = (year: number) => 6 * folketrygdParamsFor(year).gr
  * to the employer (nav.no/arbeidsgiver/feriepenger). 15 weeks at 80 % is the same
  * amount as 12 weeks at 100 %, so the coverage choice does not change it. NAV
  * counts 260 benefit days a year, so 12 weeks (60 days) = 12/52 of the yearly
- * benefit. Not modelled: the extra 2.3 points for an employee over 60.
+ * benefit. The weeks are the first 12 of the whole foreldrepenger period, so
+ * this assumes each leave FTE is one parent who takes them; two parents who
+ * share 1 FTE do not get a second 12-week refund. Not modelled: the extra 2.3 points for an employee over 60.
  */
 export const LEAVE_HOLIDAY_PAY_PCT = 10.2;
 export const LEAVE_HOLIDAY_PAY_WEEKS = 12;

@@ -146,12 +146,15 @@ export function companyFlow(model: CompanyModel, ctx: CompanyContext, r: Company
     aga += p.aga * g.count;
   }
   // Leave with full pay: the company pays the person and NAV refunds the salary up to 6G
-  // and the holiday pay on that refund for 12 weeks.
+  // and the holiday pay on that refund for 12 weeks. The refund comes off the pay first,
+  // then holiday pay and pension, then AGA, so no part goes below 0 (the leave cost is ≥ 0).
   if (r.leave.count > 0 && r.leave.costPerFte > 0) {
     const p = personCostParts(r.leave.gross, ctx);
-    supportPay += (p.gross - r.leave.refundPerFte) * r.leave.count;
-    holidayPension += (p.holiday + p.pension - r.leave.holidayRefundPerFte) * r.leave.count;
-    aga += p.aga * r.leave.count;
+    let navLeft = (r.leave.refundPerFte + r.leave.holidayRefundPerFte) * r.leave.count;
+    const afterNav = (v: number) => { const t = Math.min(v, navLeft); navLeft -= t; return v - t; };
+    supportPay += afterNav(p.gross * r.leave.count);
+    holidayPension += afterNav((p.holiday + p.pension) * r.leave.count);
+    aga += afterNav(p.aga * r.leave.count);
   }
   // The bonus earns AGA on the pot and its holiday pay; the rest goes to the employees.
   const bonusToEmployees = r.bonus / (1 + Math.max(0, fin(ctx.costConfig.payrollTaxPct)) / 100);
