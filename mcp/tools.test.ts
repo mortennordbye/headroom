@@ -368,6 +368,33 @@ describe('derive (pure, no server)', () => {
     expect(g.vsTotalFixed.recommendation.action).toBe('build');
   });
 
+  it('recommendations: buffer before a planned job change and glide paths for portfolio goals', () => {
+    const plan = (b: ExportPayload) => derive.recommendations(b, MONTH);
+    const nextMonth = (k: number) => {
+      const [y, m] = MONTH.split('-').map(Number);
+      const total = y * 12 + (m - 1) + k;
+      return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+    };
+    const base = { ...blob, jobs: [], goals: [] } as ExportPayload;
+    expect(plan(base).incomeChangeBuffer).toBeNull();
+    expect(plan(base).goalGlidePaths).toEqual([]);
+    const planned = {
+      ...base,
+      profile: { riskProfile: 'low' },
+      jobs: [{ id: 'j2', startDate: nextMonth(6), endDate: null, employer: 'Own AS', role: 'Owner', contractedHoursPerWeek: 37.5 }],
+      goals: [
+        { id: 'g1', name: 'House', target: 500000, source: 'portfolio', deadline: nextMonth(30) },
+        { id: 'g2', name: 'Car', target: 100000, source: 'savings', deadline: nextMonth(12) },
+      ],
+    } as ExportPayload;
+    const r = plan(planned);
+    // Low risk + variable income: 9 months of the 15 200 essential.
+    expect(r.incomeChangeBuffer).toMatchObject({ kind: 'jobStart', changeMonth: nextMonth(6), monthsUntil: 6, minMonths: 9, targetAmount: 9 * 15200 });
+    expect(r.incomeChangeBuffer?.shortfall).toBe(9 * 15200 - 120000);
+    expect(r.goalGlidePaths).toHaveLength(1);
+    expect(r.goalGlidePaths[0]).toMatchObject({ goalId: 'g1', phase: 'shift', glideStartYears: 5, maxEquityPct: 50 });
+  });
+
   it('what_if prepay_vs_invest returns a winner', () => {
     const r = derive.whatIfPrepayVsInvest(blob, 5000, 15, 7);
     expect(['invest', 'prepay', 'tie']).toContain(r.winner);

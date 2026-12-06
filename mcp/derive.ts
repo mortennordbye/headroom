@@ -21,6 +21,7 @@ import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
 import { bufferBandFor } from '../src/lib/profile';
+import { goalGlidePath, incomeChangeBuffer } from '../src/lib/riskAdvice';
 import {
   calcDebtToIncome,
   calcEmergencyFundStatus,
@@ -830,6 +831,15 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
       shortfallToMin: Math.round(ef.shortfallToMin),
       recommendation: bufferRecommendation(ef),
     },
+    // Cash to hold before the nearest dated job start or end (within 24 months),
+    // with the variable-income band for the risk profile. null = none planned.
+    incomeChangeBuffer: incomeChangeBuffer(blob.jobs ?? [], buffer, essential, blob.profile, monthKey),
+    // Portfolio-funded goals with a deadline: when to move toward lower-risk
+    // funds (start set by the risk profile) and the highest equity share now.
+    goalGlidePaths: (blob.goals ?? []).flatMap((g) => {
+      const path = goalGlidePath(g, blob.profile, monthKey);
+      return path ? [{ goalId: g.id, name: g.name, deadline: g.deadline, ...path }] : [];
+    }),
     // The whole saving, as the app's Saving pill: transfers, the plan's loan
     // paydowns (extra principal) and the unallocated rest.
     plannedMonthlySaving: Math.round(planMonthlySaving + v.planPaydown),
