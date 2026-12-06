@@ -291,15 +291,6 @@ in git and the CHANGELOG, not here.
 
 ## Tooling and infrastructure
 
-- **`formatMoney` review notes from #442.** (1) The fallback for a currency code Intl rejects
-  prints `XX1 2469135.78` with 2 decimals but `XX1 2,469,136` with 0. (2) `decimals: 2` means
-  "the currency's default" (JPY shows none), so a name such as `short: boolean` would read
-  truer. (3) The tests compare exact Intl strings (no-break space, U+2212), which an ICU change
-  in a Node upgrade can break. (4) A new `Intl.NumberFormat` is built for every value; the two
-  formatters could be built once per settings change. **Why deferred**: none is a bug a user
-  hits today. **Unblock**: (1) changes visible text, so it needs a yes; the rest are free to do.
-  **Where**: `formatMoney` in `src/lib/format.ts`, `src/lib/format.test.ts`, `money` in
-  `src/context/FinanceContext.tsx`.
 - **`typescript` 7 is blocked upstream.** `typescript-eslint` peers `typescript <6.1.0`.
   **Unblock**: a release widening it. **Where**: `package.json`.
 - **Dev-only audit alerts with no usable fix.** minimatch GHSA-g3hv-75wg-m249 is fixed only in
