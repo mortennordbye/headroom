@@ -41,6 +41,12 @@ in git and the CHANGELOG, not here.
   line), and keep a flag for it, since after load an absent value and an entered 0 look the same.
   **Where**: `ARRAY_ITEM_REQUIRED` in `src/lib/sanitizePayload.ts`, `totalMinPayments` in
   `src/lib/debt.ts`, `totalMonthlyDebtService` in `src/pages/BudgetPage.tsx`.
+- **The MCP does not load through `sanitizePayload`.** `fetchData` in `mcp/client.ts` skips it, so
+  a debt with no `rate` reaches `whatIfExtraDebtPayment` as `undefined` and the what-if reads as
+  never paid off. `simulatePayoff` is guarded; this path is not. **Why deferred**: running the
+  sanitizer in the MCP rewrites every numeric field on each MCP write, wider than the debt fix.
+  **Unblock**: guard `rate` and `minPayment` in `whatIfExtraDebtPayment`, or decide to sanitize on
+  MCP load. **Where**: `fetchData` in `mcp/client.ts`, `whatIfExtraDebtPayment` in `mcp/derive.ts`.
 - **Deferred studielån with a linked expense.** While `interestFreeUntil` is in the future, the
   projections hold a student loan flat, but the paydown automation has no notion of deferment and
   posts a linked expense's payment into it every month, so the Assets balance falls while the
