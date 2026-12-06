@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.1](https://github.com/mortennordbye/headroom/compare/v3.36.0...v3.36.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* fill a missing debt payment with 0 before the payoff maths ([#488](https://github.com/mortennordbye/headroom/issues/488)) ([151627f](https://github.com/mortennordbye/headroom/commit/151627f0cf3a0583d218c0ef5a227fba8709b08b))
+
 ## [3.36.0](https://github.com/mortennordbye/headroom/compare/v3.35.0...v3.36.0) (2026-12-05)
 
 
