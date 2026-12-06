@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.36.10](https://github.com/mortennordbye/headroom/compare/v3.36.9...v3.36.10) (2026-12-06)
+
+
+### Bug Fixes
+
+* group the fallback currency format and cache money formatters ([#511](https://github.com/mortennordbye/headroom/issues/511)) ([30e27f0](https://github.com/mortennordbye/headroom/commit/30e27f01361671438ef6f0631daa7aa0ccd7a71a))
+* plan a past budget month from its snapshot and show the emergency-fund amounts in the MCP ([#513](https://github.com/mortennordbye/headroom/issues/513)) ([5d9c60e](https://github.com/mortennordbye/headroom/commit/5d9c60ee3f95df697976d1fb57bb5c6f8708bcc7))
+* tell Homebrew installs to update with brew ([#508](https://github.com/mortennordbye/headroom/issues/508)) ([8a8c8c9](https://github.com/mortennordbye/headroom/commit/8a8c8c9c68f9b1c43f749e1e205286a4dceaaaa9))
+* well-defined end balance on an empty log and a safer file download ([#510](https://github.com/mortennordbye/headroom/issues/510)) ([7f7af69](https://github.com/mortennordbye/headroom/commit/7f7af691118762a0247925eb935a6678d32d45d3))
+
 ## [3.36.9](https://github.com/mortennordbye/headroom/compare/v3.36.8...v3.36.9) (2026-12-06)
 
 
