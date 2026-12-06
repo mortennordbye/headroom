@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { yearReview, availableReportYears, type YearReviewInput } from './yearReview';
-import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
-import { cashflowSavingsForMonth } from './savingsMatch';
+import type { DailyTransaction, FixedExpense, Saving } from '../context/FinanceContext';
+import { cashflowSavingsForMonth, type CashflowSavings } from './savingsMatch';
+import { cashflowRate, monthlyCashflow } from './monthlyCashflow';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
   id: Math.random().toString(36).slice(2),
@@ -98,10 +99,88 @@ describe('yearReview', () => {
       },
     }));
     const row = r.monthly.find((x) => x.month === month)!;
-    // The review counts savings as money out, so the paydown sits there once, not twice.
-    expect(row.expenses).toBe(20000);
+    // The paydown is saving: once, under saved, and not under spending.
+    expect(row.expenses).toBe(17000);
+    expect(row.saved).toBe(3000);
     expect(row.net).toBe(30000);
-    expect(r.totalSpending).toBe(20000);
+    expect(r.totalSpending).toBe(17000);
+    expect(r.totalSaved).toBe(3000);
+  });
+
+  it('leaves the imported payment of a plan paydown out of top spending, as it is saved', () => {
+    const month = '2025-03';
+    const fixed: FixedExpense[] = [
+      { id: 'p', name: 'Ekstra nedbetaling', amount: 3000, type: 'fixed', destinationKind: 'mortgage', allocationId: 'm', match: 'ekstra avdrag' },
+    ];
+    const data = {
+      savings: [], savingsTargetPercent: 0, savingsMonthOverrides: {}, balanceSnapshots: {}, fixedExpenses: fixed,
+      savingsAllocations: [{ id: 'm', percent: 100, destinationKind: 'mortgage' as const }],
+      debts: [], housingMode: 'homeowner' as const,
+    };
+    const payment = tx({ id: 'pay', date: '2025-03-20', amount: 3000, kind: 'expense', category: 'housing', description: 'Ekstra avdrag boliglån' });
+    const shop = tx({ id: 'shop', date: '2025-03-03', amount: 500, kind: 'expense', category: 'groceries', description: 'Kiwi' });
+    const r = yearReview(2025, baseInput({
+      nowMonthKey: month,
+      incomeByMonth: { [month]: 50000 },
+      totalFixedExpenses: (m: string) => (m === month ? 3000 : 0),
+      fixedExpenses: (m: string) => (m === month ? fixed : []),
+      transactions: [payment, shop],
+      savings: {
+        forMonth: (m) => (m === month ? cashflowSavingsForMonth(data, m, month, 50000) : { savings: [], matchable: false }),
+        netted: [],
+      },
+    }));
+    expect(r.totalSaved).toBe(3000);
+    expect(r.totalSpending).toBe(500);
+    expect(r.topCategories).toEqual([{ category: 'groceries', amount: 500 }]);
+  });
+
+  describe('saving is kept apart from spending, as in the cashflow chart', () => {
+    const month = '2025-06';
+    const buffer: Saving = { id: 's1', name: 'Buffer', amount: 3000, destinationKind: 'savingsAccount' };
+    const savings: CashflowSavings = { forMonth: (m) => ({ savings: m === month ? [buffer] : [], matchable: true }), netted: [] };
+    const leg = tx({ id: 'leg', date: '2025-06-25', amount: 3000, kind: 'expense', category: 'other', description: 'Til: 1234.56.78901 Buffer' });
+    const shop = tx({ id: 'shop', date: '2025-06-03', amount: 500, kind: 'expense', category: 'groceries', description: 'Kiwi' });
+    const input = (txs: DailyTransaction[]) => baseInput({
+      nowMonthKey: month,
+      incomeByMonth: { [month]: 40000 },
+      totalFixedExpenses: (m: string) => (m === month ? 10000 : 0),
+      transactions: txs,
+      savings,
+    });
+
+    it('does not count a saving as spending', () => {
+      const r = yearReview(2025, input([shop]));
+      expect(r.totalSpending).toBe(10500);
+      expect(r.totalSaved).toBe(3000);
+      expect(r.totalNet).toBe(40000 - 10500 - 3000);
+    });
+
+    it('counts a saving matched to its imported outgoing row once, and not in top spending', () => {
+      const r = yearReview(2025, input([leg, shop]));
+      expect(r.totalSpending).toBe(10500);
+      expect(r.totalSaved).toBe(3000);
+      expect(r.totalNet).toBe(40000 - 10500 - 3000);
+      expect(r.topCategories).toEqual([{ category: 'groceries', amount: 500 }]);
+    });
+
+    it('uses the cashflow chart’s savings rate: the share of income not spent', () => {
+      const r = yearReview(2025, input([leg, shop]));
+      const rows = monthlyCashflow(r.months, [leg, shop], { [month]: 40000 }, 0, (m) => (m === month ? 10000 : 0), undefined, undefined, savings);
+      // (40000 - 10500) / 40000 = 73.75 → 73.8; the saving counts as kept.
+      expect(r.savingsRate).toBe(73.8);
+      expect(r.savingsRate).toBe(cashflowRate(r.totalIncome, r.totalSpending));
+      expect(r.monthly).toEqual(rows);
+    });
+
+    it('reports a 0 rate and no NaN when there is no income', () => {
+      const r = yearReview(2025, { ...input([leg, shop]), incomeByMonth: { [month]: 0 } });
+      expect(r.savingsRate).toBe(0);
+      for (const v of [r.totalIncome, r.totalSpending, r.totalSaved, r.totalNet, r.savingsRate]) {
+        expect(Number.isFinite(v)).toBe(true);
+      }
+      expect(r.monthly.every((row) => Number.isFinite(row.rate) && Number.isFinite(row.net))).toBe(true);
+    });
   });
 
   it('caps the current year at the current month (no future months)', () => {

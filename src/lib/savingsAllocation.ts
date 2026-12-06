@@ -273,6 +273,20 @@ export function planPaydownTotal(
   );
 }
 
+/** Ids of the fixed expenses `planPaydownTotal` sums: the plan's own loan paydowns. */
+export function planPaydownIds(
+  allocations: readonly SavingsAllocation[] | undefined,
+  fixedExpenses: readonly (LinkedExpense & Pick<FixedExpense, 'id'>)[],
+  debts?: PaydownDebts,
+  housingMode?: HousingMode,
+): string[] {
+  if (!allocations?.length) return [];
+  const byId = new Map(allocations.map(a => [a.id, a]));
+  return fixedExpenses
+    .filter((e) => planPaydownRow(e, byId, debts, housingMode) && Number.isFinite(e.amount) && e.amount > 0)
+    .map((e) => e.id);
+}
+
 /** A target the allocation panel offers, as `destinationKey` value and label. */
 export interface AllocationTargetOption {
   v: string;

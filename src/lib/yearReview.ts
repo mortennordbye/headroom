@@ -2,8 +2,16 @@
 // spending categories, net-worth change) for one calendar year by composing the
 // existing pure aggregators — no new financial formulas of its own. Pure and
 // unit-tested; the page (`YearReviewPage`) only renders what this returns.
+//
+// Spending, saving, net and the savings rate mean what they mean in the cashflow
+// chart (`monthlyCashflow`): saving (savings transfers and the plan's loan
+// paydowns) is kept apart from spending, net is what is left after both, and
+// the savings rate is the share of income not spent, (income - spending) /
+// income (`cashflowRate`): what actually happened, the same rate as the cashflow
+// chart and get_budget_summary's `cashflowLast12`. The Budget page's
+// savings-rate banner is plan-based (`planSavingsRateSeries`), so it can differ.
 import type { BalanceSnapshot, DailyTransaction, FixedExpense } from '../context/FinanceContext';
-import { monthlyCashflow, cashflowRate, isSpend, type MonthlyCashflowRow } from './monthlyCashflow';
+import { monthlyCashflow, cashflowRate, isSpend, savingsLegIds, type MonthlyCashflowRow } from './monthlyCashflow';
 import type { CashflowSavings } from './savingsMatch';
 import { netWorthFromSnapshot } from './netWorth';
 import { monthsBetween, yearOf } from './date';
@@ -21,15 +29,18 @@ export interface YearReview {
   months: string[];
   totalIncome: number;
   totalVariable: number;
-  totalSpending: number; // fixed + variable across the months
-  totalNet: number; // income - spending
-  savingsRate: number; // percent, 0 when income ≤ 0
+  totalSpending: number; // fixed + variable across the months, saving not included
+  /** Savings transfers and plan loan paydowns across the months (`saved`). */
+  totalSaved: number;
+  totalNet: number; // income - spending - saved: what is left after both
+  /** Percent of income not spent, (income - spending) / income; 0 when income ≤ 0. */
+  savingsRate: number;
   taxPaid: number; // summed from imported payslips
   taxMonths: number; // how many of the months had a payslip (coverage)
   netWorthStart: number | null;
   netWorthEnd: number | null;
   netWorthChange: number | null;
-  topCategories: YearCategorySpend[]; // biggest first, transfers excluded
+  topCategories: YearCategorySpend[]; // biggest first, transfers and matched savings legs excluded
   monthly: MonthlyCashflowRow[]; // per-month rows for a small chart
 }
 
@@ -45,8 +56,8 @@ export interface YearReviewInput {
    */
   fixedExpenses?: FixedExpense[] | ((month: string) => FixedExpense[]);
   /**
-   * Each month's savings, kept out of `totalFixedExpenses`. The review still
-   * counts them as money out, but matching them against the imported rows
+   * Each month's savings, kept out of `totalFixedExpenses`. They are reported
+   * as `saved`, apart from spending. Matching them against the imported rows
    * stops a one-legged savings transfer from also counting as spending.
    */
   savings?: CashflowSavings;
@@ -79,18 +90,15 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
   } = input;
 
   const months = monthsBetween(`${year}-01`, `${year}-12`).filter((m) => m <= nowMonthKey);
-  // Savings are money out here: fold `saved` back into `expenses`.
-  const monthly = monthlyCashflow(months, transactions, incomeByMonth, 0, totalFixedExpenses, undefined, fixedExpenses, savings)
-    .map((r) => {
-      const expenses = r.expenses + r.saved;
-      return { ...r, expenses, saved: 0, rate: cashflowRate(r.income, expenses) };
-    });
+  // The cashflow chart's rows as they are: saving stays apart from spending.
+  const monthly = monthlyCashflow(months, transactions, incomeByMonth, 0, totalFixedExpenses, undefined, fixedExpenses, savings);
 
-  const totalIncome = monthly.reduce((s, r) => s + r.income, 0);
-  const totalVariable = monthly.reduce((s, r) => s + r.variable, 0);
-  const totalSpending = monthly.reduce((s, r) => s + r.expenses, 0);
-  const totalNet = totalIncome - totalSpending;
-  const savingsRate = totalIncome > 0 ? Math.round((totalNet / totalIncome) * 1000) / 10 : 0;
+  const totalIncome = monthly.reduce((s, r) => s + finite(r.income), 0);
+  const totalVariable = monthly.reduce((s, r) => s + finite(r.variable), 0);
+  const totalSpending = monthly.reduce((s, r) => s + finite(r.expenses), 0);
+  const totalSaved = monthly.reduce((s, r) => s + finite(r.saved), 0);
+  const totalNet = totalIncome - totalSpending - totalSaved;
+  const savingsRate = cashflowRate(totalIncome, totalSpending);
 
   let taxPaid = 0;
   let taxMonths = 0;
@@ -122,11 +130,12 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
   const netWorthChange =
     netWorthStart != null && netWorthEnd != null ? netWorthEnd - netWorthStart : null;
 
-  // Top spending categories across the whole year (transfers are internal moves,
-  // not spending, so they're excluded).
+  // Top spending categories across the whole year. Transfers are internal moves
+  // and a row matched to a saving is that saving, so neither is spending.
+  const savingLegs = savingsLegIds(months, transactions, fixedExpenses, savings);
   const catMap = new Map<string, number>();
   for (const tx of transactions) {
-    if (!isSpend(tx) || yearOf(tx.date) !== year) continue;
+    if (!isSpend(tx) || yearOf(tx.date) !== year || savingLegs.has(tx.id)) continue;
     const key = tx.category || 'other';
     if (key === 'transfers') continue;
     catMap.set(key, (catMap.get(key) ?? 0) + finite(tx.amount));
@@ -138,7 +147,7 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
 
   return {
     year, months,
-    totalIncome, totalVariable, totalSpending, totalNet, savingsRate,
+    totalIncome, totalVariable, totalSpending, totalSaved, totalNet, savingsRate,
     taxPaid, taxMonths,
     netWorthStart, netWorthEnd, netWorthChange,
     topCategories, monthly,

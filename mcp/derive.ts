@@ -621,7 +621,9 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey())
  * top spending categories, and net-worth change. Mirrors YearReviewPage — nets
  * out transfers and caps at the current month. `year` defaults to the most recent
  * year with data. Monthly net income is the per-month override when present, else
- * the salary-derived net for that month, as the page does.
+ * the salary-derived net for that month, as the page does. Saving (savings
+ * transfers and plan loan paydowns) is `totalSaved` / `saved`, apart from
+ * spending, as in `budgetSummary`'s `cashflowLast12`; net is income minus both.
  */
 export function yearReviewSummary(
   blob: ExportPayload,
