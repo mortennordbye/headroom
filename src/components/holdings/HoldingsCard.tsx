@@ -188,7 +188,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
 
       {flowTiles && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          <SummaryTile label={c.netDeposits} value={formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
+          <SummaryTile label={c.netDeposits} value={flowTiles.net.amount === null ? '—' : formatCurrencyShort(flowTiles.net.amount)} sub={c.netDepositsSub} />
           {sinceStart === null && <SummaryTile
             label={c.totalReturn}
             value={flowTiles.total === null ? '—' : signed(flowTiles.total)}

@@ -130,7 +130,7 @@ export function holdingsImportPreview(blob: ExportPayload, prev: HoldingsState, 
       });
     } else {
       const note = [
-        plan.gainKeptFrom ? `An aksjesparekonto's deposits are unknown, so its part of the gain is kept from the import on ${plan.gainKeptFrom}; the rest is new.` : '',
+        plan.gainKeptFrom ? `An aksjesparekonto's deposits are unknown, so its gain is value minus the net deposits known on ${plan.gainKeptFrom}.` : '',
         plan.askDeposits === undefined ? ''
           : plan.askPeriod
             ? `Aksjesparekonto gain is value minus net deposits of ${plan.askDeposits} kr, from transactions ${plan.askPeriod.from} to ${plan.askPeriod.to}.`
@@ -177,7 +177,7 @@ const accountsView = (accounts: HoldingsAccount[]) =>
 
 /** A compact view of flows for a diff: the period and the sums per account. */
 const flowsView = (flows: FlowsByAccount | undefined) =>
-  Object.fromEntries(Object.entries(flows ?? {}).map(([id, f]) => [id, { from: f.from, to: f.to, rows: f.rows.length, ...accountTotals(f) }]));
+  Object.fromEntries(Object.entries(flows ?? {}).map(([id, f]) => [id, { from: f.from, to: f.to, rows: f.rows.length, ...accountTotals(f), depositsUnknown: depositsUnknown(f) }]));
 
 /** Apply a prepared import, as FinanceContext.applyHoldingsImport does. */
 export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, imp: HoldingsImport, plan: HoldingsPlan, date: string): FieldChange[] {

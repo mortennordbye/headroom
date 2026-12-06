@@ -135,6 +135,20 @@ describe('import_holdings: an aksjesparekonto and its transactions', () => {
     expect(b.holdings!.flows!['11112222']).toMatchObject({ from: '2020-01-10', to: '2022-06-01', asOf: DATE });
   });
 
+  it('securities moved in without a value: net deposits unknown, dividends still shown', () => {
+    const b = askBlob();
+    const moved = { fileName: 'transactions_konto-11112222.csv', text: tx([
+      '1\t2020-01-10\t11112222\tINNSKUDD\t\t\t200 000,00\tNOK\t',
+      '2\t2022-05-03\t11112222\tUTBYTTE\tNorsk aksje\tNO0000000001\t500,00\tNOK\t',
+      '3\t2023-01-05\t11112222\tINNLEGG VP\tFond\tNO0000000002\t\tNOK\t',
+    ]) };
+    const changes = importInto(b, { files: [moved] });
+    expect(changes.find((c) => c.field === 'holdings.flows')?.after).toMatchObject({ 11112222: { depositsUnknown: true } });
+    const view = holdingsView(b, new Date('2026-08-16T12:00:00Z'))!;
+    expect(view.flows).toEqual([expect.objectContaining({ netDeposits: null })]);
+    expect(view.portfolioFlows).toMatchObject({ netDeposits: null, totalReturn: null, dividendsThisYear: 0, since: '2020-01-10' });
+  });
+
   it('a transactions-only import stores the flows and changes no figure; overlapping files count once', () => {
     const b = askBlob();
     importInto(b, { files: [TX] });

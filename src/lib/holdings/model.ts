@@ -68,15 +68,24 @@ export interface HoldingsState {
   /** One point per import day, oldest first. */
   history: HoldingsHistoryPoint[];
   /** The figures the last import wrote, so the UI can tell if they still hold.
-   *  `gainByAccount`: the part of `unrealizedGain` per portfolio account, so a
-   *  later import whose aksjesparekonto deposits are unknown keeps that part
-   *  and still updates the rest. Absent in blobs saved before it existed. */
-  applied?: Partial<Record<Exclude<HoldingTarget, 'skip'>, number>> & { unrealizedGain?: number; gainByAccount?: Record<string, number> };
+   *  `gainByAccount`: the part of `unrealizedGain` per portfolio account (see
+   *  GainPart), so a later import whose aksjesparekonto deposits are unknown
+   *  can still update every part. Absent in blobs saved before it existed. */
+  applied?: Partial<Record<Exclude<HoldingTarget, 'skip'>, number>> & { unrealizedGain?: number; gainByAccount?: Record<string, GainPart> };
   /** YYYY-MM-DD of the import that wrote each `applied` figure. Absent in
    *  blobs saved before it existed; readers then fall back to `importedAt`. */
   appliedAt?: Partial<Record<AppliedKey, string>>;
   /** Cash-flow summary per account id, from a transactions import. */
   flows?: FlowsByAccount;
+}
+
+/** One portfolio account's part of the gain an import wrote, in whole kr. */
+export interface GainPart {
+  gain: number;
+  /** Aksjesparekonto only: the net deposits the gain was taken from. */
+  deposits?: number;
+  /** YYYY-MM-DD the deposits were known (carried forward while they are unknown). */
+  at: string;
 }
 
 export type AppliedKey = Exclude<keyof NonNullable<HoldingsState['applied']>, 'gainByAccount'>;
@@ -173,11 +182,14 @@ export function sanitizeHoldings(v: unknown): HoldingsState {
     }
     const byAccount = (s.applied as Record<string, unknown>).gainByAccount;
     if (byAccount && typeof byAccount === 'object' && !Array.isArray(byAccount)) {
-      const parts: [string, number][] = [];
+      const parts: [string, GainPart][] = [];
       for (const [id, v] of Object.entries(byAccount)) {
         if (parts.length >= MAX_ACCOUNTS) break;
-        const n = amount(v);
-        if (id && id.length <= MAX_TEXT && n !== undefined) parts.push([id, n]);
+        const p = v && typeof v === 'object' ? v as Record<string, unknown> : {};
+        const gain = amount(p.gain);
+        const deposits = amount(p.deposits);
+        if (!id || id.length > MAX_TEXT || gain === undefined || !isIsoDay(p.at)) continue;
+        parts.push([id, { gain, ...(deposits !== undefined ? { deposits } : {}), at: p.at }]);
       }
       // fromEntries keeps an id like "__proto__" as plain data.
       applied.gainByAccount = Object.fromEntries(parts);
@@ -252,9 +264,9 @@ export interface HoldingsPlan {
   askPeriod?: { from: string; to: string };
   /** True when the gain is left as it is because an aksjesparekonto's net deposits are unknown. */
   gainUnknown?: boolean;
-  /** Set when an aksjesparekonto's net deposits are unknown but the last
-   *  import stored its part of the gain: that part is kept, the rest is new.
-   *  The day of the import that wrote the kept part. */
+  /** Set when an aksjesparekonto's net deposits are unknown but an earlier
+   *  import stored them: its gain is today's value minus those deposits. The
+   *  oldest day such deposits were known. */
   gainKeptFrom?: string;
   pkb?: number;
   ips?: number;
@@ -284,62 +296,68 @@ function currentNetDeposits(f: AccountFlows, date: string | undefined): number |
  * inside it (which resets the provider's cost) changes nothing: the gain is
  * value minus net deposits, from transactions that are current for `date`.
  * Other accounts use value minus cost. When an aksjesparekonto's net deposits
- * are unknown, its part from `stored` (the last import's) is kept; null when
- * there is none. `parts` is the gain per account, in whole kr.
+ * are unknown, the deposits `stored` by an earlier import are used with
+ * today's value (a deposit since then counts as gain); null when there are
+ * none. `parts` is the gain per account, rounded to whole kr before the sum,
+ * so the gain is the sum of its parts. `date` is the day the parts are dated
+ * when their deposits are known now.
  */
-function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined, stored: Record<string, number> = {}):
-  { gain: number; parts: Record<string, number>; kept: boolean; askDeposits?: number; askPeriod?: { from: string; to: string } } | null {
+function portfolioGain(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined, stored: Record<string, GainPart> = {}):
+  { gain: number; parts: Record<string, GainPart>; keptFrom?: string; askDeposits?: number; askPeriod?: { from: string; to: string } } | null {
   let gain = 0;
-  const parts: [string, number][] = [];
-  let kept = false;
+  const parts: [string, GainPart][] = [];
+  let keptFrom: string | undefined;
   let askDeposits: number | undefined;
   let askPeriod: { from: string; to: string } | undefined;
-  const add = (id: string, g: number) => { gain += g; parts.push([id, Math.round(g)]); };
+  const at = date ?? '';
+  const add = (id: string, g: number, extra: Omit<GainPart, 'gain'> = { at }) => {
+    const part = Math.round(g);
+    gain += part;
+    parts.push([id, { gain: part, ...extra }]);
+  };
   for (const a of accounts) {
     if (a.target !== 'portfolio' || isEmptyAccount(a)) continue;
     const t = sumHoldings(a.holdings);
     if (!isAksjesparekonto(a)) { add(a.id, t.gain); continue; }
     // Reported with these same holdings, so value and deposits are of one day.
     if (a.netDeposits !== undefined) {
-      const net = Math.max(0, a.netDeposits);
-      add(a.id, t.value - net);
+      const net = Math.round(Math.max(0, a.netDeposits));
+      add(a.id, t.value - net, { deposits: net, at });
       askDeposits = (askDeposits ?? 0) + net;
       continue;
     }
     const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
     const net = f ? currentNetDeposits(f, date) : null;
     if (f === undefined || net === null) {
-      if (!Object.prototype.hasOwnProperty.call(stored, a.id)) return null;
-      add(a.id, stored[a.id]);
-      kept = true;
+      const s = Object.prototype.hasOwnProperty.call(stored, a.id) ? stored[a.id] : undefined;
+      if (s?.deposits === undefined) return null;
+      add(a.id, t.value - s.deposits, { deposits: s.deposits, at: s.at });
+      if (!keptFrom || s.at < keptFrom) keptFrom = s.at;
       continue;
     }
-    add(a.id, t.value - net);
+    add(a.id, t.value - net, { deposits: Math.round(net), at });
     askDeposits = (askDeposits ?? 0) + net;
     // The weakest coverage: the latest start and the earliest end.
     askPeriod = askPeriod
       ? { from: f.from > askPeriod.from ? f.from : askPeriod.from, to: f.to < askPeriod.to ? f.to : askPeriod.to }
       : { from: f.from, to: f.to };
   }
-  return { gain, parts: Object.fromEntries(parts), kept, askDeposits, askPeriod };
+  return { gain, parts: Object.fromEntries(parts), keptFrom, askDeposits, askPeriod };
 }
 
-/** The last import's gain per account and the day it wrote them. */
-interface StoredGains { parts: Record<string, number>; at: string }
-
-function importPlan(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined, stored?: StoredGains):
-  { plan: HoldingsPlan; parts?: Record<string, number> } {
+function importPlan(accounts: HoldingsAccount[], flows: FlowsByAccount, date: string | undefined, stored?: Record<string, GainPart>):
+  { plan: HoldingsPlan; parts?: Record<string, GainPart> } {
   const t = totalsByTarget(accounts);
   const plan: HoldingsPlan = {};
-  let parts: Record<string, number> | undefined;
+  let parts: Record<string, GainPart> | undefined;
   if (t.portfolio) {
     plan.portfolio = Math.round(t.portfolio.value);
-    const g = portfolioGain(accounts, flows, date, stored?.parts);
+    const g = portfolioGain(accounts, flows, date, stored);
     if (g === null) plan.gainUnknown = true;
     else {
-      plan.unrealizedGain = Math.round(g.gain);
+      plan.unrealizedGain = g.gain;
       parts = g.parts;
-      if (g.kept && stored) plan.gainKeptFrom = stored.at;
+      if (g.keptFrom) plan.gainKeptFrom = g.keptFrom;
       if (g.askDeposits !== undefined) plan.askDeposits = Math.round(g.askDeposits);
       if (g.askPeriod) plan.askPeriod = g.askPeriod;
     }
@@ -420,16 +438,13 @@ export function planHoldingsMerge(prev: HoldingsState, imp: HoldingsImport, date
 /**
  * planHoldingsMerge with the gain per portfolio account it used (absent when
  * the gain is unknown or untouched). An aksjesparekonto whose deposits are
- * unknown keeps its part from the last import of the same provider.
+ * unknown uses the deposits an earlier import of the same provider stored.
  */
-function mergePlan(prev: HoldingsState, imp: HoldingsImport, date?: string): { plan: HoldingsPlan; parts?: Record<string, number> } {
+function mergePlan(prev: HoldingsState, imp: HoldingsImport, date?: string): { plan: HoldingsPlan; parts?: Record<string, GainPart> } {
   const { accounts, touched } = mergeImport(prev, imp);
   const flows = nextHoldingsFlows(prev, imp, date).flows ?? {};
-  const storedParts = prev.applied?.gainByAccount;
-  const storedAt = prev.appliedAt?.unrealizedGain ?? prev.importedAt;
   const sameProvider = !prev.provider || prev.provider === imp.provider;
-  const stored = storedParts && storedAt && sameProvider ? { parts: storedParts, at: storedAt } : undefined;
-  const { plan, parts } = importPlan(accounts, flows, date, stored);
+  const { plan, parts } = importPlan(accounts, flows, date, sameProvider ? prev.applied?.gainByAccount : undefined);
   // A touched target with no account left (moved to another target, skipped or
   // sold out) goes to 0, so the money is not counted in two places.
   const out: HoldingsPlan = {};

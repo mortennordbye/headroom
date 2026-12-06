@@ -593,16 +593,52 @@ describe('the real Nordnet export layout (synthetic values)', () => {
     expect(accountTotals(tx.flows)).toMatchObject({ deposits: 10_000, withdrawals: 4_000 });
   });
 
-  it('securities moved with no value in kr make the deposits unknown', () => {
+  it('securities moved with no value in kr make the deposits unknown, but not the dividends or saving', () => {
     for (const tx of [
       parse(line('INNLEGG VP', '', 'Fond C')),
       parse(line('INNLEGG VP', '', 'Fond C', '', '500', 'USD')),
       parse(line('UTTAK VP', '0', 'Fond C')),
     ]) {
       expect(depositsUnknown(tx.flows)).toBe(true);
-      expect(netDeposits({ x: tx.flows }, ['x'])).toBeNull();
-      expect(avgMonthlySaving({ x: tx.flows }, ['x'], new Date(2026, 5, 1))).toBeNull();
+      expect(netDeposits({ x: tx.flows }, ['x'])).toEqual({ amount: null, from: '2026-03-02' });
+      expect(totalReturn(1000, null)).toBeNull();
     }
+    const tx = parse(line('INNLEGG VP', '', 'Fond C', 'V1'), line('UTBYTTE', '30', 'Fond A', 'V2'), line('INNSKUDD', '100', '', 'V3'));
+    expect(dividendsInYear({ x: tx.flows }, ['x'], 2026)).toBe(30);
+    expect(avgMonthlySaving({ x: tx.flows }, ['x'], new Date(2026, 3, 15))).toBe(100);
+  });
+
+  it('only the account with unknown deposits is unknown', () => {
+    const known = parse(line('INNSKUDD', '100'));
+    expect(netDeposits({ k: known.flows }, ['k'])).toEqual({ amount: 100, from: '2026-03-02' });
+  });
+
+  it('a plain transfer of securities without a Beløp has no direction, so the deposits are unknown', () => {
+    const none = parse(line('OVERFØRING', '', 'Fond C', 'V1', '12 000,00'));
+    expect(none.flows.rows).toEqual([expect.objectContaining({ a: 0, u: true, s: true })]);
+    const out = parse(line('OVERFØRING', '-500', 'Fond C'));
+    expect(accountTotals(out.flows)).toMatchObject({ deposits: 0, withdrawals: 500 });
+    expect(depositsUnknown(out.flows)).toBe(false);
+  });
+
+  it('a reversed securities move takes the deposit back off', () => {
+    const tx = parse(line('INNLEGG VP', '5000', 'Fond C', 'V1'), line('INNLEGG VP', '-5000', 'Fond C', 'V2'));
+    expect(accountTotals(tx.flows).deposits).toBe(0);
+  });
+
+  it('withdrawal types with a security count like deposit types, corporate actions on neither side', () => {
+    const tx = parse(line('INNSKUDD', '10000', '', 'V1'), line('UTTAK INTERNT', '-300', 'Fond C', 'V2'));
+    expect(accountTotals(tx.flows)).toMatchObject({ deposits: 10_000, withdrawals: 300 });
+    const ca = parse(line('FUSJON INNLEGG VP', '', 'Fond B', 'V1', '900'), line('FUSJON UTTAK VP', '', 'Fond A', 'V2', '900'));
+    expect(ca.flows.rows).toEqual([]);
+  });
+
+  it('securities moved in are not monthly saving', () => {
+    const tx = parse(line('INNSKUDD', '1000', '', 'V1'), line('INNLEGG VP', '', 'Fond C', 'V2', '12 000,00'));
+    expect(accountTotals(tx.flows).deposits).toBe(13_000);
+    expect(avgMonthlySaving({ x: tx.flows }, ['x'], new Date(2026, 3, 15))).toBe(1000);
+    // The marker survives storage.
+    expect(sanitizeFlows({ x: tx.flows }).x.rows.filter(r => r.s)).toHaveLength(1);
   });
 
   it('trades, redemptions and corporate actions are still not deposits or withdrawals', () => {

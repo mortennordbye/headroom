@@ -24,8 +24,11 @@ export interface FlowRow {
   a: number;
   /** Content key (day, type, amount, ISIN, Verifikasjonsnummer): the same row in two exports has the same key. */
   key: string;
-  /** Securities moved in or out with no value in the row: `a` is 0 and the
-   *  account's deposits are unknown while the row is kept. Absent otherwise. */
+  /** Securities moved in or out, not cash: counted in the deposits but not
+   *  in the monthly saving. Absent otherwise. */
+  s?: true;
+  /** A securities move with no value in the row (or no direction): `a` is 0
+   *  and the account's deposits are unknown while the row is kept. Absent otherwise. */
   u?: true;
 }
 
@@ -88,7 +91,11 @@ function sanitizeRow(v: unknown): FlowRow | null {
   if (!isIsoDay(r.d) || !KINDS.includes(r.k as FlowKind)) return null;
   if (typeof r.a !== 'number' || !Number.isFinite(r.a) || Math.abs(r.a) > MAX_FLOW_AMOUNT) return null;
   if (!validKey(r.key)) return null;
-  return { d: r.d, k: r.k as FlowKind, a: r.a, key: r.key, ...(r.u === true ? { u: true as const } : {}) };
+  return {
+    d: r.d, k: r.k as FlowKind, a: r.a, key: r.key,
+    ...(r.s === true ? { s: true as const } : {}),
+    ...(r.u === true ? { u: true as const } : {}),
+  };
 }
 
 function validKey(k: unknown): k is string {
@@ -211,10 +218,11 @@ function pick(flows: FlowsByAccount, ids: string[]): AccountFlows[] {
 }
 
 /** Deposits minus withdrawals over the accounts, with the earliest from-date.
- *  Null without flows, or when an account's deposits are unknown. */
-export function netDeposits(flows: FlowsByAccount, ids: string[]): { amount: number; from: string } | null {
+ *  Null without flows. `amount` is null when an account's deposits are unknown. */
+export function netDeposits(flows: FlowsByAccount, ids: string[]): { amount: number | null; from: string } | null {
   const list = pick(flows, ids);
-  if (list.length === 0 || list.some(depositsUnknown)) return null;
+  if (list.length === 0) return null;
+  const unknown = list.some(depositsUnknown);
   let amount = 0;
   let from = list[0].from;
   for (const f of list) {
@@ -222,12 +230,12 @@ export function netDeposits(flows: FlowsByAccount, ids: string[]): { amount: num
     amount += t.deposits - t.withdrawals;
     if (f.from < from) from = f.from;
   }
-  return { amount, from };
+  return { amount: unknown ? null : amount, from };
 }
 
-/** Market value minus net deposits: the return over the whole period the transactions cover. */
-export function totalReturn(marketValue: number, net: number): number | null {
-  if (!Number.isFinite(marketValue) || !Number.isFinite(net)) return null;
+/** Market value minus net deposits: the return over the whole period the transactions cover. Null when either is unknown. */
+export function totalReturn(marketValue: number, net: number | null): number | null {
+  if (net === null || !Number.isFinite(marketValue) || !Number.isFinite(net)) return null;
   return marketValue - net;
 }
 
@@ -251,17 +259,17 @@ const monthKey = (y: number, m0: number) => {
  * are complete for: before the month of the last import (`asOf`), or before
  * `today` when that is earlier or unknown. Months before the first booking day
  * are left out, so a young account is not averaged down. A covered month with
- * no booking counts as 0. Null when no month is covered, or when an account's
- * deposits are unknown.
+ * no booking counts as 0. Securities moved in or out are not saving and are
+ * left out. Null when no month is covered.
  */
 export function avgMonthlySaving(flows: FlowsByAccount, ids: string[], today: Date): number | null {
   const list = pick(flows, ids);
-  if (list.length === 0 || list.some(depositsUnknown)) return null;
+  if (list.length === 0) return null;
   const firstMonth = list.reduce((m, f) => (f.from.slice(0, 7) < m ? f.from.slice(0, 7) : m), list[0].from.slice(0, 7));
   const netByMonth = new Map<string, number>();
   for (const f of list) {
     for (const r of f.rows) {
-      if (r.k === 'div') continue;
+      if (r.k === 'div' || r.s) continue;
       const m = r.d.slice(0, 7);
       netByMonth.set(m, (netByMonth.get(m) ?? 0) + (r.k === 'in' ? finite(r.a) : -finite(r.a)));
     }

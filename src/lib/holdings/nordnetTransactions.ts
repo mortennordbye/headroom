@@ -146,29 +146,40 @@ function readTransactionRows(text: string, fallbackId: string | undefined): { ro
   return { rows: out, cancelled };
 }
 
-/** Types that move securities in or out as a whole. Matched exactly, so a
- *  corporate action (BYTTE UTTAK VP, SPLIT INNLEGG VP) is never one. */
-export const SECURITIES_IN = ['INNLEGG VP'];
-export const SECURITIES_OUT = ['UTTAK VP'];
+/** "INNLEGG VP": securities moved in. Moved out is "UTTAK VP", a withdrawal by its keyword. */
+const SECURITIES_IN = 'INNLEGG';
+
+/** Words of a corporate action or a redemption. A securities row with one is
+ *  never a move in or out, whichever way its type points (BYTTE UTTAK VP,
+ *  SPLIT INNLEGG VP, FUSJON INNLEGG VP). */
+export const CORPORATE_ACTION_WORDS = ['BYTTE', 'SPLIT', 'FUSJON', 'EMISJON', 'SAMMENSLÅING', 'OMSTEMPLING', 'TILDELING', 'INNLØSN', 'UTBYTTE'];
 
 const usable = (n: number | undefined): n is number => n !== undefined && n !== 0 && Math.abs(n) <= MAX_FLOW_AMOUNT;
+const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * A row with a security that moves securities in or out of the account: a
- * deposit at their value, as cash would be, so value minus net deposits stays
- * the gain. The value is |Beløp| when the row has one, else Kjøpsverdi (in kr).
- * Without either the row is kept with `u` and the account's deposits are
- * unknown. Null for trades, redemptions and corporate actions.
+ * deposit or withdrawal at their value, as cash would be, so value minus net
+ * deposits stays the gain. Deposit and withdrawal types are read the same way
+ * as for cash, plus INNLEGG for in. With a Beløp the row is signed as cash is
+ * (a reversal takes the move back off); without one, Kjøpsverdi (in kr) is
+ * the value. Without a value, or a plain transfer without a Beløp (no
+ * direction), the row is kept with `u` and the account's deposits are
+ * unknown. Every row is marked `s`. Null for trades and corporate actions.
  */
 function securitiesRow(r: TxRow, kind: TransactionKind): FlowRow | null {
-  let k: 'in' | 'out' | undefined;
-  if (SECURITIES_IN.includes(r.type) || kind === 'deposit') k = 'in';
-  else if (SECURITIES_OUT.includes(r.type) || r.type.includes('OVERFØRING UT')) k = 'out';
-  else if (kind === 'transfer') k = usable(r.amount) && r.amount < 0 ? 'out' : 'in';
+  if (CORPORATE_ACTION_WORDS.some(w => r.type.includes(w))) return null;
+  const base = { d: r.date, key: r.key, s: true as const };
+  if (kind === 'transfer') {
+    if (!usable(r.amount)) return { ...base, k: 'in', a: 0, u: true };
+    const a = cents(r.amount);
+    return a > 0 ? { ...base, k: 'in', a } : { ...base, k: 'out', a: -a };
+  }
+  const k = kind === 'deposit' || r.type.includes(SECURITIES_IN) ? 'in' : kind === 'withdrawal' ? 'out' : undefined;
   if (!k) return null;
-  const v = usable(r.amount) ? r.amount : usable(r.value) ? r.value : undefined;
-  if (v === undefined) return { d: r.date, k, a: 0, key: r.key, u: true };
-  return { d: r.date, k, a: Math.round(Math.abs(v) * 100) / 100, key: r.key };
+  if (usable(r.amount)) return { ...base, k, a: k === 'in' ? cents(r.amount) : -cents(r.amount) };
+  if (usable(r.value)) return { ...base, k, a: cents(Math.abs(r.value)) };
+  return { ...base, k, a: 0, u: true };
 }
 
 /**
