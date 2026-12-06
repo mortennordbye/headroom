@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  resolveAllocation, isCreatableRow, destinationKey, planPaydownTotal, allocationTargetOptions,
+  resolveAllocation, isCreatableRow, destinationKey, planPaydownTotal, allocationTargetOptions, withMissingTarget,
+  paydownTargetOptions, isMissingTarget,
   type SavingsAllocation, type AllocationRow,
 } from './savingsAllocation';
 import { translations } from '../i18n/translations';
@@ -273,42 +274,82 @@ describe('planPaydownTotal', () => {
   });
 });
 
-describe('allocationTargetOptions', () => {
+describe('isMissingTarget', () => {
+  const lists = { debts: [{ id: 'd1' }], savingsAccounts: [{ id: 's1' }] };
+  it('is true for a debt or savings account that is not in its list, or has no id', () => {
+    expect(isMissingTarget({ destinationKind: 'debt', debtId: 'gone' }, lists)).toBe(true);
+    expect(isMissingTarget({ destinationKind: 'debt' }, lists)).toBe(true);
+    expect(isMissingTarget({ destinationKind: 'savingsAccount', savingsAccountId: 'gone' }, lists)).toBe(true);
+    expect(isMissingTarget({ destinationKind: 'savingsAccount' }, lists)).toBe(true);
+  });
+  it('is false for one that exists, a target with no id, or a list not given', () => {
+    expect(isMissingTarget({ destinationKind: 'debt', debtId: 'd1' }, lists)).toBe(false);
+    expect(isMissingTarget({ destinationKind: 'savingsAccount', savingsAccountId: 's1' }, lists)).toBe(false);
+    expect(isMissingTarget({ destinationKind: 'mortgage' }, lists)).toBe(false);
+    expect(isMissingTarget({ destinationKind: 'portfolio' }, lists)).toBe(false);
+    expect(isMissingTarget({ destinationKind: 'debt', debtId: 'gone' }, {})).toBe(false);
+  });
+});
+
+describe('allocationTargetOptions and withMissingTarget', () => {
   const t = translations.nb;
-  const base = {
+  const base = allocationTargetOptions(t, {
     savingsAccounts: [{ id: 's1', name: 'Ferie', balance: 0 }],
     debts: [{ id: 'd1', name: 'Billån' }],
-    housingMode: 'homeowner' as const,
-  };
-  const opts = (allocations: SavingsAllocation[]) => allocationTargetOptions(t, { ...base, allocations });
+    housingMode: 'homeowner',
+    allocations: [alloc(50, { destinationKind: 'debt', debtId: 'gone' })],
+  });
 
-  it('keeps a deleted savings account or debt that a row points at, marked invalid', () => {
-    const o = opts([
-      alloc(40, { destinationKind: 'savingsAccount', savingsAccountId: 'gone-s' }),
-      alloc(60, { destinationKind: 'debt', debtId: 'gone-d' }),
+  it('lists no option for a deleted target in the shared list', () => {
+    expect(base.some(o => o.v === 'debt:gone')).toBe(false);
+    expect(base.some(o => o.invalid)).toBe(false);
+  });
+
+  it('adds a disabled option for a key no option has, labelled as missing', () => {
+    const o = withMissingTarget(base, 'debt:gone', t.savingsAllocation.targetMissing);
+    expect(o).toHaveLength(base.length + 1);
+    expect(o.at(-1)).toEqual({ v: 'debt:gone', l: t.savingsAllocation.targetMissing, invalid: true });
+  });
+
+  it('adds nothing for a key that exists or no key', () => {
+    expect(withMissingTarget(base, 'debt:d1', 'x')).toBe(base);
+    expect(withMissingTarget(base, 'portfolio', 'x')).toBe(base);
+    expect(withMissingTarget(base, undefined, 'x')).toBe(base);
+  });
+});
+
+describe('paydownTargetOptions', () => {
+  const t = translations.nb;
+  const debts = [{ id: 'd1', name: 'Billån' }];
+  const firstBuyerMortgage = `${t.expenseDestination.mortgagePayment} (${t.savingsAllocation.notCountedFirstBuyer})`;
+
+  it('lists the mortgage and the debts for a homeowner', () => {
+    expect(paydownTargetOptions(t, { debts, housingMode: 'homeowner' })).toEqual([
+      { v: 'mortgage', l: t.expenseDestination.mortgagePayment },
+      { v: 'debt:d1', l: `${t.expenseDestination.debt}: Billån` },
     ]);
-    expect(o.find(x => x.v === 'savingsAccount:gone-s')).toEqual({ v: 'savingsAccount:gone-s', l: t.expenseDestination.savingsDeleted, invalid: true });
-    expect(o.find(x => x.v === 'debt:gone-d')).toEqual({ v: 'debt:gone-d', l: t.expenseDestination.debtDeleted, invalid: true });
   });
 
-  it('keeps a row with no target id on its own option, not the first one', () => {
-    const o = opts([alloc(50, { destinationKind: 'debt' }), alloc(50, { destinationKind: 'savingsAccount' })]);
-    expect(o.find(x => x.v === 'debt:')?.invalid).toBe(true);
-    expect(o.find(x => x.v === 'savingsAccount:')?.invalid).toBe(true);
+  it('keeps a first-time buyer\'s stored mortgage as a disabled option, and lists none otherwise', () => {
+    expect(paydownTargetOptions(t, { debts, housingMode: 'first_buyer', stored: 'mortgage' })[0])
+      .toEqual({ v: 'mortgage', l: firstBuyerMortgage, invalid: true });
+    expect(paydownTargetOptions(t, { debts, housingMode: 'first_buyer', stored: 'debt:d1' }).map(o => o.v)).toEqual(['debt:d1']);
   });
 
-  it('adds one option for two rows on the same deleted target', () => {
-    const row = alloc(50, { destinationKind: 'debt', debtId: 'gone' });
-    expect(opts([row, { ...row, id: 'other' }]).filter(x => x.v === 'debt:gone')).toHaveLength(1);
+  it('keeps a stored debt that is gone, or has no id, as a disabled missing target', () => {
+    for (const stored of ['debt:gone', 'debt:']) {
+      const o = paydownTargetOptions(t, { debts, housingMode: 'homeowner', stored });
+      expect(o.at(-1)).toEqual({ v: stored, l: t.expenseDestination.targetMissing, invalid: true });
+      expect(o.filter(x => x.invalid)).toHaveLength(1);
+    }
   });
+});
 
-  it('adds nothing for rows whose targets exist', () => {
-    const plain = opts([]);
-    expect(opts([
-      alloc(30, { destinationKind: 'savingsAccount', savingsAccountId: 's1' }),
-      alloc(30, { destinationKind: 'debt', debtId: 'd1' }),
-      alloc(40, { destinationKind: 'bufferAccount' }),
-    ])).toEqual(plain);
-    expect(plain.some(x => x.invalid)).toBe(false);
+describe('planPaydownRow: a debt that is gone', () => {
+  it('is not the plan\'s saving, since the runner moves nothing there', () => {
+    const allocs = [alloc(100, { id: 'd', destinationKind: 'debt', debtId: 'gone' })];
+    const e = { id: 'p', name: 'P', amount: 500, type: 'fixed', destinationKind: 'debt', debtId: 'gone', allocationId: 'd' } as FixedExpense;
+    expect(planPaydownTotal(allocs, [e], [{ id: 'other' }])).toBe(0);
+    expect(planPaydownTotal(allocs, [e], [{ id: 'gone' }])).toBe(500);
   });
 });

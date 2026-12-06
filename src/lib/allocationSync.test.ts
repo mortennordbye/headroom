@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { allocationSyncPlan, buildActivation, sizeAllocation, type AllocationSizing } from './allocationSync';
+import { allocationSyncPlan, buildActivation, committedByDestination, sizeAllocation, type AllocationSizing } from './allocationSync';
 import {
   destinationKey, isCreatableRow, planPaydownTotal, type AllocationPlan, type AllocationRow, type SavingsAllocation,
 } from './savingsAllocation';
@@ -359,5 +359,54 @@ describe('allocation activate/sync properties', () => {
       expect(s4.savings.find(sv => sv.id === 'hand')).toEqual(s0.savings.find(sv => sv.id === 'hand'));
       expect(s4.fixed.find(e => e.id === 'rent')).toEqual(s0.fixed[0]);
     }
+  });
+});
+
+describe('sizeAllocation: a row whose savings account or debt is gone', () => {
+  const allocs: SavingsAllocation[] = [
+    { id: 's', percent: 25, destinationKind: 'savingsAccount', savingsAccountId: 'gone-s' },
+    { id: 'd', percent: 25, destinationKind: 'debt', debtId: 'gone-d' },
+    { id: 'r', percent: 50, mode: 'rest', destinationKind: 'portfolio' },
+  ];
+  const rent = { id: 'x', name: 'Rent', amount: 10000, type: 'fixed' } as FixedExpense;
+  const paydown = {
+    id: 'p', name: 'Paydown', amount: 2000, type: 'fixed', destinationKind: 'debt', debtId: 'gone-d', allocationId: 'd',
+  } as FixedExpense;
+  const debts = [{ id: 'car', revolving: false }];
+  const accounts = [{ id: 'kept' }];
+
+  it('sizes both rows at 0 kr, marked missing, and gives their share to the rest row', () => {
+    const { plan, target } = sizeAllocation(allocs, 50000, [rent], 20, undefined, debts, 'homeowner', accounts);
+    expect(target).toBe(8000);
+    expect(plan.rows.find(r => r.id === 's')).toMatchObject({ amount: 0, excluded: 'missing', percent: 25 });
+    expect(plan.rows.find(r => r.id === 'd')).toMatchObject({ amount: 0, excluded: 'missing', percent: 25 });
+    expect(plan.rows.find(r => r.id === 'r')!.amount).toBe(8000);
+    expect(plan.totalAmount).toBe(8000);
+  });
+
+  it('reads a paydown to a deleted debt as spending, not the plan\'s saving', () => {
+    const sizing = sizeAllocation(allocs, 50000, [rent, paydown], 20, undefined, debts, 'homeowner', accounts);
+    // The paydown is in the base like any expense: (50000 - 12000) × 20 %.
+    expect(sizing.target).toBe(7600);
+    expect(planPaydownTotal(allocs, [paydown], debts, 'homeowner')).toBe(0);
+    expect(allocationSyncPlan(sizing, [], [rent, paydown])).toEqual([]);
+  });
+
+  it('counts the rows when the account and debt exist', () => {
+    const { plan } = sizeAllocation(allocs, 50000, [rent], 20, undefined,
+      [{ id: 'gone-d' }], 'homeowner', [{ id: 'gone-s' }]);
+    expect(plan.rows.find(r => r.id === 's')).toMatchObject({ amount: 2000 });
+    expect(plan.rows.some(r => r.excluded)).toBe(false);
+  });
+});
+
+describe('committedByDestination: a transfer to a target that is gone', () => {
+  it('counts nothing for it, since the runner moves nothing there', () => {
+    const sv = saving({ id: 'a', amount: 500, destinationKind: 'savingsAccount', savingsAccountId: 'gone-s' });
+    const e = { id: 'p', name: 'P', amount: 700, type: 'fixed', destinationKind: 'debt', debtId: 'gone-d' } as FixedExpense;
+    const lists = { debts: [{ id: 'car' }], savingsAccounts: [{ id: 'kept' }] };
+    expect([...committedByDestination([sv], [e], 'homeowner', lists)]).toEqual([]);
+    // Without the lists it can't tell, and counts them as before.
+    expect(committedByDestination([sv], [e], 'homeowner').get('debt:gone-d')).toBe(700);
   });
 });

@@ -1300,7 +1300,7 @@ export function updateSavingsAllocation(
     // expenses, the base target percent).
     const plan = sizeAllocation(
       blob.savingsAllocations ?? [], month.income, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
-      undefined, blob.debts, blob.housingMode ?? 'first_buyer',
+      undefined, blob.debts ?? [], blob.housingMode ?? 'first_buyer', blob.assets.savingsAccounts ?? [],
     ).plan;
     const row = plan.rows.find((r) => r.id === id);
     after.mode = args.mode;
@@ -2896,7 +2896,7 @@ export interface PlanTransferRow {
 
 const planSizing = (blob: ExportPayload, month: PlanMonth, creating?: ReadonlySet<string>) => sizeAllocation(
   blob.savingsAllocations ?? [], month.planIncome, blob.fixedExpenses ?? [], blob.savingsTargetPercent ?? 20,
-  creating, blob.debts, blob.housingMode ?? 'first_buyer',
+  creating, blob.debts ?? [], blob.housingMode ?? 'first_buyer', blob.assets.savingsAccounts ?? [],
 );
 
 /**
@@ -2926,7 +2926,7 @@ export function createPlanTransfers(
     plan,
     (blob.assets.savingsAccounts ?? []).map((s) => s.id),
     debts.filter((d) => !d.revolving).map((d) => d.id),
-    committedByDestination(monthSavings, fixed, housingMode),
+    committedByDestination(monthSavings, fixed, housingMode, { debts, savingsAccounts: blob.assets.savingsAccounts ?? [] }),
   );
   if (creatable.length === 0) throw new Error('every plan row already has a transfer (or none has a valid target and an amount above 0)');
   const t = blob.lang === 'en' ? translations.en : translations.nb;

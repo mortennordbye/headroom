@@ -65,19 +65,21 @@ describe('ExpenseDialog: a target the options do not list', () => {
     expect(select().value).toBe('mortgage');
     const opt = select().querySelector('option[value="mortgage"]') as HTMLOptionElement;
     expect(opt.disabled).toBe(true);
-    expect(opt.textContent).toBe(t.expenseDestination.pausedNoMortgage);
+    expect(opt.textContent).toBe(`${t.expenseDestination.mortgagePayment} (${t.savingsAllocation.notCountedFirstBuyer})`);
     expect(select().getAttribute('aria-invalid')).toBe('true');
     const saved = save();
     expect(saved.destinationKind).toBe('mortgage');
     expect(saved.debtId).toBeUndefined();
   });
 
-  it('shows a deleted debt as deleted, not the first debt, and saves it unchanged', () => {
+  it('shows a deleted debt as missing, not the first debt, and saves it unchanged', () => {
     open({ id: 'e-1', name: 'Avdrag', amount: 1_500, type: 'fixed', destinationKind: 'debt', debtId: 'gone' });
     expect(select().value).toBe('debt:gone');
     const opt = select().querySelector('option[value="debt:gone"]') as HTMLOptionElement;
     expect(opt.disabled).toBe(true);
-    expect(opt.textContent).toBe(t.expenseDestination.debtDeleted);
+    expect(opt.textContent).toBe(t.expenseDestination.targetMissing);
+    const valid = select().querySelector('option[value="mortgage"]') as HTMLOptionElement;
+    expect(valid.style.color).toBe('var(--text-1)');
     const saved = save();
     expect(saved.destinationKind).toBe('debt');
     expect(saved.debtId).toBe('gone');

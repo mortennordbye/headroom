@@ -4,6 +4,7 @@ import { ModalShell } from './ui/ModalShell';
 import { useFinance, type FixedExpense, type ExpenseType, type ExpenseDestinationKind } from '../context/FinanceContext';
 import { currentMonthKey } from '../lib/date';
 import { paydownStampOnSave } from '../lib/automation';
+import { paydownTargetOptions } from '../lib/savingsAllocation';
 import { parseLocaleNumber, isNonEmpty } from '../lib/validators';
 import { CATEGORIES, isCategoryKey } from '../lib/categories';
 import { CHART } from '../lib/chartColors';
@@ -53,14 +54,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   // select shows the real target and a save leaves it as it is.
   const storedTarget = expense?.destinationKind === 'mortgage' ? 'mortgage'
     : expense?.destinationKind === 'debt' ? `debt:${expense.debtId ?? ''}` : undefined;
-  const debtOptions: { v: string; l: string; invalid?: boolean }[] = [
-    ...(housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: t.expenseDestination.mortgagePayment }]
-      : storedTarget === 'mortgage' ? [{ v: 'mortgage', l: t.expenseDestination.pausedNoMortgage, invalid: true }] : []),
-    ...debts.map(d => ({ v: `debt:${d.id}`, l: `${t.expenseDestination.debt}: ${d.name}` })),
-  ];
-  if (storedTarget?.startsWith('debt:') && !debtOptions.some(o => o.v === storedTarget)) {
-    debtOptions.push({ v: storedTarget, l: t.expenseDestination.debtDeleted, invalid: true });
-  }
+  const debtOptions = paydownTargetOptions(t, { debts, housingMode, stored: storedTarget });
   const [debtTarget, setDebtTarget] = useState(storedTarget ?? debtOptions[0]?.v ?? '');
   const invalidTarget = !!debtOptions.find(o => o.v === debtTarget)?.invalid;
   const [category, setCategory] = useState<string>(expense?.category ?? '');
@@ -210,7 +204,10 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                       aria-invalid={invalidTarget || undefined}
                       style={invalidTarget ? { color: 'var(--negative)' } : undefined}
                     >
-                      {debtOptions.map(o => <option key={o.v} value={o.v} disabled={o.invalid}>{o.l}</option>)}
+                      {/* The select's red would otherwise colour every option in the list. */}
+                      {debtOptions.map(o => (
+                        <option key={o.v} value={o.v} disabled={o.invalid} style={o.invalid ? undefined : { color: 'var(--text-1)' }}>{o.l}</option>
+                      ))}
                     </select>
                     <ChevronDown size={15} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
                   </div>

@@ -7,7 +7,7 @@ import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
 import { SavingsModeToggle } from './SavingsModeToggle';
 import ConfirmModal from './ConfirmModal';
-import { allocationTargetOptions, destinationKey, type AllocationRow } from '../lib/savingsAllocation';
+import { allocationTargetOptions, destinationKey, withMissingTarget, type AllocationRow } from '../lib/savingsAllocation';
 import { savingsBase, isPercentSavings, isRestSavings, percentOfSavingsBase } from '../lib/savingsRate';
 import { currentMonthKey } from '../lib/date';
 import { allocationSyncPlan, buildActivation, committedByDestination, creatableRows, sizeAllocation } from '../lib/allocationSync';
@@ -74,8 +74,8 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   const nowKey = currentMonthKey();
   const nowIncome = monthlyIncomes[nowKey] ?? derivedNetMonthlyFor(nowKey);
   const sizing = useMemo(
-    () => sizeAllocation(savingsAllocations, nowIncome, fixedExpenses, savingsTargetPercent, undefined, debts, housingMode),
-    [savingsAllocations, nowIncome, fixedExpenses, savingsTargetPercent, debts, housingMode],
+    () => sizeAllocation(savingsAllocations, nowIncome, fixedExpenses, savingsTargetPercent, undefined, debts, housingMode, savingsAccounts),
+    [savingsAllocations, nowIncome, fixedExpenses, savingsTargetPercent, debts, housingMode, savingsAccounts],
   );
   const plan = sizing.plan;
 
@@ -88,8 +88,8 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   // The header's second line reports the same total, so "of the target above,
   // this much is already running" is answerable without adding the chips up.
   const committedByKey = useMemo(
-    () => committedByDestination(viewSavings, viewFixedExpenses, housingMode),
-    [viewSavings, viewFixedExpenses, housingMode],
+    () => committedByDestination(viewSavings, viewFixedExpenses, housingMode, { debts, savingsAccounts }),
+    [viewSavings, viewFixedExpenses, housingMode, debts, savingsAccounts],
   );
   const committedTotal = [...committedByKey.values()].reduce((s, n) => s + n, 0);
 
@@ -111,10 +111,12 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
 
   const labelFor = (row: AllocationRow) =>
     options.find(o => o.v === destinationKey(row))?.l ?? sa.targetMissing;
+  // Each row's own select: the shared options, plus its target if that is gone.
+  const optionsFor = (row: AllocationRow) => withMissingTarget(options, destinationKey(row), sa.targetMissing);
   // Shown in the negative colour: a target the options keep only so the select
   // doesn't fall back on the first one.
   const invalidTarget = (row: AllocationRow) =>
-    !!options.find(o => o.v === destinationKey(row))?.invalid;
+    !!optionsFor(row).find(o => o.v === destinationKey(row))?.invalid;
 
   /**
    * The percentage that keeps `row` at the kroner it is moving right now, for
@@ -158,7 +160,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
     const creating = new Set(creatable.map(r => r.id));
     const made = buildActivation(
       creatable,
-      sizeAllocation(savingsAllocations, nowIncome, fixedExpenses, savingsTargetPercent, creating, debts, housingMode),
+      sizeAllocation(savingsAllocations, nowIncome, fixedExpenses, savingsTargetPercent, creating, debts, housingMode, savingsAccounts),
       // Same convention as assigning a destination by hand: the first move
       // happens NEXT month, never retroactively.
       currentMonthKey(),
@@ -302,7 +304,10 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   aria-invalid={invalidTarget(row) || undefined}
                   style={invalidTarget(row) ? { color: 'var(--negative)' } : undefined}
                 >
-                  {options.map(o => <option key={o.v} value={o.v} disabled={o.invalid}>{o.l}</option>)}
+                  {/* The select's red would otherwise colour every option in the list. */}
+                  {optionsFor(row).map(o => (
+                    <option key={o.v} value={o.v} disabled={o.invalid} style={o.invalid ? undefined : { color: 'var(--text-1)' }}>{o.l}</option>
+                  ))}
                 </select>
                 <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
               </div>
@@ -369,7 +374,8 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
               {row.excluded && (
                 <span className="text-[10.5px] font-medium" style={{ color: 'var(--warning)' }}>
                   {row.excluded === 'paused' ? sa.notCountedPaused
-                    : row.excluded === 'noMortgage' ? sa.notCountedFirstBuyer : sa.notCountedRevolving}
+                    : row.excluded === 'noMortgage' ? sa.notCountedFirstBuyer
+                      : row.excluded === 'missing' ? sa.notCountedMissing : sa.notCountedRevolving}
                 </span>
               )}
               <span className="ml-auto text-[13px] font-mono tabular-nums" style={{ color: 'var(--text-1)' }}>
