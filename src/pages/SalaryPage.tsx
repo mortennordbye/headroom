@@ -153,16 +153,17 @@ const SalaryPage: React.FC = () => {
     [salaries, jobs, currentMonthKey],
   );
 
-  // A job change this year or last year splits holiday pay per employer: the old
-  // one pays at exit, the new one pays in June only on its own pay last year but
-  // still deducts the holiday weeks. Shown for this year and next.
+  // A job that ends pays its holiday pay at exit. After a job change, the new job
+  // pays in June only on its own pay last year but still deducts the holiday
+  // weeks. Shown for this year and next.
   const holidayJobChange = useMemo(() => {
     const year = yearOf(currentMonthKey);
     return [year, year + 1].flatMap((y) => {
       const hp = holidayPayFor(y);
-      if (!hp?.jobChange) return [];
-      const lastYearExits = hp.exitPayouts.length > 0 ? [] : holidayPayFor(y - 1)?.exitPayouts ?? [];
-      return [{ year: y, hp, lastYearExits }];
+      if (!hp || (!hp.jobChange && hp.exitPayouts.length === 0)) return [];
+      // After a switch last year, the old job's exit payout is what covers the gap.
+      const exits = hp.exitPayouts.length > 0 || !hp.jobChange ? hp.exitPayouts : holidayPayFor(y - 1)?.exitPayouts ?? [];
+      return [{ year: y, hp, exits }];
     });
   }, [holidayPayFor, currentMonthKey]);
   const jobName = (id: string) => {
@@ -645,34 +646,28 @@ const SalaryPage: React.FC = () => {
           <div className="flex items-start gap-2.5">
             <Info size={16} strokeWidth={2} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
             <div className="min-w-0 space-y-2">
-              <p className="text-[13px] font-medium text-[var(--text-1)]">{t.salaryPage.holidayJobChangeTitle}</p>
-              {holidayJobChange.map(({ year, hp, lastYearExits }) => (
+              <p className="text-[13px] font-medium text-[var(--text-1)]">
+                {holidayJobChange.some(b => b.hp.jobChange) ? t.salaryPage.holidayJobChangeTitle : t.salaryPage.holidayJobEndedTitle}
+              </p>
+              {holidayJobChange.map(({ year, hp, exits }) => (
                 <div key={year} className="space-y-1 text-[12px]" style={{ color: 'var(--text-2)' }}>
                   <SectionLabel>{year}</SectionLabel>
-                  {hp.exitPayouts.map((p) => (
+                  {exits.map((p) => (
                     <p key={p.jobId}>
-                      {t.salaryPage.holidayJobChangeExit
+                      {(p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
                         .replace('{job}', jobName(p.jobId))
                         .replace('{amount}', formatCurrency(Math.round(p.amount)))
                         .replace('{month}', p.month)}
                     </p>
                   ))}
-                  {lastYearExits.map((p) => (
-                    <p key={p.jobId}>
-                      {t.salaryPage.holidayJobChangeExitLastYear
-                        .replace('{job}', jobName(p.jobId))
-                        .replace('{amount}', formatCurrency(Math.round(p.amount)))
-                        .replace('{month}', p.month)}
-                    </p>
-                  ))}
-                  {hp.juneDeduction > 0 && (
+                  {hp.jobChange && hp.juneDeduction > 0 && (
                     <p>
                       {t.salaryPage.holidayJobChangeJune
                         .replace('{pay}', formatCurrency(Math.round(hp.junePay)))
                         .replace('{deduction}', formatCurrency(Math.round(hp.juneDeduction)))}
                     </p>
                   )}
-                  {hp.deductionGap > 0 && (
+                  {hp.jobChange && hp.deductionGap > 0 && (
                     <p style={{ color: 'var(--warning)' }}>
                       {t.salaryPage.holidayJobChangeGap.replace('{gap}', formatCurrency(Math.round(hp.deductionGap)))}
                     </p>

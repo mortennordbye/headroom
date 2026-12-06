@@ -1262,6 +1262,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       monthKey,
       startHolidaySurplus,
       feriepengesatsPct,
+      jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
     },
     scenario,
   );

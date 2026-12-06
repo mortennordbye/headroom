@@ -137,7 +137,10 @@ describe('holidayPayYear (per job)', () => {
   it('pays the old job\'s holiday pay at exit in a mid-year switch', () => {
     const hp = holidayPayYear(2026, jobGrossFor(switchSalaries, switchJobs), 12);
     // Old employer at exit: 12% of last year (600 000) and of Jan to Mar this year (150 000).
-    expect(hp.exitPayouts).toEqual([{ jobId: 'old', month: '2026-03', amount: expect.closeTo(0.12 * 750000, 6) }]);
+    expect(hp.exitPayouts).toEqual([{
+      jobId: 'old', month: '2026-03', amount: expect.closeTo(0.12 * 750000, 6),
+      lastYearPart: expect.closeTo(0.12 * 600000, 6), thisYearPart: expect.closeTo(0.12 * 150000, 6),
+    }]);
     // New employer: nothing earned there last year, but it deducts the 5 weeks in June.
     expect(hp.junePay).toBe(0);
     expect(hp.juneDeduction).toBeCloseTo(fratrekk(700000), 6);
@@ -165,7 +168,48 @@ describe('holidayPayYear (per job)', () => {
     const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
     expect(hp.junePay).toBeCloseTo(0.12 * 600000, 6);
     expect(hp.juneDeduction).toBeCloseTo(fratrekk(600000), 6);
-    expect(hp.exitPayouts).toEqual([{ jobId: 'old', month: '2026-09', amount: expect.closeTo(0.12 * 450000, 6) }]);
+    expect(hp.exitPayouts).toEqual([{
+      jobId: 'old', month: '2026-09', amount: expect.closeTo(0.12 * 450000, 6),
+      lastYearPart: 0, thisYearPart: expect.closeTo(0.12 * 450000, 6),
+    }]);
+  });
+
+  it('pays at exit when the only job ends, without calling it a job change', () => {
+    const jobs = [job('a', '2024-01', '2026-03')];
+    const salaries = [salary('a', '2024-01', 600000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    expect(hp.exitTotal).toBeCloseTo(0.12 * 750000, 6);
+    expect(hp.juneDeduction).toBe(0);
+    expect(hp.jobChange).toBe(false);
+  });
+
+  it('does not call quitting a side job a job change', () => {
+    const jobs = [job('main', '2020-01', null), job('side', '2025-05', '2026-03')];
+    const salaries = [salary('main', '2020-01', 600000), salary('side', '2025-05', 60000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    expect(hp.exitPayouts.map(p => p.jobId)).toEqual(['side']);
+    expect(hp.junePay).toBeCloseTo(0.12 * 600000, 6);
+    expect(hp.jobChange).toBe(false);
+  });
+
+  it('gives the old job its own January rate, not the new salary, when no history is entered', () => {
+    const jobs = [job('old', '2026-01', '2026-03'), job('new', '2026-04', null)];
+    const salaries = [salary('old', '2026-01', 500000), salary('new', '2026-04', 700000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    // Last year taken as 500 000 at the old job; Jan to Mar this year is 125 000.
+    expect(hp.exitPayouts[0].lastYearPart).toBeCloseTo(0.12 * 500000, 6);
+    expect(hp.exitPayouts[0].thisYearPart).toBeCloseTo(0.12 * 125000, 6);
+    // The new job started this year after the old one ended: nothing earned there last year.
+    expect(hp.junePay).toBe(0);
+    expect(hp.jobChange).toBe(true);
+  });
+
+  it('exits the month before when old data ends the old job in the new job\'s start month', () => {
+    const jobs = [job('old', '2024-01', '2026-04'), job('new', '2026-04', null)];
+    const salaries = [salary('old', '2024-01', 600000), salary('new', '2026-04', 700000)];
+    const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+    expect(hp.exitPayouts[0].month).toBe('2026-03');
+    expect(hp.exitPayouts[0].amount).toBeCloseTo(0.12 * 750000, 6);
   });
 
   it('lets the new job deduct when the switch is in June', () => {

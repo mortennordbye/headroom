@@ -477,6 +477,13 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       jobChange: true,
     });
     expect(s.holidaySurplusAnnual).toBe(Math.round(90000 - (700000 * 5) / 52));
+    // The forecast's next year: the new employer pays on its 9 months only, so
+    // less than a job held all year at the same salary.
+    const held = structuredClone(b);
+    held.jobs = [held.jobs![1]];
+    held.salaries = [{ id: 's2', jobId: 'new', effectiveDate: '2024-01', grossAnnual: 700000, changeType: 'initial' }];
+    const next = (x: ExportPayload) => derive.forecast(x, { raisePct: 0 }, '2026-07').projection[1].net;
+    expect(next(b)).toBeLessThan(next(held));
   });
 
   it('forecast year one nets the same as the budget income times twelve', () => {

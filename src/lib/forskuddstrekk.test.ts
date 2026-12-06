@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseTableNumber, calcTabelltrekk, withholdingForMonth, withholdingByMonth, sanitizeTaxCard, trekkYear, cardNetForMonth,
+  holidayPayWithheld, holidayPayInMonth,
   type TrekkTable, type PayPeriod,
 } from './forskuddstrekk';
 
@@ -203,5 +204,53 @@ describe('cardNetForMonth', () => {
 
   it('keeps NaN out of the result', () => {
     expect(cardNetForMonth(card, 'no', '2026-03', NaN, NaN, NaN)).toBe(0);
+  });
+
+  describe('holiday pay at exit', () => {
+    // Exit in March: 12% of last year's 600 000 and of Jan to Mar this year.
+    const exit = [{ jobId: 'old', month: '2026-03', amount: 90000, lastYearPart: 72000, thisYearPart: 18000 }];
+    const surplus = 90000 - (700000 * 5) / 52;
+    const twelve = { kind: 'table' as const, table: '7350', year: 2026 };
+    const trekkOn = (c: typeof card, extra: number, month = 3) =>
+      withholdingForMonth(c, 60000, month, extra, 2026) - withholdingForMonth(c, 60000, month, 0, 2026);
+
+    it('lands in the exit month, with only this year\'s part withheld on a table card', () => {
+      const june = surplus - 90000;
+      expect(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 0, surplus, exit))
+        .toBe(Math.round(60000 - yearly(card, 60000) / 12 + 90000 - trekkOn(card, 18000) + june / 12));
+      // Other months carry only the June part, spread.
+      expect(cardNetForMonth(card, 'no', '2026-04', 720000, 0, 0, surplus, exit))
+        .toBe(Math.round(60000 - yearly(card, 60000) / 12 + june / 12));
+    });
+
+    it('withholds this year\'s part together with other one-off pay that month', () => {
+      expect(cardNetForMonth(card, 'no', '2026-03', 720000, 10000, 0, 90000, exit))
+        .toBe(Math.round(60000 - yearly(card, 60000) / 12 + 10000 + 90000 - trekkOn(card, 28000)));
+    });
+
+    it('withholds all of it on a table card for 12 months', () => {
+      expect(holidayPayWithheld(twelve, false)).toBe(true);
+      expect(holidayPayWithheld(card, false)).toBe(false);
+      expect(holidayPayWithheld(card, true)).toBe(true);
+      expect(cardNetForMonth(twelve, 'no', '2026-03', 720000, 0, 0, 90000, exit))
+        .toBe(Math.round(60000 - yearly(twelve, 60000) / 12 + 90000 - trekkOn(twelve, 90000)));
+    });
+
+    it('withholds the June part on a table card for 12 months too', () => {
+      expect(cardNetForMonth(twelve, 'no', '2026-03', 720000, 0, 0, 10000))
+        .toBe(Math.round(60000 - yearly(twelve, 60000) / 12 + (10000 - trekkOn(twelve, 10000, 6)) / 12));
+    });
+
+    it('withholds the percent on all of it on a prosentkort', () => {
+      const pct = { kind: 'percent' as const, pct: 30, year: 2026 };
+      expect(cardNetForMonth(pct, 'no', '2026-03', 720000, 0, 0, 90000, exit))
+        .toBe(Math.round(60000 * 0.7 + 90000 * 0.7));
+    });
+
+    it('splits a month into holiday pay and its withheld part', () => {
+      expect(holidayPayInMonth(card, '2026-03', 5000, exit)).toEqual({ gross: 90000, withheld: 18000 });
+      expect(holidayPayInMonth(card, '2026-06', 5000, exit)).toEqual({ gross: 5000, withheld: 0 });
+      expect(holidayPayInMonth(twelve, '2026-06', 5000, exit)).toEqual({ gross: 5000, withheld: 5000 });
+    });
   });
 });

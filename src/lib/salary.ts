@@ -75,11 +75,20 @@ export function activeJobBreakdown(
 
 /**
  * Each job's gross that month with its end date, for the per-job holiday-pay
- * split (`holidayPayYear`). Reads the same jobs as `activeJobBreakdown`.
+ * split (`holidayPayYear`). Reads the same jobs as `activeJobBreakdown`. An old
+ * job that ends in the month its successor starts (older saved data) does not
+ * count that month, so its last month, the exit month, is the month before.
  */
 export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
+  const lastMonth = (job: JobEntry | undefined): string | null => {
+    const end = job?.endDate;
+    if (!job || !end) return null;
+    const handedOver = job.startDate < end && jobs.some(o =>
+      o.id !== job.id && o.startDate === end && o.endDate !== end && salaries.some(s => s.jobId === o.id && s.effectiveDate <= end));
+    return handedOver ? addMonthsKey(end, -1) : end;
+  };
   return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
-    .map(c => ({ jobId: c.jobId, gross: c.gross, endDate: c.job?.endDate ?? null }));
+    .map(c => ({ jobId: c.jobId, gross: c.gross, endDate: lastMonth(c.job) }));
 }
 
 /** A run of consecutive months in which the same two or more jobs all count. */
