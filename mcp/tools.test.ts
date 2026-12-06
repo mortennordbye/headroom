@@ -228,6 +228,21 @@ describe('derive (pure, no server)', () => {
       .toEqual(unlinked.baseline);
   });
 
+  it('debt: a deferred loan reports the payment it gets now, as the plan pays it', () => {
+    // d1 (2 000/mo minimum) made interest-free until 2027-01, after MONTH.
+    const deferred = (b: ExportPayload): ExportPayload =>
+      ({ ...b, debts: b.debts!.map((d) => (d.id === 'd1' ? { ...d, interestFreeUntil: '2027-01' } : d)) });
+    const pay = (b: ExportPayload, m = MONTH) =>
+      derive.debtAnalysis(deferred(b), 0, 'avalanche', m).debts.find((d) => d.id === 'd1')?.monthlyPayment;
+    expect(pay(blob)).toBe(0);
+    expect(pay(withPayment(true))).toBe(5000);
+    const linked = derive.debtAnalysis(deferred(withPayment(true)), 0, 'avalanche', MONTH);
+    expect(linked.baseline.balanceSeries[1].total).toBeLessThan(linked.baseline.balanceSeries[0].total);
+    // Once the deferment is over, the payment is the minimum or the larger link.
+    expect(pay(blob, '2027-01')).toBe(2000);
+    expect(pay(withPayment(true), '2027-01')).toBe(5000);
+  });
+
   it('what-if extra debt payment: starts from the linked payment, not the minimum', () => {
     // 200 000 at 0 %: 40 months at 5 000, 25 with 3 000 extra; 100 at the 2 000 minimum.
     const linked = derive.whatIfExtraDebtPayment(withPayment(true), 'd1', 3000);

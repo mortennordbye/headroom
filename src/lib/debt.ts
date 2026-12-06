@@ -20,8 +20,10 @@ const monthIndex = (key: string): number => {
 /**
  * How many months a debt is still interest-free / payment-deferred, relative to
  * `nowMonthKey`. Lånekassen student loans sit at 0% interest with no payment
- * while studying; during these months the payoff planner carries the balance
- * flat. 0 for debts with no deferment (or once it's in the past / no `nowMonthKey`).
+ * due while studying; during these months the payoff planner accrues no
+ * interest and takes only a voluntary payment (`paidWhileDeferred`), so with
+ * none the balance sits flat. 0 for debts with no deferment (or once it's in
+ * the past / no `nowMonthKey`).
  */
 function defermentMonths(debt: Debt, nowMonthKey?: string): number {
   if (!debt.interestFreeUntil || !nowMonthKey) return 0;
@@ -131,6 +133,7 @@ export function planPayoff(debts: Debt[], extraMonthly: number, strategy: Payoff
 function simulatePayoff(
   debts: Debt[], extraMonthly: number, strategy: PayoffStrategy, nowMonthKey: string | undefined,
   maxMonths: number, stopWhenInfeasible: boolean,
+  paidWhileDeferredAt?: (debtId: string, month: number) => number,
 ): PayoffPlan {
   // Revolving debts (credit cards paid in full each month) never amortize, so
   // they're excluded from the payoff simulation — they'd otherwise show a bogus
@@ -145,11 +148,15 @@ function simulatePayoff(
   // A missing or non-finite rate/payment counts as 0 so NaN never reaches the sums.
   const rate = active.map(d => finite(d.rate) / 1200);
   const minP = active.map(d => finite(d.minPayment));
+  // What goes into a debt while it is deferred: only the voluntary payments
+  // (`withLinkedPayments`), never the minimum, which waits for the deferment to end.
+  const deferredP = active.map(d => Math.max(0, finite((d as PaidDebt).paidWhileDeferred)));
   const interest = active.map(() => 0);
   const payoffMonth = active.map(() => 0);
   // Months each debt is still interest-free / deferred (Lånekassen studielån):
-  // while `month < defer[i]` it accrues no interest, takes no payment, and its
-  // minimum isn't part of the budget yet — the balance sits flat. Without
+  // while `month < defer[i]` it accrues no interest, takes no rollover, and
+  // only its voluntary payment (`deferredP`) is in the budget, not its minimum;
+  // with none the balance sits flat. Without
   // `stopWhenInfeasible`, a debt with no positive payment is a payment we don't
   // know (often a fixed expense pays it): it is held flat the same way, for good,
   // rather than compounding without bound.
@@ -160,16 +167,30 @@ function simulatePayoff(
     .map((_, i) => i)
     .sort((a, b) => (strategy === 'avalanche' ? rate[b] - rate[a] : bal[a] - bal[b]));
 
+  // A deferred loan cleared before its deferment ends never starts its minimum:
+  // what it frees for the other debts is the voluntary payment, for good.
+  const clearedDeferred = active.map(() => false);
+
   const extra = Math.max(0, extraMonthly);
   const balanceSeries: { month: number; total: number }[] = [{ month: 0, total: startTotal }];
 
   let month = 0;
   while (month < maxMonths) {
-    // Budget this month: extra + the minimums of debts whose deferment has ended
-    // (a deferred student loan isn't being paid yet, so its minimum joins the
-    // budget only once repayment starts).
+    // Budget this month: extra + each debt's payment: its minimum once the
+    // deferment has ended, its voluntary payment while deferred (a deferred
+    // student loan's minimum joins the budget only once repayment starts).
+    // `paidWhileDeferredAt`, when given, says the voluntary payment month by month.
+    const voluntary = (i: number) =>
+      (paidWhileDeferredAt ? Math.max(0, finite(paidWhileDeferredAt(active[i].id, month))) : deferredP[i]);
+    const due = (i: number) => (month >= defer[i] && !clearedDeferred[i] ? minP[i] : voluntary(i));
     let budget = extra;
-    for (let i = 0; i < minP.length; i++) if (month >= defer[i]) budget += minP[i];
+    // The part of it a still-deferred loan with a balance takes for itself: it
+    // pays none of the other debts' interest.
+    let earmarked = 0;
+    for (let i = 0; i < minP.length; i++) {
+      budget += due(i);
+      if (month < defer[i] && bal[i] > EPS) earmarked += Math.min(voluntary(i), bal[i]);
+    }
 
     // Accrue interest (deferred debts accrue nothing).
     let monthInterest = 0;
@@ -184,15 +205,16 @@ function simulatePayoff(
     // Infeasible: the available budget can't even cover this month's interest.
     // Guarded by monthInterest > 0 so an all-deferred month (0 interest, maybe 0
     // budget) doesn't read as infeasible.
-    if (stopWhenInfeasible && monthInterest > 0 && budget <= monthInterest) {
+    if (stopWhenInfeasible && monthInterest > 0 && budget - earmarked <= monthInterest) {
       return { months: Infinity, totalInterest: Infinity, feasible: false, perDebt: [], balanceSeries };
     }
 
     let pool = budget;
-    // Minimums first (capped at remaining balance; deferred debts are skipped).
+    // Payments due first (capped at remaining balance; a deferred debt takes
+    // only its voluntary payment).
     for (const i of order) {
-      if (bal[i] > EPS && month >= defer[i] && pool > 0) {
-        const pay = Math.min(minP[i], bal[i], pool);
+      if (bal[i] > EPS && pool > 0) {
+        const pay = Math.min(due(i), bal[i], pool);
         bal[i] -= pay;
         pool -= pay;
       }
@@ -207,10 +229,13 @@ function simulatePayoff(
       }
     }
 
-    month += 1;
     for (let i = 0; i < bal.length; i++) {
-      if (bal[i] <= EPS && payoffMonth[i] === 0) payoffMonth[i] = month;
+      if (bal[i] <= EPS && payoffMonth[i] === 0) {
+        payoffMonth[i] = month + 1;
+        if (month < defer[i]) clearedDeferred[i] = true;
+      }
     }
+    month += 1;
     const total = bal.reduce((s, b) => s + Math.max(0, b), 0);
     balanceSeries.push({ month, total });
     if (total <= EPS) break;
@@ -231,6 +256,14 @@ function simulatePayoff(
   };
 }
 
+/** A debt as `withLinkedPayments` returns it. `paidWhileDeferred` is what its
+ *  linked expenses and plan paydowns put in each month while a student loan is
+ *  still deferred: voluntary payments that move the balance, while the minimum
+ *  waits for the deferment to end. Set only on a debt with `interestFreeUntil`. */
+export interface PaidDebt extends Debt {
+  paidWhileDeferred?: number;
+}
+
 /**
  * The debts with each one's payment set to what is actually paid: the combined
  * amount of the fixed expenses that pay it down (`destinationKind: 'debt'`),
@@ -242,12 +275,15 @@ function simulatePayoff(
  * `allocations`) is extra principal by construction, so it comes ON TOP of that
  * instalment rather than standing in for it. That is what lets the budget count
  * its whole amount as saving: the instalment already covers the interest.
+ *
+ * On a loan with `interestFreeUntil`, both also set `paidWhileDeferred`: the
+ * payment the projections put in while the loan is deferred.
  */
 export function withLinkedPayments(
   debts: Debt[],
   fixedExpenses: FixedExpense[],
   allocations?: readonly SavingsAllocation[],
-): Debt[] {
+): PaidDebt[] {
   const byId = new Map((allocations ?? []).map(a => [a.id, a]));
   const linked = new Map<string, number>();
   const extra = new Map<string, number>();
@@ -263,7 +299,11 @@ export function withLinkedPayments(
     const paid = linked.get(d.id);
     const plus = extra.get(d.id) ?? 0;
     if (!paid && !plus) return d;
-    const paidDebt = { ...d, minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus };
+    const paidDebt: PaidDebt = {
+      ...d,
+      minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus,
+      ...(d.interestFreeUntil ? { paidWhileDeferred: (paid ?? 0) + plus } : {}),
+    };
     // A linked expense is the payment, so it is no longer unknown. A plan paydown
     // alone comes on top of the instalment and says nothing about it.
     return paid ? clearPaymentUnknown(paidDebt) : paidDebt;
@@ -330,7 +370,8 @@ export function totalMinPayments(debts: Debt[]): number {
  * the payment leaves unpaid. A debt with a payment ≤ 0 has no known payment
  * (often a fixed expense pays it), so it is held flat, takes no rollover, and
  * accrues nothing. Pass the debts through `withLinkedPayments` first so a debt
- * a fixed expense pays down is projected at that payment. Mirrors
+ * a fixed expense pays down is projected at that payment, also while a student
+ * loan is still deferred. Mirrors
  * `calcMortgageBalanceByYear` on the mortgage side, for netting debt out of
  * net-worth projections.
  */
@@ -348,7 +389,9 @@ export function calcDebtBalanceByYear(debts: Debt[], years: number, nowMonthKey?
 // ── Non-mortgage debt payoff: plan vs actual (HISTORY_PLAN §6.4) ─────────────
 // Mirrors the mortgage `paydownVsPlan`, against `planPayoff` instead of an
 // amortization schedule. Plan = the minimums-only rollover from the earliest
-// recorded debts; actual = the recorded total each month. All from snapshots.
+// recorded debts, plus the voluntary payments into loans still interest-free
+// (a linked expense, which the automation posts during deferment); actual =
+// the recorded total each month. All from snapshots.
 
 export interface DebtPaydownPoint {
   monthKey: string;
@@ -384,7 +427,26 @@ export function debtPaydownVsPlan(
 
   const anchorIdx = monthIndex(anchorMonth);
   // Deferment is measured from the plan's anchor month, not "now".
-  const series = planPayoff(snapshots[anchorMonth].debts ?? [], 0, strategy, anchorMonth).balanceSeries;
+  const anchorDebts = snapshots[anchorMonth].debts ?? [];
+  // A loan still deferred is paid what its linked expenses put in, month by
+  // month as the snapshots recorded them: the move into a month comes from the
+  // expenses in force at the latest snapshot before it (an expense linked in a
+  // month first posts the next one; a paused one moves nothing). Every other
+  // debt stays at its recorded minimum, so paying more shows as ahead.
+  const recorded = months.map(monthIndex);
+  const paidByStep = new Map<number, Map<string, number>>();
+  const paidAt = (debtId: string, step: number) => {
+    let paid = paidByStep.get(step);
+    if (!paid) {
+      let at = -1;
+      for (let j = 0; j < recorded.length && recorded[j] <= anchorIdx + step; j++) at = j;
+      const expenses = at >= 0 ? snapshots[months[at]].fixedExpenses ?? [] : [];
+      paid = new Map(withLinkedPayments(anchorDebts, expenses).map(d => [d.id, d.paidWhileDeferred ?? 0]));
+      paidByStep.set(step, paid);
+    }
+    return paid.get(debtId) ?? 0;
+  };
+  const series = simulatePayoff(anchorDebts, 0, strategy, anchorMonth, MAX_MONTHS, true, paidAt).balanceSeries;
   const planAt = (k: number) => series[Math.min(Math.max(0, k), series.length - 1)]?.total ?? 0;
 
   const points: DebtPaydownPoint[] = months

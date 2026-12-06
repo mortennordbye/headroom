@@ -26,14 +26,6 @@ in git and the CHANGELOG, not here.
   app models one person. **Unblock**: an issue covering a marital-status field. **Where**:
   `src/lib/norwegianTax.ts`, `annualMortgageInterest` in `src/context/FinanceContext.tsx` and
   `mcp/derive.ts`.
-- **Deferred studielån with a linked expense.** While `interestFreeUntil` is in the future, the
-  projections hold a student loan flat, but the paydown automation has no notion of deferment and
-  posts a linked expense's payment into it every month, so the Assets balance falls while the
-  projection doesn't. Predates the linked-payment projection fix and was left out to keep that
-  change small. **Unblock**: decide which side is right (voluntary payments during deferment are
-  allowed, so likely the projection should pay a linked expense from month 0 while the minimum
-  still waits). **Where**: `simulatePayoff` in `src/lib/debt.ts`, `AutomationState.debts` and the
-  debt paydown in `src/lib/automation.ts`.
 - **Projections ignore an extra mortgage paydown.** A plan-linked paydown now counts as saving
   and is kept out of the cash a projection saves, because the projection is meant to amortize the
   loan with it. Debts do (`withLinkedPayments`), but the mortgage is still projected at its

@@ -614,7 +614,11 @@ export function debtAnalysis(
       type: d.type,
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
-      monthlyPayment: finiteDebt(d).minPayment,
+      // What it is paid now: a loan still deferred takes only its voluntary
+      // payment (`paidWhileDeferred`), as the payoff plan pays it.
+      monthlyPayment: d.interestFreeUntil && d.interestFreeUntil > monthKey
+        ? Math.max(0, Number.isFinite(d.paidWhileDeferred) ? d.paidWhileDeferred! : 0)
+        : finiteDebt(d).minPayment,
       revolving: d.revolving === true,
       // Read before finiteDebt fills a missing payment with 0.
       minPaymentUnknown: paymentUnknown(d),
