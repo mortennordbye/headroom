@@ -313,12 +313,15 @@ describe('payComparison', () => {
     expect(payComparison(down, ctx, calcCompany(down, ctx)).change!.salaryPct).toBeCloseTo(-10, 9);
   });
 
-  it('shows no loss below 0 kr in the split', () => {
-    // A salary far above what the client pays leaves less than nothing; the split shows 0 for it.
+  it('shows a loss as a negative left in the split, which still adds up to 100', () => {
+    // A salary far above what the client pays leaves less than nothing.
     const m = model({ salaryTarget: { gross: 50_000_000 } });
     const p = payComparison(m, ctx, calcCompany(m, ctx));
+    const s = p.target!.split;
     expect(p.target!.left).toBeLessThan(0);
-    expect(p.target!.split.left).toBe(0);
+    expect(s.left).toBeLessThan(0);
+    expect(s.left).toBeCloseTo(p.target!.left / p.revenue * 100, 9);
+    expect(s.pay + s.aga + s.left).toBeCloseTo(100, 6);
   });
 
   it('stays finite with no salary today and with no revenue', () => {

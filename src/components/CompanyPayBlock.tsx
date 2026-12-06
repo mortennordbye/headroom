@@ -59,6 +59,7 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
 
   const per100 = (s: PaySide) => f.nf(s.per100, 1);
   const bar = (s: PaySide) => [
+    // The bar draws only parts above 0; a negative left shows in the legend.
     { key: 'pay', label: c.payBarPay, value: s.split.pay, color: 'var(--teal)', hint: c.payBarPayHint },
     { key: 'aga', label: c.payBarAga, value: s.split.aga, color: 'var(--rust)', hint: c.payBarAga },
     { key: 'left', label: c.payBarLeft, value: s.split.left, color: 'var(--forest-light)', hint: c.payBarLeftHint },

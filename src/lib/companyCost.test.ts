@@ -7,7 +7,8 @@ import {
 import {
   calcEmployerCost, calcBillingRate, calcBillableHours, DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG,
 } from './employerCost';
-import { weekdaysInYear, weekdayHolidays, corporateTaxPct, personalDividendTaxPct } from './norwegianCalendar';
+import { weekdaysInYear, weekdayHolidays, corporateTaxPct, dividendUpwardFactor, personalDividendTaxPct } from './norwegianCalendar';
+import { TAX_PARAMS } from './norwegianTax';
 
 const ctx: CompanyContext = {
   year: 2026,
@@ -44,6 +45,15 @@ describe('norwegianCalendar', () => {
   it('a person pays 37.84 % tax on a dividend in 2026 (22 % × 1.72)', () => {
     expect(personalDividendTaxPct(2026)).toBe(37.84);
     expect(personalDividendTaxPct(2030)).toBe(37.84);
+  });
+
+  it('the dividend upward factor comes from TAX_PARAMS, and an unknown year uses the nearest known one', () => {
+    const years = Object.keys(TAX_PARAMS).map(Number).sort((a, b) => a - b);
+    expect(dividendUpwardFactor(2026)).toBe(1.72);
+    // After the table: the newest year. Before it: the oldest.
+    expect(dividendUpwardFactor(2027)).toBe(TAX_PARAMS[Math.min(2027, years[years.length - 1])].dividendUpwardFactor);
+    expect(dividendUpwardFactor(2024)).toBe(TAX_PARAMS[years[0]].dividendUpwardFactor);
+    expect(dividendUpwardFactor(2024)).toBe(1.72);
   });
 });
 

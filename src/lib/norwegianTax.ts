@@ -26,7 +26,8 @@ export interface TaxParams {
   trinnskatt: Array<{ from: number; rate: number }>;
   /**
    * Upward adjustment factor (oppjusteringsfaktor) for dividends paid to a
-   * person: the dividend is multiplied by it and taxed at `skattAlminneligRate`.
+   * person: the dividend is multiplied by it and taxed at the corporate rate,
+   * `corporateTaxPct(year)` (`CORPORATE_TAX_PCT` in norwegianCalendar.ts).
    * Source: Skatteetaten, faktor for oppjustering av gevinst/tap eller utbytte
    * på aksjer
    * (https://www.skatteetaten.no/en/rates/factor-for-upward-adjustment-of-gainloss-or-dividend-on-shares/).

@@ -1604,7 +1604,9 @@ const MONEY_NOTE = 'money: where the revenue goes. equation is the revenue as on
   + '(afterTax: for a person, after the personal dividend tax %, before the shielding deduction); ownersUnlisted is the part no entered owner gets; shares above 100 % in total are scaled down to 100 %. '
   + 'guide is every input with a typical band (rules of thumb; salary has no band here, the page uses SSB\'s middle half), verdict '
   + '(typical/low/high/yours/law), source and the change in the operating result (after bonus) of a small step. pay is your pay today and at '
-  + 'model.salaryTarget against what the client pays for you (pay = salary + holiday pay + pension; left = revenue - your cost, before shared costs).';
+  + 'model.salaryTarget against what the client pays for you (pay = salary + holiday pay + pension; left = revenue - your cost, before shared costs). '
+  + 'now.split and target.split are pay, aga and left per 100 kr the client pays for you; they add up to 100, left is negative when your cost is above '
+  + 'that revenue, and all are 0 with no revenue. change.salaryPct is the target salary against today\'s in % (0 when there is no salary today).';
 
 /** The stored company model and its full result. Mirrors CompanyModelPanel. */
 export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey()) {

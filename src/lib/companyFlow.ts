@@ -426,7 +426,10 @@ export interface PaySide {
   left: number;
   /** Salary per 100 kr the client pays for you. */
   per100: number;
-  /** Pay, employer's tax and what is left, per 100 kr the client pays for you (each at least 0). */
+  /**
+   * Pay, employer's tax and what is left, per 100 kr the client pays for you.
+   * They add up to 100; left is below 0 when your cost is above what the client pays (0 each with no revenue).
+   */
   split: { pay: number; aga: number; left: number };
 }
 
@@ -462,7 +465,7 @@ export function payComparison(
     const p = personCostParts(y.gross, ctx);
     const pay = p.gross + p.holiday + p.pension;
     const left = y.revenue - y.ownCost;
-    const per100 = (v: number) => div(Math.max(0, v), revenue) * 100;
+    const per100 = (v: number) => div(v, revenue) * 100;
     return {
       gross: y.gross, pay, aga: p.aga, cost: y.ownCost, left, per100: y.salarySharePct,
       split: { pay: per100(pay), aga: per100(p.aga), left: per100(left) },
