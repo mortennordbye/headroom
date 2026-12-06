@@ -237,6 +237,15 @@ in git and the CHANGELOG, not here.
   wording. **Unblock**: add a disabled option for whatever target is missing, as the panel now does
   for a mortgage or a revolving debt. **Where**: `options` in
   `src/components/SavingsAllocationPanel.tsx`, `debtOptions` in `src/components/ExpenseDialog.tsx`.
+- **Two regular instalments on one loan can charge interest on the wrong balance.** When one
+  regular instalment declines its catch-up and pays only the last month, and a second one later
+  catches up the earlier months, the second charges those months' interest on a balance that
+  already has the first one's later payment taken off. Predates plan paydowns. **Why deferred**:
+  the fix records principal moved per month on every regular instalment plus a separate marker
+  for a plan paydown's free months, a second persisted field on every expense that also moves the
+  balances in existing regular-only tests; wider than the plan-paydown work. **Unblock**: add both
+  fields and charge from the recorded moves. **Where**: `computeAutomationPostings` in
+  `src/lib/automation.ts`, `FixedExpense` in `src/context/FinanceContext.tsx`.
 - **`targetRateOfIncome` overshoots once the target is fully automated.** It adds the target share
   of the residual left after the transfers on top of the transfers themselves, so with the whole
   target automated the target line reads above what the plan sets aside. **Why deferred**: found
