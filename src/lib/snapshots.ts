@@ -292,3 +292,27 @@ export function historyRows(
   }
   return rows;
 }
+
+/**
+ * The month a balance last changed: the first month of the run of recorded
+ * months, ending today, that all hold `liveValue`. A month that does not hold the
+ * balance at all (`read` gives undefined: an account that did not exist yet, or
+ * an older snapshot without the field) ends the run as a different value does.
+ * A live value that the stored months do not hold yet, or no stored months at
+ * all, gives `nowKey`. Months after `nowKey` are ignored.
+ */
+export function lastChangedMonth(
+  snapshots: Record<string, BalanceSnapshot>,
+  read: (s: BalanceSnapshot) => number | undefined,
+  liveValue: number,
+  nowKey: string,
+): string {
+  const keys = Object.keys(snapshots).filter(k => k <= nowKey).sort();
+  let month = nowKey;
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const v = read(snapshots[keys[i]]);
+    if (v === undefined || !Number.isFinite(v) || Math.abs(v - liveValue) >= 0.005) break;
+    month = keys[i];
+  }
+  return month;
+}

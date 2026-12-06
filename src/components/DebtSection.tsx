@@ -15,6 +15,8 @@ import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { DeltaChip } from './ui/DeltaChip';
+import { ProvenanceBadge } from './ui/ProvenanceBadge';
+import { useBalanceAges } from '../hooks/useBalanceAges';
 
 // Debt-type role colours (CHART token mirrors — reused for swatches and the chart).
 const DEBT_TYPE_COLOR: Record<DebtType, string> = {
@@ -50,7 +52,8 @@ interface DebtSectionProps {
 }
 
 export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesProp, readOnly = false }: DebtSectionProps = {}) {
-  const { t, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency } = useFinance();
+  const { t, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched } = useFinance();
+  const balanceAges = useBalanceAges();
   const debts = debtsProp ?? liveDebts;
   // What each debt is actually paid: its linked fixed expenses, never under the
   // minimum. The payoff figures use this; edits still write the stored debt.
@@ -133,7 +136,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   });
   const openEdit = (debt: Debt) => setModal({
     title: debt.name, fields: debtFields(debt),
-    onSave: v => { const parsed = validate(v); if (!parsed) return err(); setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x)); setModal(null); },
+    onSave: v => { const parsed = validate(v); if (!parsed) return err(); setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x)); markTouched(`debts.${debt.id}.balance`); setModal(null); },
   });
 
   const plan = planPayoff(paidDebts, extra, strategy, nowKey);
@@ -166,6 +169,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
               const deferred = isDeferred(debt);
               const payment = paidDebts[i].minPayment;
               const a = debt.revolving || deferred ? null : amortize(debt.balance, debt.rate, payment);
+              const age = readOnly ? undefined : balanceAges.get(`debts.${debt.id}.balance`);
               return (
                 <div key={debt.id} className="flex items-center justify-between group py-3 border-b border-[var(--border)] last:border-0 gap-3">
                   <button
@@ -182,6 +186,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       {!readOnly && paymentUnknown(paidDebts[i]) && (
                         <span title={d.paymentUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.paymentUnknown}</DeltaChip></span>
                       )}
+                      {age?.stale && <ProvenanceBadge className="shrink-0" staleMonths={age.monthsOld} />}
                     </div>
                     <div className="text-[11px] mt-0.5 ml-[15px]" style={{ color: 'var(--text-3)' }}>
                       {debt.revolving ? (

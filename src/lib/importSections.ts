@@ -39,7 +39,7 @@ export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
     'incomeReminderDismissedMonth', 'conservativeNudgeDismissedMonth', 'payday', 'reminders', 'aiContext', 'profile',
     'capacityOverrides', 'employerSalaryOverride',
     'dismissedLinkSuggestions', 'dismissedRecurringSuggestions', 'transferHintDismissed',
-    'automationEnabled', 'projectionIncludeGrowth',
+    'automationEnabled', 'projectionIncludeGrowth', 'touched',
   ],
 };
 

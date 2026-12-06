@@ -123,6 +123,8 @@ export default function SettingsPage() {
     importAll,
     buildPayload,
     resetAll,
+    touched,
+    restoreSavingsTargetDefault,
   } = useFinance();
 
   // "Restore defaults" for the whole Assumptions card resets the growth rates
@@ -130,7 +132,7 @@ export default function SettingsPage() {
   // covers the growth rates).
   const restoreAssumptions = () => {
     restoreGrowthRateDefaults();
-    setSavingsTargetPercent(DEFAULT_SAVINGS_TARGET_PCT);
+    restoreSavingsTargetDefault();
   };
 
   // Profile card derivations: age from the birthday, and the current job read
@@ -614,7 +616,7 @@ export default function SettingsPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <div className="text-[12px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-2)' }}>{t.settings.customTaxRate}</div>
-                    <ProvenanceBadge kind={provenanceOf(customTaxRatePct, DEFAULT_TAX_RATES.customTaxRatePct)} />
+                    <ProvenanceBadge kind={provenanceOf(customTaxRatePct, DEFAULT_TAX_RATES.customTaxRatePct, 'customTaxRatePct' in touched)} />
                   </div>
                   <p className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>{t.settings.customTaxRateDesc}</p>
                 </div>
@@ -692,7 +694,7 @@ export default function SettingsPage() {
               max={100}
               step={1}
               suffix="%"
-              badge={<ProvenanceBadge kind={provenanceOf(savingsTargetPercent, DEFAULT_SAVINGS_TARGET_PCT)} />}
+              badge={<ProvenanceBadge kind={provenanceOf(savingsTargetPercent, DEFAULT_SAVINGS_TARGET_PCT, 'savingsTargetPercent' in touched)} />}
             />
             <RangeRow
               label={t.settings.growthReturnRate}
@@ -702,7 +704,7 @@ export default function SettingsPage() {
               max={30}
               step={0.5}
               suffix="%"
-              badge={<ProvenanceBadge kind={provenanceOf(growthReturnRate, DEFAULT_GROWTH_RATES.growthReturnRate)} />}
+              badge={<ProvenanceBadge kind={provenanceOf(growthReturnRate, DEFAULT_GROWTH_RATES.growthReturnRate, 'growthReturnRate' in touched)} />}
             />
             <RangeRow
               label={t.settings.houseGrowthRate}
@@ -712,7 +714,7 @@ export default function SettingsPage() {
               max={20}
               step={0.5}
               suffix="%"
-              badge={<ProvenanceBadge kind={provenanceOf(houseGrowthRate, DEFAULT_GROWTH_RATES.houseGrowthRate)} />}
+              badge={<ProvenanceBadge kind={provenanceOf(houseGrowthRate, DEFAULT_GROWTH_RATES.houseGrowthRate, 'houseGrowthRate' in touched)} />}
             />
             <RangeRow
               label={t.settings.cashGrowthRate}
@@ -722,7 +724,7 @@ export default function SettingsPage() {
               max={15}
               step={0.25}
               suffix="%"
-              badge={<ProvenanceBadge kind={provenanceOf(cashGrowthRate, DEFAULT_GROWTH_RATES.cashGrowthRate)} />}
+              badge={<ProvenanceBadge kind={provenanceOf(cashGrowthRate, DEFAULT_GROWTH_RATES.cashGrowthRate, 'cashGrowthRate' in touched)} />}
             />
             <RangeRow
               label={t.settings.cryptoGrowthRate}
@@ -732,7 +734,7 @@ export default function SettingsPage() {
               max={100}
               step={1}
               suffix="%"
-              badge={<ProvenanceBadge kind={provenanceOf(cryptoGrowthRate, DEFAULT_GROWTH_RATES.cryptoGrowthRate)} />}
+              badge={<ProvenanceBadge kind={provenanceOf(cryptoGrowthRate, DEFAULT_GROWTH_RATES.cryptoGrowthRate, 'cryptoGrowthRate' in touched)} />}
             />
           </div>
           <p className="mt-4 text-[12px]" style={{ color: 'var(--text-3)' }}>
