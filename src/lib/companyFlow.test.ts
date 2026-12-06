@@ -78,12 +78,32 @@ describe('companyFlow', () => {
     expect(bonus * (1 + DEFAULT_EMPLOYER_COST_CONFIG.payrollTaxPct / 100)).toBeCloseTo(r.bonus, 6);
   });
 
-  it('takes the NAV refund off the pay of people on leave', () => {
-    const withLeave = calcCompany(model({ leave: { count: 1, fullPay: true } }), ctx);
+  it('takes the NAV refund (salary and its holiday pay) off the pay of people on leave', () => {
+    const m = model({ leave: { count: 1, fullPay: true } });
+    const withLeave = calcCompany(m, ctx);
     const without = calcCompany(model(), ctx);
-    const pay = (m: CompanyModel, r: typeof without) => companyFlow(m, ctx, r).parts.find((p) => p.kind === 'supportPay')!.value;
-    const extra = pay(model({ leave: { count: 1, fullPay: true } }), withLeave) - pay(model(), without);
-    expect(extra).toBeCloseTo(withLeave.leave.gross - withLeave.leave.refundPerFte, 6);
+    const part = (mm: CompanyModel, r: typeof without, kind: string) => companyFlow(mm, ctx, r).parts.find((x) => x.kind === kind)!.value;
+    const p = personCostParts(withLeave.leave.gross, ctx);
+    const nav = withLeave.leave.refundPerFte + withLeave.leave.holidayRefundPerFte;
+    expect(withLeave.leave.holidayRefundPerFte).toBeGreaterThan(0);
+    const payExtra = part(m, withLeave, 'supportPay') - part(model(), without, 'supportPay');
+    const holidayExtra = part(m, withLeave, 'holidayPension') - part(model(), without, 'holidayPension');
+    expect(payExtra).toBeCloseTo(Math.max(0, p.gross - nav), 6);
+    expect(payExtra + holidayExtra).toBeCloseTo(p.gross + p.holiday + p.pension - nav, 6);
+  });
+
+  it('no part goes below 0 when the refund is larger than the leave pay and its holiday pay', () => {
+    // Holiday pay in the salary at the 10.2 % minimum and no OTP: the holiday-pay part is near 0,
+    // and a salary under 6G is refunded in full, so the holiday-pay refund must come off AGA.
+    const c: CompanyContext = { ...ctx, holidayPayInSalary: true, otpPct: 0, costConfig: { ...ctx.costConfig, feriepengesatsPct: 10.2 } };
+    const m = model({ leave: { count: 1, fullPay: true } });
+    // Only the leave: one group with no one at work, so the leave alone fills each part.
+    m.groups = [{ ...m.groups.find((g) => g.id === m.selfGroupId)!, count: 0, avgGross: 500_000 }];
+    const r = calcCompany(m, c);
+    expect(r.leave.holidayRefundPerFte).toBeGreaterThan(0);
+    const f = companyFlow(m, c, r);
+    for (const x of f.parts.filter((x) => x.cost)) expect(x.value).toBeGreaterThanOrEqual(0);
+    expect(f.parts.find((x) => x.kind === 'supportPay')!.value).toBe(0);
   });
 
   it('says loss when the result after tax is below 0', () => {
