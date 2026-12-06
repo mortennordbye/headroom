@@ -526,9 +526,14 @@ describe('buildAutomationRules marks a plan paydown as extra principal', () => {
       housingMode: 'homeowner',
       debts: [{ id: 'd1', name: 'Loan', balance: 50_000, rate: 12, minPayment: 2000 } as Debt],
       savingsAllocations: [{ id: 'row', percent: 10, destinationKind: 'debt', debtId: 'd1' }],
-      fixedExpenses: [expense({ id: 'plan', allocationId: 'row' }), expense({ id: 'regular' })],
+      fixedExpenses: [
+        expense({ id: 'plan', allocationId: 'row' }), expense({ id: 'regular' }),
+        expense({ id: 'pausedPlan', allocationId: 'row', automationPaused: true, lastPostedMonth: '2026-04' }),
+      ],
     });
     expect(rules.find(r => r.id === 'plan')?.extraPrincipal).toBe(true);
     expect(rules.find(r => r.id === 'regular')?.extraPrincipal).toBeUndefined();
+    // A paused plan paydown's stamp still counts as extra principal, not as an instalment.
+    expect(rules.find(r => r.id === 'pausedPlan')).toMatchObject({ paused: true, extraPrincipal: true });
   });
 });

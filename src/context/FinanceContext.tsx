@@ -1457,10 +1457,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (deleted, pointed elsewhere, destination cleared): the months it paid had
   // their interest charged, so another expense's catch-up must not charge them again.
   const setFixedExpensesTracked = useCallback((val: FixedExpense[]) => {
-    const departed = recordDepartedPaydowns(assets.departedPaydowns, fixedExpenses, val);
+    const departed = recordDepartedPaydowns(assets.departedPaydowns, fixedExpenses, val,
+      { allocations: savingsAllocations, debts, housingMode });
     if (departed !== assets.departedPaydowns) setAssets(prev => ({ ...prev, departedPaydowns: departed }));
     setFixedExpenses(val);
-  }, [fixedExpenses, assets.departedPaydowns]);
+  }, [fixedExpenses, assets.departedPaydowns, savingsAllocations, debts, housingMode]);
 
   // Drop a departed stamp once no catch-up can charge its months again (or its debt is gone).
   useEffect(() => {
@@ -2735,8 +2736,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // The equity-building part of the viewed month's paydown expenses.
   const paydownPrincipal = useMemo(
-    () => monthlyPaydownPrincipal(viewFixedExpenses, automationState, currentMonthKey()),
-    [viewFixedExpenses, automationState],
+    () => monthlyPaydownPrincipal(viewFixedExpenses, automationState, currentMonthKey(), savingsAllocations),
+    [viewFixedExpenses, automationState, savingsAllocations],
   );
 
   // Apply resolved postings' absolute new balances to the right slices. Debt

@@ -11,7 +11,10 @@ const isUncoveredMonths = (v) => isPlainObject(v)
 const isDepartedPaydowns = (v) => isPlainObject(v)
   && Object.entries(v).every(([loan, s]) => (loan === 'mortgage' || /^debt:.+$/.test(loan))
     && isPlainObject(s) && isMonthKey(s.lastPostedMonth)
-    && (s.uncoveredMonths === undefined || isUncoveredMonths(s.uncoveredMonths)));
+    && (s.uncoveredMonths === undefined || isUncoveredMonths(s.uncoveredMonths))
+    // Optional: a plan paydown's stamp, and the kr it moved per month (same shape).
+    && (s.extraPrincipal === undefined || typeof s.extraPrincipal === 'boolean')
+    && (s.moved === undefined || isUncoveredMonths(s.moved)));
 
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;

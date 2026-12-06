@@ -15,7 +15,7 @@ import {
 import type { CurrentMortgage } from './existingMortgage';
 import { addMonthsKey } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
-import { planPaydownRow, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
+import { isPlanPaydown, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
 import {
   pensionAccrualRules, isPensionRuleId, addOtpBonusPosted, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
   type PensionAccrualLabels,
@@ -109,13 +109,14 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: sv.lastPostedMonth,
     }));
-  // A paused expense never posts, but its stamp still counts on the loan.
+  // A paused expense never posts, but its stamp still counts on the loan (a
+  // plan paydown's as extra principal).
   const allocationsById = new Map(i.savingsAllocations.map(a => [a.id, a]));
   const expenseRules: AutomationRule[] = i.fixedExpenses
     .filter(e => e.destinationKind)
     .map(e => ({
       ...(e.automationPaused ? { paused: true } : {}),
-      ...(planPaydownRow(e, allocationsById, i.debts, i.housingMode) ? { extraPrincipal: true } : {}),
+      ...(isPlanPaydown(e, allocationsById, i.debts, i.housingMode) ? { extraPrincipal: true } : {}),
       id: e.id,
       name: e.name,
       amount: e.amount,

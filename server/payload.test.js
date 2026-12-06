@@ -52,6 +52,13 @@ describe('isValidFinancePayload', () => {
       expect(departed([1])).toBe(false);
       expect(departed({ mortgage: [] })).toBe(false);
     });
+
+    it("checks a plan paydown's flag and what it moved", () => {
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', extraPrincipal: true, moved: { '2026-05': 2000 } } })).toBe(true);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', extraPrincipal: 'yes' } })).toBe(false);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', moved: { '2026-05': -1 } } })).toBe(false);
+      expect(departed({ mortgage: { lastPostedMonth: '2026-06', moved: { May: 1 } } })).toBe(false);
+    });
   });
 
   it("checks a fixed expense's uncovered months the same way", () => {

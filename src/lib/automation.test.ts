@@ -592,7 +592,8 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
   const debtRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'debt', debtId: 'debt-1',
     savingsAccountId: undefined, lastPostedMonth: '2026-05', ...over });
   // 50 000 at 12 % (500 a month) with a lender's instalment of 2000.
-  const withInstalment = (minPayment = 2000) => state({ debts: { 'debt-1': { balance: 50_000, rate: 12, minPayment } } });
+  const withInstalment = (balance = 50_000, minPayment = 2000) =>
+    state({ debts: { 'debt-1': { balance, rate: 12, minPayment } } });
 
   it('puts the whole paydown on the principal when no regular instalment is linked', () => {
     const [p] = computeAutomationPostings([loanRule({ id: 'plan', amount: 2000, extraPrincipal: true })], state(), '2026-07');
@@ -617,13 +618,19 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
     }
   });
 
-  it('counts a regular instalment that posts in another call', () => {
+  it('leaves the interest to a regular instalment still behind, which charges it when it pays', () => {
     const main = debtRule({ id: 'main', amount: 5000 });
     const plan = debtRule({ id: 'plan', amount: 2000, extraPrincipal: true });
-    // Only the plan paydown's catch-up is answered: it still carries the month's interest.
+    // Only the plan paydown's catch-up is answered: the instalment has not paid June or July yet.
     const [p] = computeAutomationPostings([plan], withInstalment(), '2026-07', undefined, [main, plan]);
-    // Jun: 50 000 + 500 − 2000 = 48 500; Jul: 48 500 + 485 − 2000 = 46 985.
-    expect(p.newBalance).toBe(46_985);
+    expect(p.newBalance).toBe(46_000);
+    // Then the instalment's: each month charged once, on the balance before the paydown's moves.
+    const [m] = computeAutomationPostings([main], withInstalment(46_000), '2026-07', undefined,
+      [main, { ...plan, lastPostedMonth: '2026-07' }]);
+    // Jun: 50 000 + 500 − 7000 = 43 500; Jul: 43 500 + 435 − 7000 = 36 935.
+    expect(m.newBalance).toBe(36_935);
+    const [together] = computeAutomationPostings([main, plan], withInstalment(), '2026-07');
+    expect(together.newBalance).toBe(36_935);
   });
 
   it('ignores a paused regular instalment: it moves nothing, so the instalment is paid outside the app', () => {
@@ -651,11 +658,123 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
     // Jun: 50 000 + 500 − 2000 = 48 500; Jul: 48 500 + 485 − 2000 = 46 985.
     for (const minPayment of [0, NaN]) {
       const [p] = computeAutomationPostings([debtRule({ id: 'plan', amount: 2000, extraPrincipal: true })],
-        withInstalment(minPayment), '2026-07');
+        withInstalment(50_000, minPayment), '2026-07');
       expect(p.newBalance).toBe(46_985);
     }
     const [none] = computeAutomationPostings([debtRule({ id: 'plan', amount: 2000, extraPrincipal: true })], state(), '2026-07');
     expect(none.newBalance).toBe(46_985);
+  });
+});
+
+describe('computeAutomationPostings — the order catch-ups are answered in', () => {
+  // 50 000 at 12 % with a lender's instalment of 2000. A regular instalment of
+  // 5000 and a plan paydown of 2000, both stamped April; it is July.
+  const NOW = '2026-07';
+  const withInstalment = (balance = 50_000) => state({ debts: { 'debt-1': { balance, rate: 12, minPayment: 2000 } } });
+  const debtRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'debt', debtId: 'debt-1',
+    savingsAccountId: undefined, lastPostedMonth: '2026-04', ...over });
+  const start = { main: debtRule({ id: 'main', amount: 5000 }), plan: debtRule({ id: 'plan', amount: 2000, extraPrincipal: true }) };
+  type Step = { id: 'main' | 'plan'; choice: 'all' | 'one' } | { pause: 'main' };
+  // Answer the prompts in turn, as the app does: each posting writes the
+  // balance and stamps its rule (with what it left uncovered).
+  const run = (steps: Step[]) => {
+    let balance = 50_000;
+    const rules: Record<string, AutomationRule> = { ...start };
+    for (const step of steps) {
+      if ('pause' in step) { rules[step.pause] = { ...rules[step.pause], paused: true }; continue; }
+      const [p] = computeAutomationPostings([rules[step.id]], withInstalment(balance), NOW,
+        step.choice === 'one' ? 1 : undefined, Object.values(rules));
+      balance = p.newBalance;
+      const { uncoveredMonths: _old, ...rest } = rules[step.id];
+      const kept = p.uncoveredMonths && Object.keys(p.uncoveredMonths).length ? { uncoveredMonths: p.uncoveredMonths } : {};
+      rules[step.id] = { ...rest, lastPostedMonth: NOW, ...kept };
+    }
+    return balance;
+  };
+
+  it('declining the instalment gives the same balance before or after the plan paydown is answered', () => {
+    // May and June only the plan paydown pays, free of interest; July is charged once.
+    // 50 000 − 2000 − 2000 = 46 000; July: 46 000 + 460 − 7000 = 39 460.
+    expect(run([{ id: 'main', choice: 'one' }, { id: 'plan', choice: 'all' }])).toBe(39_460);
+    expect(run([{ id: 'plan', choice: 'all' }, { id: 'main', choice: 'one' }])).toBe(39_460);
+  });
+
+  it('pausing the instalment gives the same balance before or after the plan paydown is answered', () => {
+    expect(run([{ pause: 'main' }, { id: 'plan', choice: 'all' }])).toBe(44_000);
+    expect(run([{ id: 'plan', choice: 'all' }, { pause: 'main' }])).toBe(44_000);
+  });
+
+  it('confirming both gives what one call gives, in either order (to the krone)', () => {
+    const [together] = computeAutomationPostings(Object.values(start), withInstalment(), NOW);
+    // May: 50 000 + 500 − 7000; Jun: + 435 − 7000; Jul: + 369.35 − 7000.
+    expect(together.newBalance).toBe(30_304);
+    for (const order of [['main', 'plan'], ['plan', 'main']] as const) {
+      const bal = run(order.map(id => ({ id, choice: 'all' as const })));
+      expect(Math.abs(bal - together.newBalance)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('declining the plan paydown gives the same balance in either order', () => {
+    const a = run([{ id: 'plan', choice: 'one' }, { id: 'main', choice: 'all' }]);
+    const b = run([{ id: 'main', choice: 'all' }, { id: 'plan', choice: 'one' }]);
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('departed plan paydowns', () => {
+  // 50 000 at 12 % with a lender's instalment of 2000.
+  const st = (balance = 50_000) => state({ debts: { 'debt-1': { balance, rate: 12, minPayment: 2000 } } });
+  const expense = (over: Partial<FixedExpense>): FixedExpense => ({
+    id: 'P1', name: 'P1', amount: 2000, type: 'fixed', destinationKind: 'debt', debtId: 'debt-1',
+    allocationId: 'row', lastPostedMonth: '2026-06', ...over,
+  });
+  const plan = { allocations: [{ id: 'row', percent: 10, destinationKind: 'debt' as const, debtId: 'debt-1' }] };
+  const asRule = (e: FixedExpense, extraPrincipal = true): AutomationRule => ({
+    id: e.id, name: e.name, amount: e.amount, targetKind: 'debt', debtId: e.debtId, startMonth: '2026-08',
+    lastPostedMonth: e.lastPostedMonth, uncoveredMonths: e.uncoveredMonths, ...(extraPrincipal ? { extraPrincipal } : {}),
+  });
+
+  it('records a plan paydown that leaves as extra principal, with what it moved', () => {
+    const P2 = expense({ id: 'P2', lastPostedMonth: '2026-04' });
+    const P1 = expense({ uncoveredMonths: { '2026-05': 0 } });
+    expect(recordDepartedPaydowns(undefined, [P1, P2], [P2], plan)).toEqual({
+      'debt:debt-1': { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 }, extraPrincipal: true, moved: { '2026-06': 2000 } },
+    });
+    // Without the plan's rows it is a regular instalment, as before.
+    expect(recordDepartedPaydowns(undefined, [P1, P2], [P2])).toEqual({
+      'debt:debt-1': { lastPostedMonth: '2026-06', uncoveredMonths: { '2026-05': 0 } },
+    });
+  });
+
+  it("another plan paydown's catch-up stays free of interest after one leaves", () => {
+    // P1 paid May and June free of interest; P2 is behind since April.
+    const P1 = expense({});
+    const P2 = expense({ id: 'P2', lastPostedMonth: '2026-04' });
+    const [staying] = computeAutomationPostings([asRule(P2)], st(46_000), '2026-07', undefined, [asRule(P1), asRule(P2)]);
+    const departed = departedPaydownRules(recordDepartedPaydowns(undefined, [P1, P2], [P2], plan));
+    const [left] = computeAutomationPostings([asRule(P2)], st(46_000), '2026-07', undefined, [...departed, asRule(P2)]);
+    expect(staying.newBalance).toBe(40_000);
+    expect(left.newBalance).toBe(staying.newBalance);
+  });
+
+  it('a regular instalment behind still charges the interest on what a departed plan paydown moved', () => {
+    // P1 paid May and June free of interest; the instalment is behind since April.
+    const P1 = expense({});
+    const main = expense({ id: 'main', amount: 5000, allocationId: undefined, lastPostedMonth: '2026-04' });
+    const others = (p1: AutomationRule[]) => [...p1, asRule(main, false)];
+    const [staying] = computeAutomationPostings([asRule(main, false)], st(46_000), '2026-07', undefined, others([asRule(P1)]));
+    const departed = departedPaydownRules(recordDepartedPaydowns(undefined, [P1, main], [main], plan));
+    const [left] = computeAutomationPostings([asRule(main, false)], st(46_000), '2026-07', undefined, others(departed));
+    // May: 50 000 + 500 − 7000 = 43 500; Jun: + 435 − 7000 = 36 935; Jul: + 369.35 − 5000.
+    expect(staying.newBalance).toBe(Math.round(36_935 * 1.01 - 5000));
+    expect(left.newBalance).toBe(staying.newBalance);
+  });
+
+  it('merges plan stamps as a plan stamp, and a plan with a regular stamp as a regular one', () => {
+    const a = { lastPostedMonth: '2026-06', extraPrincipal: true, moved: { '2026-05': 2000, '2026-06': 2000 } };
+    const b = { lastPostedMonth: '2026-05', extraPrincipal: true, moved: { '2026-05': 1000 } };
+    expect(mergePaydownStamps(a, b)).toEqual({ lastPostedMonth: '2026-06', extraPrincipal: true, moved: { '2026-05': 3000, '2026-06': 2000 } });
+    expect(mergePaydownStamps(a, { lastPostedMonth: '2026-05' })).toEqual({ lastPostedMonth: '2026-06' });
   });
 });
 
@@ -734,6 +853,37 @@ describe('monthlyPaydownPrincipal', () => {
   it('a revolving card cleared every month keeps nothing', () => {
     const card = { ...state, debts: { card: { balance: 15_000, rate: 0, revolving: true } } };
     expect(monthlyPaydownPrincipal([{ amount: 15_000, destinationKind: 'debt', debtId: 'card' }], card, MONTH)).toBe(0);
+  });
+
+  describe('a plan paydown, as the runner posts it', () => {
+    const plan = [{ id: 'row', percent: 10, destinationKind: 'debt' as const, debtId: 'car' }];
+    const withInstalment = { ...state, debts: { car: { balance: 100_000, rate: 12, minPayment: 2000 } } };
+    const paydown = { amount: 3_000, destinationKind: 'debt' as const, debtId: 'car', allocationId: 'row' };
+    // What the runner posts for the month, from the same balances.
+    const posted = (s: AutomationState) => 100_000 - computeAutomationPostings([rule({
+      id: 'p', amount: 3_000, targetKind: 'debt', debtId: 'car', savingsAccountId: undefined,
+      lastPostedMonth: '2026-09', extraPrincipal: true,
+    })], s, MONTH)[0].newBalance;
+
+    it('alone, is all principal, as the runner posts it', () => {
+      const s = { ...withInstalment, savings: {}, scalars: { bufferAccount: 0, portfolio: 0, bsu: 0, pensionOtp: 0, pensionIps: 0 } };
+      expect(monthlyPaydownPrincipal([paydown], withInstalment, MONTH, plan)).toBe(3_000);
+      expect(monthlyPaydownPrincipal([paydown], withInstalment, MONTH, plan)).toBe(posted(s));
+      // The mortgage counts on its instalment outside the app too.
+      const onMortgage = [{ id: 'row', percent: 10, destinationKind: 'mortgage' as const }];
+      expect(monthlyPaydownPrincipal([{ amount: 2_000, destinationKind: 'mortgage', allocationId: 'row' }], state, MONTH, onMortgage))
+        .toBe(2_000);
+    });
+
+    it('with a regular instalment on the loan, the month\'s interest is charged once', () => {
+      const regular = { amount: 5_000, destinationKind: 'debt' as const, debtId: 'car' };
+      expect(monthlyPaydownPrincipal([regular, paydown], withInstalment, MONTH, plan)).toBe(8_000 - 1_000);
+    });
+
+    it('on a debt with no instalment, or not the plan\'s, it still carries the interest', () => {
+      expect(monthlyPaydownPrincipal([paydown], state, MONTH, plan)).toBe(3_000 - 1_000);
+      expect(monthlyPaydownPrincipal([paydown], withInstalment, MONTH)).toBe(3_000 - 1_000);
+    });
   });
 
   it('never NaN from broken amounts or balances', () => {
