@@ -26,27 +26,6 @@ in git and the CHANGELOG, not here.
   app models one person. **Unblock**: an issue covering a marital-status field. **Where**:
   `src/lib/norwegianTax.ts`, `annualMortgageInterest` in `src/context/FinanceContext.tsx` and
   `mcp/derive.ts`.
-- **The Budget debt-service line disagrees with the debt section.** It sums raw minimums, so it
-  leaves out linked extra payments (a 1000 minimum with a linked 3000 shows 1000, Assets uses 3000),
-  counts a deferred loan that has nothing due, and counts a revolving line the payoff logic ignores.
-  **Why deferred**: all predate the finite guard, and they change a shown figure. **Unblock**: decide
-  what the line means, then build it from `withLinkedPayments`. **Where**: `totalMinPayments` in
-  `src/lib/debt.ts`, `totalMonthlyDebtService` in `src/pages/BudgetPage.tsx`.
-- **A debt with an unknown payment shows as 0.** Loading now fills an absent or unparseable debt
-  `minPayment` (and `balance`, `rate`) with 0, and `simulatePayoff` treats a non-finite value as 0,
-  so no NaN reaches the payoff maths. But a payment that was never entered still reads as a real 0
-  on the debt-service line and in the payoff plan, with no sign that it is missing. **Why
-  deferred**: the load-boundary fix was kept small; showing "unknown" needs a UI decision.
-  **Unblock**: decide how an unknown payment shows (a marker on the debt row and the debt-service
-  line), and keep a flag for it, since after load an absent value and an entered 0 look the same.
-  **Where**: `ARRAY_ITEM_REQUIRED` in `src/lib/sanitizePayload.ts`, `totalMinPayments` in
-  `src/lib/debt.ts`, `totalMonthlyDebtService` in `src/pages/BudgetPage.tsx`.
-- **The MCP does not load through `sanitizePayload`.** `fetchData` in `mcp/client.ts` skips it, so
-  a debt with no `rate` reaches `whatIfExtraDebtPayment` as `undefined` and the what-if reads as
-  never paid off. `simulatePayoff` is guarded; this path is not. **Why deferred**: running the
-  sanitizer in the MCP rewrites every numeric field on each MCP write, wider than the debt fix.
-  **Unblock**: guard `rate` and `minPayment` in `whatIfExtraDebtPayment`, or decide to sanitize on
-  MCP load. **Where**: `fetchData` in `mcp/client.ts`, `whatIfExtraDebtPayment` in `mcp/derive.ts`.
 - **Deferred studielån with a linked expense.** While `interestFreeUntil` is in the future, the
   projections hold a student loan flat, but the paydown automation has no notion of deferment and
   posts a linked expense's payment into it every month, so the Assets balance falls while the

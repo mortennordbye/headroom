@@ -236,6 +236,67 @@ describe('derive (pure, no server)', () => {
     expect(derive.whatIfExtraDebtPayment(withPayment(false), 'd1', 3000).baseMonths).toBe(100);
   });
 
+  it('what-if extra debt payment: a debt stored without rate or payment gives finite figures', () => {
+    // The MCP reads the blob unsanitized, so these fields can be absent.
+    const raw = { ...blob, debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000 }] } as unknown as ExportPayload;
+    const r = derive.whatIfExtraDebtPayment(raw, 'dx', 1000);
+    // 12 000 at 0 % with 1 000 a month: paid off in 12 months.
+    expect(r.extraMonths).toBe(12);
+    expect(r.extraInterest).toBe(0);
+    expect(r.debt.rate).toBe(0);
+    const noBalance = { ...blob, debts: [{ id: 'dy', name: 'Loan', type: 'other', rate: 5, minPayment: 100 }] } as unknown as ExportPayload;
+    expect(derive.totalNonMortgageDebt(noBalance)).toBe(0);
+    expect(derive.whatIfExtraDebtPayment(noBalance, 'dy', 1000).debt.balance).toBe(0);
+  });
+
+  it('debt: an unknown payment is flagged in the analysis, the what-if and assets & debts', () => {
+    const flagged: ExportPayload = {
+      ...blob,
+      debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5, minPayment: 0, minPaymentUnknown: true }, ...blob.debts!],
+    };
+    const a = derive.debtAnalysis(flagged, 0, 'avalanche', MONTH);
+    expect(a.debts.find((d) => d.id === 'dx')?.minPaymentUnknown).toBe(true);
+    expect(a.debts.find((d) => d.id === 'd1')).toMatchObject({ minPaymentUnknown: false, monthlyPayment: 2000 });
+    expect(derive.whatIfExtraDebtPayment(flagged, 'dx', 1000).debt.minPaymentUnknown).toBe(true);
+    expect(derive.assetsAndDebts(flagged).debts?.find((d) => d.id === 'dx')?.minPaymentUnknown).toBe(true);
+  });
+
+  it('debt: a raw blob debt with no payment stored reads as unknown, a linked one does not', () => {
+    // The MCP reads the blob without sanitizePayload, so minPayment can be absent.
+    const raw = { ...blob, debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5 }] } as unknown as ExportPayload;
+    expect(derive.debtAnalysis(raw, 0, 'avalanche', MONTH).debts[0]).toMatchObject({ monthlyPayment: 0, minPaymentUnknown: true });
+    expect(derive.whatIfExtraDebtPayment(raw, 'dx', 1000).debt.minPaymentUnknown).toBe(true);
+    expect(derive.assetsAndDebts(raw).debts?.[0].minPaymentUnknown).toBe(true);
+    // A linked fixed expense pays it: known everywhere, at the linked amount.
+    const linked = {
+      ...raw,
+      debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5, minPaymentUnknown: true }],
+      fixedExpenses: [...blob.fixedExpenses, { id: 'pay-dx', name: 'Loan payment', amount: 1500, type: 'fixed', destinationKind: 'debt', debtId: 'dx' }],
+    } as unknown as ExportPayload;
+    expect(derive.debtAnalysis(linked, 0, 'avalanche', MONTH).debts[0]).toMatchObject({ monthlyPayment: 1500, minPaymentUnknown: false });
+    expect(derive.whatIfExtraDebtPayment(linked, 'dx', 1000).debt.minPaymentUnknown).toBe(false);
+    expect(derive.assetsAndDebts(linked).debts?.[0].minPaymentUnknown).toBeUndefined();
+  });
+
+  it('debt: the payoff plan treats a broken stored balance as 0, not a string to add', () => {
+    const raw = { ...blob, debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: '12000', rate: 5, minPayment: 1000 }] } as unknown as ExportPayload;
+    const a = derive.debtAnalysis(raw, 0, 'avalanche', MONTH);
+    expect(a.baseline.balanceSeries.every((p) => typeof p.total === 'number' && Number.isFinite(p.total))).toBe(true);
+    expect(a.baseline).toMatchObject({ months: 0, totalInterest: 0, feasible: true });
+  });
+
+  it('assets & debts: a stored unknown-payment mark goes when a linked expense pays the debt', () => {
+    const linked = {
+      ...blob,
+      debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5, minPayment: 0, minPaymentUnknown: true }],
+      fixedExpenses: [...blob.fixedExpenses, { id: 'pay-dx', name: 'Loan payment', amount: 1500, type: 'fixed', destinationKind: 'debt', debtId: 'dx' }],
+    } as ExportPayload;
+    const d = derive.assetsAndDebts(linked).debts?.[0];
+    expect(d && 'minPaymentUnknown' in d).toBe(false);
+    // The stored row is otherwise as stored: the payment stays the entered 0.
+    expect(d?.minPayment).toBe(0);
+  });
+
   it('savings & goals: exposes both emergency-fund measures and goal progress', () => {
     const g = derive.savingsAndGoals(blob, MONTH);
     expect(g.emergencyFund.vsEssentialRunway.monthsCovered).toBeCloseTo(120000 / 15200, 4);

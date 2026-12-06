@@ -15,6 +15,7 @@ import {
   type PendingCatchup,
 } from '../src/lib/automationPlan';
 import { pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
+import { finiteDebt } from '../src/lib/debt';
 import { autoCategorizeRows } from '../src/lib/categorize';
 import { bufferBuilderIdsToRemove } from '../src/lib/bufferBuilder';
 import { pendingGainReview } from '../src/lib/gainReview';
@@ -52,7 +53,8 @@ export function automationInputs(blob: ExportPayload, month: string): { rules: A
     departedPaydowns: blob.assets.departedPaydowns,
     pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
   });
-  const state = buildAutomationState({ assets: blob.assets, pension, debts, housingMode, mortgage: mortgageOwed(blob, month) });
+  // The stored blob is not sanitized here, so a missing balance or rate counts as 0.
+  const state = buildAutomationState({ assets: blob.assets, pension, debts: debts.map(finiteDebt), housingMode, mortgage: mortgageOwed(blob, month) });
   return { rules, state };
 }
 

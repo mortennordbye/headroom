@@ -22,7 +22,8 @@ import {
 } from 'lucide-react';
 import SmartRecommendations from '../components/SmartRecommendations';
 import SpendVsPlan from '../components/SpendVsPlan';
-import { totalMinPayments } from '../lib/debt';
+import { debtServiceLine } from '../lib/debt';
+import { debtsForMonth } from '../lib/snapshots';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
@@ -39,7 +40,7 @@ import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
 import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
 import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercentSavings, isRestSavings } from '../lib/savingsRate';
-import { lastNMonthKeys, isBeforePayday } from '../lib/date';
+import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
 import { incomeEditValue, outlayIncomeCut } from '../lib/outlays';
@@ -168,6 +169,7 @@ const BudgetPage: React.FC = () => {
     fixedExpensesFromSnapshot,
     setFixedExpenses,
     debts,
+    savingsAllocations,
     assets,
     housingMode,
     reconciliation,
@@ -243,9 +245,6 @@ const BudgetPage: React.FC = () => {
   const openModal = (config: ModalConfig) => setModal(config);
   const closeModal = () => setModal(null);
 
-  // Informational only — not folded into totalFixedExpenses (which drives budget
-  // math); surfaces the monthly minimum debt service alongside fixed costs.
-  const totalMonthlyDebtService = totalMinPayments(debts);
   // Group the fixed-expense list by type so each category (Fast / Variabel /
   // Abonnement / Forsikring) reads as its own labelled block. Every expense is
   // still shown; only the visual grouping changes. Untyped legacy rows fall into
@@ -418,6 +417,14 @@ const BudgetPage: React.FC = () => {
   const recurringSuggestions = useMemo(
     () => detectRecurring(dailyTransactions, fixedExpenses, monthKey).filter(s => !dismissedRecurring.has(s.key)),
     [dailyTransactions, fixedExpenses, monthKey, dismissedRecurring],
+  );
+  // Informational only — not folded into totalFixedExpenses (which drives budget
+  // math); surfaces what the debts are paid in the month on screen, from that
+  // month's debts and fixed expenses, as the plan-paydown line above it does.
+  // A counted debt whose payment was never entered adds 0, so the line says so.
+  const debtService = debtServiceLine(
+    debtsForMonth(balanceSnapshots, debts, monthKey, currentMonthKey()),
+    viewFixedExpenses, savingsAllocations, monthKey,
   );
   const makeFixedFromRecurring = (s: RecurringSuggestion) => {
     setFixedExpenses([...fixedExpenses, { id: crypto.randomUUID(), name: s.label, amount: s.amount, type: 'fixed', category: s.category, match: s.key }]);
@@ -933,10 +940,13 @@ const BudgetPage: React.FC = () => {
                 <span className="font-mono">{formatCurrency(planPaydown)}</span>
               </div>
             )}
-            {totalMonthlyDebtService > 0 && (
+            {debtService.show && (
               <div className="flex justify-between items-baseline text-[12px]" style={{ color: 'var(--text-3)' }}>
-                <span>{t.debtServiceMonthly}</span>
-                <span className="font-mono">{formatCurrency(totalMonthlyDebtService)}</span>
+                <span className="flex flex-col">
+                  {t.debtServiceMonthly}
+                  {debtService.paymentUnknown && <span style={{ color: 'var(--warning)' }}>{t.debtServiceUnknown}</span>}
+                </span>
+                <span className="font-mono">{formatCurrency(debtService.total)}</span>
               </div>
             )}
           </div>

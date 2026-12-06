@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { nearestSnapshot, historyRows, buildManualSnapshot, resolveMonthView, fixedExpensesForMonth, snapshotHasAssumptions, snapshotBalances, assumptionsToSave, type SnapshotBalances } from './snapshots';
+import { nearestSnapshot, historyRows, buildManualSnapshot, resolveMonthView, fixedExpensesForMonth, debtsForMonth, snapshotHasAssumptions, snapshotBalances, assumptionsToSave, type SnapshotBalances } from './snapshots';
 import { netWorthFromSnapshot } from './netWorth';
-import type { BalanceSnapshot, FixedExpense } from '../context/FinanceContext';
+import type { BalanceSnapshot, Debt, FixedExpense } from '../context/FinanceContext';
 
 const mk = (source: 'auto' | 'manual' = 'auto'): BalanceSnapshot =>
   ({ source, assets: {} } as unknown as BalanceSnapshot);
@@ -215,6 +215,29 @@ describe('assumptionsToSave', () => {
   it('keeps the recorded assumptions of a month that has them', () => {
     const initial = snapshotBalances(v2, today);
     expect(assumptionsToSave(v2, initial, initial)).toEqual(recorded);
+  });
+});
+
+describe('a recorded month carries no unknown-payment mark', () => {
+  const flagged = { id: 'd1', name: 'Lån', type: 'other', balance: 5000, rate: 5, minPayment: 0, minPaymentUnknown: true } as Debt;
+  const snap = {
+    assets: { portfolio: 0, savings: 0, savingsAccounts: [], bsu: 0, bufferAccount: 0, houseValue: 0, houseDebt: 0, crypto: 0 },
+    loan: {}, pension: {}, homeowner: {}, transition: {}, housingMode: 'homeowner', debts: [flagged],
+  } as unknown as BalanceSnapshot;
+
+  it('snapshotBalances drops it, the rest of the debt stays', () => {
+    const [d] = snapshotBalances(snap, { savingsTargetPercent: 20, growthReturnRate: 7, houseGrowthRate: 3 }).debts;
+    expect('minPaymentUnknown' in d).toBe(false);
+    expect(d).toMatchObject({ id: 'd1', balance: 5000 });
+  });
+
+  it("debtsForMonth reads a past month's debts without it, else the live ones", () => {
+    const live = [{ ...flagged, balance: 4000 }];
+    const past = debtsForMonth({ '2026-05': snap }, live, '2026-05', '2026-07');
+    expect(past[0].balance).toBe(5000);
+    expect('minPaymentUnknown' in past[0]).toBe(false);
+    expect(debtsForMonth({ '2026-05': snap }, live, '2026-07', '2026-07')).toBe(live);
+    expect(debtsForMonth({}, live, '2026-04', '2026-07')).toBe(live);
   });
 });
 

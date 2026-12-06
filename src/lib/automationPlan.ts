@@ -351,7 +351,7 @@ export function stampPension(pension: Pension, ids: Set<string>, month: string, 
 
 /** This month's net worth as the history records it: equity less non-mortgage debt, whole kroner. */
 export function netWorthSnapshotValue(assets: Assets, debts: Debt[]): number {
-  const totalDebt = debts.reduce((s, d) => s + Math.max(0, d.balance), 0);
+  const totalDebt = debts.reduce((s, d) => s + Math.max(0, Number.isFinite(d.balance) ? d.balance : 0), 0);
   return Math.round(computeEquityBreakdown(assets).totalEquity - totalDebt);
 }
 

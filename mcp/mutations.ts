@@ -77,6 +77,7 @@ import type {
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
 import { birthYearFrom } from '../src/lib/profile';
+import { clearPaymentUnknown } from '../src/lib/debt';
 import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
 import {
   resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows, savingsForMonth,
@@ -1459,6 +1460,12 @@ export function upsertDebt(blob: ExportPayload, args: { id: string; create: bool
   const debts = blob.debts ?? [];
   if (!create) {
     const { list, changes } = patchById(debts, id, fields, 'debts', 'debt');
+    // A saved payment is no longer unknown.
+    const i = list.findIndex((d) => d.id === id);
+    if (fields.minPayment !== undefined && list[i].minPaymentUnknown) {
+      changes.push(diff(`debts[${id}].minPaymentUnknown`, true, undefined));
+      list[i] = clearPaymentUnknown(list[i]);
+    }
     blob.debts = list;
     return changes;
   }

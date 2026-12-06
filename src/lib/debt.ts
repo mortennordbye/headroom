@@ -263,8 +263,55 @@ export function withLinkedPayments(
     const paid = linked.get(d.id);
     const plus = extra.get(d.id) ?? 0;
     if (!paid && !plus) return d;
-    return { ...d, minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus };
+    const paidDebt = { ...d, minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus };
+    // A linked expense is the payment, so it is no longer unknown. A plan paydown
+    // alone comes on top of the instalment and says nothing about it.
+    return paid ? clearPaymentUnknown(paidDebt) : paidDebt;
   });
+}
+
+/** True when the debt's payment was never entered, so its 0 stands in for an
+ *  unknown amount: the load marked it, or (in a blob read without
+ *  `sanitizePayload`, as the MCP does) the payment is not a finite number. A
+ *  revolving line is paid in full and has no payment to miss. */
+export function paymentUnknown(d: Debt): boolean {
+  return !d.revolving && (d.minPaymentUnknown === true || !Number.isFinite(d.minPayment));
+}
+
+/** The debt without the unknown-payment mark, for when a payment is saved. */
+export function clearPaymentUnknown(d: Debt): Debt {
+  const { minPaymentUnknown: _cleared, ...rest } = d;
+  return rest;
+}
+
+/** The debt with a finite balance, rate and payment (non-finite counts as 0),
+ *  for callers that read a stored blob without `sanitizePayload` (the MCP). */
+export function finiteDebt(d: Debt): Debt {
+  return { ...d, balance: finite(d.balance), rate: finite(d.rate), minPayment: finite(d.minPayment) };
+}
+
+/**
+ * The Budget debt-service line: what is paid on the debts this month, as the
+ * debt section pays them. Each debt counts at its `withLinkedPayments` payment
+ * (a linked expense above the minimum counts in full). A revolving line is left
+ * out, as the payoff plan leaves it out, and so is the minimum of a loan still
+ * deferred at `nowMonthKey` (nothing is due); a linked payment into it still
+ * counts. `paymentUnknown` is true when a counted debt has an unknown payment,
+ * and the line shows then even at a 0 total.
+ */
+export function debtServiceLine(
+  debts: Debt[],
+  fixedExpenses: FixedExpense[],
+  allocations: readonly SavingsAllocation[] | undefined,
+  nowMonthKey: string,
+): { total: number; paymentUnknown: boolean; show: boolean } {
+  const counted = debts
+    .filter(d => !d.revolving)
+    .map(d => (defermentMonths(d, nowMonthKey) > 0 ? clearPaymentUnknown({ ...d, minPayment: 0 }) : d));
+  const paid = withLinkedPayments(counted, fixedExpenses, allocations);
+  const total = totalMinPayments(paid);
+  const unknown = paid.some(paymentUnknown);
+  return { total, paymentUnknown: unknown, show: total > 0 || unknown };
 }
 
 /** Sum of every debt's monthly minimum payment, revolving lines included. A
@@ -288,7 +335,7 @@ export function totalMinPayments(debts: Debt[]): number {
  * net-worth projections.
  */
 export function calcDebtBalanceByYear(debts: Debt[], years: number, nowMonthKey?: string): number[] {
-  const revolving = debts.reduce((s, d) => (d.revolving ? s + Math.max(0, d.balance) : s), 0);
+  const revolving = debts.reduce((s, d) => (d.revolving ? s + Math.max(0, finite(d.balance)) : s), 0);
   const series = simulatePayoff(debts, 0, 'avalanche', nowMonthKey, years * 12, false).balanceSeries;
   const out: number[] = [];
   for (let y = 0; y <= years; y++) {
@@ -388,7 +435,7 @@ export const DEBT_TYPES: DebtType[] = ['student', 'consumer', 'credit_card', 'ot
  * wealth — so it's worth seeing equity both with and without it.
  */
 export function sumDebtByType(debts: Debt[], type: DebtType): number {
-  return debts.reduce((s, d) => (d.type === type ? s + Math.max(0, d.balance) : s), 0);
+  return debts.reduce((s, d) => (d.type === type ? s + Math.max(0, finite(d.balance)) : s), 0);
 }
 
 /**
