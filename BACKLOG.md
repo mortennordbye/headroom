@@ -258,16 +258,16 @@ in git and the CHANGELOG, not here.
   wording. **Unblock**: add a disabled option for whatever target is missing, as the panel now does
   for a mortgage or a revolving debt. **Where**: `options` in
   `src/components/SavingsAllocationPanel.tsx`, `debtOptions` in `src/components/ExpenseDialog.tsx`.
-- **The runner charges loan interest against a plan paydown when the regular instalment isn't a
-  linked expense.** If the only expense linked to a loan is the plan's extra paydown, the
-  automation runner treats it as the whole payment and takes the month's interest out of it, so
-  less principal is posted than the budget counts as saving. **Why deferred**: found in review;
-  changing it touches the posting maths (interest coverage, `uncoveredMonths`) the runner shares
-  with every paydown. **Unblock**: decide whether the runner should assume the instalment is paid
-  outside the app (charge no interest to a plan paydown) or keep charging it and have the budget
-  count only the principal in that case. **Where**: the loan interest handling in
-  `computeAutomationPostings` in `src/lib/automation.ts`, `planPaydownTotal` in
-  `src/lib/savingsAllocation.ts`.
+- **The savings-rate principal still charges interest to a lone plan paydown.** The runner now
+  puts a plan paydown wholly on the principal when no regular instalment is linked to the loan
+  (`extraPrincipal` on the rule), but `monthlyPaydownPrincipal` builds its rules from the fixed
+  expenses alone, without the allocations, so in that case it still takes the month's interest
+  out of the paydown and the savings-rate chart counts less principal than the runner posts.
+  **Why deferred**: it changes a number the savings-rate chart shows, and the fix was scoped to the
+  runner. **Unblock**: pass the allocations (and debts, housing mode) to
+  `monthlyPaydownPrincipal` and set `extraPrincipal` the way `buildAutomationRules` does.
+  **Where**: `monthlyPaydownPrincipal` in `src/lib/automation.ts`, its callers in
+  `src/context/FinanceContext.tsx` (`paydownPrincipal`) and `mcp/derive.ts` (`paydownPrincipal`).
 - **`targetRateOfIncome` overshoots once the target is fully automated.** It adds the target share
   of the residual left after the transfers on top of the transfers themselves, so with the whole
   target automated the target line reads above what the plan sets aside. **Why deferred**: found

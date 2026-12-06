@@ -515,3 +515,20 @@ describe('the data sets exercise the runner', () => {
     }
   });
 });
+
+describe('buildAutomationRules marks a plan paydown as extra principal', () => {
+  it('flags the expense its allocation row governs, not the regular instalment', () => {
+    const { ruleInput, net } = inputsFor(getDemoData());
+    const expense = (over: Partial<FixedExpense>): FixedExpense =>
+      ({ id: 'x', name: 'Loan', amount: 1000, destinationKind: 'debt', debtId: 'd1', ...over });
+    const rules = buildAutomationRules({
+      ...ruleInput(m => netMonthlyIncome(net, m)),
+      housingMode: 'homeowner',
+      debts: [{ id: 'd1', name: 'Loan', balance: 50_000, rate: 12, minPayment: 2000 } as Debt],
+      savingsAllocations: [{ id: 'row', percent: 10, destinationKind: 'debt', debtId: 'd1' }],
+      fixedExpenses: [expense({ id: 'plan', allocationId: 'row' }), expense({ id: 'regular' })],
+    });
+    expect(rules.find(r => r.id === 'plan')?.extraPrincipal).toBe(true);
+    expect(rules.find(r => r.id === 'regular')?.extraPrincipal).toBeUndefined();
+  });
+});

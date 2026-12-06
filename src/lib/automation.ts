@@ -66,6 +66,11 @@ export interface AutomationRule {
    *  that left a loan had paid (`departedPaydowns`). Its stamp still says which
    *  months' interest it charged, so no other rule charges them again. */
   paused?: boolean;
+  /** A plan paydown (`planPaydownRow`): extra principal on top of the loan's own
+   *  instalment. While no active rule on the loan is a regular instalment, that
+   *  instalment is paid outside the app and covers the interest, so the runner
+   *  charges none and the whole payment goes to principal. */
+  extraPrincipal?: boolean;
   /** Pension OTP only: the bonus share, per contribution year, that this rule's
    *  current month carries on top of the fixed amount, so the stamp can record
    *  it in `Pension.otpBonusPostedByYear`. */
@@ -272,6 +277,7 @@ export function computeAutomationPostings(
     // Nothing owed on a balance at or below 0 (or a broken one), as in applyAmortization.
     const start = balance > 0 ? balance : 0;
     const ratePct = debt ? debt.rate : state.mortgageRate;
+    const extraOnly = (loanRules[loan] ?? []).every(r => r.paused || r.extraPrincipal);
     const plans = due.map(rule => {
       // A 'myShare' amount is the user's part of the joint instalment: the loan
       // receives the whole instalment, at the share in force each month. A
@@ -287,7 +293,8 @@ export function computeAutomationPostings(
     let bal = start;
     for (const m of [...new Set(plans.flatMap(p => [...p.paying]))].sort()) {
       if (!(bal > 0)) break;
-      const free = loan === 'mortgage' && coOwnersPaid(m);
+      // Only plan paydowns on the loan: the instalment paid outside the app covered the interest.
+      const free = extraOnly || (loan === 'mortgage' && coOwnersPaid(m));
       let paid = free ? Infinity : paidBefore(loan, m);
       // Charged by an earlier call, on a balance this call's payments had not
       // yet reduced: give back the interest on what they moved.
