@@ -184,7 +184,9 @@ export function buildAutomationState(i: {
     // The current loan in both owner modes (first_buyer posts nothing).
     ...automationMortgage(i.mortgage),
     coOwners: assets.coOwners,
-    debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment }])),
+    debts: Object.fromEntries(debts.map(d => [d.id, {
+      balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment, interestFreeUntil: d.interestFreeUntil,
+    }])),
     housingMode: i.housingMode,
     bsuUsed: assets.bsuUsed,
   };

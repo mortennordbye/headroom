@@ -26,14 +26,6 @@ in git and the CHANGELOG, not here.
   app models one person. **Unblock**: an issue covering a marital-status field. **Where**:
   `src/lib/norwegianTax.ts`, `annualMortgageInterest` in `src/context/FinanceContext.tsx` and
   `mcp/derive.ts`.
-- **Deferred studielån with a linked expense.** While `interestFreeUntil` is in the future, the
-  projections hold a student loan flat, but the paydown automation has no notion of deferment and
-  posts a linked expense's payment into it every month, so the Assets balance falls while the
-  projection doesn't. Predates the linked-payment projection fix and was left out to keep that
-  change small. **Unblock**: decide which side is right (voluntary payments during deferment are
-  allowed, so likely the projection should pay a linked expense from month 0 while the minimum
-  still waits). **Where**: `simulatePayoff` in `src/lib/debt.ts`, `AutomationState.debts` and the
-  debt paydown in `src/lib/automation.ts`.
 - **Projections ignore an extra mortgage paydown.** A plan-linked paydown now counts as saving
   and is kept out of the cash a projection saves, because the projection is meant to amortize the
   loan with it. Debts do (`withLinkedPayments`), but the mortgage is still projected at its
@@ -139,13 +131,6 @@ in git and the CHANGELOG, not here.
   matching only covers rows the bank returns again (sync window). **Unblock**: a one-off full
   re-fetch within the bank's history limit. **Where**: `server/bank.js` (`fetchMappedTransactions`
   window), `src/lib/transfers.ts`.
-- **The amount matcher can still net a loan or card payment.** Own-account matching skips loan
-  and card accounts, but the older equal-amount pairing in `findInternalTransferIds` doesn't know
-  account types, so an unambiguous checking-to-loan payment with both legs synced is netted as a
-  transfer instead of counting as debt service. **Why deferred**: rows carry no account type, only
-  the server's account list does. **Unblock**: stamp the account type (or a "debt account" flag)
-  on rows at sync and exclude those legs from pairing. **Where**: `src/lib/transfers.ts`,
-  `server/bank.js` (`fetchMappedTransactions`, `ownAccountNumber`).
 - **An auto-matched transfer can't be un-marked.** `segment: 'transfer'` only adds rows to the
   transfer set; there is no override that takes a row the matcher netted back into spending.
   **Why deferred**: needs a new segment value (or flag) plus UI. **Unblock**: an explicit
@@ -194,14 +179,6 @@ in git and the CHANGELOG, not here.
   a deliberate choice. **Unblock**: decide whether the Year review should split spending from
   saving like the cashflow chart. **Where**: `yearReview` in `src/lib/yearReview.ts`,
   `src/pages/YearReviewPage.tsx`, `yearReviewSummary` in `mcp/derive.ts`.
-- **`targetRateOfIncome` overshoots once the target is fully automated.** It adds the target share
-  of the residual left after the transfers on top of the transfers themselves, so with the whole
-  target automated the target line reads above what the plan sets aside. **Why deferred**: found
-  in review; changing it moves the savings-rate target line and the on-track status in the app
-  and the MCP. **Unblock**: compute the target as the plan's target saving (as
-  `calcRecommendations` does) over income, plus the paydown principal. **Where**:
-  `targetRateOfIncome` in `src/lib/savingsRate.ts`, `SavingsRateChart.tsx`, `BudgetPage.tsx`,
-  `savingsRateHealth` in `mcp/derive.ts`.
 - **Some one-legged savings transfers are still counted twice in the cashflow.** The cashflow
   and year review match a planned saving to its imported outgoing row only when the payee after
   "Til:" is the saving's name (`savingsMatch.ts`), so a real purchase can never vanish. Accepted

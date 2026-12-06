@@ -76,6 +76,25 @@ describe('suggestTransferRules', () => {
     expect(s).toEqual([]);
   });
 
+  it('does not suggest a payment into a loan account (LOAN-typed partner leg)', () => {
+    const s = suggestTransferRules([
+      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 9046.13.96452', account: 'a:1' }),
+      tx({ date: '2026-05-10', amount: 8000, description: 'Innbetaling', account: 'a:loan', accountType: 'LOAN', kind: 'income' }),
+    ], []);
+    expect(s).toEqual([]);
+  });
+
+  it('does not suggest a payment whose counterparty number is a loan account', () => {
+    // Fictitious account numbers. The loan row was synced before its type was
+    // known, so it still carries its number; a later row of it carries the type.
+    const s = suggestTransferRules([
+      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 9046.13.96452', account: 'a:1', counterpartyAccountNumber: '90461396452' }),
+      tx({ date: '2026-04-01', amount: 10, description: 'Renter', account: 'a:loan', accountNumber: '90461396452' }),
+      tx({ date: '2026-05-01', amount: 10, description: 'Renter', account: 'a:loan', accountType: 'LOAN' }),
+    ], []);
+    expect(s).toEqual([]);
+  });
+
   it('ignores income rows', () => {
     expect(suggestTransferRules([
       tx({ amount: 23000, description: 'Til: Trustly Norway AS', kind: 'income' }),

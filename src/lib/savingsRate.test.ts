@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { savingsRateStatus, savingsContributionTotal, resolveSavingsForMonth, capSavingsToTotal, targetRateOfIncome, planSavingsRateSeries, savingsBase, resolveSavingsAmounts, percentOfSavingsBase, draftSavingsRows, savingsForMonth, savingsContributionsForMonth, type MonthSavingsInput } from './savingsRate';
+import { calcRecommendations } from './calculations';
 import type { MonthlyCashflowRow } from './monthlyCashflow';
 import type { BalanceSnapshot, FixedExpense, Saving } from '../context/FinanceContext';
 
@@ -129,33 +130,68 @@ describe('resolveSavingsForMonth / capSavingsToTotal', () => {
 });
 
 describe('targetRateOfIncome', () => {
-  it('restates a residual-share target as a share of income', () => {
-    // income 50k, fixed 30k → residual 20k; 20% of residual = 4k retained = 8% of income.
-    expect(targetRateOfIncome(50000, 30000, 0, 20)).toBeCloseTo(8, 5);
+  // income 50k, fixed expenses 30k → savings base 20k; a 20 % target is 4k = 8 % of income.
+  const plan = { income: 50000, fixedTotal: 30000, planContributions: 0, planPaydown: 0, paydownPrincipal: 0, targetPct: 20 };
+
+  it('restates a base-share target as a share of income', () => {
+    expect(targetRateOfIncome(plan)).toBe(8);
   });
 
-  it('adds automated contributions on top of the residual share', () => {
-    // Of the 30k fixed, 5k is a savings transfer. Retained = 5k + 20% × 20k = 9k = 18%.
-    expect(targetRateOfIncome(50000, 30000, 5000, 20)).toBeCloseTo(18, 5);
+  it('does not move when the target is fully automated', () => {
+    // The old formula added 20 % of what the 4k transfer left on top of it: 14.4 %.
+    expect(targetRateOfIncome({ ...plan, planContributions: 4000 })).toBe(8);
   });
 
-  it('matches the achievable rate when the user follows the plan exactly', () => {
-    // Same inputs as above: spend the recommended 80% of residual (16k) and the
-    // rate from monthlyCashflow is (50k − 25k spend-fixed − 16k)/50k = 18%.
-    const income = 50000, totalFixed = 30000, contributions = 5000;
-    const spendFixed = totalFixed - contributions;
-    const variable = (income - totalFixed) * 0.8;
-    const actual = ((income - spendFixed - variable) / income) * 100;
-    expect(actual).toBeCloseTo(targetRateOfIncome(income, totalFixed, contributions, 20), 5);
+  it('does not move when the target is partly automated', () => {
+    // 1k moves, 3k is still unallocated: the plan still sets aside 4k.
+    expect(targetRateOfIncome({ ...plan, planContributions: 1000 })).toBe(8);
   });
 
-  it('clamps a negative residual instead of lowering the target below contributions', () => {
-    // Fixed expenses exceed income → residual share is 0, contributions still count.
-    expect(targetRateOfIncome(50000, 60000, 5000, 20)).toBeCloseTo(10, 5);
+  it('follows transfers that move more than the target', () => {
+    expect(targetRateOfIncome({ ...plan, planContributions: 6000 })).toBe(12);
+  });
+
+  it('counts a plan paydown once, as principal', () => {
+    // 2k of the 30k fixed is a plan paydown: the base is 22k, the target 4.4k.
+    // 2k transfers + 2k paydown leave 0.4k unallocated. 4.4k = 8.8 % of income.
+    expect(targetRateOfIncome({ ...plan, planContributions: 2000, planPaydown: 2000, paydownPrincipal: 2000 })).toBe(8.8);
+  });
+
+  it('adds the principal of an ordinary loan payment on top', () => {
+    expect(targetRateOfIncome({ ...plan, paydownPrincipal: 1000 })).toBe(10);
+  });
+
+  it('matches the rate the plan reaches when the user follows it', () => {
+    // Spend what calcRecommendations recommends on top of the fixed expenses
+    // and the share of income kept is the target.
+    for (const planContributions of [0, 1000, 4000, 6000]) {
+      const r = calcRecommendations(plan.income, plan.income, plan.fixedTotal + planContributions, 0, plan.targetPct, planContributions);
+      const kept = ((plan.income - plan.fixedTotal - r.recommendedSpending) / plan.income) * 100;
+      expect(targetRateOfIncome({ ...plan, planContributions })).toBeCloseTo(kept, 5);
+    }
+  });
+
+  it('keeps the transfers when fixed expenses use up the income', () => {
+    expect(targetRateOfIncome({ ...plan, fixedTotal: 60000, planContributions: 5000 })).toBe(10);
+  });
+
+  it('is only the transfers and principal with no target', () => {
+    expect(targetRateOfIncome({ ...plan, targetPct: 0 })).toBe(0);
+    expect(targetRateOfIncome({ ...plan, targetPct: 0, planContributions: 1000, paydownPrincipal: 500 })).toBe(3);
   });
 
   it('returns 0 for a month with no income', () => {
-    expect(targetRateOfIncome(0, 30000, 5000, 20)).toBe(0);
+    expect(targetRateOfIncome({ ...plan, income: 0, planContributions: 5000 })).toBe(0);
+    expect(targetRateOfIncome({ ...plan, income: -1000, planContributions: 5000 })).toBe(0);
+    expect(targetRateOfIncome({ ...plan, income: NaN, planContributions: 5000 })).toBe(0);
+  });
+
+  it('never returns NaN from a hand-edited input', () => {
+    expect(targetRateOfIncome({ ...plan, targetPct: NaN })).toBe(0);
+    expect(targetRateOfIncome({ ...plan, fixedTotal: NaN })).toBe(0);
+    expect(targetRateOfIncome({ ...plan, fixedTotal: NaN, planContributions: 2000 })).toBe(4);
+    expect(targetRateOfIncome({ ...plan, planContributions: NaN, planPaydown: NaN, paydownPrincipal: NaN })).toBe(8);
+    expect(targetRateOfIncome({ ...plan, targetPct: 250 })).toBe(40);
   });
 });
 
