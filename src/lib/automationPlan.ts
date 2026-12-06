@@ -15,7 +15,7 @@ import {
 import type { CurrentMortgage } from './existingMortgage';
 import { addMonthsKey } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
-import { planPaydownRow, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
+import { isPlanPaydown, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
 import {
   pensionAccrualRules, isPensionRuleId, addOtpBonusPosted, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
   type PensionAccrualLabels,
@@ -109,13 +109,14 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: sv.lastPostedMonth,
     }));
-  // A paused expense never posts, but its stamp still counts on the loan.
+  // A paused expense never posts, but its stamp still counts on the loan (a
+  // plan paydown's as extra principal).
   const allocationsById = new Map(i.savingsAllocations.map(a => [a.id, a]));
   const expenseRules: AutomationRule[] = i.fixedExpenses
     .filter(e => e.destinationKind)
     .map(e => ({
       ...(e.automationPaused ? { paused: true } : {}),
-      ...(planPaydownRow(e, allocationsById, i.debts, i.housingMode) ? { extraPrincipal: true } : {}),
+      ...(isPlanPaydown(e, allocationsById, i.debts, i.housingMode) ? { extraPrincipal: true } : {}),
       id: e.id,
       name: e.name,
       amount: e.amount,
@@ -125,6 +126,8 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: e.lastPostedMonth,
       uncoveredMonths: e.uncoveredMonths,
+      ...(e.moved ? { moved: e.moved } : {}),
+      ...(e.movedCharged ? { movedCharged: e.movedCharged } : {}),
     }));
   const p = i.pension;
   return [
@@ -320,14 +323,24 @@ export function stampFixedExpenses(
 ): FixedExpense[] {
   const rowIds = rowIdsOf(ids);
   if (!rowIds.size) return expenses;
-  // A loan posting that skipped or fell short of months rewrites them; an empty record drops the field.
-  const uncovered = new Map(posted.filter(p => p.uncoveredMonths).map(p => [p.rule.id, p.uncoveredMonths!]));
+  // A loan posting that skipped or fell short of months rewrites them, and one
+  // with moves to keep rewrites `moved`/`movedCharged`; an empty record drops the field.
+  const byId = new Map(posted.map(p => [p.rule.id, p]));
   return expenses.map(e => {
     if (!rowIds.has(e.id)) return e;
-    if (!uncovered.has(e.id)) return { ...e, lastPostedMonth: month };
-    const { uncoveredMonths: _old, ...rest } = e;
-    const months = uncovered.get(e.id)!;
-    return { ...rest, lastPostedMonth: month, ...(Object.keys(months).length ? { uncoveredMonths: months } : {}) };
+    const p = byId.get(e.id);
+    let out: FixedExpense = { ...e, lastPostedMonth: month };
+    if (p?.uncoveredMonths) {
+      const { uncoveredMonths: _old, ...rest } = out;
+      out = { ...rest, ...(Object.keys(p.uncoveredMonths).length ? { uncoveredMonths: p.uncoveredMonths } : {}) };
+    }
+    for (const k of ['moved', 'movedCharged'] as const) {
+      const rec = p?.[k];
+      if (!rec) continue;
+      const { [k]: _old, ...rest } = out;
+      out = { ...rest, ...(Object.keys(rec).length ? { [k]: rec } : {}) };
+    }
+    return out;
   });
 }
 

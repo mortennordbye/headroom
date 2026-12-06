@@ -1753,6 +1753,26 @@ describe('delete_fixed_expense on a paydown expense', () => {
     expect(changes.map((c) => c.field)).toEqual(['fixedExpenses[f2]', 'assets.departedPaydowns']);
   });
 
+  it("records a plan paydown's stamp as extra principal, with what it moved", () => {
+    const blob = withPaydowns();
+    blob.housingMode = 'homeowner';
+    blob.savingsAllocations = [{ id: 'row', percent: 10, destinationKind: 'mortgage' }];
+    blob.fixedExpenses = blob.fixedExpenses.map((e) => (e.id === 'f2' ? { ...e, allocationId: 'row' } : e));
+    deleteFixedExpense(blob, { id: 'f2' });
+    const amount = fullFixture().fixedExpenses.find((e) => e.id === 'f2')!.amount;
+    expect(blob.assets.departedPaydowns).toEqual({ mortgage: {
+      lastPostedMonth: '2026-06', uncoveredMonths: { '2026-06': 100 }, extraPrincipal: true,
+    } });
+    // f2 moved nothing free of interest; f3 did, and May is before f1 (behind since May) needs it.
+    blob.fixedExpenses.push({ ...fullFixture().fixedExpenses.find((e) => e.id === 'f2')!, id: 'f3', destinationKind: 'mortgage',
+      lastPostedMonth: '2026-07', allocationId: 'row', moved: { '2026-05': amount, '2026-06': amount, '2026-07': amount } });
+    delete blob.assets.departedPaydowns;
+    deleteFixedExpense(blob, { id: 'f3' });
+    expect(blob.assets.departedPaydowns).toEqual({ mortgage: {
+      lastPostedMonth: '2026-07', extraPrincipal: true, moved: { '2026-06': amount, '2026-07': amount },
+    } });
+  });
+
   it('touches only fixedExpenses and assets, and only departedPaydowns within assets', () => {
     const after = withPaydowns();
     const before = structuredClone(after);

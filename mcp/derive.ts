@@ -16,7 +16,8 @@ import type {
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
-import { automationMortgage, monthlyPaydownPrincipal } from '../src/lib/automation';
+import { monthlyPaydownPrincipal } from '../src/lib/automation';
+import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
 import {
   calcDebtToIncome,
@@ -406,13 +407,14 @@ function seasonalConfig(blob: ExportPayload, monthKey: string) {
 
 /** The equity-building part of the paydown expenses. Mirrors FinanceContext `paydownPrincipal`. */
 function paydownPrincipal(blob: ExportPayload, monthKey: string): number {
-  const m = mortgageOwed(blob, monthKey);
-  return monthlyPaydownPrincipal(blob.fixedExpenses ?? [], {
-    ...automationMortgage(m),
-    coOwners: blob.assets.coOwners,
-    debts: Object.fromEntries((blob.debts ?? []).map(finiteDebt).map((d) => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
+  const state = buildAutomationState({
+    assets: blob.assets,
+    pension: { ...DEFAULT_PENSION, ...blob.pension },
+    debts: (blob.debts ?? []).map(finiteDebt),
     housingMode: blob.housingMode ?? 'first_buyer',
-  }, monthKey);
+    mortgage: mortgageOwed(blob, monthKey),
+  });
+  return monthlyPaydownPrincipal(blob.fixedExpenses ?? [], state, monthKey, blob.savingsAllocations);
 }
 
 /**

@@ -81,7 +81,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
     else if (flow === 'debt' && debtTarget.startsWith('debt:')) { destinationKind = 'debt'; debtId = debtTarget.slice(5); }
 
     const automationPaused = destinationKind && paused ? true : undefined;
-    const { lastPostedMonth, uncoveredMonths } = paydownStampOnSave(
+    const { lastPostedMonth, uncoveredMonths, moved, movedCharged } = paydownStampOnSave(
       expense, { destinationKind, debtId, automationPaused }, currentMonthKey(), fixedExpenses);
     // Hidden without co-owners: keep whatever the rule had.
     const chosenScope = destinationKind !== 'mortgage' ? undefined : showScope ? scope : expense?.mortgagePaymentScope;
@@ -98,6 +98,8 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
       automationPaused,
       lastPostedMonth,
       uncoveredMonths,
+      moved,
+      movedCharged,
     });
   };
 

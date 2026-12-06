@@ -142,6 +142,14 @@ export interface FixedExpense {
    *  what it paid toward interest it couldn't cover. Another payment to the same
    *  loan still charges the rest. Absent = it covered every stamped month. */
   uncoveredMonths?: Record<string, number>;
+  /** Plan paydowns only: 'yyyy-MM' → kr it moved off the loan in a month it
+   *  posted free of interest, kept while another expense on the loan is behind
+   *  (`AutomationRule.moved`). */
+  moved?: Record<string, number>;
+  /** Loan expenses: 'yyyy-MM' → kr it moved off the loan in a month whose
+   *  interest was paid, kept while another expense on the loan is behind
+   *  (`AutomationRule.movedCharged`). */
+  movedCharged?: Record<string, number>;
   /** Id of the savings-allocation row that created this expense; absent on
    *  expenses made by hand. "Sync amounts" only ever touches linked rows. */
   allocationId?: string;
@@ -1457,10 +1465,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (deleted, pointed elsewhere, destination cleared): the months it paid had
   // their interest charged, so another expense's catch-up must not charge them again.
   const setFixedExpensesTracked = useCallback((val: FixedExpense[]) => {
-    const departed = recordDepartedPaydowns(assets.departedPaydowns, fixedExpenses, val);
+    const departed = recordDepartedPaydowns(assets.departedPaydowns, fixedExpenses, val,
+      { allocations: savingsAllocations, debts, housingMode });
     if (departed !== assets.departedPaydowns) setAssets(prev => ({ ...prev, departedPaydowns: departed }));
     setFixedExpenses(val);
-  }, [fixedExpenses, assets.departedPaydowns]);
+  }, [fixedExpenses, assets.departedPaydowns, savingsAllocations, debts, housingMode]);
 
   // Drop a departed stamp once no catch-up can charge its months again (or its debt is gone).
   useEffect(() => {
@@ -2735,8 +2744,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // The equity-building part of the viewed month's paydown expenses.
   const paydownPrincipal = useMemo(
-    () => monthlyPaydownPrincipal(viewFixedExpenses, automationState, currentMonthKey()),
-    [viewFixedExpenses, automationState],
+    () => monthlyPaydownPrincipal(viewFixedExpenses, automationState, currentMonthKey(), savingsAllocations),
+    [viewFixedExpenses, automationState, savingsAllocations],
   );
 
   // Apply resolved postings' absolute new balances to the right slices. Debt
