@@ -52,7 +52,7 @@ import {
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
 } from '../lib/automationPlan';
 import { netMonthlyIncome } from '../lib/netIncome';
-import { stampLoadedPension, pensionAfterJobRemoved, pensionAfterPayChanged, rebaseImportedJobLink } from '../lib/pensionAccrual';
+import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
@@ -460,16 +460,15 @@ export interface Pension {
    *  guard, mirroring `FixedExpense.lastPostedMonth`. */
   otpLastPostedMonth?: string;
   ipsLastPostedMonth?: string;
-  /** 'yyyy' → kr of bonus OTP share already in the balance (posted, or earned
-   *  before auto-post was switched on). Only this year and last are kept. Lets a
-   *  bonus entered after its month was posted catch up without posting twice.
-   *  Below 0 when a share still owed is carried to the next posting. */
+  /** The OTP share of each bonus and overtime row already in the balance
+   *  (posted, or earned before auto-post was switched on), keyed by row (see
+   *  `OtpPostedEntry`). Lets a row entered after its month was posted catch up
+   *  without posting twice, and keeps an edited or deleted row from posting
+   *  again or holding back other rows. */
+  otpBonusPosted?: OtpPostedRecord;
+  /** Older data: 'yyyy' → kr of bonus OTP share already in the balance. Read
+   *  only when `otpBonusPosted` is absent, and dropped once it is written. */
   otpBonusPostedByYear?: Record<string, number>;
-  /** The fixed pay (kr/year) and total OTP rate (%) `otpBonusPostedByYear` is
-   *  measured on, so the next posting can rebase it when either has changed
-   *  since. Absent on data saved before they were stored. */
-  otpBonusFixedGross?: number;
-  otpBonusPct?: number;
 }
 
 /** The number-valued `Pension` fields — the ones a numeric input may write. */
@@ -2666,9 +2665,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBonuses(prev => splitJobRows(prev, id).kept);
     setOvertime(prev => splitJobRows(prev, id).kept);
     setHoursSnapshots(prev => splitJobRows(prev, id).kept);
-    // OTP posted for the deleted bonuses and overtime holds nothing back, and the
-    // OTP scheme linked to this job falls back to every job's pay, from the next
-    // unposted month on.
+    // OTP posted for the deleted bonuses and overtime stays and holds nothing
+    // back, and the OTP scheme linked to this job falls back to every job's pay,
+    // from the next unposted month on.
     setPension(prev => pensionAfterJobRemoved(prev, id, salaries, jobs, bonuses, overtime, currentMonthKey()));
   }, [jobsCrud, salaries, jobs, bonuses, overtime]);
 
@@ -2688,34 +2687,33 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // A bonus or overtime row deleted or edited rebases the OTP bonus record, so
-  // OTP posted for pay that is gone does not hold back later posts (see
-  // pensionAfterPayChanged).
-  const rebaseOtpPay = useCallback((after: { bonuses: BonusEntry[]; overtime: OvertimeEntry[] }) => {
+  // Before a bonus or overtime row is deleted or edited, an OTP record of older
+  // data (one total per year) is made per row while the rows still match what
+  // was posted (see pensionBeforePayChange).
+  const otpRecordPerRow = useCallback(() => {
     const month = currentMonthKey();
-    setPension(prev => pensionAfterPayChanged(
-      prev, calcActiveGrossAnnual(salaries, jobs, month), { bonuses, overtime }, after, jobs, month));
+    setPension(prev => pensionBeforePayChange(prev, calcActiveGrossAnnual(salaries, jobs, month), bonuses, overtime, jobs, month));
   }, [salaries, jobs, bonuses, overtime]);
 
   const addBonus = bonusesCrud.add;
   const updateBonus = useCallback((id: string, patch: Partial<Omit<BonusEntry, 'id'>>) => {
+    otpRecordPerRow();
     bonusesCrud.update(id, patch);
-    rebaseOtpPay({ bonuses: bonuses.map(b => (b.id === id ? { ...b, ...patch } : b)), overtime });
-  }, [bonusesCrud, rebaseOtpPay, bonuses, overtime]);
+  }, [bonusesCrud, otpRecordPerRow]);
   const removeBonus = useCallback((id: string) => {
+    otpRecordPerRow();
     bonusesCrud.remove(id);
-    rebaseOtpPay({ bonuses: bonuses.filter(b => b.id !== id), overtime });
-  }, [bonusesCrud, rebaseOtpPay, bonuses, overtime]);
+  }, [bonusesCrud, otpRecordPerRow]);
 
   const addOvertime = overtimeCrud.add;
   const updateOvertime = useCallback((id: string, patch: Partial<Omit<OvertimeEntry, 'id'>>) => {
+    otpRecordPerRow();
     overtimeCrud.update(id, patch);
-    rebaseOtpPay({ bonuses, overtime: overtime.map(o => (o.id === id ? { ...o, ...patch } : o)) });
-  }, [overtimeCrud, rebaseOtpPay, bonuses, overtime]);
+  }, [overtimeCrud, otpRecordPerRow]);
   const removeOvertime = useCallback((id: string) => {
+    otpRecordPerRow();
     overtimeCrud.remove(id);
-    rebaseOtpPay({ bonuses, overtime: overtime.filter(o => o.id !== id) });
-  }, [overtimeCrud, rebaseOtpPay, bonuses, overtime]);
+  }, [overtimeCrud, otpRecordPerRow]);
 
   const addHoursSnapshot = hoursCrud.add;
   const updateHoursSnapshot = hoursCrud.update;

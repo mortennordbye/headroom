@@ -333,7 +333,8 @@ describe('pension auto-post stamp on load and import', () => {
     const p = slice(loadAndSave(fullBlob({ ...pay, pension: unstamped })), 'pension');
     expect(p.otpLastPostedMonth).toBe('2026-10');
     expect(p.ipsLastPostedMonth).toBe('2026-10');
-    expect(p.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 5_000 });
+    expect(p.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', date: '2026-03-01', pay: 100_000, otp: 5_000 } });
+    expect(p.otpBonusPostedByYear).toBeUndefined();
   });
 
   it('an import of only the pension reads pay and bonuses from the current state', () => {
@@ -341,7 +342,8 @@ describe('pension auto-post stamp on load and import', () => {
     const state = loadAndSave(fullBlob(pay));
     const p = slice(importAndSave(state, { pension: unstamped }), 'pension');
     expect(p.otpLastPostedMonth).toBe('2026-10');
-    expect(p.otpBonusPostedByYear).toEqual({ '2025': 0, '2026': 5_000 });
+    expect(p.otpBonusPosted).toEqual({ 'bonus:b': { kind: 'bonus', date: '2026-03-01', pay: 100_000, otp: 5_000 } });
+    expect(p.otpBonusPostedByYear).toBeUndefined();
   });
 
   it('an existing stamp is left alone', () => {

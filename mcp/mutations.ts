@@ -22,11 +22,11 @@
 //   `assets`) and `postedAmount` (in `savings`) of transfers that already
 //   posted, as FinanceContext.setSavingsMonthOverride does.
 // - addJob with an initial salary also adds it to `salaries`; deleteJob also
-//   removes the job's salary, bonus, overtime and hours rows and rebases the
-//   OTP bonus record and job link in `pension`, as FinanceContext.removeJob does.
-// - updateBonus, deleteBonus, updateOvertime and deleteOvertime also rebase the
-//   OTP bonus record in `pension`, as FinanceContext's bonus and overtime
-//   writers do.
+//   removes the job's salary, bonus, overtime and hours rows and updates the
+//   OTP record and job link in `pension`, as FinanceContext.removeJob does.
+// - updateBonus, deleteBonus, updateOvertime and deleteOvertime first make an
+//   OTP record of older data (one total per year) per row in `pension`, as
+//   FinanceContext's bonus and overtime writers do.
 // - setPayslip also sets the month's `monthlyIncomes` override to the net pay,
 //   as the payslip import does.
 // - setCoOwners also rewrites the co-owners stored in `balanceSnapshots`, as
@@ -138,7 +138,7 @@ import { sanitizeAccounts, type CompanyAccounts } from '../src/lib/companyAccoun
 import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/companyCalibrate';
 import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
-import { pensionAfterJobRemoved, pensionAfterPayChanged, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
+import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
 import { IPS_MAX_DEDUCTION, TAX_YEAR } from '../src/lib/norwegianTax';
 import { activeJobBreakdown, splitJobRows } from '../src/lib/salary';
@@ -2111,10 +2111,10 @@ export function deleteJob(blob: ExportPayload, args: { id: string }, monthKey = 
 
 /**
  * After a bonus or overtime row is deleted or edited (`before` holds the rows
- * as they were, `blob` as they are now), rebase the OTP bonus record as
- * FinanceContext's bonus and overtime writers do (`pensionAfterPayChanged`).
+ * as they were), make an OTP record of older data per row on those rows, as
+ * FinanceContext's bonus and overtime writers do (`pensionBeforePayChange`).
  */
-function rebaseOtpPay(
+function otpRecordPerRow(
   blob: ExportPayload,
   before: { bonuses: BonusEntry[]; overtime: OvertimeEntry[] },
   monthKey: string,
@@ -2123,8 +2123,7 @@ function rebaseOtpPay(
   if (!pension) return [];
   const jobs = blob.jobs ?? [];
   const fixedGross = activeJobBreakdown(blob.salaries ?? [], jobs, monthKey).reduce((s, c) => s + c.gross, 0);
-  const after = { bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [] };
-  const next = pensionAfterPayChanged(pension, fixedGross, before, after, jobs, monthKey);
+  const next = pensionBeforePayChange(pension, fixedGross, before.bonuses, before.overtime, jobs, monthKey);
   if (next === pension) return [];
   blob.pension = next;
   return pensionChanges(pension, next);
@@ -2182,14 +2181,14 @@ export function updateBonus(
     return b;
   });
   blob.bonuses = list;
-  return [...changes, ...rebaseOtpPay(blob, before, monthKey)];
+  return [...changes, ...otpRecordPerRow(blob, before, monthKey)];
 }
 
 export function deleteBonus(blob: ExportPayload, args: { id: string }, monthKey = osloMonthKey()): FieldChange[] {
   const before = { bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [] };
   const { list, changes } = removeById(blob.bonuses ?? [], args.id, 'bonuses', 'bonus');
   blob.bonuses = list;
-  return [...changes, ...rebaseOtpPay(blob, before, monthKey)];
+  return [...changes, ...otpRecordPerRow(blob, before, monthKey)];
 }
 
 export function addOvertime(blob: ExportPayload, args: OvertimeEntry): FieldChange[] {
@@ -2228,14 +2227,14 @@ export function updateOvertime(
     return o;
   });
   blob.overtime = list;
-  return [...changes, ...rebaseOtpPay(blob, before, monthKey)];
+  return [...changes, ...otpRecordPerRow(blob, before, monthKey)];
 }
 
 export function deleteOvertime(blob: ExportPayload, args: { id: string }, monthKey = osloMonthKey()): FieldChange[] {
   const before = { bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [] };
   const { list, changes } = removeById(blob.overtime ?? [], args.id, 'overtime', 'overtime row');
   blob.overtime = list;
-  return [...changes, ...rebaseOtpPay(blob, before, monthKey)];
+  return [...changes, ...otpRecordPerRow(blob, before, monthKey)];
 }
 
 export function addHoursSnapshot(blob: ExportPayload, args: HoursSnapshot): FieldChange[] {
@@ -2482,7 +2481,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
       const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', fixedGross, bonuses, monthKey, overtime);
       p = {
         ...p, otpAutoPost: true, otpLastPostedMonth: next.otpLastPostedMonth,
-        otpBonusPostedByYear: next.otpBonusPostedByYear, otpBonusFixedGross: next.otpBonusFixedGross, otpBonusPct: next.otpBonusPct,
+        otpBonusPosted: next.otpBonusPosted, otpBonusPostedByYear: next.otpBonusPostedByYear,
       };
     } else {
       p = { ...p, otpAutoPost: false };

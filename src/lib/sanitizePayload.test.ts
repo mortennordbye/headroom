@@ -79,21 +79,31 @@ describe('sanitizePayload', () => {
     expect((out.dailyTransactions as Record<string, unknown>[])[0].amount).toBe(1.5);
   });
 
-  it('keeps only finite OTP bonus amounts posted per year (below 0 is a share still owed)', () => {
+  it('keeps only finite, non-negative OTP bonus amounts posted per year', () => {
     const out = sanitizePayload(
       { pension: { otpBalance: 1, otpBonusPostedByYear: { '2025': '1 200', '2026': 300, a: -5, b: 'x', c: null, d: Infinity } } },
       SCHEMAS,
     );
-    expect((out.pension as Record<string, unknown>).otpBonusPostedByYear).toEqual({ '2025': 1200, '2026': 300, a: -5 });
+    expect((out.pension as Record<string, unknown>).otpBonusPostedByYear).toEqual({ '2025': 1200, '2026': 300 });
     const arr = sanitizePayload({ pension: { otpBonusPostedByYear: [5] } }, SCHEMAS);
     expect((arr.pension as Record<string, unknown>).otpBonusPostedByYear).toEqual({});
   });
 
-  it('keeps the fixed pay and rate the OTP bonus record is measured on only as non-negative numbers', () => {
-    const out = sanitizePayload({ pension: { otpBonusFixedGross: '600 000', otpBonusPct: 5 } }, SCHEMAS);
-    expect(out.pension).toEqual({ otpBonusFixedGross: 600_000, otpBonusPct: 5 });
-    const bad = sanitizePayload({ pension: { otpBalance: 1, otpBonusFixedGross: 'x', otpBonusPct: -1 } }, SCHEMAS);
-    expect(bad.pension).toEqual({ otpBalance: 1 });
+  it('keeps only well-formed OTP record rows with finite, non-negative amounts', () => {
+    const out = sanitizePayload({ pension: { otpBonusPosted: {
+      'bonus:a': { kind: 'bonus', date: '2026-03-15', jobId: 'j1', pay: '100 000', otp: 5000, owed: 0 },
+      'overtime:b': { kind: 'overtime', date: '2026-02-01', pay: 2000, otp: 0, owed: 100, extra: 'x' },
+      'bonus:c': { kind: 'other', date: '2026-03-15', pay: 1, otp: 1 },
+      'bonus:d': { kind: 'bonus', date: '2026-03-15', pay: -1, otp: 1 },
+      'bonus:e': { kind: 'bonus', pay: 1, otp: 1 },
+      'bonus:f': 'x',
+    } } }, SCHEMAS);
+    expect((out.pension as Record<string, unknown>).otpBonusPosted).toEqual({
+      'bonus:a': { kind: 'bonus', date: '2026-03-15', jobId: 'j1', pay: 100_000, otp: 5000 },
+      'overtime:b': { kind: 'overtime', date: '2026-02-01', pay: 2000, otp: 0, owed: 100 },
+    });
+    const arr = sanitizePayload({ pension: { otpBonusPosted: [5] } }, SCHEMAS);
+    expect((arr.pension as Record<string, unknown>).otpBonusPosted).toEqual({});
   });
 
   it('coerces bonus amounts, so a string amount reaches the OTP base as a number', () => {

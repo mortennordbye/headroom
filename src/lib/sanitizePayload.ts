@@ -147,25 +147,33 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     }
   }
 
-  // The OTP bonus share posted per year: keep finite amounts only. Below 0 is a
-  // share still owed, carried to the next posting.
+  // The OTP bonus share posted per year (older data): keep finite, non-negative amounts only.
   const pension = out.pension as Record<string, unknown> | undefined;
   if (pension && typeof pension === 'object' && 'otpBonusPostedByYear' in pension) {
     const raw = Array.isArray(pension.otpBonusPostedByYear) ? {} : pension.otpBonusPostedByYear;
-    out.pension = { ...pension, otpBonusPostedByYear: coerceNumberRecord(raw) };
+    const posted = Object.fromEntries(Object.entries(coerceNumberRecord(raw)).filter(([, v]) => v >= 0));
+    out.pension = { ...pension, otpBonusPostedByYear: posted };
   }
-  // What that record is measured on: a finite, non-negative number or absent.
-  for (const key of ['otpBonusFixedGross', 'otpBonusPct'] as const) {
-    const p = out.pension as Record<string, unknown> | undefined;
-    if (p && typeof p === 'object' && key in p) {
-      const c = coerceNumber(p[key]);
-      if (c === undefined || c < 0) {
-        const { [key]: _drop, ...rest } = p;
-        out.pension = rest;
-      } else {
-        out.pension = { ...p, [key]: c };
-      }
+  // The OTP share posted per row: keep well-formed entries with finite, non-negative amounts only.
+  const perRow = out.pension as Record<string, unknown> | undefined;
+  if (perRow && typeof perRow === 'object' && 'otpBonusPosted' in perRow) {
+    const raw = perRow.otpBonusPosted;
+    const entries = raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw as Record<string, unknown>) : [];
+    const kept: Record<string, unknown> = {};
+    for (const [key, e] of entries) {
+      if (!e || typeof e !== 'object') continue;
+      const r = e as Record<string, unknown>;
+      const pay = coerceNumber(r.pay);
+      const otp = coerceNumber(r.otp);
+      const owed = r.owed === undefined ? undefined : coerceNumber(r.owed);
+      if ((r.kind !== 'bonus' && r.kind !== 'overtime') || typeof r.date !== 'string') continue;
+      if (pay === undefined || pay < 0 || otp === undefined || otp < 0 || (r.owed !== undefined && (owed === undefined || owed < 0))) continue;
+      kept[key] = {
+        kind: r.kind, date: r.date, ...(typeof r.jobId === 'string' ? { jobId: r.jobId } : {}),
+        pay, otp, ...(owed ? { owed } : {}),
+      };
     }
+    out.pension = { ...perRow, otpBonusPosted: kept };
   }
   // The OTP scheme's job link is an id or absent; anything else would match no pay.
   const linked = out.pension as Record<string, unknown> | undefined;
