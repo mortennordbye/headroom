@@ -89,3 +89,20 @@ describe('SavingsAllocationPanel — mortgage target in first-buyer mode', () =>
     expect(html).not.toContain('aria-invalid');
   });
 });
+
+describe('SavingsAllocationPanel — deleted savings account or debt', () => {
+  it('keeps a row on its deleted savings account, not the buffer account', () => {
+    const html = render('homeowner', [{ id: 'r-1', percent: 100, destinationKind: 'savingsAccount', savingsAccountId: 'gone' }]);
+    expect(selectedValue(html)).toBe('savingsAccount:gone');
+    expect(html).toMatch(/<option[^>]*value="savingsAccount:gone"[^>]*disabled=""/);
+    expect(html).toContain(t.expenseDestination.savingsDeleted);
+    expect(html).toContain('aria-invalid="true"');
+  });
+
+  it('keeps a row on its deleted debt', () => {
+    const html = render('homeowner', [{ id: 'r-1', percent: 100, destinationKind: 'debt', debtId: 'gone' }]);
+    expect(selectedValue(html)).toBe('debt:gone');
+    expect(html).toContain(t.expenseDestination.debtDeleted);
+    expect(html).not.toContain(t.savingsAllocation.create.replace('{count}', '1'));
+  });
+});

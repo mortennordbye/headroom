@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  resolveAllocation, isCreatableRow, destinationKey, planPaydownTotal,
+  resolveAllocation, isCreatableRow, destinationKey, planPaydownTotal, allocationTargetOptions,
   type SavingsAllocation, type AllocationRow,
 } from './savingsAllocation';
+import { translations } from '../i18n/translations';
 import type { FixedExpense } from '../context/FinanceContext';
 
 const alloc = (percent: number, over: Partial<SavingsAllocation> = {}): SavingsAllocation => ({
@@ -269,5 +270,45 @@ describe('planPaydownTotal', () => {
     expect(planPaydownTotal(undefined, [linked])).toBe(0);
     expect(planPaydownTotal([], [linked])).toBe(0);
     expect(planPaydownTotal(allocs, [{ ...linked, amount: NaN }])).toBe(0);
+  });
+});
+
+describe('allocationTargetOptions', () => {
+  const t = translations.nb;
+  const base = {
+    savingsAccounts: [{ id: 's1', name: 'Ferie', balance: 0 }],
+    debts: [{ id: 'd1', name: 'Billån' }],
+    housingMode: 'homeowner' as const,
+  };
+  const opts = (allocations: SavingsAllocation[]) => allocationTargetOptions(t, { ...base, allocations });
+
+  it('keeps a deleted savings account or debt that a row points at, marked invalid', () => {
+    const o = opts([
+      alloc(40, { destinationKind: 'savingsAccount', savingsAccountId: 'gone-s' }),
+      alloc(60, { destinationKind: 'debt', debtId: 'gone-d' }),
+    ]);
+    expect(o.find(x => x.v === 'savingsAccount:gone-s')).toEqual({ v: 'savingsAccount:gone-s', l: t.expenseDestination.savingsDeleted, invalid: true });
+    expect(o.find(x => x.v === 'debt:gone-d')).toEqual({ v: 'debt:gone-d', l: t.expenseDestination.debtDeleted, invalid: true });
+  });
+
+  it('keeps a row with no target id on its own option, not the first one', () => {
+    const o = opts([alloc(50, { destinationKind: 'debt' }), alloc(50, { destinationKind: 'savingsAccount' })]);
+    expect(o.find(x => x.v === 'debt:')?.invalid).toBe(true);
+    expect(o.find(x => x.v === 'savingsAccount:')?.invalid).toBe(true);
+  });
+
+  it('adds one option for two rows on the same deleted target', () => {
+    const row = alloc(50, { destinationKind: 'debt', debtId: 'gone' });
+    expect(opts([row, { ...row, id: 'other' }]).filter(x => x.v === 'debt:gone')).toHaveLength(1);
+  });
+
+  it('adds nothing for rows whose targets exist', () => {
+    const plain = opts([]);
+    expect(opts([
+      alloc(30, { destinationKind: 'savingsAccount', savingsAccountId: 's1' }),
+      alloc(30, { destinationKind: 'debt', debtId: 'd1' }),
+      alloc(40, { destinationKind: 'bufferAccount' }),
+    ])).toEqual(plain);
+    expect(plain.some(x => x.invalid)).toBe(false);
   });
 });

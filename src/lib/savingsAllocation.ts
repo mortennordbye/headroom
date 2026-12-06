@@ -266,6 +266,8 @@ export interface AllocationTargetOption {
  * value encodes both kind and target id (`destinationKey`). A used BSU, a
  * first-time buyer's mortgage and a revolving debt are kept only while a row
  * still points at them, marked invalid, so the select shows the real target.
+ * So is a savings account or a debt that was deleted: without its own option
+ * the select would show the first one as if it were the target.
  */
 export function allocationTargetOptions(
   t: Pick<Translations, 'expenseDestination' | 'savingsAllocation'>,
@@ -278,7 +280,7 @@ export function allocationTargetOptions(
   },
 ): AllocationTargetOption[] {
   const { savingsAccounts, debts, housingMode, allocations } = d;
-  return [
+  const options: AllocationTargetOption[] = [
     { v: 'bufferAccount', l: t.expenseDestination.buffer },
     { v: 'portfolio', l: t.expenseDestination.portfolio },
     ...(!d.bsuUsed ? [{ v: 'bsu', l: t.expenseDestination.bsu }]
@@ -299,4 +301,11 @@ export function allocationTargetOptions(
         invalid: !!debt.revolving,
       })),
   ];
+  for (const a of allocations) {
+    const v = destinationKey(a);
+    if (options.some(o => o.v === v)) continue;
+    if (a.destinationKind === 'savingsAccount') options.push({ v, l: t.expenseDestination.savingsDeleted, invalid: true });
+    else if (a.destinationKind === 'debt') options.push({ v, l: t.expenseDestination.debtDeleted, invalid: true });
+  }
+  return options;
 }

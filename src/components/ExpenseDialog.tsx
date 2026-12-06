@@ -48,15 +48,21 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const [flow, setFlow] = useState<Flow>(expense?.destinationKind ? 'debt' : 'none');
   const [paused, setPaused] = useState(!!expense?.automationPaused);
 
-  const debtOptions = [
-    ...(housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: t.expenseDestination.mortgagePayment }] : []),
+  // The stored target keeps an option even when the options no longer list it
+  // (a first-time buyer's mortgage, a deleted debt), marked invalid, so the
+  // select shows the real target and a save leaves it as it is.
+  const storedTarget = expense?.destinationKind === 'mortgage' ? 'mortgage'
+    : expense?.destinationKind === 'debt' ? `debt:${expense.debtId ?? ''}` : undefined;
+  const debtOptions: { v: string; l: string; invalid?: boolean }[] = [
+    ...(housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: t.expenseDestination.mortgagePayment }]
+      : storedTarget === 'mortgage' ? [{ v: 'mortgage', l: t.expenseDestination.pausedNoMortgage, invalid: true }] : []),
     ...debts.map(d => ({ v: `debt:${d.id}`, l: `${t.expenseDestination.debt}: ${d.name}` })),
   ];
-  const [debtTarget, setDebtTarget] = useState(
-    expense?.destinationKind === 'mortgage' ? 'mortgage'
-      : expense?.destinationKind === 'debt' && expense.debtId ? `debt:${expense.debtId}`
-        : debtOptions[0]?.v ?? '',
-  );
+  if (storedTarget?.startsWith('debt:') && !debtOptions.some(o => o.v === storedTarget)) {
+    debtOptions.push({ v: storedTarget, l: t.expenseDestination.debtDeleted, invalid: true });
+  }
+  const [debtTarget, setDebtTarget] = useState(storedTarget ?? debtOptions[0]?.v ?? '');
+  const invalidTarget = !!debtOptions.find(o => o.v === debtTarget)?.invalid;
   const [category, setCategory] = useState<string>(expense?.category ?? '');
   const [match, setMatch] = useState(expense?.match ?? '');
   const [advOpen, setAdvOpen] = useState(!!(expense?.category || expense?.match));
@@ -68,7 +74,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   ];
 
   const typedAmount = parseLocaleNumber(amount);
-  const showScope = flow === 'debt' && debtTarget === 'mortgage' && debtShare < 1;
+  const showScope = flow === 'debt' && debtTarget === 'mortgage' && !invalidTarget && debtShare < 1;
   const loanPaydown = scope === 'myShare' && debtShare > 0 ? typedAmount / debtShare : typedAmount;
 
   const submit = () => {
@@ -78,7 +84,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
     let destinationKind: ExpenseDestinationKind | undefined;
     let debtId: string | undefined;
     if (flow === 'debt' && debtTarget === 'mortgage') destinationKind = 'mortgage';
-    else if (flow === 'debt' && debtTarget.startsWith('debt:')) { destinationKind = 'debt'; debtId = debtTarget.slice(5); }
+    else if (flow === 'debt' && debtTarget.startsWith('debt:')) { destinationKind = 'debt'; debtId = debtTarget.slice(5) || undefined; }
 
     const automationPaused = destinationKind && paused ? true : undefined;
     const { lastPostedMonth, uncoveredMonths, moved, movedCharged } = paydownStampOnSave(
@@ -196,8 +202,15 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
               ) : (
                 <>
                   <div className="relative">
-                    <select className={selectCls} value={debtTarget} onChange={e => setDebtTarget(e.target.value)}>
-                      {debtOptions.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+                    <select
+                      className={selectCls}
+                      value={debtTarget}
+                      onChange={e => setDebtTarget(e.target.value)}
+                      aria-label={t.expenseDialog.flowDebt}
+                      aria-invalid={invalidTarget || undefined}
+                      style={invalidTarget ? { color: 'var(--negative)' } : undefined}
+                    >
+                      {debtOptions.map(o => <option key={o.v} value={o.v} disabled={o.invalid}>{o.l}</option>)}
                     </select>
                     <ChevronDown size={15} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
                   </div>
