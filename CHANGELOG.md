@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.7](https://github.com/mortennordbye/headroom/compare/v3.36.6...v3.36.7) (2026-12-06)
+
+
+### Bug Fixes
+
+* keep a missing plan or paydown target visible and out of the figures ([#502](https://github.com/mortennordbye/headroom/issues/502)) ([e73f87d](https://github.com/mortennordbye/headroom/commit/e73f87d6556605b4bb54f3b23c35e0ac31b6b705))
+
 ## [3.36.6](https://github.com/mortennordbye/headroom/compare/v3.36.5...v3.36.6) (2026-12-06)
 
 
