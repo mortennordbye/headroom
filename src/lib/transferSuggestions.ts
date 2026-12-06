@@ -13,7 +13,7 @@
 import type { DailyTransaction } from '../context/FinanceContext';
 import { buildMatchHaystack, normalizeMatchText } from './text';
 import { isSpend } from './monthlyCashflow';
-import { findInternalTransferIds } from './transfers';
+import { findInternalTransferIds, findLoanPaymentIds } from './transfers';
 import { matchesTransferRule, type TransferRule } from './transferRules';
 
 /** Norwegian account number: 4-2-5 digits, dot- or space-separated. */
@@ -75,7 +75,8 @@ function signalsFor(tx: DailyTransaction): TransferSignal[] {
 /**
  * Rank the own-account transfers worth proposing a rule for. Skips anything an
  * existing rule already covers, anything already proven internal by a matched
- * two-legged pair, and anything too small to matter.
+ * two-legged pair, payments into a known loan account (debt service, not a
+ * transfer), and anything too small to matter.
  */
 export function suggestTransferRules(
   txs: DailyTransaction[],
@@ -83,11 +84,13 @@ export function suggestTransferRules(
   minTotal: number = MIN_SUGGESTION_TOTAL,
 ): TransferSuggestion[] {
   const alreadyInternal = findInternalTransferIds(txs);
+  const loanPayments = findLoanPaymentIds(txs);
   const groups = new Map<string, { txs: DailyTransaction[]; signals: Set<TransferSignal> }>();
 
   for (const tx of txs) {
     if (!isSpend(tx)) continue;
     if (alreadyInternal.has(tx.id)) continue;
+    if (loanPayments.has(tx.id)) continue;
     if (matchesTransferRule(tx, existingRules)) continue;
     const signals = signalsFor(tx);
     // A structural signal is required: a round amount alone is just a big purchase.
