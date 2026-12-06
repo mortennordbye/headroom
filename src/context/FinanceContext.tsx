@@ -2114,6 +2114,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     () => savingsBase(effectiveIncome, viewFixedExpenses),
     [effectiveIncome, viewFixedExpenses],
   );
+  // The accounts a saving can still reach: one to a deleted account moves
+  // nothing, so it is no saving (`resolveSavingsAmounts`). Memoized because the
+  // `?? []` fallback is a fresh array each render.
+  const savingsAccountList = useMemo(() => assets.savingsAccounts ?? [], [assets.savingsAccounts]);
   // The plan's own loan paydowns: saving, so they count toward the target and
   // stay out of the consumption it is a share of (see planPaydownTotal).
   // A recorded past month keeps the housing mode it had: selling a home later
@@ -2132,8 +2136,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // actually applied in that month, and re-deriving it against today's income
   // would rewrite history.
   const liveSavings = useMemo(
-    () => resolveSavingsAmounts(savings, savingsPool, savingsTargetPercent, planPaydown),
-    [savings, savingsPool, savingsTargetPercent, planPaydown],
+    () => resolveSavingsAmounts(savings, savingsPool, savingsTargetPercent, planPaydown, savingsAccountList),
+    [savings, savingsPool, savingsTargetPercent, planPaydown, savingsAccountList],
   );
   // Memoized because the snapshot branch's `?? []` fallback is a fresh array on
   // every render, which would invalidate every memo keyed on this.
@@ -2149,10 +2153,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const monthSaving = savingsMonthOverrides[monthKey];
   const viewSavings = useMemo(
     () => savingsForMonth(
-      { savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode },
+      { savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode, savingsAccounts: savingsAccountList },
       monthKey, currentMonthKey(), effectiveIncome,
     ),
-    [savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode, monthKey, effectiveIncome],
+    [savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode, savingsAccountList, monthKey, effectiveIncome],
   );
 
   // What moves into savings rather than being spent. Budgeting treats it like a
@@ -2240,10 +2244,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const consumption = fixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const paydown = planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode);
     const planContributions = savingsContributionTotal(
-      resolveSavingsAmounts(savings, savingsBase(income, fixedExpenses), savingsTargetPercent, paydown),
+      resolveSavingsAmounts(savings, savingsBase(income, fixedExpenses), savingsTargetPercent, paydown, savingsAccountList),
     );
     return planMonthlySavingFor(income, consumption, planContributions, savingsTargetPercent, paydown);
-  }, [budgetMonthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode]);
+  }, [budgetMonthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
 
   const setMonthlyIncomeForMonth = useCallback((key: string, amount: number) => {
     setMonthlyIncomes(prev => ({ ...prev, [key]: amount }));
@@ -2762,9 +2766,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       bonuses,
       overtime,
       departedPaydowns: assets.departedPaydowns,
+      savingsAccounts: savingsAccountList,
       pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
     });
-  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns]);
+  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList]);
 
   // Build the runner's balance/rate snapshot from live state (memoized so the
   // effect and the confirm/decline handlers share one source).
@@ -2864,6 +2869,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       savingsTargetPercent,
       next,
       planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode),
+      savingsAccountList,
     );
     const corrections: AutomationRule[] = [];
     const nowMoved: Record<string, number> = {};
@@ -2882,7 +2888,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (Object.keys(nowMoved).length) {
       setSavings(prev => prev.map(sv => (sv.id in nowMoved ? { ...sv, postedAmount: nowMoved[sv.id] } : sv)));
     }
-  }, [savingsMonthOverrides, savings, budgetMonthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savingsTargetPercent, savingsAllocations, debts, housingMode, automationState, applyPostingBalances]);
+  }, [savingsMonthOverrides, savings, budgetMonthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList, automationState, applyPostingBalances]);
 
   // One write for both figures and the marker, so answering the prompt can't
   // land as three separate saves (or leave the marker set if one of them fails).

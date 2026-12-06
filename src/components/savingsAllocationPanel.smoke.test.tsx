@@ -89,3 +89,45 @@ describe('SavingsAllocationPanel — mortgage target in first-buyer mode', () =>
     expect(html).not.toContain('aria-invalid');
   });
 });
+
+describe('SavingsAllocationPanel — a savings account or debt that is gone', () => {
+  const amounts = (html: string) => [...html.matchAll(/<span class="ml-auto[^>]*>([^<]*)<\/span>/g)].map(m => m[1]);
+
+  it('keeps a row on its deleted savings account, disabled and red, not the buffer account', () => {
+    const html = render('homeowner', [{ id: 'r-1', percent: 100, destinationKind: 'savingsAccount', savingsAccountId: 'gone' }]);
+    expect(selectedValue(html)).toBe('savingsAccount:gone');
+    expect(html).toMatch(/<option[^>]*value="savingsAccount:gone"[^>]*disabled=""[^>]*>Målet finnes ikke lenger</);
+    expect(html).toContain('aria-invalid="true"');
+  });
+
+  it('keeps a row on its deleted debt, disabled, with the select marked invalid', () => {
+    const html = render('homeowner', [{ id: 'r-1', percent: 100, destinationKind: 'debt', debtId: 'gone' }]);
+    expect(selectedValue(html)).toBe('debt:gone');
+    expect(html).toMatch(/<option[^>]*value="debt:gone"[^>]*disabled=""/);
+    expect(html).toMatch(/<select[^>]*aria-invalid="true"/);
+  });
+
+  it('sizes that row at 0 kr, says it is not counted, and gives its share to the others', () => {
+    const html = render('homeowner', [
+      { id: 'r-1', percent: 50, destinationKind: 'debt', debtId: 'gone' },
+      { id: 'r-2', percent: 50, mode: 'rest', destinationKind: 'portfolio' },
+    ]);
+    // Target: 50 000 × 20 % = 10 000, all of it on the rest row.
+    expect(amounts(html)).toEqual(['0 kr', '10000 kr']);
+    expect(html).toContain(t.savingsAllocation.notCountedMissing);
+  });
+
+  it('lists the missing option only in the select of the row that points there', () => {
+    const html = render('homeowner', [
+      { id: 'r-1', percent: 50, destinationKind: 'debt', debtId: 'gone' },
+      { id: 'r-2', percent: 50, destinationKind: 'portfolio' },
+    ]);
+    expect(html.match(/value="debt:gone"/g)).toHaveLength(1);
+  });
+
+  it('keeps the valid options in the normal text colour inside a red select', () => {
+    const html = render('homeowner', [{ id: 'r-1', percent: 100, destinationKind: 'debt', debtId: 'gone' }]);
+    expect(html).toMatch(/<option value="portfolio" style="color:var\(--text-1\)"/);
+    expect(html).not.toMatch(/<option[^>]*value="debt:gone"[^>]*style=/);
+  });
+});

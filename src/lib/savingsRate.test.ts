@@ -557,3 +557,40 @@ describe('the plan\'s loan paydowns count toward the target', () => {
     expect(savingsContributionsForMonth({ ...data, savingsAllocations: [] }, '2026-06', '2026-06', 50000)).toBe(7600);
   });
 });
+
+describe('a saving to a savings account that is gone', () => {
+  const gone: Saving = { id: 'g', name: 'Old', amount: 1500, destinationKind: 'savingsAccount', savingsAccountId: 'deleted' };
+  const pct: Saving = { id: 'p', name: 'Pct', amount: 0, mode: 'percent', percent: 5, destinationKind: 'savingsAccount', savingsAccountId: 'deleted' };
+  const rest: Saving = { id: 'r', name: 'Rest', amount: 0, mode: 'rest', destinationKind: 'portfolio' };
+  const kept = [{ id: 'other' }];
+
+  it('moves 0 kr and claims nothing, so a rest row takes the whole target', () => {
+    const out = resolveSavingsAmounts([gone, pct, rest], 40000, 20, 0, kept);
+    expect(out.map(s => s.amount)).toEqual([0, 0, 8000]);
+    expect(savingsContributionTotal(out)).toBe(8000);
+  });
+
+  it('is not saving on its own either, even with no derived rows', () => {
+    expect(savingsContributionTotal(resolveSavingsAmounts([gone], 40000, 20, 0, kept))).toBe(0);
+  });
+
+  it('counts as before when the account exists or no list is given', () => {
+    expect(resolveSavingsAmounts([gone, rest], 40000, 20, 0, [{ id: 'deleted' }]).map(s => s.amount)).toEqual([1500, 6500]);
+    expect(resolveSavingsAmounts([gone, rest], 40000, 20, 0).map(s => s.amount)).toEqual([1500, 6500]);
+  });
+
+  it('a gone rest row takes nothing either, and a month adjustment skips it', () => {
+    const goneRest: Saving = { ...rest, id: 'gr', destinationKind: 'savingsAccount', savingsAccountId: 'deleted' };
+    expect(resolveSavingsAmounts([goneRest, rest], 40000, 20, 0, kept).map(s => s.amount)).toEqual([0, 8000]);
+    expect(resolveSavingsForMonth([gone, rest], 40000, 20, 3000, 0, kept).map(s => s.amount)).toEqual([0, 3000]);
+  });
+
+  it('savingsForMonth leaves it out of the month\'s saving', () => {
+    const data: MonthSavingsInput = {
+      savings: [gone, rest], savingsTargetPercent: 20, savingsMonthOverrides: {}, balanceSnapshots: {},
+      fixedExpenses: [], housingMode: 'homeowner', savingsAccounts: kept,
+    };
+    expect(savingsContributionsForMonth(data, '2026-06', '2026-06', 40000)).toBe(8000);
+    expect(savingsForMonth(data, '2026-06', '2026-06', 40000)[0].amount).toBe(0);
+  });
+});

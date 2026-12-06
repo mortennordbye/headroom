@@ -179,13 +179,6 @@ in git and the CHANGELOG, not here.
   a deliberate choice. **Unblock**: decide whether the Year review should split spending from
   saving like the cashflow chart. **Where**: `yearReview` in `src/lib/yearReview.ts`,
   `src/pages/YearReviewPage.tsx`, `yearReviewSummary` in `mcp/derive.ts`.
-- **A target the options don't list still shows the wrong one.** A plan row whose debt or savings
-  account was deleted has no matching option, so the select shows "Bufferkonto". `ExpenseDialog` does
-  the same for a mortgage expense in first-buyer mode, and saves the mortgage while showing a debt.
-  **Why deferred**: found in review of the first-buyer mortgage fix, and each needs its own
-  wording. **Unblock**: add a disabled option for whatever target is missing, as the panel now does
-  for a mortgage or a revolving debt. **Where**: `options` in
-  `src/components/SavingsAllocationPanel.tsx`, `debtOptions` in `src/components/ExpenseDialog.tsx`.
 - **Some one-legged savings transfers are still counted twice in the cashflow.** The cashflow
   and year review match a planned saving to its imported outgoing row only when the payee after
   "Til:" is the saving's name (`savingsMatch.ts`), so a real purchase can never vanish. Accepted

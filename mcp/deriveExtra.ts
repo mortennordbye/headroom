@@ -66,7 +66,7 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
 
   const income = effectiveIncome(blob, monthKey);
   const pool = savingsBase(income, viewFixed);
-  const planPaydown = planPaydownTotal(blob.savingsAllocations, viewFixed, blob.debts, viewHousingMode);
+  const planPaydown = planPaydownTotal(blob.savingsAllocations, viewFixed, blob.debts ?? [], viewHousingMode);
   const target = blob.savingsTargetPercent ?? 20;
   const overrides = blob.savingsMonthOverrides ?? {};
   const viewSavings = savingsForMonth(
@@ -77,8 +77,9 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
       balanceSnapshots: snapshots,
       fixedExpenses: live,
       savingsAllocations: blob.savingsAllocations,
-      debts: blob.debts,
+      debts: blob.debts ?? [],
       housingMode,
+      savingsAccounts: blob.assets.savingsAccounts ?? [],
     },
     monthKey, nowKey, income,
   );
