@@ -294,7 +294,10 @@ export function targetRateOfIncome(input: TargetRateInput): number {
   const income = Number.isFinite(input.income) ? input.income : 0;
   if (income <= 0) return 0;
   const pct = Number.isFinite(input.targetPct) ? Math.min(100, Math.max(0, input.targetPct)) : 0;
-  const cash = planMonthlySavingFor(income, amount(input.fixedTotal), amount(input.planContributions), pct,
+  // A broken fixed total leaves the savings base unknown: count only the
+  // transfers, not a target share of the whole income.
+  const fixed = Number.isFinite(input.fixedTotal) ? input.fixedTotal : income;
+  const cash = planMonthlySavingFor(income, fixed, amount(input.planContributions), pct,
     amount(input.planPaydown));
   const kept = amount(cash) + amount(input.paydownPrincipal);
   return Math.round((kept / income) * 1000) / 10;

@@ -205,7 +205,7 @@ const BudgetPage: React.FC = () => {
   );
 
   // The savings target restated as a share of income, matching the rate the
-  // banner and SavingsRateChart plot (the stored percent is a share of residual).
+  // banner and SavingsRateChart plot (the stored percent is a share of the savings base, income minus consumption).
   // The plan's, like the chart's line, so an adjusted month doesn't move it.
   const savingsTargetRate = useMemo(
     () => targetRateOfIncome({

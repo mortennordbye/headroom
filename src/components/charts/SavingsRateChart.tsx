@@ -44,7 +44,7 @@ export default function SavingsRateChart() {
       }));
   }, [currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses, savingsContributions, paydownPrincipal, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
-  // The target is a share of residual; the line is a share of income. Restate it
+  // The target is a share of the savings base (income minus consumption); the line is a share of income. Restate it
   // so the reference line and the plotted rate are the same quantity. It is the
   // plan's line, so a month adjusted to save less doesn't move it.
   const targetRate = useMemo(

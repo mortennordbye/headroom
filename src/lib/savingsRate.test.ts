@@ -188,7 +188,8 @@ describe('targetRateOfIncome', () => {
 
   it('never returns NaN from a hand-edited input', () => {
     expect(targetRateOfIncome({ ...plan, targetPct: NaN })).toBe(0);
-    expect(targetRateOfIncome({ ...plan, fixedTotal: NaN })).toBe(20);
+    expect(targetRateOfIncome({ ...plan, fixedTotal: NaN })).toBe(0);
+    expect(targetRateOfIncome({ ...plan, fixedTotal: NaN, planContributions: 2000 })).toBe(4);
     expect(targetRateOfIncome({ ...plan, planContributions: NaN, planPaydown: NaN, paydownPrincipal: NaN })).toBe(8);
     expect(targetRateOfIncome({ ...plan, targetPct: 250 })).toBe(40);
   });
