@@ -360,7 +360,7 @@ function settleOtpPay(
   return { byYear, set, drop };
 }
 
-/** Hours a client's month can start before the same month in UTC (the widest time zone offset). */
+/** Margin after the UTC month end: a client's month ends at most 12 h later (UTC−12); 14 h is a safe upper bound. */
 const MAX_ZONE_MS = 14 * 3600_000;
 
 /**
