@@ -2,8 +2,11 @@
  * Norwegian calendar and constants for the company model (companyCost.ts): the
  * public holidays that fall on a weekday (computed for any year), and the
  * year-keyed corporate tax rate. The rate tables follow `TAX_PARAMS` in
- * norwegianTax.ts: add next year's entry here.
+ * norwegianTax.ts: add next year's entry here. The dividend upward adjustment
+ * factor lives in `TAX_PARAMS` itself.
  */
+
+import { TAX_PARAMS } from './norwegianTax';
 
 // Public holidays (helligdager and the two høytidsdager 1 and 17 May), computed
 // for any year. Sources: lov om helligdager og helligdagsfred § 2
@@ -63,16 +66,6 @@ export const CORPORATE_TAX_PCT: Record<number, number> = {
   2026: 22,
 };
 
-// Upward adjustment factor (oppjusteringsfaktor) for dividends paid to a person.
-// The dividend is multiplied by it and taxed at the ordinary 22 %, so the
-// effective rate is 37.84 %. Source: Skatteetaten, faktor for oppjustering av
-// gevinst/tap eller utbytte på aksjer
-// (https://www.skatteetaten.no/en/rates/factor-for-upward-adjustment-of-gainloss-or-dividend-on-shares/).
-export const DIVIDEND_UPWARD_FACTOR: Record<number, number> = {
-  2025: 1.72,
-  2026: 1.72,
-};
-
 /** The newest year at or before `year` that has an entry in `table`, else the oldest. */
 function knownYear(table: Record<number, unknown>, year: number): number {
   const years = Object.keys(table).map(Number).sort((a, b) => a - b);
@@ -102,9 +95,17 @@ export function corporateTaxPct(year: number): number {
 }
 
 /**
+ * Upward adjustment factor for dividends paid to a person, from `TAX_PARAMS`
+ * (the newest known year when not listed; 2026: 1.72).
+ */
+export function dividendUpwardFactor(year: number): number {
+  return TAX_PARAMS[knownYear(TAX_PARAMS, year)].dividendUpwardFactor;
+}
+
+/**
  * Tax % on a dividend paid to a person, before the shielding deduction
  * (skjermingsfradrag): 22 % × the upward adjustment factor (2026: 37.84).
  */
 export function personalDividendTaxPct(year: number): number {
-  return Math.round(corporateTaxPct(year) * DIVIDEND_UPWARD_FACTOR[knownYear(DIVIDEND_UPWARD_FACTOR, year)] * 100) / 100;
+  return Math.round(corporateTaxPct(year) * dividendUpwardFactor(year) * 100) / 100;
 }

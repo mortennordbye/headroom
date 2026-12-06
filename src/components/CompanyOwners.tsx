@@ -4,7 +4,7 @@ import { useFinance } from '../context/FinanceContext';
 import { MAX_OWNERS, type CompanyContext, type CompanyModel, type CompanyOwner, type CompanyResult } from '../lib/companyCost';
 import { filedTax } from '../lib/companyAccounts';
 import { ownersPctTotal, type CompanyFlow } from '../lib/companyFlow';
-import { corporateTaxPct } from '../lib/norwegianCalendar';
+import { corporateTaxPct, dividendUpwardFactor } from '../lib/norwegianCalendar';
 import { AddButton, Badge, IconButton, Row, TextRow } from './companyPieces';
 import { useCompanyFormat } from './companyFormat';
 import { NumberRow } from './ui/NumberRow';
@@ -77,7 +77,11 @@ export function CompanyOwners({ model, setModel, ctx, r, flow }: {
       )}
 
       <div className="space-y-1.5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>
-        <p>{c.ownersTaxNote.replace('{pct}', f.nf(flow.personalDividendTaxPct, 2)).replace('{year}', String(ctx.year))}</p>
+        <p>{c.ownersTaxNote
+          .replace('{pct}', f.nf(flow.personalDividendTaxPct, 2))
+          .replace('{year}', String(ctx.year))
+          .replace('{rate}', f.short(corporateTaxPct(ctx.year)))
+          .replace('{factor}', f.nf(dividendUpwardFactor(ctx.year), 2))}</p>
         <p>{c.ownersPrivacy}</p>
       </div>
     </div>

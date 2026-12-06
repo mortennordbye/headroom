@@ -265,19 +265,19 @@ textarea,
   }
 }
 
-/* "Print" in the company model's shareable pay view prints only that view. */
+/* "Print" in the company model's shareable pay view prints only that view.
+   Everything else in main is removed from the layout (display: none, so it
+   takes no space and adds no blank pages); the view's ancestors stay but lose
+   their spacing and frames, so the view starts at the top of the page. */
 @media print {
-  body.print-company-pay main * {
-    visibility: hidden;
+  body.print-company-pay main *:not(:has(.company-pay-print)):not(.company-pay-print):not(.company-pay-print *) {
+    display: none !important;
   }
-  body.print-company-pay .company-pay-print,
-  body.print-company-pay .company-pay-print * {
-    visibility: visible;
-  }
-  body.print-company-pay .company-pay-print {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+  body.print-company-pay main :has(.company-pay-print) {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
   }
 }
