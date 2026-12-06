@@ -55,7 +55,7 @@ export interface MoneyDisplay {
   nokToUsd: number;
   customCurrencyCode: string;
   customCurrencyRate: number;
-  /** Intl locale for NOK amounts and for a custom code Intl rejects (USD and other custom amounts use English). */
+  /** Intl locale for NOK amounts (USD and custom amounts use English). */
   locale: string;
 }
 
@@ -66,8 +66,8 @@ export type MoneyFractionDigits = 'currency' | 'none';
 // a new Intl.NumberFormat for every value.
 const moneyFormatters = new Map<string, (n: number) => string>();
 
-function moneyFormatter(locale: string, currency: string, fractionDigits: MoneyFractionDigits, fallbackLocale: string): (n: number) => string {
-  const key = `${locale}|${currency}|${fractionDigits}|${fallbackLocale}`;
+function moneyFormatter(locale: string, currency: string, fractionDigits: MoneyFractionDigits): (n: number) => string {
+  const key = `${locale}|${currency}|${fractionDigits}`;
   let fmt = moneyFormatters.get(key);
   if (!fmt) {
     // The minimum is set too: engines before Intl.NumberFormat v3 throw a
@@ -77,9 +77,9 @@ function moneyFormatter(locale: string, currency: string, fractionDigits: MoneyF
       const nf = new Intl.NumberFormat(locale, { style: 'currency', currency, ...digits });
       fmt = (n) => nf.format(n);
     } catch {
-      // A code Intl rejects: the code, then the number grouped for the active locale.
+      // A code Intl rejects: the code, then the number grouped for the same locale.
       const places = fractionDigits === 'none' ? 0 : 2;
-      const nf = new Intl.NumberFormat(fallbackLocale, { minimumFractionDigits: places, maximumFractionDigits: places });
+      const nf = new Intl.NumberFormat(locale, { minimumFractionDigits: places, maximumFractionDigits: places });
       fmt = (n) => `${currency} ${nf.format(n)}`;
     }
     moneyFormatters.set(key, fmt);
@@ -90,7 +90,7 @@ function moneyFormatter(locale: string, currency: string, fractionDigits: MoneyF
 /**
  * Formats a NOK amount in the user's display currency, with the fraction
  * digits `fractionDigits` asks for. A custom code that Intl rejects falls back
- * to the code and the number grouped for the active locale ("CODE 1,234.50").
+ * to the code and the number grouped like a valid custom code ("CODE 1,234.50").
  * A value that is not finite (a NaN leak upstream) renders as an em dash.
  */
 export function formatMoney(val: number, s: MoneyDisplay, fractionDigits: MoneyFractionDigits): string {
@@ -98,12 +98,12 @@ export function formatMoney(val: number, s: MoneyDisplay, fractionDigits: MoneyF
   if (s.displayCurrency === 'USD') {
     const converted = val * s.nokToUsd;
     if (!Number.isFinite(converted)) return '—';
-    return moneyFormatter('en-US', 'USD', fractionDigits, s.locale)(converted);
+    return moneyFormatter('en-US', 'USD', fractionDigits)(converted);
   }
   if (s.displayCurrency === 'custom' && s.customCurrencyCode) {
     const converted = val * s.customCurrencyRate;
     if (!Number.isFinite(converted)) return '—';
-    return moneyFormatter('en', s.customCurrencyCode.toUpperCase(), fractionDigits, s.locale)(converted);
+    return moneyFormatter('en', s.customCurrencyCode.toUpperCase(), fractionDigits)(converted);
   }
-  return moneyFormatter(s.locale, 'NOK', fractionDigits, s.locale)(val);
+  return moneyFormatter(s.locale, 'NOK', fractionDigits)(val);
 }

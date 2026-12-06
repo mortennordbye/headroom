@@ -129,11 +129,11 @@ describe('formatMoney', () => {
     expect(money(-1500.5, s, 'currency')).toBe('XX1 -3,001.00');
     expect(money(-1500.5, s, 'none')).toBe('XX1 -3,001');
   });
-  it('bad code uses the grouping of the active locale', () => {
+  it('bad code groups like a valid custom code, whatever the active locale', () => {
     const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: 'xx1', customCurrencyRate: 2, displayCurrency: 'custom', locale: 'nb-NO'};
-    expect(money(1234567.891, s, 'currency')).toBe('XX1 2 469 135,78');
-    expect(money(1234567.891, s, 'none')).toBe('XX1 2 469 136');
-    expect(money(-1500.5, s, 'currency')).toBe('XX1 -3 001,00');
+    expect(money(1234567.891, s, 'currency')).toBe('XX1 2,469,135.78');
+    expect(money(1234567.891, s, 'none')).toBe('XX1 2,469,136');
+    expect(money(-1500.5, s, 'currency')).toBe('XX1 -3,001.00');
   });
   it('custom empty code', () => {
     const s: MoneyDisplay = {nokToUsd: 0.1, customCurrencyCode: '', customCurrencyRate: 1, displayCurrency: 'custom', locale: 'nb-NO'};
