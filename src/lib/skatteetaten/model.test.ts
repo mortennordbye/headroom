@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import {
-  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, sanitizeSkatteetatenData,
+  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
   settlementResult, settlementsFrom, SkatteetatenFormatError,
 } from './model';
 
@@ -115,5 +115,23 @@ describe('sanitizeSkatteetatenData', () => {
     for (const bad of [null, 'x', [], { importedAt: 'yesterday' }]) expect(sanitizeSkatteetatenData(bad)).toBeNull();
     expect(sanitizeSkatteetatenData({ importedAt: '2026-12-06', lastMonth: 'x', settlements: 'x', prognosis: 'x' }))
       .toEqual({ importedAt: '2026-12-06', lastMonth: null, settlements: [], prognosis: null });
+  });
+});
+
+describe('prognosisIncomeGap', () => {
+  const p = { year: 2026, income: 600000, tax: 150000 };
+  it('flags a gap over 5 % of the forecast income', () => {
+    expect(prognosisIncomeGap(p, 2026, 660000)).toEqual({ prognosisIncome: 600000, projectedIncome: 660000 });
+    expect(prognosisIncomeGap(p, 2026, 540000)).toEqual({ prognosisIncome: 600000, projectedIncome: 540000 });
+  });
+  it('stays quiet at or under 5 %', () => {
+    expect(prognosisIncomeGap(p, 2026, 630000)).toBeNull();
+    expect(prognosisIncomeGap(p, 2026, 600000)).toBeNull();
+  });
+  it('needs a forecast for the same year with income above zero', () => {
+    expect(prognosisIncomeGap(null, 2026, 900000)).toBeNull();
+    expect(prognosisIncomeGap(p, 2025, 900000)).toBeNull();
+    expect(prognosisIncomeGap({ ...p, income: 0 }, 2026, 900000)).toBeNull();
+    expect(prognosisIncomeGap(p, 2026, NaN)).toBeNull();
   });
 });
