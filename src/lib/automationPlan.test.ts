@@ -22,7 +22,7 @@ import { addMonthsKey, currentMonthKey } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
 import { planPaydownTotal } from './savingsAllocation';
 import {
-  pensionAccrualRules, isPensionRuleId, addOtpBonusPosted, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
+  pensionAccrualRules, isPensionRuleId, applyOtpRecordChange, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
 } from './pensionAccrual';
 import { otpSchemeFor } from './pension';
 import { calcTaxByRegion, IPS_MAX_DEDUCTION } from './norwegianTax';
@@ -133,6 +133,7 @@ function oldAutomationRules(i: AutomationRulesInput & { salaries: SalaryEntry[] 
       otpIncludesBonuses: pension.otpIncludesBonuses,
       otpIncludesOvertime: pension.otpIncludesOvertime,
       otpJobId: otpSchemeFor(pension, jobs).otpJobId,
+      otpBonusPosted: pension.otpBonusPosted,
       otpBonusPostedByYear: pension.otpBonusPostedByYear,
       bonuses, overtime, currentMonth: nowKey,
     }, LABELS),
@@ -227,13 +228,13 @@ function oldStamp(st: Slices, ids: Set<string>, month: string, posted: ResolvedP
   }
   const otp = ids.has(PENSION_OTP_RULE_ID);
   const ips = ids.has(PENSION_IPS_RULE_ID);
-  const otpBonus = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear;
+  const change = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusRecord;
   if (otp || ips) {
     const prev = st.pension;
     st.pension = {
       ...prev,
       ...(otp ? { otpLastPostedMonth: month } : {}),
-      ...(otp && otpBonus ? { otpBonusPostedByYear: addOtpBonusPosted(prev.otpBonusPostedByYear, otpBonus, month) } : {}),
+      ...(otp && change ? { otpBonusPosted: applyOtpRecordChange(prev.otpBonusPosted, change), otpBonusPostedByYear: undefined } : {}),
       ...(ips ? { ipsLastPostedMonth: month } : {}),
     };
   }
@@ -503,7 +504,7 @@ describe('the rich data sets exercise the paths they are for', () => {
     newApply(st, run1.immediate, NOW);
     newStamp(st, new Set(run1.immediate.map(p => p.rule.id)), NOW, run1.immediate);
     expect(st.debts.find(d => d.id === 'gd1')!.balance).toBeLessThan(150000);
-    expect(Object.keys(st.pension.otpBonusPostedByYear ?? {})).not.toHaveLength(0);
+    expect(Object.keys(st.pension.otpBonusPosted ?? {})).not.toHaveLength(0);
 
     const three = inputsFor(rich(get(), 3));
     const rules3 = buildAutomationRules(three.ruleInput(m => netMonthlyIncome(three.net, m)));

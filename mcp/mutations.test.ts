@@ -2030,6 +2030,41 @@ describe('salary page writes mirror the app', () => {
     expect(changes.map((c) => c.field)).toContain('pension.otpJobId');
   });
 
+  it('delete and update of a bonus or overtime row make an older per-year OTP record per row first, as the app does', () => {
+    const stamped = (b: ExportPayload) => {
+      b.pension = {
+        ...b.pension!, otpAutoPost: true, otpIncludesBonuses: true, otpIncludesOvertime: true,
+        otpLastPostedMonth: JUNE, otpBonusPostedByYear: { '2026': 1_750 },
+      };
+    };
+    // b1 (30 000) and ot1 (5 000) posted 1 750 of OTP between them.
+    const perRow = {
+      'bonus:b1': { kind: 'bonus', type: 'annual', date: '2026-03-15', jobId: 'j1', pay: 30_000, otp: 1_500 },
+      'overtime:ot1': { kind: 'overtime', date: '2026-06-01', jobId: 'j1', pay: 5_000, otp: 250 },
+    };
+    const fields = ['pension.otpBonusPosted', 'pension.otpBonusPostedByYear'];
+    for (const [name, mutate, field] of [
+      ['delete_bonus', (b: ExportPayload) => deleteBonus(b, { id: 'b1' }, JUNE), 'bonuses[b1]'],
+      ['delete_overtime', (b: ExportPayload) => deleteOvertime(b, { id: 'ot1' }, JUNE), 'overtime[ot1]'],
+      ['update_bonus', (b: ExportPayload) => updateBonus(b, { id: 'b1', amount: 10_000 }, JUNE), 'bonuses[b1].amount'],
+      ['update_overtime', (b: ExportPayload) => updateOvertime(b, { id: 'ot1', amount: 1_000 }, JUNE), 'overtime[ot1].amount'],
+      ['delete_job', (b: ExportPayload) => deleteJob(b, { id: 'j1' }, JUNE), 'jobs[j1]'],
+    ] as const) {
+      const b = fresh();
+      stamped(b);
+      const changes = mutate(b).map((c) => c.field);
+      expect(changes, name).toEqual(expect.arrayContaining([field, ...fields]));
+      expect(b.pension!.otpBonusPosted, name).toEqual(perRow);
+      expect(b.pension!.otpBonusPostedByYear, name).toBeUndefined();
+    }
+    // A per-row record, or no stamp, is left as it is.
+    const kept = fresh();
+    stamped(kept);
+    deleteBonus(kept, { id: 'b1' }, JUNE);
+    expect(updateOvertime(kept, { id: 'ot1', amount: 1_000 }, JUNE).map((c) => c.field)).toEqual(['overtime[ot1].amount']);
+    expect(deleteBonus(fresh(), { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]']);
+  });
+
   it("delete_job keeps another job's rows and unassigned rows", () => {
     const b = fresh();
     addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });
@@ -2203,8 +2238,8 @@ describe('update_pension mirrors the Pension page', () => {
     updatePension(b, { otpAutoPost: true }, JUNE);
     expect(b.pension.otpAutoPost).toBe(true);
     expect(b.pension.otpLastPostedMonth).toBe(JUNE);
-    expect(b.pension.otpBonusPostedByYear).toEqual(expected.otpBonusPostedByYear);
-    expect(b.pension.otpBonusPostedByYear?.['2026']).toBeGreaterThan(0);
+    expect(b.pension.otpBonusPosted).toEqual(expected.otpBonusPosted);
+    expect(b.pension.otpBonusPosted?.['bonus:b1']?.otp).toBeGreaterThan(0);
   });
 
   it('an auto-post already on is not stamped again; switching off keeps the stamps', () => {
@@ -2231,16 +2266,14 @@ describe('update_pension mirrors the Pension page', () => {
     const step2 = changeOtpScheme(step1, { otpIncludesOvertime: true }, 720000, b.bonuses!, b.overtime!, b.jobs!, JUNE);
     const changes = updatePension(b, { otpIncludesBonuses: true, otpIncludesOvertime: true }, JUNE);
     expect(b.pension).toEqual(step2);
-    expect(changes.map((c) => c.field)).toContain('pension.otpBonusPostedByYear');
+    expect(changes.map((c) => c.field)).toContain('pension.otpBonusPosted');
   });
 
-  it('a rate and a scheme change in one call: the rebase uses the new rate', () => {
+  it('a rate and a scheme change in one call: the scheme change sees the new rate', () => {
     const b = fresh();
     b.pension = { ...b.pension!, otpAutoPost: true, otpLastPostedMonth: JUNE, otpBonusPostedByYear: { 2026: 0 } };
     const args = [{ otpIncludesBonuses: true }, 720000, b.bonuses!, b.overtime!, b.jobs!, JUNE] as const;
     const newRate = changeOtpScheme({ ...b.pension, otpEmployerPct: 7 }, ...args);
-    const oldRate = changeOtpScheme(b.pension, ...args);
-    expect(newRate.otpBonusPostedByYear).not.toEqual(oldRate.otpBonusPostedByYear);
     updatePension(b, { otpEmployerPct: 7, otpIncludesBonuses: true }, JUNE);
     expect(b.pension).toEqual(newRate);
   });
@@ -2250,8 +2283,8 @@ describe('update_pension mirrors the Pension page', () => {
     const expected = switchAutoPostOn(otpSchemeFor({ ...b.pension!, otpIncludesBonuses: true }, b.jobs!), 'otp', 720000, b.bonuses!, JUNE, b.overtime);
     updatePension(b, { otpIncludesBonuses: true, otpAutoPost: true }, JUNE);
     expect(b.pension).toMatchObject({ otpIncludesBonuses: true, otpAutoPost: true, otpLastPostedMonth: JUNE });
-    expect(b.pension?.otpBonusPostedByYear).toEqual(expected.otpBonusPostedByYear);
-    expect(b.pension?.otpBonusPostedByYear?.['2026']).toBeGreaterThan(0);
+    expect(b.pension?.otpBonusPosted).toEqual(expected.otpBonusPosted);
+    expect(b.pension?.otpBonusPosted?.['bonus:b1']?.otp).toBeGreaterThan(0);
   });
 
   it('off and on again in the same month keeps the stamp and the bonus record', () => {

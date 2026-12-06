@@ -17,7 +17,7 @@ import { addMonthsKey } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
 import { isPlanPaydown, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
 import {
-  pensionAccrualRules, isPensionRuleId, addOtpBonusPosted, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
+  pensionAccrualRules, isPensionRuleId, applyOtpRecordChange, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
   type PensionAccrualLabels,
 } from './pensionAccrual';
 import { otpSchemeFor } from './pension';
@@ -148,6 +148,7 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       otpIncludesBonuses: p.otpIncludesBonuses,
       otpIncludesOvertime: p.otpIncludesOvertime,
       otpJobId: otpSchemeFor(p, i.jobs).otpJobId,
+      otpBonusPosted: p.otpBonusPosted,
       otpBonusPostedByYear: p.otpBonusPostedByYear,
       bonuses: i.bonuses,
       overtime: i.overtime,
@@ -349,13 +350,14 @@ export function stampPension(pension: Pension, ids: Set<string>, month: string, 
   const otp = ids.has(PENSION_OTP_RULE_ID);
   const ips = ids.has(PENSION_IPS_RULE_ID);
   if (!otp && !ips) return pension;
-  // The bonus share the OTP posting carried (always in its newest month, which
-  // every applied posting includes), added to what is recorded per year.
-  const otpBonus = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear;
+  // The change to the per-row OTP record the OTP posting carried (its bonus
+  // share is always in its newest month, which every applied posting includes),
+  // applied to the record as it is now.
+  const change = posted.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusRecord;
   return {
     ...pension,
     ...(otp ? { otpLastPostedMonth: month } : {}),
-    ...(otp && otpBonus ? { otpBonusPostedByYear: addOtpBonusPosted(pension.otpBonusPostedByYear, otpBonus, month) } : {}),
+    ...(otp && change ? { otpBonusPosted: applyOtpRecordChange(pension.otpBonusPosted, change), otpBonusPostedByYear: undefined } : {}),
     ...(ips ? { ipsLastPostedMonth: month } : {}),
   };
 }
