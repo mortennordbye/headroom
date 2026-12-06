@@ -15,6 +15,8 @@
 //
 // This is not a public Nordnet API, so it can change without notice; the CSV
 // import is the fallback.
+import { buildBookmarklet } from '../bookmarklet/frame';
+import { decodeLinkPayload, readLinkEnvelope } from '../bookmarklet/link';
 import { defaultTarget, MAX_ACCOUNTS, MAX_HOLDINGS, sanitizeHoldingsAccount, type Holding, type HoldingKind, type HoldingsAccount, type HoldingsImport } from './model';
 
 export const HOLDINGS_IMPORT_HASH = 'holdings-import=';
@@ -40,12 +42,15 @@ export interface BookmarkletMessages {
  * function, so a build step can't rename what it relies on.
  */
 export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages): string {
-  const src = `(async()=>{` +
-    `if(!/(^|\\.)nordnet\\.(no|se|dk|fi)$/.test(location.hostname)){alert(${JSON.stringify(msg.notNordnet)});return}` +
-    // Shape checks: when Nordnet changes its JSON, `ok` throws Z and the user
-    // sees `changed` instead of Headroom getting empty or wrong figures.
-    `const Z={},ok=c=>{if(!c)throw Z};` +
-    `try{` +
+  return buildBookmarklet({
+    host: '/(^|\\.)nordnet\\.(no|se|dk|fi)$/',
+    src: 'nordnet',
+    version: BOOKMARK_VERSION,
+    fields: 'acc',
+    target,
+    hashKey: HOLDINGS_IMPORT_HASH,
+    msg: { notSite: msg.notNordnet, failed: msg.failed, changed: msg.changed },
+    body:
     `const H={'client-id':'NEXT',accept:'application/json'};` +
     `const g=async u=>{const r=await fetch('/api/2/'+u,{headers:H,credentials:'include'});if(r.status===204)return[];if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};` +
     `const A=await g('accounts');ok(Array.isArray(A)&&A.every(a=>a&&a.accid!=null&&a.accno!=null));const acc=[];` +
@@ -62,13 +67,8 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     `pos:p.map(x=>{const n=x.instrument||{};return{n:n.name,i:n.isin_code,g:n.instrument_group_type,c:n.currency,` +
     `q:x.qty,p:x.main_market_price&&x.main_market_price.value,a:x.acq_price&&x.acq_price.value,` +
     `v:x.market_value_acc.value,k:x.acq_price_acc&&x.acq_price_acc.value*x.qty,f:n.management_fee}})})` +
-    `}` +
-    `const d=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,bv:${BOOKMARK_VERSION},src:'nordnet',acc}))));` +
-    // Safari (and Chrome after a slow fetch) blocks a popup that is not tied to
-    // the click; then open Headroom in this tab instead.
-    `const u=${JSON.stringify(target)}+'#${HOLDINGS_IMPORT_HASH}'+d;if(!window.open(u,'_blank'))location.href=u` +
-    `}catch(e){alert(e===Z?${JSON.stringify(msg.changed)}:${JSON.stringify(msg.failed)}+' ('+e.message+')')}})()`;
-  return `javascript:${encodeURIComponent(src)}`;
+    `}`,
+  });
 }
 
 const KIND_BY_GROUP: Record<string, HoldingKind> = { FND: 'fund', ETF: 'fund', EQ: 'stock' };
@@ -84,15 +84,7 @@ export type NordnetLinkResult = HoldingsImport | 'changed' | null;
 
 /** Decode the fragment payload. See {@link NordnetLinkResult}. */
 export function decodeNordnetLinkPayload(encoded: string): NordnetLinkResult {
-  let raw: unknown;
-  try {
-    const bin = atob(decodeURIComponent(encoded));
-    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-    raw = JSON.parse(new TextDecoder('utf-8').decode(bytes));
-  } catch {
-    return null;
-  }
-  return parseNordnetLinkPayload(raw);
+  return parseNordnetLinkPayload(decodeLinkPayload(encoded));
 }
 
 /**
@@ -101,9 +93,10 @@ export function decodeNordnetLinkPayload(encoded: string): NordnetLinkResult {
  * dropped, so a change on Nordnet's side can't import a wrong total.
  */
 export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
-  if (!raw || typeof raw !== 'object') return null;
-  const r = raw as Record<string, unknown>;
-  if (r.v !== 1 || r.src !== 'nordnet' || !Array.isArray(r.acc)) return null;
+  const env = readLinkEnvelope(raw, 'nordnet');
+  if (!env) return null;
+  const r = env.record;
+  if (!Array.isArray(r.acc)) return null;
   // Never cut data: a shorter list would write a total that is too low.
   if (r.acc.length > MAX_ACCOUNTS) return null;
   const accounts: HoldingsAccount[] = [];
@@ -141,6 +134,5 @@ export function parseNordnetLinkPayload(raw: unknown): NordnetLinkResult {
     });
     if (acc) accounts.push(acc);
   }
-  const bv = num(r.bv);
-  return accounts.length > 0 ? { provider: 'nordnet', accounts, bookmarkVersion: bv !== undefined && bv > 0 ? Math.floor(bv) : 0 } : null;
+  return accounts.length > 0 ? { provider: 'nordnet', accounts, bookmarkVersion: env.bookmarkVersion } : null;
 }
