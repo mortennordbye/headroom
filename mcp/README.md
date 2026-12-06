@@ -90,7 +90,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Tool | What it returns |
 | --- | --- |
 | `get_overview` | Net worth, gross income, equity breakdown, debt-to-income, mortgage status, `monthlyWorkDue` |
-| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`: can spend, spent so far, left to spend, days left and left per day), each fixed expense's posting status (manual, paused, not started, posted, uncovered, due; from today's settings) and envelope, `monthlyWorkDue` (`month` optional) |
+| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`: can spend, spent so far, left to spend, days left and left per day), each fixed expense's posting status (manual, paused, not started, posted, uncovered, due; from today's settings) and envelope (with the room a rollover envelope `carried` in), `monthlyWorkDue` (`month` optional) |
 | `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
 | `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
@@ -251,7 +251,10 @@ Notes on a few of them:
   `changed` list that other write tools return.
 - `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
   year defaults to this year. `add_fixed_expense` / `update_fixed_expense`
-  refuse an amount of 0, as the expense dialog does.
+  refuse an amount of 0, as the expense dialog does. Their `rollover` switch
+  ("Overfør ubrukt") needs a category or match: room left in the envelope at
+  month end then adds to next month (from recorded months only; overspending
+  does not carry). `get_budget_summary` shows it as the envelope's `carried`.
 - `update_pension` takes the Pension page's ranges (rates in percent, IPS up to
   the yearly cap). A change to which pay the OTP counts applies from the next
   unposted month, so the auto-post record is rebased, as on the page. Switching

@@ -283,6 +283,8 @@ export interface ExpenseLinkFields {
   debtId?: string;
   mortgagePaymentScope?: MortgagePaymentScope;
   automationPaused?: boolean;
+  /** Envelope rollover ("Overfør ubrukt"); false clears it. */
+  rollover?: boolean;
 }
 
 /** Set `key` on a row, or remove it when the value is undefined (no undefined in the blob). */
@@ -313,6 +315,12 @@ function applyExpenseLink(
   monthKey: string,
 ): void {
   if (args.match !== undefined) setOpt(next, 'match', args.match?.trim() || undefined);
+  if (args.rollover !== undefined) setOpt(next, 'rollover', args.rollover || undefined);
+  // Rollover belongs to an envelope, as the dialog offers it only with a category or match.
+  if (next.rollover && !next.category && !next.match) {
+    if (args.rollover) throw new Error('rollover needs a category or match (an envelope)');
+    delete next.rollover;
+  }
   const linkGiven = args.destinationKind !== undefined || args.debtId !== undefined
     || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined;
   if (!linkGiven) return;

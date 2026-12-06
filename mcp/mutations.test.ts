@@ -204,6 +204,12 @@ const cases: {
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f1')?.amount).toBe(14500),
   },
   {
+    name: 'update_fixed_expense (envelope rollover)',
+    touched: ['fixedExpenses'],
+    mutate: (b) => updateFixedExpense(b, { id: 'f4', rollover: true }),
+    assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f4')?.rollover).toBe(true),
+  },
+  {
     name: 'update_assumptions (one field)',
     touched: ['savingsTargetPercent'],
     mutate: (b) => updateAssumptions(b, { savingsTargetPercent: 30 }),
@@ -1175,6 +1181,15 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
   });
   it('update_fixed_expense on a missing id throws', () => {
     expect(() => updateFixedExpense(structuredClone(fullFixture()), { id: 'nope', amount: 1 })).toThrow(/no fixed expense/);
+  });
+  it('update_fixed_expense refuses rollover on an expense that is no envelope', () => {
+    expect(() => updateFixedExpense(structuredClone(fullFixture()), { id: 'f1', rollover: true })).toThrow(/rollover needs/);
+  });
+  it('update_fixed_expense drops rollover when the envelope link goes', () => {
+    const blob = structuredClone(fullFixture());
+    updateFixedExpense(blob, { id: 'f4', rollover: true });
+    updateFixedExpense(blob, { id: 'f4', category: null });
+    expect(blob.fixedExpenses.find((e) => e.id === 'f4')?.rollover).toBeUndefined();
   });
   it('update_assumptions with no fields throws', () => {
     expect(() => updateAssumptions(structuredClone(fullFixture()), {})).toThrow(/no assumption/);
