@@ -27,7 +27,7 @@ import { latestInflationPct } from '../lib/inflation';
 import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
 import { formatAxisInt } from '../lib/format';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
-import { allSalariedJobsEnded } from '../lib/salary';
+import { allSalariedJobsEnded, jobGrossFor } from '../lib/salary';
 import { withLinkedPayments } from '../lib/debt';
 
 const ForecastPage: React.FC = () => {
@@ -55,6 +55,8 @@ const ForecastPage: React.FC = () => {
   const startYear = Number(today.slice(0, 4));
   const startHolidaySurplus = salaryGross > 0 ? holidaySurplusFor(startYear) : 0;
   const feriepengesatsPct = salaryGross > 0 ? employerCostConfig.feriepengesatsPct : 0;
+  // Per-job pay, so later years split holiday pay per employer after a job change.
+  const jobsFor = useMemo(() => (salaryGross > 0 ? jobGrossFor(salaries, jobs) : undefined), [salaryGross, salaries, jobs]);
 
   // Retirement readiness: years to retirement + projected pension wealth.
   const retirement = useMemo(() => {
@@ -175,6 +177,7 @@ const ForecastPage: React.FC = () => {
     startYear,
     startHolidaySurplus,
     feriepengesatsPct,
+    jobsFor,
     // Balance sheet, split as the Dashboard's net worth: the home (and its
     // mortgage, as the Dashboard projects it), financial assets, other debt.
     startHomeValue: myHouseValue(assets),
@@ -184,7 +187,7 @@ const ForecastPage: React.FC = () => {
     startOtherAssets: netCrypto + sumSavings(assets) + assets.bsu + assets.bufferAccount,
     debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
     monthKey: today,
-  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today]);
+  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today]);
 
   // Forecast series — scenario A always, scenario B only while comparing.
   const projection = useMemo(() => projectForecast(inputs, effA),

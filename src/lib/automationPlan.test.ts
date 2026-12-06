@@ -27,8 +27,8 @@ import {
 import { otpSchemeFor } from './pension';
 import { calcTaxByRegion, IPS_MAX_DEDUCTION } from './norwegianTax';
 import { cardNetForMonth } from './forskuddstrekk';
-import { feriepengerSurplus } from './feriepenger';
-import { activeJobBreakdown } from './salary';
+import { holidayPayYear } from './feriepenger';
+import { activeJobBreakdown, jobGrossFor } from './salary';
 import { markGainReview } from './gainReview';
 import { bsuDepositedAfterPosting, calcBsuTaxCredit } from './bsu';
 import { computeEquityBreakdown } from './equity';
@@ -61,8 +61,10 @@ const oldGross = (salaries: SalaryEntry[], jobs: JobEntry[], m: string) =>
 
 function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
   const { salaries, jobs, income, region, customTaxRatePct, bonuses, overtime, taxCard } = i;
+  // Holiday pay follows the per-job split (holidayPayYear) that replaced the
+  // one-employer base after this copy was frozen.
   const holidaySurplusFor = (year: number): number => (
-    region === 'no' ? feriepengerSurplus(year, (k) => oldGross(salaries, jobs, k), i.feriepengesatsPct) : 0
+    region === 'no' ? holidayPayYear(year, jobGrossFor(salaries, jobs), i.feriepengesatsPct).surplus : 0
   );
   if (salaries.length === 0) return income;
   const totalAnnual = oldGross(salaries, jobs, mKey);

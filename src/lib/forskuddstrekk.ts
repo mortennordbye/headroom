@@ -13,6 +13,7 @@
 // Skatteetaten's "trekktabeller i tekstformat" file in forskuddstrekk.test.ts.
 
 import { TAX_YEAR, IPS_MAX_DEDUCTION } from './norwegianTax';
+import type { HolidayExitPayout } from './feriepenger';
 
 export type PayPeriod = 'month' | '14d' | 'week';
 
@@ -280,6 +281,48 @@ export function withholdingByMonth(
 }
 
 /**
+ * Whether holiday pay is withheld on this card. Holiday pay earned last year and
+ * paid in the ferieår (in June, or at exit) is withholding-free: "Det skal ikke
+ * foretas forskuddstrekk i feriepenger som utbetales i ferieåret" (Statens
+ * personalhåndbok 16.5.12, from skattebetalingsforskriften § 5-7-1 (1) a,
+ * https://lovdata.no/forskrift/2008-11-21-1302). The tables for 12 months
+ * spread no trekk-free month, so it is withheld there. Holiday pay earned and
+ * paid in the same year (this year's part of an exit payout) is withheld:
+ * "Får du utbetalt feriepengene i løpet av opptjeningsåret, blir du trukket i
+ * skatt" (Skatteetaten,
+ * https://www.skatteetaten.no/person/skatt/hjelp-til-riktig-skatt/arbeid-trygd-og-pensjon/feriepenger/).
+ * A prosentkort withholds its percent on all of it, as this app did before.
+ */
+export function holidayPayWithheld(card: TaxCard, earnedThisYear: boolean): boolean {
+  if (earnedThisYear || card.kind === 'percent') return true;
+  return parseTableNumber(card.table)?.twelveMonths === true;
+}
+
+/**
+ * The holiday pay that lands in `monthKey` (the June payout net of the
+ * feriefratrekk, `juneAmount`, and any exit payouts that month), and the part
+ * of it withheld on this card, to pass as one-off pay to `withholdingForMonth`.
+ */
+export function holidayPayInMonth(
+  card: TaxCard,
+  monthKey: string,
+  juneAmount: number,
+  exitPayouts: HolidayExitPayout[],
+): { gross: number; withheld: number } {
+  const june = monthKey.endsWith('-06') && Number.isFinite(juneAmount) ? juneAmount : 0;
+  let gross = june;
+  let withheld = holidayPayWithheld(card, false) ? june : 0;
+  for (const p of exitPayouts) {
+    if (p.month !== monthKey) continue;
+    const last = Number.isFinite(p.lastYearPart) ? p.lastYearPart : 0;
+    const cur = Number.isFinite(p.thisYearPart) ? p.thisYearPart : 0;
+    gross += last + cur;
+    withheld += (holidayPayWithheld(card, false) ? last : 0) + cur;
+  }
+  return { gross, withheld };
+}
+
+/**
  * A budget month's flat take-home on a skattekort, or null when the card doesn't
  * apply (no usable card, another region, or a month outside the card's year).
  *
@@ -290,8 +333,10 @@ export function withholdingByMonth(
  * month nets out at the card's trekk on it. IPS leaves the paycheck, as in the
  * annual model. The table already carries the user's deductions.
  *
- * `holidaySurplusAnnual` (`feriepengerSurplus`) is paid in June on top of salary:
- * trekkfri on a table card, withheld at the card's percent on a prosentkort.
+ * `holidaySurplusAnnual` (`holidayPayYear`'s `surplus`) is holiday pay on top of
+ * salary. Its June part is spread over the year like the rest of the flat
+ * figure. Exit payouts (`holidayExits`) land in their exit month as one-off pay.
+ * Withholding follows `holidayPayWithheld`.
  */
 export function cardNetForMonth(
   rawCard: unknown,
@@ -301,6 +346,7 @@ export function cardNetForMonth(
   extraGross: number,
   ipsAnnualContribution: number,
   holidaySurplusAnnual: number = 0,
+  holidayExits: HolidayExitPayout[] = [],
 ): number | null {
   const card = sanitizeTaxCard(rawCard);
   if (!card || region !== 'no' || !monthKey.startsWith(`${card.year}-`)) return null;
@@ -309,10 +355,19 @@ export function cardNetForMonth(
   const extra = Number.isFinite(extraGross) ? Math.max(0, extraGross) : 0;
   const ips = Number.isFinite(ipsAnnualContribution) ? Math.min(Math.max(0, ipsAnnualContribution), IPS_MAX_DEDUCTION) / 12 : 0;
   const yearlyRegular = withholdingByMonth(card, () => monthlyGross, undefined, card.year).reduce((sum, w) => sum + w, 0);
-  const extraTrekk = extra > 0
-    ? withholdingForMonth(card, monthlyGross, month, extra, card.year) - withholdingForMonth(card, monthlyGross, month, 0, card.year)
+  const exitNow = holidayPayInMonth(card, monthKey, 0, holidayExits);
+  const withheldExtra = extra + Math.max(0, exitNow.withheld);
+  const extraTrekk = withheldExtra > 0
+    ? withholdingForMonth(card, monthlyGross, month, withheldExtra, card.year) - withholdingForMonth(card, monthlyGross, month, 0, card.year)
     : 0;
-  const surplus = Number.isFinite(holidaySurplusAnnual) ? holidaySurplusAnnual : 0;
-  const surplusNet = card.kind === 'percent' ? surplus * (1 - Math.min(100, Math.max(0, card.pct)) / 100) : surplus;
-  return Math.round(monthlyGross - yearlyRegular / 12 + extra - extraTrekk - ips + surplusNet / 12);
+  // The June part: the year's surplus less what is paid at exit.
+  const exitTotal = holidayExits.reduce((s, p) => s + (Number.isFinite(p.amount) ? p.amount : 0), 0);
+  const surplus = Number.isFinite(holidaySurplusAnnual) ? holidaySurplusAnnual - exitTotal : 0;
+  // Withheld on the cards that withhold it; a negative part (the fratrekk is
+  // larger) lowers June's pay, and so its trekk.
+  const juneTrekk = !holidayPayWithheld(card, false) ? 0
+    : surplus >= 0
+      ? withholdingForMonth(card, monthlyGross, 6, surplus, card.year) - withholdingForMonth(card, monthlyGross, 6, 0, card.year)
+      : withholdingForMonth(card, monthlyGross + surplus, 6, 0, card.year) - withholdingForMonth(card, monthlyGross, 6, 0, card.year);
+  return Math.round(monthlyGross - yearlyRegular / 12 + extra + exitNow.gross - extraTrekk - ips + (surplus - juneTrekk) / 12);
 }

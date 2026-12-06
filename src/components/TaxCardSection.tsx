@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
 import { calcTaxByRegion } from '../lib/norwegianTax';
-import { parseTableNumber, withholdingByMonth, trekkYear, type TaxCard, type PayPeriod } from '../lib/forskuddstrekk';
+import { parseTableNumber, withholdingByMonth, holidayPayInMonth, trekkYear, type TaxCard, type PayPeriod } from '../lib/forskuddstrekk';
 import { restskattStatus } from '../lib/restskatt';
 import { parseLocaleNumber } from '../lib/validators';
 import { Card } from './ui/Card';
@@ -25,7 +25,7 @@ export function TaxCardSection() {
   const {
     t, lang, formatCurrency, taxCard, setTaxCard,
     salaries, jobs, bonuses, overtime, region, customTaxRatePct, pension, annualMortgageInterest,
-    bsuTaxCredit, holidaySurplusFor,
+    bsuTaxCredit, holidayPayFor,
   } = useFinance();
   const sp = t.salaryPage;
   const inputId = useId();
@@ -81,26 +81,29 @@ export function TaxCardSection() {
     const extraFor = (m: number) =>
       bonuses.reduce((s, b) => (b.date.startsWith(key(m)) ? s + b.amount : s), 0) +
       overtime.reduce((s, o) => (o.date.startsWith(key(m)) ? s + o.amount : s), 0);
-    // Holiday pay above salary is paid in June: trekkfri on a table card,
-    // withheld at the card's percent on a prosentkort.
-    const surplus = holidaySurplusFor(year);
-    const juneSurplus = (m: number) => (m === 6 ? surplus : 0);
+    // Holiday pay lands in June (payout less the fratrekk) and in any exit month,
+    // withheld or not by `holidayPayWithheld`. A negative June part lowers June's pay.
+    const hp = holidayPayFor(year);
+    const surplus = hp?.surplus ?? 0;
+    const juneAmount = hp ? hp.junePay - hp.juneDeduction : 0;
+    const holiday = (m: number) => holidayPayInMonth(taxCard, key(m), juneAmount, hp?.exitPayouts ?? []);
+    const payFor = (m: number) => grossFor(m) + Math.min(0, holiday(m).withheld);
     const months = withholdingByMonth(
-      taxCard, grossFor, taxCard.kind === 'percent' ? (m) => extraFor(m) + juneSurplus(m) : extraFor, taxCard.year,
+      taxCard, payFor, (m) => extraFor(m) + Math.max(0, holiday(m).withheld), taxCard.year,
     );
     const yearGross = Array.from({ length: 12 }, (_, i) => grossFor(i + 1) + extraFor(i + 1)).reduce((s, g) => s + g, 0) + surplus;
     if (!(yearGross > 0)) return null;
     const yearWithheld = months.reduce((s, v) => s + v, 0);
     const expectedTax = calcTaxByRegion(yearGross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit).totalTax;
     const gap = expectedTax - yearWithheld;
-    const thisGross = grossFor(currentMonth) + extraFor(currentMonth) + juneSurplus(currentMonth);
+    const thisGross = grossFor(currentMonth) + extraFor(currentMonth) + holiday(currentMonth).gross;
     return {
       months, yearWithheld, expectedTax, gap,
       status: restskattStatus(gap, expectedTax),
       thisWithheld: months[currentMonth - 1],
       thisNet: thisGross - months[currentMonth - 1],
     };
-  }, [taxCard, salaries, jobs, bonuses, overtime, year, currentMonth, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, holidaySurplusFor]);
+  }, [taxCard, salaries, jobs, bonuses, overtime, year, currentMonth, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, holidayPayFor]);
 
   const evenSpread = taxCard?.kind === 'percent' || (taxCard?.kind === 'table' && parseTableNumber(taxCard.table)?.twelveMonths);
   const monthLabel = (i: number) => new Date(year, i, 1).toLocaleString(locale, { month: 'short' });
