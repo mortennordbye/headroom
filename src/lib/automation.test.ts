@@ -589,6 +589,10 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
   const loanRule = (over: Partial<AutomationRule> = {}) =>
     rule({ targetKind: 'mortgage', savingsAccountId: undefined, lastPostedMonth: '2026-06', ...over });
   // 1 000 000 at 5 %: one month's interest is 4 166.67.
+  const debtRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'debt', debtId: 'debt-1',
+    savingsAccountId: undefined, lastPostedMonth: '2026-05', ...over });
+  // 50 000 at 12 % (500 a month) with a lender's instalment of 2000.
+  const withInstalment = (minPayment = 2000) => state({ debts: { 'debt-1': { balance: 50_000, rate: 12, minPayment } } });
 
   it('puts the whole paydown on the principal when no regular instalment is linked', () => {
     const [p] = computeAutomationPostings([loanRule({ id: 'plan', amount: 2000, extraPrincipal: true })], state(), '2026-07');
@@ -597,10 +601,9 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
   });
 
   it('charges no interest across a catch-up, on a debt too', () => {
-    const plan = rule({ id: 'plan', targetKind: 'debt', debtId: 'debt-1', savingsAccountId: undefined,
-      amount: 300, lastPostedMonth: '2026-04', extraPrincipal: true });
+    const plan = debtRule({ id: 'plan', amount: 300, lastPostedMonth: '2026-04', extraPrincipal: true });
     // 300 is below a month's 500 interest, but the instalment outside the app paid that.
-    const [p] = computeAutomationPostings([plan], state(), '2026-07');
+    const [p] = computeAutomationPostings([plan], withInstalment(), '2026-07');
     expect(p).toMatchObject({ newBalance: 49_100, infeasible: false, monthsDue: 3 });
     expect(p.uncoveredMonths).toBeUndefined();
   });
@@ -615,12 +618,10 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
   });
 
   it('counts a regular instalment that posts in another call', () => {
-    const debtRule = (over: Partial<AutomationRule>) => rule({ targetKind: 'debt', debtId: 'debt-1',
-      savingsAccountId: undefined, lastPostedMonth: '2026-05', ...over });
     const main = debtRule({ id: 'main', amount: 5000 });
     const plan = debtRule({ id: 'plan', amount: 2000, extraPrincipal: true });
     // Only the plan paydown's catch-up is answered: it still carries the month's interest.
-    const [p] = computeAutomationPostings([plan], state(), '2026-07', undefined, [main, plan]);
+    const [p] = computeAutomationPostings([plan], withInstalment(), '2026-07', undefined, [main, plan]);
     // Jun: 50 000 + 500 − 2000 = 48 500; Jul: 48 500 + 485 − 2000 = 46 985.
     expect(p.newBalance).toBe(46_985);
   });
@@ -630,6 +631,31 @@ describe('computeAutomationPostings — a plan paydown is extra principal', () =
     const plan = loanRule({ id: 'plan', amount: 2000, extraPrincipal: true });
     const [p] = computeAutomationPostings([main, plan], state(), '2026-07');
     expect(p.newBalance).toBe(998_000);
+  });
+
+  it('gives the same balance whether a regular instalment is linked before or after the catch-up is answered', () => {
+    const plan = debtRule({ id: 'plan', amount: 2000, lastPostedMonth: '2026-04', extraPrincipal: true });
+    // Answered first: April to July carry no interest.
+    const [first] = computeAutomationPostings([plan], withInstalment(), '2026-07');
+    expect(first.newBalance).toBe(44_000);
+    // A regular instalment linked first is stamped to July without paying May to July.
+    const asExpense = { id: 'plan', destinationKind: 'debt' as const, debtId: 'debt-1', lastPostedMonth: '2026-04' };
+    const uncoveredMonths = unpaidStampMonths(undefined, { destinationKind: 'debt', debtId: 'debt-1' }, '2026-07', [asExpense]);
+    expect(uncoveredMonths).toEqual({ '2026-05': 0, '2026-06': 0, '2026-07': 0 });
+    const main = debtRule({ id: 'main', amount: 5000, lastPostedMonth: '2026-07', uncoveredMonths });
+    const [after] = computeAutomationPostings([plan], withInstalment(), '2026-07', undefined, [main, plan]);
+    expect(after.newBalance).toBe(first.newBalance);
+  });
+
+  it('keeps charging the interest to a paydown on a debt with no instalment', () => {
+    // Jun: 50 000 + 500 − 2000 = 48 500; Jul: 48 500 + 485 − 2000 = 46 985.
+    for (const minPayment of [0, NaN]) {
+      const [p] = computeAutomationPostings([debtRule({ id: 'plan', amount: 2000, extraPrincipal: true })],
+        withInstalment(minPayment), '2026-07');
+      expect(p.newBalance).toBe(46_985);
+    }
+    const [none] = computeAutomationPostings([debtRule({ id: 'plan', amount: 2000, extraPrincipal: true })], state(), '2026-07');
+    expect(none.newBalance).toBe(46_985);
   });
 });
 

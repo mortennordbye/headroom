@@ -259,13 +259,13 @@ in git and the CHANGELOG, not here.
   for a mortgage or a revolving debt. **Where**: `options` in
   `src/components/SavingsAllocationPanel.tsx`, `debtOptions` in `src/components/ExpenseDialog.tsx`.
 - **The savings-rate principal still charges interest to a lone plan paydown.** The runner now
-  puts a plan paydown wholly on the principal when no regular instalment is linked to the loan
-  (`extraPrincipal` on the rule), but `monthlyPaydownPrincipal` builds its rules from the fixed
+  puts a plan paydown wholly on the principal in a month no regular instalment rule pays (a debt
+  also needs a `minPayment` above 0; `extraPrincipal` on the rule), but `monthlyPaydownPrincipal` builds its rules from the fixed
   expenses alone, without the allocations, so in that case it still takes the month's interest
   out of the paydown and the savings-rate chart counts less principal than the runner posts.
   **Why deferred**: it changes a number the savings-rate chart shows, and the fix was scoped to the
   runner. **Unblock**: pass the allocations (and debts, housing mode) to
-  `monthlyPaydownPrincipal` and set `extraPrincipal` the way `buildAutomationRules` does.
+  `monthlyPaydownPrincipal`, give its debt state the `minPayment` (the MCP copy lacks it), and set `extraPrincipal` the way `buildAutomationRules` does.
   **Where**: `monthlyPaydownPrincipal` in `src/lib/automation.ts`, its callers in
   `src/context/FinanceContext.tsx` (`paydownPrincipal`) and `mcp/derive.ts` (`paydownPrincipal`).
 - **`targetRateOfIncome` overshoots once the target is fully automated.** It adds the target share

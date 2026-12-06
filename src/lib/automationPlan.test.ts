@@ -151,7 +151,7 @@ function oldAutomationState(s: Slices, housingMode: HousingMode, mortgage: Retur
     },
     ...automationMortgage(mortgage),
     coOwners: assets.coOwners,
-    debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
+    debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment }])),
     housingMode,
     bsuUsed: assets.bsuUsed,
   };

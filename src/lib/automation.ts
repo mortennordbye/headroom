@@ -67,9 +67,10 @@ export interface AutomationRule {
    *  months' interest it charged, so no other rule charges them again. */
   paused?: boolean;
   /** A plan paydown (`planPaydownRow`): extra principal on top of the loan's own
-   *  instalment. While no active rule on the loan is a regular instalment, that
+   *  instalment. In a month no regular instalment rule on the loan pays, that
    *  instalment is paid outside the app and covers the interest, so the runner
-   *  charges none and the whole payment goes to principal. */
+   *  charges none and the whole payment goes to principal. A debt needs a
+   *  `minPayment` above 0 for that; without one the payment carries the interest. */
   extraPrincipal?: boolean;
   /** Pension OTP only: the bonus share, per contribution year, that this rule's
    *  current month carries on top of the fixed amount, so the stamp can record
@@ -88,8 +89,10 @@ export interface AutomationState {
    *  mortgage is read per month from it, so a co-owner's since/until counts in
    *  every month a catch-up or projection applies; absent = the whole loan. */
   coOwners?: CoOwner[];
-  /** By debtId; rate is annual %. `revolving` marks a card cleared every month. */
-  debts: Record<string, { balance: number; rate: number; revolving?: boolean }>;
+  /** By debtId; rate is annual %. `revolving` marks a card cleared every month.
+   *  `minPayment` is the lender's instalment: above 0, a plan paydown can count
+   *  on it to cover the interest (`extraPrincipal`). */
+  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number }>;
   housingMode: HousingMode;
   /** The BSU is used (`assets.bsuUsed`): the account is closed, so a BSU rule posts nothing. */
   bsuUsed?: boolean;
@@ -277,7 +280,19 @@ export function computeAutomationPostings(
     // Nothing owed on a balance at or below 0 (or a broken one), as in applyAmortization.
     const start = balance > 0 ? balance : 0;
     const ratePct = debt ? debt.rate : state.mortgageRate;
-    const extraOnly = (loanRules[loan] ?? []).every(r => r.paused || r.extraPrincipal);
+    // A month only plan paydowns pay: the instalment outside the app covers its
+    // interest. A regular instalment rule pays a month it is due for, or one its
+    // stamp covers without a 0 in `uncoveredMonths` (that rule paid nothing
+    // then: linked later, or a declined catch-up). A paused rule never pays a
+    // due month, but its stamp still says which months it paid. Decided per
+    // month, so linking an instalment before or after a plan paydown's
+    // catch-up is answered gives the same balance. A debt with no
+    // instalment (`minPayment` 0) has nothing outside the app to cover it.
+    const outsideInstalment = !debt || (Number.isFinite(debt.minPayment) && debt.minPayment! > 0);
+    const regulars = (loanRules[loan] ?? []).filter(r => !r.extraPrincipal);
+    const extraOnly = (m: string) => outsideInstalment && !regulars.some(r =>
+      (!r.paused && monthsOf(r).dueMonths.includes(m))
+      || (r.lastPostedMonth !== undefined && m <= r.lastPostedMonth && r.uncoveredMonths?.[m] !== 0));
     const plans = due.map(rule => {
       // A 'myShare' amount is the user's part of the joint instalment: the loan
       // receives the whole instalment, at the share in force each month. A
@@ -293,8 +308,8 @@ export function computeAutomationPostings(
     let bal = start;
     for (const m of [...new Set(plans.flatMap(p => [...p.paying]))].sort()) {
       if (!(bal > 0)) break;
-      // Only plan paydowns on the loan: the instalment paid outside the app covered the interest.
-      const free = extraOnly || (loan === 'mortgage' && coOwnersPaid(m));
+      // Only plan paydowns pay the month: the instalment outside the app covered the interest.
+      const free = extraOnly(m) || (loan === 'mortgage' && coOwnersPaid(m));
       let paid = free ? Infinity : paidBefore(loan, m);
       // Charged by an earlier call, on a balance this call's payments had not
       // yet reduced: give back the interest on what they moved.
