@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.36.8](https://github.com/mortennordbye/headroom/compare/v3.36.7...v3.36.8) (2026-12-06)
+
+
+### Bug Fixes
+
+* count securities moved into an aksjesparekonto and keep a known ASK gain part ([#503](https://github.com/mortennordbye/headroom/issues/503)) ([ef385fc](https://github.com/mortennordbye/headroom/commit/ef385fcee319e5714e9cce19093ce06afe89071c))
+
 ## [3.36.7](https://github.com/mortennordbye/headroom/compare/v3.36.6...v3.36.7) (2026-12-06)
 
 
