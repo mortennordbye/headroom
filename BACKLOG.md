@@ -81,9 +81,6 @@ in git and the CHANGELOG, not here.
   guarded money maths. **Unblock**: a plan picture for how a job change shows on the Salary page,
   then split the base per job in `feriepenger.ts` with tests. **Where**: `feriepengerSurplus` in
   `src/lib/feriepenger.ts`, `holidaySurplus` in `mcp/derive.ts`, `src/pages/SalaryPage.tsx`.
-- **Public holidays after 2027.** `norwegianCalendar.ts` has 2026 and 2027; later years fall back
-  to the 2027 count. **Unblock**: add each year's weekday holidays with a source. **Where**:
-  `src/lib/norwegianCalendar.ts`.
 - **2027 withholding tables aren't out yet.** `TREKK_PARAMS` only has 2026. The Trekk tables
   workflow opens a `tier:review` PR once Skatteetaten publishes (usually December). **Unblock**:
   review and merge that PR. **Where**: `.github/workflows/trekk-tables.yml`,
