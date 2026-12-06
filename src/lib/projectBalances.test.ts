@@ -212,6 +212,13 @@ describe('projectSnapshotBalances — purity', () => {
     expect(out.debts[0]).not.toBe(input.debts[0]);
   });
 
+  it('carries no unknown-payment mark into a projected month', () => {
+    const flagged = base({ debts: [{ ...base().debts[0], minPayment: 0, minPaymentUnknown: true }] });
+    const out = projectSnapshotBalances(flagged, [rule()], state(), '2026-09', NOW);
+    expect('minPaymentUnknown' in out.debts[0]).toBe(false);
+    expect(out.debts[0].balance).toBe(200_000);
+  });
+
   it('is deterministic — same inputs, same output', () => {
     const a = projectSnapshotBalances(base(), [rule()], state(), '2027-02', NOW);
     const b = projectSnapshotBalances(base(), [rule()], state(), '2027-02', NOW);

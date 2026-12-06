@@ -1,4 +1,5 @@
 import type { BalanceSnapshot, CoOwner, Debt, FixedExpense, SavingsAccount } from '../context/FinanceContext';
+import { clearPaymentUnknown } from './debt';
 
 /**
  * The snapshot to default a backfilled month from: the nearest *older* recorded
@@ -25,6 +26,21 @@ export function nearestSnapshot(
  * past month that recorded one, otherwise the live list. Current and future
  * months always read live config.
  */
+/**
+ * The debts to view for a month: a recorded past month's own debts (without the
+ * unknown-payment mark, since a record is read-only), else the live ones.
+ * Mirrors `fixedExpensesForMonth`.
+ */
+export function debtsForMonth(
+  snapshots: Record<string, BalanceSnapshot>,
+  live: Debt[],
+  monthKey: string,
+  nowKey: string,
+): Debt[] {
+  const recorded = monthKey < nowKey ? snapshots[monthKey]?.debts : undefined;
+  return recorded ? recorded.map(clearPaymentUnknown) : live;
+}
+
 export function fixedExpensesForMonth(
   snapshots: Record<string, BalanceSnapshot>,
   live: FixedExpense[],
@@ -122,7 +138,8 @@ export function snapshotBalances(
     crypto: a.crypto ?? 0,
     houseValue: a.houseValue ?? 0,
     houseDebt: a.houseDebt ?? 0,
-    debts: (base.debts ?? []).map(d => ({ ...d })),
+    // A recorded month is read-only, so an unknown-payment mark has nothing to ask for there.
+    debts: (base.debts ?? []).map(clearPaymentUnknown),
     otpBalance: base.pension?.otpBalance ?? 0,
     ipsBalance: base.pension?.ipsBalance ?? 0,
     pkbBalance: Number.isFinite(pkb) ? (pkb as number) : 0,

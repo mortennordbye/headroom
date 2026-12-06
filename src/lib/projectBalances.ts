@@ -11,6 +11,7 @@
 import { computeAutomationPostings, type AutomationRule, type AutomationState } from './automation';
 import { monthsBetween } from './date';
 import type { SnapshotBalances } from './snapshots';
+import { clearPaymentUnknown } from './debt';
 
 /**
  * Annual growth percentages, one per bucket that can grow on its own. Supplying
@@ -67,7 +68,8 @@ export function projectSnapshotBalances(
   const out: SnapshotBalances = {
     ...base,
     savingsAccounts: base.savingsAccounts.map(s => ({ ...s })),
-    debts: base.debts.map(d => ({ ...d })),
+    // A projected month is read-only, so it carries no unknown-payment mark.
+    debts: base.debts.map(clearPaymentUnknown),
   };
   if (months <= 0) return out;
 

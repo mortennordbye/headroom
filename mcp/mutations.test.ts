@@ -2591,3 +2591,26 @@ describe('settings writes mirror the Settings, employer-cost and Forecast pages'
     expect(call).toThrow(re);
   });
 });
+
+describe('upsert_debt and an unknown payment', () => {
+  const flagged = () => {
+    const b = structuredClone(fullFixture());
+    b.debts = b.debts!.map((d) => (d.id === 'd1' ? { ...d, minPayment: 0, minPaymentUnknown: true } : d));
+    return b;
+  };
+
+  it('a saved minPayment clears the mark', () => {
+    const b = flagged();
+    const changes = upsertDebt(b, { id: 'd1', create: false, minPayment: 1800 });
+    const d1 = b.debts!.find((d) => d.id === 'd1')!;
+    expect(d1.minPayment).toBe(1800);
+    expect('minPaymentUnknown' in d1).toBe(false);
+    expect(changes.map((c) => c.field)).toContain('debts[d1].minPaymentUnknown');
+  });
+
+  it('another field leaves the mark in place', () => {
+    const b = flagged();
+    upsertDebt(b, { id: 'd1', create: false, balance: 150000 });
+    expect(b.debts!.find((d) => d.id === 'd1')?.minPaymentUnknown).toBe(true);
+  });
+});

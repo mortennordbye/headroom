@@ -957,7 +957,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Create or update a debt',
       description:
-        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving). With id (from get_debt_analysis or get_raw_data): change only the provided fields.',
+        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving). With id (from get_debt_analysis or get_raw_data): change only the provided fields; a minPayment also clears minPaymentUnknown.',
       inputSchema: {
         id: z.string().min(1).optional(),
         name: z.string().min(1).optional(),
