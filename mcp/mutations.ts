@@ -56,6 +56,7 @@ import type {
   FixedExpense,
   DailyTransaction,
   SavingsAccount,
+  BufferEarmark,
   Debt,
   DebtType,
   Assets,
@@ -1431,6 +1432,25 @@ export function updateAsset(
 }
 
 /**
+ * Replace the buffer account's earmarks (parts set aside for known costs). A row
+ * without an id gets a fresh one; an empty list removes them all.
+ */
+export function setBufferEarmarks(
+  blob: ExportPayload,
+  args: { earmarks: { id?: string; label: string; amount: number; until?: string }[] },
+): FieldChange[] {
+  const before = blob.assets.bufferEarmarks;
+  const list: BufferEarmark[] = args.earmarks.map((e) => ({
+    id: e.id ?? crypto.randomUUID(), label: e.label, amount: e.amount, ...(e.until ? { until: e.until } : {}),
+  }));
+  const ids = list.map((e) => e.id);
+  if (new Set(ids).size !== ids.length) throw new Error('each earmark id must be unique');
+  const { bufferEarmarks: _old, ...rest } = blob.assets;
+  blob.assets = list.length ? { ...rest, bufferEarmarks: list } : rest;
+  return [diff('assets.bufferEarmarks', before ?? [], list)];
+}
+
+/**
  * Create (create=true, caller supplies a fresh id) or update a savings account
  * in `assets.savingsAccounts`. Touches only `assets`.
  */
@@ -1461,39 +1481,65 @@ export function deleteSavingsAccount(blob: ExportPayload, args: { id: string }):
 }
 
 export const DEBT_TYPES: readonly DebtType[] = ['student', 'consumer', 'credit_card', 'other'];
-type DebtFields = Partial<Omit<Debt, 'id'>>;
+type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil'>> & {
+  /** 'YYYY-MM', or null to end the interest-free period. */
+  interestFreeUntil?: string | null;
+};
 
 /**
  * Create (create=true, caller supplies a fresh id) or update a debt. On create,
  * name/type/balance are required, and rate/minPayment too unless revolving (a
- * revolving line stores 0 for both, as the debt form does).
+ * revolving line stores 0 for both, as the debt form does). rate may also be
+ * left out with rateUnknown: true (stored as 0). On update, a rate without
+ * rateUnknown marks the rate known; interestFreeUntil: null removes the period.
  */
 export function upsertDebt(blob: ExportPayload, args: { id: string; create: boolean } & DebtFields): FieldChange[] {
-  const { id, create, ...fields } = args;
+  const { id, create, interestFreeUntil, ...rest } = args;
   const debts = blob.debts ?? [];
   if (!create) {
-    const { list, changes } = patchById(debts, id, fields, 'debts', 'debt');
-    // A saved payment is no longer unknown.
+    const current = debts.find((d) => d.id === id);
+    if (!current) throw new Error(`no debt with id "${id}"`);
+    const fields: Partial<Debt> = { ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}) };
+    // A saved rate is known unless the caller says it is not.
+    if (fields.rate !== undefined && fields.rateUnknown === undefined && current.rateUnknown) fields.rateUnknown = false;
+    const clearFree = interestFreeUntil === null && current.interestFreeUntil !== undefined;
+    const patched = Object.values(fields).some((v) => v !== undefined)
+      ? patchById(debts, id, fields, 'debts', 'debt')
+      : { list: [...debts], changes: [] as FieldChange[] };
+    if (patched.changes.length === 0 && !clearFree) throw new Error('no debt fields provided');
+    const { list, changes } = patched;
     const i = list.findIndex((d) => d.id === id);
+    // A saved payment is no longer unknown.
     if (fields.minPayment !== undefined && list[i].minPaymentUnknown) {
       changes.push(diff(`debts[${id}].minPaymentUnknown`, true, undefined));
       list[i] = clearPaymentUnknown(list[i]);
     }
+    // A known rate is stored as an absent mark, as the debt form stores it.
+    if (list[i].rateUnknown === false) {
+      const { rateUnknown: _known, ...known } = list[i];
+      list[i] = known;
+    }
+    if (clearFree) {
+      changes.push(diff(`debts[${id}].interestFreeUntil`, current.interestFreeUntil, undefined));
+      const { interestFreeUntil: _ended, ...ended } = list[i];
+      list[i] = ended;
+    }
     blob.debts = list;
     return changes;
   }
-  const { name, type, balance, revolving, rate, minPayment } = fields;
+  const { name, type, balance, revolving, rate, minPayment, rateUnknown } = rest;
   if (!name || !type || balance === undefined) throw new Error('name, type and balance are required to create a debt');
-  if (!revolving && (rate === undefined || minPayment === undefined)) {
-    throw new Error('rate and minPayment are required unless the debt is revolving');
+  if (!revolving && ((rate === undefined && !rateUnknown) || minPayment === undefined)) {
+    throw new Error('rate (or rateUnknown: true) and minPayment are required unless the debt is revolving');
   }
   const debt: Debt = {
     id, name, type, balance,
-    rate: revolving ? 0 : rate!,
+    rate: revolving ? 0 : rate ?? 0,
     minPayment: revolving ? 0 : minPayment!,
     ...(revolving !== undefined ? { revolving } : {}),
-    ...(fields.creditLimit !== undefined ? { creditLimit: fields.creditLimit } : {}),
-    ...(fields.interestFreeUntil ? { interestFreeUntil: fields.interestFreeUntil } : {}),
+    ...(rest.creditLimit !== undefined ? { creditLimit: rest.creditLimit } : {}),
+    ...(interestFreeUntil && !revolving ? { interestFreeUntil } : {}),
+    ...(rateUnknown && !revolving ? { rateUnknown: true } : {}),
   };
   blob.debts = [...debts, debt];
   return [diff(`debts[${id}]`, null, debt)];

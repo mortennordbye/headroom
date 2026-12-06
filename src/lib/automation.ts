@@ -110,8 +110,9 @@ export interface AutomationState {
   /** By debtId; rate is annual %. `revolving` marks a card cleared every month.
    *  `minPayment` is the lender's instalment: above 0, a plan paydown can count
    *  on it to cover the interest (`extraPrincipal`). `interestFreeUntil` (YYYY-MM)
-   *  is a deferred student loan's first month of interest: months before it
-   *  accrue none, so a payment then all goes to principal. */
+   *  is the first month of interest after an interest-free period (a deferred
+   *  student loan or any other debt): months before it accrue none, so a
+   *  payment then all goes to principal. */
   debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number; interestFreeUntil?: string }>;
   housingMode: HousingMode;
   /** The BSU is used (`assets.bsuUsed`): the account is closed, so a BSU rule posts nothing. */
@@ -313,7 +314,7 @@ export function computeAutomationPostings(
     // Nothing owed on a balance at or below 0 (or a broken one), as in applyAmortization.
     const start = balance > 0 ? balance : 0;
     const ratePct = debt ? debt.rate : state.mortgageRate;
-    // A deferred student loan accrues no interest before its interest-free month.
+    // A debt in an interest-free period accrues no interest before its end month.
     const freeUntil = debt?.interestFreeUntil;
     const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0 : ratePct);
     // A month no regular instalment rule has paid: the instalment outside the

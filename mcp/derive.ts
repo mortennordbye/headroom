@@ -13,7 +13,6 @@ import type {
   DailyTransaction,
   Pension,
   TransitionData,
-  Debt,
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
@@ -31,7 +30,8 @@ import {
   calcMonthlyPayment,
   calcTransitionNewLoan,
 } from '../src/lib/calculations';
-import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, type PayoffStrategy } from '../src/lib/debt';
+import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, type PayoffStrategy } from '../src/lib/debt';
+import { bufferSplit, earmarkActive } from '../src/lib/bufferEarmarks';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
@@ -676,6 +676,12 @@ export function debtAnalysis(
     strategy,
     extraMonthly,
     totalBalance: Math.round(totalNonMortgageDebt(blob)),
+    // The part of totalBalance on revolving lines paid in full every month: a
+    // bill that is due, not debt being paid down. It counts in net worth but
+    // stays out of the payoff plan.
+    paidInFullBalance: Math.round(
+      (blob.debts ?? []).reduce((s, d) => (d.revolving ? s + Math.max(0, finiteDebt(d).balance) : s), 0),
+    ),
     // Each debt as the plan pays it (linked expenses included). minPaymentUnknown:
     // no payment was ever entered, so its 0 stands in for an unknown amount.
     debts: debts.map((d) => ({
@@ -684,9 +690,15 @@ export function debtAnalysis(
       type: d.type,
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
+      // What rate means: 'interestFree' (rate is the rate after the period),
+      // 'unknown' (rate is a placeholder) or 'known'.
+      rateStatus: debtRateStatus(d, monthKey),
+      interestFreeUntil: d.revolving ? null : d.interestFreeUntil ?? null,
+      // Months left of the interest-free period when it ends within 3 months.
+      interestFreeEndsInMonths: interestFreeEndingSoon(d, monthKey),
       // What it is paid now: a loan still deferred takes only its voluntary
       // payment (`paidWhileDeferred`), as the payoff plan pays it.
-      monthlyPayment: d.interestFreeUntil && d.interestFreeUntil > monthKey
+      monthlyPayment: paymentDeferred(d, monthKey)
         ? Math.max(0, Number.isFinite(d.paidWhileDeferred) ? d.paidWhileDeferred! : 0)
         : finiteDebt(d).minPayment,
       revolving: d.revolving === true,
@@ -725,7 +737,9 @@ function goalCurrentValue(goal: Goal, assets: Assets, monthKey: string): number 
 }
 
 export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) {
-  const buffer = blob.assets.bufferAccount ?? 0;
+  // The emergency fund counts only the free part: earmarks are set aside for known costs.
+  const split = bufferSplit(blob.assets.bufferAccount ?? 0, blob.assets.bufferEarmarks, monthKey);
+  const buffer = split.free;
   const fixedTotal = totalFixedExpenses(blob, monthKey);
   const essential = essentialMonthlyExpenses(blob.fixedExpenses ?? []);
   // Two app call-sites use different denominators; expose both (see derivation report).
@@ -764,7 +778,13 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
 
   return {
     monthKey,
-    bufferAccount: Math.round(buffer),
+    bufferAccount: Math.round(split.balance),
+    // Parts of the buffer set aside for known costs (active: still counted this month).
+    bufferEarmarks: (blob.assets.bufferEarmarks ?? []).map((e) => ({
+      ...e, active: earmarkActive(e, monthKey),
+    })),
+    bufferEarmarked: Math.round(split.earmarked),
+    bufferFree: Math.round(split.free),
     emergencyFund: {
       // The monthly amounts each monthsCovered divides the buffer by.
       monthlyTotalFixed: Math.round(fixedTotal),
@@ -1499,12 +1519,15 @@ function balanceHistory(blob: ExportPayload) {
  * a debt with no entered payment (marked, or none stored) that no linked fixed
  * expense pays, and left off every other debt.
  */
-function debtsWithPaymentFlag(blob: ExportPayload): Debt[] {
+function debtsWithPaymentFlag(blob: ExportPayload, monthKey: string) {
   const debts = blob.debts ?? [];
   const unknown = new Set(
     withLinkedPayments(debts, blob.fixedExpenses ?? [], blob.savingsAllocations).filter(paymentUnknown).map((d) => d.id),
   );
-  return debts.map((d) => (unknown.has(d.id) ? { ...d, minPaymentUnknown: true } : clearPaymentUnknown(d)));
+  return debts.map((d) => ({
+    ...(unknown.has(d.id) ? { ...d, minPaymentUnknown: true } : clearPaymentUnknown(d)),
+    rateStatus: debtRateStatus(d, monthKey),
+  }));
 }
 
 /** Every balance with its id, for the write tools, plus recent snapshots and wealth tax. */
@@ -1518,7 +1541,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     bsuRoom: bsuStatus(blob.assets.bsu, blob.balanceSnapshots ?? {}, yearOf(monthKey), blob.assets.bsuTotalDeposited),
     equityBreakdown: eq,
     netWorth: Math.round(netWorth(blob, monthKey)),
-    debts: debtsWithPaymentFlag(blob),
+    debts: debtsWithPaymentFlag(blob, monthKey),
     mortgage: { housingMode: blob.housingMode ?? 'first_buyer', homeowner: blob.homeowner ?? null, loan: blob.loan ?? null },
     savingsTransfers: blob.savings ?? [],
     // The plan that splits the savings target (ids for the savings-allocation tools).

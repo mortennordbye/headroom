@@ -24,6 +24,7 @@ import {
 import { withTotalBand, BAND_DELTA_PP } from '../lib/scenarioBands';
 import { calcDebtBalanceByYear, withLinkedPayments } from '../lib/debt';
 import { essentialMonthlyExpenses } from '../lib/fixedExpenseTotals';
+import { bufferSplit } from '../lib/bufferEarmarks';
 import GoalsSection from '../components/GoalsSection';
 import InsightBanner from '../components/InsightBanner';
 import HistoryInsights from '../components/HistoryInsights';
@@ -154,7 +155,9 @@ const DashboardPage: React.FC = () => {
   // has to cover if income stops, and neither a subscription nor a savings
   // transfer survives that month. Passing the raw total also disagreed with
   // EmergencyFundGauge on this very page, which has always used the essentials.
-  const emergencyFund = calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses));
+  // Only the free part counts: earmarks are set aside for known costs.
+  const buffer = bufferSplit(assets.bufferAccount, assets.bufferEarmarks, currentMonthKey());
+  const emergencyFund = calcEmergencyFundStatus(buffer.free, essentialMonthlyExpenses(fixedExpenses));
   const [bufferDialogOpen, setBufferDialogOpen] = useState(false);
   // Recommended contribution + the target to build toward: an existing buffer Goal
   // if set, else the 3-month minimum (current buffer + its shortfall to that band).
@@ -842,7 +845,10 @@ const DashboardPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="text-[11px] mt-2" style={{ color: 'var(--text-3)' }}>
-                  {formatCurrency(assets.bufferAccount)} · {t.dashboardPage.target} {emergencyFund.minMonths}–{emergencyFund.targetMonths} {t.common.moAbbr}
+                  {formatCurrency(buffer.free)} · {t.dashboardPage.target} {emergencyFund.minMonths}–{emergencyFund.targetMonths} {t.common.moAbbr}
+                  {buffer.earmarked > 0 && (
+                    <div>{t.dashboardPage.bufferEarmarked.replace('{amount}', formatCurrency(buffer.earmarked))}</div>
+                  )}
                 </div>
               )}
             </div>

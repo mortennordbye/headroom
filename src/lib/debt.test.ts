@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { debtRateStatus, interestFreeEndingSoon, paymentDeferred } from './debt';
 import { amortize, planPayoff, formatMonths, sumDebtByType, lendingDebtTotal, creditFrameBreakdown, calcDebtBalanceByYear, debtPaydownVsPlan, extraPaymentSavings, withLinkedPayments, totalMinPayments, paymentUnknown, clearPaymentUnknown, finiteDebt, debtServiceLine } from './debt';
 import { calcMonthlyPayment } from './calculations';
 import { translations } from '../i18n/translations';
@@ -379,6 +380,56 @@ describe('planPayoff — Lånekassen deferment', () => {
     // Without a reference month there's no deferment → it amortizes from month 0.
     expect(noKey.balanceSeries[1].total).toBeLessThan(300_000);
     expect(noKey.months).toBeLessThan(withKey.months);
+  });
+});
+
+describe('interest-free period on a debt that is not a student loan', () => {
+  // 0 % on a 12 000 consumer loan until 2026-10, 12 % after; 1 000/mo throughout.
+  const sofa = (over: Partial<Debt> = {}): Debt =>
+    debt({ type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_000, interestFreeUntil: '2026-10', ...over });
+
+  it('takes the payment as normal and charges no interest until the period ends', () => {
+    const plan = planPayoff([sofa()], 0, 'avalanche', '2026-07');
+    // Three free months at 1 000: no interest, the payment is not deferred.
+    expect(plan.balanceSeries.slice(1, 4).map(p => p.total)).toEqual([11_000, 10_000, 9_000]);
+    // From 2026-10 the after-period rate applies: 9 000 × 1 % = 90 interest, then 1 000 paid.
+    expect(plan.balanceSeries[4].total).toBeCloseTo(8_090, 6);
+    expect(plan.totalInterest).toBeGreaterThan(0);
+    expect(plan.totalInterest).toBeLessThan(planPayoff([sofa({ interestFreeUntil: undefined })], 0, 'avalanche', '2026-07').totalInterest);
+  });
+
+  it('keeps the student-loan deferment only for a student loan', () => {
+    expect(paymentDeferred(sofa(), '2026-07')).toBe(false);
+    expect(paymentDeferred(sofa({ type: 'student' }), '2026-07')).toBe(true);
+    expect(paymentDeferred(sofa({ type: 'student' }), '2026-10')).toBe(false);
+  });
+
+  it('ignores a period on a revolving line or a broken month', () => {
+    const plan = planPayoff([sofa({ interestFreeUntil: 'soon' })], 0, 'avalanche', '2026-07');
+    expect(plan.balanceSeries[1].total).toBeCloseTo(12_000 * 1.01 - 1_000, 6);
+    expect(debtRateStatus(sofa({ revolving: true }), '2026-07')).toBe('known');
+  });
+});
+
+describe('debtRateStatus', () => {
+  it('reads interest-free while the period runs, then known or unknown', () => {
+    const d = debt({ rate: 9, interestFreeUntil: '2026-10' });
+    expect(debtRateStatus(d, '2026-09')).toBe('interestFree');
+    expect(debtRateStatus(d, '2026-10')).toBe('known');
+    expect(debtRateStatus({ ...d, rateUnknown: true }, '2026-09')).toBe('interestFree');
+    expect(debtRateStatus({ ...d, rateUnknown: true }, '2026-10')).toBe('unknown');
+    expect(debtRateStatus(debt({ rate: 0 }), '2026-10')).toBe('known');
+  });
+});
+
+describe('interestFreeEndingSoon', () => {
+  it('gives the months left within the last 3 months of the period, else null', () => {
+    const d = debt({ interestFreeUntil: '2026-10' });
+    expect(interestFreeEndingSoon(d, '2026-06')).toBeNull();
+    expect(interestFreeEndingSoon(d, '2026-07')).toBe(3);
+    expect(interestFreeEndingSoon(d, '2026-09')).toBe(1);
+    expect(interestFreeEndingSoon(d, '2026-10')).toBeNull();
+    expect(interestFreeEndingSoon(debt({}), '2026-09')).toBeNull();
   });
 });
 
