@@ -1185,6 +1185,15 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
   it('update_fixed_expense refuses rollover on an expense that is no envelope', () => {
     expect(() => updateFixedExpense(structuredClone(fullFixture()), { id: 'f1', rollover: true })).toThrow(/rollover needs/);
   });
+  it('update_fixed_expense sets rollover on every expense that shares the category envelope', () => {
+    const blob = structuredClone(fullFixture());
+    addFixedExpense(blob, { id: 'mat2', name: 'Mat ekstra', amount: 500, category: 'groceries' });
+    const changes = updateFixedExpense(blob, { id: 'f4', rollover: true });
+    expect(blob.fixedExpenses.find((e) => e.id === 'mat2')?.rollover).toBe(true);
+    expect(changes.some((c) => c.field.startsWith('fixedExpenses[mat2]'))).toBe(true);
+    updateFixedExpense(blob, { id: 'mat2', rollover: false });
+    expect(blob.fixedExpenses.find((e) => e.id === 'f4')).not.toHaveProperty('rollover');
+  });
   it('update_fixed_expense drops rollover when the envelope link goes', () => {
     const blob = structuredClone(fullFixture());
     updateFixedExpense(blob, { id: 'f4', rollover: true });

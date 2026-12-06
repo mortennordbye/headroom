@@ -72,7 +72,7 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
   const budgetTx = withoutOneOffs(txs.filter((tx) => !excluded.has(tx.id) && !isOutlay(tx)));
   const snapshots = blob.balanceSnapshots ?? {};
-  const carry = envelopeCarryIn(budgetTx, viewFixed, monthKey, (m) => recordedFixedExpenses(snapshots, live, m, nowKey));
+  const { carry } = envelopeCarryIn(budgetTx, viewFixed, monthKey, (m) => recordedFixedExpenses(snapshots, m, nowKey));
   const spent = discretionarySpendForMonth(budgetTx, viewFixed, monthKey, carry);
   const rec = reconcile(viewFixed, budgetTx, monthKey, carry);
   const [y, m] = monthKey.split('-').map(Number);

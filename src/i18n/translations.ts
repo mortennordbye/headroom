@@ -1012,7 +1012,7 @@ export const translations = {
     expenseDialog: {
       addTitle: 'Ny fast utgift',
       rolloverLabel: 'Overfør ubrukt',
-      rolloverHint: 'Det som er igjen i konvolutten når måneden er over, legges til neste måned. Overforbruk føres ikke videre: det er allerede trukket fra den månedens frie forbruk.',
+      rolloverHint: 'Det som er igjen i konvolutten når måneden er over, legges til neste måned. Overforbruk føres ikke videre: det er allerede trukket fra den månedens frie forbruk. Valget gjelder hele konvolutten: andre faste utgifter i samme kategori får samme valg.',
       subtitle: 'Et fast månedlig beløp i budsjettet ditt.',
       amountLabel: 'Beløp per måned',
       perMonth: 'kr / mnd',
@@ -4036,7 +4036,7 @@ export const translations = {
     expenseDialog: {
       addTitle: 'New fixed expense',
       rolloverLabel: 'Roll over unused',
-      rolloverHint: 'What is left in the envelope at the end of the month adds to next month. Overspending does not carry over: it already came off that month\'s free spending.',
+      rolloverHint: 'What is left in the envelope at the end of the month adds to next month. Overspending does not carry over: it already came off that month\'s free spending. The choice applies to the whole envelope: other fixed expenses in the same category get the same choice.',
       subtitle: 'A recurring monthly amount in your budget.',
       amountLabel: 'Amount per month',
       perMonth: 'kr / mo',

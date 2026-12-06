@@ -242,19 +242,18 @@ describe('a recorded month carries no unknown-payment mark', () => {
 });
 
 describe('recordedFixedExpenses', () => {
-  const live = [{ id: 'rent', amount: 12000 }] as unknown as FixedExpense[];
   const recorded = [{ id: 'rent', amount: 10000 }] as unknown as FixedExpense[];
   const snapshots = {
     '2026-05': { ...mk(), fixedExpenses: recorded },
     '2026-06': mk(),
   } as unknown as Record<string, BalanceSnapshot>;
 
-  it('reads a past snapshot, the live list for now, and nothing for a gap or the future', () => {
-    expect(recordedFixedExpenses(snapshots, live, '2026-05', '2026-07')).toBe(recorded);
-    expect(recordedFixedExpenses(snapshots, live, '2026-07', '2026-07')).toBe(live);
-    expect(recordedFixedExpenses(snapshots, live, '2026-06', '2026-07')).toBeUndefined();
-    expect(recordedFixedExpenses(snapshots, live, '2026-01', '2026-07')).toBeUndefined();
-    expect(recordedFixedExpenses(snapshots, live, '2026-08', '2026-07')).toBeUndefined();
+  it('reads a past snapshot only: nothing for the unfinished current month, a gap or the future', () => {
+    expect(recordedFixedExpenses(snapshots, '2026-05', '2026-07')).toBe(recorded);
+    expect(recordedFixedExpenses(snapshots, '2026-07', '2026-07')).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-06', '2026-07')).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-01', '2026-07')).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-08', '2026-07')).toBeUndefined();
   });
 });
 

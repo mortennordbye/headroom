@@ -35,7 +35,7 @@ import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../
 import type { PayslipReimbursement } from '../lib/payslip/types';
 import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
-import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
+import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
@@ -2386,14 +2386,27 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Rollover envelopes bring last month's unused room in (src/lib/envelopes.ts
   // `envelopeCarryIn`), read from the recorded months only. Empty when no
   // envelope rolls over, so nothing changes until the user turns it on.
-  const recordedFixed = useCallback(
-    (m: string) => recordedFixedExpenses(balanceSnapshots, fixedExpenses, m, currentMonthKey()),
-    [balanceSnapshots, fixedExpenses],
-  );
-  const envelopeCarry = useMemo(
+  // The chain reads only the finished months' fixed-expense lists. Their text is
+  // the memo key, so the live capture of the current month's snapshot (which
+  // replaces `balanceSnapshots` whenever a balance moves) does not rerun it.
+  const recordedFixedKey = useMemo(() => {
+    const nowKey = currentMonthKey();
+    const lists: Record<string, FixedExpense[]> = {};
+    for (const m of Object.keys(balanceSnapshots)) {
+      const list = recordedFixedExpenses(balanceSnapshots, m, nowKey);
+      if (list) lists[m] = list;
+    }
+    return stableStringify(lists);
+  }, [balanceSnapshots]);
+  const recordedFixed = useMemo(() => {
+    const lists = JSON.parse(recordedFixedKey) as Record<string, FixedExpense[]>;
+    return (m: string) => lists[m];
+  }, [recordedFixedKey]);
+  const envelopeChain = useMemo(
     () => envelopeCarryIn(budgetTransactions, viewFixedExpenses, monthKey, recordedFixed),
     [budgetTransactions, viewFixedExpenses, monthKey, recordedFixed],
   );
+  const envelopeCarry = envelopeChain.carry;
   const reconciliation = useMemo(
     () => reconcile(viewFixedExpenses, budgetTransactions, monthKey, envelopeCarry),
     [viewFixedExpenses, budgetTransactions, monthKey, envelopeCarry],
@@ -2403,11 +2416,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // internal transfers excluded, envelope-covered spend excluded — only
   // discretionary spend counts, so the chip compares like with like instead of
   // counting salary deposits or own-account moves as spending.
-  const prevMonthSpending = useMemo(() => {
-    const prevFixed = fixedExpensesForMonth(balanceSnapshots, fixedExpenses, prevMonthKey, currentMonthKey());
-    const prevCarry = envelopeCarryIn(budgetTransactions, prevFixed, prevMonthKey, recordedFixed);
-    return discretionarySpendForMonth(budgetTransactions, prevFixed, prevMonthKey, prevCarry);
-  }, [budgetTransactions, balanceSnapshots, fixedExpenses, prevMonthKey, recordedFixed]);
+  // A recorded month before reuses the chain's reconciliation (with its own carry).
+  const prevMonthSpending = useMemo(
+    () => (envelopeChain.prevRec
+      ? discretionarySpendFromReconciliation(envelopeChain.prevRec, budgetTransactions, prevMonthKey)
+      : discretionarySpendForMonth(
+        budgetTransactions,
+        fixedExpensesForMonth(balanceSnapshots, fixedExpenses, prevMonthKey, currentMonthKey()),
+        prevMonthKey,
+      )),
+    [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, prevMonthKey],
+  );
   const currentMonthSpending = useMemo(
     () => discretionarySpendForMonth(budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry),
     [budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry],

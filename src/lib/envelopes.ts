@@ -194,6 +194,24 @@ function rolloverKeys(fixedExpenses: FixedExpense[]): Set<string> {
 /** A safety stop for the walk back through the recorded months (50 years). */
 const MAX_CARRY_MONTHS = 600;
 
+/** What each rolling envelope has left in `rec` (positive and finite only). */
+function leftovers(rec: Reconciliation, keys: Set<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const env of rec.envelopes) {
+    if (keys.has(env.key) && Number.isFinite(env.remaining) && env.remaining > 0) out.set(env.key, env.remaining);
+  }
+  return out;
+}
+
+export interface EnvelopeCarry {
+  /** Envelope key → kr carried into the month asked for. */
+  carry: Map<string, number>;
+  /** The same for the month before (its own chain), for "vs last month". */
+  prevCarry: Map<string, number>;
+  /** The month before, reconciled with `prevCarry`; undefined when it is not recorded. */
+  prevRec?: Reconciliation;
+}
+
 /**
  * The unused room each rollover envelope carries into `monthKey` (YNAB-style,
  * opt-in per fixed expense with `rollover`). Envelope key → kr, positive only.
@@ -206,47 +224,81 @@ const MAX_CARRY_MONTHS = 600;
  *   spilled into that month's discretionary spend (it lowered that month's
  *   "can spend" balance), so taking it off the envelope again next month would
  *   count it twice. An overspent envelope starts the next month at its budget.
- * - Only recorded months feed the chain: `recordedFixed(month)` returns that
- *   month's fixed expenses, or undefined when the month has no record (a past
- *   month without a snapshot, or a future month). The chain stops there, so a
- *   gap or the first month carries nothing.
+ * - Only recorded months feed the chain: `recordedFixed(month)` returns a
+ *   finished month's fixed expenses, or undefined when the month has no record
+ *   (`recordedFixedExpenses`: the current month, a future month or a past month
+ *   without a snapshot). The chain stops there, so a gap or the first month
+ *   carries nothing, and nothing carries into a month after the current one.
  *
  * `fixedExpenses` is the list that applies in `monthKey` (as given to `reconcile`).
- * Pass the same transaction set the month's reconciliation uses.
+ * Pass the same transaction set the month's reconciliation uses. The
+ * transactions are grouped by month once and the chain is walked once; the
+ * month before comes back reconciled (`prevRec`) so a caller can reuse it.
  */
 export function envelopeCarryIn(
   transactions: DailyTransaction[],
   fixedExpenses: FixedExpense[],
   monthKey: string,
   recordedFixed: (month: string) => FixedExpense[] | undefined,
-): Map<string, number> {
-  // Walk back while the month rolls something over and the month before is
-  // recorded; `chain` holds the receiving months, newest first.
-  const chain: { month: string; keys: Set<string> }[] = [];
-  let month = monthKey;
-  let fixed: FixedExpense[] | undefined = fixedExpenses;
-  for (let i = 0; i < MAX_CARRY_MONTHS && fixed; i++) {
+): EnvelopeCarry {
+  const prevMonth = addMonthsKey(monthKey, -1);
+  const prevFixed = recordedFixed(prevMonth);
+  if (!prevFixed) return { carry: new Map(), prevCarry: new Map() };
+
+  const byMonth = new Map<string, DailyTransaction[]>();
+  for (const tx of transactions) {
+    const m = tx.date.slice(0, 7);
+    const list = byMonth.get(m);
+    if (list) list.push(tx);
+    else byMonth.set(m, [tx]);
+  }
+  const monthTx = (m: string) => byMonth.get(m) ?? [];
+
+  // Walk back from the month before while the month rolls something over and
+  // the month before it is recorded; `chain` holds those receiving months.
+  const chain: { keys: Set<string>; from: string; fromFixed: FixedExpense[] }[] = [];
+  let month = prevMonth;
+  let fixed = prevFixed;
+  for (let i = 0; i < MAX_CARRY_MONTHS; i++) {
     const keys = rolloverKeys(fixed);
     if (keys.size === 0) break;
-    const prev = addMonthsKey(month, -1);
-    const prevFixed = recordedFixed(prev);
-    if (!prevFixed) break;
-    chain.push({ month, keys });
-    month = prev;
-    fixed = prevFixed;
+    const from = addMonthsKey(month, -1);
+    const fromFixed = recordedFixed(from);
+    if (!fromFixed) break;
+    chain.push({ keys, from, fromFixed });
+    month = from;
+    fixed = fromFixed;
   }
   // Then forward: the oldest month in the chain carried nothing in.
-  let carry = new Map<string, number>();
+  let prevCarry = new Map<string, number>();
   for (let i = chain.length - 1; i >= 0; i--) {
-    const prev = addMonthsKey(chain[i].month, -1);
-    const rec = reconcile(recordedFixed(prev) ?? [], transactions, prev, carry);
-    const next = new Map<string, number>();
-    for (const env of rec.envelopes) {
-      if (chain[i].keys.has(env.key) && Number.isFinite(env.remaining) && env.remaining > 0) next.set(env.key, env.remaining);
-    }
-    carry = next;
+    const { keys, from, fromFixed } = chain[i];
+    prevCarry = leftovers(reconcile(fromFixed, monthTx(from), from, prevCarry), keys);
   }
-  return carry;
+  const prevRec = reconcile(prevFixed, monthTx(prevMonth), prevMonth, prevCarry);
+  return { carry: leftovers(prevRec, rolloverKeys(fixedExpenses)), prevCarry, prevRec };
+}
+
+/**
+ * Give every fixed expense that shares a category envelope with `id` the same
+ * rollover switch as `id`. The switch belongs to the envelope, so the expenses
+ * that feed it must agree. A pattern (`match`) envelope has one expense and is
+ * left alone. Returns the same list when nothing changes.
+ */
+export function shareEnvelopeRollover(fixedExpenses: FixedExpense[], id: string): FixedExpense[] {
+  const src = fixedExpenses.find((e) => e.id === id);
+  if (!src || normalizeMatchText(src.match) || !isCategoryKey(src.category)) return fixedExpenses;
+  const on = !!src.rollover;
+  let changed = false;
+  const out = fixedExpenses.map((e) => {
+    if (e.id === id || e.category !== src.category || normalizeMatchText(e.match) || !!e.rollover === on) return e;
+    changed = true;
+    const next = { ...e };
+    if (on) next.rollover = true;
+    else delete next.rollover;
+    return next;
+  });
+  return changed ? out : fixedExpenses;
 }
 
 // Expense-name keywords → the category they most likely collide with. Tuned to
@@ -366,7 +418,16 @@ export function discretionarySpendForMonth(
   monthKey: string,
   carry?: ReadonlyMap<string, number>,
 ): number {
-  const ledger = createEnvelopeLedger(reconcile(fixedExpenses, transactions, monthKey, carry));
+  return discretionarySpendFromReconciliation(reconcile(fixedExpenses, transactions, monthKey, carry), transactions, monthKey);
+}
+
+/** `discretionarySpendForMonth` for a month already reconciled (e.g. `EnvelopeCarry.prevRec`). */
+export function discretionarySpendFromReconciliation(
+  rec: Reconciliation,
+  transactions: DailyTransaction[],
+  monthKey: string,
+): number {
+  const ledger = createEnvelopeLedger(rec);
   let total = 0;
   for (const t of transactions) {
     if (!isSpend(t) || !t.date.startsWith(monthKey)) continue;

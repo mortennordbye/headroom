@@ -81,6 +81,7 @@ import type {
 import { diff, type FieldChange } from './util';
 import { birthYearFrom } from '../src/lib/profile';
 import { clearPaymentUnknown } from '../src/lib/debt';
+import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
 import {
   resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows, savingsForMonth,
@@ -368,6 +369,15 @@ function applyExpenseLink(
   setOpt(next, 'movedCharged', stamp.movedCharged);
 }
 
+/** The other expenses of a shared category envelope whose rollover switch followed `id`. */
+function pushSharedRolloverChanges(changes: FieldChange[], before: FixedExpense[], after: FixedExpense[], id: string): void {
+  const byId = new Map(before.map((e) => [e.id, e]));
+  for (const e of after) {
+    const prev = byId.get(e.id);
+    if (e.id !== id && prev && prev !== e) changes.push(...rowChanges('fixedExpenses', e.id, prev, e));
+  }
+}
+
 /** A fixed expense amount must be above 0, as ExpenseDialog requires. */
 function requirePositiveAmount(amount: number): number {
   if (!(amount > 0)) throw new Error('amount must be above 0');
@@ -388,8 +398,11 @@ export function addFixedExpense(
     ...(args.category ? { category: args.category } : {}),
   };
   applyExpenseLink(blob, undefined, expense, args, monthKey);
-  blob.fixedExpenses = [...(blob.fixedExpenses ?? []), expense];
-  return [diff(`fixedExpenses[${expense.id}]`, null, expense)];
+  const before = blob.fixedExpenses ?? [];
+  blob.fixedExpenses = shareEnvelopeRollover([...before, expense], expense.id);
+  const changes = [diff(`fixedExpenses[${expense.id}]`, null, expense)];
+  pushSharedRolloverChanges(changes, before, blob.fixedExpenses, expense.id);
+  return changes;
 }
 
 /** What tells a plan paydown from a regular instalment when one leaves its loan. */
@@ -423,8 +436,9 @@ export function updateFixedExpense(
   if (args.category !== undefined) setOpt(after, 'category', args.category ?? undefined);
   applyExpenseLink(blob, before, after, args, monthKey);
   expenses[idx] = after;
-  blob.fixedExpenses = expenses;
+  blob.fixedExpenses = shareEnvelopeRollover(expenses, id);
   const changes = rowChanges('fixedExpenses', id, before, after);
+  pushSharedRolloverChanges(changes, prevList, blob.fixedExpenses, id);
   const departedBefore = blob.assets.departedPaydowns;
   const departedAfter = recordDepartedPaydowns(departedBefore, prevList, expenses, planPaydownContext(blob));
   if (departedAfter !== departedBefore) {

@@ -82,6 +82,8 @@ describe('budgetMonth', () => {
     const r = budgetMonth(blob, MONTH, MONTH);
     expect(r.fixedExpenseStatus.find((e) => e.id === 'f4')?.envelope).toMatchObject({ budgeted: 6000, carried: 1500, spent: 6200, left: 1300 });
     expect(r.canSpend.spentSoFar).toBe(2000);
+    // Next month gets no carry: the current month is not over.
+    expect(budgetMonth(blob, '2026-07', MONTH).fixedExpenseStatus.find((e) => e.id === 'f4')?.envelope).toMatchObject({ carried: 0 });
   });
 
   it('a one-month saving adjustment changes what is left to spend', () => {

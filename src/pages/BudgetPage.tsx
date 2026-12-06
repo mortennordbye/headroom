@@ -35,7 +35,7 @@ import EditTransactionModal from '../components/EditTransactionModal';
 import { parsePositiveNumber } from '../lib/validators';
 import { TransactionLog } from './budget/TransactionLog';
 import { isCategoryKey } from '../lib/categories';
-import { suggestEnvelopeLinks, type Envelope, type EnvelopeStatus } from '../lib/envelopes';
+import { shareEnvelopeRollover, suggestEnvelopeLinks, type Envelope, type EnvelopeStatus } from '../lib/envelopes';
 import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
 import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
@@ -335,11 +335,14 @@ const BudgetPage: React.FC = () => {
   const [expenseDialog, setExpenseDialog] = useState<{ editing?: FixedExpense } | null>(null);
   const openExpenseDialog = (editing?: FixedExpense) => setExpenseDialog({ editing });
   const saveExpense = (payload: Omit<FixedExpense, 'id'>) => {
-    setFixedExpenses(
+    const id = expenseDialog?.editing?.id ?? crypto.randomUUID();
+    // The rollover switch belongs to the envelope: expenses sharing it follow.
+    setFixedExpenses(shareEnvelopeRollover(
       expenseDialog?.editing
-        ? fixedExpenses.map(e => (e.id === expenseDialog.editing!.id ? { ...e, ...payload } : e))
-        : [...fixedExpenses, { id: crypto.randomUUID(), ...payload }],
-    );
+        ? fixedExpenses.map(e => (e.id === id ? { ...e, ...payload } : e))
+        : [...fixedExpenses, { id, ...payload }],
+      id,
+    ));
     setExpenseDialog(null);
   };
 
