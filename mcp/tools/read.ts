@@ -160,7 +160,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Recommendations',
       description:
-        'Budget plan (recommended spend vs invest, conservative-mode flag), plannedMonthlySaving (automated transfers, the allocation plan loan paydowns as planLoanPaydown, plus the unallocated target), savings-rate health vs savingsRateTargetOfIncomePct, bufferTarget (the emergency-fund band in months of essential expenses from the profile riskProfile and incomeStability, with the kroner minimum, shortfall and monthly build suggestion), and history-based insights (mortgage/debt ahead-of-plan, equity change).',
+        'Budget plan (recommended spend vs invest, conservative-mode flag), plannedMonthlySaving (automated transfers, the allocation plan loan paydowns as planLoanPaydown, plus the unallocated target), savings-rate health vs savingsRateTargetOfIncomePct, bufferTarget (the emergency-fund band in months of essential expenses from the profile riskProfile and incomeStability, with the kroner minimum, shortfall and monthly build suggestion), incomeChangeBuffer (cash to hold before the nearest dated job start or end within 24 months, variable-income band, monthly build suggestion; null when none), goalGlidePaths (portfolio goals with a deadline: when to start moving to lower-risk funds, 5/3/2 years before for low/medium/high risk, and maxEquityPct now), and history-based insights (mortgage/debt ahead-of-plan, equity change).',
       inputSchema: {},
       annotations: { title: 'Recommendations', ...readOnly },
     },
