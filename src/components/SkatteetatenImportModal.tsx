@@ -205,7 +205,8 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
 
       {reviewing && plan && exp && (
         <>
-          <p ref={step2Ref} tabIndex={-1} className="text-[12px] outline-none" style={{ color: 'var(--text-2)' }}>{m.step2.replace('{date}', shortDate(exp.fetchedAt))}</p>
+          {/* Focus lands here when the review appears; it is not a control, so no focus ring (the global :focus-visible rule beats the class). */}
+          <p ref={step2Ref} tabIndex={-1} className="text-[12px]" style={{ color: 'var(--text-2)', outline: 'none' }}>{m.step2.replace('{date}', shortDate(exp.fetchedAt))}</p>
           {linkVersion !== null && isOutdatedBookmark(linkVersion, SKATTEETATEN_BOOKMARK_VERSION) && (
             <OutdatedBookmarkNotice text={m.bookmarkOutdated} action={m.bookmarkRenew} onRenew={() => { setMethod('link'); setError(null); setStep('fetch'); }} />
           )}

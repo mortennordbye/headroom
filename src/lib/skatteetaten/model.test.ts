@@ -173,3 +173,13 @@ describe('prognosisIncomeGap', () => {
     expect(prognosisIncomeGap(p, 2026, NaN)).toBeNull();
   });
 });
+
+describe('parseSkatteetatenLink limits', () => {
+  it('calls an old export format outdated and refuses an export with far too many rows', async () => {
+    const { parseSkatteetatenLink } = await import('./model');
+    const exp = { format: 'headroom-skatteetaten', fetchedAt: '2026-12-06', months: [], assessments: [], taxCard: null, prognosis: null };
+    expect(parseSkatteetatenLink({ v: 1, bv: 1, src: 'skatteetaten', exp: { ...exp, version: 0 } })).toBe('outdated');
+    const many = Array.from({ length: 2001 }, () => ({ period: '2026-01', employer: '', gross: 1, withheld: 0, base: 0, holidayPaid: 0 }));
+    expect(parseSkatteetatenLink({ v: 1, bv: 1, src: 'skatteetaten', exp: { ...exp, version: 1, months: many } })).toBe('changed');
+  });
+});

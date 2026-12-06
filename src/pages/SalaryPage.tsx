@@ -129,7 +129,7 @@ const SalaryPage: React.FC = () => {
   useImportHash(SKATTEETATEN_IMPORT_HASH, (encoded) => {
     const parsed = parseSkatteetatenLink(decodeLinkPayload(encoded));
     const sk = t.salaryPage.skatteetaten;
-    openSkImport(parsed === 'changed' ? { error: sk.bookmarklet.changed } : parsed ? { initial: parsed } : { error: sk.linkError });
+    openSkImport(parsed === 'changed' ? { error: sk.bookmarklet.changed } : parsed === 'outdated' ? { error: sk.linkOutdated } : parsed ? { initial: parsed } : { error: sk.linkError });
   });
   const [skNotice, setSkNotice] = useState<string | null>(null);
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);

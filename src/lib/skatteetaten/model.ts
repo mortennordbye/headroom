@@ -24,6 +24,8 @@ export const EXPORT_FORMAT = 'headroom-skatteetaten';
 export const EXPORT_VERSION = 1;
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** Upper bound on months and assessments in one export. */
+const MAX_EXPORT_ROWS = 2000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** One employer's a-melding for one month, as the bookmarklet writes it. */
@@ -116,21 +118,22 @@ export function parseSkatteetatenExport(text: string): SkatteetatenExport {
 }
 
 /** What a bookmark link gives: see {@link parseSkatteetatenLink}. */
-export type SkatteetatenLinkResult = { exp: SkatteetatenExport; bookmarkVersion: number } | 'changed' | null;
+export type SkatteetatenLinkResult = { exp: SkatteetatenExport; bookmarkVersion: number } | 'changed' | 'outdated' | null;
 
 /**
  * Read the decoded payload of a bookmark link (`{ v: 1, bv, src, exp }`, see
  * bookmarklet.ts). `exp` is checked as strictly as the file. Returns null when
  * the link can't be read at all, and `'changed'` when it carries an export that
- * fails the check (Skatteetaten changed its JSON, or an odd bookmark read it).
+ * fails the check (Skatteetaten changed its JSON, or an odd bookmark read it),
+ * and `'outdated'` when the export has an older format (an old bookmark).
  */
 export function parseSkatteetatenLink(raw: unknown): SkatteetatenLinkResult {
   const env = readLinkEnvelope(raw, 'skatteetaten');
   if (!env || !isObj(env.record.exp)) return null;
   try {
     return { exp: readExport(env.record.exp), bookmarkVersion: env.bookmarkVersion };
-  } catch {
-    return 'changed';
+  } catch (e) {
+    return e instanceof SkatteetatenFormatError && e.code === 'old-version' ? 'outdated' : 'changed';
   }
 }
 
@@ -146,6 +149,8 @@ function readExport(raw: unknown): SkatteetatenExport {
   if (raw.version !== EXPORT_VERSION) fail(`versjon ${String(raw.version)}`);
   if (typeof raw.fetchedAt !== 'string' || !DAY_RE.test(raw.fetchedAt.slice(0, 10))) fail('dato');
   if (!Array.isArray(raw.months) || !Array.isArray(raw.assessments)) fail('mangler data');
+  // Nine years of a-melding from a few employers is a few hundred rows; refuse far more.
+  if (raw.months.length > MAX_EXPORT_ROWS || raw.assessments.length > MAX_EXPORT_ROWS) fail('for mange rader');
 
   const months: ExportMonth[] = raw.months.map((m) => {
     if (!isObj(m) || typeof m.period !== 'string' || !MONTH_RE.test(m.period)) fail('måned');

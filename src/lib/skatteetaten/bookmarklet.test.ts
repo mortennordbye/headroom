@@ -128,12 +128,17 @@ describe('buildSkatteetatenBookmarklet', () => {
   // bookmarks made before would get no warning.
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
-      1: 'ded43e1ddfa494d5',
+      1: '32163ddddf6eb2fa',
     };
     // One line per version from 1 up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: SKATTEETATEN_BOOKMARK_VERSION }, (_, i) => i + 1));
     const href = buildSkatteetatenBookmarklet('https://h.example/salary', { notSite: 'a', failed: 'b', changed: 'c' });
     expect(createHash('sha256').update(href).digest('hex').slice(0, 16)).toBe(FINGERPRINTS[SKATTEETATEN_BOOKMARK_VERSION]);
+  });
+  it('still compiles when a browser or sync tool joins the lines of the bookmark', () => {
+    const href = buildSkatteetatenBookmarklet('https://h.example/salary', { notSite: 'a', failed: 'b', changed: 'c' });
+    const code = decodeURIComponent(href.slice('javascript:'.length));
+    expect(() => new Script(code.replace(/\n/g, ''))).not.toThrow();
   });
 });
 

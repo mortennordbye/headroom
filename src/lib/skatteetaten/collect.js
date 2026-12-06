@@ -1,11 +1,15 @@
-// The «Headroom: hent skattedata» code. It runs on skatt.skatteetaten.no in
-// the user's own signed-in browser and calls the JSON endpoints the Min skatt
-// pages use. The bookmark sends the result to Headroom in the link; the console
-// code (the «Fil» tab) downloads it as one small file. Format: model.ts.
-//
-// Plain JavaScript on purpose: bookmarklet.ts imports this file as raw text
-// (`?raw`), so no build step rewrites it. Keep it to the functions below, with
-// no imports and no outer variables.
+/*
+ * The «Headroom: hent skattedata» code. It runs on skatt.skatteetaten.no in
+ * the user's own signed-in browser and calls the JSON endpoints the Min skatt
+ * pages use. The bookmark sends the result to Headroom in the link; the console
+ * code (the «Fil» tab) downloads it as one small file. Format: model.ts.
+ *
+ * Plain JavaScript on purpose: bookmarklet.ts imports this file as raw text
+ * (`?raw`), so no build step rewrites it. Keep it to the functions below, with
+ * no imports and no outer variables. Use only block comments: the bookmark
+ * strips this header, and a line comment would break the code if a browser or
+ * sync tool ever joined its lines.
+ */
 
 /** GET /api/<path> on skatt.skatteetaten.no as JSON, or null when it fails or is not JSON. */
 async function skatteetatenGet(path) {
@@ -71,14 +75,14 @@ async function collectSkatteetatenExport(get, today, ok = () => {}) {
     }
     if (year < thisYear) {
       const fastsatt = obj(await get('skattemelding-visning/fastsatt/' + year + '?paaVegneAv=0'));
-      // Older years give { grunnlag, beloep }, newer ones the amount itself.
+      /* Older years give { grunnlag, beloep }, newer ones the amount itself. */
       const raw = obj(fastsatt.beregnetSkatt).beregnetSkatt;
       const amount = raw && typeof raw === 'object' ? raw.beloep : raw;
       if (str(amount) !== '') assessments.push({ year, assessedTax: num(amount) });
     }
   }
 
-  // The skattekort: the «forskudd» block of the Min skatt page.
+  /* The skattekort: the «forskudd» block of the Min skatt page. */
   let taxCard = null;
   const walk = (blocks, year) => {
     for (const b of arr(blocks)) {
@@ -94,7 +98,7 @@ async function collectSkatteetatenExport(get, today, ok = () => {}) {
   };
   walk(obj(await get('mineskatteforhold/sider/skatt?paaVegneAv=0')).blokker, null);
 
-  // Skatteetaten's forecast behind the card.
+  /* Skatteetaten's forecast behind the card. */
   let prognosis = null;
   const config = obj(await get('skattekort/config'));
   const beregnet = obj(obj(obj(await get('skattekort/visningsdata/v2')).visningsdata).beregnetSkatt);

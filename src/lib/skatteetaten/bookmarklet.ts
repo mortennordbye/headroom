@@ -12,6 +12,9 @@
 import { buildBookmarklet, type BookmarkletMessages } from '../bookmarklet/frame';
 import source from './collect.js?raw';
 
+/** collect.js without its header comment, for the bookmark (shorter URL). */
+const code = source.replace(/^\/\*[\s\S]*?\*\/\n/, '');
+
 export const SKATTEETATEN_IMPORT_HASH = 'skatteetaten-import=';
 
 /**
@@ -33,7 +36,7 @@ export function buildSkatteetatenBookmarklet(target: string, msg: BookmarkletMes
     hashKey: SKATTEETATEN_IMPORT_HASH,
     msg,
     // Not signed in, or nothing readable: no a-melding at all is a failure, not a change.
-    body: `\n${source}\n` +
+    body: `\n${code}\n` +
       `const exp=await collectSkatteetatenExport(skatteetatenGet,new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'}),ok);` +
       `if(!exp.months.length)throw new Error('no a-melding');`,
   });
