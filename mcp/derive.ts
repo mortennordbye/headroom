@@ -713,8 +713,6 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
       blob.netWorthHistory ?? {},
       netWorth(blob, monthKey),
       monthKey,
-      blob.fixedExpenses ?? [],
-      blob.savingsAllocations,
     ),
   };
 }

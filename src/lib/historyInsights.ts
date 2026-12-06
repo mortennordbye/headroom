@@ -1,9 +1,8 @@
-import type { BalanceSnapshot, FixedExpense } from '../context/FinanceContext';
+import type { BalanceSnapshot } from '../context/FinanceContext';
 import { addMonthsKey } from './date';
 import { netWorthFromSnapshot } from './netWorth';
 import { paydownVsPlan } from './paydown';
 import { debtPaydownVsPlan } from './debt';
-import type { SavingsAllocation } from './savingsAllocation';
 
 // Dashboard "history highlights": turns the accumulated snapshots into a few
 // glanceable numbers where the user actually looks. Pure + tested; each insight
@@ -19,7 +18,8 @@ export interface EquityChange {
 export interface HistoryInsights {
   /** Mortgage ahead(+)/behind(−) the amortization plan, in months. */
   mortgageMonthsAhead: number | null;
-  /** Non-mortgage debt ahead(+)/behind(−) the minimums-only plan, in kr. */
+  /** Non-mortgage debt ahead(+)/behind(−) the plan of minimum payments, plus
+   *  voluntary payments into loans still interest-free (`debtPaydownVsPlan`), in kr. */
   debtAheadBy: number | null;
   /** Net-worth change over the trailing 6 and 12 months. */
   equity6: EquityChange | null;
@@ -57,12 +57,9 @@ export function computeHistoryInsights(
   history: Record<string, number>,
   currentNetWorth: number,
   nowKey: string,
-  fixedExpenses: FixedExpense[] = [],
-  allocations?: readonly SavingsAllocation[],
 ): HistoryInsights {
   const mortgage = paydownVsPlan(snapshots);
-  // The debt plan pays each debt as its linked expenses do (`withLinkedPayments`).
-  const debt = debtPaydownVsPlan(snapshots, 'avalanche', fixedExpenses, allocations);
+  const debt = debtPaydownVsPlan(snapshots);
   return {
     mortgageMonthsAhead: mortgage.points.length >= 2 ? mortgage.monthsAhead : null,
     debtAheadBy: debt.points.length >= 2 ? debt.aheadBy : null,

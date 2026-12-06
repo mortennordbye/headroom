@@ -482,18 +482,49 @@ describe('debtPaydownVsPlan', () => {
     expect(r.aheadBy).toBeCloseTo(4_000, 0);
   });
 
-  it('pays a linked expense into a deferred loan in the plan, so it falls as the actual does', () => {
+  const linkTo = (debtId: string, amount: number, over: Partial<FixedExpense> = {}): FixedExpense =>
+    ({ id: `e-${debtId}`, name: 'Avdrag', amount, destinationKind: 'debt', debtId, ...over });
+  const snapWith = (debts: Debt[], fixedExpenses: FixedExpense[]): BalanceSnapshot =>
+    ({ debts, fixedExpenses } as unknown as BalanceSnapshot);
+
+  it('keeps a consumer loan at its minimum, so a linked payment above it shows as ahead', () => {
+    // 0 %, 1 000 minimum, 3 000 linked: the plan falls 1 000 a month, the actual 3 000.
+    const loan = debt({ id: 'c', balance: 50_000, rate: 0, minPayment: 1_000 });
+    const pay = [linkTo('c', 3_000)];
+    const r = debtPaydownVsPlan({
+      '2026-01': snapWith([loan], pay),
+      '2026-03': snapWith([{ ...loan, balance: 44_000 }], pay),
+    });
+    expect(r.points[1].plan).toBe(48_000);
+    expect(r.aheadBy).toBe(4_000);
+  });
+
+  it('pays a linked expense into a deferred loan in the plan, so it falls with the actual', () => {
     const loan = debt({ id: 'd', type: 'student', balance: 60_000, rate: 3, minPayment: 3_000, interestFreeUntil: '2027-01' });
-    const link: FixedExpense = { id: 'e', name: 'Avdrag', amount: 1_000, destinationKind: 'debt', debtId: 'd' };
-    const snaps = {
-      '2026-01': snap([loan]),
-      '2026-03': snap([{ ...loan, balance: 58_000 }]),
-    };
-    // Without the expense the deferred loan is planned flat; with it, at 1 000/mo free of interest.
-    expect(debtPaydownVsPlan(snaps).points[1].plan).toBe(60_000);
-    const r = debtPaydownVsPlan(snaps, 'avalanche', [link]);
+    const pay = [linkTo('d', 1_000)];
+    const r = debtPaydownVsPlan({
+      '2026-01': snapWith([loan], pay),
+      '2026-03': snapWith([{ ...loan, balance: 58_000 }], pay),
+    });
     expect(r.points[1].plan).toBe(58_000);
     expect(r.aheadBy).toBe(0);
+    // No expense recorded: the deferred loan is planned flat.
+    const none = debtPaydownVsPlan({ '2026-01': snap([loan]), '2026-03': snap([{ ...loan, balance: 60_000 }]) });
+    expect(none.points[1].plan).toBe(60_000);
+  });
+
+  it('pays a deferred loan only from the month after its expense is recorded, and not while paused', () => {
+    const loan = debt({ id: 'd', type: 'student', balance: 60_000, rate: 0, minPayment: 3_000, interestFreeUntil: '2027-01' });
+    const pay = [linkTo('d', 1_000)];
+    const r = debtPaydownVsPlan({
+      '2026-01': snapWith([loan], []),
+      '2026-03': snapWith([loan], pay),                        // linked in March: nothing moved yet
+      '2026-05': snapWith([{ ...loan, balance: 58_000 }], [linkTo('d', 1_000, { automationPaused: true })]),
+      '2026-07': snapWith([{ ...loan, balance: 58_000 }], []),
+    });
+    // Today's expense is not applied back: Jan–Mar planned flat, so the user is never "behind".
+    expect(r.points.map(p => p.plan)).toEqual([60_000, 60_000, 58_000, 58_000]);
+    expect(r.points.map(p => p.actual - p.plan)).toEqual([0, 0, 0, 0]);
   });
 
   it('excludes revolving cards and guards a NaN balance', () => {

@@ -12,20 +12,18 @@ import { dateFnsLocale } from '../../i18n/locale';
 
 /**
  * Non-mortgage debt payoff plan-vs-actual (HISTORY_PLAN §6.4). Actual = each
- * recorded month's non-revolving debt total (solid); plan = the minimums-only
- * payoff curve from the earliest recorded debts (dashed). Derived from snapshots
+ * recorded month's non-revolving debt total (solid); plan = the payoff curve
+ * from the earliest recorded debts at their minimums, plus voluntary payments
+ * into loans that are still interest-free (dashed). Derived from snapshots
  * via `debtPaydownVsPlan`. Hidden until ≥2 recorded months exist.
  */
 export default function DebtPaydownVsPlanChart() {
-  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots, fixedExpenses, savingsAllocations } = useFinance();
+  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const d = t.debt;
   const dateLocale = dateFnsLocale(lang);
 
-  const result = useMemo(
-    () => debtPaydownVsPlan(balanceSnapshots, 'avalanche', fixedExpenses, savingsAllocations),
-    [balanceSnapshots, fixedExpenses, savingsAllocations],
-  );
+  const result = useMemo(() => debtPaydownVsPlan(balanceSnapshots), [balanceSnapshots]);
 
   const data = useMemo(() => {
     const recorded = result.points.map((p): { key: string; actual: number | null; plan: number | null } => ({ key: p.monthKey, actual: Math.round(p.actual), plan: p.plan }));
