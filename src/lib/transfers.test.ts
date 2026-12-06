@@ -199,6 +199,44 @@ describe('findInternalTransferIds with loan and card accounts', () => {
     expect([...findInternalTransferIds([out, old, newer])].sort()).toEqual(['e1', 'i1']);
   });
 
+  it('nets a loan payout into checking (money out of the loan account)', () => {
+    const payout = tx({ id: 'l1', account: 'L', accountType: 'LOAN', kind: 'expense', amount: 50000, date: '2026-07-05' });
+    const deposit = tx({ id: 'i1', account: 'A', accountType: 'CACC', kind: 'income', amount: 50000, date: '2026-07-05' });
+    expect([...findInternalTransferIds([payout, deposit])].sort()).toEqual(['i1', 'l1']);
+  });
+
+  it('leaves both moves alone when a loan payment and a savings move share amount and day', () => {
+    // Same day: 5000 to the loan and 5000 to savings. Either expense could be
+    // either income, so nothing is guessed and the savings move is not paired
+    // with the loan payment.
+    const rows = [
+      tx({ id: 'e1', account: 'A', accountType: 'CACC', kind: 'expense', amount: 5000, date: '2026-07-05' }),
+      tx({ id: 'e2', account: 'A', accountType: 'CACC', kind: 'expense', amount: 5000, date: '2026-07-05' }),
+      tx({ id: 'l1', account: 'L', accountType: 'LOAN', kind: 'income', amount: 5000, date: '2026-07-05' }),
+      tx({ id: 's1', account: 'S', accountType: 'SVGS', kind: 'income', amount: 5000, date: '2026-07-05' }),
+    ];
+    expect(findInternalTransferIds(rows).size).toBe(0);
+  });
+
+  it('does not pair an income that two expenses on other accounts could match', () => {
+    const rows = [
+      tx({ id: 'e1', account: 'A', kind: 'expense', amount: 5000, date: '2026-07-05' }),
+      tx({ id: 'e2', account: 'B', kind: 'expense', amount: 5000, date: '2026-07-06' }),
+      tx({ id: 'i1', account: 'C', kind: 'income', amount: 5000, date: '2026-07-05' }),
+    ];
+    expect(findInternalTransferIds(rows).size).toBe(0);
+  });
+
+  it('finds an unnumbered partner leg on any account key that carries the number', () => {
+    // A re-link gave the card account a new row key; the old row sits on the
+    // first key, and both keys carry the same number on newer rows.
+    const out = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: OWN_B, kind: 'expense', amount: 5000, date: '2026-07-05' });
+    const k1 = tx({ id: 'c1', account: 'C1', accountNumber: OWN_B, kind: 'expense', amount: 10, date: '2026-08-01' });
+    const k2 = tx({ id: 'c2', account: 'C2', accountNumber: OWN_B, kind: 'expense', amount: 20, date: '2026-08-02' });
+    const old = tx({ id: 'i1', account: 'C2', kind: 'income', amount: 5000, date: '2026-07-06' });
+    expect([...findInternalTransferIds([out, k1, k2, old])].sort()).toEqual(['e1', 'i1']);
+  });
+
   it('still nets moves between other accounts when a loan account is present', () => {
     const rows = [
       tx({ id: 'e1', account: 'A', accountType: 'CACC', kind: 'expense', amount: 5000, date: '2026-07-05' }),

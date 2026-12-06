@@ -446,7 +446,7 @@ function mapEBTransaction(tx, opts = {}) {
     ...(opts.accountNumber ? { accountNumber: opts.accountNumber } : {}),
     ...(counterpartyAccountNumber ? { counterpartyAccountNumber } : {}),
     // The account's ISO 20022 type (CACC, SVGS, LOAN, CARD, ...), when known, so
-    // the client keeps legs on loan accounts out of transfer pairing.
+    // the client keeps payments into loan accounts out of transfer pairing.
     ...(opts.accountType ? { accountType: opts.accountType } : {}),
     // Provisional until the bank books it (only present when includePending let
     // this row through). A booked twin later evicts it — see evictSupersededPending.
@@ -816,7 +816,7 @@ function ownAccountNumber(acc) {
 
 // Stamp the account type on stored rows that have none, by their `account` key
 // (`types` maps key to type). Rows synced before the type was stamped then stop
-// pairing as transfers when they sit on a loan account. Rows that
+// pairing as transfers when they pay into a loan account. Rows that
 // already carry a type, and rows of accounts with no known type, are left as
 // they are. Pure.
 function stampAccountTypes(txs, types) {

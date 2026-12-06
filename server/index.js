@@ -1341,7 +1341,7 @@ async function runBankSyncUnlocked() {
     const deletedIds = Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [];
     const tombstones = Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [];
     // Rows stored before the account type was stamped get it from the account
-    // list, so legs on loan and card accounts stop pairing as transfers.
+    // list, so payments into loan accounts stop pairing as transfers.
     const merged = bank.stampAccountTypes(
       bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes()), accountTypes,
     );

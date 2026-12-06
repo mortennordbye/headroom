@@ -305,7 +305,7 @@ export interface DailyTransaction {
   counterpartyAccountNumber?: string;
   /**
    * The bank account's ISO 20022 type from bank sync (CACC, SVGS, LOAN, CARD,
-   * ...). Rows on a LOAN account never pair as an internal transfer
+   * ...). A payment into a LOAN account never pairs as an internal transfer
    * (src/lib/transfers.ts). Absent when the bank doesn't say, and on manual rows.
    */
   accountType?: string;
