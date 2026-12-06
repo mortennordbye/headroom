@@ -588,8 +588,10 @@ export function debtAnalysis(
   monthKey = osloMonthKey(),
 ) {
   const debts = withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations);
-  const baseline = planPayoff(debts, 0, strategy, monthKey);
-  const withExtra = planPayoff(debts, extraMonthly, strategy, monthKey);
+  // The blob is read unsanitized, so a missing balance, rate or payment counts as 0.
+  const finiteDebts = debts.map(finiteDebt);
+  const baseline = planPayoff(finiteDebts, 0, strategy, monthKey);
+  const withExtra = planPayoff(finiteDebts, extraMonthly, strategy, monthKey);
   return {
     monthKey,
     strategy,

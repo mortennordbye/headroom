@@ -97,7 +97,9 @@ describe('DebtSection — month resolution', () => {
 
   it('marks a debt whose payment was never entered', () => {
     const unknown: Debt[] = [{ ...LIVE[0], minPayment: 0, minPaymentUnknown: true }];
-    expect(render({ debts: unknown, readOnly: true })).toContain(translations.nb.debt.paymentUnknown);
-    expect(render({ debts: LIVE, readOnly: true })).not.toContain(translations.nb.debt.paymentUnknown);
+    expect(render({ debts: unknown })).toContain(translations.nb.debt.paymentUnknown);
+    expect(render({ debts: LIVE })).not.toContain(translations.nb.debt.paymentUnknown);
+    // A recorded or projected month can't be edited, so it has nothing to ask for.
+    expect(render({ debts: unknown, readOnly: true })).not.toContain(translations.nb.debt.paymentUnknown);
   });
 });

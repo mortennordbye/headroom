@@ -278,6 +278,25 @@ describe('derive (pure, no server)', () => {
     expect(derive.assetsAndDebts(linked).debts?.[0].minPaymentUnknown).toBeUndefined();
   });
 
+  it('debt: the payoff plan treats a broken stored balance as 0, not a string to add', () => {
+    const raw = { ...blob, debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: '12000', rate: 5, minPayment: 1000 }] } as unknown as ExportPayload;
+    const a = derive.debtAnalysis(raw, 0, 'avalanche', MONTH);
+    expect(a.baseline.balanceSeries.every((p) => typeof p.total === 'number' && Number.isFinite(p.total))).toBe(true);
+    expect(a.baseline).toMatchObject({ months: 0, totalInterest: 0, feasible: true });
+  });
+
+  it('assets & debts: a stored unknown-payment mark goes when a linked expense pays the debt', () => {
+    const linked = {
+      ...blob,
+      debts: [{ id: 'dx', name: 'Loan', type: 'other', balance: 12000, rate: 5, minPayment: 0, minPaymentUnknown: true }],
+      fixedExpenses: [...blob.fixedExpenses, { id: 'pay-dx', name: 'Loan payment', amount: 1500, type: 'fixed', destinationKind: 'debt', debtId: 'dx' }],
+    } as ExportPayload;
+    const d = derive.assetsAndDebts(linked).debts?.[0];
+    expect(d && 'minPaymentUnknown' in d).toBe(false);
+    // The stored row is otherwise as stored: the payment stays the entered 0.
+    expect(d?.minPayment).toBe(0);
+  });
+
   it('savings & goals: exposes both emergency-fund measures and goal progress', () => {
     const g = derive.savingsAndGoals(blob, MONTH);
     expect(g.emergencyFund.vsEssentialRunway.monthsCovered).toBeCloseTo(120000 / 15200, 4);

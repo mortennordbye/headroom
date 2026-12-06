@@ -172,6 +172,23 @@ describe('sanitizePayload', () => {
     expect('minPaymentUnknown' in (snap.debts as Record<string, unknown>[])[0]).toBe(false);
   });
 
+  it('drops a stored unknown-payment mark once the debt has a payment above 0', () => {
+    const out = sanitizePayload(
+      {
+        debts: [
+          { id: 'paid', name: 'A', type: 'other', balance: 1000, rate: 5, minPayment: '1 200', minPaymentUnknown: true },
+          { id: 'zero', name: 'B', type: 'other', balance: 1000, rate: 5, minPayment: 0, minPaymentUnknown: true },
+        ],
+      },
+      SCHEMAS,
+    );
+    const [paid, zero] = out.debts as Record<string, unknown>[];
+    expect('minPaymentUnknown' in paid).toBe(false);
+    expect(paid.minPayment).toBe(1200);
+    // A 0 is still the placeholder, so its mark stays.
+    expect(zero.minPaymentUnknown).toBe(true);
+  });
+
   it('keeps a stored unknown-payment mark through a later load', () => {
     const once = sanitizePayload({ debts: [{ id: 'd1', name: 'A', type: 'other', balance: 1000, rate: 5 }] }, SCHEMAS);
     const twice = sanitizePayload(JSON.parse(JSON.stringify(once)), SCHEMAS);

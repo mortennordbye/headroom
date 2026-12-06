@@ -23,6 +23,7 @@ import {
 import SmartRecommendations from '../components/SmartRecommendations';
 import SpendVsPlan from '../components/SpendVsPlan';
 import { debtServiceLine } from '../lib/debt';
+import { debtsForMonth } from '../lib/snapshots';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
@@ -244,11 +245,6 @@ const BudgetPage: React.FC = () => {
   const openModal = (config: ModalConfig) => setModal(config);
   const closeModal = () => setModal(null);
 
-  // Informational only — not folded into totalFixedExpenses (which drives budget
-  // math); surfaces the monthly minimum debt service alongside fixed costs.
-  // A counted debt whose payment was never entered adds 0, so the line says so.
-  // Deferment is a real-world timeline, so it is measured from the actual month, as on Assets.
-  const debtService = debtServiceLine(debts, fixedExpenses, savingsAllocations, currentMonthKey());
   // Group the fixed-expense list by type so each category (Fast / Variabel /
   // Abonnement / Forsikring) reads as its own labelled block. Every expense is
   // still shown; only the visual grouping changes. Untyped legacy rows fall into
@@ -421,6 +417,14 @@ const BudgetPage: React.FC = () => {
   const recurringSuggestions = useMemo(
     () => detectRecurring(dailyTransactions, fixedExpenses, monthKey).filter(s => !dismissedRecurring.has(s.key)),
     [dailyTransactions, fixedExpenses, monthKey, dismissedRecurring],
+  );
+  // Informational only — not folded into totalFixedExpenses (which drives budget
+  // math); surfaces what the debts are paid in the month on screen, from that
+  // month's debts and fixed expenses, as the plan-paydown line above it does.
+  // A counted debt whose payment was never entered adds 0, so the line says so.
+  const debtService = debtServiceLine(
+    debtsForMonth(balanceSnapshots, debts, monthKey, currentMonthKey()),
+    viewFixedExpenses, savingsAllocations, monthKey,
   );
   const makeFixedFromRecurring = (s: RecurringSuggestion) => {
     setFixedExpenses([...fixedExpenses, { id: crypto.randomUUID(), name: s.label, amount: s.amount, type: 'fixed', category: s.category, match: s.key }]);

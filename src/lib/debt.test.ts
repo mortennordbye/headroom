@@ -490,6 +490,26 @@ describe('debtServiceLine', () => {
     expect(debtServiceLine([unknown], [], undefined, NOW)).toEqual({ total: 0, paymentUnknown: false, show: false });
   });
 
+  it('counts a plan paydown, also into a deferred loan, and it keeps an unknown payment unknown', () => {
+    const plan = [{ id: 'row', percent: 0, destinationKind: 'debt' as const, debtId: 'd' }];
+    const paydown = link({ id: 'x', amount: 500, allocationId: 'row' });
+    // Deferred: no minimum is due, the plan's extra principal still goes in.
+    const deferred = debt({ id: 'd', type: 'student', minPayment: 2_000, interestFreeUntil: '2027-08' });
+    expect(debtServiceLine([deferred], [paydown], plan, NOW).total).toBe(500);
+    // A plan paydown comes on top of the instalment, so it says nothing about it.
+    const flagged = debt({ id: 'd', minPayment: 0, minPaymentUnknown: true });
+    expect(debtServiceLine([flagged], [paydown], plan, NOW)).toEqual({ total: 500, paymentUnknown: true, show: true });
+  });
+
+  it("follows the month it is given: that month's deferment and expenses", () => {
+    const deferred = debt({ id: 'd', type: 'student', minPayment: 2_000, interestFreeUntil: '2027-08' });
+    // Viewing 2027-09 on the Budget page: the minimum is due that month.
+    expect(debtServiceLine([deferred], [], undefined, '2027-09').total).toBe(2_000);
+    // A month whose expenses pay 3 000 into it shows 3 000; one without, nothing due yet.
+    expect(debtServiceLine([deferred], [link()], undefined, '2027-01').total).toBe(3_000);
+    expect(debtServiceLine([deferred], [], undefined, '2027-01').total).toBe(0);
+  });
+
   it('leaves out a revolving line, as the payoff plan does', () => {
     const card = debt({ id: 'c', revolving: true, minPayment: 500 });
     expect(debtServiceLine([card, debt({ id: 'x', minPayment: 1_000 })], [], undefined, NOW).total).toBe(1_000);

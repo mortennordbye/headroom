@@ -104,12 +104,19 @@ const ARRAY_ITEM_REQUIRED: Record<string, object> = {
 // A debt whose payment was never entered (absent or unparseable) is filled with
 // 0 above, and after that an entered 0 and a missing one look the same. Mark it
 // so the UI can say the payment is unknown; saving a payment clears the mark. A
-// revolving line is paid in full, so it has no payment to miss.
-function unknownPaymentFlag(key: string, item: object): { minPaymentUnknown?: true } {
-  if (key !== 'debts') return {};
-  const debt = item as Record<string, unknown>;
-  if (debt.revolving === true || coerceNumber(debt.minPayment) !== undefined) return {};
-  return { minPaymentUnknown: true };
+// revolving line is paid in full, so it has no payment to miss. A stored mark on
+// a debt that now has a payment above 0 (set outside the form, e.g. a hand edit
+// or an import) is stale and is dropped.
+function withPaymentFlag(key: string, raw: object, item: Record<string, unknown>): Record<string, unknown> {
+  if (key !== 'debts') return item;
+  const debt = raw as Record<string, unknown>;
+  const payment = coerceNumber(debt.minPayment);
+  if (debt.revolving !== true && payment === undefined) return { ...item, minPaymentUnknown: true };
+  if (payment !== undefined && payment > 0 && 'minPaymentUnknown' in item) {
+    const { minPaymentUnknown: _stale, ...rest } = item;
+    return rest;
+  }
+  return item;
 }
 
 // Schemas (default objects) for the nested numeric objects, keyed by their
@@ -164,7 +171,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     if (Array.isArray(out[key])) {
       out[key] = (out[key] as unknown[]).map((item) =>
         item && typeof item === 'object' && !Array.isArray(item)
-          ? { ...ARRAY_ITEM_REQUIRED[key], ...coerceBySchema(item, schema, 'zero'), ...unknownPaymentFlag(key, item) }
+          ? withPaymentFlag(key, item, { ...ARRAY_ITEM_REQUIRED[key], ...coerceBySchema(item, schema, 'zero') })
           : item,
       );
     }
