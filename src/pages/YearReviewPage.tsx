@@ -55,7 +55,7 @@ const YearReviewPage: React.FC = () => {
     });
   }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, payslips, balanceSnapshots, netWorthHistory, netWorth, nowMonthKey]);
 
-  const hasData = review.months.length > 0 && (review.totalIncome > 0 || review.totalSpending > 0);
+  const hasData = review.months.length > 0 && (review.totalIncome > 0 || review.totalSpending > 0 || review.totalSaved > 0);
   const monthLabel = (m: string) => format(new Date(`${m}-01T00:00:00`), 'MMM', { locale: dateLocale });
   const signed = (n: number) => `${n >= 0 ? '+' : '−'}${formatCurrency(Math.abs(n))}`;
   const maxCat = review.topCategories[0]?.amount ?? 1;
@@ -171,30 +171,33 @@ const YearReviewPage: React.FC = () => {
                   <thead>
                     <tr style={{ color: 'var(--text-3)' }} className="text-left">
                       <th scope="col" className="font-medium pb-2">{ty.month}</th>
-                      <th scope="col" className="font-medium pb-2 text-right">{ty.income}</th>
-                      <th scope="col" className="font-medium pb-2 text-right">{ty.spending}</th>
-                      <th scope="col" className="font-medium pb-2 text-right">{ty.net}</th>
-                      <th scope="col" className="font-medium pb-2 text-right">{ty.rate}</th>
+                      <th scope="col" className="font-medium pb-2 pl-3 text-right">{ty.income}</th>
+                      <th scope="col" className="font-medium pb-2 pl-3 text-right">{ty.spending}</th>
+                      <th scope="col" className="font-medium pb-2 pl-3 text-right">{t.charts.savings}</th>
+                      <th scope="col" className="font-medium pb-2 pl-3 text-right">{ty.net}</th>
+                      <th scope="col" className="font-medium pb-2 pl-3 text-right">{ty.rate}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {review.monthly.map((r) => (
                       <tr key={r.month} className="border-t" style={{ borderColor: 'var(--border)' }}>
                         <td className="py-1.5" style={{ color: 'var(--text-2)' }}>{monthLabel(r.month)}</td>
-                        <td className="py-1.5 text-right font-mono" style={{ color: 'var(--text-1)' }}>{formatCurrency(r.income)}</td>
-                        <td className="py-1.5 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.expenses)}</td>
-                        <td className="py-1.5 text-right font-mono" style={{ color: r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(r.net)}</td>
-                        <td className="py-1.5 text-right font-mono" style={{ color: 'var(--text-3)' }}>{r.rate}%</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-1)' }}>{formatCurrency(r.income)}</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.expenses)}</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.saved)}</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(r.net)}</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-3)' }}>{r.rate}%</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2" style={{ borderColor: 'var(--border-strong)' }}>
                       <td className="pt-2 font-semibold" style={{ color: 'var(--text-1)' }}>{ty.total}</td>
-                      <td className="pt-2 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalIncome)}</td>
-                      <td className="pt-2 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSpending)}</td>
-                      <td className="pt-2 text-right font-mono font-semibold" style={{ color: review.totalNet >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(review.totalNet)}</td>
-                      <td className="pt-2 text-right font-mono font-semibold" style={{ color: 'var(--text-2)' }}>{review.savingsRate}%</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalIncome)}</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSpending)}</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSaved)}</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: review.totalNet >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(review.totalNet)}</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-2)' }}>{review.savingsRate}%</td>
                     </tr>
                   </tfoot>
                 </table>

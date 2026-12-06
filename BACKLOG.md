@@ -134,14 +134,6 @@ in git and the CHANGELOG, not here.
 - **The savings target shrinks as you automate, by construction** (it's a share of the
   uncommitted residual). Surfaced in the panel rather than changed. **Where**:
   `calcRecommendations` in `src/lib/calculations.ts`.
-- **Year review counts every saving as spending.** `monthlyCashflow` now reports a plan paydown
-  under `saved` like a savings transfer (#369), but `yearReview` folds `saved` back into
-  `expenses` on purpose (#363), so its "Spending" column, net and savings rate still treat
-  saving, paydown included, as money out. **Why deferred**: showing saving apart there changes
-  the Year review's savings rate for every savings transfer, not just the paydown, which reverses
-  a deliberate choice. **Unblock**: decide whether the Year review should split spending from
-  saving like the cashflow chart. **Where**: `yearReview` in `src/lib/yearReview.ts`,
-  `src/pages/YearReviewPage.tsx`, `yearReviewSummary` in `mcp/derive.ts`.
 - **Some one-legged savings transfers are still counted twice in the cashflow.** The cashflow
   and year review match a planned saving to its imported outgoing row only when the payee after
   "Til:" is the saving's name (`savingsMatch.ts`), so a real purchase can never vanish. Accepted

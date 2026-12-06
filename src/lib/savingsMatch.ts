@@ -25,7 +25,7 @@
 import type { DailyTransaction, Saving } from '../context/FinanceContext';
 import { isSpend } from './spend';
 import { savingsForMonth, type MonthSavingsInput } from './savingsRate';
-import { planPaydownTotal } from './savingsAllocation';
+import { planPaydownIds, planPaydownTotal } from './savingsAllocation';
 import { fixedExpensesForMonth } from './snapshots';
 
 /** How far a row's amount may sit from the saving: 1 %, at least 1 kr. */
@@ -43,6 +43,8 @@ export interface MonthSavings {
    * and into `saved`. Must be summed from the same fixed list as the total.
    */
   paydown?: number;
+  /** Ids of the fixed expenses behind `paydown` (`planPaydownIds`). */
+  paydownIds?: string[];
 }
 
 /** What `monthlyCashflow` needs to report savings and match their imported legs. */
@@ -70,6 +72,7 @@ export function cashflowSavingsForMonth(
     savings: savingsForMonth(data, monthKey, nowKey, income),
     matchable: monthKey >= nowKey || recorded,
     paydown: planPaydownTotal(data.savingsAllocations, fixed, data.debts, data.housingMode),
+    paydownIds: planPaydownIds(data.savingsAllocations, fixed, data.debts, data.housingMode),
   };
 }
 
