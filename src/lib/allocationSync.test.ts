@@ -215,6 +215,34 @@ describe('the panel and the budget agree once a paydown row is active', () => {
     }
   });
 
+  it('a savings account or debt deleted after activation is nothing in both, and the rest rows agree', () => {
+    const allocs: SavingsAllocation[] = [
+      { id: 's', percent: 0, mode: 'amount', amount: 1500, destinationKind: 'savingsAccount', savingsAccountId: 'acc' },
+      { id: 'd', percent: 0, mode: 'amount', amount: 2000, destinationKind: 'debt', debtId: 'loan' },
+      { id: 'r', percent: 0, mode: 'rest', destinationKind: 'bsu' },
+    ];
+    const made = activateAll(allocs, [rent], 50000, 20);
+    const fixed = [rent, ...made.expenses];
+    // Both deleted: their transfers stay behind, but the runner moves nothing.
+    const debts: { id: string }[] = [];
+    const accounts: { id: string }[] = [];
+    const sizing = sizeAllocation(allocs, 50000, fixed, 20, undefined, debts, 'homeowner', accounts);
+    const paydown = planPaydownTotal(allocs, fixed, debts, 'homeowner');
+    const live = resolveSavingsAmounts(made.savings, savingsBase(50000, fixed), 20, paydown, accounts);
+    const row = (id: string) => sizing.plan.rows.find(r => r.id === id)!;
+    // The paydown to the deleted debt is spending: the target is a share of 38 000.
+    expect(sizing.target).toBe(7600);
+    expect(paydown).toBe(0);
+    expect(row('s')).toMatchObject({ amount: 0, excluded: 'missing' });
+    expect(row('d')).toMatchObject({ amount: 0, excluded: 'missing' });
+    expect(live.find(sv => sv.allocationId === 's')!.amount).toBe(0);
+    // A rest row is the same amount in the panel as the live transfer it resolves to.
+    expect(row('r').amount).toBe(7600);
+    expect(live.find(sv => sv.allocationId === 'r')!.amount).toBe(row('r').amount);
+    expect(savingsContributionTotal(live)).toBe(7600);
+    expect(allocationSyncPlan(sizing, made.savings, fixed)).toEqual([]);
+  });
+
   it('a partial plan leaves the same remainder unallocated in both', () => {
     const allocs: SavingsAllocation[] = [
       { id: 'm', percent: 25, destinationKind: 'mortgage' },

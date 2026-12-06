@@ -995,7 +995,8 @@ function resolveSavings(blob: ExportPayload, savings: Saving[], month: SavingsMo
     savings,
     savingsBase(month.income, fixed),
     blob.savingsTargetPercent ?? 20,
-    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts, blob.housingMode ?? 'first_buyer'),
+    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts ?? [], blob.housingMode ?? 'first_buyer'),
+    blob.assets.savingsAccounts ?? [],
   );
 }
 
@@ -1158,7 +1159,8 @@ export function setSavingsMonthOverride(
     savingsBase(month.income, fixed),
     blob.savingsTargetPercent ?? 20,
     next,
-    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts, blob.housingMode ?? 'first_buyer'),
+    planPaydownTotal(blob.savingsAllocations, fixed, blob.debts ?? [], blob.housingMode ?? 'first_buyer'),
+    blob.assets.savingsAccounts ?? [],
   );
   const corrections: AutomationRule[] = [];
   const nowMoved: Record<string, number> = {};
@@ -2921,6 +2923,7 @@ export function createPlanTransfers(
   const monthSavings = savingsForMonth({
     savings, savingsTargetPercent: blob.savingsTargetPercent ?? 20, savingsMonthOverrides: blob.savingsMonthOverrides ?? {},
     balanceSnapshots: blob.balanceSnapshots ?? {}, fixedExpenses: fixed, savingsAllocations: blob.savingsAllocations, debts, housingMode,
+    savingsAccounts: blob.assets.savingsAccounts ?? [],
   }, month.monthKey, month.monthKey, month.viewIncome);
   const creatable = creatableRows(
     plan,

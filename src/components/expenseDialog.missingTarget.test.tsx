@@ -65,7 +65,7 @@ describe('ExpenseDialog: a target the options do not list', () => {
     expect(select().value).toBe('mortgage');
     const opt = select().querySelector('option[value="mortgage"]') as HTMLOptionElement;
     expect(opt.disabled).toBe(true);
-    expect(opt.textContent).toBe(`${t.expenseDestination.mortgagePayment} (${t.savingsAllocation.notCountedFirstBuyer})`);
+    expect(opt.textContent).toBe(t.expenseDestination.mortgageFirstBuyer);
     expect(select().getAttribute('aria-invalid')).toBe('true');
     const saved = save();
     expect(saved.destinationKind).toBe('mortgage');

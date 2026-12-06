@@ -321,7 +321,7 @@ describe('allocationTargetOptions and withMissingTarget', () => {
 describe('paydownTargetOptions', () => {
   const t = translations.nb;
   const debts = [{ id: 'd1', name: 'Billån' }];
-  const firstBuyerMortgage = `${t.expenseDestination.mortgagePayment} (${t.savingsAllocation.notCountedFirstBuyer})`;
+  const firstBuyerMortgage = t.expenseDestination.mortgageFirstBuyer;
 
   it('lists the mortgage and the debts for a homeowner', () => {
     expect(paydownTargetOptions(t, { debts, housingMode: 'homeowner' })).toEqual([

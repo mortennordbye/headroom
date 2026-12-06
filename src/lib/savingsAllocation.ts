@@ -340,13 +340,13 @@ export function withMissingTarget(
  * so the select shows it and a save leaves it as it is.
  */
 export function paydownTargetOptions(
-  t: Pick<Translations, 'expenseDestination' | 'savingsAllocation'>,
+  t: Pick<Translations, 'expenseDestination'>,
   d: { debts: Pick<Debt, 'id' | 'name'>[]; housingMode: HousingMode; stored?: string },
 ): AllocationTargetOption[] {
   const mortgage = t.expenseDestination.mortgagePayment;
   return withMissingTarget([
     ...(d.housingMode !== 'first_buyer' ? [{ v: 'mortgage', l: mortgage }]
-      : d.stored === 'mortgage' ? [{ v: 'mortgage', l: `${mortgage} (${t.savingsAllocation.notCountedFirstBuyer})`, invalid: true }] : []),
+      : d.stored === 'mortgage' ? [{ v: 'mortgage', l: t.expenseDestination.mortgageFirstBuyer, invalid: true }] : []),
     ...d.debts.map(debt => ({ v: `debt:${debt.id}`, l: `${t.expenseDestination.debt}: ${debt.name}` })),
   ], d.stored, t.expenseDestination.targetMissing);
 }
