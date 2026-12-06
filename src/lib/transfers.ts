@@ -109,8 +109,13 @@ export function findInternalTransferIds(txs: DailyTransaction[]): Set<string> {
  * The detected internal transfers: every leg's id, and for each leg whose other
  * leg was found, that partner's id (both directions). A row matched by account
  * number alone, with no partner row imported, has no entry in `partner`.
+ * Rows in `skip` take no part in matching (no leg, no rival, no candidate), but
+ * still tell which account numbers are the user's own.
  */
-export function findInternalTransfers(txs: DailyTransaction[]): { ids: Set<string>; partner: Map<string, string> } {
+export function findInternalTransfers(
+  txs: DailyTransaction[],
+  skip?: ReadonlySet<string>,
+): { ids: Set<string>; partner: Map<string, string> } {
   const matched = new Set<string>();
   const partner = new Map<string, string>();
   const pair = (a: string, b: string) => { partner.set(a, b); partner.set(b, a); };
@@ -118,8 +123,9 @@ export function findInternalTransfers(txs: DailyTransaction[]): { ids: Set<strin
   const onLoan = (t: DailyTransaction) => loan.keys.has(t.account as string);
   // Loan rows stay in these pools for the equal-amount pass, where a payment
   // into a loan account still makes an ambiguous match ambiguous.
-  const expenses = txs.filter((t) => isCandidate(t) && t.kind !== 'income');
-  const incomes = txs.filter((t) => isCandidate(t) && t.kind === 'income');
+  const inPlay = (t: DailyTransaction) => isCandidate(t) && !skip?.has(t.id);
+  const expenses = txs.filter((t) => inPlay(t) && t.kind !== 'income');
+  const incomes = txs.filter((t) => inPlay(t) && t.kind === 'income');
 
   // Own-account matching: the user's own account numbers are the ones stamped on
   // their connected rows; a row paying to / receiving from one of those (and not
@@ -130,7 +136,8 @@ export function findInternalTransfers(txs: DailyTransaction[]): { ids: Set<strin
   // Each own number also maps to the row keys of its account, so a row of that
   // account synced before numbers were stamped can still be the partner leg.
   const own = new Map<string, Set<string>>();
-  for (const t of numbered) {
+  for (const t of txs) {
+    if (!isCandidate(t) || onLoan(t)) continue;
     const n = normalizeAccountNumber(t.accountNumber);
     if (!n || loan.numbers.has(n)) continue;
     const keys = own.get(n) ?? new Set<string>();

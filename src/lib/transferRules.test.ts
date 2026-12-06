@@ -89,6 +89,32 @@ describe('excludedTransferIds', () => {
       expect(excludedTransferIds(txs.map((tx) => (tx.id === 'in' ? { ...tx, segment: 'notTransfer' as const } : tx)), []).size).toBe(0);
     });
 
+    it('keeps the other leg a transfer when a transfer rule matches it', () => {
+      const ids = excludedTransferIds(pair({ in: { segment: 'notTransfer' }, out: { description: 'Til: MORROW BANK' } }), [{ id: 'r', match: 'MORROW BANK' }]);
+      expect([...ids]).toEqual(['out']);
+    });
+
+    it('takes only the marked row out when its legs were ambiguous', () => {
+      // Matched by account number, but two equal deposits on the other account:
+      // no partner was paired, so the deposits stay as they were.
+      const txs: DailyTransaction[] = [
+        { id: 'out', date: '2026-06-03', description: 'Overføring', amount: 3000, kind: 'expense', account: 'acc1', accountNumber: '1111.22.33333', counterpartyAccountNumber: '4444.55.66666', segment: 'notTransfer' },
+        { id: 'in1', date: '2026-06-03', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2', accountNumber: '4444.55.66666' },
+        { id: 'in2', date: '2026-06-04', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2', accountNumber: '4444.55.66666' },
+      ];
+      expect(excludedTransferIds(txs, []).size).toBe(0);
+      expect(excludedTransferIds(txs.map((tx) => ({ ...tx, segment: undefined })), [])).toEqual(new Set(['out']));
+    });
+
+    it('lets a real pair match when a marked row would have made it ambiguous', () => {
+      const txs: DailyTransaction[] = [
+        { id: 'e', date: '2026-06-03', description: 'Kjøp', amount: 3000, kind: 'expense', account: 'acc1', segment: 'notTransfer' },
+        { id: 'e2', date: '2026-06-03', description: 'Overføring', amount: 3000, kind: 'expense', account: 'acc3' },
+        { id: 'i', date: '2026-06-03', description: 'Innskudd', amount: 3000, kind: 'income', account: 'acc2' },
+      ];
+      expect(excludedTransferIds(txs, [])).toEqual(new Set(['e2', 'i']));
+    });
+
     it('beats a transfer rule', () => {
       const txs = [{ id: 'b', date: '2026-06-02', description: 'Til: MORROW BANK ASA', amount: 9000, kind: 'expense' as const, segment: 'notTransfer' as const }];
       expect(excludedTransferIds(txs, [{ id: 'r', match: 'MORROW BANK' }]).size).toBe(0);
