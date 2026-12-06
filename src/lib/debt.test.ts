@@ -290,6 +290,67 @@ describe('planPayoff — Lånekassen deferment', () => {
     expect(deferred.months).toBe(immediate.months + 24);
   });
 
+  // A linked expense into the loan: a voluntary payment that moves the balance
+  // from month 0, while the minimum still waits for the deferment to end.
+  const link = (amount: number): FixedExpense =>
+    ({ id: 'e', name: 'Avdrag', amount, destinationKind: 'debt', debtId: 'd1' });
+
+  it('pays a linked expense into a deferred loan from month 0, free of interest', () => {
+    const paid = withLinkedPayments([studielan()], [link(1_000)]);
+    expect(paid[0].paidWhileDeferred).toBe(1_000);
+    const plan = planPayoff(paid, 0, 'avalanche', '2026-07');
+    // 1 000/mo for the 24 deferred months, no interest: 300 000 − 24 000.
+    for (let m = 1; m <= 24; m++) expect(plan.balanceSeries[m].total).toBe(300_000 - 1_000 * m);
+    expect(plan.totalInterest).toBeGreaterThan(0); // interest only once repayment starts
+    // The same in the year-end projection the Dashboard, Assets and Forecast pages use.
+    const out = calcDebtBalanceByYear(paid, 3, '2026-07');
+    expect(out.slice(0, 3)).toEqual([300_000, 288_000, 276_000]);
+    expect(out[3]).toBeLessThan(276_000 - 12 * 1_000);
+  });
+
+  it('holds a deferred loan without a linked expense flat, also through withLinkedPayments', () => {
+    const paid = withLinkedPayments([studielan()], []);
+    const out = calcDebtBalanceByYear(paid, 2, '2026-07');
+    expect(out).toEqual([300_000, 300_000, 300_000]);
+    // An expense into another debt leaves it flat too.
+    const other = withLinkedPayments([studielan(), debt({ id: 'x', balance: 0 })], [{ ...link(1_000), debtId: 'x' }]);
+    expect(calcDebtBalanceByYear(other, 2, '2026-07')).toEqual([300_000, 300_000, 300_000]);
+  });
+
+  it('pays the minimum from the month the deferment ends, at the linked payment if larger', () => {
+    // Deferred for 6 months from 2026-07; 0 % keeps the arithmetic exact.
+    const loan = studielan({ balance: 60_000, rate: 0, minPayment: 3_000, interestFreeUntil: '2027-01' });
+    const series = planPayoff(withLinkedPayments([loan], [link(1_000)]), 0, 'avalanche', '2026-07').balanceSeries;
+    expect(series[6].total).toBe(54_000);        // 6 deferred months at 1 000
+    expect(series[7].total).toBe(51_000);        // then the 3 000 minimum (it beats the link)
+    const bigger = planPayoff(withLinkedPayments([loan], [link(5_000)]), 0, 'avalanche', '2026-07').balanceSeries;
+    expect(bigger[6].total).toBe(30_000);
+    expect(bigger[7].total).toBe(25_000);        // the 5 000 link stays the payment
+  });
+
+  it('accrues interest normally once the deferment ends', () => {
+    const loan = studielan({ balance: 12_000, rate: 12, minPayment: 2_000, interestFreeUntil: '2026-08' });
+    const series = planPayoff(withLinkedPayments([loan], [link(1_000)]), 0, 'avalanche', '2026-07').balanceSeries;
+    expect(series[1].total).toBe(11_000);                         // deferred: no interest
+    expect(series[2].total).toBeCloseTo(11_000 * 1.01 - 2_000, 6); // 1 %/mo, then the minimum
+  });
+
+  it('clears a deferred loan when the linked payment is larger than the balance, never below 0', () => {
+    const loan = studielan({ balance: 2_500, rate: 3 });
+    const plan = planPayoff(withLinkedPayments([loan], [link(1_000)]), 0, 'avalanche', '2026-07');
+    expect(plan.balanceSeries.map(p => p.total)).toEqual([2_500, 1_500, 500, 0]);
+    expect(plan.months).toBe(3);
+    expect(plan.totalInterest).toBe(0);
+    expect(calcDebtBalanceByYear(withLinkedPayments([loan], [link(10_000)]), 1, '2026-07')).toEqual([2_500, 0]);
+  });
+
+  it('pays a plan paydown into a deferred loan too', () => {
+    const plan = [{ id: 'row', percent: 0, destinationKind: 'debt' as const, debtId: 'd1' }];
+    const paid = withLinkedPayments([studielan()], [{ ...link(500), allocationId: 'row' }], plan);
+    expect(paid[0].paidWhileDeferred).toBe(500);
+    expect(calcDebtBalanceByYear(paid, 1, '2026-07')).toEqual([300_000, 294_000]);
+  });
+
   it('ignores the interest-free month when no current month is supplied (back-compat)', () => {
     const withKey = planPayoff([studielan()], 0, 'avalanche', '2026-07');
     const noKey = planPayoff([studielan()], 0, 'avalanche');

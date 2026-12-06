@@ -20,8 +20,10 @@ const monthIndex = (key: string): number => {
 /**
  * How many months a debt is still interest-free / payment-deferred, relative to
  * `nowMonthKey`. Lånekassen student loans sit at 0% interest with no payment
- * while studying; during these months the payoff planner carries the balance
- * flat. 0 for debts with no deferment (or once it's in the past / no `nowMonthKey`).
+ * due while studying; during these months the payoff planner accrues no
+ * interest and takes only a voluntary payment (`paidWhileDeferred`), so with
+ * none the balance sits flat. 0 for debts with no deferment (or once it's in
+ * the past / no `nowMonthKey`).
  */
 function defermentMonths(debt: Debt, nowMonthKey?: string): number {
   if (!debt.interestFreeUntil || !nowMonthKey) return 0;
@@ -145,11 +147,15 @@ function simulatePayoff(
   // A missing or non-finite rate/payment counts as 0 so NaN never reaches the sums.
   const rate = active.map(d => finite(d.rate) / 1200);
   const minP = active.map(d => finite(d.minPayment));
+  // What goes into a debt while it is deferred: only the voluntary payments
+  // (`withLinkedPayments`), never the minimum, which waits for the deferment to end.
+  const deferredP = active.map(d => Math.max(0, finite((d as PaidDebt).paidWhileDeferred)));
   const interest = active.map(() => 0);
   const payoffMonth = active.map(() => 0);
   // Months each debt is still interest-free / deferred (Lånekassen studielån):
-  // while `month < defer[i]` it accrues no interest, takes no payment, and its
-  // minimum isn't part of the budget yet — the balance sits flat. Without
+  // while `month < defer[i]` it accrues no interest, takes no rollover, and
+  // only its voluntary payment (`deferredP`) is in the budget, not its minimum;
+  // with none the balance sits flat. Without
   // `stopWhenInfeasible`, a debt with no positive payment is a payment we don't
   // know (often a fixed expense pays it): it is held flat the same way, for good,
   // rather than compounding without bound.
@@ -165,11 +171,12 @@ function simulatePayoff(
 
   let month = 0;
   while (month < maxMonths) {
-    // Budget this month: extra + the minimums of debts whose deferment has ended
-    // (a deferred student loan isn't being paid yet, so its minimum joins the
-    // budget only once repayment starts).
+    // Budget this month: extra + each debt's payment: its minimum once the
+    // deferment has ended, its voluntary payment while deferred (a deferred
+    // student loan's minimum joins the budget only once repayment starts).
+    const due = (i: number) => (month >= defer[i] ? minP[i] : deferredP[i]);
     let budget = extra;
-    for (let i = 0; i < minP.length; i++) if (month >= defer[i]) budget += minP[i];
+    for (let i = 0; i < minP.length; i++) budget += due(i);
 
     // Accrue interest (deferred debts accrue nothing).
     let monthInterest = 0;
@@ -189,10 +196,11 @@ function simulatePayoff(
     }
 
     let pool = budget;
-    // Minimums first (capped at remaining balance; deferred debts are skipped).
+    // Payments due first (capped at remaining balance; a deferred debt takes
+    // only its voluntary payment).
     for (const i of order) {
-      if (bal[i] > EPS && month >= defer[i] && pool > 0) {
-        const pay = Math.min(minP[i], bal[i], pool);
+      if (bal[i] > EPS && pool > 0) {
+        const pay = Math.min(due(i), bal[i], pool);
         bal[i] -= pay;
         pool -= pay;
       }
@@ -231,6 +239,14 @@ function simulatePayoff(
   };
 }
 
+/** A debt as `withLinkedPayments` returns it. `paidWhileDeferred` is what its
+ *  linked expenses and plan paydowns put in each month while a student loan is
+ *  still deferred: voluntary payments that move the balance, while the minimum
+ *  waits for the deferment to end. Set only on a debt with `interestFreeUntil`. */
+export interface PaidDebt extends Debt {
+  paidWhileDeferred?: number;
+}
+
 /**
  * The debts with each one's payment set to what is actually paid: the combined
  * amount of the fixed expenses that pay it down (`destinationKind: 'debt'`),
@@ -242,12 +258,15 @@ function simulatePayoff(
  * `allocations`) is extra principal by construction, so it comes ON TOP of that
  * instalment rather than standing in for it. That is what lets the budget count
  * its whole amount as saving: the instalment already covers the interest.
+ *
+ * On a loan with `interestFreeUntil`, both also set `paidWhileDeferred`: the
+ * payment the projections put in while the loan is deferred.
  */
 export function withLinkedPayments(
   debts: Debt[],
   fixedExpenses: FixedExpense[],
   allocations?: readonly SavingsAllocation[],
-): Debt[] {
+): PaidDebt[] {
   const byId = new Map((allocations ?? []).map(a => [a.id, a]));
   const linked = new Map<string, number>();
   const extra = new Map<string, number>();
@@ -263,7 +282,11 @@ export function withLinkedPayments(
     const paid = linked.get(d.id);
     const plus = extra.get(d.id) ?? 0;
     if (!paid && !plus) return d;
-    const paidDebt = { ...d, minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus };
+    const paidDebt: PaidDebt = {
+      ...d,
+      minPayment: Math.max(finite(d.minPayment), paid ?? 0) + plus,
+      ...(d.interestFreeUntil ? { paidWhileDeferred: (paid ?? 0) + plus } : {}),
+    };
     // A linked expense is the payment, so it is no longer unknown. A plan paydown
     // alone comes on top of the instalment and says nothing about it.
     return paid ? clearPaymentUnknown(paidDebt) : paidDebt;
@@ -330,7 +353,8 @@ export function totalMinPayments(debts: Debt[]): number {
  * the payment leaves unpaid. A debt with a payment ≤ 0 has no known payment
  * (often a fixed expense pays it), so it is held flat, takes no rollover, and
  * accrues nothing. Pass the debts through `withLinkedPayments` first so a debt
- * a fixed expense pays down is projected at that payment. Mirrors
+ * a fixed expense pays down is projected at that payment, also while a student
+ * loan is still deferred. Mirrors
  * `calcMortgageBalanceByYear` on the mortgage side, for netting debt out of
  * net-worth projections.
  */
