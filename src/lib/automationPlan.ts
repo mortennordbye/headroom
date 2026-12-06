@@ -15,7 +15,7 @@ import {
 import type { CurrentMortgage } from './existingMortgage';
 import { addMonthsKey } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
-import { planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
+import { planPaydownRow, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
 import {
   pensionAccrualRules, isPensionRuleId, addOtpBonusPosted, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
   type PensionAccrualLabels,
@@ -110,10 +110,12 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       lastPostedMonth: sv.lastPostedMonth,
     }));
   // A paused expense never posts, but its stamp still counts on the loan.
+  const allocationsById = new Map(i.savingsAllocations.map(a => [a.id, a]));
   const expenseRules: AutomationRule[] = i.fixedExpenses
     .filter(e => e.destinationKind)
     .map(e => ({
       ...(e.automationPaused ? { paused: true } : {}),
+      ...(planPaydownRow(e, allocationsById, i.debts, i.housingMode) ? { extraPrincipal: true } : {}),
       id: e.id,
       name: e.name,
       amount: e.amount,
@@ -173,7 +175,7 @@ export function buildAutomationState(i: {
     // The current loan in both owner modes (first_buyer posts nothing).
     ...automationMortgage(i.mortgage),
     coOwners: assets.coOwners,
-    debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving }])),
+    debts: Object.fromEntries(debts.map(d => [d.id, { balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment }])),
     housingMode: i.housingMode,
     bsuUsed: assets.bsuUsed,
   };
