@@ -15,6 +15,7 @@ import {
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
+import { makeId } from '../../src/lib/savingsMigration';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
   CATEGORY_KEYS,
@@ -1242,7 +1243,8 @@ export function registerWriteTools(server: McpServer) {
       },
       annotations: { title: 'Add a bonus', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
-    (args) => run((blob) => addBonus(blob, { id: crypto.randomUUID(), ...args })),
+    // An app-made id holds the time the row was made, which the OTP record reads (pensionAccrual otpRecordOf).
+    (args) => run((blob) => addBonus(blob, { id: makeId('bon'), ...args })),
   );
 
   // ── Salary page: jobs, salary rows, tax card, payday, payslips ────────────
@@ -1392,7 +1394,7 @@ export function registerWriteTools(server: McpServer) {
       },
       annotations: { title: 'Add overtime', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
-    (args) => run((blob) => addOvertime(blob, { id: crypto.randomUUID(), ...args })),
+    (args) => run((blob) => addOvertime(blob, { id: makeId('ot'), ...args })),
   );
 
   server.registerTool(

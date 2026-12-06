@@ -360,22 +360,27 @@ function settleOtpPay(
   return { byYear, set, drop };
 }
 
+/** Hours a client's month can start before the same month in UTC (the widest time zone offset). */
+const MAX_ZONE_MS = 14 * 3600_000;
+
 /**
  * The per-row OTP record of `pension`. Data saved before the record was kept
  * per row has only a total per year (`otpBonusPostedByYear`), shared out over
- * the rows the scheme counts dated through the stamp:
+ * the rows the scheme counts dated through the stamp. An id the app made
+ * (`makeId`) holds the time the row was made; other ids (older MCP rows) do not.
  *
- * - a total that covers every row's share: each row counts as settled with its
- *   share (a total above that, from pay deleted or edited down, is dropped, so
- *   it holds nothing back);
- * - no total this year: nothing posted, so every row is a late entry and posts;
- * - a total that covers only some rows: when every row has an id the app made,
- *   which holds the time it was made, the total goes to the rows in the order
- *   they were made, each up to its share, as the postings saw them; a row the
- *   total does not reach stays unrecorded (a late entry), one it covers in part
- *   posts the rest. Otherwise it cannot be told which rows posted, so every row
- *   counts as settled with an even part of the total: a late entry's share may
- *   never post, but no edit or delete can make a row post a second time.
+ * - No total this year: nothing posted, so every row is a late entry and posts.
+ * - A row made after the stamp's month ended is a late entry: no posting saw it,
+ *   since one would have moved the stamp. It stays unrecorded and posts.
+ * - The total goes first to the other rows with a time, in the order they were
+ *   made, each up to its share, as the postings saw them. A row it does not
+ *   reach stays unrecorded (a late entry); one it covers in part posts the rest.
+ * - Rows without a time share what is left by share, at most their share each,
+ *   and all count as settled. It cannot be told which of them posted, so a late
+ *   entry among them may never post its share, but no edit or delete can make a
+ *   row post a second time.
+ * - A total above the rows' shares (pay deleted or edited down) is dropped, so
+ *   it holds nothing back.
  *
  * A year before this one with no total was never tracked: its rows count as
  * settled with nothing posted, so they never back-post.
@@ -392,6 +397,8 @@ function otpRecordOf(
   if (!stamp) return {};
   const pct = scheme.otpEmployerPct + scheme.otpEmployeePct;
   const year = yearOf(month);
+  // The end of the stamp's month in any time zone: a row made after it is late.
+  const stampEnd = Date.UTC(yearOf(stamp), Number(stamp.slice(5, 7)), 1) + MAX_ZONE_MS;
   const out: OtpPostedRecord = {};
   for (let y = firstSettlingYear(stamp, month); y <= year; y++) {
     const through = postedThrough(stamp, y);
@@ -400,23 +407,27 @@ function otpRecordOf(
     const total = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : (y === year ? 0 : undefined);
     const shares = rowShares(rows, scheme, fixedGross, pct, y, through);
     const counted = rowsIn(rows, y, through).filter(r => shares.has(r.key));
-    const sum = counted.reduce((a, r) => a + (shares.get(r.key) ?? 0), 0);
-    if (total === undefined || total === 0 || total >= sum || counted.every(r => r.created !== undefined)) {
-      // Untracked, nothing posted, covered in full, or rows in the order they were made.
-      const order = [...counted].sort((a, b) => (a.created ?? 0) - (b.created ?? 0));
-      let left = total ?? 0;
-      for (const r of order) {
-        const share = shares.get(r.key) ?? 0;
-        if (total === undefined) { out[r.key] = entryFor(r, r.amount, 0); continue; }
-        const give = Math.min(share, left);
-        left -= give;
-        // A row the total does not reach stays unrecorded: a late entry, posted in full.
-        if (give > 0 || share === 0) out[r.key] = entryFor(r, share > 0 ? r.amount * (give / share) : r.amount, give);
-      }
+    const shareOf = (r: OtpRow) => shares.get(r.key) ?? 0;
+    if (total === undefined) {
+      for (const r of counted) out[r.key] = entryFor(r, r.amount, 0);
       continue;
     }
-    // Some rows not covered and no way to tell which: all settled, the total shared by share.
-    for (const r of counted) out[r.key] = entryFor(r, r.amount, (shares.get(r.key) ?? 0) * (total / sum));
+    const timed = counted
+      .filter(r => r.created !== undefined && r.created < stampEnd)
+      .sort((a, b) => (a.created ?? 0) - (b.created ?? 0));
+    const untimed = counted.filter(r => r.created === undefined);
+    let left = total;
+    for (const r of timed) {
+      const share = shareOf(r);
+      const give = Math.min(share, left);
+      left -= give;
+      if (give > 0 || share === 0) out[r.key] = entryFor(r, share > 0 ? r.amount * (give / share) : r.amount, give);
+    }
+    const untimedSum = untimed.reduce((a, r) => a + shareOf(r), 0);
+    const part = untimedSum > 0 ? Math.min(1, left / untimedSum) : 1;
+    for (const r of untimed) {
+      if (total > 0 || shareOf(r) === 0) out[r.key] = entryFor(r, r.amount, shareOf(r) * part);
+    }
   }
   return out;
 }
