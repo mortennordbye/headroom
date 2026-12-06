@@ -25,13 +25,16 @@ async function collectSkatteetatenExport(get, today) {
     const parter = obj(a.parter);
     for (const d of arr(a.dokumenter)) {
       const doc = obj(d);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(str(doc.periode))) continue;
       let gross = 0;
+      let cash = 0;
       let base = 0;
       let holidayPaid = 0;
       let withheld = 0;
       for (const i of arr(doc.inntekt)) {
         const amount = num(obj(i).beloep);
         gross += amount;
+        if (obj(i).fordel === 'kontantytelse') cash += amount;
         const typed = Object.values(obj(i)).map(obj).find((v) => typeof v.beskrivelse === 'string');
         const kind = typed ? typed.beskrivelse : '';
         if (kind === 'fastloenn') base += amount;
@@ -42,13 +45,15 @@ async function collectSkatteetatenExport(get, today) {
       months.push({
         period: str(doc.periode),
         employer: str(obj(parter[org]).visningsnavn),
-        gross: r2(gross), withheld: r2(withheld), base: r2(base), holidayPaid: r2(holidayPaid),
+        gross: r2(gross), cash: r2(cash), withheld: r2(withheld), base: r2(base), holidayPaid: r2(holidayPaid),
       });
     }
     if (year < thisYear) {
       const fastsatt = obj(await get('skattemelding-visning/fastsatt/' + year + '?paaVegneAv=0'));
-      const beregnet = obj(obj(fastsatt.beregnetSkatt).beregnetSkatt);
-      if (str(beregnet.beloep) !== '') assessments.push({ year, assessedTax: num(beregnet.beloep) });
+      // Older years give { grunnlag, beloep }, newer ones the amount itself.
+      const raw = obj(fastsatt.beregnetSkatt).beregnetSkatt;
+      const amount = raw && typeof raw === 'object' ? raw.beloep : raw;
+      if (str(amount) !== '') assessments.push({ year, assessedTax: num(amount) });
     }
   }
 
@@ -61,7 +66,7 @@ async function collectSkatteetatenExport(get, today) {
       const y = data.inntektsaar != null ? data.inntektsaar : year;
       if (block.blokknavn === 'forskudd' && !taxCard) {
         const d = obj(data.data);
-        if (str(d.trekktype) && str(d.hovedtrekk)) taxCard = { year: num(y), kind: str(d.trekktype), value: str(d.hovedtrekk) };
+        if (num(y) >= 2000 && str(d.trekktype) && str(d.hovedtrekk)) taxCard = { year: num(y), kind: str(d.trekktype), value: str(d.hovedtrekk) };
       }
       walk(block.blokker, y);
     }

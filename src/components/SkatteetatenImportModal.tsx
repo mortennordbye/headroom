@@ -31,16 +31,26 @@ export default function SkatteetatenImportModal({ onClose, onDone }: { onClose: 
   const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bookmarkRef = useRef<HTMLAnchorElement>(null);
+  const step2Ref = useRef<HTMLParagraphElement>(null);
 
   // React refuses `javascript:` URLs in JSX, so the href is set on the node.
   useEffect(() => {
     bookmarkRef.current?.setAttribute('href', bookmarkletHref());
   }, [exp]);
   const source = useMemo(() => bookmarkletSource(), []);
+  // Step 1 unmounts when the file is read; keep keyboard focus inside the dialog.
+  useEffect(() => {
+    if (exp) step2Ref.current?.focus();
+  }, [exp]);
 
   const readFile = async (f: File | undefined) => {
     if (!f) return;
     setError(null);
+    // The bookmarklet's file is tens of kB; refuse anything far larger before reading it.
+    if (f.size > 5_000_000) {
+      setError(m.readError);
+      return;
+    }
     try {
       setExp(parseSkatteetatenExport(await f.text()));
     } catch (e) {
@@ -191,7 +201,7 @@ export default function SkatteetatenImportModal({ onClose, onDone }: { onClose: 
 
       {plan && exp && (
         <>
-          <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.step2.replace('{date}', shortDate(exp.fetchedAt))}</p>
+          <p ref={step2Ref} tabIndex={-1} className="text-[12px] outline-none" style={{ color: 'var(--text-2)' }}>{m.step2.replace('{date}', shortDate(exp.fetchedAt))}</p>
           <div className="flex flex-wrap gap-2">
             {pill(m.countNew.replace('{n}', String(nNew)), 'var(--positive)', 'var(--positive-bg)')}
             {pill(m.countChanged.replace('{n}', String(nChanged)), 'var(--warning)', 'var(--warning-bg)')}

@@ -28,7 +28,8 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export interface ExportMonth {
   period: string;    // 'YYYY-MM'
   employer: string;  // display name, only shown in the review
-  gross: number;     // sum of all income lines (Inntekt)
+  gross: number;     // sum of all income lines (Inntekt), payments in kind included
+  cash: number;      // the cash part of gross (kontantytelse): what is paid out before tax
   withheld: number;  // forskuddstrekk, positive
   base: number;      // fastlønn
   holidayPaid: number; // feriepenger paid out this month (part of gross)
@@ -80,7 +81,8 @@ function fail(what: string): never {
 
 function readTaxCard(v: unknown): TaxCard | null {
   if (v == null) return null;
-  if (!isObj(v) || !isYear(v.year) || typeof v.value !== 'string') fail('skattekort');
+  // An odd card is read as no card, so it never blocks the months and settlements.
+  if (!isObj(v) || !isYear(v.year) || typeof v.value !== 'string') return null;
   const value = v.value.trim().replace(',', '.');
   if (v.kind === 'prosent') return sanitizeTaxCard({ kind: 'percent', pct: Number(value), year: v.year });
   if (v.kind === 'tabell') return sanitizeTaxCard({ kind: 'table', table: value, year: v.year });
@@ -107,10 +109,12 @@ export function parseSkatteetatenExport(text: string): SkatteetatenExport {
   const months: ExportMonth[] = raw.months.map((m) => {
     if (!isObj(m) || typeof m.period !== 'string' || !MONTH_RE.test(m.period)) fail('måned');
     if (!finite(m.gross) || !finite(m.withheld) || !finite(m.base) || !finite(m.holidayPaid)) fail(`beløp i ${m.period}`);
+    if (m.cash !== undefined && !finite(m.cash)) fail(`beløp i ${m.period}`);
     return {
       period: m.period,
       employer: typeof m.employer === 'string' ? m.employer.slice(0, 120) : '',
       gross: m.gross,
+      cash: finite(m.cash) ? m.cash : m.gross,
       withheld: m.withheld,
       base: m.base,
       holidayPaid: m.holidayPaid,
@@ -133,6 +137,7 @@ export function parseSkatteetatenExport(text: string): SkatteetatenExport {
 export interface MonthTotal {
   month: string;
   gross: number;
+  cash: number;
   tax: number;
   base: number;
   holidayPaid: number;
@@ -143,8 +148,9 @@ export interface MonthTotal {
 export function monthTotals(exp: SkatteetatenExport): MonthTotal[] {
   const by = new Map<string, MonthTotal>();
   for (const m of exp.months) {
-    const t = by.get(m.period) ?? { month: m.period, gross: 0, tax: 0, base: 0, holidayPaid: 0, employers: [] };
+    const t = by.get(m.period) ?? { month: m.period, gross: 0, cash: 0, tax: 0, base: 0, holidayPaid: 0, employers: [] };
     t.gross += m.gross;
+    t.cash += m.cash;
     t.tax += m.withheld;
     t.base += m.base;
     t.holidayPaid += m.holidayPaid;
@@ -152,7 +158,7 @@ export function monthTotals(exp: SkatteetatenExport): MonthTotal[] {
     by.set(m.period, t);
   }
   return [...by.values()]
-    .map((t) => ({ ...t, gross: round2(t.gross), tax: round2(t.tax), base: round2(t.base), holidayPaid: round2(t.holidayPaid) }))
+    .map((t) => ({ ...t, gross: round2(t.gross), cash: round2(t.cash), tax: round2(t.tax), base: round2(t.base), holidayPaid: round2(t.holidayPaid) }))
     .filter((t) => t.gross !== 0 || t.tax !== 0)
     .sort((a, b) => a.month.localeCompare(b.month));
 }
@@ -202,7 +208,9 @@ export function planSkatteetatenImport(
   taxCard: TaxCard | null,
 ): SkatteetatenImportPlan {
   const totals = monthTotals(exp);
-  const months: MonthChange[] = totals.map((t) => {
+  // A month Headroom does not have, with no pay (only trekk or a correction),
+  // would become a zero or negative payslip: it is left out.
+  const months: MonthChange[] = totals.filter((t) => payslips[t.month] || t.gross > 0).map((t) => {
     const cur = payslips[t.month];
     const after = { gross: t.gross, tax: t.tax };
     if (!cur) return { month: t.month, kind: 'new', before: null, after, employers: t.employers, holidayPaid: t.holidayPaid };
@@ -225,8 +233,8 @@ export function planSkatteetatenImport(
 /**
  * The payslips after the import. A month already stored gets the a-melding's
  * gross and tax and keeps everything else (net, base, holiday pay accrued,
- * reimbursements). A new month gets net = gross − tax, since the a-melding has
- * no net pay. Months marked 'same' are left as they are.
+ * reimbursements). A new month gets net = cash pay − tax, since the a-melding
+ * has no net pay. Months marked 'same' are left as they are.
  */
 export function applySkatteetatenPayslips(
   payslips: Record<string, MonthlyPayslip>,
@@ -242,7 +250,7 @@ export function applySkatteetatenPayslips(
       next[c.month] = { ...cur, gross: c.after.gross, tax: c.after.tax };
     } else {
       const t = byMonth.get(c.month);
-      next[c.month] = { gross: c.after.gross, tax: c.after.tax, net: round2(c.after.gross - c.after.tax), base: t?.base ?? 0 };
+      next[c.month] = { gross: c.after.gross, tax: c.after.tax, net: round2((t?.cash ?? c.after.gross) - c.after.tax), base: t?.base ?? 0 };
     }
   }
   return next;

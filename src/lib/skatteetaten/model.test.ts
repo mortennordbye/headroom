@@ -15,8 +15,10 @@ const file = (over: Record<string, unknown> = {}) => JSON.stringify({
     { period: '2025-12', employer: 'Firma A', gross: 50000, withheld: 7500, base: 45000, holidayPaid: 0 },
     { period: '2026-01', employer: 'Firma A', gross: 40000, withheld: 12000, base: 40000, holidayPaid: 0 },
     { period: '2026-01', employer: 'Firma B', gross: 10000, withheld: 4000, base: 10000, holidayPaid: 0 },
-    { period: '2026-02', employer: 'Firma A', gross: 60000.5, withheld: 20000, base: 40000, holidayPaid: 20000.5 },
+    { period: '2026-02', employer: 'Firma A', gross: 60000.5, cash: 59000.5, withheld: 20000, base: 40000, holidayPaid: 20000.5 },
     { period: '2026-03', employer: 'Firma A', gross: 0, withheld: 0, base: 0, holidayPaid: 0 },
+    { period: '2026-04', employer: 'Firma A', gross: -3000, withheld: 0, base: 0, holidayPaid: 0 },
+    { period: '2026-05', employer: 'Firma A', gross: 0, withheld: 500, base: 0, holidayPaid: 0 },
   ],
   assessments: [{ year: 2025, assessedTax: 20000 }, { year: 2024, assessedTax: 1000 }],
   taxCard: { year: 2026, kind: 'prosent', value: '35' },
@@ -30,7 +32,8 @@ describe('parseSkatteetatenExport', () => {
   it('reads a complete file', () => {
     const exp = parseSkatteetatenExport(file());
     expect(exp.fetchedAt).toBe('2026-12-06');
-    expect(exp.months).toHaveLength(6);
+    expect(exp.months).toHaveLength(8);
+    expect(exp.months[0].cash).toBe(50000); // absent cash reads as gross
     expect(exp.taxCard).toEqual({ kind: 'percent', pct: 35, year: 2026 });
     expect(exp.prognosis).toEqual({ year: 2026, income: 600000, tax: 180000 });
   });
@@ -39,6 +42,9 @@ describe('parseSkatteetatenExport', () => {
     expect(parseSkatteetatenExport(file({ taxCard: { year: 2026, kind: 'tabell', value: '8100' } })).taxCard)
       .toEqual({ kind: 'table', table: '8100', year: 2026 });
     expect(parseSkatteetatenExport(file({ taxCard: { year: 2026, kind: 'frikort', value: '' } })).taxCard).toBeNull();
+    // An odd card never blocks the rest of the file.
+    expect(parseSkatteetatenExport(file({ taxCard: { year: 0, kind: 'prosent', value: '33' } })).taxCard).toBeNull();
+    expect(parseSkatteetatenExport(file({ taxCard: 'x' })).months).toHaveLength(8);
     expect(parseSkatteetatenExport(file({ taxCard: null, prognosis: null })).prognosis).toBeNull();
   });
 
@@ -59,7 +65,7 @@ describe('monthTotals and settlements', () => {
 
   it('sums employers per month and drops empty months', () => {
     const t = monthTotals(exp);
-    expect(t.map((m) => m.month)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02']);
+    expect(t.map((m) => m.month)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02', '2026-04', '2026-05']);
     expect(t[2]).toMatchObject({ gross: 50000, tax: 16000, base: 50000, employers: ['Firma A', 'Firma B'] });
     expect(t[3].holidayPaid).toBe(20000.5);
   });
@@ -77,17 +83,17 @@ describe('planSkatteetatenImport and applySkatteetatenPayslips', () => {
   const payslips: Record<string, MonthlyPayslip> = {
     '2025-11': slip(50000, 15000),                                           // same
     '2025-12': slip(48000, 7500, { net: 40000, base: 45000, holidayPay: 5000, reimbursements: [{ ref: 'r', amount: 100 }] }), // changed
-    '2026-04': slip(1, 1),                                                   // not in the file: untouched
+    '2026-06': slip(1, 1),                                                   // not in the file: untouched
   };
   const plan = planSkatteetatenImport(exp, payslips, null);
 
   it('classifies each month', () => {
     expect(plan.months.map((m) => [m.month, m.kind])).toEqual([
       ['2025-11', 'same'], ['2025-12', 'changed'], ['2026-01', 'new'], ['2026-02', 'new'],
-    ]);
+    ]); // 2026-04 (only a correction) and 2026-05 (only trekk) are new and have no pay: left out
     expect(plan.months[1].before).toEqual({ gross: 48000, tax: 7500 });
     expect(plan.taxCard).toEqual({ before: null, after: { kind: 'percent', pct: 35, year: 2026 } });
-    expect(plan.data).toMatchObject({ importedAt: '2026-12-06', lastMonth: '2026-02', prognosis: { year: 2026 } });
+    expect(plan.data).toMatchObject({ importedAt: '2026-12-06', lastMonth: '2026-05', prognosis: { year: 2026 } });
     expect(plan.data.settlements).toHaveLength(1);
   });
 
@@ -95,13 +101,15 @@ describe('planSkatteetatenImport and applySkatteetatenPayslips', () => {
     expect(planSkatteetatenImport(exp, payslips, { kind: 'percent', pct: 35, year: 2026 }).taxCard).toBeNull();
   });
 
-  it('updates gross and tax of a stored month and keeps the rest; a new month gets net = gross − tax', () => {
+  it('updates gross and tax of a stored month and keeps the rest; a new month gets net = cash pay − tax', () => {
     const next = applySkatteetatenPayslips(payslips, plan, monthTotals(exp));
     expect(next['2025-11']).toBe(payslips['2025-11']);
     expect(next['2025-12']).toEqual({ ...payslips['2025-12'], gross: 50000, tax: 7500 });
     expect(next['2026-01']).toEqual({ gross: 50000, tax: 16000, net: 34000, base: 50000 });
-    expect(next['2026-02']).toEqual({ gross: 60000.5, tax: 20000, net: 40000.5, base: 40000 });
-    expect(next['2026-04']).toBe(payslips['2026-04']);
+    expect(next['2026-02']).toEqual({ gross: 60000.5, tax: 20000, net: 39000.5, base: 40000 });
+    expect(next['2026-06']).toBe(payslips['2026-06']);
+    expect(next['2026-04']).toBeUndefined();
+    expect(next['2026-05']).toBeUndefined();
   });
 });
 

@@ -516,7 +516,8 @@ const SalaryPage: React.FC = () => {
     const month = new Date(ly, lm - 1, 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
     return t.salaryPage.skatteetaten.sourcePill.replace('{month}', month).replace('{date}', date);
   })() : null;
-  const skGap = restskatt ? prognosisIncomeGap(skatteetaten?.prognosis ?? null, restskatt.year, restskatt.projectedAnnualGross) : null;
+  // Few months projected to a year swing on one bonus or holiday-pay month, so wait for four.
+  const skGap = restskatt && restskatt.monthsRecorded >= 4 ? prognosisIncomeGap(skatteetaten?.prognosis ?? null, restskatt.year, restskatt.projectedAnnualGross) : null;
   const meterScale = restskatt
     ? Math.max(restskatt.withheldToDate, restskatt.projectedAnnualWithholding, restskatt.expectedAnnualTax) * 1.1
     : 0;
@@ -794,12 +795,15 @@ const SalaryPage: React.FC = () => {
         </div>
       </Card>
 
-      {skNotice && (
-        <div role="status" className="flex items-center gap-3 rounded-[6px] border px-4 py-2.5 text-[13px]" style={{ color: 'var(--positive)', background: 'var(--positive-bg)', borderColor: 'color-mix(in srgb, var(--positive) 30%, transparent)' }}>
-          <span className="flex-1">{skNotice}</span>
-          <button onClick={() => setSkNotice(null)} aria-label={t.dismiss} className="p-0.5 rounded-full hover:opacity-80"><X size={14} /></button>
-        </div>
-      )}
+      {/* The live region stays mounted so screen readers announce the text when it appears. */}
+      <div role="status">
+        {skNotice && (
+          <div className="flex items-center gap-3 rounded-[6px] border px-4 py-2.5 text-[13px]" style={{ color: 'var(--positive)', background: 'var(--positive-bg)', borderColor: 'color-mix(in srgb, var(--positive) 30%, transparent)' }}>
+            <span className="flex-1">{skNotice}</span>
+            <button onClick={() => setSkNotice(null)} aria-label={t.dismiss} className="p-0.5 rounded-full hover:opacity-80"><X size={14} /></button>
+          </div>
+        )}
+      </div>
 
       {/* Restskatt early warning — withheld-to-date vs expected annual tax. */}
       {restskatt && (
@@ -840,7 +844,7 @@ const SalaryPage: React.FC = () => {
             </div>
           </div>
           {/* Meter: projected withholding (dark), withheld so far (light), expected tax (brass marker). */}
-          <div className="pb-4">
+          <div className="pb-4" aria-hidden="true">
             <div className="relative h-2.5 rounded-full" style={{ background: 'var(--surface-4)' }}>
               <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${meterPct(restskatt.projectedAnnualWithholding)}%`, background: 'var(--forest)' }} />
               <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${meterPct(restskatt.withheldToDate)}%`, background: 'var(--forest-light)' }} />
