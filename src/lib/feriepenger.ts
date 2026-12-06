@@ -69,19 +69,166 @@ export function feriepengerMonthlyNet(
  * monthly pay by 12.12 rather than 12. Usually ~2% of salary; negative after a
  * large raise (this year's fratrekk outgrows last year's base).
  *
- * `grossFor(monthKey)` is the gross annual salary active in a month. Without any
- * salary last year (no history entered), last year's base is taken to equal this
- * June's salary. Salary only: bonus and overtime in the feriepengegrunnlag
- * aren't counted. Returns 0 for a non-positive sats.
+ * `grossFor(monthKey)` is the gross annual salary in a month, as from one
+ * employer that never ends. With jobs that end, use `holidayPayYear`, which
+ * splits the base per job. Returns 0 for a non-positive sats.
  */
 export function feriepengerSurplus(year: number, grossFor: (monthKey: string) => number, satsPct: number): number {
-  if (!Number.isFinite(satsPct) || satsPct <= 0) return 0;
+  return holidayPayYear(year, (k) => [{ jobId: '', gross: grossFor(k) }], satsPct).surplus;
+}
+
+/** One job's gross annual pay in a month, for the holiday-pay split. */
+export interface JobGross {
+  jobId: string;
+  /** Gross annual pay from this job that month (base + on-call). */
+  gross: number;
+  /** Last month worked ('YYYY-MM', inclusive), or null while the job goes on. */
+  endDate?: string | null;
+}
+
+/** Holiday pay an employer pays when the job ends (ferieloven § 11 (3)). */
+export interface HolidayExitPayout {
+  jobId: string;
+  /** The exit month ('YYYY-MM'): the job's last month. */
+  month: string;
+  amount: number;
+  /** Earned last year (opptjeningsår), paid in the ferieår: withholding-free on most cards. */
+  lastYearPart: number;
+  /** Earned and paid this year: withheld like other one-off pay. */
+  thisYearPart: number;
+}
+
+/** Holiday pay cash for one income year, split per job. */
+export interface HolidayPayYear {
+  /** Holiday pay above the salary it replaces: `junePay + exitTotal - juneDeduction`. */
+  surplus: number;
+  /** Holiday pay the June jobs pay that month, each on what it paid you last year. */
+  junePay: number;
+  /** The feriefratrekk the June jobs take from June's salary for the holiday weeks. */
+  juneDeduction: number;
+  /** Holiday pay paid at exit by jobs that end this year, in the exit month. */
+  exitPayouts: HolidayExitPayout[];
+  /** Sum of `exitPayouts`. */
+  exitTotal: number;
+  /** How much of the June deduction the June holiday pay does not cover (0 when it does). */
+  deductionGap: number;
+  /** A job ended this year or last year and a job that started after it went on: a job change. */
+  jobChange: boolean;
+}
+
+/**
+ * Holiday pay for income year `year`, split per job. Each employer pays holiday
+ * pay on what *it* paid you in the opptjeningsår (ferieloven § 10 (1):
+ * "Feriepenger fra arbeidsgiver beregnes på grunnlag av arbeidsvederlag som er
+ * utbetalt i opptjeningsåret", https://lovdata.no/lov/1988-04-29-21/§10):
+ *
+ *  - A job you have in June pays holiday pay that month on its own pay last
+ *    year, and takes the feriefratrekk for the holiday weeks from June's salary.
+ *  - A job that ends pays all holiday pay it still owes, last year's and this
+ *    year's so far, at exit: "Opphører arbeidsforholdet, skal alle opptjente
+ *    feriepenger utbetales siste vanlige lønningsdag før fratreden" (ferieloven
+ *    § 11 (3), https://lovdata.no/lov/1988-04-29-21/§11). A job that ends after
+ *    June paid last year's part in June and pays this year's part at exit.
+ *  - So after a job change the new employer pays little or nothing in its first
+ *    June, but still deducts the holiday weeks. Arbeidstilsynet: the holiday pay
+ *    from the old employer is what covers the pay you lose on holiday at the new
+ *    one (https://www.arbeidstilsynet.no/arbeidsforhold/ferie/feriepenger/).
+ *
+ * Holiday pay is taxable income in the year it is paid (skatteloven § 14-3,
+ * https://lovdata.no/lov/1999-03-26-14/§14-3), so an exit payout counts in the
+ * exit year, not the year after.
+ *
+ * `jobsFor(monthKey)` lists each job's gross annual pay that month. Without any
+ * pay last year (no history entered), a job that ends this year is taken to
+ * have paid its own January rate last year, and the jobs that go on to have
+ * paid this June's salary, split by their January rates (else by June). So one
+ * ongoing job gives the same result as before the split, and an old job never
+ * gets the new job's salary. A job that started this year after another ended
+ * gets none. Salary only: bonus and
+ * overtime in the feriepengegrunnlag aren't counted. All zeros for a
+ * non-positive sats.
+ */
+export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number): HolidayPayYear {
+  const none: HolidayPayYear = { surplus: 0, junePay: 0, juneDeduction: 0, exitPayouts: [], exitTotal: 0, deductionGap: 0, jobChange: false };
+  if (!Number.isFinite(satsPct) || satsPct <= 0) return none;
   const sats = Math.min(100, satsPct) / 100;
-  const safe = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
-  let priorTotal = 0;
-  for (let m = 1; m <= 12; m++) priorTotal += safe(grossFor(`${year - 1}-${String(m).padStart(2, '0')}`)) / 12;
-  const juneGross = safe(grossFor(`${year}-06`));
-  const base = priorTotal > 0 ? priorTotal : juneGross;
   const weeks = satsPct >= 14.3 ? 6 : satsPct >= 12 ? 5 : 25 / 6;
-  return base * sats - (juneGross * weeks) / 52;
+  const safe = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
+  const key = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
+
+  // Per job: pay earned last year and this year, and the June and January rates.
+  const acc = new Map<string, { prev: number; cur: number; june: number; jan: number; first: string; endDate: string | null }>();
+  for (const y of [year - 1, year]) {
+    for (let m = 1; m <= 12; m++) {
+      for (const j of jobsFor(key(y, m))) {
+        const a = acc.get(j.jobId) ?? { prev: 0, cur: 0, june: 0, jan: 0, first: '', endDate: j.endDate ?? null };
+        const g = safe(j.gross);
+        if (g > 0 && !a.first) a.first = key(y, m);
+        if (y < year) a.prev += g / 12;
+        else {
+          a.cur += g / 12;
+          if (m === 6) a.june = g;
+          if (m === 1) a.jan = g;
+        }
+        acc.set(j.jobId, a);
+      }
+    }
+  }
+  const all = [...acc.values()];
+
+  // No pay entered for last year: assume it equalled this June's salary.
+  const endsThisYear = (endDate: string | null): endDate is string => endDate != null && endDate.startsWith(`${year}-`);
+  if (all.every(a => a.prev === 0)) {
+    const ongoing = all.filter(a => !endsThisYear(a.endDate));
+    const juneOngoing = ongoing.reduce((s, a) => s + a.june, 0);
+    const janOngoing = ongoing.reduce((s, a) => s + a.jan, 0);
+    const replaced = all.some(a => endsThisYear(a.endDate) && a.jan > 0);
+    for (const a of all) {
+      a.prev = endsThisYear(a.endDate) ? a.jan
+        : janOngoing > 0 ? juneOngoing * (a.jan / janOngoing)
+        : replaced ? 0 : a.june;
+    }
+  }
+  // A job change: another job started after this one and still pays this year
+  // after it. Quitting a side job while the main job goes on is not one.
+  const succeeded = (a: (typeof all)[number]) =>
+    all.some(o => o !== a && o.cur > 0 && o.first > a.first && !(o.endDate && a.endDate && o.endDate <= a.endDate));
+
+  const june = key(year, 6);
+  let junePay = 0;
+  let juneDeduction = 0;
+  let jobChange = false;
+  const exitPayouts: HolidayExitPayout[] = [];
+  for (const [jobId, a] of acc) {
+    const end = a.endDate;
+    if (end && end < key(year, 1)) {
+      // Ended last year: it paid all its holiday pay at exit then.
+      if (a.prev > 0 && succeeded(a)) jobChange = true;
+      continue;
+    }
+    juneDeduction += (a.june * weeks) / 52;
+    if (endsThisYear(end)) {
+      // Ends this year: a job still there after June paid last year's part in June.
+      const paidInJune = end > june && a.june > 0;
+      if (paidInJune) junePay += a.prev * sats;
+      const lastYearPart = paidInJune ? 0 : a.prev * sats;
+      const thisYearPart = a.cur * sats;
+      const amount = lastYearPart + thisYearPart;
+      if (amount > 0) exitPayouts.push({ jobId, month: end, amount, lastYearPart, thisYearPart });
+      if (succeeded(a)) jobChange = true;
+    } else {
+      junePay += a.prev * sats;
+    }
+  }
+  exitPayouts.sort((x, y) => x.month.localeCompare(y.month));
+  const exitTotal = exitPayouts.reduce((s, p) => s + p.amount, 0);
+  return {
+    surplus: junePay + exitTotal - juneDeduction,
+    junePay,
+    juneDeduction,
+    exitPayouts,
+    exitTotal,
+    deductionGap: Math.max(0, juneDeduction - junePay),
+    jobChange,
+  };
 }
