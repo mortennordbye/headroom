@@ -173,6 +173,22 @@ describe('formatMoney edge cases', () => {
     expect(norm(fm(1234.5, nok, 'none'))).toBe('1 235 kr');
     expect(fm(1234.5, { ...nok, displayCurrency: 'USD' }, 'none')).toBe('$123');
     expect(fm(1234.5, { ...nok, displayCurrency: 'custom', customCurrencyCode: 'EUR' }, 'none')).toBe('€1,235');
+    expect(norm(fm(-0.4, nok, 'none'))).toBe('0 kr');
+    expect(fm(-0.4, { ...nok, displayCurrency: 'custom', customCurrencyCode: 'EUR' }, 'none')).toBe('€0');
+  });
+
+  it('shows an amount that rounds to zero without a minus', () => {
+    const eur = { ...nok, displayCurrency: 'custom' as const, customCurrencyCode: 'EUR', customCurrencyRate: 0.1 };
+    expect(money(-0.4, nok, 'none')).toBe('0 kr');
+    expect(money(-0.004, nok, 'currency')).toBe('0,00 kr');
+    expect(money(-0, nok, 'currency')).toBe('0,00 kr');
+    expect(money(-0.006, nok, 'currency')).toBe('-0,01 kr');
+    expect(money(-0.6, nok, 'none')).toBe('-1 kr');
+    expect(money(-4, { ...nok, displayCurrency: 'USD' }, 'none')).toBe('$0');
+    expect(money(-4, eur, 'none')).toBe('€0');
+    expect(money(-4, { ...eur, customCurrencyCode: 'JPY' }, 'currency')).toBe('¥0');
+    expect(money(-4, { ...eur, customCurrencyCode: 'XX1' }, 'none')).toBe('XX1 0');
+    expect(money(-0.04, { ...eur, customCurrencyCode: 'XX1' }, 'currency')).toBe('XX1 0.00');
   });
 
   it('builds one Intl.NumberFormat per locale, currency and digits, not one per value', async () => {

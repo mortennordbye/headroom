@@ -73,14 +73,19 @@ function moneyFormatter(locale: string, currency: string, fractionDigits: MoneyF
     // The minimum is set too: engines before Intl.NumberFormat v3 throw a
     // RangeError when the maximum is below the currency's default minimum of 2.
     const digits = fractionDigits === 'none' ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {};
+    // An amount that rounds to zero is formatted as 0, so it shows no minus
+    // ("-0 kr"). signDisplay: 'negative' would do this, but needs Intl v3.
+    const noNegativeZero = (nf: Intl.NumberFormat) => {
+      const scale = 10 ** (nf.resolvedOptions().maximumFractionDigits ?? 0);
+      return (n: number) => nf.format(Math.round(Math.abs(n) * scale) === 0 ? 0 : n);
+    };
     try {
-      const nf = new Intl.NumberFormat(locale, { style: 'currency', currency, ...digits });
-      fmt = (n) => nf.format(n);
+      fmt = noNegativeZero(new Intl.NumberFormat(locale, { style: 'currency', currency, ...digits }));
     } catch {
       // A code Intl rejects: the code, then the number grouped for the same locale.
       const places = fractionDigits === 'none' ? 0 : 2;
-      const nf = new Intl.NumberFormat(locale, { minimumFractionDigits: places, maximumFractionDigits: places });
-      fmt = (n) => `${currency} ${nf.format(n)}`;
+      const plain = noNegativeZero(new Intl.NumberFormat(locale, { minimumFractionDigits: places, maximumFractionDigits: places }));
+      fmt = (n) => `${currency} ${plain(n)}`;
     }
     moneyFormatters.set(key, fmt);
   }
