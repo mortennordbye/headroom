@@ -7,11 +7,11 @@ import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import {
-  accountLabel, HOLDING_TARGETS, isEmptyAccount, planHoldingsMerge, PROVIDER_NAME, withKnownAccounts,
+  accountLabel, HOLDING_TARGETS, isAksjesparekonto, isEmptyAccount, planHoldingsMerge, PROVIDER_NAME, withKnownAccounts,
   type HoldingTarget, type HoldingsImport,
 } from '../../lib/holdings/model';
 import { accountIdFromFileName, decodeCsvBytes, NordnetCsvError, parseNordnetCsvFiles } from '../../lib/holdings/nordnetCsv';
-import { accountTotals } from '../../lib/holdings/flows';
+import { accountTotals, unknownMoves } from '../../lib/holdings/flows';
 import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
@@ -103,30 +103,44 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   const dateLocale = dateFnsLocale(lang);
   const longDate = useCallback((d: string) => format(parseISO(d), 'd. MMM yyyy', { locale: dateLocale }), [dateLocale]);
   const plan = useMemo(() => (imp ? planHoldingsMerge(holdings, imp, today) : {}), [imp, holdings, today]);
+  // "INNLEGG VP 5. jan. 2023, … +2 til": the moves that leave deposits unknown.
+  const movesText = useCallback((moves: { d: string; type: string }[], more: number) =>
+    [moves.map(r => `${r.type} ${longDate(r.d)}`).join(', '), more > 0 ? m.moreRows.replace('{n}', String(more)) : ''].filter(Boolean).join(' '),
+  [longDate, m.moreRows]);
   const changes = useMemo(() => {
     // `to` null: the figure stays as it is; `note` explains a row.
     const rows: { label: string; from: number; to: number | null; note?: string }[] = [];
     if (plan.portfolio !== undefined) {
       rows.push({ label: h.targets.portfolio, from: assets.portfolio, to: plan.portfolio });
-      rows.push(plan.gainUnknown
-        // A current bookmark that still got no deposits, or a CSV: the transactions CSV is the way out.
-        ? { label: t.unrealizedGain, from: assets.unrealizedGain, to: null, note: !fromCsv && (imp?.bookmarkVersion ?? 0) < BOOKMARK_VERSION ? m.gainUnknownBookmark : m.gainUnknown }
-        : {
-          label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.unrealizedGain ?? 0,
-          note: plan.askDeposits === undefined ? undefined
-            : plan.askPeriod
-              ? m.gainFromDeposits
-                .replace('{amount}', formatCurrencyShort(plan.askDeposits))
-                .replace('{from}', longDate(plan.askPeriod.from))
-                .replace('{to}', longDate(plan.askPeriod.to))
-              : m.gainFromProvider.replace('{amount}', formatCurrencyShort(plan.askDeposits)),
-        });
+      // Per aksjesparekonto with unknown deposits: how its part was taken, and why.
+      // A securities move is named as the cause; else (no or stale transactions)
+      // a current bookmark or the transactions CSV is the way out.
+      const importAgain = !fromCsv && (imp?.bookmarkVersion ?? 0) < BOOKMARK_VERSION ? m.gainUnknownBookmark : m.gainUnknown;
+      const askNotes = (plan.unknownAsks ?? []).map(u => {
+        const acc = imp?.accounts.find(a => a.id === u.id) ?? holdings.accounts.find(a => a.id === u.id) ?? { id: u.id, type: '' };
+        const account = accountLabel(acc, m.accountFallback);
+        const part = u.part === 'held' ? m.gainAskHeld.replace('{date}', longDate(u.at ?? today))
+          : u.part === 'estimate' ? m.gainAskEstimate : u.moves.length > 0 ? m.gainAskNoCost : m.gainAskUnknown;
+        const cause = u.moves.length > 0 ? m.gainAskMoves.replace('{rows}', movesText(u.moves, u.moreMoves)) : importAgain;
+        return `${part.replace('{account}', account)} ${cause}`;
+      });
+      const depositsNote = plan.askDeposits === undefined ? undefined
+        : plan.askPeriod
+          ? m.gainFromDeposits
+            .replace('{amount}', formatCurrencyShort(plan.askDeposits))
+            .replace('{from}', longDate(plan.askPeriod.from))
+            .replace('{to}', longDate(plan.askPeriod.to))
+          : m.gainFromProvider.replace('{amount}', formatCurrencyShort(plan.askDeposits));
+      rows.push({
+        label: t.unrealizedGain, from: assets.unrealizedGain, to: plan.gainUnknown ? null : plan.unrealizedGain ?? 0,
+        note: [...askNotes, depositsNote].filter(Boolean).join(' ') || undefined,
+      });
     }
     if (plan.pkb !== undefined) rows.push({ label: h.targets.pkb, from: pension.pkbBalance ?? 0, to: plan.pkb });
     if (plan.ips !== undefined) rows.push({ label: h.targets.ips, from: pension.ipsBalance, to: plan.ips });
     if (plan.otp !== undefined) rows.push({ label: h.targets.otp, from: pension.otpBalance, to: plan.otp });
     return rows;
-  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m.gainUnknown, m.gainUnknownBookmark, m.gainFromDeposits, m.gainFromProvider, formatCurrencyShort, longDate, fromCsv, imp?.bookmarkVersion]);
+  }, [plan, assets.portfolio, assets.unrealizedGain, pension.pkbBalance, pension.ipsBalance, pension.otpBalance, h.targets, t.unrealizedGain, m, formatCurrencyShort, longDate, movesText, fromCsv, imp, holdings.accounts, today]);
 
   const transactions = imp?.transactions ?? [];
   const txOnly = !!imp && imp.accounts.length === 0 && transactions.length > 0;
@@ -307,6 +321,11 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.transactionsTitle}</div>
               {transactions.map(tx => {
                 const totals = accountTotals(tx.flows);
+                // Cost-valued moves make the deposits unknown on an aksjesparekonto only.
+                const known = imp?.accounts.find(a => a.id === tx.id) ?? holdings.accounts.find(a => a.id === tx.id);
+                const ask = !!known && isAksjesparekonto(known);
+                const moves = unknownMoves(tx.flows, ask);
+                const why = moves.rows.length > 0 ? movesText(moves.rows, moves.more) : '';
                 return (
                   <div key={tx.id} className="rounded-[6px] border px-3 py-2.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-card)' }}>
                     <span className="block text-[13px] font-semibold text-[var(--text-1)] [overflow-wrap:anywhere]">{txLabel(tx.id)}</span>
@@ -314,7 +333,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
                       {m.txRead.replace('{n}', String(tx.read)).replace('{from}', longDate(tx.flows.from)).replace('{to}', longDate(tx.flows.to))}
                     </span>
                     <span className="block text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
-                      {m.txSummary.replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
+                      {(why ? m.txSummaryUnknown.replace('{rows}', why) : m.txSummary).replace('{net}', formatCurrencyShort(totals.deposits - totals.withdrawals)).replace('{div}', formatCurrencyShort(totals.dividends))}
                     </span>
                   </div>
                 );
