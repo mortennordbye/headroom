@@ -34,6 +34,9 @@ export function buildSkatteetatenBookmarklet(target: string, msg: BookmarkletMes
     fields: 'exp',
     target,
     hashKey: SKATTEETATEN_IMPORT_HASH,
+    // The data is only readable from this origin (www.skatteetaten.no gets a
+    // CORS block), so from anywhere else go to Min side for a second click.
+    home: 'https://skatt.skatteetaten.no/web/minside/',
     msg,
     // Not signed in, or nothing readable: no a-melding at all is a failure, not a change.
     body: `\n${code}\n` +

@@ -39,13 +39,15 @@ export interface BookmarkletSpec {
   target: string;
   /** The fragment key, e.g. `holdings-import=`. */
   hashKey: string;
+  /** Optional: after `notSite`, go to this page, where the user clicks again. */
+  home?: string;
   msg: BookmarkletMessages;
 }
 
 /** The bookmark's `javascript:` URL. */
 export function buildBookmarklet(s: BookmarkletSpec): string {
   const src = `(async()=>{` +
-    `if(!${s.host}.test(location.hostname)){alert(${JSON.stringify(s.msg.notSite)});return}` +
+    `if(!${s.host}.test(location.hostname)){alert(${JSON.stringify(s.msg.notSite)});${s.home ? `location.href=${JSON.stringify(s.home)};` : ''}return}` +
     // Shape checks: when the site changes its JSON, `ok` throws Z and the user
     // sees `changed` instead of Headroom getting empty or wrong figures.
     `const Z={},ok=c=>{if(!c)throw Z};` +

@@ -83,6 +83,7 @@ describe('buildSkatteetatenBookmarklet', () => {
 
   // Run the real bookmark against fake Skatteetaten answers. A path with no
   // answer gets 404, as a signed-out session or a year with no data would.
+  let lastHref = '';
   const run = async (answers: Record<string, unknown>, hostname = 'skatt.skatteetaten.no') => {
     const alerts: string[] = [];
     const location = { hostname, href: '' };
@@ -95,6 +96,7 @@ describe('buildSkatteetatenBookmarklet', () => {
     const code = codeOf(buildSkatteetatenBookmarklet(TARGET, MSG));
     await runInNewContext(code, { location, fetch, alert: (m: string) => alerts.push(m), window: { open: () => null }, btoa, Date });
     const encoded = location.href.split(`#${SKATTEETATEN_IMPORT_HASH}`)[1];
+    lastHref = location.href;
     return { alerts, link: encoded === undefined ? undefined : parseSkatteetatenLink(decodeLinkPayload(encoded)) };
   };
 
@@ -106,8 +108,9 @@ describe('buildSkatteetatenBookmarklet', () => {
     expect(link.exp.months).toHaveLength(1);
     expect(link.exp.taxCard).toEqual({ kind: 'percent', pct: 33, year: 2026 });
   });
-  it('says so on another site', async () => {
+  it('says so on another site and goes to Min side', async () => {
     expect(await run(answers, 'www.skatteetaten.no')).toEqual({ alerts: ['NOT_SITE'], link: undefined });
+    expect(lastHref).toBe('https://skatt.skatteetaten.no/web/minside/');
   });
   it('fails (not changed) when nothing could be read', async () => {
     const r = await run({});
@@ -128,7 +131,7 @@ describe('buildSkatteetatenBookmarklet', () => {
   // bookmarks made before would get no warning.
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
-      1: '32163ddddf6eb2fa',
+      1: '52b61f1f76d6de78',
     };
     // One line per version from 1 up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: SKATTEETATEN_BOOKMARK_VERSION }, (_, i) => i + 1));

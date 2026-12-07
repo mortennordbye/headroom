@@ -1568,7 +1568,7 @@ export const translations = {
         bookmarkRenew: 'Lag nytt',
         back: 'Tilbake',
         bookmarklet: {
-          notSite: 'Åpne skatteetaten.no, logg inn, og klikk bokmerket der.',
+          notSite: 'Headroom åpner Min side hos Skatteetaten. Logg inn hvis du blir spurt, og klikk bokmerket en gang til der.',
           failed: 'Headroom kunne ikke lese skattedata fra Skatteetaten. Er du logget inn?',
           changed: 'Skatteetaten har endret nettsiden sin, så bokmerket kan ikke lese dataene lenger. Bruk «Fil» i stedet.',
         },
@@ -4680,7 +4680,7 @@ export const translations = {
         bookmarkRenew: 'Make a new one',
         back: 'Back',
         bookmarklet: {
-          notSite: 'Open skatteetaten.no, sign in, and click the bookmark there.',
+          notSite: 'Headroom opens Min side at Skatteetaten. Sign in if asked, then click the bookmark again there.',
           failed: 'Headroom could not read tax data from Skatteetaten. Are you signed in?',
           changed: 'Skatteetaten has changed its website, so the bookmark can no longer read the data. Use «File» instead.',
         },
