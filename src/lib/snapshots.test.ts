@@ -249,11 +249,11 @@ describe('recordedFixedExpenses', () => {
   } as unknown as Record<string, BalanceSnapshot>;
 
   it('reads a past snapshot only: nothing for the unfinished current month, a gap or the future', () => {
-    expect(recordedFixedExpenses(snapshots, '2026-05', '2026-07')).toBe(recorded);
-    expect(recordedFixedExpenses(snapshots, '2026-07', '2026-07')).toBeUndefined();
-    expect(recordedFixedExpenses(snapshots, '2026-06', '2026-07')).toBeUndefined();
-    expect(recordedFixedExpenses(snapshots, '2026-01', '2026-07')).toBeUndefined();
-    expect(recordedFixedExpenses(snapshots, '2026-08', '2026-07')).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-05', '2026-07', [])).toBe(recorded);
+    expect(recordedFixedExpenses(snapshots, '2026-07', '2026-07', [])).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-06', '2026-07', [])).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-01', '2026-07', [])).toBeUndefined();
+    expect(recordedFixedExpenses(snapshots, '2026-08', '2026-07', [])).toBeUndefined();
   });
 });
 
@@ -277,6 +277,25 @@ describe('fixedExpensesForMonth', () => {
   it('reads live for the current and future months even if a snapshot exists', () => {
     expect(fixedExpensesForMonth(snapshots, live, '2026-05', '2026-05')).toBe(live);
     expect(fixedExpensesForMonth(snapshots, live, '2026-05', '2026-04')).toBe(live);
+  });
+
+  it("takes today's match and category for a recorded expense, and keeps its amount", () => {
+    const rec = [
+      { id: 'fees', name: 'Felles', amount: 3000, match: '0084 Borettslag AL' },
+      { id: 'food', name: 'Mat', amount: 5000, category: 'groceries' },
+      { id: 'gone', name: 'Old', amount: 100, match: 'OLD' },
+    ] as unknown as FixedExpense[];
+    const now = [
+      { id: 'fees', name: 'Felles', amount: 3100, match: 'Borettslag' },
+      { id: 'food', name: 'Mat', amount: 6000 },
+    ] as unknown as FixedExpense[];
+    const snaps = { '2026-05': { ...mk(), fixedExpenses: rec } } as unknown as Record<string, BalanceSnapshot>;
+    expect(fixedExpensesForMonth(snaps, now, '2026-05', '2026-07')).toEqual([
+      { id: 'fees', name: 'Felles', amount: 3000, match: 'Borettslag' },
+      { id: 'food', name: 'Mat', amount: 5000 },
+      rec[2],
+    ]);
+    expect(recordedFixedExpenses(snaps, '2026-05', '2026-07', now)).toEqual(fixedExpensesForMonth(snaps, now, '2026-05', '2026-07'));
   });
 });
 

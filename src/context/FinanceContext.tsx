@@ -2427,11 +2427,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const nowKey = currentMonthKey();
     const lists: Record<string, FixedExpense[]> = {};
     for (const m of Object.keys(balanceSnapshots)) {
-      const list = recordedFixedExpenses(balanceSnapshots, m, nowKey);
+      const list = recordedFixedExpenses(balanceSnapshots, m, nowKey, fixedExpenses);
       if (list) lists[m] = list;
     }
     return stableStringify(lists);
-  }, [balanceSnapshots]);
+  }, [balanceSnapshots, fixedExpenses]);
   const recordedFixed = useMemo(() => {
     const lists = JSON.parse(recordedFixedKey) as Record<string, FixedExpense[]>;
     return (m: string) => lists[m];
