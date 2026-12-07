@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.3](https://github.com/mortennordbye/headroom/compare/v3.41.2...v3.41.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* skip a-melding months without pay in the restskatt estimate ([#544](https://github.com/mortennordbye/headroom/issues/544)) ([cd9e4f9](https://github.com/mortennordbye/headroom/commit/cd9e4f91653c471d08e316f306e1ee1dbaf03b0a))
+
 ## [3.41.2](https://github.com/mortennordbye/headroom/compare/v3.41.1...v3.41.2) (2026-12-07)
 
 
