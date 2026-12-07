@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import {
-  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, parseSkatteetatenLink, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
+  applySkatteetatenIncomes, applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, parseSkatteetatenLink, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
   settlementResult, settlementsFrom, SkatteetatenFormatError,
 } from './model';
 
@@ -121,7 +121,9 @@ describe('planSkatteetatenImport and applySkatteetatenPayslips', () => {
     expect(plan.months.map((m) => [m.month, m.kind])).toEqual([
       ['2025-11', 'same'], ['2025-12', 'changed'], ['2026-01', 'new'], ['2026-02', 'new'],
     ]); // 2026-04 (only a correction) and 2026-05 (only trekk) are new and have no pay: left out
-    expect(plan.months[1].before).toEqual({ gross: 48000, tax: 7500 });
+    expect(plan.months[1].before).toEqual({ gross: 48000, tax: 7500, net: 40000 });
+    expect(plan.months[1].after).toEqual({ gross: 50000, tax: 7500, net: 40000 }); // one employer, no match: net kept
+    expect(plan.months[2].after.net).toBe(34000); // new: cash pay − tax
     expect(plan.taxCard).toEqual({ before: null, after: { kind: 'percent', pct: 35, year: 2026 } });
     expect(plan.data).toMatchObject({ importedAt: '2026-12-06', lastMonth: '2026-05', prognosis: { year: 2026 } });
     expect(plan.data.settlements).toHaveLength(1);
@@ -140,6 +142,37 @@ describe('planSkatteetatenImport and applySkatteetatenPayslips', () => {
     expect(next['2026-06']).toBe(payslips['2026-06']);
     expect(next['2026-04']).toBeUndefined();
     expect(next['2026-05']).toBeUndefined();
+  });
+});
+
+describe('a month with pay from two employers (job change)', () => {
+  const exp = parseSkatteetatenExport(file());
+  // 2026-01 in the file: Firma A 40000 / 12000 and Firma B 10000 / 4000. The stored payslip is Firma A's.
+  const stored = { '2026-01': slip(40000.4, 12000, { net: 27500, base: 40000, holidayPay: 4800 }) };
+
+  it('adds the other employer\'s cash pay − tax to the stored net', () => {
+    const plan = planSkatteetatenImport(exp, stored, null);
+    const jan = plan.months.find((m) => m.month === '2026-01')!;
+    expect(jan.kind).toBe('changed');
+    expect(jan.before).toEqual({ gross: 40000.4, tax: 12000, net: 27500 });
+    expect(jan.after).toEqual({ gross: 50000, tax: 16000, net: 33500 });
+    expect(applySkatteetatenPayslips(stored, plan, monthTotals(exp))['2026-01'])
+      .toEqual({ ...stored['2026-01'], gross: 50000, tax: 16000, net: 33500 });
+  });
+
+  it('keeps net when no employer matches the payslip', () => {
+    const plan = planSkatteetatenImport(exp, { '2026-01': slip(45000, 13000, { net: 30000 }) }, null);
+    expect(plan.months.find((m) => m.month === '2026-01')!.after.net).toBe(30000);
+  });
+
+  it('moves a budget income that was the old net, and leaves a typed one alone', () => {
+    const plan = planSkatteetatenImport(exp, stored, null);
+    const incomes = { '2026-01': 27500, '2025-12': 1 };
+    expect(applySkatteetatenIncomes(incomes, plan)).toEqual({ '2026-01': 33500, '2025-12': 1 });
+    const typed = { '2026-01': 30000 };
+    expect(applySkatteetatenIncomes(typed, plan)).toBe(typed);
+    const none = {};
+    expect(applySkatteetatenIncomes(none, plan)).toBe(none);
   });
 });
 
