@@ -155,6 +155,17 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
 }
 
 /**
+ * One month's net income for the review: the budget's income for the month
+ * (typed, or a payslip PDF's net), else the net of a payslip with no budget
+ * income (an import from Skatteetaten), else the salary model's estimate.
+ */
+export function reviewMonthIncome(budgetIncome: number | undefined, payslipNet: number | undefined, estimate: () => number): number {
+  if (budgetIncome != null) return budgetIncome;
+  if (payslipNet != null && Number.isFinite(payslipNet)) return payslipNet;
+  return estimate();
+}
+
+/**
  * Distinct years that have any data (transactions, payslips, snapshots, history)
  * plus the current year, newest first — the options for the report's year picker.
  */
