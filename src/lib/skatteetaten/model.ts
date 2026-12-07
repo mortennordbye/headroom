@@ -231,8 +231,14 @@ export type MonthChangeKind = 'new' | 'changed' | 'same';
 export interface MonthChange {
   month: string;
   kind: MonthChangeKind;
-  before: { gross: number; tax: number } | null;
-  after: { gross: number; tax: number };
+  before: { gross: number; tax: number; net: number } | null;
+  /**
+   * net: a new month's cash pay − tax. A stored month keeps its net, plus the
+   * cash pay − tax of every other employer when one employer in the month's
+   * a-melding matches the stored payslip (a job change month: the payslip is
+   * from one employer, the a-melding has both).
+   */
+  after: { gross: number; tax: number; net: number };
   employers: string[];
   holidayPaid: number;
 }
@@ -258,11 +264,14 @@ export function planSkatteetatenImport(
   // would become a zero or negative payslip: it is left out.
   const months: MonthChange[] = totals.filter((t) => payslips[t.month] || t.gross > 0).map((t) => {
     const cur = payslips[t.month];
-    const after = { gross: t.gross, tax: t.tax };
-    if (!cur) return { month: t.month, kind: 'new', before: null, after, employers: t.employers, holidayPaid: t.holidayPaid };
-    const before = { gross: cur.gross, tax: cur.tax };
+    if (!cur) {
+      const after = { gross: t.gross, tax: t.tax, net: round2(t.cash - t.tax) };
+      return { month: t.month, kind: 'new', before: null, after, employers: t.employers, holidayPaid: t.holidayPaid };
+    }
+    const before = { gross: cur.gross, tax: cur.tax, net: cur.net };
     const kind: MonthChangeKind = near(cur.gross, t.gross) && near(cur.tax, t.tax) ? 'same' : 'changed';
-    return { month: t.month, kind, before, after, employers: t.employers, holidayPaid: t.holidayPaid };
+    const net = kind === 'changed' ? round2(cur.net + otherEmployersNet(exp, t.month, cur)) : cur.net;
+    return { month: t.month, kind, before, after: { gross: t.gross, tax: t.tax, net }, employers: t.employers, holidayPaid: t.holidayPaid };
   });
   return {
     months,
@@ -277,10 +286,33 @@ export function planSkatteetatenImport(
 }
 
 /**
+ * Cash pay − tax of the employers in the month's a-melding that are not on the
+ * stored payslip. 0 unless exactly one employer matches the payslip's gross
+ * and tax: with no match (a corrected a-melding, say) Headroom cannot tell
+ * which pay the payslip's net already holds.
+ */
+function otherEmployersNet(exp: SkatteetatenExport, month: string, cur: MonthlyPayslip): number {
+  const by = new Map<string, { gross: number; cash: number; tax: number }>();
+  for (const m of exp.months) {
+    if (m.period !== month) continue;
+    const e = by.get(m.employer) ?? { gross: 0, cash: 0, tax: 0 };
+    e.gross += m.gross;
+    e.cash += m.cash;
+    e.tax += m.withheld;
+    by.set(m.employer, e);
+  }
+  const groups = [...by.values()];
+  const matches = groups.filter((e) => near(e.gross, cur.gross) && near(e.tax, cur.tax));
+  if (groups.length < 2 || matches.length !== 1) return 0;
+  return groups.filter((e) => e !== matches[0]).reduce((s, e) => s + e.cash - e.tax, 0);
+}
+
+/**
  * The payslips after the import. A month already stored gets the a-melding's
- * gross and tax and keeps everything else (net, base, holiday pay accrued,
- * reimbursements). A new month gets net = cash pay − tax, since the a-melding
- * has no net pay. Months marked 'same' are left as they are.
+ * gross and tax, the net the plan worked out (see MonthChange.after), and
+ * keeps everything else (base, holiday pay accrued, reimbursements). A new
+ * month gets net = cash pay − tax, since the a-melding has no net pay. Months
+ * marked 'same' are left as they are.
  */
 export function applySkatteetatenPayslips(
   payslips: Record<string, MonthlyPayslip>,
@@ -293,11 +325,30 @@ export function applySkatteetatenPayslips(
     if (c.kind === 'same') continue;
     const cur = next[c.month];
     if (cur) {
-      next[c.month] = { ...cur, gross: c.after.gross, tax: c.after.tax };
+      next[c.month] = { ...cur, gross: c.after.gross, tax: c.after.tax, net: c.after.net };
     } else {
-      const t = byMonth.get(c.month);
-      next[c.month] = { gross: c.after.gross, tax: c.after.tax, net: round2((t?.cash ?? c.after.gross) - c.after.tax), base: t?.base ?? 0 };
+      next[c.month] = { gross: c.after.gross, tax: c.after.tax, net: c.after.net, base: byMonth.get(c.month)?.base ?? 0 };
     }
+  }
+  return next;
+}
+
+/**
+ * Budget income after the import: a month whose net the import changed gets
+ * the new net, but only when its income was the old net (set from the payslip).
+ * An income typed to something else, or a month with none, is left alone.
+ */
+export function applySkatteetatenIncomes(
+  incomes: Record<string, number>,
+  plan: SkatteetatenImportPlan,
+): Record<string, number> {
+  let next = incomes;
+  for (const c of plan.months) {
+    if (c.kind !== 'changed' || !c.before || near(c.before.net, c.after.net)) continue;
+    const cur = incomes[c.month];
+    if (cur === undefined || !near(cur, c.before.net)) continue;
+    if (next === incomes) next = { ...incomes };
+    next[c.month] = c.after.net;
   }
   return next;
 }

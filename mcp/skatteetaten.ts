@@ -2,9 +2,10 @@
 // the stored settlements for the read tools. The import reads the file with the
 // app's own parser and plans and applies it with the app's own functions, as
 // the import window and FinanceContext.applySkatteetatenImport do: payslips
-// (existing months keep net, base and holiday pay; new months get net = gross −
-// tax), the tax card when the file carries a different one, and `skatteetaten`.
-// Budget income (`monthlyIncomes`) is not touched.
+// (existing months keep base and holiday pay, and net plus any other employer's
+// pay in a job change month; new months get net = cash pay − tax), budget income
+// that was the old net, the tax card when the file carries a different one, and
+// `skatteetaten`.
 //
 // applySkatteetatenImport mutates the blob it is given (the caller passes a
 // clone) and returns the diff.
@@ -12,7 +13,7 @@
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import {
-  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, sanitizeSkatteetatenData,
+  applySkatteetatenIncomes, applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, sanitizeSkatteetatenData,
   settlementResult, type MonthTotal, type SkatteetatenImportPlan,
 } from '../src/lib/skatteetaten/model';
 import { stableStringify } from '../src/lib/stableStringify';
@@ -35,15 +36,13 @@ export function prepareSkatteetatenImport(blob: ExportPayload, text: string): Pr
   return { totals: monthTotals(exp), plan };
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
 /** What the import window shows before «Importer». Writes nothing. */
 export function skatteetatenImportPreview({ plan }: PreparedSkatteetatenImport) {
   const count = (k: 'new' | 'changed' | 'same') => plan.months.filter((m) => m.kind === k).length;
   return {
     months: { new: count('new'), changed: count('changed'), same: count('same') },
     newMonths: plan.months.filter((m) => m.kind === 'new')
-      .map((m) => ({ month: m.month, gross: m.after.gross, tax: m.after.tax, net: round2(m.after.gross - m.after.tax), employers: m.employers })),
+      .map((m) => ({ month: m.month, gross: m.after.gross, tax: m.after.tax, net: m.after.net, employers: m.employers })),
     changedMonths: plan.months.filter((m) => m.kind === 'changed')
       .map((m) => ({ month: m.month, before: m.before, after: m.after, employers: m.employers })),
     taxCard: plan.taxCard,
@@ -63,6 +62,14 @@ export function applySkatteetatenImport(blob: ExportPayload, { totals, plan }: P
     if (m.kind !== 'same') changes.push(diff(`payslips.${m.month}`, before[m.month] ?? null, next[m.month]));
   }
   blob.payslips = next;
+  const incomes = blob.monthlyIncomes ?? {};
+  const nextIncomes = applySkatteetatenIncomes(incomes, plan);
+  if (nextIncomes !== incomes) {
+    for (const m of plan.months) {
+      if (nextIncomes[m.month] !== incomes[m.month]) changes.push(diff(`monthlyIncomes.${m.month}`, incomes[m.month] ?? null, nextIncomes[m.month]));
+    }
+    blob.monthlyIncomes = nextIncomes;
+  }
   if (plan.taxCard) {
     changes.push(diff('taxCard', blob.taxCard ?? null, plan.taxCard.after));
     blob.taxCard = plan.taxCard.after;

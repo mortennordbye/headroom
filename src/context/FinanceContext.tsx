@@ -758,7 +758,8 @@ interface FinanceSettingsContextType {
   /** What the last Skatteetaten import brought besides payslips (settlements, forecast), or null. */
   skatteetaten: SkatteetatenData | null;
   /** Apply a reviewed Skatteetaten import: payslips, tax card (when the file has one) and the import data, in one go. */
-  applySkatteetatenImport: (r: { payslips: Record<string, MonthlyPayslip>; taxCard: TaxCard | null; data: SkatteetatenData }) => void;
+  /** monthlyIncomes: the budget incomes after the import (applySkatteetatenIncomes). */
+  applySkatteetatenImport: (r: { payslips: Record<string, MonthlyPayslip>; monthlyIncomes: Record<string, number>; taxCard: TaxCard | null; data: SkatteetatenData }) => void;
   /** Free-text notes about the user's plans / long-term goals (AI context). */
   aiContext: string;
   setAiContext: (v: string) => void;
@@ -2317,8 +2318,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // One reviewed Skatteetaten import. The caller computed the payslips from the
   // plan (applySkatteetatenPayslips); a null card means the file had none or it
   // was unchanged, so the stored card stays.
-  const applySkatteetatenImport = useCallback((r: { payslips: Record<string, MonthlyPayslip>; taxCard: TaxCard | null; data: SkatteetatenData }) => {
+  const applySkatteetatenImport = useCallback((r: { payslips: Record<string, MonthlyPayslip>; monthlyIncomes: Record<string, number>; taxCard: TaxCard | null; data: SkatteetatenData }) => {
     setPayslips(r.payslips);
+    setMonthlyIncomes(r.monthlyIncomes);
     if (r.taxCard) setTaxCard(r.taxCard);
     setSkatteetaten(r.data);
   }, []);

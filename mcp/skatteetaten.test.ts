@@ -36,7 +36,7 @@ describe('import_skatteetaten: dry run', () => {
     expect(b).toEqual(before);
     expect(r.months).toEqual({ new: 1, changed: 1, same: 1 });
     expect(r.newMonths).toEqual([{ month: '2025-12', gross: 70000, tax: 12000, net: 58000, employers: ['Firma A'] }]);
-    expect(r.changedMonths).toEqual([{ month: '2026-06', before: { gross: 78000, tax: 26000 }, after: { gross: 80000, tax: 27000 }, employers: ['Firma A'] }]);
+    expect(r.changedMonths).toEqual([{ month: '2026-06', before: { gross: 78000, tax: 26000, net: 52000 }, after: { gross: 80000, tax: 27000, net: 52000 }, employers: ['Firma A'] }]);
     expect(r.taxCard).toEqual({ before: b.taxCard, after: { kind: 'percent', pct: 33, year: 2026 } });
     expect(r.settlements).toEqual([{ year: 2025, income: 70000, withheld: 12000, assessedTax: 5000, result: 7000 }]);
     expect(r.prognosis).toEqual({ year: 2026, income: 900000, tax: 300000 });
@@ -81,6 +81,19 @@ describe('import_skatteetaten: what the app writes', () => {
     const expected = applySkatteetatenPayslips(b.payslips ?? {}, plan, monthTotals(exp));
     imported(b);
     expect(b.payslips).toEqual(expected);
+  });
+
+  it('a job change month: adds the other employer\'s net to the payslip and to an income that was the old net', () => {
+    const b = fullFixture();
+    b.monthlyIncomes = { ...b.monthlyIncomes, '2026-06': 52000 };
+    const months = [
+      { period: '2026-06', employer: 'Firma A', gross: 78000, withheld: 26000, base: 78000, holidayPaid: 0 },
+      { period: '2026-06', employer: 'Firma B', gross: 30000, withheld: 9000, base: 0, holidayPaid: 0 },
+    ];
+    const changes = imported(b, file({ months }));
+    expect(b.payslips!['2026-06']).toMatchObject({ gross: 108000, tax: 35000, net: 73000 });
+    expect(b.monthlyIncomes['2026-06']).toBe(73000);
+    expect(changes.map((c) => c.field)).toContain('monthlyIncomes.2026-06');
   });
 
   it('leaves the tax card when the file has none', () => {

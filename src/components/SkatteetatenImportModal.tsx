@@ -10,7 +10,7 @@ import type { TaxCard } from '../lib/forskuddstrekk';
 import { isOutdatedBookmark } from '../lib/bookmarklet/link';
 import { bookmarkletSource, buildSkatteetatenBookmarklet, SKATTEETATEN_BOOKMARK_VERSION } from '../lib/skatteetaten/bookmarklet';
 import {
-  applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, SkatteetatenFormatError,
+  applySkatteetatenIncomes, applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, planSkatteetatenImport, SkatteetatenFormatError,
   type SkatteetatenExport,
 } from '../lib/skatteetaten/model';
 
@@ -33,7 +33,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
   initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null;
   initialError?: string | null;
 }) {
-  const { t, lang, payslips, taxCard, formatCurrencyShort, applySkatteetatenImport, dataReady } = useFinance();
+  const { t, lang, payslips, storedMonthlyIncomes, taxCard, formatCurrencyShort, applySkatteetatenImport, dataReady } = useFinance();
   const m = t.salaryPage.skatteetaten;
   const locale = intlLocale(lang);
 
@@ -107,6 +107,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
     if (!exp || !plan || !dataReady) return;
     applySkatteetatenImport({
       payslips: applySkatteetatenPayslips(payslips, plan, monthTotals(exp)),
+      monthlyIncomes: applySkatteetatenIncomes(storedMonthlyIncomes, plan),
       taxCard: plan.taxCard?.after ?? null,
       data: plan.data,
     });
@@ -225,6 +226,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
                     <th className="py-1.5 pr-2 font-semibold">{m.colFrom}</th>
                     <th className="py-1.5 pr-2 font-semibold text-right">{m.colGross}</th>
                     <th className="py-1.5 pr-2 font-semibold text-right">{m.colTax}</th>
+                    <th className="py-1.5 pr-2 font-semibold text-right">{m.colNet}</th>
                     <th className="py-1.5" />
                   </tr>
                 </thead>
@@ -241,6 +243,9 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
                       </td>
                       <td className="py-2 pr-2 text-right font-mono tabular-nums text-[var(--text-1)] whitespace-nowrap">
                         {figure(c.before?.tax, c.after.tax)}
+                      </td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums text-[var(--text-1)] whitespace-nowrap">
+                        {figure(c.before?.net, c.after.net)}
                       </td>
                       <td className="py-2 text-right">
                         {c.kind === 'new'
