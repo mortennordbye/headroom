@@ -162,7 +162,7 @@ const Layout: React.FC = () => {
       </a>
       {/* ─── Top nav ─────────────────────────── */}
       <header
-        className="sticky top-0 z-20 flex items-center justify-between gap-4 px-5 md:px-8 py-4 border-b"
+        className="sticky top-0 z-20 flex items-center justify-between gap-2 sm:gap-4 px-5 md:px-8 py-4 border-b"
         style={{ background: 'var(--bg)', borderColor: 'var(--rule)' }}
       >
         {/* Brand — ceiling/clearance mark (a ring bisected by a hairline) + serif wordmark */}
@@ -196,7 +196,7 @@ const Layout: React.FC = () => {
         </nav>
 
         {/* Right cluster: month picker (month-scoped pages) or static "as of today" marker */}
-        <div className="flex items-center gap-2 shrink-0 md:flex-1 md:min-w-0 md:justify-end">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 md:flex-1 md:min-w-0 md:justify-end">
           {/* Import reminders — on every screen size, since push is mostly a phone thing. */}
           <ReminderBell />
           {/* Setup guide — desktop header (mobile uses the "More" sheet entry to
@@ -256,7 +256,7 @@ const Layout: React.FC = () => {
                 >
                   <ChevronLeft size={15} strokeWidth={2} />
                 </button>
-                <div className="flex items-center gap-1.5 px-2 min-w-[104px] justify-center">
+                <div className="flex items-center gap-1.5 px-2 min-w-[96px] sm:min-w-[104px] justify-center">
                   {showProjectionControls ? (
                     <TrendingUp size={12} strokeWidth={2} style={{ color: statusColor }} aria-hidden />
                   ) : balanceReadOnly ? (
