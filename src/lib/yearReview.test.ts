@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { yearReview, availableReportYears, type YearReviewInput } from './yearReview';
+import { yearReview, availableReportYears, reviewMonthIncome, type YearReviewInput } from './yearReview';
 import type { DailyTransaction, FixedExpense, Saving } from '../context/FinanceContext';
 import { cashflowSavingsForMonth, type CashflowSavings } from './savingsMatch';
 import { cashflowRate, monthlyCashflow } from './monthlyCashflow';
@@ -252,5 +252,20 @@ describe('availableReportYears', () => {
       nowMonthKey: '2026-07',
     });
     expect(years).toEqual([2026, 2024, 2023, 2022]);
+  });
+});
+
+describe('reviewMonthIncome', () => {
+  const estimate = () => 30000;
+  it('uses the budget income for the month first', () => {
+    expect(reviewMonthIncome(41000, 45000, estimate)).toBe(41000);
+    expect(reviewMonthIncome(0, 45000, estimate)).toBe(0);
+  });
+  it('uses the payslip net when the month has no budget income', () => {
+    expect(reviewMonthIncome(undefined, 45000, estimate)).toBe(45000);
+  });
+  it('falls back to the estimate without a usable payslip', () => {
+    expect(reviewMonthIncome(undefined, undefined, estimate)).toBe(30000);
+    expect(reviewMonthIncome(undefined, NaN, estimate)).toBe(30000);
   });
 });

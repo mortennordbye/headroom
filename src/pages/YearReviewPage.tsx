@@ -5,7 +5,7 @@ import { useFinance } from '../context/FinanceContext';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { SummaryTile } from '../components/ui/SummaryTile';
-import { yearReview, availableReportYears } from '../lib/yearReview';
+import { yearReview, availableReportYears, reviewMonthIncome } from '../lib/yearReview';
 import { isCategoryKey, categoryMeta } from '../lib/categories';
 import { monthsBetween, yearOf, currentMonthKey } from '../lib/date';
 import { fixedExpensesForMonth } from '../lib/snapshots';
@@ -38,7 +38,7 @@ const YearReviewPage: React.FC = () => {
   const review = useMemo(() => {
     const incomeByMonth: Record<string, number> = {};
     for (const m of monthsBetween(`${year}-01`, `${year}-12`)) {
-      incomeByMonth[m] = monthlyIncomes[m] ?? derivedNetMonthlyFor(m);
+      incomeByMonth[m] = reviewMonthIncome(monthlyIncomes[m], payslips[m]?.net, () => derivedNetMonthlyFor(m));
     }
     // Each month is reconciled against its own fixed expenses and savings, as CashflowChart does.
     const savingsData = { savings, savingsTargetPercent, savingsMonthOverrides, balanceSnapshots, fixedExpenses, savingsAllocations, debts, housingMode, savingsAccounts: assets.savingsAccounts ?? [] };

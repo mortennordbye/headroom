@@ -1228,13 +1228,22 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(derive.queryTransactions(b, { kind: 'income' }).count).toBe(1);
   });
 
-  it('year review: months without an override use the salary-derived net, not the static income', () => {
+  it('year review: months without an override or payslip use the salary-derived net, not the static income', () => {
     const b = fullFixture();
     b.monthlyIncomes = {};
+    b.payslips = {};
     const r = derive.yearReviewSummary(b, 2026, MONTH);
     const net = derive.netMonthlyFor(b, '2026-01');
     expect(net).not.toBe(60000);
     expect(r.totalIncome).toBe(net * 6);
+  });
+
+  it('year review: a month with a payslip but no override uses the payslip net', () => {
+    const b = fullFixture();
+    b.monthlyIncomes = {};
+    b.payslips = { '2026-02': { gross: 70000, tax: 21000, net: 49000, base: 65000 } };
+    const r = derive.yearReviewSummary(b, 2026, MONTH);
+    expect(r.totalIncome).toBe(derive.netMonthlyFor(b, '2026-01') * 5 + 49000);
   });
 
   it('budget and year review measure a past month against its recorded fixed expenses', () => {

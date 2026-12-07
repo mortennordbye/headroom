@@ -47,7 +47,7 @@ import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { isOutlay, withoutOneOffs } from '../src/lib/segments';
 import { openOutlays, outlayAdjustedIncomes, outlayTotal } from '../src/lib/outlays';
-import { yearReview, availableReportYears } from '../src/lib/yearReview';
+import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
@@ -647,7 +647,7 @@ export function yearReviewSummary(
 
   const incomeByMonth: Record<string, number> = {};
   for (const m of monthsBetween(`${targetYear}-01`, `${targetYear}-12`)) {
-    incomeByMonth[m] = budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m);
+    incomeByMonth[m] = reviewMonthIncome(budgetIncomes(blob)[m], payslips[m]?.net, () => netMonthlyFor(blob, m));
   }
 
   const { fixedFor, fixedTotalFor, savings } = perMonthFixed(blob, monthKey);
