@@ -102,12 +102,33 @@ describe('restskattEstimate with the skattekort months', () => {
     delete slips['2026-12'];
     const r = restskattEstimate(slips, 2026, flatTax(0.3), card, '2027-01')!;
     expect(r.monthsFromCard).toBe(0);
+    expect(r.monthsUnpaid).toBe(1);
+    expect(r.monthsProjected).toBe(0);
     expect(r.projectedAnnualGross).toBe(11 * 60000);
   });
   it('projects linearly without a card, as before', () => {
     const r = restskattEstimate(year(11, () => slip(60000, 15000)), 2026, flatTax(0.3))!;
     expect(r.projectedAnnualWithholding).toBe(12 * 15000);
     expect(r.monthsFromCard).toBe(0);
+    expect(r.monthsProjected).toBe(1);
+  });
+  it('projects only the months after the a-melding without a card', () => {
+    // Import through October with no July: Nov and Dec take the payslip average.
+    const slips = year(10, () => slip(60000, 15000));
+    delete slips['2026-07'];
+    const r = restskattEstimate(slips, 2026, flatTax(0.3), null, '2026-10')!;
+    expect(r.monthsUnpaid).toBe(1);
+    expect(r.monthsProjected).toBe(2);
+    expect(r.projectedAnnualGross).toBe(11 * 60000);
+    expect(r.projectedAnnualWithholding).toBe(11 * 15000);
+  });
+  it('projects nothing without a card when the a-melding covers the year', () => {
+    const slips = year(12, () => slip(60000, 15000));
+    delete slips['2026-06'];
+    const r = restskattEstimate(slips, 2026, flatTax(0.3), null, '2026-12')!;
+    expect(r.monthsProjected).toBe(0);
+    expect(r.projectedAnnualGross).toBe(11 * 60000);
+    expect(r.projectedAnnualWithholding).toBe(11 * 15000);
   });
 });
 
