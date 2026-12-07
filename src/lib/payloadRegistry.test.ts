@@ -192,6 +192,7 @@ function fullPayload(): ExportPayload {
     region: 'generic',
     customTaxRatePct: 28,
     taxCard: { kind: 'table', table: '8130', year: 2026 },
+    skatteetaten: { importedAt: '2026-12-06', lastMonth: '2026-10', settlements: [{ year: 2025, income: 400000, withheld: 90000, assessedTax: 85000 }], prognosis: { year: 2026, income: 500000, tax: 120000 } },
     employerCostConfig: { ...DEFAULT_EMPLOYER_COST_CONFIG },
     billingConfig: { ...DEFAULT_BILLING_CONFIG },
     // Non-default on purpose, so a round trip is told apart from a reset.
@@ -249,15 +250,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 68 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(68);
+  it('registers exactly the 69 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(69);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (44) or preserve (24)', () => {
+  it('partitions every field into reset (45) or preserve (24)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(44);
+    expect(reset).toHaveLength(45);
     expect(preserve).toHaveLength(24);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([

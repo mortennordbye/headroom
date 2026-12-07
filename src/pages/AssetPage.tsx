@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useMemo, lazy, Suspense } from 'react';
 import {
   BarChart2,
   Percent,
@@ -61,6 +61,7 @@ import HoldingsCard from '../components/holdings/HoldingsCard';
 import { ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
 import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
 import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
+import { useImportHash } from '../hooks/useImportHash';
 import { privatePensionBalance } from '../lib/pension';
 
 interface ModalConfig {
@@ -123,19 +124,10 @@ const AssetPage: React.FC = () => {
   const [holdingsImport, setHoldingsImport] = useState<{ seq: number; initial?: HoldingsImport | null; error?: string | null } | null>(null);
   const openHoldingsImport = (v: { initial?: HoldingsImport | null; error?: string | null } = {}) =>
     setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
-  useEffect(() => {
-    const readHash = () => {
-      const hash = window.location.hash;
-      if (!hash.startsWith(`#${HOLDINGS_IMPORT_HASH}`)) return;
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-      const parsed = decodeNordnetLinkPayload(hash.slice(1 + HOLDINGS_IMPORT_HASH.length));
-      const v = parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError };
-      setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
-    };
-    readHash();
-    window.addEventListener('hashchange', readHash);
-    return () => window.removeEventListener('hashchange', readHash);
-  }, [t.holdings.modal.linkError, t.holdings.bookmarklet.changed]);
+  useImportHash(HOLDINGS_IMPORT_HASH, (encoded) => {
+    const parsed = decodeNordnetLinkPayload(encoded);
+    openHoldingsImport(parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError });
+  });
 
   // Time machine: when viewing a past month, render that month's snapshot (read-only).
   const hist = useBalanceHistory();
