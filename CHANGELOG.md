@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.39.1](https://github.com/mortennordbye/headroom/compare/v3.39.0...v3.39.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* use the payslip net in the year review when a month has no budget income ([#536](https://github.com/mortennordbye/headroom/issues/536)) ([a511015](https://github.com/mortennordbye/headroom/commit/a511015be38b75e34ee5743699057c324c8d1d89))
+
 ## [3.39.0](https://github.com/mortennordbye/headroom/compare/v3.38.0...v3.39.0) (2026-12-07)
 
 
