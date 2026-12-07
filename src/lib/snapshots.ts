@@ -22,18 +22,45 @@ export function nearestSnapshot(
 }
 
 /**
- * The fixed expenses a finished month recorded: a past month's captured copy,
- * else undefined (the current month is not over, and a future month or a past
- * month without a snapshot has no record). The envelope rollover chain
- * (`envelopeCarryIn`) reads only these, so it never carries room from a month
- * nobody recorded, and nothing carries into a month after the current one.
+ * A recorded month's fixed expenses with today's `match` and `category` for each
+ * expense that still exists. They say which bank rows pay the expense, not what
+ * the month cost, so a pattern fixed today also fixes the months recorded with
+ * the old one. Amounts and everything else stay as recorded. Returns `recorded`
+ * itself when nothing differs.
+ */
+function withLiveRules(recorded: FixedExpense[], live: FixedExpense[]): FixedExpense[] {
+  const byId = new Map(live.map((e) => [e.id, e]));
+  let changed = false;
+  const out = recorded.map((e) => {
+    const cur = byId.get(e.id);
+    if (!cur || (cur.match === e.match && cur.category === e.category)) return e;
+    changed = true;
+    const { match: _m, category: _c, ...rest } = e;
+    return {
+      ...rest,
+      ...(cur.match !== undefined ? { match: cur.match } : {}),
+      ...(cur.category !== undefined ? { category: cur.category } : {}),
+    };
+  });
+  return changed ? out : recorded;
+}
+
+/**
+ * The fixed expenses a finished month recorded: a past month's captured copy
+ * (with today's match rules, see `withLiveRules`), else undefined (the current
+ * month is not over, and a future month or a past month without a snapshot has
+ * no record). The envelope rollover chain (`envelopeCarryIn`) reads only these,
+ * so it never carries room from a month nobody recorded, and nothing carries
+ * into a month after the current one.
  */
 export function recordedFixedExpenses(
   snapshots: Record<string, BalanceSnapshot>,
   monthKey: string,
   nowKey: string,
+  live: FixedExpense[],
 ): FixedExpense[] | undefined {
-  return monthKey < nowKey ? snapshots[monthKey]?.fixedExpenses : undefined;
+  const recorded = monthKey < nowKey ? snapshots[monthKey]?.fixedExpenses : undefined;
+  return recorded && withLiveRules(recorded, live);
 }
 
 /**
@@ -62,8 +89,7 @@ export function fixedExpensesForMonth(
   monthKey: string,
   nowKey: string,
 ): FixedExpense[] {
-  const recorded = monthKey < nowKey ? snapshots[monthKey]?.fixedExpenses : undefined;
-  return recorded ?? live;
+  return recordedFixedExpenses(snapshots, monthKey, nowKey, live) ?? live;
 }
 
 /**

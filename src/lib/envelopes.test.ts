@@ -487,7 +487,7 @@ describe('envelope rollover (envelopeCarryIn)', () => {
 describe('envelope rollover with the real month records', () => {
   const mat = fe({ id: 'mat', name: 'Mat', amount: 6000, category: 'groceries', rollover: true });
   const snapshots = { '2026-06': { fixedExpenses: [mat] } } as unknown as Record<string, BalanceSnapshot>;
-  const recorded = (m: string) => recordedFixedExpenses(snapshots, m, '2026-07');
+  const recorded = (m: string) => recordedFixedExpenses(snapshots, m, '2026-07', []);
   const txs = [tx({ date: '2026-06-10', amount: 4000, category: 'groceries' }), tx({ date: '2026-07-03', amount: 1000, category: 'groceries' })];
 
   it('carries into the current month from the finished month before', () => {
