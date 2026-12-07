@@ -96,8 +96,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
 | `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
 | `get_recommendations` | Budget plan, savings-rate status, history-based insights |
-| `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change (`year` optional) |
-| `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
+| `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change, the year's tax settlement from the last Skatteetaten import (`year` optional) |
+| `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, Skatteetaten's forecast and import date, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
 | `get_salary_history` | The Salary page's history for every year: base, on-call, bonus, overtime and total; change against the year before with CPI next to it; hours a week and effective hourly. With `year`: that year's months, salary rows, bonuses, overtime and hours rows |
 | `list_payslips` | Every stored payslip, newest month first, with its expense refund lines (`reimbursements`, when stored) and the month's income override |
 | `get_pension` | OTP/IPS/PKB balances (with imported PKB positions), projection to retirement, retirement income (folketrygd, AFP, OTP, IPS) gross and net, replacement rate |
@@ -140,6 +140,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it), `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable), `remove_account_data` (`key`, `confirm: true`; an old account's rows and name) |
 | Holdings | `import_holdings` (Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
+| Skatteetaten | `import_skatteetaten` (the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
 | Residences | `add_residence`, `update_residence`, `delete_residence` |
 | Second home | `add_second_home_scenario`, `update_second_home_scenario`, `delete_second_home_scenario`, `update_borrowing_check` |
 | Templates | `add_transaction_template`, `update_transaction_template`, `delete_transaction_template` |

@@ -179,7 +179,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Annual review',
       description:
-        'Consolidated year-in-review for a calendar year: total income, tax paid, savings rate, top spending categories, and net-worth change. Saving (savings transfers and plan loan paydowns) is reported apart from spending, as in get_budget_summary\'s cashflow: `totalSpending` and each month\'s `expenses` leave it out, `totalSaved` and `saved` hold it, and `totalNet` / `net` is income minus spending minus saving. `savingsRate` is the share of income not spent, (income - spending) / income. Own-account transfers are netted out and the year is capped at the current month. Omit `year` for the most recent year with data; `availableYears` lists the choices.',
+        'Consolidated year-in-review for a calendar year: total income, tax paid, savings rate, top spending categories, and net-worth change. Saving (savings transfers and plan loan paydowns) is reported apart from spending, as in get_budget_summary\'s cashflow: `totalSpending` and each month\'s `expenses` leave it out, `totalSaved` and `saved` hold it, and `totalNet` / `net` is income minus spending minus saving. `savingsRate` is the share of income not spent, (income - spending) / income. Own-account transfers are netted out and the year is capped at the current month. Omit `year` for the most recent year with data; `availableYears` lists the choices. `taxSettlement` is the year\'s skatteoppgjør from the last Skatteetaten import: income, withheld, assessedTax and result (withheld − assessedTax; > 0 refund, < 0 restskatt, before interest), or null when not imported.',
       inputSchema: {
         year: z
           .number()
@@ -245,7 +245,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Salary & tax',
       description:
-        'Active jobs, gross annual, the full income-tax breakdown (with IPS, mortgage-interest and BSU deductions), marginal rate, derived vs effective net monthly income, the month\'s payslip, a restskatt (back-tax) estimate from this year\'s payslips, ' +
+        'Active jobs, gross annual, the full income-tax breakdown (with IPS, mortgage-interest and BSU deductions), marginal rate, derived vs effective net monthly income, the month\'s payslip, a restskatt (back-tax) estimate from this year\'s payslips, Skatteetaten\'s forecast behind the tax card (`skatteetatenPrognosis`: year, income, tax; null when not imported) and when it was imported (`skatteetatenImportedAt`), ' +
         'every job (`jobs`, past ones included: employer, role, start and end month, hours, on-call), salary history, this year\'s bonuses and overtime, all actual-hours rows (`hoursSnapshots`), the tax card (`taxCard`, null = none) and the payday (`payday`, 0 = unset). Rows without a jobId are unassigned. Ids here feed the salary write tools.',
       inputSchema: { month: yearMonth.optional().describe("'YYYY-MM'; defaults to the current month.") },
       annotations: { title: 'Salary & tax', ...readOnly },

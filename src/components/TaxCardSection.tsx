@@ -9,6 +9,7 @@ import { SectionLabel } from './ui/SectionLabel';
 import { FitText } from './ui/FitText';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { intlLocale } from '../i18n/locale';
+import { Button } from './ui/Button';
 
 type Mode = 'none' | 'table' | 'percent';
 
@@ -19,9 +20,10 @@ const draftFor = (card: TaxCard | null, locale: string): string =>
  * Skattekort editor + what it withholds month by month this year, and the
  * restskatt / refund that leaves against the modelled annual tax. Norwegian
  * region only. This year's budget income follows the same card
- * (`derivedNetMonthlyFor`).
+ * (`derivedNetMonthlyFor`). `onImport` shows the Skatteetaten import button
+ * in the header (the Salary page passes it when the restskatt card is hidden).
  */
-export function TaxCardSection() {
+export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const {
     t, lang, formatCurrency, taxCard, setTaxCard,
     salaries, jobs, bonuses, overtime, region, customTaxRatePct, pension, annualMortgageInterest,
@@ -110,9 +112,12 @@ export function TaxCardSection() {
 
   return (
     <Card padding="none" className="p-5 md:p-7 space-y-4">
-      <div className="pb-4 border-b border-[var(--border)]">
-        <SectionLabel>{sp.taxCardTitle}</SectionLabel>
-        <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{sp.taxCardDesc}</p>
+      <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
+        <div>
+          <SectionLabel>{sp.taxCardTitle}</SectionLabel>
+          <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{sp.taxCardDesc}</p>
+        </div>
+        {onImport && <Button variant="ghost" size="sm" className="shrink-0" onClick={onImport}>{sp.skatteetaten.importButton}</Button>}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

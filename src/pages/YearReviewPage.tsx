@@ -11,6 +11,7 @@ import { monthsBetween, yearOf, currentMonthKey } from '../lib/date';
 import { fixedExpensesForMonth } from '../lib/snapshots';
 import { cashflowSavingsForMonth } from '../lib/savingsMatch';
 import { dateFnsLocale } from '../i18n/locale';
+import TaxSettlementCard from '../components/TaxSettlementCard';
 
 const YearReviewPage: React.FC = () => {
   const {
@@ -208,6 +209,8 @@ const YearReviewPage: React.FC = () => {
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{ty.approxNote}</p>
         </>
       )}
+
+      <TaxSettlementCard year={year} />
     </div>
   );
 };

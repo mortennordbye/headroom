@@ -9,6 +9,7 @@ import {
   Plus,
   AlertTriangle,
   Info,
+  X,
 } from 'lucide-react';
 import {
   BarChart,
@@ -58,8 +59,15 @@ import { Card } from '../components/ui/Card';
 import { UndoToast } from '../components/ui/UndoToast';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
+import { Button } from '../components/ui/Button';
+import { parseSkatteetatenLink, prognosisIncomeGap, type SkatteetatenExport } from '../lib/skatteetaten/model';
+import { SKATTEETATEN_IMPORT_HASH } from '../lib/skatteetaten/bookmarklet';
+import { decodeLinkPayload } from '../lib/bookmarklet/link';
+import { useImportHash } from '../hooks/useImportHash';
+import { intlLocale } from '../i18n/locale';
 
 const MoneyFlowSankey = lazy(() => import('../components/charts/MoneyFlowSankey'));
+const SkatteetatenImportModal = lazy(() => import('../components/SkatteetatenImportModal'));
 
 const CHANGE_TYPE_COLOR: Record<SalaryChangeType, string> = {
   initial: 'var(--text-dim)',
@@ -102,6 +110,7 @@ const SalaryPage: React.FC = () => {
     wageStats, wageStatsStale, payslips,
     region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
+    lang, skatteetaten,
   } = useFinance();
   const reduced = useReducedMotion();
   const isGeneric = region === 'generic';
@@ -110,6 +119,19 @@ const SalaryPage: React.FC = () => {
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
   const [assignJobId, setAssignJobId] = useState('');
   const [undo, setUndo] = useState<{ message: string; onUndo: () => void } | null>(null);
+  // Skatteetaten import. The bookmark opens /salary#skatteetaten-import=…; read
+  // that once, drop it from the address, and open the review. `seq` changes on
+  // every open, so a second link while the window is open remounts it with the
+  // new data instead of keeping the old review.
+  const [skImport, setSkImport] = useState<{ seq: number; initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null } | null>(null);
+  const openSkImport = (v: { initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null } = {}) =>
+    setSkImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
+  useImportHash(SKATTEETATEN_IMPORT_HASH, (encoded) => {
+    const parsed = parseSkatteetatenLink(decodeLinkPayload(encoded));
+    const sk = t.salaryPage.skatteetaten;
+    openSkImport(parsed === 'changed' ? { error: sk.bookmarklet.changed } : parsed === 'outdated' ? { error: sk.linkOutdated } : parsed ? { initial: parsed } : { error: sk.linkError });
+  });
+  const [skNotice, setSkNotice] = useState<string | null>(null);
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
   const [timelineView, setTimelineView] = useState<'nominal' | 'real'>('nominal');
@@ -497,6 +519,24 @@ const SalaryPage: React.FC = () => {
     );
   }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
 
+  // Skatteetaten: where the payslips came from, and whether the skattekort's
+  // forecast income is far from this year's projection.
+  const locale = intlLocale(lang);
+  const skSource = skatteetaten ? (() => {
+    const [y, mo, d] = skatteetaten.importedAt.split('-').map(Number);
+    const date = new Date(y, mo - 1, d).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+    if (!skatteetaten.lastMonth) return t.salaryPage.skatteetaten.sourcePillNoMonth.replace('{date}', date);
+    const [ly, lm] = skatteetaten.lastMonth.split('-').map(Number);
+    const month = new Date(ly, lm - 1, 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+    return t.salaryPage.skatteetaten.sourcePill.replace('{month}', month).replace('{date}', date);
+  })() : null;
+  // Few months projected to a year swing on one bonus or holiday-pay month, so wait for four.
+  const skGap = restskatt && restskatt.monthsRecorded >= 4 ? prognosisIncomeGap(skatteetaten?.prognosis ?? null, restskatt.year, restskatt.projectedAnnualGross) : null;
+  const meterScale = restskatt
+    ? Math.max(restskatt.withheldToDate, restskatt.projectedAnnualWithholding, restskatt.expectedAnnualTax) * 1.1
+    : 0;
+  const meterPct = (v: number) => (meterScale > 0 ? Math.min(100, Math.max(0, (v / meterScale) * 100)) : 0);
+
   // No chip when CPI is unknown (SSB hasn't published the recent months): a
   // beats/loses-CPI claim needs a real CPI to compare against.
   const yoyChip = yoy && yoy.cpi != null ? yoy.salary - yoy.cpi : null;
@@ -769,6 +809,16 @@ const SalaryPage: React.FC = () => {
         </div>
       </Card>
 
+      {/* The live region stays mounted so screen readers announce the text when it appears. */}
+      <div role="status">
+        {skNotice && (
+          <div className="flex items-center gap-3 rounded-[6px] border px-4 py-2.5 text-[13px]" style={{ color: 'var(--positive)', background: 'var(--positive-bg)', borderColor: 'color-mix(in srgb, var(--positive) 30%, transparent)' }}>
+            <span className="flex-1">{skNotice}</span>
+            <button onClick={() => setSkNotice(null)} aria-label={t.dismiss} className="p-0.5 rounded-full hover:opacity-80"><X size={14} /></button>
+          </div>
+        )}
+      </div>
+
       {/* Restskatt early warning — withheld-to-date vs expected annual tax. */}
       {restskatt && (
         <Card padding="none" className="p-5 md:p-7 space-y-4">
@@ -777,9 +827,12 @@ const SalaryPage: React.FC = () => {
               <SectionLabel>{t.salaryPage.restskattTitle}</SectionLabel>
               <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.salaryPage.restskattDesc}</p>
             </div>
-            <span className="text-[10px] uppercase tracking-wider shrink-0" style={{ color: 'var(--text-3)' }}>
-              {t.salaryPage.restskattMonths.replace('{n}', String(restskatt.monthsRecorded))}
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
+                {t.salaryPage.restskattMonths.replace('{n}', String(restskatt.monthsRecorded))}
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => openSkImport()}>{t.salaryPage.skatteetaten.importButton}</Button>
+            </div>
           </div>
           <div
             className="text-[14px] font-semibold"
@@ -804,12 +857,40 @@ const SalaryPage: React.FC = () => {
               <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(restskatt.expectedAnnualTax))}</FitText>
             </div>
           </div>
+          {/* Meter: projected withholding (dark), withheld so far (light), expected tax (brass marker). */}
+          <div className="pb-4" aria-hidden="true">
+            <div className="relative h-2.5 rounded-full" style={{ background: 'var(--surface-4)' }}>
+              <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${meterPct(restskatt.projectedAnnualWithholding)}%`, background: 'var(--forest)' }} />
+              <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${meterPct(restskatt.withheldToDate)}%`, background: 'var(--forest-light)' }} />
+              <div className="absolute -top-1 -bottom-1 w-0.5" style={{ left: `${meterPct(restskatt.expectedAnnualTax)}%`, background: 'var(--brass)' }} />
+              <span
+                className="absolute top-full mt-1.5 -translate-x-1/2 text-[10px] font-mono whitespace-nowrap"
+                style={{ left: `${meterPct(restskatt.expectedAnnualTax)}%`, color: 'var(--text-3)' }}
+              >
+                {t.salaryPage.restskattExpected}
+              </span>
+            </div>
+          </div>
+          {(skSource || skGap) && (
+            <div className="flex flex-col items-start gap-2">
+              {skSource && (
+                <span className="inline-flex px-2 py-0.5 rounded-[6px] text-[11px] font-semibold" style={{ color: 'var(--positive)', background: 'var(--positive-bg)' }}>{skSource}</span>
+              )}
+              {skGap && (
+                <span className="inline-flex px-2 py-1 rounded-[6px] text-[11px] font-semibold" style={{ color: 'var(--warning)', background: 'var(--warning-bg)' }}>
+                  {t.salaryPage.skatteetaten.prognosisGap
+                    .replace('{prognosis}', formatCurrency(Math.round(skGap.prognosisIncome)))
+                    .replace('{projected}', formatCurrency(Math.round(skGap.projectedIncome)))}
+                </span>
+              )}
+            </div>
+          )}
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.salaryPage.restskattNote}</p>
         </Card>
       )}
 
       {/* Skattekort — monthly withholding from the user's tax table or percentage. */}
-      {!isGeneric && <TaxCardSection />}
+      {!isGeneric && <TaxCardSection onImport={restskatt ? undefined : () => openSkImport()} />}
 
       {/* Next salary review — forward-looking helper for negotiation moments. */}
       {!isGeneric && reviewContext && (
@@ -1384,6 +1465,17 @@ const SalaryPage: React.FC = () => {
       })()}
 
       {modal && <EditModal {...modal} onCancel={closeModal} />}
+      {skImport && (
+        <Suspense fallback={null}>
+          <SkatteetatenImportModal
+            key={skImport.seq}
+            onClose={() => setSkImport(null)}
+            onDone={setSkNotice}
+            initial={skImport.initial}
+            initialError={skImport.error}
+          />
+        </Suspense>
+      )}
       {confirm && <ConfirmModal {...confirm} onCancel={closeConfirm} />}
       {undo && (
         <UndoToast

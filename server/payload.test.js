@@ -30,6 +30,15 @@ describe('isValidFinancePayload', () => {
     for (const bad of ['true', 1, null]) expect(isValidFinancePayload(blob({ bsuUsed: bad }))).toBe(false);
   });
 
+  it('accepts skatteetaten as absent, null or an import with settlements, nothing else', () => {
+    const ok = { importedAt: '2026-12-06', lastMonth: '2026-10', settlements: [{ year: 2025, income: 1, withheld: 2, assessedTax: 1 }], prognosis: null };
+    expect(isValidFinancePayload({ ...blob(), skatteetaten: null })).toBe(true);
+    expect(isValidFinancePayload({ ...blob(), skatteetaten: ok })).toBe(true);
+    for (const bad of [[], 'x', { ...ok, settlements: {} }, { ...ok, settlements: [{ year: 2025, income: 'x', withheld: 0, assessedTax: 0 }] }]) {
+      expect(isValidFinancePayload({ ...blob(), skatteetaten: bad })).toBe(false);
+    }
+  });
+
   describe('assets.departedPaydowns (optional)', () => {
     const departed = (v) => isValidFinancePayload(blob({ departedPaydowns: v }));
 

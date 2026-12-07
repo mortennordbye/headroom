@@ -25,6 +25,7 @@ import { dedupeBankTransactions } from './bankDedup';
 import { migrateSavingsAccounts, migrateSnapshotSavings, partitionSavings, mergeStoredSavings } from './savingsMigration';
 import { sanitizeCoOwners, sanitizeSnapshotCoOwners } from './ownership';
 import { sanitizeTaxCard } from './forskuddstrekk';
+import { sanitizeSkatteetatenData } from './skatteetaten/model';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
@@ -276,6 +277,11 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     taxCard: {
       group: 'reset', demo: 'personal', default: null,
       read: (data) => (data.taxCard === undefined ? ABSENT : sanitizeTaxCard(data.taxCard)),
+    },
+    // `null` = nothing imported from Skatteetaten. A malformed value reads as null.
+    skatteetaten: {
+      group: 'reset', demo: 'personal', default: null,
+      read: (data) => (data.skatteetaten === undefined ? ABSENT : sanitizeSkatteetatenData(data.skatteetaten)),
     },
     // Migrate the pre-rename '/loan' path to '/bolig' so a hidden tab stays hidden.
     hiddenNavItems: {

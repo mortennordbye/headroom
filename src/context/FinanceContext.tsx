@@ -15,6 +15,7 @@ import type { ConservativeReason } from '../lib/calculations';
 import { computeEquityBreakdown } from '../lib/equity';
 import { rewriteSnapshotCoOwners } from '../lib/ownership';
 import type { TaxCard } from '../lib/forskuddstrekk';
+import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { holidayPayYear, type HolidayPayYear } from '../lib/feriepenger';
@@ -753,6 +754,10 @@ interface FinanceSettingsContextType {
   /** The user's skattekort (tax table or percentage), or null when not entered. */
   taxCard: TaxCard | null;
   setTaxCard: (c: TaxCard | null) => void;
+  /** What the last Skatteetaten import brought besides payslips (settlements, forecast), or null. */
+  skatteetaten: SkatteetatenData | null;
+  /** Apply a reviewed Skatteetaten import: payslips, tax card (when the file has one) and the import data, in one go. */
+  applySkatteetatenImport: (r: { payslips: Record<string, MonthlyPayslip>; taxCard: TaxCard | null; data: SkatteetatenData }) => void;
   /** Free-text notes about the user's plans / long-term goals (AI context). */
   aiContext: string;
   setAiContext: (v: string) => void;
@@ -1242,6 +1247,7 @@ export interface ExportPayload {
   region?: Region;
   customTaxRatePct?: number;
   taxCard?: TaxCard | null;
+  skatteetaten?: SkatteetatenData | null;
   employerCostConfig?: EmployerCostConfig;
   billingConfig?: BillingRateConfig;
   companyModel?: CompanyModel;
@@ -1401,6 +1407,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [region, setRegion] = useState<Region>('no');
   const [customTaxRatePct, setCustomTaxRatePct] = useState<number>(DEFAULT_TAX_RATES.customTaxRatePct);
   const [taxCard, setTaxCard] = useState<TaxCard | null>(null);
+  const [skatteetaten, setSkatteetaten] = useState<SkatteetatenData | null>(null);
   const [employerCostConfig, setEmployerCostConfig] = useState<EmployerCostConfig>(DEFAULT_EMPLOYER_COST_CONFIG);
   const [billingConfig, setBillingConfig] = useState<BillingRateConfig>(DEFAULT_BILLING_CONFIG);
   const [companyModel, setCompanyModel] = useState<CompanyModel>(DEFAULT_COMPANY_MODEL);
@@ -1520,7 +1527,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate, cashGrowthRate, cryptoGrowthRate,
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     jobs, salaries, bonuses, overtime, hoursSnapshots, goals, savingsAllocations,
-    region, customTaxRatePct, taxCard, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
+    region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
@@ -1530,7 +1537,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
     customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots,
-    goals, savingsAllocations, region, customTaxRatePct, taxCard, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
+    goals, savingsAllocations, region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
@@ -1569,7 +1576,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       customCurrencyRate: setCustomCurrencyRate, jobs: setJobs, salaries: setSalaries, bonuses: setBonuses,
       overtime: setOvertime, hoursSnapshots: setHoursSnapshots, goals: setGoals,
       savingsAllocations: setSavingsAllocations, region: setRegion,
-      customTaxRatePct: setCustomTaxRatePct, taxCard: setTaxCard, employerCostConfig: setEmployerCostConfig,
+      customTaxRatePct: setCustomTaxRatePct, taxCard: setTaxCard, skatteetaten: setSkatteetaten, employerCostConfig: setEmployerCostConfig,
       billingConfig: setBillingConfig, companyModel: setCompanyModel, holdings: setHoldings, hiddenNavItems: setHiddenNavItems,
       onboardingCompleted: setOnboardingCompleted, assumptionsNudgeDismissed: setAssumptionsNudgeDismissed,
       incomeReminderDismissedMonth: setIncomeReminderDismissedMonth,
@@ -2293,6 +2300,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const setPayslip = useCallback((key: string, data: MonthlyPayslip) => {
     setPayslips(prev => ({ ...prev, [key]: data }));
+  }, []);
+
+  // One reviewed Skatteetaten import. The caller computed the payslips from the
+  // plan (applySkatteetatenPayslips); a null card means the file had none or it
+  // was unchanged, so the stored card stays.
+  const applySkatteetatenImport = useCallback((r: { payslips: Record<string, MonthlyPayslip>; taxCard: TaxCard | null; data: SkatteetatenData }) => {
+    setPayslips(r.payslips);
+    if (r.taxCard) setTaxCard(r.taxCard);
+    setSkatteetaten(r.data);
   }, []);
 
   const removePayslip = useCallback((key: string) => {
@@ -3270,6 +3286,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     houseGrowthRate, setHouseGrowthRate,
     cashGrowthRate, setCashGrowthRate, cryptoGrowthRate, setCryptoGrowthRate,
     region, setRegion, customTaxRatePct, setCustomTaxRatePct, taxCard, setTaxCard,
+    skatteetaten, applySkatteetatenImport,
     aiContext, setAiContext,
     profile, updateProfile,
     capacityOverrides, setCapacityOverride,
@@ -3293,7 +3310,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }), [
     lang, t, displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     currentMonth, projectionIncludeGrowth, savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate,
-    cashGrowthRate, cryptoGrowthRate, region, customTaxRatePct, taxCard, aiContext, profile, updateProfile,
+    cashGrowthRate, cryptoGrowthRate, region, customTaxRatePct, taxCard, skatteetaten, applySkatteetatenImport, aiContext, profile, updateProfile,
     capacityOverrides, setCapacityOverride, employerSalaryOverride, setEmployerSalaryOverride,
     dismissedLinkSuggestions, dismissLinkSuggestion, dismissedRecurringSuggestions, dismissRecurringSuggestion,
     transferHintDismissed, dismissTransferHint, hiddenNavItems, toggleNavItem,

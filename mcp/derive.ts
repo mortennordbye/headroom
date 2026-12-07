@@ -64,6 +64,7 @@ import {
 import { restskattEstimate } from '../src/lib/restskatt';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
+import { skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
@@ -662,7 +663,8 @@ export function yearReviewSummary(
     currentNetWorth: netWorth(blob, monthKey),
     nowMonthKey: monthKey,
   });
-  return { availableYears: years, ...review };
+  // The year's skatteoppgjør from the last Skatteetaten import (null without one).
+  return { availableYears: years, ...review, taxSettlement: taxSettlementFor(blob, targetYear) };
 }
 
 export function debtAnalysis(
@@ -913,6 +915,8 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     restskatt: region === 'no'
       ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax)
       : null,
+    // Skatteetaten's forecast behind the tax card, and when it was imported (both null without an import).
+    ...skatteetatenSalaryFields(blob),
     // Every job, past ones included, so a jobId in the rows below always resolves.
     jobs: [...(blob.jobs ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate)),
     salaryHistory: [...(blob.salaries ?? [])].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),

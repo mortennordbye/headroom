@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { AlertTriangle, ArrowRight, Bookmark, ChevronRight, Download, Plus, Upload } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { ArrowRight, ChevronRight, Download, Plus } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useFinance } from '../../context/FinanceContext';
 import { dateFnsLocale } from '../../i18n/locale';
@@ -16,6 +16,8 @@ import {
   isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv,
 } from '../../lib/holdings/nordnetTransactions';
 import { BOOKMARK_VERSION, buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
+import { isOutdatedBookmark } from '../../lib/bookmarklet/link';
+import { BookmarkletInstructions, BookmarkletLink, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from '../import/BookmarkletParts';
 
 type Step = 'pick' | 'fetch' | 'review';
 type Method = 'link' | 'csv';
@@ -51,19 +53,10 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   }, [raw, holdings, picked]);
   const [fromCsv, setFromCsv] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
-  const [dragOver, setDragOver] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const bookmarkRef = useRef<HTMLAnchorElement>(null);
-
-  // React refuses `javascript:` URLs in JSX, so the bookmark's href is set on
-  // the DOM node. Dragging the link to the bookmarks bar copies this href.
   const bookmarklet = useMemo(
     () => buildNordnetBookmarklet(`${window.location.origin}/assets`, h.bookmarklet),
     [h.bookmarklet],
   );
-  useEffect(() => {
-    bookmarkRef.current?.setAttribute('href', bookmarklet);
-  }, [bookmarklet, step, method]);
 
   const readFiles = async (files: FileList | File[]) => {
     const list = [...files];
@@ -89,12 +82,6 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
     setStep('review');
   };
 
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    void readFiles(e.dataTransfer.files);
-  };
-
   const setTarget = (id: string, target: HoldingTarget) => setPicked(prev => ({ ...prev, [id]: target }));
 
   // One day for the preview and the apply, so a review left open past midnight
@@ -115,7 +102,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       // Per aksjesparekonto with unknown deposits: how its part was taken, and why.
       // A securities move is named as the cause; else (no or stale transactions)
       // a current bookmark or the transactions CSV is the way out.
-      const importAgain = !fromCsv && (imp?.bookmarkVersion ?? 0) < BOOKMARK_VERSION ? m.gainUnknownBookmark : m.gainUnknown;
+      const importAgain = !fromCsv && isOutdatedBookmark(imp?.bookmarkVersion, BOOKMARK_VERSION) ? m.gainUnknownBookmark : m.gainUnknown;
       const askNotes = (plan.unknownAsks ?? []).map(u => {
         const acc = imp?.accounts.find(a => a.id === u.id) ?? holdings.accounts.find(a => a.id === u.id) ?? { id: u.id, type: '' };
         const account = accountLabel(acc, m.accountFallback);
@@ -156,7 +143,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
   };
 
   const stepLabel = (n: number, title: string) => (
-    <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.step.replace('{n}', String(n))} · {title}</p>
+    <ImportStepLabel>{m.step.replace('{n}', String(n))} · {title}</ImportStepLabel>
   );
 
   const providerButton = (
@@ -210,35 +197,15 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
           />
 
           {method === 'link' ? (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.firstTime}</div>
-                <p className="text-[13px]" style={{ color: 'var(--text-2)' }}>{m.dragHint}</p>
-                {/* Draggable bookmark. A click inside Headroom does nothing but explain. */}
-                {/* eslint-disable-next-line jsx-a11y/anchor-is-valid -- href is set on the node (React blocks javascript: URLs) */}
-                <a
-                  ref={bookmarkRef}
-                  href="#"
-                  draggable
-                  onClick={(e) => { e.preventDefault(); setError(m.dragNotClick); }}
-                  title={m.dragNotClick}
-                  className="inline-flex items-center gap-2 h-8 px-4 rounded-full text-[12px] font-semibold cursor-grab select-none"
-                  style={{ background: 'var(--brass)', color: 'var(--bg-page)', boxShadow: '0 0 0 4px color-mix(in srgb, var(--brass) 20%, transparent)' }}
-                >
-                  <Bookmark size={13} /> {m.bookmarkName}
-                </a>
-              </div>
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{m.everyTime}</div>
-                <ol className="list-decimal pl-5 space-y-1.5 text-[13px]" style={{ color: 'var(--text-2)' }}>
-                  <li>{m.linkStep1}</li>
-                  <li>{m.linkStep2}</li>
-                  <li>{m.linkStep3}</li>
-                </ol>
-              </div>
-              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>{m.linkPrivacy}</p>
-              <p className="text-[11px]" style={{ color: 'var(--text-2)' }}>{m.linkFallback}</p>
-            </div>
+            <BookmarkletInstructions
+              firstTime={m.firstTime}
+              dragHint={m.dragHint}
+              link={<BookmarkletLink href={bookmarklet} label={m.bookmarkName} hint={m.dragNotClick} onClickHint={() => setError(m.dragNotClick)} />}
+              everyTime={m.everyTime}
+              steps={[m.linkStep1, m.linkStep2, m.linkStep3]}
+              privacy={m.linkPrivacy}
+              fallback={m.linkFallback}
+            />
           ) : (
             <div className="space-y-4">
               <ol className="list-decimal pl-5 space-y-1.5 text-[13px]" style={{ color: 'var(--text-2)' }}>
@@ -247,20 +214,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
                 <li>{m.csvStep3}</li>
                 <li>{m.csvStep4}</li>
               </ol>
-              <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" multiple className="hidden" onChange={(e) => { if (e.target.files) void readFiles(e.target.files); e.target.value = ''; }} />
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={onDrop}
-                className="w-full flex flex-col items-center gap-1 py-6 rounded-[8px] border border-dashed transition-colors"
-                style={{ borderColor: dragOver ? 'var(--accent)' : 'var(--brass-dim)', background: dragOver ? 'var(--accent-bg)' : 'transparent' }}
-              >
-                <Upload size={16} className="text-[var(--text-2)]" />
-                <span className="text-[13px] font-semibold text-[var(--text-1)]">{m.dropFiles}</span>
-                <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{m.dropSub}</span>
-              </button>
+              <FileDropZone accept=".csv,text/csv,text/plain" multiple title={m.dropFiles} sub={m.dropSub} onFiles={(files) => void readFiles(files)} />
               <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{m.filesLocal}</p>
             </div>
           )}
@@ -276,14 +230,8 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       {step === 'review' && imp && (
         <>
           {stepLabel(3, imp.accounts.length > 0 ? `${m.reviewTitle} · ${m.accountsRead.replace('{n}', String(imp.accounts.length))}` : m.reviewTitle)}
-          {!fromCsv && (imp.bookmarkVersion ?? 0) < BOOKMARK_VERSION && (
-            <div className="flex items-center gap-2 border bg-[var(--warning-bg)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] rounded-[6px] px-3 py-2.5 text-[12px] text-[var(--warning)]">
-              <AlertTriangle size={14} className="shrink-0" aria-hidden />
-              <p className="flex-1 font-medium">{m.bookmarkOutdated}</p>
-              <button type="button" onClick={() => { setMethod('link'); setStep('fetch'); }} className="underline underline-offset-2 font-semibold">
-                {m.bookmarkRenew}
-              </button>
-            </div>
+          {!fromCsv && isOutdatedBookmark(imp.bookmarkVersion, BOOKMARK_VERSION) && (
+            <OutdatedBookmarkNotice text={m.bookmarkOutdated} action={m.bookmarkRenew} onRenew={() => { setMethod('link'); setStep('fetch'); }} />
           )}
           {fromCsv && imp.accounts.length > 0 && <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{m.csvTypeHint}</p>}
           <div className="space-y-2">
