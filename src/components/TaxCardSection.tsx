@@ -1,8 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
-import { calcTaxByRegion } from '../lib/norwegianTax';
-import { parseTableNumber, withholdingByMonth, holidayPayInMonth, trekkYear, type TaxCard, type PayPeriod } from '../lib/forskuddstrekk';
-import { restskattStatus } from '../lib/restskatt';
+import { useFinance } from '../context/FinanceContext';
+import { parseTableNumber, trekkYear, type TaxCard, type PayPeriod } from '../lib/forskuddstrekk';
+import { taxCardYearMonths } from '../lib/taxCardYear';
 import { parseLocaleNumber } from '../lib/validators';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
@@ -17,8 +16,9 @@ const draftFor = (card: TaxCard | null, locale: string): string =>
   card?.kind === 'table' ? card.table : card?.kind === 'percent' ? card.pct.toLocaleString(locale) : '';
 
 /**
- * Skattekort editor + what it withholds month by month this year, and the
- * restskatt / refund that leaves against the modelled annual tax. Norwegian
+ * Skattekort editor + what is withheld month by month this year: a month with
+ * a payslip shows what was really withheld, the others what the card would
+ * withhold. The year's result is the restskatt card's (same months). Norwegian
  * region only. This year's budget income follows the same card
  * (`derivedNetMonthlyFor`). `onImport` shows the Skatteetaten import button
  * in the header (the Salary page passes it when the restskatt card is hidden).
@@ -26,8 +26,7 @@ const draftFor = (card: TaxCard | null, locale: string): string =>
 export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const {
     t, lang, formatCurrency, taxCard, setTaxCard,
-    salaries, jobs, bonuses, overtime, region, customTaxRatePct, pension, annualMortgageInterest,
-    bsuTaxCredit, holidayPayFor,
+    salaries, jobs, bonuses, overtime, holidayPayFor, payslips,
   } = useFinance();
   const sp = t.salaryPage;
   const inputId = useId();
@@ -77,35 +76,16 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const noSalary = taxCard != null && !stale && salaries.length === 0;
   const summary = useMemo(() => {
     if (!taxCard || taxCard.year !== year) return null;
-    const key = (m: number) => `${year}-${String(m).padStart(2, '0')}`;
-    const grossFor = (m: number) => calcActiveGrossAnnual(salaries, jobs, key(m)) / 12;
-    // Every bonus and overtime payout dated this year, in the month it lands.
-    const extraFor = (m: number) =>
-      bonuses.reduce((s, b) => (b.date.startsWith(key(m)) ? s + b.amount : s), 0) +
-      overtime.reduce((s, o) => (o.date.startsWith(key(m)) ? s + o.amount : s), 0);
-    // Holiday pay lands in June (payout less the fratrekk) and in any exit month,
-    // withheld or not by `holidayPayWithheld`. A negative June part lowers June's pay.
-    const hp = holidayPayFor(year);
-    const surplus = hp?.surplus ?? 0;
-    const juneAmount = hp ? hp.junePay - hp.juneDeduction : 0;
-    const holiday = (m: number) => holidayPayInMonth(taxCard, key(m), juneAmount, hp?.exitPayouts ?? []);
-    const payFor = (m: number) => grossFor(m) + Math.min(0, holiday(m).withheld);
-    const months = withholdingByMonth(
-      taxCard, payFor, (m) => extraFor(m) + Math.max(0, holiday(m).withheld), taxCard.year,
-    );
-    const yearGross = Array.from({ length: 12 }, (_, i) => grossFor(i + 1) + extraFor(i + 1)).reduce((s, g) => s + g, 0) + surplus;
-    if (!(yearGross > 0)) return null;
-    const yearWithheld = months.reduce((s, v) => s + v, 0);
-    const expectedTax = calcTaxByRegion(yearGross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit).totalTax;
-    const gap = expectedTax - yearWithheld;
-    const thisGross = grossFor(currentMonth) + extraFor(currentMonth) + holiday(currentMonth).gross;
-    return {
-      months, yearWithheld, expectedTax, gap,
-      status: restskattStatus(gap, expectedTax),
-      thisWithheld: months[currentMonth - 1],
-      thisNet: thisGross - months[currentMonth - 1],
-    };
-  }, [taxCard, salaries, jobs, bonuses, overtime, year, currentMonth, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, holidayPayFor]);
+    const card = taxCardYearMonths({ card: taxCard, salaries, jobs, bonuses, overtime, holiday: holidayPayFor(year) });
+    if (!card.some((c) => c.gross > 0)) return null;
+    const slipFor = (i: number) => payslips[`${year}-${String(i + 1).padStart(2, '0')}`];
+    const months = card.map((c, i) => {
+      const slip = slipFor(i);
+      return slip ? { withheld: slip.tax, net: slip.net, fromCard: false } : { withheld: c.withheld, net: c.gross - c.withheld, fromCard: true };
+    });
+    const now = months[currentMonth - 1];
+    return { months, thisWithheld: now.withheld, thisNet: now.net };
+  }, [taxCard, salaries, jobs, bonuses, overtime, year, currentMonth, holidayPayFor, payslips]);
 
   const evenSpread = taxCard?.kind === 'percent' || (taxCard?.kind === 'table' && parseTableNumber(taxCard.table)?.twelveMonths);
   const monthLabel = (i: number) => new Date(year, i, 1).toLocaleString(locale, { month: 'short' });
@@ -171,47 +151,37 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
 
       {summary && taxCard?.kind === mode && (
         <>
-          <div
-            className="text-[14px] font-semibold"
-            style={{ color: summary.status === 'restskatt' ? 'var(--warning)' : summary.status === 'refund' ? 'var(--positive)' : 'var(--text-2)' }}
-          >
-            {(summary.status === 'restskatt' ? sp.restskattRestskatt
-              : summary.status === 'refund' ? sp.restskattRefund
-              : sp.restskattOnTrack)
-              .replace('{amount}', formatCurrency(Math.round(Math.abs(summary.gap))))}
-          </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[13px]">
+          <div className="grid grid-cols-2 gap-3 text-[13px]">
             <div className="min-w-0">
               <SectionLabel className="mb-1">{sp.taxCardThisMonth}</SectionLabel>
-              <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(summary.thisWithheld)}</FitText>
+              <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(summary.thisWithheld))}</FitText>
             </div>
             <div className="min-w-0">
               <SectionLabel className="mb-1">{sp.taxCardNetThisMonth}</SectionLabel>
               <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(summary.thisNet))}</FitText>
             </div>
-            <div className="min-w-0">
-              <SectionLabel className="mb-1">{sp.taxCardYearWithheld}</SectionLabel>
-              <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(summary.yearWithheld)}</FitText>
-            </div>
-            <div className="min-w-0">
-              <SectionLabel className="mb-1">{sp.restskattExpected}</SectionLabel>
-              <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(summary.expectedTax))}</FitText>
-            </div>
           </div>
           <ol className="grid grid-cols-4 md:grid-cols-12 gap-2">
-            {summary.months.map((v, i) => (
+            {summary.months.map((m, i) => (
               <li
                 key={i}
                 className="min-w-0 rounded-[6px] border px-2 py-1.5"
-                style={{ borderColor: i === currentMonth - 1 ? 'var(--accent)' : 'var(--border)' }}
+                style={{
+                  borderColor: i === currentMonth - 1 ? 'var(--accent)' : m.fromCard ? 'var(--warning)' : 'var(--border)',
+                  borderStyle: m.fromCard ? 'dashed' : 'solid',
+                }}
               >
                 <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>{monthLabel(i)}</div>
-                <FitText className="font-mono text-[12px] text-[var(--text-1)]">{formatCurrency(v)}</FitText>
+                <FitText className="font-mono text-[12px] text-[var(--text-1)]">{formatCurrency(Math.round(m.withheld))}</FitText>
               </li>
             ))}
           </ol>
+          <div className="flex flex-wrap gap-4 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-3 h-3 rounded-[3px] border border-solid" style={{ borderColor: 'var(--border)' }} />{sp.taxCardLegendPaid}</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-3 h-3 rounded-[3px] border border-dashed" style={{ borderColor: 'var(--warning)' }} />{sp.taxCardLegendCard}</span>
+          </div>
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-            {evenSpread ? sp.taxCardNoteEven : sp.taxCardNoteSplit.replace('{year}', String(trekkYear()))} {sp.taxCardBudgetNote}
+            {sp.taxCardPayslipNote} {evenSpread ? sp.taxCardNoteEven : sp.taxCardNoteSplit.replace('{year}', String(trekkYear()))} {sp.taxCardBudgetNote}
           </p>
         </>
       )}
