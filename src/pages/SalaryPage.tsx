@@ -511,7 +511,9 @@ const SalaryPage: React.FC = () => {
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected
   // from this year's payslips. Norwegian model only — "restskatt" is a Norwegian
   // concept and the tax fn already carries region + deductions.
-  // With this year's skattekort, the months without a payslip come from the card.
+  // With this year's skattekort, the months without a payslip come from the card,
+  // except months the Skatteetaten import's a-melding already covers.
+  const ameldingThrough = skatteetaten?.lastMonth ?? null;
   const restskatt = useMemo(() => {
     if (isGeneric) return null;
     const year = yearOf(currentMonthKey);
@@ -523,8 +525,9 @@ const SalaryPage: React.FC = () => {
       year,
       (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit).totalTax,
       cardMonths,
+      ameldingThrough,
     );
-  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor]);
+  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
 
   // Skatteetaten: where the payslips came from, and whether the skattekort's
   // forecast income is far from this year's projection.
@@ -895,7 +898,7 @@ const SalaryPage: React.FC = () => {
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
             {restskatt.monthsFromCard > 0
               ? t.salaryPage.restskattNoteCard
-                .replace('{slips}', String(12 - restskatt.monthsFromCard))
+                .replace('{slips}', String(restskatt.monthsRecorded))
                 .replace('{card}', String(restskatt.monthsFromCard))
                 .replace('{gross}', formatCurrency(Math.round(restskatt.projectedAnnualGross)))
               : t.salaryPage.restskattNote}

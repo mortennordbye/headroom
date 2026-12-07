@@ -81,6 +81,11 @@ export function taxSettlementFor(blob: ExportPayload, year: number) {
     : null;
 }
 
+/** The newest a-melding month the last import covers ('YYYY-MM'), or null. */
+export function ameldingThrough(blob: ExportPayload): string | null {
+  return sanitizeSkatteetatenData(blob.skatteetaten)?.lastMonth ?? null;
+}
+
 /** Skatteetaten's forecast behind the tax card and when it was imported, for get_salary_and_tax. */
 export function skatteetatenSalaryFields(blob: ExportPayload) {
   const data = sanitizeSkatteetatenData(blob.skatteetaten);
