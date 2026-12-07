@@ -1536,6 +1536,7 @@ export const translations = {
       restskattMonths: '{n} mnd registrert',
       restskattNote: 'Grovt anslag: årsinntekten er fremskrevet lineært fra registrerte lønnsslipper. Junitrekk (feriepenger) og desembertrekk er ikke modellert, så tallet kan endre seg.',
       restskattNoteCard: '{slips} måneder fra lønnsslipper, {card} fra skattekortet. Inntekt i år: {gross}. Et anslag, ikke et skatteoppgjør.',
+      restskattNoteCardUnpaid: '{slips} måneder fra lønnsslipper, {none} uten lønn ifølge a-meldingen, {card} fra skattekortet. Inntekt i år: {gross}. Et anslag, ikke et skatteoppgjør.',
       skatteetaten: {
         importButton: 'Importer fra Skatteetaten',
         title: 'Importer fra Skatteetaten',
@@ -4731,6 +4732,7 @@ export const translations = {
       restskattMonths: '{n} mo recorded',
       restskattNote: 'Rough estimate: annual income is projected linearly from recorded payslips. June (holiday pay) and December withholding aren’t modeled, so the figure may shift.',
       restskattNoteCard: '{slips} months from payslips, {card} from the tax card. Income this year: {gross}. An estimate, not a tax settlement.',
+      restskattNoteCardUnpaid: '{slips} months from payslips, {none} without pay according to the a-melding, {card} from the tax card. Income this year: {gross}. An estimate, not a tax settlement.',
       skatteetaten: {
         importButton: 'Import from Skatteetaten',
         title: 'Import from Skatteetaten',
