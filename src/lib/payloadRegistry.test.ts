@@ -224,6 +224,11 @@ function fullPayload(): ExportPayload {
     incomeReminderDismissedMonth: '2026-01',
     conservativeNudgeDismissedMonth: '2026-01',
     payday: 25,
+    reminders: {
+      items: { payslip: { on: true, when: 'monthDay', n: 22, time: '08:30', repeat: true } },
+      snoozedUntil: { holdings: '2026-02-02' },
+      skipped: { skatteetaten: '2026-01-10' },
+    },
     aiContext: 'Go independent in ~3 years.',
     profile: { name: 'Alex Doe', birthDate: '1990-05-01' },
     // Non-null overrides on purpose: `null` is the default, so a null here would
@@ -250,15 +255,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 69 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(69);
+  it('registers exactly the 70 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(70);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (45) or preserve (24)', () => {
+  it('partitions every field into reset (46) or preserve (24)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(45);
+    expect(reset).toHaveLength(46);
     expect(preserve).toHaveLength(24);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([

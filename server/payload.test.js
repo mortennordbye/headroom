@@ -19,6 +19,13 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);
   });
 
+  it('accepts reminders as absent or an object of objects, nothing else', () => {
+    expect(isValidFinancePayload({ ...blob(), reminders: { items: {}, snoozedUntil: {}, skipped: {} } })).toBe(true);
+    for (const bad of [null, [], 'x', { items: [] }, { skipped: 'x' }]) {
+      expect(isValidFinancePayload({ ...blob(), reminders: bad })).toBe(false);
+    }
+  });
+
   it('accepts a row marked as not a transfer', () => {
     const rows = [{ id: 'a', date: '2026-11-24', description: 'Overføring', amount: 400, segment: 'notTransfer' }];
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);

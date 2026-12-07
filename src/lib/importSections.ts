@@ -36,7 +36,7 @@ export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
     'cashGrowthRate', 'cryptoGrowthRate', 'displayCurrency', 'nokToUsd',
     'customCurrencyCode', 'customCurrencyRate', 'region', 'customTaxRatePct',
     'hiddenNavItems', 'onboardingCompleted', 'assumptionsNudgeDismissed',
-    'incomeReminderDismissedMonth', 'conservativeNudgeDismissedMonth', 'payday', 'aiContext', 'profile',
+    'incomeReminderDismissedMonth', 'conservativeNudgeDismissedMonth', 'payday', 'reminders', 'aiContext', 'profile',
     'capacityOverrides', 'employerSalaryOverride',
     'dismissedLinkSuggestions', 'dismissedRecurringSuggestions', 'transferHintDismissed',
     'automationEnabled', 'projectionIncludeGrowth',

@@ -17,6 +17,7 @@ import { rewriteSnapshotCoOwners } from '../lib/ownership';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
+import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId, type ReminderSetting } from '../lib/reminders';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { holidayPayYear, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
@@ -801,6 +802,14 @@ interface FinanceSettingsContextType {
    *  day, so the month isn't judged before the paycheck has arrived. */
   payday: number;
   setPayday: (day: number) => void;
+  /** Import reminder settings: per reminder schedule, plus snooze and skip. */
+  reminders: RemindersState;
+  /** Change one reminder's settings. */
+  setReminderSetting: (id: ReminderId, setting: ReminderSetting) => void;
+  /** "Senere": hide a reminder until the given day ('YYYY-MM-DD'). */
+  snoozeReminder: (id: ReminderId, untilDay: string) => void;
+  /** Skip a reminder's current period; it shows again at the next trigger. */
+  skipReminder: (id: ReminderId, period: string) => void;
   formatCurrency: (val: number) => string;
   formatCurrencyShort: (val: number) => string;
   restoreGrowthRateDefaults: () => void;
@@ -1260,6 +1269,8 @@ export interface ExportPayload {
   conservativeNudgeDismissedMonth?: string;
   savingsMonthOverrides?: Record<string, number>;
   payday?: number;
+  /** Import reminder settings (src/lib/reminders). */
+  reminders?: RemindersState;
   /** Free-text context the user (or an AI assistant) keeps about their plans and
    *  long-term goals — e.g. "want to start my own company in ~3 years". Purely
    *  narrative; not used in any calculation, exposed to the MCP server for context. */
@@ -1417,6 +1428,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [incomeReminderDismissedMonth, setIncomeReminderDismissedMonth] = useState('');
   const [conservativeNudgeDismissedMonth, setConservativeNudgeDismissedMonth] = useState('');
   const [payday, setPayday] = useState<number>(0);
+  const [reminders, setReminders] = useState<RemindersState>(EMPTY_REMINDERS);
   const [aiContext, setAiContext] = useState('');
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE);
   const [capacityOverrides, setCapacityOverrides] = useState<CapacityOverrides>(DEFAULT_CAPACITY_OVERRIDES);
@@ -1528,7 +1540,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     jobs, salaries, bonuses, overtime, hoursSnapshots, goals, savingsAllocations,
     region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
-    assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, aiContext, profile,
+    assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
     projectionIncludeGrowth,
@@ -1538,7 +1550,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
     customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots,
     goals, savingsAllocations, region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
-    assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, aiContext, profile,
+    assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
     projectionIncludeGrowth]);
@@ -1581,7 +1593,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       onboardingCompleted: setOnboardingCompleted, assumptionsNudgeDismissed: setAssumptionsNudgeDismissed,
       incomeReminderDismissedMonth: setIncomeReminderDismissedMonth,
       conservativeNudgeDismissedMonth: setConservativeNudgeDismissedMonth,
-      savingsMonthOverrides: setSavingsMonthOverrides, payday: setPayday,
+      savingsMonthOverrides: setSavingsMonthOverrides, payday: setPayday, reminders: setReminders,
       aiContext: setAiContext, profile: setProfile,
       capacityOverrides: setCapacityOverrides, employerSalaryOverride: setEmployerSalaryOverride,
       dismissedLinkSuggestions: setDismissedLinkSuggestions,
@@ -2696,6 +2708,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const dismissIncomeReminder = useCallback((monthKey: string) => setIncomeReminderDismissedMonth(monthKey), []);
   const dismissConservativeNudge = useCallback((monthKey: string) => setConservativeNudgeDismissedMonth(monthKey), []);
+  const setReminderSetting = useCallback((id: ReminderId, setting: ReminderSetting) =>
+    setReminders(prev => ({ ...prev, items: { ...prev.items, [id]: normalizeSetting(id, setting) } })), []);
+  const snoozeReminder = useCallback((id: ReminderId, untilDay: string) =>
+    setReminders(prev => ({ ...prev, snoozedUntil: { ...prev.snoozedUntil, [id]: untilDay } })), []);
+  const skipReminder = useCallback((id: ReminderId, period: string) =>
+    setReminders(prev => ({ ...prev, skipped: { ...prev.skipped, [id]: period } })), []);
   const restoreDismissedTips = useCallback(() => {
     setAssumptionsNudgeDismissed(false);
     setIncomeReminderDismissedMonth('');
@@ -3300,6 +3318,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     conservativeNudgeDismissedMonth, dismissConservativeNudge,
     restoreDismissedTips,
     payday, setPayday,
+    reminders, setReminderSetting, snoozeReminder, skipReminder,
     formatCurrency, formatCurrencyShort,
     restoreGrowthRateDefaults, restoreCustomTaxRateDefault,
     demoMode, toggleDemoMode, demoLocked, resetDemo,
@@ -3319,6 +3338,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     conservativeNudgeDismissedMonth, dismissConservativeNudge,
     restoreDismissedTips,
     payday, setPayday,
+    reminders, setReminderSetting, snoozeReminder, skipReminder,
     formatCurrency, formatCurrencyShort, restoreGrowthRateDefaults, restoreCustomTaxRateDefault,
     demoMode, toggleDemoMode, demoLocked, resetDemo,
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,

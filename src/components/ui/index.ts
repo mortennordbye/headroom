@@ -11,4 +11,4 @@ export { FitText } from './FitText';
 export { NumberRow } from './NumberRow';
 export { SliderRow } from './SliderRow';
 export { SegmentedControl } from './SegmentedControl';
-export { ToggleRow } from './ToggleRow';
+export { ToggleRow, Switch } from './ToggleRow';
