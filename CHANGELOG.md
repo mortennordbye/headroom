@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.2](https://github.com/mortennordbye/headroom/compare/v3.41.1...v3.41.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* read today's match rules for the fixed expenses of recorded months ([#547](https://github.com/mortennordbye/headroom/issues/547)) ([7c02b11](https://github.com/mortennordbye/headroom/commit/7c02b112112d320df00f1dcb70ea359d38a3de50))
+
 ## [3.41.1](https://github.com/mortennordbye/headroom/compare/v3.41.0...v3.41.1) (2026-12-07)
 
 
