@@ -65,3 +65,46 @@ describe('restskattStatus', () => {
     expect(restskattStatus(6001, 200000)).toBe('restskatt');
   });
 });
+
+describe('restskattEstimate with the skattekort months', () => {
+  // A year of 50k a month; the card withholds 21.5k a month, half (10.75k) in December.
+  const card = Array.from({ length: 12 }, (_, i) => ({ gross: 50000, withheld: i === 11 ? 10750 : 21500 }));
+  const year = (n: number, slipFor: (m: number) => MonthlyPayslip) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`2026-${String(i + 1).padStart(2, '0')}`, slipFor(i + 1)]));
+
+  it('counts the real payslip months and the card only for the rest', () => {
+    // Jan–Nov paid 60k and withheld 15k each; December comes from the card.
+    const r = restskattEstimate(year(11, () => slip(60000, 15000)), 2026, flatTax(0.3), card)!;
+    expect(r.projectedAnnualGross).toBe(11 * 60000 + 50000);
+    expect(r.projectedAnnualWithholding).toBe(11 * 15000 + 10750);
+    expect(r.remainingWithholding).toBe(10750);
+    expect(r.monthsFromCard).toBe(1);
+    expect(r.expectedAnnualTax).toBe((11 * 60000 + 50000) * 0.3);
+  });
+  it('uses the card for a missing month in the middle of the year too', () => {
+    const slips = year(11, () => slip(60000, 15000));
+    delete slips['2026-03'];
+    const r = restskattEstimate(slips, 2026, flatTax(0.3), card)!;
+    expect(r.monthsFromCard).toBe(2);
+    expect(r.projectedAnnualWithholding).toBe(10 * 15000 + 21500 + 10750);
+  });
+  it('projects linearly without a card, as before', () => {
+    const r = restskattEstimate(year(11, () => slip(60000, 15000)), 2026, flatTax(0.3))!;
+    expect(r.projectedAnnualWithholding).toBe(12 * 15000);
+    expect(r.monthsFromCard).toBe(0);
+  });
+});
+
+describe('restskattEstimate on the card alone', () => {
+  it('needs no payslip when the card covers the year', () => {
+    const card = Array.from({ length: 12 }, () => ({ gross: 50000, withheld: 20000 }));
+    const r = restskattEstimate({}, 2026, flatTax(0.3), card)!;
+    expect(r.monthsRecorded).toBe(0);
+    expect(r.monthsFromCard).toBe(12);
+    expect(r.gap).toBe(600000 * 0.3 - 240000);
+  });
+  it('gives nothing for a card year with no gross', () => {
+    const card = Array.from({ length: 12 }, () => ({ gross: 0, withheld: 0 }));
+    expect(restskattEstimate({}, 2026, flatTax(0.3), card)).toBeNull();
+  });
+});

@@ -49,6 +49,7 @@ import RecordEventModal, { type RecordEditTarget, type RecordType } from '../com
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { calcTaxByRegion, calcMarginalTaxRate } from '../lib/norwegianTax';
 import { restskattEstimate } from '../lib/restskatt';
+import { taxCardYearMonths } from '../lib/taxCardYear';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
@@ -110,7 +111,7 @@ const SalaryPage: React.FC = () => {
     wageStats, wageStatsStale, payslips,
     region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
-    lang, skatteetaten,
+    lang, skatteetaten, taxCard,
   } = useFinance();
   const reduced = useReducedMotion();
   const isGeneric = region === 'generic';
@@ -510,14 +511,20 @@ const SalaryPage: React.FC = () => {
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected
   // from this year's payslips. Norwegian model only — "restskatt" is a Norwegian
   // concept and the tax fn already carries region + deductions.
+  // With this year's skattekort, the months without a payslip come from the card.
   const restskatt = useMemo(() => {
     if (isGeneric) return null;
+    const year = yearOf(currentMonthKey);
+    const cardMonths = taxCard && taxCard.year === year
+      ? taxCardYearMonths({ card: taxCard, salaries, jobs, bonuses, overtime, holiday: holidayPayFor(year) })
+      : null;
     return restskattEstimate(
       payslips,
-      yearOf(currentMonthKey),
+      year,
       (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit).totalTax,
+      cardMonths,
     );
-  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
+  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor]);
 
   // Skatteetaten: where the payslips came from, and whether the skattekort's
   // forecast income is far from this year's projection.
@@ -849,8 +856,8 @@ const SalaryPage: React.FC = () => {
               <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(restskatt.withheldToDate))}</FitText>
             </div>
             <div className="min-w-0">
-              <SectionLabel className="mb-1">{t.salaryPage.restskattProjected}</SectionLabel>
-              <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(restskatt.projectedAnnualWithholding))}</FitText>
+              <SectionLabel className="mb-1">{t.salaryPage.restskattRemaining}</SectionLabel>
+              <FitText className="font-mono font-semibold text-[var(--text-1)]">{formatCurrency(Math.round(restskatt.remainingWithholding))}</FitText>
             </div>
             <div className="min-w-0">
               <SectionLabel className="mb-1">{t.salaryPage.restskattExpected}</SectionLabel>
@@ -885,7 +892,14 @@ const SalaryPage: React.FC = () => {
               )}
             </div>
           )}
-          <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.salaryPage.restskattNote}</p>
+          <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
+            {restskatt.monthsFromCard > 0
+              ? t.salaryPage.restskattNoteCard
+                .replace('{slips}', String(12 - restskatt.monthsFromCard))
+                .replace('{card}', String(restskatt.monthsFromCard))
+                .replace('{gross}', formatCurrency(Math.round(restskatt.projectedAnnualGross)))
+              : t.salaryPage.restskattNote}
+          </p>
         </Card>
       )}
 

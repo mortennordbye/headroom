@@ -62,6 +62,7 @@ import {
   TAX_YEAR,
 } from '../src/lib/norwegianTax';
 import { restskattEstimate } from '../src/lib/restskatt';
+import { taxCardYearMonths } from '../src/lib/taxCardYear';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
@@ -205,6 +206,16 @@ export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit =
     annualMortgageInterest(blob),
     withBsuCredit ? bsuCredit(blob) : 0,
   );
+}
+
+/** This year's skattekort months (Jan–Dec), or null without a card for `year`. Mirrors SalaryPage's restskatt. */
+function cardMonthsFor(blob: ExportPayload, year: number) {
+  const card = sanitizeTaxCard(blob.taxCard);
+  if (!card || card.year !== year) return null;
+  return taxCardYearMonths({
+    card, salaries: blob.salaries ?? [], jobs: blob.jobs ?? [],
+    bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [], holiday: holidayPay(blob, year),
+  });
 }
 
 /** Holiday pay for an income year, split per job; null outside Norway. Mirrors FinanceContext `holidayPayFor`. */
@@ -913,7 +924,7 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     netMonthlyOverridden: blob.monthlyIncomes?.[monthKey] !== undefined,
     payslip: payslips[monthKey] ?? null,
     restskatt: region === 'no'
-      ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax)
+      ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax, cardMonthsFor(blob, year))
       : null,
     // Skatteetaten's forecast behind the tax card, and when it was imported (both null without an import).
     ...skatteetatenSalaryFields(blob),
