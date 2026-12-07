@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.4](https://github.com/mortennordbye/headroom/compare/v3.41.3...v3.41.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* project only the open months in the restskatt estimate ([#550](https://github.com/mortennordbye/headroom/issues/550)) ([98f25c4](https://github.com/mortennordbye/headroom/commit/98f25c4c67505d433d9ec5195171eac7239abcf9))
+
 ## [3.41.3](https://github.com/mortennordbye/headroom/compare/v3.41.2...v3.41.3) (2026-12-07)
 
 
