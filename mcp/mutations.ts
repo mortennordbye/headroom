@@ -2895,8 +2895,8 @@ export function renameBankAccount(
 
 /**
  * The incomes the allocation panel sizes against in the current month:
- * `planIncome` is the month's stored income override, else the derived net (the
- * panel's `nowIncome`); `viewIncome` is the budget's income for the month (what
+ * `planIncome` is the month's budget income (`budgetIncomes`), else the derived
+ * net (the panel's `nowIncome`); `viewIncome` is the budget's income for the month (what
  * the month's savings are resolved with).
  */
 export interface PlanMonth {

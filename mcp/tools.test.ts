@@ -185,6 +185,15 @@ describe('derive (pure, no server)', () => {
     expect(derive.effectiveIncome({ ...payslipMonth, monthlyIncomes: { '2026-06': 60000 } }, '2026-06')).toBe(60000);
   });
 
+  it('income: a payslip month with no stored income uses the payslip net, not the estimate', () => {
+    const imported: ExportPayload = {
+      ...blob,
+      monthlyIncomes: {},
+      payslips: { '2026-06': { gross: 78000, net: 52000, tax: 26000, base: 78000 } },
+    };
+    expect(derive.effectiveIncome(imported, '2026-06')).toBe(52000);
+  });
+
   it('year review: caps at the current month, nets transfers, ranks top categories', () => {
     const r = derive.yearReviewSummary(blob, 2026, MONTH);
     expect(r.year).toBe(2026);
