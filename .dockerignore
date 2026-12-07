@@ -5,6 +5,7 @@
 dist/
 # Built inside the image (server-build stage); a local copy must not ship.
 server/monthlyWork.bundle.js
+server/reminderPush.bundle.js
 desktop/release/
 .git/
 .claude/

@@ -126,6 +126,15 @@ in git and the CHANGELOG, not here.
   heuristics. **Where**: `src/lib/savingsMatch.ts`, `src/context/FinanceContext.tsx` (`Saving`),
   `src/lib/transfers.ts` (`normalizeAccountNumber`).
 
+- **Old nudges are not in the reminder bell yet.** The income reminder (Budsjett), the
+  assumptions nudge (Oversikt) and the conservative-mode nudge still each keep their own
+  "dismissed" field and show only on their page. The reminder plan put moving them into the
+  bell in the change after the import reminders. **Unblock**: a plan for how a nudge with no
+  schedule fits `src/lib/reminders.ts` (today every reminder has a "when" and a source). **Where**:
+  `incomeReminderDismissedMonth` in `src/pages/BudgetPage.tsx`, `assumptionsNudgeDismissed` in
+  `src/pages/DashboardPage.tsx`, `conservativeNudgeDismissedMonth` in
+  `src/components/SmartRecommendations.tsx`, the bell in `src/components/ReminderBell.tsx`.
+
 ## Balances, history and provenance
 
 - **No staleness surfacing on user-entered balances.** Derive last-touched from the latest

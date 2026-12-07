@@ -23,6 +23,7 @@ const { migrateHistory, historyStatements } = require('./history');
 const { mountStatic } = require('./staticAssets');
 const { isValidFinancePayload } = require('./payload');
 const { localMonthKey, runMonthlyWorkOnce, startMonthlyWorkSchedule } = require('./monthlyWorkJob');
+const { createPushService, startPushSchedule, mountPushRoutes } = require('./push');
 const pkg = require('./package.json');
 
 // Public read-only demo instance (see server/demo.js). Off unless DEMO_MODE is
@@ -1417,6 +1418,14 @@ function runMonthlyWorkJob(month = localMonthKey()) {
   });
 }
 
+// Import reminder pushes (see push.js). The rules come from the bundle
+// (mcp/reminderPush.ts); it loads on first use, so a server without it starts.
+const PUSH_BUNDLE = path.join(__dirname, 'reminderPush.bundle.js');
+const pushService = createPushService({ db, readBlob, loadBundle: () => require(PUSH_BUNDLE) });
+// A test push goes out to a third-party push service: a few per quarter hour is plenty.
+const pushTestLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, keyGenerator: globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+mountPushRoutes(app, pushService, { requireAppHeader, testLimiter: pushTestLimiter });
+
 const DIST = path.join(__dirname, 'dist');
 if (fs.existsSync(DIST)) mountStatic(app, DIST);
 
@@ -1456,6 +1465,10 @@ if (require.main === module) {
     if (process.env.MONTHLY_WORK_DAILY === '0') console.log('[monthly] morning run off (MONTHLY_WORK_DAILY=0)');
     else if (fs.existsSync(MONTHLY_WORK_BUNDLE)) startMonthlyWorkSchedule({ run: runMonthlyWorkJob });
     else console.warn('[monthly] monthlyWork.bundle.js is missing (run `npm run build:server`): the morning run is off');
+
+    // Import reminder pushes, checked every minute (see push.js).
+    if (fs.existsSync(PUSH_BUNDLE)) startPushSchedule(pushService);
+    else console.warn('[push] reminderPush.bundle.js is missing (run `npm run build:server`): reminder pushes are off');
   }
 
   const PORT = process.env.PORT || 3001;
