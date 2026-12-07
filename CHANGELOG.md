@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.40.0](https://github.com/mortennordbye/headroom/compare/v3.39.2...v3.40.0) (2026-12-07)
+
+
+### Features
+
+* add import reminders with a header bell and per-reminder settings ([#540](https://github.com/mortennordbye/headroom/issues/540)) ([459ee1b](https://github.com/mortennordbye/headroom/commit/459ee1bdf25248ed3a1aa000369ddf4735bd2d9a))
+
 ## [3.39.2](https://github.com/mortennordbye/headroom/compare/v3.39.1...v3.39.2) (2026-12-07)
 
 
