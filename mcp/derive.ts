@@ -659,8 +659,9 @@ export function yearReviewSummary(
   const targetYear = year && years.includes(year) ? year : (years[0] ?? yearOf(monthKey));
 
   const incomeByMonth: Record<string, number> = {};
+  const incomes = budgetIncomes(blob);
   for (const m of monthsBetween(`${targetYear}-01`, `${targetYear}-12`)) {
-    incomeByMonth[m] = reviewMonthIncome(budgetIncomes(blob)[m], payslips[m]?.net, () => netMonthlyFor(blob, m));
+    incomeByMonth[m] = reviewMonthIncome(incomes[m], payslips[m]?.net, () => netMonthlyFor(blob, m));
   }
 
   const { fixedFor, fixedTotalFor, savings } = perMonthFixed(blob, monthKey);

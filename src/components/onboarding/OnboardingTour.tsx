@@ -17,6 +17,7 @@ import { parseLocaleNumber, isValidYearMonth } from '../../lib/validators';
 import { CATEGORIES, isCategoryKey } from '../../lib/categories';
 import { ownershipShares } from '../../lib/ownership';
 import { currentResidence } from '../../lib/property';
+import { withPayslipIncomes } from '../../lib/outlays';
 import { stableStringify } from '../../lib/stableStringify';
 import { currentMonthKey } from '../../lib/date';
 import { makeId } from '../../lib/savingsMigration';
@@ -326,7 +327,7 @@ function StepView({ topic, copy, step, total, isLast, canProceed, canSkip, onBac
 function FieldsForm({ fields }: { fields: OnboardingField[] }) {
   const {
     t, lang, setLang, region, setRegion,
-    currentMonth, effectiveIncome, storedMonthlyIncomes, setMonthlyIncomeForMonth,
+    currentMonth, effectiveIncome, storedMonthlyIncomes, payslips, setMonthlyIncomeForMonth,
     savingsTargetPercent, setSavingsTargetPercent,
     assets, updateAsset, setCoOwners, residences, pension, updatePension,
     growthReturnRate, setGrowthReturnRate, houseGrowthRate, setHouseGrowthRate,
@@ -383,7 +384,7 @@ function FieldsForm({ fields }: { fields: OnboardingField[] }) {
       case 'lang': return lang;
       case 'region': return region;
       // The stored figure, so an imported payslip's net stays as it is (src/lib/outlays.ts).
-      case 'income': return String(storedMonthlyIncomes[monthKey] ?? Math.round(effectiveIncome));
+      case 'income': return String(withPayslipIncomes(storedMonthlyIncomes, payslips)[monthKey] ?? Math.round(effectiveIncome));
       case 'savingsTarget': return String(savingsTargetPercent);
       case 'asset': return String(assets[f.key as NumericAssetKey] ?? 0);
       case 'pension': return String(pension[f.key as NumericPensionKey] ?? 0);

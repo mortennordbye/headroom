@@ -89,6 +89,8 @@ describe('withPayslipIncomes', () => {
     const incomes = { '2026-09': 45_000 };
     expect(withPayslipIncomes(incomes, { '2026-09': slip(59_000) })).toBe(incomes);
     expect(withPayslipIncomes(incomes, { '2026-10': slip(NaN) })).toBe(incomes);
+    expect(withPayslipIncomes(incomes, { '2026-10': slip(-500) })).toBe(incomes);
+    expect(withPayslipIncomes({}, { '2026-10': slip(0) })).toEqual({ '2026-10': 0 });
   });
 
   it('lets the outlay cut apply to a filled month', () => {

@@ -287,8 +287,10 @@ export function isPayslipIncome(
  * The month incomes with each month that has a stored payslip but no income of
  * its own filled in with the payslip's net. Such a month comes from an import
  * that adds a payslip without an income (a Skatteetaten import); without this it
- * would fall back to the salary estimate. A stored income always wins. Returns
- * the same object when nothing is filled.
+ * would fall back to the salary estimate. A stored income always wins. A
+ * negative net (benefits in kind taxed above the cash pay) is not a budget
+ * income and is left to the estimate. Returns the same object when nothing is
+ * filled.
  */
 export function withPayslipIncomes(
   monthlyIncomes: Record<string, number>,
@@ -296,7 +298,7 @@ export function withPayslipIncomes(
 ): Record<string, number> {
   let out: Record<string, number> | null = null;
   for (const [month, p] of Object.entries(payslips)) {
-    if (monthlyIncomes[month] !== undefined || typeof p?.net !== 'number' || !Number.isFinite(p.net)) continue;
+    if (monthlyIncomes[month] !== undefined || typeof p?.net !== 'number' || !Number.isFinite(p.net) || p.net < 0) continue;
     out ??= { ...monthlyIncomes };
     out[month] = p.net;
   }
