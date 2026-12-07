@@ -8,8 +8,8 @@
 // (`taxCardYearMonths`: no trekk in June and half in December on a table card).
 // A month a Skatteetaten import already covers (up to its newest a-melding
 // month) and that still has no payslip had no pay, so the card doesn't fill it.
-// Without a card the payslips are annualized linearly (recorded average × 12),
-// which runs high on withholding as June and December aren't modeled. Either
+// Without a card each open month counts the payslips' average (with no import
+// that is recorded average × 12), which runs high on withholding as June and December aren't modeled. Either
 // way the estimate is a nudge, not a tax return.
 
 import type { MonthlyPayslip } from '../context/FinanceContext';
@@ -29,8 +29,12 @@ export interface RestskattEstimate {
   projectedAnnualWithholding: number;
   /** projectedAnnualWithholding − withheldToDate: what the rest of the year adds. */
   remainingWithholding: number;
-  /** How many months came from the skattekort (0 = linear projection). */
+  /** How many months came from the skattekort. */
   monthsFromCard: number;
+  /** How many months were filled with the payslips' average (no card). */
+  monthsProjected: number;
+  /** Months the a-melding covers that have no payslip: no pay, counted as 0. */
+  monthsUnpaid: number;
   expectedAnnualTax: number;           // caller's tax fn on the projected gross
   /** expectedAnnualTax − projectedAnnualWithholding. >0 = under-withheld (restskatt). */
   gap: number;
@@ -81,20 +85,30 @@ export function restskattEstimate(
   }
 
   const n = months.length;
-  let projectedAnnualGross = n > 0 ? (grossToDate / n) * 12 : 0;
-  let projectedAnnualWithholding = n > 0 ? (withheldToDate / n) * 12 : 0;
+  // The open months: no payslip, and not yet covered by the a-melding.
+  const open: number[] = [];
+  let monthsUnpaid = 0;
+  for (let i = 0; i < 12; i++) {
+    const key = `${prefix}${String(i + 1).padStart(2, '0')}`;
+    if (payslips[key]) continue;
+    if (ameldingThrough != null && key <= ameldingThrough) monthsUnpaid += 1;
+    else open.push(i);
+  }
+  let projectedAnnualGross = grossToDate;
+  let projectedAnnualWithholding = withheldToDate;
   let monthsFromCard = 0;
+  let monthsProjected = 0;
   if (useCard) {
-    projectedAnnualGross = grossToDate;
-    projectedAnnualWithholding = withheldToDate;
-    cardMonths.forEach((c, i) => {
-      const key = `${prefix}${String(i + 1).padStart(2, '0')}`;
-      if (payslips[key] || (ameldingThrough != null && key <= ameldingThrough)) return;
-      projectedAnnualGross += Math.max(0, finite(c.gross));
-      projectedAnnualWithholding += Math.max(0, finite(c.withheld));
-      monthsFromCard += 1;
-    });
+    for (const i of open) {
+      projectedAnnualGross += Math.max(0, finite(cardMonths[i].gross));
+      projectedAnnualWithholding += Math.max(0, finite(cardMonths[i].withheld));
+    }
+    monthsFromCard = open.length;
     if (!(projectedAnnualGross > 0)) return null;
+  } else if (n > 0) {
+    projectedAnnualGross += (grossToDate / n) * open.length;
+    projectedAnnualWithholding += (withheldToDate / n) * open.length;
+    monthsProjected = open.length;
   }
   const expectedAnnualTax = Math.max(0, taxForGross(projectedAnnualGross));
   const gap = expectedAnnualTax - projectedAnnualWithholding;
@@ -110,6 +124,8 @@ export function restskattEstimate(
     projectedAnnualWithholding,
     remainingWithholding: projectedAnnualWithholding - withheldToDate,
     monthsFromCard,
+    monthsProjected,
+    monthsUnpaid,
     expectedAnnualTax,
     gap,
     status,
