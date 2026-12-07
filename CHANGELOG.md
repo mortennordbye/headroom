@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.0](https://github.com/mortennordbye/headroom/compare/v3.40.0...v3.41.0) (2026-12-07)
+
+
+### Features
+
+* send import reminders as push notifications to the installed app ([#542](https://github.com/mortennordbye/headroom/issues/542)) ([4175f1b](https://github.com/mortennordbye/headroom/commit/4175f1b068189887e2a6d0df0d6536017ea68378))
+
 ## [3.40.0](https://github.com/mortennordbye/headroom/compare/v3.39.2...v3.40.0) (2026-12-07)
 
 
