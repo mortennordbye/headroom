@@ -100,7 +100,8 @@ async function collectSkatteetatenExport(get, today, ok = () => {}) {
 
   /* Skatteetaten's forecast behind the card. */
   let prognosis = null;
-  const config = obj(await get('skattekort/config'));
+  /* The year sits under «features» (seen 2026-12, spelt «inntekstaar»). */
+  const config = obj(obj(await get('skattekort/config')).features);
   const beregnet = obj(obj(obj(await get('skattekort/visningsdata/v2')).visningsdata).beregnetSkatt);
   const pYear = num(config.inntekstaar != null ? config.inntekstaar : config.inntektsaar);
   if (pYear && beregnet.totaltBeregnet) {

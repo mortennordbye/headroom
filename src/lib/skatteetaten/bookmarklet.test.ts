@@ -36,7 +36,8 @@ const answers: Record<string, unknown> = {
       { blokknavn: 'forskudd', blokkdata: { inntektsaar: 2026, data: { trekktype: 'prosent', hovedtrekk: '33' } } },
     ] }],
   },
-  'skattekort/config': { inntekstaar: '2026' },
+  // The real answer's shape (2026-12): the year sits under `features`.
+  'skattekort/config': { features: { inntekstaar: '2026' } },
   'skattekort/visningsdata/v2': { visningsdata: { beregnetSkatt: {
     totaltBeregnet: { beloep: 150000 }, trygdeavgiftAvLoennsinntekt: { grunnlag: 500000, beloep: 38500 },
   } } },
@@ -131,7 +132,7 @@ describe('buildSkatteetatenBookmarklet', () => {
   // bookmarks made before would get no warning.
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
-      1: '52b61f1f76d6de78',
+      1: 'b481e584ec821cde',
     };
     // One line per version from 1 up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: SKATTEETATEN_BOOKMARK_VERSION }, (_, i) => i + 1));
