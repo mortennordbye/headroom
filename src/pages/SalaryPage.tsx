@@ -896,13 +896,14 @@ const SalaryPage: React.FC = () => {
             </div>
           )}
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-            {restskatt.monthsFromCard > 0
-              ? (restskatt.monthsRecorded + restskatt.monthsFromCard < 12 ? t.salaryPage.restskattNoteCardUnpaid : t.salaryPage.restskattNoteCard)
-                .replace('{slips}', String(restskatt.monthsRecorded))
-                .replace('{none}', String(12 - restskatt.monthsRecorded - restskatt.monthsFromCard))
-                .replace('{card}', String(restskatt.monthsFromCard))
-                .replace('{gross}', formatCurrency(Math.round(restskatt.projectedAnnualGross)))
-              : t.salaryPage.restskattNote}
+            {restskatt.monthsProjected > 0
+              ? t.salaryPage.restskattNote
+              : [
+                  t.salaryPage.restskattNoteSlips.replace('{n}', String(restskatt.monthsRecorded)),
+                  restskatt.monthsUnpaid > 0 && t.salaryPage.restskattNoteUnpaid.replace('{n}', String(restskatt.monthsUnpaid)),
+                  restskatt.monthsFromCard > 0 && t.salaryPage.restskattNoteFromCard.replace('{n}', String(restskatt.monthsFromCard)),
+                ].filter(Boolean).join(', ') + '. '
+                + t.salaryPage.restskattNoteIncome.replace('{gross}', formatCurrency(Math.round(restskatt.projectedAnnualGross)))}
           </p>
         </Card>
       )}
