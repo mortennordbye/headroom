@@ -61,6 +61,8 @@ import { CategoryRules } from '../components/CategoryRules';
 import { AuthSettings } from '../components/AuthSettings';
 import { PaydayField } from '../components/PaydayField';
 import RemindersCard from '../components/RemindersCard';
+import PushDeviceCard from '../components/PushDeviceCard';
+import { IS_DESKTOP } from '../lib/platform';
 import { RestorePointsCard } from '../components/RestorePointsCard';
 import { AiAccessCard } from '../components/AiAccessCard';
 import HistoryManagerModal from '../components/HistoryManagerModal';
@@ -767,6 +769,8 @@ export default function SettingsPage() {
         {/* ═══════ Import reminders ═══════ */}
         <GroupHeading>{t.reminders.settings.group}</GroupHeading>
         <RemindersCard />
+        {/* Push needs a service worker: none in the desktop app, and a demo has no real reminders. */}
+        {!demoMode && !IS_DESKTOP && <PushDeviceCard />}
 
         {/* ═══════ Data & integrations ═══════ */}
         <GroupHeading>{t.settings.groups.data}</GroupHeading>

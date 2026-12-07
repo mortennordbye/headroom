@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { Bell, FileText, Landmark, TrendingUp } from 'lucide-react';
-import { format } from 'date-fns';
 import { useFinance } from '../context/FinanceContext';
 import { useReminders } from '../hooks/useReminders';
-import { daysSince, nextDay, type ReminderId, type ReminderStatus } from '../lib/reminders';
+import { nextDay, REMINDER_IDS, type ReminderId, type ReminderStatus } from '../lib/reminders';
+import { useImportHash } from '../hooks/useImportHash';
+import { reminderCopy } from '../lib/reminderCopy';
 import { PROVIDER_NAME } from '../lib/holdings/model';
 import { dateFnsLocale } from '../i18n/locale';
 import { Button } from './ui/Button';
@@ -18,10 +19,6 @@ const ICON: Record<ReminderId, ReactNode> = {
   skatteetaten: <Landmark size={14} strokeWidth={1.75} />,
   holdings: <TrendingUp size={14} strokeWidth={1.75} />,
 };
-
-const monthDate = (month: string) => new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1);
-const dayDate = (day: string) => new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)));
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * The header bell: a count of the imports that are due, and a panel that lists
@@ -54,39 +51,39 @@ export default function ReminderBell() {
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
 
-  const monthName = (month: string) => format(monthDate(month), 'LLLL', { locale });
-  const dayLabel = (day: string) => format(dayDate(day), r.dayFormat, { locale });
-
-  function copy(s: ReminderStatus): { title: string; body: string; action: string } {
-    if (s.id === 'payslip') {
-      const month = s.month ?? '';
-      const paydayDay = payday >= 1 && month
-        ? `${month}-${String(Math.min(payday, new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate())).padStart(2, '0')}`
-        : null;
-      return {
-        title: r.payslip.title.replace('{month}', monthName(month)),
-        body: paydayDay ? r.payslip.bodyPayday.replace('{date}', dayLabel(paydayDay)) : r.payslip.body.replace('{month}', monthName(month)),
-        action: r.payslip.action,
-      };
-    }
-    if (s.id === 'skatteetaten') {
-      return {
-        title: r.skatteetaten.title,
-        body: r.skatteetaten.body
-          .replace('{last}', skatteetaten?.lastMonth ? monthName(skatteetaten.lastMonth) : '–')
-          .replace('{month}', capitalize(monthName(s.month ?? ''))),
-        action: r.skatteetaten.action,
-      };
-    }
-    const at = holdings.importedAt ?? '';
-    return {
-      title: r.holdings.title.replace('{provider}', PROVIDER_NAME[holdings.provider ?? ''] ?? holdings.provider ?? ''),
-      body: r.holdings.body.replace('{date}', at ? dayLabel(at) : '–').replace('{days}', String(daysSince(at, now) ?? 0)),
-      action: r.holdings.action,
-    };
-  }
+  const copy = (s: ReminderStatus) => reminderCopy(s, {
+    r,
+    locale,
+    payday,
+    skatteetatenLastMonth: skatteetaten?.lastMonth ?? null,
+    holdingsImportedAt: holdings.importedAt,
+    providerName: PROVIDER_NAME[holdings.provider ?? ''] ?? holdings.provider ?? '',
+    now,
+  });
 
   const startImport = (id: ReminderId) => { setOpen(false); setImporting(id); };
+
+  // A tapped push opens the app at /#reminder=<id> (public/push-sw.js), or, when
+  // the app is already open, posts that address to it: open the import either way.
+  const openFromLink = (id: string) => {
+    if ((REMINDER_IDS as readonly string[]).includes(id)) startImport(id as ReminderId);
+  };
+  useImportHash('reminder=', openFromLink);
+  const linkRef = useRef(openFromLink);
+  useEffect(() => { linkRef.current = openFromLink; });
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const data: unknown = e.data;
+      if (typeof data !== 'object' || data === null) return;
+      const { type, url } = data as { type?: unknown; url?: unknown };
+      if (type !== 'headroom-open' || typeof url !== 'string') return;
+      const m = /#reminder=([a-z]+)$/.exec(url);
+      if (m) linkRef.current(m[1]);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
   const label = due.length > 0 ? r.bellCount.replace('{n}', String(due.length)) : r.bell;
 
   return (

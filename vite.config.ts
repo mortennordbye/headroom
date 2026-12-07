@@ -39,6 +39,8 @@ export default defineConfig({
         // Build output lives under /static (see build.assetsDir) so this can't
         // collide with the /assets client route (the Formue page).
         navigateFallbackDenylist: [/^\/api/, /^\/static\//],
+        // Push notifications for the import reminders (public/push-sw.js).
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

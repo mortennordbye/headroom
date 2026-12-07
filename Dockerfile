@@ -22,7 +22,8 @@ COPY public ./public
 RUN npm run build:web
 
 # Stage 2: bundle the monthly work the server runs each morning (mcp/monthlyWork.ts
-# and the src/lib code it calls) into one CommonJS file. Built on top of stage 1
+# and the src/lib code it calls), and the reminder pushes (mcp/reminderPush.ts),
+# each into one CommonJS file. Built on top of stage 1
 # for its node_modules (esbuild) and src/, so mcp/ changes only redo this step.
 FROM frontend-build AS server-build
 COPY mcp ./mcp
@@ -59,7 +60,7 @@ COPY server/*.js server/docker-entrypoint.sh ./
 # postnummer.js reads ./data/postnummer.tsv relative to its own dir (/app).
 COPY server/data ./data
 COPY --from=frontend-build /app/dist ./dist
-COPY --from=server-build /app/server/monthlyWork.bundle.js ./
+COPY --from=server-build /app/server/monthlyWork.bundle.js /app/server/reminderPush.bundle.js ./
 RUN chmod +x docker-entrypoint.sh && mkdir -p /data && chown -R node:node /app /data
 ENV DATA_DIR=/data
 # Local time for the months and the morning run of the monthly work (monthlyWorkJob.js),

@@ -7,7 +7,7 @@
     "dev": "vite --host",
     "build": "npm run build:web && npm run build:server",
     "build:web": "tsc -b && vite build",
-    "build:server": "esbuild mcp/monthlyWork.ts --bundle --platform=node --format=cjs --target=node22 --minify --outfile=server/monthlyWork.bundle.js --log-level=warning",
+    "build:server": "esbuild mcp/monthlyWork.ts --bundle --platform=node --format=cjs --target=node22 --minify --outfile=server/monthlyWork.bundle.js --log-level=warning && esbuild mcp/reminderPush.ts --bundle --platform=node --format=cjs --target=node22 --minify --outfile=server/reminderPush.bundle.js --log-level=warning",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -54,6 +54,7 @@
     "vite": "^8.3.8",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.1",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "overrides": {
