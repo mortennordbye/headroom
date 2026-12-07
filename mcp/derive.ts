@@ -65,7 +65,7 @@ import { restskattEstimate } from '../src/lib/restskatt';
 import { taxCardYearMonths } from '../src/lib/taxCardYear';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
-import { skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
+import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
@@ -924,7 +924,7 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     netMonthlyOverridden: blob.monthlyIncomes?.[monthKey] !== undefined,
     payslip: payslips[monthKey] ?? null,
     restskatt: region === 'no'
-      ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax, cardMonthsFor(blob, year))
+      ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax, cardMonthsFor(blob, year), ameldingThrough(blob))
       : null,
     // Skatteetaten's forecast behind the tax card, and when it was imported (both null without an import).
     ...skatteetatenSalaryFields(blob),

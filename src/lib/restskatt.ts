@@ -6,6 +6,8 @@
 // really paid and withheld. With a skattekort for the year, every other month
 // counts the salary model's gross and the card's withholding for that month
 // (`taxCardYearMonths`: no trekk in June and half in December on a table card).
+// A month a Skatteetaten import already covers (up to its newest a-melding
+// month) and that still has no payslip had no pay, so the card doesn't fill it.
 // Without a card the payslips are annualized linearly (recorded average × 12),
 // which runs high on withholding as June and December aren't modeled. Either
 // way the estimate is a nudge, not a tax return.
@@ -53,13 +55,16 @@ export function restskattStatus(gap: number, expectedAnnualTax: number, material
  * there are fewer than `minMonths` recorded payslips for the year and no card,
  * too little to project from. `cardMonths` (Jan–Dec, from `taxCardYearMonths`
  * for this year's card) fills the months without a payslip, so it needs no
- * payslip at all; null projects linearly.
+ * payslip at all; null projects linearly. `ameldingThrough` ('YYYY-MM', the
+ * Skatteetaten import's newest a-melding month) marks the months the a-melding
+ * already settled: one of those without a payslip counts as unpaid instead.
  */
 export function restskattEstimate(
   payslips: Record<string, MonthlyPayslip>,
   year: number,
   taxForGross: (gross: number) => number,
   cardMonths: CardMonth[] | null = null,
+  ameldingThrough: string | null = null,
   minMonths = 2,
   materialityPct = 3,
 ): RestskattEstimate | null {
@@ -83,7 +88,8 @@ export function restskattEstimate(
     projectedAnnualGross = grossToDate;
     projectedAnnualWithholding = withheldToDate;
     cardMonths.forEach((c, i) => {
-      if (payslips[`${prefix}${String(i + 1).padStart(2, '0')}`]) return;
+      const key = `${prefix}${String(i + 1).padStart(2, '0')}`;
+      if (payslips[key] || (ameldingThrough != null && key <= ameldingThrough)) return;
       projectedAnnualGross += Math.max(0, finite(c.gross));
       projectedAnnualWithholding += Math.max(0, finite(c.withheld));
       monthsFromCard += 1;

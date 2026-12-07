@@ -88,6 +88,22 @@ describe('restskattEstimate with the skattekort months', () => {
     expect(r.monthsFromCard).toBe(2);
     expect(r.projectedAnnualWithholding).toBe(10 * 15000 + 21500 + 10750);
   });
+  it('counts a month the a-melding covers but has no payslip as unpaid, not from the card', () => {
+    // A Skatteetaten import through October has no July: nothing was paid then.
+    const slips = year(10, () => slip(60000, 15000));
+    delete slips['2026-07'];
+    const r = restskattEstimate(slips, 2026, flatTax(0.3), card, '2026-10')!;
+    expect(r.monthsFromCard).toBe(2);
+    expect(r.projectedAnnualGross).toBe(9 * 60000 + 2 * 50000);
+    expect(r.projectedAnnualWithholding).toBe(9 * 15000 + 21500 + 10750);
+  });
+  it('takes nothing from the card when the a-melding reaches past the year', () => {
+    const slips = year(12, () => slip(60000, 15000));
+    delete slips['2026-12'];
+    const r = restskattEstimate(slips, 2026, flatTax(0.3), card, '2027-01')!;
+    expect(r.monthsFromCard).toBe(0);
+    expect(r.projectedAnnualGross).toBe(11 * 60000);
+  });
   it('projects linearly without a card, as before', () => {
     const r = restskattEstimate(year(11, () => slip(60000, 15000)), 2026, flatTax(0.3))!;
     expect(r.projectedAnnualWithholding).toBe(12 * 15000);
