@@ -46,7 +46,7 @@ import { activeJobBreakdown, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { isOutlay, withoutOneOffs } from '../src/lib/segments';
-import { openOutlays, outlayAdjustedIncomes, outlayTotal } from '../src/lib/outlays';
+import { openOutlays, outlayAdjustedIncomes, outlayTotal, withPayslipIncomes } from '../src/lib/outlays';
 import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
@@ -253,9 +253,11 @@ export function netMonthlyFor(blob: ExportPayload, monthKey: string): number {
 }
 
 /** The month-income overrides the budget uses: a payslip month less the outlays
- *  refunded in it (src/lib/outlays.ts). Mirrors FinanceContext `budgetMonthlyIncomes`. */
+ *  refunded in it, and the payslip's net for a payslip month with no stored
+ *  income (src/lib/outlays.ts). Mirrors FinanceContext `budgetMonthlyIncomes`. */
 export function budgetIncomes(blob: ExportPayload): Record<string, number> {
-  return outlayAdjustedIncomes(blob.monthlyIncomes ?? {}, blob.payslips ?? {}, blob.dailyTransactions ?? []);
+  const payslips = blob.payslips ?? {};
+  return outlayAdjustedIncomes(withPayslipIncomes(blob.monthlyIncomes ?? {}, payslips), payslips, blob.dailyTransactions ?? []);
 }
 
 /** The month's net income: its manual override, else the derived figure. Mirrors `effectiveIncome`. */

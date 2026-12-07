@@ -43,7 +43,7 @@ import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercent
 import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
-import { incomeEditValue, outlayIncomeCut } from '../lib/outlays';
+import { incomeEditValue, outlayIncomeCut, withPayslipIncomes } from '../lib/outlays';
 import { withoutOutlays } from '../lib/segments';
 import { savingRow, balanceAssetsForMonth, goalNamesLabel, type SavingRow, type SavingRowKind } from '../lib/savingRow';
 import { CHART } from '../lib/chartColors';
@@ -202,6 +202,9 @@ const BudgetPage: React.FC = () => {
   // The suggestion detectors look at the user's own payments: outlays for the
   // employer are neither spending to budget nor transfers.
   const dailyTransactions = useMemo(() => withoutOutlays(allTransactions), [allTransactions]);
+  // The stored incomes plus the payslip net of a payslip month with none, as the
+  // budget reads them before the outlay cut.
+  const payslipIncomes = useMemo(() => withPayslipIncomes(storedMonthlyIncomes, payslips), [storedMonthlyIncomes, payslips]);
 
   // Own-account transfers still counting as spend. The dismissal is persisted;
   // accepting a rule removes its suggestion for good, which is the other exit
@@ -316,7 +319,7 @@ const BudgetPage: React.FC = () => {
     title: t.monthlyIncome,
     // The stored figure, not the budget one: saving it unchanged keeps an imported
     // payslip's net, so the refunded-outlay cut still applies.
-    fields: [{ key: 'income', label: t.editIncome, type: 'number', value: incomeEditValue(storedMonthlyIncomes, format(currentMonth, 'yyyy-MM'), effectiveIncome).toString() }],
+    fields: [{ key: 'income', label: t.editIncome, type: 'number', value: incomeEditValue(payslipIncomes, format(currentMonth, 'yyyy-MM'), effectiveIncome).toString() }],
     onSave: (vals) => {
       const n = parsePositiveNumber(vals.income);
       if (n !== null) {
@@ -461,12 +464,14 @@ const BudgetPage: React.FC = () => {
   const expensesReadOnly = isPast;
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
   // Outlays refunded with this month's payslip, taken out of its net (src/lib/outlays.ts).
-  const outlayCut = outlayIncomeCut(storedMonthlyIncomes, monthlyIncomes, monthKey);
+  const outlayCut = outlayIncomeCut(payslipIncomes, monthlyIncomes, monthKey);
   // Remind the user to set THIS month's income while it's still auto-calculated.
   // Only for the live month; dismissible, but the dismiss is keyed to the month
   // so it returns once a new month begins.
+  // No income of its own, but a stored payslip: the budget uses the payslip net.
+  const incomeFromPayslip = !isMonthlyIncomeOverridden && payslipIncomes[monthKey] !== undefined;
   const showIncomeReminder =
-    isCurrentMonth && !isMonthlyIncomeOverridden && incomeReminderDismissedMonth !== monthKey && !beforePayday;
+    isCurrentMonth && !isMonthlyIncomeOverridden && !incomeFromPayslip && incomeReminderDismissedMonth !== monthKey && !beforePayday;
 
   // Account scope, as a compact dropdown placed next to the analysis it filters.
   // Default is "all accounts"; only shown when there's more than one account.
@@ -770,7 +775,7 @@ const BudgetPage: React.FC = () => {
           sublabel={(
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span style={{ color: isMonthlyIncomeOverridden ? 'var(--warning)' : 'var(--positive)' }}>
-                {isMonthlyIncomeOverridden ? t.salary.incomeOverride : t.salary.incomeAuto}
+                {isMonthlyIncomeOverridden ? t.salary.incomeOverride : incomeFromPayslip ? t.salary.incomeFromPayslip : t.salary.incomeAuto}
               </span>
               {isMonthlyIncomeOverridden && (
                 <>
@@ -797,7 +802,7 @@ const BudgetPage: React.FC = () => {
                   </span>
                 </>
               )}
-              {!isMonthlyIncomeOverridden && Object.keys(monthlyIncomes).length > 0 && (
+              {!isMonthlyIncomeOverridden && !incomeFromPayslip && Object.keys(monthlyIncomes).length > 0 && (
                 <>
                   <span style={{ color: 'var(--text-3)' }}>·</span>
                   <span style={{ color: 'var(--text-3)' }}>

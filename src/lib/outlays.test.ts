@@ -5,6 +5,7 @@ import {
   openOutlays, outlayAdjustedIncomes, outlayRuleApplies, outlayTotal, refundedOutlays, refundedOutlaysByMonth, withSegment,
   clearOutlaySegment, incomeEditValue, outlayBackApplySince, outlayIncomeCut, outlayRefundMonth, outlayRuleTargets,
   sanitizeOutlayFields, applyPayslipRefunds, matchPayslipRefunds, MAX_COMBO_CANDIDATES, payslipReimbursementTotal,
+  withPayslipIncomes,
 } from './outlays';
 import { resolveSegment, withoutOutlays } from './segments';
 import { excludedTransferIds } from './transferRules';
@@ -68,6 +69,32 @@ describe('marking refunded', () => {
     expect(refundedOutlaysByMonth(marked)).toEqual({ '2026-12': 800 });
     expect(refundedOutlays(marked, ['2026-12']).map((r) => r.id)).toEqual(['a', 'b']);
     expect(refundedOutlays(marked, ['2026-11'])).toEqual([]);
+  });
+});
+
+describe('withPayslipIncomes', () => {
+  it('fills a payslip month with no stored income with the payslip net', () => {
+    const incomes = { '2026-08': 57_000 };
+    const out = withPayslipIncomes(incomes, { '2026-08': slip(57_000), '2026-09': slip(59_000) });
+    expect(out).toEqual({ '2026-08': 57_000, '2026-09': 59_000 });
+    expect(incomes).toEqual({ '2026-08': 57_000 });
+  });
+
+  it('keeps a stored income, also 0, over the payslip net', () => {
+    expect(withPayslipIncomes({ '2026-09': 45_000 }, { '2026-09': slip(59_000) })['2026-09']).toBe(45_000);
+    expect(withPayslipIncomes({ '2026-09': 0 }, { '2026-09': slip(59_000) })['2026-09']).toBe(0);
+  });
+
+  it('returns the same object when nothing is filled, and skips a broken net', () => {
+    const incomes = { '2026-09': 45_000 };
+    expect(withPayslipIncomes(incomes, { '2026-09': slip(59_000) })).toBe(incomes);
+    expect(withPayslipIncomes(incomes, { '2026-10': slip(NaN) })).toBe(incomes);
+  });
+
+  it('lets the outlay cut apply to a filled month', () => {
+    const refunded = tx({ id: 'r', amount: 1200, segment: 'outlay', outlayRefund: { month: '2026-09', source: 'manual' } });
+    const payslips = { '2026-09': slip(59_000) };
+    expect(outlayAdjustedIncomes(withPayslipIncomes({}, payslips), payslips, [refunded])['2026-09']).toBe(57_800);
   });
 });
 

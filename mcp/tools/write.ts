@@ -14,7 +14,7 @@ import {
 } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
-import { outlayRefundMonth } from '../../src/lib/outlays';
+import { outlayRefundMonth, withPayslipIncomes } from '../../src/lib/outlays';
 import { makeId } from '../../src/lib/savingsMigration';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
@@ -300,7 +300,8 @@ const settled = (build: (blob: ExportPayload) => FieldChange[]) => (blob: Export
 /** The current month as the allocation panel sizes it (see PlanMonth). */
 const planMonth = (blob: ExportPayload): PlanMonth => {
   const monthKey = osloMonthKey();
-  return { monthKey, planIncome: blob.monthlyIncomes?.[monthKey] ?? netMonthlyFor(blob, monthKey), viewIncome: effectiveIncome(blob, monthKey) };
+  const stored = withPayslipIncomes(blob.monthlyIncomes ?? {}, blob.payslips ?? {});
+  return { monthKey, planIncome: stored[monthKey] ?? netMonthlyFor(blob, monthKey), viewIncome: effectiveIncome(blob, monthKey) };
 };
 
 export function registerWriteTools(server: McpServer) {
