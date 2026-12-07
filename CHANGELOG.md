@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.1](https://github.com/mortennordbye/headroom/compare/v3.41.0...v3.41.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* add the other employer's pay to net when a Skatteetaten import finds a job change month ([#545](https://github.com/mortennordbye/headroom/issues/545)) ([b057990](https://github.com/mortennordbye/headroom/commit/b057990380d7b62524f7dca707de9829cf7f9842))
+
 ## [3.41.0](https://github.com/mortennordbye/headroom/compare/v3.40.0...v3.41.0) (2026-12-07)
 
 
