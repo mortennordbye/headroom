@@ -5,6 +5,7 @@ node_modules/
 dist/
 # The server's bundle of the monthly work (npm run build:server)
 server/monthlyWork.bundle.js
+server/reminderPush.bundle.js
 
 # Desktop app: server/ is assembled by desktop/scripts/sync.js, release/ holds
 # the packaged installers.
