@@ -897,8 +897,9 @@ const SalaryPage: React.FC = () => {
           )}
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
             {restskatt.monthsFromCard > 0
-              ? t.salaryPage.restskattNoteCard
+              ? (restskatt.monthsRecorded + restskatt.monthsFromCard < 12 ? t.salaryPage.restskattNoteCardUnpaid : t.salaryPage.restskattNoteCard)
                 .replace('{slips}', String(restskatt.monthsRecorded))
+                .replace('{none}', String(12 - restskatt.monthsRecorded - restskatt.monthsFromCard))
                 .replace('{card}', String(restskatt.monthsFromCard))
                 .replace('{gross}', formatCurrency(Math.round(restskatt.projectedAnnualGross)))
               : t.salaryPage.restskattNote}
