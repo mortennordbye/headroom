@@ -35,7 +35,7 @@ import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
 import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
 import type { PayslipReimbursement } from '../lib/payslip/types';
-import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
+import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslipIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
@@ -2064,9 +2064,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // The month incomes every budget figure uses. Same as the stored overrides,
   // except a month whose income is an imported payslip's net: that net includes
   // the outlays refunded with the salary, so the refunds marked in that month
-  // come back out (src/lib/outlays.ts). The stored map stays as typed/imported.
+  // come back out (src/lib/outlays.ts). A month with a payslip but no stored
+  // income uses the payslip's net. The stored map stays as typed/imported.
   const budgetMonthlyIncomes = useMemo(
-    () => outlayAdjustedIncomes(monthlyIncomes, payslips, dailyTransactions),
+    () => outlayAdjustedIncomes(withPayslipIncomes(monthlyIncomes, payslips), payslips, dailyTransactions),
     [monthlyIncomes, payslips, dailyTransactions],
   );
 
@@ -2140,7 +2141,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit);
   }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
 
-  const isMonthlyIncomeOverridden = budgetMonthlyIncomes[monthKey] !== undefined;
+  const isMonthlyIncomeOverridden = monthlyIncomes[monthKey] !== undefined;
 
   const effectiveIncome = useMemo(() =>
     budgetMonthlyIncomes[monthKey] ?? derivedMonthlyIncome,

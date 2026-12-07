@@ -8,7 +8,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { applyMutation, RevConflictError, restoreRevision, undoRevision, getBrreg, getData } from '../client';
-import { companyContext, effectiveIncome, employerCost, netMonthlyFor } from '../derive';
+import { budgetIncomes, companyContext, effectiveIncome, employerCost, netMonthlyFor } from '../derive';
 import {
   runMonthlyWork, answerCatchUp, assertPensionPostingsSettled, assertPostingsSettled, assertSettingsSettled, MORTGAGE_POSTING_FIELDS,
 } from '../monthlyWork';
@@ -300,7 +300,7 @@ const settled = (build: (blob: ExportPayload) => FieldChange[]) => (blob: Export
 /** The current month as the allocation panel sizes it (see PlanMonth). */
 const planMonth = (blob: ExportPayload): PlanMonth => {
   const monthKey = osloMonthKey();
-  return { monthKey, planIncome: blob.monthlyIncomes?.[monthKey] ?? netMonthlyFor(blob, monthKey), viewIncome: effectiveIncome(blob, monthKey) };
+  return { monthKey, planIncome: budgetIncomes(blob)[monthKey] ?? netMonthlyFor(blob, monthKey), viewIncome: effectiveIncome(blob, monthKey) };
 };
 
 export function registerWriteTools(server: McpServer) {

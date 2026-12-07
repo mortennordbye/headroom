@@ -102,6 +102,7 @@ export default function SmartRecommendations() {
   const {
     t,
     averageIncome,
+    incomeSeries,
     totalFixedExpenses,
     recommendedSpending,
     recommendedInvestment,
@@ -188,7 +189,8 @@ export default function SmartRecommendations() {
   const handleSpendingEdit = (newSpending: number) => commitPool(base - Math.max(0, newSpending));
   const handleSavingEdit = (newSaving: number) => commitPool(Math.max(0, newSaving));
 
-  const recordedMonthCount = Object.keys(monthlyIncomes).length;
+  // The average covers the income series window, not every month ever recorded.
+  const recordedMonthCount = Object.keys(monthlyIncomes).length > 0 ? incomeSeries.length : 0;
 
   // This card is deliberately transaction-free: it is the budget, and nothing a bank
   // imports may move a number in it. It used to also show a "Budsjettbalanse" of
