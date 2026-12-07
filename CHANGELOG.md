@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.5](https://github.com/mortennordbye/headroom/compare/v3.41.4...v3.41.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* use the payslip net as the budget income of a payslip month with no income ([#552](https://github.com/mortennordbye/headroom/issues/552)) ([37dacb9](https://github.com/mortennordbye/headroom/commit/37dacb9b3e06663a05985ce58702ce15337f075b))
+
 ## [3.41.4](https://github.com/mortennordbye/headroom/compare/v3.41.3...v3.41.4) (2026-12-07)
 
 
