@@ -20,6 +20,7 @@ import { useBalanceHistory } from '../hooks/useBalanceHistory';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import OnboardingTour from './onboarding/OnboardingTour';
 import HistoryManagerModal from './HistoryManagerModal';
+import ReminderBell from './ReminderBell';
 import GlossaryModal from './GlossaryModal';
 import RouteFallback from './RouteFallback';
 
@@ -196,6 +197,8 @@ const Layout: React.FC = () => {
 
         {/* Right cluster: month picker (month-scoped pages) or static "as of today" marker */}
         <div className="flex items-center gap-2 shrink-0 md:flex-1 md:min-w-0 md:justify-end">
+          {/* Import reminders — on every screen size, since push is mostly a phone thing. */}
+          <ReminderBell />
           {/* Setup guide — desktop header (mobile uses the "More" sheet entry to
               avoid crowding the month picker). Always available so the tour can
               be (re)started with data too. */}

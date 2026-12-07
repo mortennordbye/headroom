@@ -60,6 +60,7 @@ import { BankSyncCard } from '../components/BankSyncCard';
 import { CategoryRules } from '../components/CategoryRules';
 import { AuthSettings } from '../components/AuthSettings';
 import { PaydayField } from '../components/PaydayField';
+import RemindersCard from '../components/RemindersCard';
 import { RestorePointsCard } from '../components/RestorePointsCard';
 import { AiAccessCard } from '../components/AiAccessCard';
 import HistoryManagerModal from '../components/HistoryManagerModal';
@@ -762,6 +763,10 @@ export default function SettingsPage() {
             />
           </div>
         </Card>
+
+        {/* ═══════ Import reminders ═══════ */}
+        <GroupHeading>{t.reminders.settings.group}</GroupHeading>
+        <RemindersCard />
 
         {/* ═══════ Data & integrations ═══════ */}
         <GroupHeading>{t.settings.groups.data}</GroupHeading>

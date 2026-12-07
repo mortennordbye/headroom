@@ -17,6 +17,11 @@ const isDepartedPaydowns = (v) => isPlainObject(v)
     && (s.moved === undefined || isUncoveredMonths(s.moved))
     && (s.movedCharged === undefined || isUncoveredMonths(s.movedCharged)));
 
+// Optional import reminder settings (src/lib/reminders.ts sanitizes the values
+// on load); here only the outer shape, so junk can't replace it.
+const isReminders = (v) => isPlainObject(v)
+  && ['items', 'snoozedUntil', 'skipped'].every((k) => v[k] === undefined || isPlainObject(v[k]));
+
 // Optional; null = nothing imported. Settlements are an array of per-year rows.
 const isSkatteetaten = (v) => v === null || (isPlainObject(v)
   && typeof v.importedAt === 'string'
@@ -54,6 +59,7 @@ function isValidFinancePayload(body) {
       || typeof e.rollover === 'boolean') &&
     Array.isArray(body.dailyTransactions) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
+    (body.reminders === undefined || isReminders(body.reminders)) &&
     (body.deletedBankTombstones === undefined || (
       Array.isArray(body.deletedBankTombstones)
       && body.deletedBankTombstones.every((t) => typeof t === 'object' && t !== null && typeof t.id === 'string')

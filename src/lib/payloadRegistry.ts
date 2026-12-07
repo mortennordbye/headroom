@@ -29,6 +29,7 @@ import { sanitizeSkatteetatenData } from './skatteetaten/model';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
+import { EMPTY_REMINDERS, sanitizeReminders } from './reminders';
 
 // Every persisted field. `currentMonth` is view state — added by the callers
 // that need it, never built here — so it is the one `ExportPayload` key excluded.
@@ -224,6 +225,11 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     incomeReminderDismissedMonth: { group: 'reset', demo: 'preference', read: whenString('incomeReminderDismissedMonth'), default: '' },
     conservativeNudgeDismissedMonth: { group: 'reset', demo: 'preference', read: whenString('conservativeNudgeDismissedMonth'), default: '' },
     payday: { group: 'reset', demo: 'preference', read: whenNumber('payday'), default: 0 },
+    // Import reminder settings (src/lib/reminders). Bad values are repaired, not dropped.
+    reminders: {
+      group: 'reset', demo: 'preference', default: EMPTY_REMINDERS,
+      read: (data) => (data.reminders === undefined ? ABSENT : sanitizeReminders(data.reminders)),
+    },
     aiContext: { group: 'reset', demo: 'personal', read: whenString('aiContext'), default: '' },
     profile: { group: 'preserve', demo: 'personal', read: mergedWith('profile', DEFAULT_PROFILE) },
     // Manual overrides of an auto-derived figure. `null` means "follow auto" and
