@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.39.2](https://github.com/mortennordbye/headroom/compare/v3.39.1...v3.39.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* give the Salary page one tax verdict built from payslips and the tax card ([#538](https://github.com/mortennordbye/headroom/issues/538)) ([7a458e1](https://github.com/mortennordbye/headroom/commit/7a458e1e485161e8d62e3507847b104400daad49))
+
 ## [3.39.1](https://github.com/mortennordbye/headroom/compare/v3.39.0...v3.39.1) (2026-12-07)
 
 
