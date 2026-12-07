@@ -2,12 +2,16 @@
 // against what the year's income is likely to owe, months before the
 // skatteoppgjør. Pure + unit-tested so the Salary tile can reuse it.
 //
-// Annualization is linear (recorded average × 12) on both sides. This is a
-// deliberate simplification: the June feriepenger month (usually no trekk) and
-// the December half-trekk aren't modeled, so a straight-line projection of
-// *withholding* tends to run high — the estimate is a nudge, not a tax return.
+// The year is built month by month. A month with a payslip counts what was
+// really paid and withheld. With a skattekort for the year, every other month
+// counts the salary model's gross and the card's withholding for that month
+// (`taxCardYearMonths`: no trekk in June and half in December on a table card).
+// Without a card the payslips are annualized linearly (recorded average × 12),
+// which runs high on withholding as June and December aren't modeled. Either
+// way the estimate is a nudge, not a tax return.
 
 import type { MonthlyPayslip } from '../context/FinanceContext';
+import type { CardMonth } from './taxCardYear';
 
 /** Finite-or-0: keeps a hand-edited undefined/NaN out of the money math. */
 const finite = (n: number | undefined): number => (Number.isFinite(n) ? (n as number) : 0);
@@ -17,8 +21,14 @@ export interface RestskattEstimate {
   monthsRecorded: number;
   grossToDate: number;
   withheldToDate: number;
-  projectedAnnualGross: number;        // linear annualization of recorded gross
-  projectedAnnualWithholding: number;  // linear annualization of recorded withholding
+  /** The year's gross: payslips, plus the card months or a linear projection. */
+  projectedAnnualGross: number;
+  /** The year's withholding, built the same way. */
+  projectedAnnualWithholding: number;
+  /** projectedAnnualWithholding − withheldToDate: what the rest of the year adds. */
+  remainingWithholding: number;
+  /** How many months came from the skattekort (0 = linear projection). */
+  monthsFromCard: number;
   expectedAnnualTax: number;           // caller's tax fn on the projected gross
   /** expectedAnnualTax − projectedAnnualWithholding. >0 = under-withheld (restskatt). */
   gap: number;
@@ -40,19 +50,23 @@ export function restskattStatus(gap: number, expectedAnnualTax: number, material
  * wires in region + deductions, e.g. `calcTaxByRegion(...).totalTax`). A gap is
  * only flagged past a materiality threshold (max of a flat floor and a percent
  * of expected tax) so small timing noise doesn't cry wolf. Returns null when
- * there are fewer than `minMonths` recorded payslips for the year — too little
- * to project from.
+ * there are fewer than `minMonths` recorded payslips for the year and no card,
+ * too little to project from. `cardMonths` (Jan–Dec, from `taxCardYearMonths`
+ * for this year's card) fills the months without a payslip, so it needs no
+ * payslip at all; null projects linearly.
  */
 export function restskattEstimate(
   payslips: Record<string, MonthlyPayslip>,
   year: number,
   taxForGross: (gross: number) => number,
+  cardMonths: CardMonth[] | null = null,
   minMonths = 2,
   materialityPct = 3,
 ): RestskattEstimate | null {
   const prefix = `${year}-`;
   const months = Object.keys(payslips).filter(k => k.startsWith(prefix)).sort();
-  if (months.length < minMonths) return null;
+  const useCard = cardMonths != null && cardMonths.length === 12;
+  if (months.length < (useCard ? 0 : minMonths)) return null;
 
   let grossToDate = 0;
   let withheldToDate = 0;
@@ -62,8 +76,20 @@ export function restskattEstimate(
   }
 
   const n = months.length;
-  const projectedAnnualGross = (grossToDate / n) * 12;
-  const projectedAnnualWithholding = (withheldToDate / n) * 12;
+  let projectedAnnualGross = n > 0 ? (grossToDate / n) * 12 : 0;
+  let projectedAnnualWithholding = n > 0 ? (withheldToDate / n) * 12 : 0;
+  let monthsFromCard = 0;
+  if (useCard) {
+    projectedAnnualGross = grossToDate;
+    projectedAnnualWithholding = withheldToDate;
+    cardMonths.forEach((c, i) => {
+      if (payslips[`${prefix}${String(i + 1).padStart(2, '0')}`]) return;
+      projectedAnnualGross += Math.max(0, finite(c.gross));
+      projectedAnnualWithholding += Math.max(0, finite(c.withheld));
+      monthsFromCard += 1;
+    });
+    if (!(projectedAnnualGross > 0)) return null;
+  }
   const expectedAnnualTax = Math.max(0, taxForGross(projectedAnnualGross));
   const gap = expectedAnnualTax - projectedAnnualWithholding;
 
@@ -76,6 +102,8 @@ export function restskattEstimate(
     withheldToDate,
     projectedAnnualGross,
     projectedAnnualWithholding,
+    remainingWithholding: projectedAnnualWithholding - withheldToDate,
+    monthsFromCard,
     expectedAnnualTax,
     gap,
     status,

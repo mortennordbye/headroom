@@ -26,6 +26,14 @@ in git and the CHANGELOG, not here.
 
 ## Income and salary
 
+- **Budget income on a tax card is an even yearly figure.** For a month without a payslip or
+  budget income, the budget's estimate spreads the card's simulated year of withholding evenly
+  over 12 months, so a month can differ from that month's real take-home (on a 43 % card a
+  December estimate came out about 5 000 kr low). Deferred to keep the one-verdict fix on the
+  Salary page small. **Unblock**: decide whether the estimate should use the month's own card
+  withholding (`taxCardYearMonths`), keeping in mind that `feriepengerMonthlyNet` already shapes
+  June and December. **Where**: `cardNetForMonth` in `src/lib/forskuddstrekk.ts`,
+  `netMonthlyIncome` in `src/lib/netIncome.ts`.
 - **Consultant features.** Commission entries (`CommissionEntry` aggregated in `compByYear`), a
   per-job billing rate with billed-hours snapshots, and a per-job stack in the Total comp chart
   (`compByYear` aggregates globally). **Where**: `src/context/FinanceContext.tsx`,
