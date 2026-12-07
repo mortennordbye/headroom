@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.39.0](https://github.com/mortennordbye/headroom/compare/v3.38.0...v3.39.0) (2026-12-07)
+
+
+### Features
+
+* import tax data from Skatteetaten ([#534](https://github.com/mortennordbye/headroom/issues/534)) ([6d65710](https://github.com/mortennordbye/headroom/commit/6d6571041fa83d08b1c62f87a658089f069c420a))
+
 ## [3.38.0](https://github.com/mortennordbye/headroom/compare/v3.37.2...v3.38.0) (2026-12-06)
 
 
