@@ -2,14 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { useFinance } from '../context/FinanceContext';
 import {
-  clearOutlayRefund, markOutlaysRefunded, openOutlays, outlayRefundMonth, outlayTotal, refundedOutlays,
+  clearOutlayRefund, linkPayslipLine, markOutlaysRefunded, openOutlays, outlayLinkCandidates, outlayRefundMonth,
+  outlayTotal, refundedOutlays, unlinkedPayslipLines,
 } from '../lib/outlays';
-import { addMonthsKey, currentMonthKey, lastPayday, nextPayday } from '../lib/date';
+import type { PayslipReimbursement } from '../lib/payslip/types';
+import { addMonthsKey, currentMonthKey, lastPayday, nextPayday, shortDayLabel } from '../lib/date';
 import { txDisplayName } from '../lib/labelRules';
 import { dateFnsLocale } from '../i18n/locale';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
+import { ModalShell } from './ui/ModalShell';
+import { OutlayLinkPicker } from './OutlayLinkPicker';
 
 type Undo = { message: string; onUndo: () => void };
 
@@ -17,10 +21,15 @@ type Undo = { message: string; onUndo: () => void };
 // from every month, whatever month the page shows. Tick rows and mark them
 // refunded (none ticked = all). A refund counts in the month of the last payday,
 // since it came with that salary. Shown while anything is open or was refunded
-// this month or last month (so the undo stays at hand).
+// this month or last month (so the undo stays at hand), or while a payslip of
+// this month or last month has a reimbursement line no row is linked to: the
+// user links it to the purchases it pays back (OutlayLinkPicker).
 export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void }) {
-  const { t, lang, dailyTransactions, setDailyTransactions, labelRules, payday, formatCurrency } = useFinance();
+  const {
+    t, lang, dailyTransactions, setDailyTransactions, labelRules, payday, formatCurrency, payslips, internalTransferIds,
+  } = useFinance();
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [linking, setLinking] = useState<{ month: string; line: PayslipReimbursement } | null>(null);
   const txRef = useRef(dailyTransactions);
   useEffect(() => { txRef.current = dailyTransactions; });
 
@@ -30,7 +39,13 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
     () => refundedOutlays(dailyTransactions, [nowKey, addMonthsKey(nowKey, -1)]),
     [dailyTransactions, nowKey],
   );
-  if (open.length === 0 && recent.length === 0) return null;
+  const unlinked = useMemo(
+    () => [nowKey, addMonthsKey(nowKey, -1)]
+      .map((month) => ({ month, lines: unlinkedPayslipLines(dailyTransactions, payslips[month]?.reimbursements ?? [], month) }))
+      .filter((m) => m.lines.length > 0),
+    [dailyTransactions, payslips, nowKey],
+  );
+  if (open.length === 0 && recent.length === 0 && unlinked.length === 0) return null;
 
   const today = new Date();
   const locale = dateFnsLocale(lang);
@@ -58,9 +73,18 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
   };
 
   const undoOne = (id: string) => setDailyTransactions(clearOutlayRefund(txRef.current, [id]));
-  // dd.MM, with the year when it is not this year.
-  const day = (date: string) =>
-    `${date.slice(8, 10)}.${date.slice(5, 7)}${date.slice(0, 4) === String(today.getFullYear()) ? '' : `.${date.slice(0, 4)}`}`;
+  const day = (date: string) => shortDayLabel(date, today.getFullYear());
+
+  const link = (month: string, ref: string, ids: string[]) => {
+    const before = new Map(txRef.current.filter((tx) => ids.includes(tx.id)).map((tx) => [tx.id, tx]));
+    setDailyTransactions(linkPayslipLine(txRef.current, ids, month, ref));
+    setLinking(null);
+    setUndo({
+      message: t.budgetPage.outlayLinkedToast,
+      onUndo: () => { setDailyTransactions(txRef.current.map((tx) => before.get(tx.id) ?? tx)); setUndo(null); },
+    });
+  };
+  const monthName = (month: string) => format(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1), 'LLLL', { locale });
 
   return (
     <Card padding="sm" className="flex flex-col" style={{ background: 'var(--bg-3)' }}>
@@ -104,8 +128,47 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
           </div>
         </>
       )}
+      {unlinked.map(({ month, lines }) => (
+        <div key={month} className={`${open.length ? 'mt-3 pt-2.5 border-t border-[var(--rule)]' : 'mt-2'}`}>
+          <div className="text-[11px] mb-1" style={{ color: 'var(--warning)' }}>
+            {(lines.length === 1 ? t.budgetPage.outlayUnlinkedOne : t.budgetPage.outlayUnlinkedMany.replace('{n}', String(lines.length)))
+              .replace('{month}', monthName(month))}
+          </div>
+          <ul className="flex flex-col">
+            {lines.map((line) => (
+              <li key={line.ref} className="flex items-center gap-2.5 py-1 text-[12.5px]">
+                <span className="font-mono text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-3)' }}>{line.ref}</span>
+                <span style={{ color: 'var(--text-1)' }}>{t.budgetPage.outlayLinkLine}</span>
+                <span className="ml-auto font-mono tabular-nums shrink-0" style={{ color: 'var(--text-1)' }}>{formatCurrency(line.amount)}</span>
+                <Button size="sm" onClick={() => setLinking({ month, line })}>{t.budgetPage.outlayLinkAction}</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {linking && (
+        <ModalShell
+          title={t.budgetPage.outlayLinkTitle.replace('{ref}', linking.line.ref)}
+          onClose={() => setLinking(null)}
+          closeLabel={t.cancel}
+          panelClassName="sm:min-w-[420px] sm:max-w-md space-y-3"
+        >
+          <div className="flex items-center gap-2.5 text-[12.5px]">
+            <span style={{ color: 'var(--text-2)' }}>{t.budgetPage.outlayLinkLine}</span>
+            <span className="ml-auto font-mono tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(linking.line.amount)}</span>
+          </div>
+          <OutlayLinkPicker
+            line={linking.line}
+            candidates={outlayLinkCandidates(dailyTransactions, {
+              month: linking.month, ref: linking.line.ref, until: format(today, 'yyyy-MM-dd'), transferIds: internalTransferIds,
+            })}
+            initial={[]}
+            onConfirm={(ids) => link(linking.month, linking.line.ref, ids)}
+          />
+        </ModalShell>
+      )}
       {recent.length > 0 && (
-        <div className={`${open.length ? 'mt-3 pt-2.5 border-t border-[var(--rule)]' : 'mt-2'}`}>
+        <div className={`${open.length || unlinked.length ? 'mt-3 pt-2.5 border-t border-[var(--rule)]' : 'mt-2'}`}>
           <div className="text-[11px] mb-1" style={{ color: 'var(--text-3)' }}>{t.budgetPage.outlayRecentlyRefunded}</div>
           <ul className="flex flex-col gap-1">
             {recent.map((tx) => (

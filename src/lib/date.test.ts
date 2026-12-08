@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { osloMonthKey, monthKeyFromDate, addMonthsKey, monthsBetween, yearOf, lastNMonthKeys, isBeforePayday, nextPayday, lastPayday, ageFromBirthDate } from './date';
+import { osloMonthKey, monthKeyFromDate, addMonthsKey, monthsBetween, yearOf, lastNMonthKeys, isBeforePayday, nextPayday, lastPayday, ageFromBirthDate, shortDayLabel } from './date';
 
 describe('ageFromBirthDate', () => {
   const now = new Date(2026, 6, 18); // 2026-07-18
@@ -159,5 +159,12 @@ describe('lastPayday', () => {
   });
   it('lands on the last day of a short month', () => {
     expect(ymd(lastPayday(31, new Date(2027, 2, 3)))).toBe('2027-2-28');
+  });
+});
+
+describe('shortDayLabel', () => {
+  it('shows dd.MM in the given year and adds the year otherwise', () => {
+    expect(shortDayLabel('2026-11-24', 2026)).toBe('24.11');
+    expect(shortDayLabel('2025-12-31', 2026)).toBe('31.12.2025');
   });
 });

@@ -5,8 +5,9 @@ import { useFinance } from '../context/FinanceContext';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalShell } from './ui/ModalShell';
 import { parsePayslip, parsePayslipAmount, PROVIDERS, type ParsedPayslip, type PayslipReimbursement } from '../lib/payslip';
-import { applyPayslipRefunds, type PayslipRefundResult } from '../lib/outlays';
+import { applyPayslipRefunds, linkPayslipLine, outlayLinkCandidates, type PayslipRefundResult } from '../lib/outlays';
 import { txDisplayName } from '../lib/labelRules';
+import { OutlayLinkPicker } from './OutlayLinkPicker';
 
 /** One editable payslip row. Figure fields are strings so any misparse can be
  * corrected before importing. In single-payslip mode all fields show; in batch
@@ -61,6 +62,7 @@ function dedupeByMonth(items: { parsed: ParsedPayslip; pageIndex: number }[]) {
 export default function PayslipImportModal({ onClose }: { onClose: () => void }) {
   const {
     t, payslips, setPayslip, setMonthlyIncomeForMonth, dailyTransactions, setDailyTransactions, labelRules, formatCurrency,
+    internalTransferIds,
   } = useFinance();
   const im = t.salary.importPayslip;
 
@@ -72,6 +74,11 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
   const [rows, setRows] = useState<Row[]>([]);
   const [singleThumb, setSingleThumb] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ pageIndex: number; url: string | null } | null>(null);
+  // Links the user makes here, per month and claim number: the rows a line
+  // pays back. Saved with the import (Avbryt drops them). An empty list
+  // removes a link made earlier.
+  const [handLinks, setHandLinks] = useState<Record<string, Record<string, string[]>>>({});
+  const [linking, setLinking] = useState<{ month: string; ref: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The shell's trap stays active; the lightbox (own portal, sibling tree) has
   // its own trap that holds focus, so Escape there closes the preview first
@@ -143,23 +150,36 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
 
   // Each month's reimbursement lines matched to open outlays, oldest month
   // first, so a row paid back by one payslip is not offered to the next. The
-  // ledger after every match is what the import saves. Keyed on the months,
-  // pay dates and lines only, so typing a figure does not rerun the search.
+  // user's links for a month go in first, so those lines are not matched
+  // again. The ledger after every match is what the import saves. Keyed on
+  // the months, pay dates and lines only, so typing a figure does not rerun
+  // the search.
   const refundKey = JSON.stringify(validRows
     .filter(r => r.reimbursements)
     .map(r => [r.month, r.payDate ?? `${r.month}-31`, r.reimbursements] as const)
     .sort((a, b) => a[0].localeCompare(b[0])));
+  type MonthRefunds = PayslipRefundResult & {
+    reopened: number; lines: PayslipReimbursement[]; payDate: string; linked: Map<string, string[]>;
+  };
   const refunds = useMemo(() => {
     let txs = dailyTransactions;
-    const byMonth = new Map<string, PayslipRefundResult & { reopened: number }>();
+    const byMonth = new Map<string, MonthRefunds>();
     const months = JSON.parse(refundKey) as [string, string, PayslipReimbursement[]][];
     for (const [month, payDate, lines] of months) {
+      for (const [ref, ids] of Object.entries(handLinks[month] ?? {})) txs = linkPayslipLine(txs, ids, month, ref);
       const applied = applyPayslipRefunds(txs, lines, month, payDate);
       txs = applied.txs;
-      byMonth.set(month, { ...applied.result, reopened: applied.reopened.length });
+      byMonth.set(month, { ...applied.result, reopened: applied.reopened.length, lines, payDate, linked: new Map() });
+    }
+    // The lines linked by hand (here or earlier) and their rows.
+    for (const tx of txs) {
+      const mark = tx.outlayRefund;
+      const res = mark && mark.source === 'manual' && mark.ref ? byMonth.get(mark.month) : undefined;
+      if (!res || !res.lines.some((l) => l.ref === mark!.ref)) continue;
+      res.linked.set(mark!.ref!, [...(res.linked.get(mark!.ref!) ?? []), tx.id]);
     }
     return { txs, byMonth };
-  }, [dailyTransactions, refundKey]);
+  }, [dailyTransactions, refundKey, handLinks]);
 
   const doImport = () => {
     if (refunds.txs !== dailyTransactions) setDailyTransactions(refunds.txs);
@@ -193,11 +213,59 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     </label>
   );
 
+  // One line the user links by hand: its claim number and amount, how many
+  // rows it is linked to, and the picker when it is open.
+  const linkRow = (month: string, res: MonthRefunds, line: PayslipReimbursement) => {
+    const ids = res.linked.get(line.ref) ?? [];
+    const open = linking?.month === month && linking.ref === line.ref;
+    const b = t.budgetPage;
+    const byId = new Map(dailyTransactions.map((tx) => [tx.id, tx]));
+    return (
+      <div key={line.ref}>
+        <div className="flex items-center gap-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]">
+          <span className="font-mono text-[11.5px] tabular-nums" style={{ color: 'var(--text-3)' }}>{line.ref}</span>
+          <span style={{ color: 'var(--text-1)' }}>{b.outlayLinkLine}</span>
+          {ids.length > 0 && !open && (
+            <span style={{ color: 'var(--positive)' }}>{b.outlayLinkLinked.replace('{n}', String(ids.length))}</span>
+          )}
+          <span className="ml-auto font-mono tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(line.amount)}</span>
+          <button
+            type="button"
+            onClick={() => setLinking(open ? null : { month, ref: line.ref })}
+            aria-expanded={open}
+            className="px-2.5 py-1 rounded-[6px] text-[12px] font-medium border bg-[var(--bg-elev)] text-[var(--text-1)]"
+            style={{ borderColor: open ? 'var(--accent)' : 'var(--border)' }}
+          >
+            {open ? b.outlayLinkClose : ids.length ? b.outlayLinkEdit : b.outlayLinkAction}
+          </button>
+        </div>
+        {open && (
+          <div className="mb-2">
+            <OutlayLinkPicker
+              key={`${month}|${line.ref}`}
+              line={line}
+              // The rows as the ledger has them now, so a row linked here
+              // still shows in the group it came from.
+              candidates={outlayLinkCandidates(refunds.txs, { month, ref: line.ref, until: res.payDate, transferIds: internalTransferIds })
+                .map((tx) => byId.get(tx.id) ?? tx)}
+              initial={ids}
+              onConfirm={(picked) => {
+                setHandLinks((prev) => ({ ...prev, [month]: { ...prev[month], [line.ref]: picked } }));
+                setLinking(null);
+              }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // What the import does with a month's reimbursement lines: the outlays they
-  // pay back, and the lines left for the user to mark.
+  // pay back, and the lines left for the user to link.
   const refundSummary = (month: string) => {
     const res = refunds.byMonth.get(month);
-    if (!res || (res.matched.length === 0 && res.unmatched.length === 0 && res.reopened === 0)) return null;
+    if (!res || (res.matched.length === 0 && res.unmatched.length === 0 && res.reopened === 0 && res.linked.size === 0)) return null;
+    const linkLines = res.lines.filter((l) => res.linked.has(l.ref) || res.unmatched.includes(l));
     const byId = new Map(dailyTransactions.map(tx => [tx.id, tx]));
     const rows = res.matched.flatMap(m => m.ids.map(id => ({ tx: byId.get(id), ref: m.ref })))
       .filter((x): x is { tx: NonNullable<typeof x.tx>; ref: string } => !!x.tx);
@@ -225,12 +293,11 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           </>
         )}
         {res.unmatched.length > 0 && (
-          <div className="pl-5 text-[11.5px]" style={{ color: 'var(--warning)' }}>
-            {'· '}{im.refundsUnmatched
-              .replace('{n}', String(res.unmatched.length))
-              .replace('{amount}', formatCurrency(sum(res.unmatched.map(l => (Number.isFinite(l.amount) ? l.amount : 0)))))}
+          <div className="pt-1.5 font-semibold" style={{ color: 'var(--warning)' }}>
+            {res.unmatched.length === 1 ? im.refundsUnmatchedOne : im.refundsUnmatched.replace('{n}', String(res.unmatched.length))}
           </div>
         )}
+        {linkLines.map((line) => linkRow(month, res, line))}
         {res.reopened > 0 && (
           <div className="pl-5 text-[11.5px]" style={{ color: 'var(--warning)' }}>
             {'· '}{im.refundsReopened.replace('{n}', String(res.reopened))}

@@ -2180,7 +2180,7 @@ describe('salary page writes mirror the app', () => {
     expect(b.payslips!['2026-06'].reimbursements).toEqual(lines);
     // o2 is after the payday, so it is not paid back by this slip.
     expect(report.refunds).toEqual({ matched: [{ ref: '12-2026', amount: 812.4, ids: ['o1'] }], unmatched: [{ ref: '13-2026', amount: 500 }] });
-    expect(b.dailyTransactions.find((t) => t.id === 'o1')!.outlayRefund).toEqual({ month: '2026-06', source: 'payslip' });
+    expect(b.dailyTransactions.find((t) => t.id === 'o1')!.outlayRefund).toEqual({ month: '2026-06', source: 'payslip', ref: '12-2026' });
     expect(b.dailyTransactions.find((t) => t.id === 'o2')!.outlayRefund).toBeUndefined();
     expect(changes.map((c) => c.field)).toContain('dailyTransactions[o1].outlayRefund');
     // A second call for the month starts over and gives the same result.

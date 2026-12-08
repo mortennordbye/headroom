@@ -122,3 +122,9 @@ export function nextPayday(payday: number, today: Date): Date | null {
   if (today.getDate() < dayIn(y, m)) return new Date(y, m, dayIn(y, m));
   return new Date(y, m + 1, dayIn(y, m + 1));
 }
+
+/** 'dd.MM' of a 'YYYY-MM-DD' date, with '.YYYY' added when it is not in `thisYear`. */
+export function shortDayLabel(date: string, thisYear: number): string {
+  const d = `${date.slice(8, 10)}.${date.slice(5, 7)}`;
+  return date.slice(0, 4) === String(thisYear) ? d : `${d}.${date.slice(0, 4)}`;
+}

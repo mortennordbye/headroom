@@ -12,6 +12,12 @@
 // less any refund that came as its own deposit that month (that money is not in
 // the payslip). Income the user typed, or the salary estimate, is left alone.
 //
+// A refund mark can carry the payslip's claim number (`ref`): set when a
+// payslip line is matched to the rows (source 'payslip') or when the user links
+// a line by hand (source 'manual', `linkPayslipLine`). A re-import keeps the
+// hand links and matches only the lines without one; `unlinkedPayslipLines`
+// lists the lines the user can still link.
+//
 // A refund comes with a salary, so it counts in the month of the last payday
 // (`outlayRefundMonth`). A row the user sets back from outlay to ordinary gets
 // `outlayOptOut`, so an "always outlay" rule never marks it again.
@@ -22,7 +28,7 @@ import { isOutlay, resolveSegment, type TransactionSegment } from './segments';
 import { isSpend } from './spend';
 import { buildMatchHaystack, normalizeMatchText } from './text';
 import { matchesTransferRule, type TransferRule } from './transferRules';
-import { lastPayday, monthKeyFromDate } from './date';
+import { addMonthsKey, lastPayday, monthKeyFromDate } from './date';
 
 export type OutlayRefundSource = 'manual' | 'payslip';
 
@@ -30,6 +36,8 @@ export interface OutlayRefund {
   /** 'YYYY-MM': the month the refund counts in. */
   month: string;
   source: OutlayRefundSource;
+  /** The payslip claim number ('395-2026') the refund belongs to, when known. */
+  ref?: string;
 }
 
 /** "Payments to this merchant are always outlays." Set on new bank rows at sync. */
@@ -43,7 +51,8 @@ const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
 export function isOutlayRefund(v: unknown): v is OutlayRefund {
   if (!v || typeof v !== 'object') return false;
   const r = v as Record<string, unknown>;
-  return typeof r.month === 'string' && MONTH_KEY.test(r.month) && (r.source === 'manual' || r.source === 'payslip');
+  return typeof r.month === 'string' && MONTH_KEY.test(r.month) && (r.source === 'manual' || r.source === 'payslip')
+    && (r.ref === undefined || (typeof r.ref === 'string' && r.ref.length > 0));
 }
 
 const amountOf = (tx: DailyTransaction) => (Number.isFinite(tx.amount) && tx.amount > 0 ? tx.amount : 0);
@@ -182,15 +191,17 @@ export function clearOutlaySegment(txs: DailyTransaction[], ids: Iterable<string
 }
 
 /**
- * Mark the open outlays among `ids` as refunded in `month`. Rows that are not
- * open outlays are left as they are. Returns the same array when nothing changes
- * or the month is not a 'YYYY-MM' key.
+ * Mark the open outlays among `ids` as refunded in `month`, with the payslip
+ * claim number when one is given. Rows that are not open outlays are left as
+ * they are. Returns the same array when nothing changes or the month is not a
+ * 'YYYY-MM' key.
  */
 export function markOutlaysRefunded(
   txs: DailyTransaction[],
   ids: Iterable<string>,
   month: string,
   source: OutlayRefundSource,
+  ref?: string,
 ): DailyTransaction[] {
   if (!MONTH_KEY.test(month)) return txs;
   const want = new Set(ids);
@@ -198,7 +209,7 @@ export function markOutlaysRefunded(
   const next = txs.map((tx) => {
     if (!want.has(tx.id) || !isOpenOutlay(tx)) return tx;
     changed = true;
-    return { ...tx, outlayRefund: { month, source } };
+    return { ...tx, outlayRefund: { month, source, ...(ref ? { ref } : {}) } };
   });
   return changed ? next : txs;
 }
@@ -432,10 +443,12 @@ export function matchPayslipRefunds(
 /**
  * A payslip for `month` applied to the ledger: the outlays an earlier import of
  * that month marked refunded are opened again (a re-import starts over), then
- * the lines are matched (`matchPayslipRefunds`) and the matched rows marked
- * refunded in `month` with source 'payslip'. `reopened` lists the earlier
- * matches that are open again afterwards (not matched this time). With no
- * lines it only reopens. Returns the same array when nothing changes.
+ * the lines without a hand link (`linkPayslipLine`) are matched
+ * (`matchPayslipRefunds`) and the matched rows marked refunded in `month` with
+ * source 'payslip' and the line's claim number. A hand-linked line is in
+ * neither `matched` nor `unmatched`. `reopened` lists the earlier matches that
+ * are open again afterwards (not matched this time). With no lines it only
+ * reopens. Returns the same array when nothing changes.
  */
 export function applyPayslipRefunds(
   txs: DailyTransaction[],
@@ -447,16 +460,100 @@ export function applyPayslipRefunds(
     .filter((tx) => isRefundedOutlay(tx) && tx.outlayRefund.month === month && tx.outlayRefund.source === 'payslip')
     .map((tx) => tx.id);
   const cleared = clearOutlayRefund(txs, earlier);
-  const result = matchPayslipRefunds(cleared, lines, payDate);
-  const matchedIds = result.matched.flatMap((m) => m.ids);
-  const marked = markOutlaysRefunded(cleared, matchedIds, month, 'payslip');
-  const again = new Set(matchedIds);
+  const handLinked = new Set(txs.flatMap((tx) => (
+    isRefundedOutlay(tx) && tx.outlayRefund.month === month && tx.outlayRefund.source === 'manual' && tx.outlayRefund.ref
+      ? [tx.outlayRefund.ref] : [])));
+  const result = matchPayslipRefunds(cleared, lines.filter((l) => !handLinked.has(l.ref)), payDate);
+  const marked = result.matched.reduce((acc, m) => markOutlaysRefunded(acc, m.ids, month, 'payslip', m.ref), cleared);
+  const again = new Set(result.matched.flatMap((m) => m.ids));
   const reopened = earlier.filter((id) => !again.has(id));
   const same = marked.length === txs.length && marked.every((tx, i) => {
     const before = txs[i].outlayRefund;
-    return tx.id === txs[i].id && tx.outlayRefund?.month === before?.month && tx.outlayRefund?.source === before?.source;
+    return tx.id === txs[i].id && tx.outlayRefund?.month === before?.month
+      && tx.outlayRefund?.source === before?.source && tx.outlayRefund?.ref === before?.ref;
   });
   return { txs: same ? txs : marked, result, reopened };
+}
+
+/**
+ * Link a payslip line to the rows the user picked: each row among `ids` that
+ * is money out and not an own-account transfer becomes an outlay (as the row
+ * editor sets it, `withSegment`) refunded in `month` with source 'manual' and
+ * the claim number `ref`. Rows linked to `ref` in `month` before and not among
+ * `ids` lose the refund mark (they stay outlays, open). Returns the same array
+ * when nothing changes or the month is not a 'YYYY-MM' key.
+ */
+export function linkPayslipLine(
+  txs: DailyTransaction[],
+  ids: Iterable<string>,
+  month: string,
+  ref: string,
+): DailyTransaction[] {
+  if (!MONTH_KEY.test(month) || !ref) return txs;
+  const want = new Set(ids);
+  let changed = false;
+  const next = txs.map((tx) => {
+    const linked = isRefundedOutlay(tx) && tx.outlayRefund.month === month && tx.outlayRefund.ref === ref;
+    if (!want.has(tx.id)) {
+      if (!linked) return tx;
+      changed = true;
+      const { outlayRefund: _drop, ...rest } = tx;
+      return rest;
+    }
+    if (linked && tx.outlayRefund.source === 'manual') return tx;
+    if (!isSpend(tx) || tx.segment === 'transfer' || (isRefundedOutlay(tx) && !linked)) return tx;
+    changed = true;
+    const row = isOutlay(tx) ? tx : withSegment(tx, 'expense', 'outlay');
+    return { ...row, outlayRefund: { month, source: 'manual' as const, ref } };
+  });
+  return changed ? next : txs;
+}
+
+/**
+ * The payslip lines of `month` no row is linked to. A line is linked when a
+ * refunded outlay of that month carries its claim number. Rows marked by an
+ * import from before claim numbers were stored carry none; the lines they
+ * still match (`matchPayslipRefunds`) count as linked too.
+ */
+export function unlinkedPayslipLines(
+  txs: DailyTransaction[],
+  lines: PayslipReimbursement[],
+  month: string,
+): PayslipReimbursement[] {
+  const refunded = txs.filter((tx): tx is DailyTransaction & { outlayRefund: OutlayRefund } =>
+    isRefundedOutlay(tx) && tx.outlayRefund.month === month);
+  const linked = new Set(refunded.flatMap((tx) => (tx.outlayRefund.ref ? [tx.outlayRefund.ref] : [])));
+  const rest = lines.filter((l) => l && Number.isFinite(l.amount) && l.amount > 0 && !linked.has(l.ref));
+  const legacy = refunded.filter((tx) => !tx.outlayRefund.ref && tx.outlayRefund.source === 'payslip');
+  if (!legacy.length || !rest.length) return rest;
+  const asOpen = legacy.map(({ outlayRefund: _r, ...row }) => row);
+  return matchPayslipRefunds(asOpen, rest, '9999-12-31').unmatched;
+}
+
+/** How many months back from the pay date the link list reaches. */
+export const LINK_CANDIDATE_MONTHS = 4;
+
+/**
+ * The rows a payslip line can be linked to, newest first: money out dated on
+ * or before `until` ('YYYY-MM-DD') and in the LINK_CANDIDATE_MONTHS before it,
+ * not an own-account transfer (`transferIds` or the 'transfer' segment), and
+ * not refunded, except the rows already linked to `ref` in `month`.
+ */
+export function outlayLinkCandidates(
+  txs: DailyTransaction[],
+  opts: { month: string; ref: string; until: string; transferIds: ReadonlySet<string> },
+): DailyTransaction[] {
+  const since = `${addMonthsKey(opts.until.slice(0, 7), -LINK_CANDIDATE_MONTHS)}${opts.until.slice(7, 10)}`;
+  return txs
+    .filter((tx) => {
+      if (typeof tx.date !== 'string' || !isSpend(tx) || amountOf(tx) <= 0) return false;
+      const day = tx.date.slice(0, 10);
+      if (day > opts.until || day < since) return false;
+      if (tx.segment === 'transfer' || opts.transferIds.has(tx.id)) return false;
+      if (!isRefundedOutlay(tx)) return true;
+      return tx.outlayRefund.month === opts.month && tx.outlayRefund.ref === opts.ref;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 const merchantKey = (tx: DailyTransaction) => normalizeMatchText(tx.merchant || tx.description || '');
