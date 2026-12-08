@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.6](https://github.com/mortennordbye/headroom/compare/v3.41.5...v3.41.6) (2026-12-08)
+
+
+### Bug Fixes
+
+* let the user link unmatched payslip reimbursement lines to purchases ([#555](https://github.com/mortennordbye/headroom/issues/555)) ([7ca6e7e](https://github.com/mortennordbye/headroom/commit/7ca6e7e30655f708cb32c2c4953cf31d3cc37e4f))
+
 ## [3.41.5](https://github.com/mortennordbye/headroom/compare/v3.41.4...v3.41.5) (2026-12-07)
 
 
