@@ -5,6 +5,7 @@
 // field — `importSections.test.ts` asserts exactly that against the registry.
 import type { ExportPayload } from '../context/FinanceContext';
 import type { PersistedKey } from './payloadRegistry';
+import type { Touched } from './provenance';
 
 export type ImportSectionKey = 'incomeWork' | 'budget' | 'assetsDebt' | 'included';
 
@@ -43,14 +44,22 @@ export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
   ],
 };
 
+// The section a touched path belongs to, by its first segment (a persisted key).
+const sectionOfPath = (path: string): ImportSectionKey =>
+  IMPORT_SECTIONS.find(s => (IMPORT_SECTION_KEYS[s] as string[]).includes(path.split('.')[0])) ?? 'included';
+
 /**
  * Reduce an import payload to only the keys of the selected sections. Unselected
  * sections' keys are omitted entirely, so `applyPayload` (import mode, which only
  * applies keys that are present) leaves that data untouched.
+ *
+ * `touched` spans the sections: it takes the imported paths of the selected
+ * sections and keeps `currentTouched`'s paths of the others.
  */
 export function filterPayloadToSections(
   payload: Partial<ExportPayload>,
   selected: Set<ImportSectionKey>,
+  currentTouched: Touched = {},
 ): Partial<ExportPayload> {
   const keep = new Set<string>();
   for (const section of IMPORT_SECTIONS) {
@@ -58,7 +67,12 @@ export function filterPayloadToSections(
   }
   const out: Partial<ExportPayload> = {};
   for (const [k, v] of Object.entries(payload)) {
-    if (keep.has(k)) (out as Record<string, unknown>)[k] = v;
+    if (keep.has(k) && k !== 'touched') (out as Record<string, unknown>)[k] = v;
+  }
+  if (payload.touched !== undefined && selected.size > 0) {
+    const pick = (t: Touched, inSelected: boolean) =>
+      Object.entries(t).filter(([path]) => selected.has(sectionOfPath(path)) === inSelected);
+    out.touched = Object.fromEntries([...pick(currentTouched, false), ...pick(payload.touched, true)]);
   }
   return out;
 }

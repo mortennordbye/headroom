@@ -136,7 +136,13 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   });
   const openEdit = (debt: Debt) => setModal({
     title: debt.name, fields: debtFields(debt),
-    onSave: v => { const parsed = validate(v); if (!parsed) return err(); setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x)); markTouched(`debts.${debt.id}.balance`); setModal(null); },
+    // The balance is stamped only when it changes, so editing the rate or name keeps its age.
+    onSave: v => {
+      const parsed = validate(v); if (!parsed) return err();
+      setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x));
+      if (parsed.balance !== debt.balance) markTouched(`debts.${debt.id}.balance`);
+      setModal(null);
+    },
   });
 
   const plan = planPayoff(paidDebts, extra, strategy, nowKey);

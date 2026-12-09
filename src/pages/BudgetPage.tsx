@@ -65,10 +65,10 @@ import { SectionLabel } from '../components/ui/SectionLabel';
 import { ProvenanceBadge } from '../components/ui/ProvenanceBadge';
 import { provenanceOf } from '../lib/provenance';
 import { DEFAULT_FIXED_EXPENSES } from '../lib/appDefaults';
+import { dateFnsLocale } from '../i18n/locale';
 
 // The starter expenses a new user gets, by id, with their example amounts.
 const SEED_AMOUNTS = new Map(DEFAULT_FIXED_EXPENSES.map(e => [e.id, e.amount]));
-import { dateFnsLocale } from '../i18n/locale';
 
 // Recharts (~150 KB gz) is lazy-loaded so it stays off the first-paint critical
 // path of the default (Budget) route; it's precached after the first visit.

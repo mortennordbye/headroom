@@ -39,7 +39,7 @@ import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslip
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
-import { touchPaths, untouchPaths, type Touched } from '../lib/provenance';
+import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/provenance';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
@@ -737,7 +737,8 @@ interface FinanceSettingsContextType {
   projectionIncludeGrowth: boolean;
   setProjectionIncludeGrowth: (v: boolean) => void;
   savingsTargetPercent: number;
-  setSavingsTargetPercent: (val: number) => void;
+  /** `byUser` false: the app wrote the value (e.g. rounding), so it is not stamped as the user's. */
+  setSavingsTargetPercent: (val: number, byUser?: boolean) => void;
   growthReturnRate: number;
   setGrowthReturnRate: (val: number) => void;
   /** Saved Forecast assumptions (scenario A, compare scenario B, compare on/off). */
@@ -1017,7 +1018,8 @@ interface FinanceDataContextType {
   employerCostConfig: EmployerCostConfig;
   updateEmployerCostConfig: (key: keyof EmployerCostConfig, value: number) => void;
   billingConfig: BillingRateConfig;
-  updateBillingConfig: <K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K]) => void;
+  /** `byUser` false: a calculated value frozen by the app, not stamped as the user's. */
+  updateBillingConfig: <K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K], byUser?: boolean) => void;
   /** The employer-cost page's company model (Enkel/Avansert mode, groups, costs, levers). */
   companyModel: CompanyModel;
   /** Imported broker holdings. Empty until the first import. */
@@ -2600,14 +2602,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     ));
   }, [liveBalanceSnapshot]);
 
-  // The mortgage balance is stored once, in assets.houseDebt; writing it stamps
-  // the month on the homeowner slice. The house value is still held twice
-  // (assets.houseValue and transition.currentHouseValue) and mirrored here.
   // The user set or confirmed these fields this month (provenance and balance age).
   const markTouched = useCallback((...paths: string[]) => {
     setTouched(prev => touchPaths(prev, paths, currentMonthKey()));
   }, []);
 
+  // A deleted savings account, debt or fixed expense takes its paths with it,
+  // however it was deleted (a page, the guide, an import or the MCP).
+  // Returns `prev` unchanged when nothing is gone, so a plain load stays clean.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTouched(prev => pruneTouched(prev, {
+      'assets.savingsAccounts': (assets.savingsAccounts ?? []).map(a => a.id),
+      debts: debts.map(d => d.id),
+      fixedExpenses: fixedExpenses.map(e => e.id),
+    }));
+  }, [assets.savingsAccounts, debts, fixedExpenses]);
+
+  // The mortgage balance is stored once, in assets.houseDebt; writing it stamps
+  // the month on the homeowner slice. The house value is still held twice
+  // (assets.houseValue and transition.currentHouseValue) and mirrored here.
   const updateAsset = useCallback((key: NumericAssetKey, value: number) => {
     setAssets(prev => ({ ...prev, [key]: value }));
     markTouched(`assets.${key}`);
@@ -2639,10 +2653,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const addSavingsAccount = useCallback((name: string, balance: number) => {
     savingsCrud.add({ name, balance });
   }, [savingsCrud]);
+  // A balance is stamped only when it changes, so a rename keeps its age; a
+  // confirmation of an unchanged balance stamps it itself (BalanceCheckCard).
   const updateSavingsAccount = useCallback((id: string, patch: Partial<Omit<SavingsAccount, 'id'>>) => {
+    const stored = assets.savingsAccounts?.find(a => a.id === id)?.balance;
     savingsCrud.update(id, patch);
-    if (patch.balance !== undefined) markTouched(`assets.savingsAccounts.${id}.balance`);
-  }, [savingsCrud, markTouched]);
+    if (patch.balance !== undefined && patch.balance !== stored) markTouched(`assets.savingsAccounts.${id}.balance`);
+  }, [savingsCrud, markTouched, assets.savingsAccounts]);
   const removeSavingsAccount = savingsCrud.remove;
 
   // Co-owners are edited as a whole list (the shares must validate together).
@@ -2687,7 +2704,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ...(plan.otp !== undefined ? { otpBalance: plan.otp } : {}),
       }));
     }
-  }, []);
+    // An import is a fresh reading, also when a figure is unchanged.
+    const read = [
+      plan.portfolio !== undefined && 'assets.portfolio',
+      plan.pkb !== undefined && 'pension.pkbBalance',
+      plan.ips !== undefined && 'pension.ipsBalance',
+      plan.otp !== undefined && 'pension.otpBalance',
+    ].filter((p): p is string => typeof p === 'string');
+    if (read.length > 0) markTouched(...read);
+  }, [markTouched]);
 
   // Profile is the single source for the pension birth year: setting the birthday
   // writes the derived year through to `pension.birthYear`, so every existing
@@ -2720,9 +2745,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     markTouched(`employerCostConfig.${key}`);
   }, [markTouched]);
 
-  const updateBillingConfig = useCallback(<K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K]) => {
+  const updateBillingConfig = useCallback(<K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K], byUser = true) => {
     setBillingConfig(prev => ({ ...prev, [key]: value }));
-    if (typeof value === 'number') markTouched(`billingConfig.${key}`);
+    if (byUser && typeof value === 'number') markTouched(`billingConfig.${key}`);
   }, [markTouched]);
 
   const toggleNavItem = useCallback((path: string) => {
@@ -3324,9 +3349,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     ]);
   }, [untouch]);
 
-  // The settings a user sets directly: each write stamps its path.
+  // The settings a user sets directly: each write stamps its path, unless the
+  // caller says the app wrote it (`byUser` false).
   const touchedSetter = useCallback(
-    (set: (v: number) => void, path: string) => (v: number) => { set(v); markTouched(path); },
+    (set: (v: number) => void, path: string) => (v: number, byUser = true) => { set(v); if (byUser) markTouched(path); },
     [markTouched],
   );
   const setSavingsTargetPercentByUser = useMemo(() => touchedSetter(setSavingsTargetPercent, 'savingsTargetPercent'), [touchedSetter]);

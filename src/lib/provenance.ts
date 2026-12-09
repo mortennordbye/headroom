@@ -36,6 +36,22 @@ export function untouchPaths(prev: Touched, paths: readonly string[]): Touched {
   return next;
 }
 
+/**
+ * `prev` without the paths of list items that no longer exist. `lists` maps a
+ * list's path prefix ('debts') to the ids it holds now; a path
+ * '<prefix>.<id>.<field>' whose id is gone is dropped. `prev` itself when
+ * nothing is dropped.
+ */
+export function pruneTouched(prev: Touched, lists: Record<string, readonly string[]>): Touched {
+  const live = Object.entries(lists).map(([prefix, ids]) => [`${prefix}.`, new Set(ids)] as const);
+  const gone = Object.keys(prev).filter(path => live.some(([prefix, ids]) => {
+    if (!path.startsWith(prefix)) return false;
+    const id = path.slice(prefix.length).split('.')[0];
+    return !ids.has(id);
+  }));
+  return untouchPaths(prev, gone);
+}
+
 const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** A stored touched set with only string paths mapped to 'yyyy-MM' months kept. */

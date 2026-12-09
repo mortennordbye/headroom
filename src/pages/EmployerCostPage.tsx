@@ -96,9 +96,10 @@ const EmployerCostPage: React.FC = () => {
   // Avansert never writes the simple settings.
   const changeSolveFor = (next: SolveFor) => {
     if (advanced) { updateBillingConfig('solveFor', next); return; }
-    if (solveFor === 'rate') updateBillingConfig('billedHourly', Math.round(rate));
+    // A frozen value is calculated, not the user's: it is not stamped as touched.
+    if (solveFor === 'rate') updateBillingConfig('billedHourly', Math.round(rate), false);
     if (solveFor === 'salary') setSalaryOverride(Math.round(gross));
-    if (solveFor === 'margin') updateBillingConfig('targetMarginPct', Math.min(95, Math.max(0, Math.round(margin * 10) / 10)));
+    if (solveFor === 'margin') updateBillingConfig('targetMarginPct', Math.min(95, Math.max(0, Math.round(margin * 10) / 10)), false);
     updateBillingConfig('solveFor', next);
   };
 

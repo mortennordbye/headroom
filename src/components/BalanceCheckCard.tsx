@@ -42,16 +42,16 @@ export default function BalanceCheckCard() {
     }
   };
 
-  // Every write stamps the path as touched this month, also when the value is unchanged.
+  // "Stemmer", "Bruk" and an edit all go through the same setter, so a confirmed
+  // mortgage also gets its as-of month. The path is stamped also when the value
+  // is unchanged: a confirmation is a fresh reading.
   const write = (b: BalanceAge, value: number) => {
     const ref = b.ref;
     if (ref.type === 'asset') updateAsset(ref.key, value);
     else if (ref.type === 'savingsAccount') updateSavingsAccount(ref.id, { balance: value });
     else if (ref.type === 'pension') updatePension(ref.key, value);
-    else {
-      setDebts(debts.map(d => (d.id === ref.id ? { ...d, balance: value } : d)));
-      markTouched(b.path);
-    }
+    else setDebts(debts.map(d => (d.id === ref.id ? { ...d, balance: value } : d)));
+    markTouched(b.path);
   };
 
   const suggestionFor = (b: BalanceAge) => growthSuggestion(b.value, b.growthPct, b.monthsOld);
@@ -91,7 +91,7 @@ export default function BalanceCheckCard() {
                       <span className="text-[13px] font-mono font-medium whitespace-nowrap" style={{ color: 'var(--text-1)' }}>
                         {formatCurrency(b.value)}
                       </span>
-                      <Button size="sm" variant="secondary" onClick={() => markTouched(b.path)}>{bc.confirm}</Button>
+                      <Button size="sm" variant="secondary" onClick={() => write(b, b.value)}>{bc.confirm}</Button>
                       <Button size="sm" variant="ghost" onClick={() => { setError(''); setEditing(b); }}>{bc.edit}</Button>
                     </span>
                   </div>

@@ -585,9 +585,10 @@ function SavingsTargetControl() {
   const [mode, setMode] = useState<'percent' | 'amount'>('percent');
   const [draft, setDraft] = useState(String(pctVal));
 
-  // Clean up a stored fractional percent (e.g. 53.4587…) once on mount.
+  // Clean up a stored fractional percent (e.g. 53.4587…) once on mount. The app
+  // rounds it, so it is not stamped as the user's.
   useEffect(() => {
-    if (savingsTargetPercent !== pctVal) setSavingsTargetPercent(pctVal);
+    if (savingsTargetPercent !== pctVal) setSavingsTargetPercent(pctVal, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

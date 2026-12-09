@@ -304,7 +304,7 @@ export default function SettingsPage() {
     backupBeforeDestructive();
     // Restore only the selected sections; unselected sections' keys are omitted,
     // so import-mode applyPayload leaves that data untouched.
-    importAll(filterPayloadToSections(importPreview, restoreSections));
+    importAll(filterPayloadToSections(importPreview, restoreSections, touched));
     setImportState('done');
     setImportPreview(null);
     setTimeout(() => setImportState('idle'), 2500);

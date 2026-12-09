@@ -9,9 +9,10 @@ export function useBalanceAges(): Map<string, BalanceAge> {
     assets, pension, debts, balanceSnapshots, touched,
     growthReturnRate, cashGrowthRate, cryptoGrowthRate, houseGrowthRate,
   } = useFinance();
+  const nowKey = currentMonthKey();
   return useMemo(() => {
     const tracked = trackedBalances(assets, pension, debts, { growthReturnRate, cashGrowthRate, cryptoGrowthRate, houseGrowthRate });
-    const ages = balanceAges(tracked, balanceSnapshots, touched, currentMonthKey());
+    const ages = balanceAges(tracked, balanceSnapshots, touched, nowKey);
     return new Map(ages.map(a => [a.path, a]));
-  }, [assets, pension, debts, balanceSnapshots, touched, growthReturnRate, cashGrowthRate, cryptoGrowthRate, houseGrowthRate]);
+  }, [assets, pension, debts, balanceSnapshots, touched, growthReturnRate, cashGrowthRate, cryptoGrowthRate, houseGrowthRate, nowKey]);
 }

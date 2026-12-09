@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { provenanceOf, touchPaths, untouchPaths, sanitizeTouched } from './provenance';
+import { provenanceOf, touchPaths, untouchPaths, pruneTouched, sanitizeTouched } from './provenance';
 
 describe('provenanceOf', () => {
   it('is "default" when the value equals the default and the path is not touched', () => {
@@ -33,6 +33,23 @@ describe('touchPaths / untouchPaths', () => {
 
   it('removes paths', () => {
     expect(untouchPaths({ a: '2026-01', b: '2026-02' }, ['a'])).toEqual({ b: '2026-02' });
+  });
+});
+
+describe('pruneTouched', () => {
+  it('drops the paths of list items that are gone and keeps the rest', () => {
+    const prev = {
+      'debts.d1.balance': '2026-01', 'debts.d2.balance': '2026-01',
+      'assets.savingsAccounts.s1.balance': '2026-01', 'assets.bsu': '2026-01', savingsTargetPercent: '2026-01',
+    };
+    expect(pruneTouched(prev, { debts: ['d1'], 'assets.savingsAccounts': [] })).toEqual({
+      'debts.d1.balance': '2026-01', 'assets.bsu': '2026-01', savingsTargetPercent: '2026-01',
+    });
+  });
+
+  it('returns the same object when every item still exists', () => {
+    const prev = { 'debts.d1.balance': '2026-01' };
+    expect(pruneTouched(prev, { debts: ['d1'], fixedExpenses: [] })).toBe(prev);
   });
 });
 
