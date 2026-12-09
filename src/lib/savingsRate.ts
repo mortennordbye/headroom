@@ -348,12 +348,15 @@ export interface PlanSavingsRow {
 export function planSavingsRateSeries(
   months: string[],
   monthlyIncomes: Record<string, number>,
-  fallbackIncome: number,
+  // One flat figure (shaped by `seasonal`), or each month's own estimate
+  // (`estimatedMonthIncome`), used as is.
+  fallbackIncome: number | ((month: string) => number),
   spendFixedTotal: number,
   seasonal?: FeriepengerConfig | null,
 ): PlanSavingsRow[] {
   return months.map((month) => {
-    const estimated = seasonal ? feriepengerMonthlyNet(month, fallbackIncome, seasonal) : fallbackIncome;
+    const estimated = typeof fallbackIncome === 'function' ? fallbackIncome(month)
+      : seasonal ? feriepengerMonthlyNet(month, fallbackIncome, seasonal) : fallbackIncome;
     const income = monthlyIncomes[month] ?? estimated;
     const rate = income > 0 ? Math.round(((income - spendFixedTotal) / income) * 1000) / 10 : 0;
     return { month, income, rate, measured: true };

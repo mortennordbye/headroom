@@ -69,7 +69,7 @@ import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
-import { netMonthlyIncome } from '../src/lib/netIncome';
+import { estimatedMonthIncome, netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
@@ -489,6 +489,11 @@ function seasonalConfig(blob: ExportPayload, monthKey: string) {
     : null;
 }
 
+/** Each chart month's income estimate with no payslip or set income, as the app's charts. */
+function monthIncomeEstimate(blob: ExportPayload, monthKey: string) {
+  return estimatedMonthIncome((m) => netMonthlyFor(blob, m), blob.taxCard, blob.region ?? 'no', seasonalConfig(blob, monthKey));
+}
+
 /** The equity-building part of the month's paydown expenses (`fixed`). Mirrors FinanceContext `paydownPrincipal`. */
 function paydownPrincipal(blob: ExportPayload, monthKey: string, fixed: FixedExpense[]): number {
   const state = buildAutomationState({
@@ -522,7 +527,7 @@ function savingsRateHealth(
     paydownPrincipal: principal,
     targetPct: v.target,
   });
-  const rows = planSavingsRateSeries(months, budgetIncomes(blob), Math.round(v.income), v.fixedTotal - principal, seasonalConfig(blob, monthKey));
+  const rows = planSavingsRateSeries(months, budgetIncomes(blob), monthIncomeEstimate(blob, monthKey), v.fixedTotal - principal);
   return { targetRateOfIncomePct, status: savingsRateStatus(rows, targetRateOfIncomePct) };
 }
 
@@ -531,7 +536,6 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), no
   // own fixed expenses and savings, as `budgetMonth`'s canSpend does.
   const m = monthBudgetView(blob, monthKey, nowKey);
   const months = lastNMonthKeys(monthAnchor(monthKey), 12);
-  const seasonal = seasonalConfig(blob, monthKey);
   const income = Math.round(m.income);
   // Cashflow, as CashflowChart: transfers netted out, budgeted bills reconciled
   // against their imported payments, each month against its own fixed expenses.
@@ -541,9 +545,9 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), no
     months,
     nonTransferTransactions(blob),
     budgetIncomes(blob),
-    income,
+    monthIncomeEstimate(blob, monthKey),
     fixedTotalFor,
-    seasonal,
+    undefined,
     fixedFor,
     savings,
   );

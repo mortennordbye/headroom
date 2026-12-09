@@ -109,10 +109,12 @@ export function monthlyCashflow(
   months: string[],
   txs: DailyTransaction[],
   monthlyIncomes: Record<string, number>,
-  fallbackIncome: number,
+  // A month with no entry in `monthlyIncomes`: one flat figure, or each month's
+  // own estimate (`estimatedMonthIncome`), used as is.
+  fallbackIncome: number | ((month: string) => number),
   totalFixedExpenses: number | ((month: string) => number),
-  // When set (Norwegian salary), un-overridden months are shaped by the June
-  // feriepenger spike and December half-trekk instead of the flat fallback.
+  // When set (Norwegian salary) with a flat fallback, un-overridden months are
+  // shaped by the June feriepenger spike and December half-trekk.
   seasonal?: FeriepengerConfig | null,
   // The fixed-expense rows behind `totalFixedExpenses`. When supplied, a
   // budgeted line whose real payment was also imported is charged once instead
@@ -138,7 +140,8 @@ export function monthlyCashflow(
     countByMonth.set(key, (countByMonth.get(key) ?? 0) + 1);
   }
   return months.map((month) => {
-    const estimated = seasonal ? feriepengerMonthlyNet(month, fallbackIncome, seasonal) : fallbackIncome;
+    const estimated = typeof fallbackIncome === 'function' ? fallbackIncome(month)
+      : seasonal ? feriepengerMonthlyNet(month, fallbackIncome, seasonal) : fallbackIncome;
     const income = monthlyIncomes[month] ?? estimated;
     // Without the fixed-expense rows we can only add the two totals, which
     // double-charges any bill that is both budgeted and imported. With them,

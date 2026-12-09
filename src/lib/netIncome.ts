@@ -1,8 +1,8 @@
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 import { activeJobBreakdown, jobGrossFor } from './salary';
 import { calcTaxByRegion, type Region } from './norwegianTax';
-import { cardNetForMonth } from './forskuddstrekk';
-import { holidayPayYear } from './feriepenger';
+import { cardAppliesTo, cardNetForMonth } from './forskuddstrekk';
+import { feriepengerMonthlyNet, holidayPayYear, type FeriepengerConfig } from './feriepenger';
 
 /** What the month's net income is derived from. The caller resolves each value
  *  (the app from its state, the MCP from the stored data). */
@@ -46,11 +46,31 @@ export function netMonthlyIncome(i: NetIncomeInput, mKey: string): number {
   const extraGross =
     i.bonuses.reduce((s, b) => (b.includeInBudget && b.date.startsWith(mKey) ? s + b.amount : s), 0) +
     i.overtime.reduce((s, o) => (o.includeInBudget && o.date.startsWith(mKey) ? s + o.amount : s), 0);
-  // With a skattekort for this month's year, the budget uses the card's
-  // withholding instead of the modelled annual tax (still a flat figure).
-  const onCard = cardNetForMonth(i.taxCard, i.region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution, surplus, hp?.exitPayouts);
+  // With a skattekort for this month's year, the budget uses the month's own
+  // take-home on the card instead of the modelled annual tax. June and December
+  // are already in it (no trekk, half trekk, holiday pay).
+  const onCard = cardNetForMonth(i.taxCard, i.region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution, hp);
   if (onCard != null) return onCard;
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = tax(totalAnnual + surplus + extraGross);
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
+}
+
+/**
+ * The income a chart month without a payslip or set income is estimated at:
+ * that month's own net (`netFor`, as `netMonthlyIncome`), shaped for the June
+ * holiday pay and the December half trekk by `seasonal`, unless the skattekort
+ * sets the month. The card's month already holds June and December, so shaping
+ * it again would count them twice.
+ */
+export function estimatedMonthIncome(
+  netFor: (monthKey: string) => number,
+  taxCard: unknown,
+  region: string,
+  seasonal: FeriepengerConfig | null | undefined,
+): (monthKey: string) => number {
+  return (m) => {
+    const net = netFor(m);
+    return seasonal && !cardAppliesTo(taxCard, region, m) ? feriepengerMonthlyNet(m, net, seasonal) : net;
+  };
 }

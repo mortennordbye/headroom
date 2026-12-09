@@ -12,6 +12,7 @@ import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColo
 import { lastNMonthKeys, currentMonthKey } from '../../lib/date';
 import { formatAxisInt } from '../../lib/format';
 import { monthlyCashflow } from '../../lib/monthlyCashflow';
+import { estimatedMonthIncome } from '../../lib/netIncome';
 import { fixedExpensesForMonth } from '../../lib/snapshots';
 import { cashflowSavingsForMonth } from '../../lib/savingsMatch';
 import { dateFnsLocale } from '../../i18n/locale';
@@ -30,9 +31,9 @@ import { dateFnsLocale } from '../../i18n/locale';
  */
 export default function CashflowChart() {
   const {
-    t, lang, currentMonth, monthlyIncomes, effectiveIncome, derivedNetMonthlyFor,
+    t, lang, currentMonth, monthlyIncomes, derivedNetMonthlyFor,
     balanceSnapshots, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode,
-    region, grossAnnualIncome, employerCostConfig, assets,
+    region, grossAnnualIncome, employerCostConfig, assets, taxCard,
     // Whole-finance cashflow: net out internal transfers, but not per-account (income
     // isn't account-scoped), so use nonTransferTransactions.
     nonTransferTransactions: dailyTransactions,
@@ -59,12 +60,15 @@ export default function CashflowChart() {
         cashflowSavingsForMonth(savingsData, month, nowKey, monthlyIncomes[month] ?? derivedNetMonthlyFor(month)),
       netted: allTransactions.filter((tx) => internalTransferIds.has(tx.id)),
     };
-    return monthlyCashflow(months, dailyTransactions, monthlyIncomes, Math.round(effectiveIncome), totalFor, seasonal, fixedFor, cashflowSavings)
+    // A month with no payslip or set income: its own estimate (the tax card's
+    // month, or the June/December shape on that month's net).
+    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal);
+    return monthlyCashflow(months, dailyTransactions, monthlyIncomes, estimate, totalFor, undefined, fixedFor, cashflowSavings)
       .map(({ month, income, expenses, saved, net }) => ({
         label: format(new Date(`${month}-01T00:00:00`), 'MMM', { locale: dateLocale }),
         income, expenses, saved, net,
       }));
-  }, [currentMonth, monthlyIncomes, effectiveIncome, derivedNetMonthlyFor, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, balanceSnapshots, fixedExpenses, dailyTransactions, allTransactions, internalTransferIds, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, taxCard, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, balanceSnapshots, fixedExpenses, dailyTransactions, allTransactions, internalTransferIds, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
   return (
     <div role="img" aria-label={t.charts.aria.cashflow} className="w-full h-full">

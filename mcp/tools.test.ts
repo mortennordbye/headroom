@@ -614,6 +614,25 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(gain).toBeLessThan(surplus);
   });
 
+  it('budget: a month on the tax card is that month\'s take-home on the card, also in the cashflow', () => {
+    const b = fullFixture();
+    b.region = 'no';
+    b.employerCostConfig = { ...DEFAULT_EMPLOYER_COST_CONFIG, ...b.employerCostConfig, feriepengesatsPct: 12 };
+    b.taxCard = { kind: 'table', table: '8130', year: 2026 };
+    b.monthlyIncomes = {};
+    b.payslips = {};
+    const dec = derive.netMonthlyFor(b, '2026-12');
+    const oct = derive.netMonthlyFor(b, '2026-10');
+    // Half trekk in December, none in June: both above a normal month.
+    expect(dec).toBeGreaterThan(oct);
+    expect(derive.netMonthlyFor(b, '2026-06')).toBeGreaterThan(oct);
+    expect(derive.budgetSummary(b, '2026-12').monthlyNetIncome).toBe(dec);
+    // The cashflow does not shape the card's June and December a second time.
+    const rows = derive.budgetSummary(b, '2026-12').cashflowLast12;
+    expect(rows.find((r) => r.month === '2026-06')?.income).toBe(derive.netMonthlyFor(b, '2026-06'));
+    expect(rows.find((r) => r.month === '2026-10')?.income).toBe(oct);
+  });
+
   it('salary & tax: a job change pays the old job\'s holiday pay at exit', () => {
     const b = fullFixture();
     b.region = 'no';

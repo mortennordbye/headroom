@@ -8,6 +8,7 @@ import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
 import { lastNMonthKeys } from '../../lib/date';
 import { targetRateOfIncome, planSavingsRateSeries } from '../../lib/savingsRate';
+import { estimatedMonthIncome } from '../../lib/netIncome';
 import { dateFnsLocale } from '../../i18n/locale';
 
 /**
@@ -22,7 +23,7 @@ import { dateFnsLocale } from '../../i18n/locale';
 export default function SavingsRateChart() {
   const {
     t, lang, currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses,
-    region, grossAnnualIncome, employerCostConfig,
+    region, grossAnnualIncome, employerCostConfig, derivedNetMonthlyFor, taxCard,
     savingsTargetPercent, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal,
   } = useFinance();
   const reduced = useReducedMotion();
@@ -37,12 +38,15 @@ export default function SavingsRateChart() {
     // money retained, not spent — subtract only the consumption part of the
     // fixed expenses.
     const spendFixedTotal = totalFixedExpenses - savingsContributions - paydownPrincipal;
-    return planSavingsRateSeries(months, monthlyIncomes, Math.round(effectiveIncome), spendFixedTotal, seasonal)
+    // A month with no payslip or set income: its own estimate (the tax card's
+    // month, or the June/December shape on that month's net).
+    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal);
+    return planSavingsRateSeries(months, monthlyIncomes, estimate, spendFixedTotal)
       .map(({ month, rate }) => ({
         label: format(new Date(`${month}-01T00:00:00`), 'MMM', { locale: dateLocale }),
         rate,
       }));
-  }, [currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses, savingsContributions, paydownPrincipal, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
   // The target is a share of the savings base (income minus consumption); the line is a share of income. Restate it
   // so the reference line and the plotted rate are the same quantity. It is the
