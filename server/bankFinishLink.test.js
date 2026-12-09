@@ -34,4 +34,13 @@ describe('finishLink state check', () => {
     await expect(bank.finishLink('code', 's-2')).rejects.toThrow('state mismatch');
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it('names only the started link as pending', () => {
+    start();
+    expect(bank.isPendingState('s-1')).toBe(true);
+    expect(bank.isPendingState('s-2')).toBe(false);
+    expect(bank.isPendingState('')).toBe(false);
+    fs.rmSync(pendingPath);
+    expect(bank.isPendingState('s-1')).toBe(false);
+  });
 });

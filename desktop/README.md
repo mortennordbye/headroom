@@ -44,8 +44,9 @@ sync → Finish linking**, the same way an http Docker install finishes.
 
 The code is in the relay page's address, so GitHub Pages sees it in the request. It is single-use and short-lived, and
 useless without the application's private key, which never leaves the local server. The server
-also refuses an answer whose `state` does not match the link it started, so a web page that opens a
-`headroom://` address cannot finish a link.
+also refuses an answer whose `state` does not match the link it started, error answers included, so
+a web page that opens a `headroom://` address cannot finish a link. The app also ignores a
+`headroom://` address while no bank link is in progress, so such a page cannot reload the window.
 
 A desktop install that saved the old `https://127.0.0.1:3737/api/bank/callback` keeps it until the
 user changes it. That still works through the paste fallback.

@@ -229,24 +229,38 @@ async function start() {
   const [ready] = await Promise.all([waitForServer(), cleared]);
   if (!ready) return fatal('The Headroom server did not start in time.');
   serverReady = true;
-  if (mainWindow) mainWindow.loadURL(pendingCallback ? `${origin}${pendingCallback}` : origin);
+  const callback = pendingCallback && (await bankLinkPending()) ? pendingCallback : null;
   pendingCallback = null;
+  if (mainWindow) mainWindow.loadURL(callback ? `${origin}${callback}` : origin);
   // Not awaited: the app is usable while this runs, and a failure here must not
   // reach start()'s catch, which treats what it gets as fatal.
   warnIfTranslated().then((warned) => (warned ? null : checkForUpdate())).catch((err) => console.error(`[update] check failed: ${err.message}`));
+}
+
+// Any web page can open a headroom:// address. Act on one only while a bank link
+// is in progress, so a stray address cannot reload the window. Asked through the
+// window's session, so the sign-in cookie goes along when the app has a password.
+async function bankLinkPending() {
+  try {
+    const res = await session.defaultSession.fetch(`${origin}/api/bank/status`);
+    return res.ok && (await res.json()).pendingLink === true;
+  } catch {
+    return false;
+  }
 }
 
 // The bank link ends on an https relay page (Enable Banking accepts no other
 // redirect), which opens headroom://bank-callback?code=…&state=…. Pass that to
 // the server's callback route on whatever port it runs on now; the server
 // finishes the link and lands the window on Settings.
-function openBankReturn(raw) {
+async function openBankReturn(raw) {
   const target = callbackPath(raw);
   if (!target) return;
   if (!serverReady) {
     pendingCallback = target; // start() loads it once the server answers
     return;
   }
+  if (!(await bankLinkPending())) return;
   if (!mainWindow) createWindow();
   mainWindow.loadURL(`${origin}${target}`);
   if (mainWindow.isMinimized()) mainWindow.restore();
