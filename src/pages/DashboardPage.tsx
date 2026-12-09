@@ -25,6 +25,9 @@ import { withTotalBand, BAND_DELTA_PP } from '../lib/scenarioBands';
 import { calcDebtBalanceByYear, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { essentialMonthlyExpenses } from '../lib/fixedExpenseTotals';
+import { bufferBandFor } from '../lib/profile';
+import { incomeChangeBuffer, retirementYearOf } from '../lib/riskAdvice';
+import { savingsBase } from '../lib/savingsRate';
 import GoalsSection from '../components/GoalsSection';
 import InsightBanner from '../components/InsightBanner';
 import HistoryInsights from '../components/HistoryInsights';
@@ -107,6 +110,8 @@ const DashboardPage: React.FC = () => {
     dismissAssumptionsNudge,
     profile,
     savingsAllocations,
+    jobs,
+    pension,
   } = useFinance();
   // Month names must follow the UI language (BudgetPage does the same).
   const dateLocale = dateFnsLocale(lang);
@@ -155,13 +160,28 @@ const DashboardPage: React.FC = () => {
   // has to cover if income stops, and neither a subscription nor a savings
   // transfer survives that month. Passing the raw total also disagreed with
   // EmergencyFundGauge on this very page, which has always used the essentials.
-  const emergencyFund = calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses));
+  const bufferBand = bufferBandFor(profile); // the risk profile sets the months (unset = 3 to 6)
+  const emergencyFund = calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses), bufferBand.minMonths, bufferBand.targetMonths);
   const [bufferDialogOpen, setBufferDialogOpen] = useState(false);
   // Recommended contribution + the target to build toward: an existing buffer Goal
-  // if set, else the 3-month minimum (current buffer + its shortfall to that band).
+  // if set, else the band's minimum (3 months unless the risk profile says otherwise) (current buffer + its shortfall to that band).
   const bufferRec = bufferRecommendation(emergencyFund);
   const bufferGoal = goals.find(g => g.source === 'bufferAccount' && g.target > 0);
   const recommendedBufferTarget = bufferGoal?.target ?? Math.round(assets.bufferAccount + emergencyFund.shortfallToMin);
+  // Cash to hold before a job change that puts the main income at risk
+  // (variable-income band). Not reachable when the set-aside is more than the
+  // month's surplus (income minus consumption, the savings pool).
+  const incomeChange = incomeChangeBuffer({
+    jobs, bufferBalance: assets.bufferAccount, monthlyEssential: essentialMonthlyExpenses(fixedExpenses),
+    monthlySurplus: savingsBase(effectiveIncome, fixedExpenses), profile, monthKey: currentMonthKey(),
+    retirementYear: retirementYearOf(pension),
+  });
+  // One monthly set-aside on the buffer card: the income-change figure replaces
+  // bufferRecommend only when it is reachable and higher, so the one shown
+  // reaches both targets. When it is not reachable, the card shows the missing amount instead.
+  const showBufferRec = emergencyFund.status === 'low';
+  const showIncomeSetAside = !!incomeChange && incomeChange.shortfall > 0 && incomeChange.reachable
+    && (!showBufferRec || incomeChange.suggestedMonthly > bufferRec.suggestedMonthly);
   // Gjeldsgrad counts the full granted credit frame (capacityDebt), not the drawn
   // balance — a card's limit reduces borrowing headroom even when it's paid off.
   // Headline uses the user's share of a joint mortgage; the bank's view (whole
@@ -873,13 +893,15 @@ const DashboardPage: React.FC = () => {
                   ? `${formatCurrency(emergencyFund.shortfallToMin)} ${t.dashboardPage.shortOf} ${emergencyFund.minMonths} ${t.common.moAbbr}`
                   : t.dashboardPage.withinRange}
               </div>
-              {emergencyFund.status === 'low' && (
+              {showBufferRec && (
                 <div className="mt-1.5 flex flex-col items-center gap-1.5">
-                  <p className="text-[11px] text-center leading-snug" style={{ color: 'var(--accent)' }}>
-                    {t.dashboardPage.bufferRecommend
-                      .replace('{amount}', formatCurrency(bufferRec.suggestedMonthly))
-                      .replace('{months}', String(emergencyFund.minMonths))}
-                  </p>
+                  {!showIncomeSetAside && (
+                    <p className="text-[11px] text-center leading-snug" style={{ color: 'var(--accent)' }}>
+                      {t.dashboardPage.bufferRecommend
+                        .replace('{amount}', formatCurrency(bufferRec.suggestedMonthly))
+                        .replace('{months}', String(emergencyFund.minMonths))}
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => setBufferDialogOpen(true)}
@@ -888,6 +910,16 @@ const DashboardPage: React.FC = () => {
                     {t.dashboardPage.bufferAddButton}
                   </button>
                 </div>
+              )}
+              {incomeChange && (
+                <p className="mt-1.5 text-[11px] text-center leading-snug" style={{ color: incomeChange.shortfall > 0 ? 'var(--accent)' : 'var(--text-3)' }}>
+                  {t.dashboardPage.incomeChangeBuffer
+                    .replace('{month}', format(parse(incomeChange.changeMonth, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale }))
+                    .replace('{amount}', formatCurrency(incomeChange.targetAmount))
+                    .replace('{months}', String(incomeChange.minMonths))}
+                  {showIncomeSetAside && ` ${t.dashboardPage.incomeChangeSetAside.replace('{amount}', formatCurrency(incomeChange.suggestedMonthly))}`}
+                  {incomeChange.shortfall > 0 && !incomeChange.reachable && ` ${t.dashboardPage.incomeChangeUnreachable.replace('{amount}', formatCurrency(incomeChange.shortfall))}`}
+                </p>
               )}
             </>
           )}
