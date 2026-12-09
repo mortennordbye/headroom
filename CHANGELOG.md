@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.44.1](https://github.com/mortennordbye/headroom/compare/v3.44.0...v3.44.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* estimate a tax card month's budget income from that month's withholding ([#563](https://github.com/mortennordbye/headroom/issues/563)) ([8a90436](https://github.com/mortennordbye/headroom/commit/8a90436ec0c417261e36687f5df96255c36b0265))
+
 ## [3.44.0](https://github.com/mortennordbye/headroom/compare/v3.43.0...v3.44.0) (2026-12-09)
 
 
