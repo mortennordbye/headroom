@@ -36,6 +36,20 @@ describe('filterPayloadToSections', () => {
   it('drops everything when no section is selected', () => {
     expect(filterPayloadToSections(payload, new Set())).toEqual({});
   });
+
+  it('restores the touched paths of the selected sections and keeps the others as they are', () => {
+    const current = { 'debts.d1.balance': '2026-01', 'fixedExpenses.f1.amount': '2026-01', growthReturnRate: '2026-01' };
+    const imported = { 'debts.d2.balance': '2026-05', 'fixedExpenses.f2.amount': '2026-05', savingsTargetPercent: '2026-05' };
+    const withTouched = { ...payload, touched: imported };
+    expect(filterPayloadToSections(withTouched, new Set(['budget']), current).touched).toEqual({
+      'debts.d1.balance': '2026-01', growthReturnRate: '2026-01', 'fixedExpenses.f2.amount': '2026-05',
+    });
+    expect(filterPayloadToSections(withTouched, new Set(['included']), current).touched).toEqual({
+      'debts.d1.balance': '2026-01', 'fixedExpenses.f1.amount': '2026-01', savingsTargetPercent: '2026-05',
+    });
+    expect(filterPayloadToSections(withTouched, new Set(IMPORT_SECTIONS), current).touched).toEqual(imported);
+    expect(filterPayloadToSections(withTouched, new Set(), current)).toEqual({});
+  });
 });
 
 describe('sectionKeysPresent', () => {

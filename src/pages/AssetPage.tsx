@@ -30,6 +30,7 @@ import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import { ProvenanceBadge } from '../components/ui/ProvenanceBadge';
 import { provenanceOf } from '../lib/provenance';
+import { useBalanceAges } from '../hooks/useBalanceAges';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
 import { EquityCompositionBar } from '../components/EquityCompositionBar';
@@ -117,6 +118,7 @@ const AssetPage: React.FC = () => {
     setHousingMode,
     savingsAllocations,
     holdings,
+    touched,
   } = useFinance();
   const reduced = useReducedMotion();
 
@@ -134,6 +136,12 @@ const AssetPage: React.FC = () => {
 
   // Time machine: when viewing a past month, render that month's snapshot (read-only).
   const hist = useBalanceHistory();
+  // A quiet "updated N months ago" on a live balance that is stale (src/lib/balanceStaleness.ts).
+  const balanceAges = useBalanceAges();
+  const staleBadge = (path: string) => {
+    const age = hist.isLive ? balanceAges.get(path) : undefined;
+    return age?.stale ? <ProvenanceBadge staleMonths={age.monthsOld} /> : null;
+  };
   const assets = hist.snapshot?.assets ?? liveAssets;
   const pension = hist.snapshot?.pension ?? livePension;
   // Debts follow the viewed month too — never mix past assets with today's debt.
@@ -430,7 +438,7 @@ const AssetPage: React.FC = () => {
                 value={assets.portfolio}
                 onEdit={() => openAssetEdit(t.portfolio, assets.portfolio, 'portfolio')}
                 formatCurrency={formatCurrency}
-                badge={hist.isLive && <ImportSourceBadge field="portfolio" current={assets.portfolio} />}
+                badge={hist.isLive && <><ImportSourceBadge field="portfolio" current={assets.portfolio} />{staleBadge('assets.portfolio')}</>}
               />
               <AssetRow
                 label={t.unrealizedGain}
@@ -453,7 +461,7 @@ const AssetPage: React.FC = () => {
                 onEdit={() => openAssetEdit(t.taxRate, assets.taxRate, 'taxRate')}
                 formatCurrency={(v) => v.toFixed(2)}
                 icon={<Percent size={12} className="text-[var(--text-2)]" />}
-                badge={<ProvenanceBadge kind={provenanceOf(assets.taxRate, DEFAULT_TAX_RATES.stockTaxRate)} />}
+                badge={<ProvenanceBadge kind={provenanceOf(assets.taxRate, DEFAULT_TAX_RATES.stockTaxRate, 'assets.taxRate' in touched)} />}
               />
               <LatentTaxLine
                 amount={taxOnGain}
@@ -483,7 +491,7 @@ const AssetPage: React.FC = () => {
                 value={assets.houseValue}
                 onEdit={() => openAssetEdit(t.houseValue, assets.houseValue, 'houseValue')}
                 formatCurrency={formatCurrency}
-                badge={hasCoOwners ? <ShareNote label={t.ownership.yourShare} value={formatCurrency(Math.round(myValue))} /> : undefined}
+                badge={<>{hasCoOwners && <ShareNote label={t.ownership.yourShare} value={formatCurrency(Math.round(myValue))} />}{staleBadge('assets.houseValue')}</>}
               />
               <AssetRow
                 label={t.houseDebt}
@@ -491,7 +499,7 @@ const AssetPage: React.FC = () => {
                 onEdit={() => openAssetEdit(t.houseDebt, assets.houseDebt, 'houseDebt')}
                 formatCurrency={formatCurrency}
                 isNegative
-                badge={hasCoOwners ? <ShareNote label={t.ownership.yourShare} value={formatCurrency(Math.round(myDebt))} /> : undefined}
+                badge={<>{hasCoOwners && <ShareNote label={t.ownership.yourShare} value={formatCurrency(Math.round(myDebt))} />}{staleBadge('assets.houseDebt')}</>}
               />
               <div className="flex justify-between py-3 text-[14px] font-semibold text-[var(--text-1)] border-t border-[var(--border)] mt-1">
                 <span>{t.propertyEquity}{hasCoOwners ? ` · ${t.ownership.yourShare}` : ''}</span>
@@ -512,12 +520,14 @@ const AssetPage: React.FC = () => {
                 value={pension.otpBalance}
                 onEdit={() => openPensionEdit(t.otpBalance, pension.otpBalance, 'otpBalance')}
                 formatCurrency={formatCurrency}
+                badge={staleBadge('pension.otpBalance')}
               />
               <AssetRow
                 label={t.ipsBalance}
                 value={pension.ipsBalance}
                 onEdit={() => openPensionEdit(t.ipsBalance, pension.ipsBalance, 'ipsBalance')}
                 formatCurrency={formatCurrency}
+                badge={staleBadge('pension.ipsBalance')}
               />
               {((pension.pkbBalance ?? 0) > 0 || (hist.isLive && holdingsFor(holdings, 'pkb').length > 0)) && (
                 <>
@@ -526,7 +536,7 @@ const AssetPage: React.FC = () => {
                     value={pension.pkbBalance ?? 0}
                     onEdit={() => openPensionEdit(t.pkbBalance, pension.pkbBalance ?? 0, 'pkbBalance')}
                     formatCurrency={formatCurrency}
-                    badge={hist.isLive && <ImportSourceBadge field="pkb" current={pension.pkbBalance ?? 0} />}
+                    badge={hist.isLive && <><ImportSourceBadge field="pkb" current={pension.pkbBalance ?? 0} />{staleBadge('pension.pkbBalance')}</>}
                   />
                   {hist.isLive && holdingsFor(holdings, 'pkb').map(({ account, holding }, i) => (
                     <div key={`${account.id}-${i}`} className="flex justify-between gap-3 py-1.5 pl-4 text-[12px] border-b border-[var(--border)]" style={{ color: 'var(--text-2)' }}>
@@ -580,6 +590,7 @@ const AssetPage: React.FC = () => {
                 value={assets.bsu}
                 onEdit={() => openAssetEdit(t.bsu, assets.bsu, 'bsu')}
                 formatCurrency={formatCurrency}
+                badge={staleBadge('assets.bsu')}
               />
               {hist.isLive && (
                 <AssetRow
@@ -649,6 +660,7 @@ const AssetPage: React.FC = () => {
                   onEdit={() => editSavingsAccount(acc)}
                   onRemove={() => setPendingSavingsDelete(acc.id)}
                   removeLabel={`${t.delete} — ${acc.name}`}
+                  badge={staleBadge(`assets.savingsAccounts.${acc.id}.balance`)}
                 />
               ))}
               <button
@@ -664,6 +676,7 @@ const AssetPage: React.FC = () => {
                 value={assets.bufferAccount}
                 onEdit={() => openAssetEdit(t.bufferAccount, assets.bufferAccount, 'bufferAccount')}
                 formatCurrency={formatCurrency}
+                badge={staleBadge('assets.bufferAccount')}
                 icon={<Shield size={12} className="text-[var(--text-2)]" />}
               />
               {/* Parts of the buffer set aside for known costs. Live only: they
@@ -715,6 +728,7 @@ const AssetPage: React.FC = () => {
                 value={assets.crypto}
                 onEdit={() => openAssetEdit(t.cryptoPortfolio, assets.crypto, 'crypto')}
                 formatCurrency={formatCurrency}
+                badge={staleBadge('assets.crypto')}
               />
               <AssetRow
                 label={t.cryptoGain}
@@ -1107,22 +1121,27 @@ function SavingsAccountRow({
   onEdit,
   onRemove,
   removeLabel,
+  badge,
 }: {
   account: SavingsAccount;
   formatCurrency: (v: number) => string;
   onEdit: () => void;
   onRemove: () => void;
   removeLabel: string;
+  badge?: React.ReactNode;
 }) {
   return (
     <div className="flex justify-between items-center group py-3.5 border-b border-[var(--border)] last:border-0">
-      <button
-        type="button"
-        onClick={onEdit}
-        className="text-[13px] font-medium text-[var(--text-1)] truncate text-left mr-4 flex-1 min-w-0"
-      >
-        {account.name}
-      </button>
+      <span className="flex items-center gap-1.5 mr-4 flex-1 min-w-0">
+        <button
+          type="button"
+          onClick={onEdit}
+          className="text-[13px] font-medium text-[var(--text-1)] truncate text-left min-w-0"
+        >
+          {account.name}
+        </button>
+        {badge}
+      </span>
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"

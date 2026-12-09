@@ -56,6 +56,14 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts touched as absent or field paths mapped to months, nothing else', () => {
+    expect(isValidFinancePayload({ ...blob(), touched: {} })).toBe(true);
+    expect(isValidFinancePayload({ ...blob(), touched: { 'pension.otpGrowthRate': '2026-11' } })).toBe(true);
+    for (const bad of [[], 'x', null, { a: '2026-13' }, { a: 1 }]) {
+      expect(isValidFinancePayload({ ...blob(), touched: bad })).toBe(false);
+    }
+  });
+
   describe('assets.departedPaydowns (optional)', () => {
     const departed = (v) => isValidFinancePayload(blob({ departedPaydowns: v }));
 

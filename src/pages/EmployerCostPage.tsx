@@ -34,6 +34,7 @@ const EmployerCostPage: React.FC = () => {
     restoreEmployerCostDefaults,
     employerSalaryOverride: salaryOverride, setEmployerSalaryOverride: setSalaryOverride,
     companyModel, setCompanyModel,
+    touched,
   } = useFinance();
   const ec = t.employerCost;
   const cm = t.companyModel;
@@ -95,9 +96,10 @@ const EmployerCostPage: React.FC = () => {
   // Avansert never writes the simple settings.
   const changeSolveFor = (next: SolveFor) => {
     if (advanced) { updateBillingConfig('solveFor', next); return; }
-    if (solveFor === 'rate') updateBillingConfig('billedHourly', Math.round(rate));
+    // A frozen value is calculated, not the user's: it is not stamped as touched.
+    if (solveFor === 'rate') updateBillingConfig('billedHourly', Math.round(rate), false);
     if (solveFor === 'salary') setSalaryOverride(Math.round(gross));
-    if (solveFor === 'margin') updateBillingConfig('targetMarginPct', Math.min(95, Math.max(0, Math.round(margin * 10) / 10)));
+    if (solveFor === 'margin') updateBillingConfig('targetMarginPct', Math.min(95, Math.max(0, Math.round(margin * 10) / 10)), false);
     updateBillingConfig('solveFor', next);
   };
 
@@ -210,7 +212,7 @@ const EmployerCostPage: React.FC = () => {
                 color={margin < 0 ? 'var(--negative)' : undefined}
               />
             ) : (
-              <SliderRow label={ec.employerMargin} value={billingConfig.targetMarginPct} onChange={(v) => updateBillingConfig('targetMarginPct', v)} min={0} max={95} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(billingConfig.targetMarginPct, DEFAULT_BILLING_CONFIG.targetMarginPct)} />} />
+              <SliderRow label={ec.employerMargin} value={billingConfig.targetMarginPct} onChange={(v) => updateBillingConfig('targetMarginPct', v)} min={0} max={95} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(billingConfig.targetMarginPct, DEFAULT_BILLING_CONFIG.targetMarginPct, 'billingConfig.targetMarginPct' in touched)} />} />
             )}
           </div>
 
@@ -320,10 +322,10 @@ const EmployerCostPage: React.FC = () => {
           </div>
           <div className="mt-5 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
-              <SliderRow label={feriepengerLabel} value={employerCostConfig.feriepengesatsPct} onChange={(v) => updateEmployerCostConfig('feriepengesatsPct', v)} min={0} max={16} step={0.1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.feriepengesatsPct, DEFAULT_EMPLOYER_COST_CONFIG.feriepengesatsPct)} />} />
-              <SliderRow label={payrollLabel} value={employerCostConfig.payrollTaxPct} onChange={(v) => updateEmployerCostConfig('payrollTaxPct', v)} min={0} max={20} step={0.1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.payrollTaxPct, DEFAULT_EMPLOYER_COST_CONFIG.payrollTaxPct)} />} />
-              <NumberRow label={ec.overheadFlat} value={employerCostConfig.overheadAnnual} onCommit={(v) => updateEmployerCostConfig('overheadAnnual', Math.max(0, v))} suffix={t.common.krPerYear} badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.overheadAnnual, DEFAULT_EMPLOYER_COST_CONFIG.overheadAnnual)} />} />
-              <SliderRow label={ec.overheadPct} value={employerCostConfig.overheadPct} onChange={(v) => updateEmployerCostConfig('overheadPct', v)} min={0} max={50} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.overheadPct, DEFAULT_EMPLOYER_COST_CONFIG.overheadPct)} />} />
+              <SliderRow label={feriepengerLabel} value={employerCostConfig.feriepengesatsPct} onChange={(v) => updateEmployerCostConfig('feriepengesatsPct', v)} min={0} max={16} step={0.1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.feriepengesatsPct, DEFAULT_EMPLOYER_COST_CONFIG.feriepengesatsPct, 'employerCostConfig.feriepengesatsPct' in touched)} />} />
+              <SliderRow label={payrollLabel} value={employerCostConfig.payrollTaxPct} onChange={(v) => updateEmployerCostConfig('payrollTaxPct', v)} min={0} max={20} step={0.1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.payrollTaxPct, DEFAULT_EMPLOYER_COST_CONFIG.payrollTaxPct, 'employerCostConfig.payrollTaxPct' in touched)} />} />
+              <NumberRow label={ec.overheadFlat} value={employerCostConfig.overheadAnnual} onCommit={(v) => updateEmployerCostConfig('overheadAnnual', Math.max(0, v))} suffix={t.common.krPerYear} badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.overheadAnnual, DEFAULT_EMPLOYER_COST_CONFIG.overheadAnnual, 'employerCostConfig.overheadAnnual' in touched)} />} />
+              <SliderRow label={ec.overheadPct} value={employerCostConfig.overheadPct} onChange={(v) => updateEmployerCostConfig('overheadPct', v)} min={0} max={50} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(employerCostConfig.overheadPct, DEFAULT_EMPLOYER_COST_CONFIG.overheadPct, 'employerCostConfig.overheadPct' in touched)} />} />
             </div>
             <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{ec.overheadHint}</p>
 
@@ -336,8 +338,8 @@ const EmployerCostPage: React.FC = () => {
             </div>
 
             <div className="pt-5 border-t grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5" style={{ borderColor: 'var(--border)' }}>
-              <NumberRow label={ec.workHoursPerYear} value={billingConfig.workHoursPerYear} onCommit={(v) => updateBillingConfig('workHoursPerYear', Math.max(0, v))} suffix={t.common.hoursPerYearUnit} badge={<ProvenanceBadge kind={provenanceOf(billingConfig.workHoursPerYear, DEFAULT_BILLING_CONFIG.workHoursPerYear)} />} />
-              <SliderRow label={ec.utilization} value={billingConfig.utilizationPct} onChange={(v) => updateBillingConfig('utilizationPct', v)} min={0} max={100} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(billingConfig.utilizationPct, DEFAULT_BILLING_CONFIG.utilizationPct)} />} />
+              <NumberRow label={ec.workHoursPerYear} value={billingConfig.workHoursPerYear} onCommit={(v) => updateBillingConfig('workHoursPerYear', Math.max(0, v))} suffix={t.common.hoursPerYearUnit} badge={<ProvenanceBadge kind={provenanceOf(billingConfig.workHoursPerYear, DEFAULT_BILLING_CONFIG.workHoursPerYear, 'billingConfig.workHoursPerYear' in touched)} />} />
+              <SliderRow label={ec.utilization} value={billingConfig.utilizationPct} onChange={(v) => updateBillingConfig('utilizationPct', v)} min={0} max={100} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(billingConfig.utilizationPct, DEFAULT_BILLING_CONFIG.utilizationPct, 'billingConfig.utilizationPct' in touched)} />} />
               <div>
                 <div className="flex items-baseline justify-between mb-2">
                   <label className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{ec.billableOverride}</label>
@@ -357,7 +359,7 @@ const EmployerCostPage: React.FC = () => {
                   style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
                 />
               </div>
-              <NumberRow label={ec.hoursPerDay} value={billingConfig.hoursPerDay} onCommit={(v) => updateBillingConfig('hoursPerDay', Math.max(0, v))} suffix={t.common.hourUnit} badge={<ProvenanceBadge kind={provenanceOf(billingConfig.hoursPerDay, DEFAULT_BILLING_CONFIG.hoursPerDay)} />} />
+              <NumberRow label={ec.hoursPerDay} value={billingConfig.hoursPerDay} onCommit={(v) => updateBillingConfig('hoursPerDay', Math.max(0, v))} suffix={t.common.hourUnit} badge={<ProvenanceBadge kind={provenanceOf(billingConfig.hoursPerDay, DEFAULT_BILLING_CONFIG.hoursPerDay, 'billingConfig.hoursPerDay' in touched)} />} />
             </div>
           </div>
         </Card>
