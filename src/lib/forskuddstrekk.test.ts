@@ -168,20 +168,23 @@ describe('trekkYear', () => {
 
 describe('cardNetForMonth', () => {
   const card = { kind: 'table' as const, table: '8130', year: 2026 };
-  const yearly = (c: typeof card, monthlyGross: number) =>
-    withholdingByMonth(c, () => monthlyGross, undefined, 2026).reduce((s, v) => s + v, 0);
+  const w = (c: { kind: 'table'; table: string; year: number }, month: number, extra = 0, gross = 60000) =>
+    withholdingForMonth(c, gross, month, extra, 2026);
 
-  it('is flat: the card\'s yearly trekk spread over 12 months, the same in June and October', () => {
-    const flat = Math.round(60000 - yearly(card, 60000) / 12);
-    expect(cardNetForMonth(card, 'no', '2026-06', 720000, 0, 0)).toBe(flat);
-    expect(cardNetForMonth(card, 'no', '2026-10', 720000, 0, 0)).toBe(flat);
-    expect(cardNetForMonth(card, 'no', '2026-12', 720000, 0, 0)).toBe(flat);
+  it('follows the card month by month: no trekk in June, half in December', () => {
+    expect(cardNetForMonth(card, 'no', '2026-10', 720000, 0, 0)).toBe(60000 - w(card, 10));
+    expect(cardNetForMonth(card, 'no', '2026-06', 720000, 0, 0)).toBe(60000);
+    expect(cardNetForMonth(card, 'no', '2026-12', 720000, 0, 0)).toBe(60000 - w(card, 12));
+    expect(w(card, 12)).toBeCloseTo(w(card, 10) / 2, -1);
+  });
+
+  it('withholds the same every month on a prosentkort', () => {
+    const pct = { kind: 'percent' as const, pct: 30, year: 2026 };
+    for (const m of ['2026-03', '2026-06', '2026-12']) expect(cardNetForMonth(pct, 'no', m, 720000, 0, 0)).toBe(42000);
   });
 
   it('nets one-off pay at the card\'s trekk on it, and takes IPS off', () => {
-    const gain = withholdingForMonth(card, 60000, 3, 10000, 2026) - withholdingForMonth(card, 60000, 3, 0, 2026);
-    expect(cardNetForMonth(card, 'no', '2026-03', 720000, 10000, 12000))
-      .toBe(Math.round(60000 - yearly(card, 60000) / 12 + 10000 - gain - 1000));
+    expect(cardNetForMonth(card, 'no', '2026-03', 720000, 10000, 12000)).toBe(60000 + 10000 - w(card, 3, 10000) - 1000);
   });
 
   it('caps the IPS deduction like the annual model', () => {
@@ -204,46 +207,50 @@ describe('cardNetForMonth', () => {
 
   it('keeps NaN out of the result', () => {
     expect(cardNetForMonth(card, 'no', '2026-03', NaN, NaN, NaN)).toBe(0);
+    expect(cardNetForMonth(card, 'no', '2026-06', 720000, 0, 0, { junePay: NaN, juneDeduction: 0, exitPayouts: [] })).toBe(60000);
   });
 
-  describe('holiday pay at exit', () => {
+  describe('holiday pay', () => {
     // Exit in March: 12% of last year's 600 000 and of Jan to Mar this year.
     const exit = [{ jobId: 'old', month: '2026-03', amount: 90000, lastYearPart: 72000, thisYearPart: 18000 }];
-    const surplus = 90000 - (700000 * 5) / 52;
+    const holiday = (junePay: number, juneDeduction: number, exitPayouts = exit) => ({ junePay, juneDeduction, exitPayouts });
     const twelve = { kind: 'table' as const, table: '7350', year: 2026 };
-    const trekkOn = (c: typeof card, extra: number, month = 3) =>
-      withholdingForMonth(c, 60000, month, extra, 2026) - withholdingForMonth(c, 60000, month, 0, 2026);
 
     it('lands in the exit month, with only this year\'s part withheld on a table card', () => {
-      const june = surplus - 90000;
-      expect(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 0, surplus, exit))
-        .toBe(Math.round(60000 - yearly(card, 60000) / 12 + 90000 - trekkOn(card, 18000) + june / 12));
-      // Other months carry only the June part, spread.
-      expect(cardNetForMonth(card, 'no', '2026-04', 720000, 0, 0, surplus, exit))
-        .toBe(Math.round(60000 - yearly(card, 60000) / 12 + june / 12));
+      expect(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 0, holiday(0, 0)))
+        .toBe(60000 + 90000 - w(card, 3, 18000));
+      // Other months carry no holiday pay.
+      expect(cardNetForMonth(card, 'no', '2026-04', 720000, 0, 0, holiday(0, 0))).toBe(60000 - w(card, 4));
+    });
+
+    it('lands the June payout less the fratrekk in June, with no trekk on a table card', () => {
+      expect(cardNetForMonth(card, 'no', '2026-06', 720000, 0, 0, holiday(86400, 69231, []))).toBe(60000 + 86400 - 69231);
+      expect(cardNetForMonth(card, 'no', '2026-07', 720000, 0, 0, holiday(86400, 69231, []))).toBe(60000 - w(card, 7));
     });
 
     it('withholds this year\'s part together with other one-off pay that month', () => {
-      expect(cardNetForMonth(card, 'no', '2026-03', 720000, 10000, 0, 90000, exit))
-        .toBe(Math.round(60000 - yearly(card, 60000) / 12 + 10000 + 90000 - trekkOn(card, 28000)));
+      expect(cardNetForMonth(card, 'no', '2026-03', 720000, 10000, 0, holiday(0, 0)))
+        .toBe(60000 + 10000 + 90000 - w(card, 3, 28000));
     });
 
     it('withholds all of it on a table card for 12 months', () => {
       expect(holidayPayWithheld(twelve, false)).toBe(true);
       expect(holidayPayWithheld(card, false)).toBe(false);
       expect(holidayPayWithheld(card, true)).toBe(true);
-      expect(cardNetForMonth(twelve, 'no', '2026-03', 720000, 0, 0, 90000, exit))
-        .toBe(Math.round(60000 - yearly(twelve, 60000) / 12 + 90000 - trekkOn(twelve, 90000)));
+      expect(cardNetForMonth(twelve, 'no', '2026-03', 720000, 0, 0, holiday(0, 0)))
+        .toBe(60000 + 90000 - w(twelve, 3, 90000));
     });
 
-    it('withholds the June part on a table card for 12 months too', () => {
-      expect(cardNetForMonth(twelve, 'no', '2026-03', 720000, 0, 0, 10000))
-        .toBe(Math.round(60000 - yearly(twelve, 60000) / 12 + (10000 - trekkOn(twelve, 10000, 6)) / 12));
+    it('withholds the June part on a table card for 12 months too, and a negative part lowers June\'s pay', () => {
+      expect(cardNetForMonth(twelve, 'no', '2026-06', 720000, 0, 0, holiday(80000, 70000, [])))
+        .toBe(60000 + 10000 - w(twelve, 6, 10000));
+      expect(cardNetForMonth(twelve, 'no', '2026-06', 720000, 0, 0, holiday(20000, 30000, [])))
+        .toBe(60000 - 10000 - w(twelve, 6, 0, 50000));
     });
 
     it('withholds the percent on all of it on a prosentkort', () => {
       const pct = { kind: 'percent' as const, pct: 30, year: 2026 };
-      expect(cardNetForMonth(pct, 'no', '2026-03', 720000, 0, 0, 90000, exit))
+      expect(cardNetForMonth(pct, 'no', '2026-03', 720000, 0, 0, holiday(0, 0)))
         .toBe(Math.round(60000 * 0.7 + 90000 * 0.7));
     });
 

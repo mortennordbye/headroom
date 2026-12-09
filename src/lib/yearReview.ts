@@ -91,7 +91,7 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
 
   const months = monthsBetween(`${year}-01`, `${year}-12`).filter((m) => m <= nowMonthKey);
   // The cashflow chart's rows as they are: saving stays apart from spending.
-  const monthly = monthlyCashflow(months, transactions, incomeByMonth, 0, totalFixedExpenses, undefined, fixedExpenses, savings);
+  const monthly = monthlyCashflow(months, transactions, incomeByMonth, 0, totalFixedExpenses, fixedExpenses, savings);
 
   const totalIncome = monthly.reduce((s, r) => s + finite(r.income), 0);
   const totalVariable = monthly.reduce((s, r) => s + finite(r.variable), 0);

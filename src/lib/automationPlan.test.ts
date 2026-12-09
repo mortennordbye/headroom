@@ -75,7 +75,10 @@ function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
   const extraGross =
     bonuses.reduce((s, b) => (b.includeInBudget && b.date.startsWith(mKey) ? s + b.amount : s), 0) +
     overtime.reduce((s, o) => (o.includeInBudget && o.date.startsWith(mKey) ? s + o.amount : s), 0);
-  const onCard = cardNetForMonth(taxCard, region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution, surplus);
+  // The card path takes the holiday pay year since the card became month by
+  // month; the demo and seed data carry no card, so it returns null here.
+  const onCard = cardNetForMonth(taxCard, region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution,
+    region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(salaries, jobs), i.feriepengesatsPct) : null);
   if (onCard != null) return onCard;
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit).netAnnual;

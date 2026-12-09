@@ -1,0 +1,172 @@
+import { describe, it, expect } from 'vitest';
+import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from './netIncome';
+import { taxCardYearMonths } from './taxCardYear';
+import { feriepengerMonthlyNet, holidayPayYear } from './feriepenger';
+import { jobGrossFor } from './salary';
+import type { BonusEntry, JobEntry, SalaryEntry } from '../context/FinanceContext';
+import type { TaxCard } from './forskuddstrekk';
+
+// With a skattekort for the month's year, a budget month without a payslip is
+// that month's take-home on the card: the Skattekort card's month (gross less
+// what the card withholds), less IPS.
+const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
+
+function input(salaries: SalaryEntry[], jobs: JobEntry[], card: TaxCard, bonuses: BonusEntry[] = [], ips = 0): NetIncomeInput {
+  return {
+    salaries, jobs, income: 0, region: 'no', customTaxRatePct: 0, ipsAnnualContribution: ips,
+    annualMortgageInterest: 0, bsuCredit: 0, bonuses, overtime: [], taxCard: card, feriepengesatsPct: 12,
+  };
+}
+
+function cardMonths(i: NetIncomeInput, card: TaxCard) {
+  const holiday = holidayPayYear(card.year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct);
+  const bonuses = i.bonuses.filter((b) => b.includeInBudget);
+  return taxCardYearMonths({ card, salaries: i.salaries, jobs: i.jobs, bonuses, overtime: [], holiday });
+}
+
+const oneJob: JobEntry[] = [{ id: 'j', startDate: '2020-01', endDate: null, employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 }];
+const oneSalary: SalaryEntry[] = [{ id: 's', jobId: 'j', effectiveDate: '2020-01', grossAnnual: 720000, changeType: 'initial' }];
+
+describe('netMonthlyIncome on a skattekort', () => {
+  for (const card of [
+    { kind: 'table', table: '8130', year: 2026 },
+    { kind: 'table', table: '7350', year: 2026 },
+    { kind: 'percent', pct: 38, year: 2026 },
+  ] as TaxCard[]) {
+    it(`is each month's own take-home on the card (${card.kind === 'table' ? `table ${card.table}` : `${card.pct} %`})`, () => {
+      const i = input(oneSalary, oneJob, card, [], 12000);
+      const rows = cardMonths(i, card);
+      months.forEach((m, idx) => expect(netMonthlyIncome(i, m)).toBe(Math.round(rows[idx].gross - rows[idx].withheld - 1000)));
+    });
+  }
+
+  it('is higher in June and December than in a normal month on a 10.5-month table', () => {
+    const i = input(oneSalary, oneJob, { kind: 'table', table: '8130', year: 2026 });
+    const oct = netMonthlyIncome(i, '2026-10');
+    expect(netMonthlyIncome(i, '2026-06')).toBeGreaterThan(oct);
+    expect(netMonthlyIncome(i, '2026-12')).toBeGreaterThan(oct);
+  });
+
+  it('counts only bonuses opted into the budget, in their month', () => {
+    const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
+    const bonuses: BonusEntry[] = [
+      { id: 'b1', date: '2026-03-15', amount: 40000, type: 'performance', includeInBudget: true },
+      { id: 'b2', date: '2026-09-15', amount: 40000, type: 'performance' },
+    ];
+    const i = input(oneSalary, oneJob, card, bonuses);
+    const rows = cardMonths(i, card);
+    months.forEach((m, idx) => expect(netMonthlyIncome(i, m)).toBe(Math.round(rows[idx].gross - rows[idx].withheld)));
+    expect(netMonthlyIncome(i, '2026-09')).toBe(netMonthlyIncome(i, '2026-10'));
+  });
+
+  it('pays the old job\'s holiday pay in the exit month after a job change', () => {
+    const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
+    const jobs: JobEntry[] = [
+      { id: 'old', startDate: '2020-01', endDate: '2026-03', employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 },
+      { id: 'new', startDate: '2026-04', endDate: null, employer: 'B', role: 'R', contractedHoursPerWeek: 37.5 },
+    ];
+    const salaries: SalaryEntry[] = [
+      { id: 's1', jobId: 'old', effectiveDate: '2020-01', grossAnnual: 600000, changeType: 'initial' },
+      { id: 's2', jobId: 'new', effectiveDate: '2026-04', grossAnnual: 720000, changeType: 'initial' },
+    ];
+    const i = input(salaries, jobs, card);
+    const rows = cardMonths(i, card);
+    months.forEach((m, idx) => expect(netMonthlyIncome(i, m)).toBe(Math.round(rows[idx].gross - rows[idx].withheld)));
+    expect(netMonthlyIncome(i, '2026-03')).toBeGreaterThan(netMonthlyIncome(i, '2026-02') + 50000);
+  });
+
+  // The new employer pays no holiday pay in June but takes the whole holiday's
+  // fratrekk (5 weeks of 720 000 kr), more than June's 60 000 kr salary. Pay
+  // cannot go below 0: June stops at 0 and the rest comes off July.
+  for (const card of [
+    { kind: 'table', table: '8130', year: 2026 },
+    { kind: 'percent', pct: 38, year: 2026 },
+  ] as TaxCard[]) {
+    it(`stops June at 0 when the fratrekk is larger than June's pay (${card.kind})`, () => {
+      const jobs: JobEntry[] = [
+        { id: 'old', startDate: '2020-01', endDate: '2026-03', employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 },
+        { id: 'new', startDate: '2026-04', endDate: null, employer: 'B', role: 'R', contractedHoursPerWeek: 37.5 },
+      ];
+      const salaries: SalaryEntry[] = [
+        { id: 's1', jobId: 'old', effectiveDate: '2020-01', grossAnnual: 600000, changeType: 'initial' },
+        { id: 's2', jobId: 'new', effectiveDate: '2026-04', grossAnnual: 720000, changeType: 'initial' },
+      ];
+      const i = input(salaries, jobs, card);
+      const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+      const rows = cardMonths(i, card);
+      expect(hp.junePay - hp.juneDeduction).toBeLessThan(-60000);
+      expect(rows[5].gross).toBe(0);
+      expect(netMonthlyIncome(i, '2026-06')).toBe(0);
+      // July carries the rest: its gross is the salary less what June could not take.
+      expect(rows[6].gross).toBeCloseTo(60000 + (hp.junePay - hp.juneDeduction + 60000), 6);
+      expect(netMonthlyIncome(i, '2026-07')).toBe(Math.round(rows[6].gross - rows[6].withheld));
+      // July's trekk is on the lower pay, so less than August's.
+      expect(rows[6].withheld).toBeLessThan(rows[7].withheld);
+      // The year's gross is unchanged.
+      const yearGross = rows.reduce((s, r) => s + r.gross, 0);
+      const exit = hp.exitPayouts.reduce((s, p) => s + p.lastYearPart + p.thisYearPart, 0);
+      expect(yearGross).toBeCloseTo(600000 / 4 + 720000 * 0.75 + exit + hp.junePay - hp.juneDeduction, 6);
+      months.forEach((m) => expect(netMonthlyIncome(i, m)).toBeGreaterThanOrEqual(0));
+    });
+  }
+});
+
+describe('cardYearMeanNet', () => {
+  const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
+  const mean = (i: NetIncomeInput) => months.reduce((sum, m) => sum + netMonthlyIncome(i, m), 0) / 12;
+
+  it('is the mean month of a steady card year, for any month on the card', () => {
+    const i = input(oneSalary, oneJob, card, [], 12000);
+    for (const m of ['2026-01', '2026-06', '2026-12']) expect(cardYearMeanNet(i, m)).toBeCloseTo(mean(i), 6);
+    // June and December lift the mean above a normal month.
+    expect(cardYearMeanNet(i, '2026-03')!).toBeGreaterThan(netMonthlyIncome(i, '2026-03'));
+  });
+
+  it('uses the month\'s own pay, so a raise earlier in the year does not pull it down', () => {
+    const salaries: SalaryEntry[] = [...oneSalary, { id: 's2', jobId: 'j', effectiveDate: '2026-10', grossAnnual: 900000, changeType: 'raise' }];
+    const steady = input([{ ...oneSalary[0], grossAnnual: 900000 }], oneJob, card);
+    expect(cardYearMeanNet(input(salaries, oneJob, card), '2026-11')).toBeCloseTo(mean(steady), 6);
+    expect(cardYearMeanNet(input(salaries, oneJob, card), '2026-05')).toBeCloseTo(cardYearMeanNet(input(oneSalary, oneJob, card), '2026-05')!, 6);
+  });
+
+  it('uses a full year at the pay after a job start, not the months before it', () => {
+    const jobs: JobEntry[] = [{ ...oneJob[0], startDate: '2026-09' }];
+    const salaries: SalaryEntry[] = [{ ...oneSalary[0], effectiveDate: '2026-09' }];
+    expect(cardYearMeanNet(input(salaries, jobs, card), '2026-12')).toBeCloseTo(mean(input(oneSalary, oneJob, card)), 6);
+  });
+
+  it('leaves bonuses out', () => {
+    const bonus: BonusEntry[] = [{ id: 'b', date: '2026-03-15', amount: 50000, includeInBudget: true } as BonusEntry];
+    expect(cardYearMeanNet(input(oneSalary, oneJob, card, bonus), '2026-03')).toBeCloseTo(cardYearMeanNet(input(oneSalary, oneJob, card), '2026-03')!, 6);
+  });
+
+  it('is null off the card or with no salary that month', () => {
+    expect(cardYearMeanNet(input(oneSalary, oneJob, card), '2025-06')).toBeNull();
+    expect(cardYearMeanNet({ ...input(oneSalary, oneJob, card), taxCard: null }, '2026-06')).toBeNull();
+    expect(cardYearMeanNet({ ...input(oneSalary, oneJob, card), region: 'generic' }, '2026-06')).toBeNull();
+    const jobs: JobEntry[] = [{ ...oneJob[0], startDate: '2026-09' }];
+    expect(cardYearMeanNet(input([{ ...oneSalary[0], effectiveDate: '2026-09' }], jobs, card), '2026-03')).toBeNull();
+  });
+});
+
+describe('estimatedMonthIncome', () => {
+  const netFor = (m: string) => (m.startsWith('2026-') ? 40000 + Number(m.slice(5, 7)) : 30000);
+  const seasonal = { grossAnnual: 600000, feriepengesatsPct: 12 };
+  const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
+
+  it('takes a month on the card as is, with no second June and December shape', () => {
+    const est = estimatedMonthIncome(netFor, card, 'no', seasonal);
+    for (const m of ['2026-03', '2026-06', '2026-12']) expect(est(m)).toBe(netFor(m));
+  });
+
+  it('shapes a month off the card from that month\'s own net', () => {
+    const est = estimatedMonthIncome(netFor, card, 'no', seasonal);
+    expect(est('2025-06')).toBe(feriepengerMonthlyNet('2025-06', 30000, seasonal));
+    expect(estimatedMonthIncome(netFor, null, 'no', seasonal)('2026-12')).toBe(feriepengerMonthlyNet('2026-12', 40012, seasonal));
+  });
+
+  it('leaves every month flat without a seasonal model, and ignores a card in another region', () => {
+    expect(estimatedMonthIncome(netFor, null, 'no', null)('2026-06')).toBe(40006);
+    expect(estimatedMonthIncome(netFor, card, 'generic', null)('2026-06')).toBe(40006);
+  });
+});

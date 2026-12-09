@@ -166,7 +166,7 @@ describe('yearReview', () => {
 
     it('uses the cashflow chart’s savings rate: the share of income not spent', () => {
       const r = yearReview(2025, input([leg, shop]));
-      const rows = monthlyCashflow(r.months, [leg, shop], { [month]: 40000 }, 0, (m) => (m === month ? 10000 : 0), undefined, undefined, savings);
+      const rows = monthlyCashflow(r.months, [leg, shop], { [month]: 40000 }, 0, (m) => (m === month ? 10000 : 0), undefined, savings);
       // (40000 - 10500) / 40000 = 73.75 → 73.8; the saving counts as kept.
       expect(r.savingsRate).toBe(73.8);
       expect(r.savingsRate).toBe(cashflowRate(r.totalIncome, r.totalSpending));

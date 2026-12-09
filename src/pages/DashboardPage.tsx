@@ -72,7 +72,7 @@ const DashboardPage: React.FC = () => {
     recommendedSpending,
     plannedMonthlySaving,
     planPaydown,
-    planMonthlySaving,
+    projectionMonthlySaving,
     monthSavingsTargetPercent,
     savingsMonthOverrides,
     savingsContributions,
@@ -231,7 +231,7 @@ const DashboardPage: React.FC = () => {
     return prev > 0 ? ((curr - prev) / prev) * 100 : null;
   }, [netWorthSeries]);
 
-  const annualSavings = Math.max(0, planMonthlySaving * 12);
+  const annualSavings = Math.max(0, projectionMonthlySaving * 12);
   const cashStart = sumSavings(assets) + assets.bsu + assets.bufferAccount;
   const projectionRates = { stocks: growthReturnRate, crypto: cryptoGrowthRate, cash: cashGrowthRate, house: houseGrowthRate };
   const projectionStart = { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity };

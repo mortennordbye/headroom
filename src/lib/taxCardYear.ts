@@ -35,10 +35,11 @@ export function taxCardYearMonths(i: TaxCardYearInput): CardMonth[] {
     i.bonuses.reduce((s, b) => (b.date.startsWith(key(m)) ? s + b.amount : s), 0) +
     i.overtime.reduce((s, o) => (o.date.startsWith(key(m)) ? s + o.amount : s), 0);
   // Holiday pay lands in June (payout less the fratrekk) and in any exit month,
-  // withheld or not by `holidayPayWithheld`. A negative June part lowers June's pay.
+  // withheld or not by `holidayPayWithheld`. A negative June part lowers June's
+  // pay, down to 0; the rest of the fratrekk comes off July.
   const hp = i.holiday;
   const juneAmount = hp ? hp.junePay - hp.juneDeduction : 0;
-  const holiday = (m: number) => holidayPayInMonth(i.card, key(m), juneAmount, hp?.exitPayouts ?? []);
+  const holiday = (m: number) => holidayPayInMonth(i.card, key(m), juneAmount, hp?.exitPayouts ?? [], grossFor(6));
   const payFor = (m: number) => grossFor(m) + Math.min(0, holiday(m).withheld);
   const withheld = withholdingByMonth(i.card, payFor, (m) => extraFor(m) + Math.max(0, holiday(m).withheld), year);
   return withheld.map((w, idx) => ({ gross: grossFor(idx + 1) + extraFor(idx + 1) + holiday(idx + 1).gross, withheld: w }));
