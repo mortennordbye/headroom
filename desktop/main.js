@@ -13,6 +13,7 @@ const { fork } = require('child_process');
 const {
   findUpdate, homebrewPrefix, LATEST_PAGE, BREW_UPGRADE, BREW_REINSTALL, ARM_BREW_PREFIX,
 } = require('./update');
+const { SCHEME, callbackPath, findDeepLink } = require('./deepLink');
 
 const SERVER_ENTRY = path.join(__dirname, 'server', 'index.js');
 const DATA_DIR = path.join(app.getPath('userData'), 'data');
@@ -20,9 +21,9 @@ const DATA_DIR = path.join(app.getPath('userData'), 'data');
 // what it holds is what the backups and the export promise to hold.
 const UPDATE_STATE = path.join(app.getPath('userData'), 'update-state.json');
 const HOST = '127.0.0.1';
-// A fixed default port keeps the app's origin stable across launches, which the
-// Enable Banking redirect URL depends on (it's registered upstream, so it can't
-// move per launch). Falls forward if something else already holds the port.
+// A fixed default port keeps the app's origin (and so its browser storage)
+// stable across launches. Falls forward if something else already holds the
+// port. The bank link does not depend on it: it comes back over headroom://.
 const FIRST_PORT = 3737;
 const PORT_TRIES = 20;
 // Mirrors --bg in src/index.css so the window doesn't flash white before the
@@ -39,6 +40,8 @@ let origin = null;
 let serverReady = false;
 let quitting = false;
 let failed = false;
+// A bank return that arrived before the server was up (it can start the app).
+let pendingCallback = null;
 
 // One error dialog, then out. Guarded because a dead server trips both the exit
 // handler and the readiness timeout.
@@ -226,22 +229,75 @@ async function start() {
   const [ready] = await Promise.all([waitForServer(), cleared]);
   if (!ready) return fatal('The Headroom server did not start in time.');
   serverReady = true;
-  if (mainWindow) mainWindow.loadURL(origin);
+  const callback = pendingCallback && (await bankLinkPending()) ? pendingCallback : null;
+  pendingCallback = null;
+  if (mainWindow) mainWindow.loadURL(callback ? `${origin}${callback}` : origin);
   // Not awaited: the app is usable while this runs, and a failure here must not
   // reach start()'s catch, which treats what it gets as fatal.
   warnIfTranslated().then((warned) => (warned ? null : checkForUpdate())).catch((err) => console.error(`[update] check failed: ${err.message}`));
 }
+
+// Any web page can open a headroom:// address. Act on one only while a bank link
+// is in progress, so a stray address cannot reload the window. Asked through the
+// window's session, so the sign-in cookie goes along when the app has a password.
+async function bankLinkPending() {
+  try {
+    const res = await session.defaultSession.fetch(`${origin}/api/bank/status`);
+    return res.ok && (await res.json()).pendingLink === true;
+  } catch {
+    return false;
+  }
+}
+
+// The bank link ends on an https relay page (Enable Banking accepts no other
+// redirect), which opens headroom://bank-callback?code=…&state=…. Pass that to
+// the server's callback route on whatever port it runs on now; the server
+// finishes the link and lands the window on Settings.
+async function openBankReturn(raw) {
+  const target = callbackPath(raw);
+  if (!target) return;
+  if (!serverReady) {
+    pendingCallback = target; // start() loads it once the server answers
+    return;
+  }
+  if (!(await bankLinkPending())) return;
+  if (!mainWindow) createWindow();
+  mainWindow.loadURL(`${origin}${target}`);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+}
+
+// In development Electron runs as `electron .`, so Windows must be told to pass
+// the app path along, or the OS would start a bare Electron.
+if (process.defaultApp && process.argv.length >= 2) {
+  app.setAsDefaultProtocolClient(SCHEME, process.execPath, [path.resolve(process.argv[1])]);
+} else {
+  app.setAsDefaultProtocolClient(SCHEME);
+}
+
+// macOS delivers the address as an event, also when it starts the app. Bound
+// before `ready`, or the launch event is missed.
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  openBankReturn(url);
+});
 
 // A second instance would open a second server against the same SQLite file.
 // Focus the running window instead.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  // Windows and Linux start a second instance with the address in argv.
+  app.on('second-instance', (_event, argv) => {
+    const link = findDeepLink(argv);
+    if (link) return openBankReturn(link);
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
+  // When the address starts the app on Windows or Linux, it is in this argv.
+  const launchLink = findDeepLink(process.argv);
+  if (launchLink) openBankReturn(launchLink);
   // Without the catch, a throw in start() is an unhandled rejection: no window,
   // no error, nothing for the user to act on.
   app.whenReady().then(start).catch((err) => fatal(String((err && err.message) || err)));

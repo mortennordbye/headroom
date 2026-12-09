@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- GitHub Pages sets no headers, so the policy is here. Nothing loads
+         from anywhere but this folder, and nothing is sent anywhere. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+    <!-- The bank's answer is in this page's address. Keep it out of any Referer. -->
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Headroom</title>
+    <link rel="stylesheet" href="relay.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Back to Headroom <span lang="nb">· Tilbake til Headroom</span></h1>
+      <div id="found" hidden>
+        <p>Opening Headroom to finish linking the bank.</p>
+        <p lang="nb">Åpner Headroom for å fullføre bankkoblingen.</p>
+        <p><a id="open" class="button">Open Headroom · Åpne Headroom</a></p>
+        <p class="muted">Nothing happened? Copy the full address from the address bar and paste it into
+          Settings → Bank sync → "Finish linking".</p>
+        <p class="muted" lang="nb">Skjer det ingenting? Kopier hele adressen fra adresselinjen og lim den
+          inn i Innstillinger → Banksynk → «Fullfør koblingen».</p>
+      </div>
+      <div id="missing" hidden>
+        <p>This address holds no answer from the bank. Start the link again from Settings in Headroom.</p>
+        <p lang="nb">Denne adressen har ikke noe svar fra banken. Start koblingen på nytt fra Innstillinger i Headroom.</p>
+      </div>
+    </main>
+    <script type="module" src="bank-return.js"></script>
+  </body>
+</html>

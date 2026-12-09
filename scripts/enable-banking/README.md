@@ -42,6 +42,12 @@ address bar. Copy the full address, open **Settings → Bank sync**, paste it in
 for one hour after a link is started. The code is useless without the app's
 private key, which never leaves the server.
 
+### Desktop app
+
+Register `https://mortennordbye.github.io/headroom/bank-return.html` (Settings fills it in). After BankID that
+page opens the app over `headroom://`, whatever port the app runs on. See
+[`desktop/README.md`](../../desktop/README.md#bank-linking).
+
 ### Key encryption
 
 The stored key is always AES-256-GCM encrypted. By default the app manages its

@@ -878,11 +878,19 @@ async function resolveSessionAccounts(session) {
   return { accounts, note };
 }
 
+/** True when `state` names the link that was started (an empty state never does). */
+function isPendingState(state) {
+  const pending = readJson(PENDING_PATH);
+  return Boolean(pending && pending.state && state === pending.state);
+}
+
 /** Complete the BankID flow from the callback's code+state; upserts the connection. */
 async function finishLink(code, state) {
   const pending = readJson(PENDING_PATH);
   if (!pending || !pending.state) throw new Error('no pending link');
-  if (state && state !== pending.state) throw new Error('state mismatch');
+  // A missing state is a mismatch too: the bank always echoes it, and the desktop
+  // app takes this answer from a headroom:// address that any web page can open.
+  if (!isPendingState(state)) throw new Error('state mismatch');
   const session = await api('POST', '/sessions', { code });
   const { accounts, note } = await resolveSessionAccounts(session);
   console.log(`[bank] linked ${pending.aspspName}: ${accounts.length} account(s)${note ? ` (${note})` : ''}`);
@@ -1216,6 +1224,7 @@ module.exports = {
   getAspsps,
   startLink,
   finishLink,
+  isPendingState,
   getStatus,
   isFreshPending,
   fetchMappedTransactions,
