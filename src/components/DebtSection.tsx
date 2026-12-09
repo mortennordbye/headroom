@@ -8,7 +8,7 @@ import EditModal, { type ModalField } from './EditModal';
 import ConfirmModal from './ConfirmModal';
 import ChartTooltip from './ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
+import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, unknownRateDebtIds, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
@@ -162,6 +162,8 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const baseline = planPayoff(paidDebts, 0, strategy, nowKey);
   const interestSaved = isFinite(baseline.totalInterest) && isFinite(plan.totalInterest)
     ? Math.max(0, baseline.totalInterest - plan.totalInterest) : 0;
+  // A debt with an unknown rate runs at its placeholder rate: the totals are incomplete.
+  const planPartial = unknownRateDebtIds(paidDebts).length > 0;
   const fmtAxis = (v: number) => Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v));
 
   return (
@@ -298,6 +300,9 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                 <Stat label={d.interestSaved} value={formatCurrency(Math.round(interestSaved))} sub={d.vsMinimum} accent="var(--forest-light)" />
               )}
             </div>
+            {planPartial && (
+              <p className="text-[11px]" style={{ color: 'var(--warning)' }}>{d.planPartialNote}</p>
+            )}
 
             {plan.feasible && plan.balanceSeries.length > 2 && (
               <div className="h-[180px] w-full">

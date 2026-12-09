@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { debtRateStatus, interestFreeEndingSoon, paymentDeferred } from './debt';
+import { debtRateStatus, interestFreeEndingSoon, paymentDeferred, unknownRateDebtIds } from './debt';
 import { amortize, planPayoff, formatMonths, sumDebtByType, lendingDebtTotal, creditFrameBreakdown, calcDebtBalanceByYear, debtPaydownVsPlan, extraPaymentSavings, withLinkedPayments, totalMinPayments, paymentUnknown, clearPaymentUnknown, finiteDebt, debtServiceLine } from './debt';
 import { calcMonthlyPayment } from './calculations';
 import { translations } from '../i18n/translations';
@@ -430,6 +430,21 @@ describe('interestFreeEndingSoon', () => {
     expect(interestFreeEndingSoon(d, '2026-09')).toBe(1);
     expect(interestFreeEndingSoon(d, '2026-10')).toBeNull();
     expect(interestFreeEndingSoon(debt({}), '2026-09')).toBeNull();
+  });
+});
+
+describe('unknownRateDebtIds', () => {
+  it('lists the debts in the plan whose rate is not known', () => {
+    expect(unknownRateDebtIds([
+      debt({ id: 'a' }),
+      debt({ id: 'b', rate: 0, rateUnknown: true }),
+      // Interest-free now, the rate after the period not known.
+      debt({ id: 'c', rate: 0, rateUnknown: true, interestFreeUntil: '2030-01' }),
+      // Not in the plan: revolving, or paid off.
+      debt({ id: 'd', rateUnknown: true, revolving: true }),
+      debt({ id: 'e', rateUnknown: true, balance: 0 }),
+    ])).toEqual(['b', 'c']);
+    expect(unknownRateDebtIds([])).toEqual([]);
   });
 });
 

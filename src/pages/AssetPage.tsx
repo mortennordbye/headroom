@@ -48,7 +48,7 @@ import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { calcWealthTax, TAX_YEAR, WEALTH_PARAMS } from '../lib/norwegianTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
-import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
+import { parseLocaleNumber, parsePositiveNumber, isValidYearMonth } from '../lib/validators';
 import { bufferSplit, earmarkActive } from '../lib/bufferEarmarks';
 import { formatAxisInt } from '../lib/format';
 import { currentMortgage } from '../lib/existingMortgage';
@@ -273,8 +273,8 @@ const AssetPage: React.FC = () => {
       ],
       onSave: (vals) => {
         const label = vals.label.trim();
-        const amount = parseLocaleNumber(vals.amount);
-        if (!label || isNaN(amount) || amount < 0) {
+        const amount = parsePositiveNumber(vals.amount);
+        if (!label || amount === null) {
           setModal({ ...config, error: t.validation.fillAllFields });
           return;
         }

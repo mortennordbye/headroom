@@ -30,7 +30,7 @@ import {
   calcMonthlyPayment,
   calcTransitionNewLoan,
 } from '../src/lib/calculations';
-import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, type PayoffStrategy } from '../src/lib/debt';
+import { planPayoff, extraPaymentSavings, unknownRateDebtIds, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, type PayoffStrategy } from '../src/lib/debt';
 import { bufferSplit, earmarkActive } from '../src/lib/bufferEarmarks';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
@@ -714,6 +714,9 @@ export function debtAnalysis(
       // What rate means: 'interestFree' (rate is the rate after the period),
       // 'unknown' (rate is a placeholder) or 'known'.
       rateStatus: debtRateStatus(d, monthKey),
+      // The rate is not known (also after an interest-free period): rate is a
+      // placeholder, so this debt's interest in the plan is too low.
+      rateUnknown: d.rateUnknown === true && !d.revolving,
       interestFreeUntil: d.revolving ? null : d.interestFreeUntil ?? null,
       // Months left of the interest-free period when it ends within 3 months.
       interestFreeEndsInMonths: interestFreeEndingSoon(d, monthKey),
@@ -726,6 +729,10 @@ export function debtAnalysis(
       // Read before finiteDebt fills a missing payment with 0.
       minPaymentUnknown: paymentUnknown(d),
     })),
+    // true when a debt in the plan has an unknown rate: the plan runs it at its
+    // placeholder rate, so the totals, the avalanche order and interestSaved
+    // are incomplete. Say so with the figures.
+    planPartial: unknownRateDebtIds(finiteDebts).length > 0,
     baseline,
     withExtra,
     monthsSaved: baseline.feasible && withExtra.feasible ? baseline.months - withExtra.months : 0,

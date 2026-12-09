@@ -1516,19 +1516,27 @@ type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil'>> & {
  * rateUnknown marks the rate known; interestFreeUntil: null removes the period.
  */
 export function upsertDebt(blob: ExportPayload, args: { id: string; create: boolean } & DebtFields): FieldChange[] {
-  const { id, create, interestFreeUntil, ...rest } = args;
+  const { id, create, interestFreeUntil, rateUnknown, ...rest } = args;
   const debts = blob.debts ?? [];
   if (!create) {
     const current = debts.find((d) => d.id === id);
     if (!current) throw new Error(`no debt with id "${id}"`);
-    const fields: Partial<Debt> = { ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}) };
-    // A saved rate is known unless the caller says it is not.
-    if (fields.rate !== undefined && fields.rateUnknown === undefined && current.rateUnknown) fields.rateUnknown = false;
+    const fields: Partial<Debt> = {
+      ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
+    };
+    // The mark is stored only as true (absent = known, as the debt form stores
+    // it). It goes when the caller says the rate is known, or saves a rate
+    // without saying; rateUnknown: false on a debt without it changes nothing.
+    const clearUnknown = current.rateUnknown === true
+      && (rateUnknown === false || (rateUnknown === undefined && rest.rate !== undefined));
     const clearFree = interestFreeUntil === null && current.interestFreeUntil !== undefined;
     const patched = Object.values(fields).some((v) => v !== undefined)
       ? patchById(debts, id, fields, 'debts', 'debt')
       : { list: [...debts], changes: [] as FieldChange[] };
-    if (patched.changes.length === 0 && !clearFree) throw new Error('no debt fields provided');
+    if (patched.changes.length === 0 && !clearFree && !clearUnknown) {
+      if (rateUnknown === false) return [];
+      throw new Error('no debt fields provided');
+    }
     const { list, changes } = patched;
     const i = list.findIndex((d) => d.id === id);
     // A saved payment is no longer unknown.
@@ -1536,8 +1544,8 @@ export function upsertDebt(blob: ExportPayload, args: { id: string; create: bool
       changes.push(diff(`debts[${id}].minPaymentUnknown`, true, undefined));
       list[i] = clearPaymentUnknown(list[i]);
     }
-    // A known rate is stored as an absent mark, as the debt form stores it.
-    if (list[i].rateUnknown === false) {
+    if (clearUnknown) {
+      changes.push(diff(`debts[${id}].rateUnknown`, true, undefined));
       const { rateUnknown: _known, ...known } = list[i];
       list[i] = known;
     }
@@ -1549,7 +1557,7 @@ export function upsertDebt(blob: ExportPayload, args: { id: string; create: bool
     blob.debts = list;
     return changes;
   }
-  const { name, type, balance, revolving, rate, minPayment, rateUnknown } = rest;
+  const { name, type, balance, revolving, rate, minPayment } = rest;
   if (!name || !type || balance === undefined) throw new Error('name, type and balance are required to create a debt');
   if (!revolving && ((rate === undefined && !rateUnknown) || minPayment === undefined)) {
     throw new Error('rate (or rateUnknown: true) and minPayment are required unless the debt is revolving');

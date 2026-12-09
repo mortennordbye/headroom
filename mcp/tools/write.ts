@@ -994,7 +994,7 @@ export function registerWriteTools(server: McpServer) {
         minPayment: kr.optional().describe('Normal monthly payment in kr.'),
         revolving: z.boolean().optional().describe('A card paid in full every month (not debt being paid down); rate/minPayment are stored as 0.'),
         creditLimit: kr.optional().describe('Granted credit frame in kr, for a card or credit line.'),
-        interestFreeUntil: yearMonth.nullable().optional().describe("'YYYY-MM': the first month interest is charged after an interest-free period (any debt type; a student loan's repayment also starts then). null removes the period."),
+        interestFreeUntil: month12.nullable().optional().describe("'YYYY-MM': the first month interest is charged (interest from this month, not until it), the end of an interest-free period (any debt type; a student loan's repayment also starts then). null removes the period."),
       },
       annotations: { title: 'Create or update a debt', ...readWrite, destructiveHint: true, idempotentHint: false },
     },

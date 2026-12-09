@@ -381,6 +381,25 @@ describe('derive (pure, no server)', () => {
     expect(derive.assetsAndDebts(b, MONTH).debts?.map((d) => d.rateStatus)).toEqual(['interestFree', 'unknown', 'known']);
   });
 
+  it('debt: an unknown rate is flagged per debt and makes the plan partial', () => {
+    const debts: NonNullable<ExportPayload['debts']> = [
+      { id: 'known', name: 'Car', type: 'other', balance: 50000, rate: 8, minPayment: 2000 },
+      { id: 'unk', name: 'Loan', type: 'other', balance: 10000, rate: 0, minPayment: 500, rateUnknown: true },
+      // Interest-free now, the rate after the period not known.
+      { id: 'freeUnk', name: 'Sofa', type: 'consumer', balance: 20000, rate: 0, minPayment: 1000, interestFreeUntil: '2027-01', rateUnknown: true },
+      { id: 'card', name: 'Card', type: 'credit_card', balance: 8000, rate: 0, minPayment: 0, revolving: true, rateUnknown: true },
+    ];
+    const a = derive.debtAnalysis({ ...blob, debts }, 0, 'avalanche', MONTH);
+    expect(a.planPartial).toBe(true);
+    expect(a.debts.map((d) => [d.id, d.rateUnknown])).toEqual([
+      ['known', false], ['unk', true], ['freeUnk', true], ['card', false],
+    ]);
+    expect(a.debts.find((d) => d.id === 'freeUnk')?.rateStatus).toBe('interestFree');
+    // Only known rates (or an unknown rate on a paid-off or revolving debt): complete.
+    const complete = debts.map((d) => (d.id === 'unk' || d.id === 'freeUnk' ? { ...d, balance: 0 } : d));
+    expect(derive.debtAnalysis({ ...blob, debts: complete }, 0, 'avalanche', MONTH).planPartial).toBe(false);
+  });
+
   it('what_if prepay_vs_invest returns a winner', () => {
     const r = derive.whatIfPrepayVsInvest(blob, 5000, 15, 7);
     expect(['invest', 'prepay', 'tie']).toContain(r.winner);

@@ -1378,6 +1378,33 @@ describe('delete_transaction on a bank-imported row', () => {
   });
 });
 
+describe('upsert_debt and the unknown-rate mark', () => {
+  const fresh = () => structuredClone(fullFixture());
+  it('rateUnknown: false on a debt without the mark reports no change', () => {
+    const b = fresh();
+    const before = structuredClone(b.debts);
+    expect(upsertDebt(b, { id: 'd1', create: false, rateUnknown: false })).toEqual([]);
+    expect(b.debts).toEqual(before);
+  });
+  it('rateUnknown: false next to another field reports only that field', () => {
+    const b = fresh();
+    const changes = upsertDebt(b, { id: 'd1', create: false, rateUnknown: false, balance: 1000 });
+    expect(changes.map((c) => c.field)).toEqual(['debts[d1].balance']);
+    const d1 = b.debts?.find((d) => d.id === 'd1');
+    expect(d1).toBeDefined();
+    expect(d1).not.toHaveProperty('rateUnknown');
+  });
+  it('rateUnknown: false on a marked debt removes the mark and reports it', () => {
+    const b = fresh();
+    b.debts = b.debts!.map((d) => (d.id === 'd1' ? { ...d, rateUnknown: true } : d));
+    const changes = upsertDebt(b, { id: 'd1', create: false, rateUnknown: false });
+    expect(changes).toEqual([expect.objectContaining({ field: 'debts[d1].rateUnknown' })]);
+    const d1 = b.debts?.find((d) => d.id === 'd1');
+    expect(d1).toBeDefined();
+    expect(d1).not.toHaveProperty('rateUnknown');
+  });
+});
+
 describe('update_current_mortgage and a notified rate', () => {
   const fixture = () => {
     const b = structuredClone(fullFixture());

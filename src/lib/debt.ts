@@ -59,6 +59,16 @@ export function debtRateStatus(debt: Debt, nowMonthKey: string): DebtRateStatus 
   return debt.rateUnknown ? 'unknown' : 'known';
 }
 
+/**
+ * The debts a payoff plan includes (a balance, not revolving) whose rate is
+ * not known (`rateUnknown`, also an unknown rate after an interest-free
+ * period). Their stored rate (usually 0) is a placeholder, so a plan that
+ * includes them has interest and payoff figures that are too low.
+ */
+export function unknownRateDebtIds(debts: readonly Debt[]): string[] {
+  return debts.filter(d => d.rateUnknown === true && !d.revolving && finite(d.balance) > EPS).map(d => d.id);
+}
+
 /** Months before the end of an interest-free period at which to warn. */
 export const INTEREST_FREE_WARN_MONTHS = 3;
 

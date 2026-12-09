@@ -21,13 +21,14 @@ export default function EmergencyFundGauge() {
   const { t, assets, fixedExpenses } = useFinance();
   const reduced = useReducedMotion();
 
+  const nowKey = currentMonthKey();
   const ef = useMemo(
     // Only the free part of the buffer: earmarks are set aside for known costs.
     () => calcEmergencyFundStatus(
-      bufferSplit(assets.bufferAccount, assets.bufferEarmarks, currentMonthKey()).free,
+      bufferSplit(assets.bufferAccount, assets.bufferEarmarks, nowKey).free,
       essentialMonthlyExpenses(fixedExpenses),
     ),
-    [assets.bufferAccount, assets.bufferEarmarks, fixedExpenses],
+    [assets.bufferAccount, assets.bufferEarmarks, fixedExpenses, nowKey],
   );
 
   const finite = Number.isFinite(ef.monthsCovered);
