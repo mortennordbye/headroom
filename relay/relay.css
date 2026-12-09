@@ -1,0 +1,57 @@
+/* Standalone: this site cannot load the app's src/index.css, so the few
+   tokens it needs are copied here from there (dark theme). */
+:root {
+  --bg: #0E100D;
+  --bg-card: #141712;
+  --rule: #262A20;
+  --text-1: #ECE7D8;
+  --text-2: #9A9C8C;
+  --forest: #1F5A42;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--text-1);
+  font: 14px/1.5 -apple-system, system-ui, sans-serif;
+}
+
+main {
+  max-width: 28rem;
+  margin: 1.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.muted {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+a {
+  color: var(--text-1);
+}
+
+.button {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  background: var(--forest);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+[hidden] {
+  display: none;
+}

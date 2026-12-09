@@ -16,6 +16,45 @@ What differs from the container:
   agent says Electron, and `main.js` clears any registration left by an older version.
 - It checks for a new release on launch (`update.js`), which the browser and container versions have
   no need for.
+- The bank link comes back over `headroom://` through an https relay page (see below).
+
+## Bank linking
+
+Enable Banking sends the browser back only to an `https://` address, and it refuses custom schemes
+such as `headroom://`. The desktop app serves plain http on a loopback port that moves when 3737 is
+taken, so its own address cannot be the redirect. The return goes in two hops instead:
+
+1. The redirect URL is the relay page `https://mortennordbye.github.io/headroom/bank-return.html`.
+   Settings fills it in on the desktop app (the field stays editable), and the user registers it on
+   their Enable Banking application. The page is static: the files in `relay/` are published
+   unchanged to GitHub Pages by `.github/workflows/relay-pages.yml` when they change on `main`.
+   No Headroom server takes part. A strict Content-Security-Policy in the page allows only its own
+   script and stylesheet.
+2. The page keeps only `code`, `state` and `error` and opens
+   `headroom://bank-callback?code=…&state=…`. The OS hands that to the app: `open-url` on macOS,
+   the command line of a second instance (or of the first launch) on Windows and Linux. `main.js`
+   checks it with `deepLink.js` and loads `/api/bank/callback` on the port the server runs on now.
+   The server finishes the link and shows Settings.
+
+The scheme is in the macOS `Info.plist` (`protocols` in `electron-builder.yml`), and `main.js`
+registers it at launch with `app.setAsDefaultProtocolClient`, which on Windows writes the per-user
+registry key. If the browser does not open the app (the app is not installed, or the user declines
+the browser's prompt), the relay page shows the fallback: paste the address into **Settings → Bank
+sync → Finish linking**, the same way an http Docker install finishes.
+
+The code is in the relay page's address, so GitHub Pages sees it in the request. It is single-use and short-lived, and
+useless without the application's private key, which never leaves the local server. The server
+also refuses an answer whose `state` does not match the link it started, error answers included, so
+a web page that opens a `headroom://` address cannot finish a link. The app also ignores a
+`headroom://` address while no bank link is in progress, so such a page cannot reload the window.
+
+A desktop install that saved the old `https://127.0.0.1:3737/api/bank/callback` keeps it until the
+user changes it. That still works through the paste fallback.
+
+What is not tested: a full link against a real bank. The pure parts are unit-tested
+(`deepLink.test.js`, `relay/bank-return.test.js`, `server/bankFinishLink.test.js`), but the OS
+handover from browser to app and Enable Banking's acceptance of the relay URL need a real install
+and a real BankID login.
 
 ## The update check
 
