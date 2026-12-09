@@ -20,8 +20,8 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../s
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
-import { bufferBandFor } from '../src/lib/profile';
-import { goalGlidePath, incomeChangeBuffer } from '../src/lib/riskAdvice';
+import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
+import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
 import {
   calcDebtToIncome,
   calcEmergencyFundStatus,
@@ -448,8 +448,8 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       name: blob.profile?.name || '',
       age: ageFromBirthDate(blob.profile?.birthDate),
       // null = not set; the advice then treats it as 'medium' / 'stable'.
-      riskProfile: blob.profile?.riskProfile ?? null,
-      incomeStability: blob.profile?.incomeStability ?? null,
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
     // Free-text context the user keeps about their plans / long-term goals. Read
@@ -795,8 +795,8 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
     bufferAccount: Math.round(buffer),
     emergencyFund: {
       // What set the minMonths/targetMonths band below (null = not set, read as medium / stable).
-      riskProfile: blob.profile?.riskProfile ?? null,
-      incomeStability: blob.profile?.incomeStability ?? null,
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       // The monthly amounts each monthsCovered divides the buffer by.
       monthlyTotalFixed: Math.round(fixedTotal),
       monthlyEssential: Math.round(essential),
@@ -820,8 +820,8 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
     monthKey,
     budgetPlan: plan,
     bufferTarget: {
-      riskProfile: blob.profile?.riskProfile ?? null,
-      incomeStability: blob.profile?.incomeStability ?? null,
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       minMonths: band.minMonths,
       targetMonths: band.targetMonths,
       monthsCovered: Number.isFinite(ef.monthsCovered) ? Math.round(ef.monthsCovered * 10) / 10 : null,
@@ -831,13 +831,19 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
       shortfallToMin: Math.round(ef.shortfallToMin),
       recommendation: bufferRecommendation(ef),
     },
-    // Cash to hold before the nearest dated job start or end (within 24 months),
-    // with the variable-income band for the risk profile. null = none planned.
-    incomeChangeBuffer: incomeChangeBuffer(blob.jobs ?? [], buffer, essential, blob.profile, monthKey),
-    // Portfolio-funded goals with a deadline: when to move toward lower-risk
-    // funds (start set by the risk profile) and the highest equity share now.
+    // Cash to hold before the nearest job change that puts the main income at
+    // risk (within 24 months), with the variable-income band for the risk
+    // profile. null = none planned, or the income is already marked variable.
+    // The set-aside is not reachable when it is more than the monthly surplus (income minus consumption).
+    incomeChangeBuffer: incomeChangeBuffer({
+      jobs: blob.jobs ?? [], bufferBalance: buffer, monthlyEssential: essential, monthlySurplus: v.pool,
+      profile: blob.profile, monthKey, retirementYear: retirementYearOf(blob.pension),
+    }),
+    // Portfolio-funded goals with a deadline: when to move the money for the
+    // goal toward lower-risk funds (start set by the risk profile) and the
+    // highest share of it in equity funds now. Not for completed goals.
     goalGlidePaths: (blob.goals ?? []).flatMap((g) => {
-      const path = goalGlidePath(g, blob.profile, monthKey);
+      const path = goalGlidePath(g, goalCurrentValue(g, blob.assets, monthKey), blob.profile, monthKey);
       return path ? [{ goalId: g.id, name: g.name, deadline: g.deadline, ...path }] : [];
     }),
     // The whole saving, as the app's Saving pill: transfers, the plan's loan

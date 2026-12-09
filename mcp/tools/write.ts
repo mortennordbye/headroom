@@ -637,7 +637,7 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Set user profile',
       description:
-        "Update the user's optional profile. Only provided fields change (the others are left as-is). `birthDate` also drives the pension birth year. `riskProfile` and `incomeStability` set the emergency-fund band in get_savings_and_goals and get_recommendations: low 6 to 9 months, medium (or unset) 3 to 6, high 3 to 4, and variable income adds 3 months to both ends.",
+        "Update the user's optional profile. Only provided fields change (the others are left as-is). `birthDate` also drives the pension birth year. `riskProfile` and `incomeStability` set the emergency-fund band in get_savings_and_goals and get_recommendations: low 6 to 9 months, medium (or unset) 3 to 6, high 3 to 4, and variable income adds 3 months to both ends. The risk profile also sets when a portfolio goal glide path starts (7/5/3 years before the deadline), and the job-change buffer in get_recommendations.",
       inputSchema: {
         name: z.string().optional().describe("The user's display name."),
         birthDate: isoDate.optional().describe("Date of birth as 'YYYY-MM-DD'."),

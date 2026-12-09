@@ -383,7 +383,7 @@ describe('derive (pure, no server)', () => {
       profile: { riskProfile: 'low' },
       jobs: [{ id: 'j2', startDate: nextMonth(6), endDate: null, employer: 'Own AS', role: 'Owner', contractedHoursPerWeek: 37.5 }],
       goals: [
-        { id: 'g1', name: 'House', target: 500000, source: 'portfolio', deadline: nextMonth(30) },
+        { id: 'g1', name: 'House', target: 50_000_000, source: 'portfolio', deadline: nextMonth(30) },
         { id: 'g2', name: 'Car', target: 100000, source: 'savings', deadline: nextMonth(12) },
       ],
     } as ExportPayload;
@@ -392,7 +392,20 @@ describe('derive (pure, no server)', () => {
     expect(r.incomeChangeBuffer).toMatchObject({ kind: 'jobStart', changeMonth: nextMonth(6), monthsUntil: 6, minMonths: 9, targetAmount: 9 * 15200 });
     expect(r.incomeChangeBuffer?.shortfall).toBe(9 * 15200 - 120000);
     expect(r.goalGlidePaths).toHaveLength(1);
-    expect(r.goalGlidePaths[0]).toMatchObject({ goalId: 'g1', phase: 'shift', glideStartYears: 5, maxEquityPct: 50 });
+    expect(r.goalGlidePaths[0]).toMatchObject({ goalId: 'g1', phase: 'shift', glideStartYears: 7, maxEquityPct: 25 });
+    // A completed portfolio goal gets no glide path.
+    const done = { ...planned, goals: [{ id: 'g1', name: 'Done', target: 1, source: 'portfolio', deadline: nextMonth(30) }] } as ExportPayload;
+    expect(plan(done).goalGlidePaths).toEqual([]);
+    // Income already marked variable: the normal band covers the change.
+    const variable = { ...planned, profile: { riskProfile: 'low', incomeStability: 'variable' } } as ExportPayload;
+    expect(plan(variable).incomeChangeBuffer).toBeNull();
+  });
+
+  it('unknown stored risk values read as null in every read tool', () => {
+    const odd = { ...blob, profile: { riskProfile: 'yolo', incomeStability: 'odd' } } as unknown as ExportPayload;
+    expect(derive.overview(odd, MONTH).profile).toMatchObject({ riskProfile: null, incomeStability: null });
+    expect(derive.savingsAndGoals(odd, MONTH).emergencyFund).toMatchObject({ riskProfile: null, incomeStability: null, vsTotalFixed: { minMonths: 3, targetMonths: 6 } });
+    expect(derive.recommendations(odd, MONTH).bufferTarget).toMatchObject({ riskProfile: null, incomeStability: null, minMonths: 3 });
   });
 
   it('what_if prepay_vs_invest returns a winner', () => {

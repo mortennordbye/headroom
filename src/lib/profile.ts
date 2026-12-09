@@ -29,6 +29,18 @@ export function birthYearFrom(birthDate: string | undefined): number {
   return Number.isInteger(year) && year > 1900 ? year : 0;
 }
 
+/** The stored risk profile, or null when unset or unknown (then read as 'medium'). */
+export function riskProfileOf(profile: Pick<Profile, 'riskProfile'> | undefined): RiskProfile | null {
+  const v = profile?.riskProfile;
+  return v && RISK_PROFILES.includes(v) ? v : null;
+}
+
+/** The stored income stability, or null when unset or unknown (then read as 'stable'). */
+export function incomeStabilityOf(profile: Pick<Profile, 'incomeStability'> | undefined): IncomeStability | null {
+  const v = profile?.incomeStability;
+  return v && INCOME_STABILITIES.includes(v) ? v : null;
+}
+
 export interface BufferBand {
   /** Months of expenses the buffer should cover at least. */
   minMonths: number;
@@ -53,10 +65,11 @@ export interface BufferBand {
  * An unknown value (for example from an old or hand-edited backup) reads as unset.
  */
 export function bufferBandFor(profile: Pick<Profile, 'riskProfile' | 'incomeStability'> | undefined): BufferBand {
+  const risk = riskProfileOf(profile);
   const base: BufferBand =
-    profile?.riskProfile === 'low' ? { minMonths: 6, targetMonths: 9 }
-    : profile?.riskProfile === 'high' ? { minMonths: 3, targetMonths: 4 }
+    risk === 'low' ? { minMonths: 6, targetMonths: 9 }
+    : risk === 'high' ? { minMonths: 3, targetMonths: 4 }
     : { minMonths: 3, targetMonths: 6 };
-  const extra = profile?.incomeStability === 'variable' ? 3 : 0;
+  const extra = incomeStabilityOf(profile) === 'variable' ? 3 : 0;
   return { minMonths: base.minMonths + extra, targetMonths: base.targetMonths + extra };
 }

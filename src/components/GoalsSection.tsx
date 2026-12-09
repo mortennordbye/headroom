@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { format, parse } from 'date-fns';
 import { Target, Plus, Edit2, Trash2 } from 'lucide-react';
 import { useFinance, type Goal, type GoalSource, type Assets } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
@@ -8,6 +9,7 @@ import { goalPace, type GoalSourcePoint } from '../lib/goalPace';
 import { vehicleBalance } from '../lib/savingRow';
 import { currentMonthKey, addMonthsKey } from '../lib/date';
 import { goalGlidePath } from '../lib/riskAdvice';
+import { dateFnsLocale } from '../i18n/locale';
 import { ProgressBar } from './ui/ProgressBar';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
@@ -85,7 +87,7 @@ interface ConfirmConfig {
 }
 
 const GoalsSection: React.FC = () => {
-  const { t, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, profile } = useFinance();
+  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, profile } = useFinance();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
 
@@ -216,8 +218,8 @@ const GoalsSection: React.FC = () => {
             // months (manual goals and no-history goals get no projection).
             const srcSeries = goalSourceSeries(g, balanceSnapshots);
             const pace = !isComplete && srcSeries.length >= 2 ? goalPace(srcSeries, remaining, months) : null;
-            // Portfolio goals with a deadline: when to move toward safer funds (risk profile sets the start).
-            const glide = goalGlidePath(g, profile, currentMonthKey());
+            // Open portfolio goals with a deadline: when to move toward safer funds (risk profile sets the start).
+            const glide = goalGlidePath(g, current, profile, currentMonthKey());
             return (
               <div key={g.id} className="space-y-2 group">
                 <div className="flex items-baseline justify-between gap-3">
@@ -279,9 +281,11 @@ const GoalsSection: React.FC = () => {
                   <div className="text-[11px]" style={{ color: glide.phase === 'hold' ? 'var(--text-3)' : 'var(--warning)' }}>
                     {glide.phase === 'shift'
                       ? t.goals.glideShift.replace('{pct}', String(glide.maxEquityPct))
-                      : glide.phase === 'due'
-                        ? t.goals.glideDue
-                        : t.goals.glideStart.replace('{month}', glide.startMonth)}
+                      : glide.phase === 'safe'
+                        ? t.goals.glideSafe
+                        : glide.phase === 'due'
+                          ? t.goals.glideDue
+                          : t.goals.glideStart.replace('{month}', format(parse(glide.startMonth, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateFnsLocale(lang) }))}
                   </div>
                 )}
               </div>

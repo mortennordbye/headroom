@@ -55,7 +55,7 @@ import { ProvenanceBadge } from '../components/ui/ProvenanceBadge';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { provenanceOf } from '../lib/provenance';
 import { ageFromBirthDate } from '../lib/date';
-import { bufferBandFor } from '../lib/profile';
+import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../lib/profile';
 import { parseLocaleNumber } from '../lib/validators';
 import { BankSyncCard } from '../components/BankSyncCard';
 import { CategoryRules } from '../components/CategoryRules';
@@ -388,7 +388,7 @@ export default function SettingsPage() {
                 role="radiogroup"
                 bg="var(--surface-3)"
                 ariaLabel={t.settings.profileSection.riskProfile}
-                value={profile.riskProfile ?? 'medium'}
+                value={riskProfileOf(profile) ?? 'medium'}
                 onChange={(riskProfile) => updateProfile({ riskProfile })}
                 items={[
                   { value: 'low', label: t.settings.profileSection.riskLow },
@@ -405,7 +405,7 @@ export default function SettingsPage() {
                 role="radiogroup"
                 bg="var(--surface-3)"
                 ariaLabel={t.settings.profileSection.incomeStability}
-                value={profile.incomeStability ?? 'stable'}
+                value={incomeStabilityOf(profile) ?? 'stable'}
                 onChange={(incomeStability) => updateProfile({ incomeStability })}
                 items={[
                   { value: 'stable', label: t.settings.profileSection.incomeStable },
