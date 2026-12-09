@@ -23,6 +23,7 @@ import { salaryMonthSeries, salaryYoyByYear, compByYear, hoursVsHourlyByYear } f
 import { mortgagePlanPaydown } from '../src/lib/savingsAllocation';
 import {
   budgetPlan,
+  projectionIncome,
   forecast,
   incomeStats,
   monthBudgetView,
@@ -128,7 +129,7 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
   const assets = blob.assets;
   const eq = computeEquityBreakdown(assets, nowKey);
   const m = mortgageOwed(blob, nowKey);
-  const annualSavings = Math.max(0, budgetPlan(blob, nowKey).planMonthlySaving * 12);
+  const annualSavings = Math.max(0, budgetPlan(blob, nowKey, projectionIncome(blob, nowKey)).planMonthlySaving * 12);
   const rates = {
     stocks: blob.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
     crypto: blob.cryptoGrowthRate ?? DEFAULT_GROWTH_RATES.cryptoGrowthRate,

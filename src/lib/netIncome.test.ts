@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from './netIncome';
+import { cardYearMeanIncome, estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from './netIncome';
 import { taxCardYearMonths } from './taxCardYear';
 import { feriepengerMonthlyNet, holidayPayYear } from './feriepenger';
 import { jobGrossFor } from './salary';
@@ -73,6 +73,61 @@ describe('netMonthlyIncome on a skattekort', () => {
     const rows = cardMonths(i, card);
     months.forEach((m, idx) => expect(netMonthlyIncome(i, m)).toBe(Math.round(rows[idx].gross - rows[idx].withheld)));
     expect(netMonthlyIncome(i, '2026-03')).toBeGreaterThan(netMonthlyIncome(i, '2026-02') + 50000);
+  });
+
+  // The new employer pays no holiday pay in June but takes the whole holiday's
+  // fratrekk (5 weeks of 720 000 kr), more than June's 60 000 kr salary. Pay
+  // cannot go below 0: June stops at 0 and the rest comes off July.
+  for (const card of [
+    { kind: 'table', table: '8130', year: 2026 },
+    { kind: 'percent', pct: 38, year: 2026 },
+  ] as TaxCard[]) {
+    it(`stops June at 0 when the fratrekk is larger than June's pay (${card.kind})`, () => {
+      const jobs: JobEntry[] = [
+        { id: 'old', startDate: '2020-01', endDate: '2026-03', employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 },
+        { id: 'new', startDate: '2026-04', endDate: null, employer: 'B', role: 'R', contractedHoursPerWeek: 37.5 },
+      ];
+      const salaries: SalaryEntry[] = [
+        { id: 's1', jobId: 'old', effectiveDate: '2020-01', grossAnnual: 600000, changeType: 'initial' },
+        { id: 's2', jobId: 'new', effectiveDate: '2026-04', grossAnnual: 720000, changeType: 'initial' },
+      ];
+      const i = input(salaries, jobs, card);
+      const hp = holidayPayYear(2026, jobGrossFor(salaries, jobs), 12);
+      const rows = cardMonths(i, card);
+      expect(hp.junePay - hp.juneDeduction).toBeLessThan(-60000);
+      expect(rows[5].gross).toBe(0);
+      expect(netMonthlyIncome(i, '2026-06')).toBe(0);
+      // July carries the rest: its gross is the salary less what June could not take.
+      expect(rows[6].gross).toBeCloseTo(60000 + (hp.junePay - hp.juneDeduction + 60000), 6);
+      expect(netMonthlyIncome(i, '2026-07')).toBe(Math.round(rows[6].gross - rows[6].withheld));
+      // July's trekk is on the lower pay, so less than August's.
+      expect(rows[6].withheld).toBeLessThan(rows[7].withheld);
+      // The year's gross is unchanged.
+      const yearGross = rows.reduce((s, r) => s + r.gross, 0);
+      const exit = hp.exitPayouts.reduce((s, p) => s + p.lastYearPart + p.thisYearPart, 0);
+      expect(yearGross).toBeCloseTo(600000 / 4 + 720000 * 0.75 + exit + hp.junePay - hp.juneDeduction, 6);
+      months.forEach((m) => expect(netMonthlyIncome(i, m)).toBeGreaterThanOrEqual(0));
+    });
+  }
+});
+
+describe('cardYearMeanIncome', () => {
+  const netFor = (m: string) => (m.endsWith('-06') ? 90000 : m.endsWith('-12') ? 54000 : 42000);
+  const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
+
+  it('is the card year\'s mean month for any month on the card', () => {
+    const mean = (90000 + 54000 + 42000 * 10) / 12;
+    for (const m of ['2026-01', '2026-06', '2026-12']) expect(cardYearMeanIncome(netFor, card, 'no', m)).toBeCloseTo(mean, 6);
+  });
+
+  it('is null off the card: another year, no card, or another region', () => {
+    expect(cardYearMeanIncome(netFor, card, 'no', '2025-06')).toBeNull();
+    expect(cardYearMeanIncome(netFor, null, 'no', '2026-06')).toBeNull();
+    expect(cardYearMeanIncome(netFor, card, 'generic', '2026-06')).toBeNull();
+  });
+
+  it('treats a non-finite month as 0', () => {
+    expect(cardYearMeanIncome((m) => (m.endsWith('-01') ? NaN : 12000), card, 'no', '2026-03')).toBeCloseTo(11000, 6);
   });
 });
 

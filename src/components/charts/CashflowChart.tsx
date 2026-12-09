@@ -63,7 +63,7 @@ export default function CashflowChart() {
     // A month with no payslip or set income: its own estimate (the tax card's
     // month, or the June/December shape on that month's net).
     const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal);
-    return monthlyCashflow(months, dailyTransactions, monthlyIncomes, estimate, totalFor, undefined, fixedFor, cashflowSavings)
+    return monthlyCashflow(months, dailyTransactions, monthlyIncomes, estimate, totalFor, fixedFor, cashflowSavings)
       .map(({ month, income, expenses, saved, net }) => ({
         label: format(new Date(`${month}-01T00:00:00`), 'MMM', { locale: dateLocale }),
         income, expenses, saved, net,

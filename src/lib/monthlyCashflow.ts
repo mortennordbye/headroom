@@ -1,12 +1,11 @@
 // The 12-month "money in vs money out" series behind CashflowChart and
 // SavingsRateChart. Pure + unit-tested. Income for a month is its manual
-// override when set, else an estimate: the flat fallback (the current effective
-// income), optionally reshaped by the Norwegian June/December salary swings when
-// a `seasonal` config is supplied (see feriepenger.ts). Fixed expenses are
+// override when set, else an estimate: one flat figure, or each month's own
+// estimate (`estimatedMonthIncome`, which holds the June and December swings).
+// Fixed expenses are
 // either one list/total for every month or resolved per month, so a past month
 // can be measured against the fixed expenses it recorded.
 import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
-import { feriepengerMonthlyNet, type FeriepengerConfig } from './feriepenger';
 import { envelopeKeyForTx, reconcile, type Reconciliation } from './envelopes';
 import { isSpend } from './spend';
 import { savingsContributionTotal } from './savingsRate';
@@ -113,9 +112,6 @@ export function monthlyCashflow(
   // own estimate (`estimatedMonthIncome`), used as is.
   fallbackIncome: number | ((month: string) => number),
   totalFixedExpenses: number | ((month: string) => number),
-  // When set (Norwegian salary) with a flat fallback, un-overridden months are
-  // shaped by the June feriepenger spike and December half-trekk.
-  seasonal?: FeriepengerConfig | null,
   // The fixed-expense rows behind `totalFixedExpenses`. When supplied, a
   // budgeted line whose real payment was also imported is charged once instead
   // of twice — see the envelope reconciliation below. Must be the same list
@@ -140,9 +136,7 @@ export function monthlyCashflow(
     countByMonth.set(key, (countByMonth.get(key) ?? 0) + 1);
   }
   return months.map((month) => {
-    const estimated = typeof fallbackIncome === 'function' ? fallbackIncome(month)
-      : seasonal ? feriepengerMonthlyNet(month, fallbackIncome, seasonal) : fallbackIncome;
-    const income = monthlyIncomes[month] ?? estimated;
+    const income = monthlyIncomes[month] ?? (typeof fallbackIncome === 'function' ? fallbackIncome(month) : fallbackIncome);
     // Without the fixed-expense rows we can only add the two totals, which
     // double-charges any bill that is both budgeted and imported. With them,
     // an enveloped bill costs max(budgeted, actual) — the budget is reserved and

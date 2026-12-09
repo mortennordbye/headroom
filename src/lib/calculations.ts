@@ -145,6 +145,23 @@ export interface BudgetRecommendation {
 export const CONSERVATIVE_FLOOR_RATIO = 0.30;
 
 /**
+ * How much monthly net income varies over `series`: its standard deviation over
+ * its mean (0 when the mean is not positive). In Norway every steady salary
+ * pays more in June (holiday pay, no trekk) and December (half trekk), so those
+ * two months are left out there: they are expected, not irregular income.
+ */
+export function incomeVolatility(series: { month: string; value: number }[], region: string): number {
+  const values = (region === 'no' ? series.filter((p) => !/-(06|12)$/.test(p.month)) : series)
+    .map((p) => p.value)
+    .filter((v) => Number.isFinite(v));
+  if (values.length === 0) return 0;
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  if (mean <= 0) return 0;
+  const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length;
+  return Math.sqrt(variance) / mean;
+}
+
+/**
  * Split the month into what to spend and what still to set aside.
  *
  * `savingsContributions` is the slice of `totalFixedExpenses` that is an

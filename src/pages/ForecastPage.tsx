@@ -35,7 +35,7 @@ const ForecastPage: React.FC = () => {
   const {
     t, totalFixedExpenses, salaries, jobs, bonuses, overtime, loan, income,
     formatCurrency, region, customTaxRatePct, pension,
-    planMonthlySaving, savingsContributions, growthReturnRate, inflation, annualMortgageInterest, currentMortgage, bsuTaxCredit,
+    projectionMonthlySaving, savingsContributions, growthReturnRate, inflation, annualMortgageInterest, currentMortgage, bsuTaxCredit,
     assets, houseGrowthRate, netInvestment, netCrypto, netWorth, debts, fixedExpenses, savingsAllocations,
     forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig,
   } = useFinance();
@@ -139,9 +139,9 @@ const ForecastPage: React.FC = () => {
   const savingsSeed = useMemo(() => {
     const net = calcTaxByRegion(currentGross + startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest).netAnnual;
     if (net <= 0) return 25;
-    const pct = (planMonthlySaving * 12 / net) * 100;
+    const pct = (projectionMonthlySaving * 12 / net) * 100;
     return Number.isFinite(pct) && pct > 0 ? Math.min(90, Math.round(pct)) : 25;
-  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, planMonthlySaving]);
+  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, projectionMonthlySaving]);
 
   // Assumptions are persisted per scenario (null-until-dragged, so each slider
   // keeps following its live-data seed until the user sets it). Scenario B seeds

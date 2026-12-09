@@ -631,6 +631,14 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const rows = derive.budgetSummary(b, '2026-12').cashflowLast12;
     expect(rows.find((r) => r.month === '2026-06')?.income).toBe(derive.netMonthlyFor(b, '2026-06'));
     expect(rows.find((r) => r.month === '2026-10')?.income).toBe(oct);
+    // Yearly views use the card year's mean, so June and December do not inflate them.
+    const mean = Array.from({ length: 12 }, (_, i) => derive.netMonthlyFor(b, `2026-${String(i + 1).padStart(2, '0')}`))
+      .reduce((s, v) => s + v, 0) / 12;
+    for (const m of ['2026-06', '2026-10', '2026-12']) expect(derive.projectionIncome(b, m)).toBeCloseTo(mean, 6);
+    b.forecastAssumptions = undefined;
+    expect(derive.forecast(b, {}, '2026-06').scenario.savingsPct).toBe(derive.forecast(b, {}, '2026-10').scenario.savingsPct);
+    // A steady salary on the card is not irregular income.
+    expect(derive.incomeStats(b, '2026-12').volatility).toBeLessThan(0.15);
   });
 
   it('salary & tax: a job change pays the old job\'s holiday pay at exit', () => {

@@ -31,6 +31,7 @@ import {
   calcBorrowingCapacity,
   calcMonthlyPayment,
   calcTransitionNewLoan,
+  incomeVolatility,
 } from '../src/lib/calculations';
 import { planPayoff, extraPaymentSavings, unknownRateDebtIds, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, type PayoffStrategy } from '../src/lib/debt';
 import { bufferSplit, earmarkActive } from '../src/lib/bufferEarmarks';
@@ -69,7 +70,7 @@ import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
-import { estimatedMonthIncome, netMonthlyIncome } from '../src/lib/netIncome';
+import { cardYearMeanIncome, estimatedMonthIncome, netMonthlyIncome } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
@@ -272,8 +273,7 @@ export function effectiveIncome(blob: ExportPayload, monthKey: string): number {
  * (`savingsMonthOverrides`). Mirrors FinanceContext savingsPool / viewSavings /
  * savingsContributions / totalFixedExpenses for a live month.
  */
-export function savingsView(blob: ExportPayload, monthKey: string) {
-  const income = effectiveIncome(blob, monthKey);
+export function savingsView(blob: ExportPayload, monthKey: string, income = effectiveIncome(blob, monthKey)) {
   const fixed = blob.fixedExpenses ?? [];
   const pool = savingsBase(income, fixed);
   const target = blob.savingsTargetPercent ?? 20;
@@ -360,20 +360,31 @@ export function monthBudgetView(blob: ExportPayload, monthKey: string, nowKey = 
 
 /** Last-12-month net income series, its mean and volatility. Mirrors `incomeSeries`/`averageIncome`/`incomeVolatility`. */
 export function incomeStats(blob: ExportPayload, monthKey: string) {
-  const values = lastNMonthKeys(monthAnchor(monthKey), 12).map(
-    (m) => budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m),
+  const series = lastNMonthKeys(monthAnchor(monthKey), 12).map(
+    (m) => ({ month: m, value: budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m) }),
   );
-  const mean = values.reduce((s, v) => s + v, 0) / values.length;
-  const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length;
-  return { average: Math.round(mean), volatility: mean > 0 ? Math.sqrt(variance) / mean : 0 };
+  const mean = series.reduce((s, p) => s + p.value, 0) / series.length;
+  return { average: Math.round(mean), volatility: incomeVolatility(series, blob.region ?? 'no') };
+}
+
+/**
+ * The income a yearly view (one month's saving × 12) uses: the month's income
+ * set by hand, else the card year's mean when the skattekort sets the month,
+ * else the month's own net. Mirrors FinanceContext `projectionMonthlySaving`
+ * and `currentPlanMonthlySaving`.
+ */
+export function projectionIncome(blob: ExportPayload, monthKey: string): number {
+  return budgetIncomes(blob)[monthKey]
+    ?? cardYearMeanIncome((m) => netMonthlyFor(blob, m), blob.taxCard, blob.region ?? 'no', monthKey)
+    ?? netMonthlyFor(blob, monthKey);
 }
 
 /**
  * The budget plan for a month plus the whole month's planned saving. Mirrors
  * FinanceContext calcRecommendations / plannedMonthlySaving / planMonthlySaving.
  */
-export function budgetPlan(blob: ExportPayload, monthKey: string) {
-  const v = savingsView(blob, monthKey);
+export function budgetPlan(blob: ExportPayload, monthKey: string, income?: number) {
+  const v = savingsView(blob, monthKey, income);
   const { average, volatility } = incomeStats(blob, monthKey);
   const targetPool = v.pool + v.planPaydown;
   const monthTargetPct = v.monthSaving === undefined
@@ -547,7 +558,6 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), no
     budgetIncomes(blob),
     monthIncomeEstimate(blob, monthKey),
     fixedTotalFor,
-    undefined,
     fixedFor,
     savings,
   );
@@ -1325,7 +1335,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
   const net = taxFor(blob, currentGross + startHolidaySurplus, false).netAnnual;
-  const { planMonthlySaving } = budgetPlan(blob, monthKey);
+  const { planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;
   const savingsSeed = Number.isFinite(savingsPctRaw) && savingsPctRaw > 0 ? Math.min(90, Math.round(savingsPctRaw)) : 25;
 

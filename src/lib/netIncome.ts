@@ -49,7 +49,8 @@ export function netMonthlyIncome(i: NetIncomeInput, mKey: string): number {
   // With a skattekort for this month's year, the budget uses the month's own
   // take-home on the card instead of the modelled annual tax. June and December
   // are already in it (no trekk, half trekk, holiday pay).
-  const onCard = cardNetForMonth(i.taxCard, i.region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution, hp);
+  const onCard = cardNetForMonth(i.taxCard, i.region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution, hp,
+    gross(`${mKey.slice(0, 4)}-06`) / 12);
   if (onCard != null) return onCard;
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = tax(totalAnnual + surplus + extraGross);
@@ -73,4 +74,26 @@ export function estimatedMonthIncome(
     const net = netFor(m);
     return seasonal && !cardAppliesTo(taxCard, region, m) ? feriepengerMonthlyNet(m, net, seasonal) : net;
   };
+}
+
+/**
+ * The income a yearly view (a projection that multiplies one month by 12)
+ * should use for `monthKey`: the card year's mean month when the skattekort
+ * sets the month, since its June and December are not a normal month; else
+ * `null`, and the caller keeps the month's own income.
+ */
+export function cardYearMeanIncome(
+  netFor: (monthKey: string) => number,
+  taxCard: unknown,
+  region: string,
+  monthKey: string,
+): number | null {
+  if (!cardAppliesTo(taxCard, region, monthKey)) return null;
+  const year = monthKey.slice(0, 4);
+  let sum = 0;
+  for (let m = 1; m <= 12; m++) {
+    const v = netFor(`${year}-${String(m).padStart(2, '0')}`);
+    sum += Number.isFinite(v) ? v : 0;
+  }
+  return sum / 12;
 }

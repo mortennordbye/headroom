@@ -317,7 +317,7 @@ describe('cashflowSavingsForMonth', () => {
 
   // The cashflow as the chart builds it: today's list, NOW as the current month.
   const cashflow = (d: MonthSavingsInput, months: string[], txs: DailyTransaction[]) =>
-    monthlyCashflow(months, txs, {}, 40000, 10000, null, undefined, {
+    monthlyCashflow(months, txs, {}, 40000, 10000, undefined, {
       forMonth: (m) => cashflowSavingsForMonth(d, m, NOW, 40000),
       netted: [],
     });
@@ -402,7 +402,7 @@ describe('cashflowSavingsForMonth', () => {
     const ACC = '12345678903';
     const d = data({ savings: [kr('s1', 'Buffer', 2000, { accountNumber: ACC })] });
     const run = (txs: DailyTransaction[], netted: DailyTransaction[]) =>
-      monthlyCashflow([NOW], txs, {}, 40000, 10000, null, undefined, { forMonth: (m) => cashflowSavingsForMonth(d, m, NOW, 40000), netted })[0];
+      monthlyCashflow([NOW], txs, {}, 40000, 10000, undefined, { forMonth: (m) => cashflowSavingsForMonth(d, m, NOW, 40000), netted })[0];
     const leg = (amount: number) => tx({ id: 'n1', amount, counterpartyAccountNumber: ACC });
     const row = tx({ amount: 300, counterpartyAccountNumber: ACC });
 
@@ -431,7 +431,7 @@ describe('cashflowSavingsForMonth', () => {
     const ACC = '12345678903';
     const d = data({ savings: [kr('s1', 'Buffer', 3000, { accountNumber: ACC })] });
     const leg = tx({ id: 'n1', amount: 1000, counterpartyAccountNumber: ACC });
-    const [row] = monthlyCashflow([NOW], [tx({ amount: 1500, counterpartyAccountNumber: ACC })], {}, 40000, 10000, null, undefined, {
+    const [row] = monthlyCashflow([NOW], [tx({ amount: 1500, counterpartyAccountNumber: ACC })], {}, 40000, 10000, undefined, {
       forMonth: (m) => cashflowSavingsForMonth(d, m, NOW, 40000),
       netted: [leg],
     });

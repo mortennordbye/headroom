@@ -5,6 +5,7 @@ import {
   calcHouseEquityByYear,
   calcMortgageBalanceByYear,
   calcRecommendations,
+  incomeVolatility,
   planMonthlySavingFor,
   calcEmergencyFundStatus,
   bufferRecommendation,
@@ -621,5 +622,31 @@ describe('calcNetWorthProjectionByBucket', () => {
       });
       expect(p[0].wealthTax).toBe(47_400);
     });
+  });
+});
+
+describe('incomeVolatility', () => {
+  const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
+  // A steady salary on a 10.5-month table: June and December pay more.
+  const card = months.map((month) => ({ month, value: month.endsWith('-06') ? 77000 : month.endsWith('-12') ? 51000 : 43000 }));
+
+  it('leaves June and December out in Norway, so a steady card year is not irregular', () => {
+    expect(incomeVolatility(card, 'no')).toBe(0);
+    expect(calcRecommendations(43000, 46000, 20000, incomeVolatility(card, 'no'), 20).conservativeReason).toBeNull();
+  });
+
+  it('keeps every month elsewhere', () => {
+    expect(incomeVolatility(card, 'generic')).toBeGreaterThan(0.15);
+  });
+
+  it('still sees irregular income in the other months', () => {
+    const uneven = months.map((month, i) => ({ month, value: i % 2 === 0 ? 20000 : 60000 }));
+    expect(incomeVolatility(uneven, 'no')).toBeGreaterThan(0.15);
+  });
+
+  it('is 0 for an empty series, a non-positive mean, or only non-finite values', () => {
+    expect(incomeVolatility([], 'no')).toBe(0);
+    expect(incomeVolatility([{ month: '2026-01', value: -5 }], 'no')).toBe(0);
+    expect(incomeVolatility([{ month: '2026-01', value: NaN }], 'no')).toBe(0);
   });
 });

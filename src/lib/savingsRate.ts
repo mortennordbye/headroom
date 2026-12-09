@@ -2,7 +2,6 @@
 // that feed SavingsRateChart. Pure + unit-tested so the Budget page can flag a
 // slipping rate without re-deriving the money math in a component.
 import type { BalanceSnapshot, FixedExpense, Saving, SavingsAccount, HousingMode } from '../context/FinanceContext';
-import { feriepengerMonthlyNet, type FeriepengerConfig } from './feriepenger';
 import { fixedExpensesForMonth } from './snapshots';
 import { planMonthlySavingFor } from './calculations';
 import { isMissingTarget, planPaydownTotal, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
@@ -348,16 +347,12 @@ export interface PlanSavingsRow {
 export function planSavingsRateSeries(
   months: string[],
   monthlyIncomes: Record<string, number>,
-  // One flat figure (shaped by `seasonal`), or each month's own estimate
-  // (`estimatedMonthIncome`), used as is.
+  // One flat figure, or each month's own estimate (`estimatedMonthIncome`).
   fallbackIncome: number | ((month: string) => number),
   spendFixedTotal: number,
-  seasonal?: FeriepengerConfig | null,
 ): PlanSavingsRow[] {
   return months.map((month) => {
-    const estimated = typeof fallbackIncome === 'function' ? fallbackIncome(month)
-      : seasonal ? feriepengerMonthlyNet(month, fallbackIncome, seasonal) : fallbackIncome;
-    const income = monthlyIncomes[month] ?? estimated;
+    const income = monthlyIncomes[month] ?? (typeof fallbackIncome === 'function' ? fallbackIncome(month) : fallbackIncome);
     const rate = income > 0 ? Math.round(((income - spendFixedTotal) / income) * 1000) / 10 : 0;
     return { month, income, rate, measured: true };
   });
