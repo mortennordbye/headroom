@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.43.0](https://github.com/mortennordbye/headroom/compare/v3.42.0...v3.43.0) (2026-12-09)
+
+
+### Features
+
+* buffer earmarks and debt rate status ([#529](https://github.com/mortennordbye/headroom/issues/529)) ([b7931d6](https://github.com/mortennordbye/headroom/commit/b7931d65d1a18345313b16fc04d598325e69fe8a))
+
 ## [3.42.0](https://github.com/mortennordbye/headroom/compare/v3.41.8...v3.42.0) (2026-12-09)
 
 
