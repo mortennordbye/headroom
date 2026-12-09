@@ -68,6 +68,9 @@ function isValidFinancePayload(body) {
     Array.isArray(body.dailyTransactions) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
     (body.reminders === undefined || isReminders(body.reminders)) &&
+    // Optional; older blobs don't carry it. Field path → month the user set it.
+    (body.touched === undefined || (isPlainObject(body.touched)
+      && Object.values(body.touched).every(isMonthKey))) &&
     (body.deletedBankTombstones === undefined || (
       Array.isArray(body.deletedBankTombstones)
       && body.deletedBankTombstones.every((t) => typeof t === 'object' && t !== null && typeof t.id === 'string')

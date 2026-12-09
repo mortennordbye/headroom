@@ -62,7 +62,13 @@ import { UndoToast } from '../components/ui/UndoToast';
 import { StatCard } from '../components/ui/StatCard';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
+import { ProvenanceBadge } from '../components/ui/ProvenanceBadge';
+import { provenanceOf } from '../lib/provenance';
+import { DEFAULT_FIXED_EXPENSES } from '../lib/appDefaults';
 import { dateFnsLocale } from '../i18n/locale';
+
+// The starter expenses a new user gets, by id, with their example amounts.
+const SEED_AMOUNTS = new Map(DEFAULT_FIXED_EXPENSES.map(e => [e.id, e.amount]));
 
 // Recharts (~150 KB gz) is lazy-loaded so it stays off the first-paint critical
 // path of the default (Budget) route; it's precached after the first visit.
@@ -175,6 +181,7 @@ const BudgetPage: React.FC = () => {
     savings, setSavings, viewSavings, goals, balanceSnapshots,
     fixedExpensesFromSnapshot,
     setFixedExpenses,
+    touched, markTouched,
     debts,
     savingsAllocations,
     assets,
@@ -346,6 +353,7 @@ const BudgetPage: React.FC = () => {
         : [...fixedExpenses, { id, ...payload }],
       id,
     ));
+    if (expenseDialog?.editing) markTouched(`fixedExpenses.${id}.amount`);
     setExpenseDialog(null);
   };
 
@@ -462,6 +470,11 @@ const BudgetPage: React.FC = () => {
   // that month's recorded expenses (viewFixedExpenses), which editing live config
   // can't change. Transactions/income stay editable — they're dated timeline data.
   const expensesReadOnly = isPast;
+  // A starter expense still on its example amount, never set by the user: flag it as a Default.
+  const isDefaultSeed = (e: FixedExpense) => {
+    const seed = SEED_AMOUNTS.get(e.id);
+    return seed !== undefined && provenanceOf(e.amount, seed, `fixedExpenses.${e.id}.amount` in touched) === 'default';
+  };
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
   // Outlays refunded with this month's payslip, taken out of its net (src/lib/outlays.ts).
   const outlayCut = outlayIncomeCut(payslipIncomes, monthlyIncomes, monthKey);
@@ -545,6 +558,7 @@ const BudgetPage: React.FC = () => {
                   >
                     <span className="w-[7px] h-[7px] rounded-[2px] shrink-0" style={{ background: expenseColor(expense.type) }} />
                     <span className="truncate">{expense.name}</span>
+                    {isDefaultSeed(expense) && <ProvenanceBadge kind="default" className="shrink-0" />}
                   </button>
                 )}
                 <div className="flex items-center gap-3 shrink-0">

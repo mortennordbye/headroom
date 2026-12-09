@@ -34,6 +34,8 @@ vi.mock('../context/FinanceContext', () => ({
 }));
 // The plan-vs-actual chart pulls the context on its own and is irrelevant here.
 vi.mock('./charts/DebtPaydownVsPlanChart', () => ({ default: () => null }));
+// Balance age reads the whole context; these tests are about the rows.
+vi.mock('../hooks/useBalanceAges', () => ({ useBalanceAges: () => new Map() }));
 
 const { default: DebtSection } = await import('./DebtSection');
 

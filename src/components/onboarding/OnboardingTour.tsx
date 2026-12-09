@@ -585,9 +585,10 @@ function SavingsTargetControl() {
   const [mode, setMode] = useState<'percent' | 'amount'>('percent');
   const [draft, setDraft] = useState(String(pctVal));
 
-  // Clean up a stored fractional percent (e.g. 53.4587…) once on mount.
+  // Clean up a stored fractional percent (e.g. 53.4587…) once on mount. The app
+  // rounds it, so it is not stamped as the user's.
   useEffect(() => {
-    if (savingsTargetPercent !== pctVal) setSavingsTargetPercent(pctVal);
+    if (savingsTargetPercent !== pctVal) setSavingsTargetPercent(pctVal, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -633,7 +634,7 @@ function SavingsTargetControl() {
 /** Inline "add a fixed expense" for that step — appends to real state; the
  *  highlighted card behind updates live. */
 function FixedExpenseAdder() {
-  const { t, fixedExpenses, setFixedExpenses } = useFinance();
+  const { t, fixedExpenses, setFixedExpenses, markTouched } = useFinance();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<ExpenseType>('fixed');
@@ -653,7 +654,10 @@ function FixedExpenseAdder() {
   const editAmount = (id: string, raw: string) => {
     setAmountDrafts(d => ({ ...d, [id]: raw }));
     const v = parseLocaleNumber(raw);
-    if (!isNaN(v) && v >= 0) patch(id, { amount: v });
+    if (!isNaN(v) && v >= 0) {
+      patch(id, { amount: v });
+      markTouched(`fixedExpenses.${id}.amount`);
+    }
   };
   const remove = (id: string) => setFixedExpenses(fixedExpenses.filter(x => x.id !== id));
   const types: ExpenseType[] = ['fixed', 'variable', 'subscription', 'insurance'];

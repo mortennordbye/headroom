@@ -39,6 +39,7 @@ import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslip
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
+import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/provenance';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
@@ -766,7 +767,8 @@ interface FinanceSettingsContextType {
   projectionIncludeGrowth: boolean;
   setProjectionIncludeGrowth: (v: boolean) => void;
   savingsTargetPercent: number;
-  setSavingsTargetPercent: (val: number) => void;
+  /** `byUser` false: the app wrote the value (e.g. rounding), so it is not stamped as the user's. */
+  setSavingsTargetPercent: (val: number, byUser?: boolean) => void;
   growthReturnRate: number;
   setGrowthReturnRate: (val: number) => void;
   /** Saved Forecast assumptions (scenario A, compare scenario B, compare on/off). */
@@ -845,6 +847,7 @@ interface FinanceSettingsContextType {
   formatCurrencyShort: (val: number) => string;
   restoreGrowthRateDefaults: () => void;
   restoreCustomTaxRateDefault: () => void;
+  restoreSavingsTargetDefault: () => void;
   demoMode: boolean;
   toggleDemoMode: () => void;
   /** True on a public demo instance (server DEMO_MODE): demo mode is permanent —
@@ -1047,7 +1050,8 @@ interface FinanceDataContextType {
   employerCostConfig: EmployerCostConfig;
   updateEmployerCostConfig: (key: keyof EmployerCostConfig, value: number) => void;
   billingConfig: BillingRateConfig;
-  updateBillingConfig: <K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K]) => void;
+  /** `byUser` false: a calculated value frozen by the app, not stamped as the user's. */
+  updateBillingConfig: <K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K], byUser?: boolean) => void;
   /** The employer-cost page's company model (Enkel/Avansert mode, groups, costs, levers). */
   companyModel: CompanyModel;
   /** Imported broker holdings. Empty until the first import. */
@@ -1081,6 +1085,10 @@ interface FinanceDataContextType {
   restoreAssetTaxDefaults: () => void;
   restorePensionAssumptionDefaults: () => void;
   restoreEmployerCostDefaults: () => void;
+  /** Fields the user has set or confirmed, path → 'yyyy-MM' (src/lib/provenance.ts). */
+  touched: Touched;
+  /** Stamp fields as set or confirmed by the user this month. */
+  markTouched: (...paths: string[]) => void;
 }
 
 interface FinanceDerivedContextType {
@@ -1320,6 +1328,8 @@ export interface ExportPayload {
   /** Budget "these transfers still count as spend" hint — dismissed for good. */
   transferHintDismissed?: boolean;
   projectionIncludeGrowth?: boolean;
+  /** Fields the user has set or confirmed, path → 'yyyy-MM' (src/lib/provenance.ts). */
+  touched?: Touched;
   /** Master switch for the balance automations. Absent on pre-feature blobs →
    *  defaults to true, so existing destination-bearing expenses keep posting. */
   automationEnabled?: boolean;
@@ -1384,6 +1394,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   });
   // Defaults to the reproducible, contributions-only view; persisted from there.
   const [projectionIncludeGrowth, setProjectionIncludeGrowth] = useState(false);
+  const [touched, setTouched] = useState<Touched>({});
 
   const [income, setIncome] = useState<number>(55000);
   const [monthlyIncomes, setMonthlyIncomes] = useState<Record<string, number>>({});
@@ -1576,7 +1587,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
-    projectionIncludeGrowth,
+    projectionIncludeGrowth, touched,
   }), [income, monthlyIncomes, payslips, netWorthHistory, balanceSnapshots, fixedExpenses, savings,
     dailyTransactions, deletedBankIds, deletedBankTombstones, accountLabels, categoryRules, labelRules, transferRules, outlayRules, categoryBudgets, debts, assets, loan, pension, recurringTemplates,
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
@@ -1586,7 +1597,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
-    projectionIncludeGrowth]);
+    projectionIncludeGrowth, touched]);
 
   // The one place that applies a loaded/imported blob → app state (§4.2), with
   // sanitization at the boundary (§1.5). `resetMissing` is the ONLY difference
@@ -1632,7 +1643,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       dismissedLinkSuggestions: setDismissedLinkSuggestions,
       dismissedRecurringSuggestions: setDismissedRecurringSuggestions,
       transferHintDismissed: setTransferHintDismissed, automationEnabled: setAutomationEnabled,
-      projectionIncludeGrowth: setProjectionIncludeGrowth,
+      projectionIncludeGrowth: setProjectionIncludeGrowth, touched: setTouched,
     };
     // Load and import only, so registry reads stay clock-free; stored snapshots are
     // left alone (a missing stamp there means "as recorded"; readers migrate them).
@@ -2623,18 +2634,36 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     ));
   }, [liveBalanceSnapshot]);
 
+  // The user set or confirmed these fields this month (provenance and balance age).
+  const markTouched = useCallback((...paths: string[]) => {
+    setTouched(prev => touchPaths(prev, paths, currentMonthKey()));
+  }, []);
+
+  // A deleted savings account, debt or fixed expense takes its paths with it,
+  // however it was deleted (a page, the guide, an import or the MCP).
+  // Returns `prev` unchanged when nothing is gone, so a plain load stays clean.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTouched(prev => pruneTouched(prev, {
+      'assets.savingsAccounts': (assets.savingsAccounts ?? []).map(a => a.id),
+      debts: debts.map(d => d.id),
+      fixedExpenses: fixedExpenses.map(e => e.id),
+    }));
+  }, [assets.savingsAccounts, debts, fixedExpenses]);
+
   // The mortgage balance is stored once, in assets.houseDebt; writing it stamps
   // the month on the homeowner slice. The house value is still held twice
   // (assets.houseValue and transition.currentHouseValue) and mirrored here.
   const updateAsset = useCallback((key: NumericAssetKey, value: number) => {
     setAssets(prev => ({ ...prev, [key]: value }));
+    markTouched(`assets.${key}`);
     if (key === 'houseDebt') {
       setHomeowner(prev => ({ ...prev, currentMortgageBalanceAsOf: currentMonthKey() }));
     }
     if (key === 'houseValue') {
       setTransition(prev => ({ ...prev, currentHouseValue: value }));
     }
-  }, []);
+  }, [markTouched]);
 
   const setBsuTotalDeposited = useCallback((value: number | undefined) => {
     setAssets(({ bsuTotalDeposited: _old, ...rest }) => (value === undefined ? rest : { ...rest, bsuTotalDeposited: value }));
@@ -2656,7 +2685,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const addSavingsAccount = useCallback((name: string, balance: number) => {
     savingsCrud.add({ name, balance });
   }, [savingsCrud]);
-  const updateSavingsAccount = savingsCrud.update;
+  // A balance is stamped only when it changes, so a rename keeps its age; a
+  // confirmation of an unchanged balance stamps it itself (BalanceCheckCard).
+  const updateSavingsAccount = useCallback((id: string, patch: Partial<Omit<SavingsAccount, 'id'>>) => {
+    const stored = assets.savingsAccounts?.find(a => a.id === id)?.balance;
+    savingsCrud.update(id, patch);
+    if (patch.balance !== undefined && patch.balance !== stored) markTouched(`assets.savingsAccounts.${id}.balance`);
+  }, [savingsCrud, markTouched, assets.savingsAccounts]);
   const removeSavingsAccount = savingsCrud.remove;
 
   // Co-owners are edited as a whole list (the shares must validate together).
@@ -2673,11 +2708,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const updateLoan = useCallback((key: keyof LoanData, value: number | string) => {
     setLoan(prev => ({ ...prev, [key]: value }));
-  }, []);
+    if (typeof value === 'number') markTouched(`loan.${key}`);
+  }, [markTouched]);
 
   const updatePension = useCallback(<K extends keyof Pension>(key: K, value: Pension[K]) => {
     setPension(prev => ({ ...prev, [key]: value }));
-  }, []);
+    if (typeof value === 'number') markTouched(`pension.${key}`);
+  }, [markTouched]);
 
   // A confirmed holdings import. Only the figures the import carries change: an
   // import with just pension accounts leaves the portfolio as it was.
@@ -2703,7 +2740,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ...(plan.otp !== undefined ? { otpBalance: plan.otp } : {}),
       }));
     }
-  }, []);
+    // An import is a fresh reading, also when a figure is unchanged.
+    const read = [
+      plan.portfolio !== undefined && 'assets.portfolio',
+      plan.pkb !== undefined && 'pension.pkbBalance',
+      plan.ips !== undefined && 'pension.ipsBalance',
+      plan.otp !== undefined && 'pension.otpBalance',
+    ].filter((p): p is string => typeof p === 'string');
+    if (read.length > 0) markTouched(...read);
+  }, [markTouched]);
 
   // Profile is the single source for the pension birth year: setting the birthday
   // writes the derived year through to `pension.birthYear`, so every existing
@@ -2733,11 +2778,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const updateEmployerCostConfig = useCallback((key: keyof EmployerCostConfig, value: number) => {
     setEmployerCostConfig(prev => ({ ...prev, [key]: value }));
-  }, []);
+    markTouched(`employerCostConfig.${key}`);
+  }, [markTouched]);
 
-  const updateBillingConfig = useCallback(<K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K]) => {
+  const updateBillingConfig = useCallback(<K extends keyof BillingRateConfig>(key: K, value: BillingRateConfig[K], byUser = true) => {
     setBillingConfig(prev => ({ ...prev, [key]: value }));
-  }, []);
+    if (byUser && typeof value === 'number') markTouched(`billingConfig.${key}`);
+  }, [markTouched]);
 
   const toggleNavItem = useCallback((path: string) => {
     setHiddenNavItems(prev => prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]);
@@ -2765,15 +2812,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // Edit the slice as it reads today, so a rate typed after a notified rate
     // took effect replaces it instead of being overridden by it.
     setHomeowner(prev => ({ ...withNotifiedRate(prev, currentMonthKey()), [key]: value, ...stamp }));
-  }, []);
+    if (typeof value === 'number') markTouched(`homeowner.${key}`);
+  }, [markTouched]);
 
   const updateTransition = useCallback((key: keyof TransitionData, value: number) => {
     setTransition(prev => ({ ...prev, [key]: value }));
     // The transition slice describes the same current home as assets: mirror its value.
     if (key === 'currentHouseValue') {
       setAssets(prev => ({ ...prev, houseValue: value }));
+      markTouched('assets.houseValue');
     }
-  }, []);
+    markTouched(`transition.${key}`);
+  }, [markTouched]);
 
   // User-facing housing-mode switch. The balance stays assets.houseDebt; an
   // owner mode stamps its date if it has none, as a load does. Internal load
@@ -3262,6 +3312,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBillingConfig(DEFAULT_BILLING_CONFIG);
     setCompanyModel(DEFAULT_COMPANY_MODEL);
     setAiContext('');
+    setTouched({});
     // A full wipe is effectively a fresh start — re-run the guided setup from the top.
     setOnboardingCompleted(false);
     setAssumptionsNudgeDismissed(false);
@@ -3293,34 +3344,59 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // --- Restore data-based defaults (assumptions only — never touches balances/data) ---
+  // A restored default is a default again, so its path leaves the touched set.
+  const untouch = useCallback((paths: string[]) => setTouched(prev => untouchPaths(prev, paths)), []);
+
   const restoreGrowthRateDefaults = useCallback(() => {
     setGrowthReturnRate(DEFAULT_GROWTH_RATES.growthReturnRate);
     setHouseGrowthRate(DEFAULT_GROWTH_RATES.houseGrowthRate);
     setCashGrowthRate(DEFAULT_GROWTH_RATES.cashGrowthRate);
     setCryptoGrowthRate(DEFAULT_GROWTH_RATES.cryptoGrowthRate);
-  }, []);
+    untouch(Object.keys(DEFAULT_GROWTH_RATES));
+  }, [untouch]);
+
+  const restoreSavingsTargetDefault = useCallback(() => {
+    setSavingsTargetPercent(DEFAULT_SAVINGS_TARGET_PCT);
+    untouch(['savingsTargetPercent']);
+  }, [untouch]);
 
   const restoreAssetTaxDefaults = useCallback(() => {
-    updateAsset('taxRate', DEFAULT_TAX_RATES.stockTaxRate);
-    updateAsset('cryptoTaxRate', DEFAULT_TAX_RATES.cryptoTaxRate);
-  }, [updateAsset]);
+    setAssets(prev => ({ ...prev, taxRate: DEFAULT_TAX_RATES.stockTaxRate, cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate }));
+    untouch(['assets.taxRate', 'assets.cryptoTaxRate']);
+  }, [untouch]);
 
   const restoreCustomTaxRateDefault = useCallback(() => {
     setCustomTaxRatePct(DEFAULT_TAX_RATES.customTaxRatePct);
-  }, []);
+    untouch(['customTaxRatePct']);
+  }, [untouch]);
 
   const restorePensionAssumptionDefaults = useCallback(() => {
-    updatePension('otpEmployerPct', DEFAULT_PENSION.otpEmployerPct);
-    updatePension('otpEmployeePct', DEFAULT_PENSION.otpEmployeePct);
-    updatePension('otpGrowthRate', DEFAULT_PENSION.otpGrowthRate);
-    updatePension('ipsGrowthRate', DEFAULT_PENSION.ipsGrowthRate);
-    updatePension('retirementAge', DEFAULT_PENSION.retirementAge);
-  }, [updatePension]);
+    const keys = ['otpEmployerPct', 'otpEmployeePct', 'otpGrowthRate', 'ipsGrowthRate', 'retirementAge'] as const;
+    setPension(prev => ({ ...prev, ...Object.fromEntries(keys.map(k => [k, DEFAULT_PENSION[k]])) }));
+    untouch(keys.map(k => `pension.${k}`));
+  }, [untouch]);
 
   const restoreEmployerCostDefaults = useCallback(() => {
     setEmployerCostConfig(DEFAULT_EMPLOYER_COST_CONFIG);
     setBillingConfig(DEFAULT_BILLING_CONFIG);
-  }, []);
+    untouch([
+      ...Object.keys(DEFAULT_EMPLOYER_COST_CONFIG).map(k => `employerCostConfig.${k}`),
+      ...Object.keys(DEFAULT_BILLING_CONFIG).map(k => `billingConfig.${k}`),
+    ]);
+  }, [untouch]);
+
+  // The settings a user sets directly: each write stamps its path, unless the
+  // caller says the app wrote it (`byUser` false).
+  const touchedSetter = useCallback(
+    (set: (v: number) => void, path: string) => (v: number, byUser = true) => { set(v); if (byUser) markTouched(path); },
+    [markTouched],
+  );
+  const setSavingsTargetPercentByUser = useMemo(() => touchedSetter(setSavingsTargetPercent, 'savingsTargetPercent'), [touchedSetter]);
+  const setGrowthReturnRateByUser = useMemo(() => touchedSetter(setGrowthReturnRate, 'growthReturnRate'), [touchedSetter]);
+  const setHouseGrowthRateByUser = useMemo(() => touchedSetter(setHouseGrowthRate, 'houseGrowthRate'), [touchedSetter]);
+  const setCashGrowthRateByUser = useMemo(() => touchedSetter(setCashGrowthRate, 'cashGrowthRate'), [touchedSetter]);
+  const setCryptoGrowthRateByUser = useMemo(() => touchedSetter(setCryptoGrowthRate, 'cryptoGrowthRate'), [touchedSetter]);
+  const setCustomTaxRatePctByUser = useMemo(() => touchedSetter(setCustomTaxRatePct, 'customTaxRatePct'), [touchedSetter]);
 
   const money = useMemo(() => ({
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate, locale: intlLocale(lang),
@@ -3338,11 +3414,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     customCurrencyCode, setCustomCurrencyCode, customCurrencyRate, setCustomCurrencyRate,
     currentMonth, setCurrentMonth,
     projectionIncludeGrowth, setProjectionIncludeGrowth,
-    savingsTargetPercent, setSavingsTargetPercent,
-    growthReturnRate, setGrowthReturnRate, forecastAssumptions, setForecastAssumptions,
-    houseGrowthRate, setHouseGrowthRate,
-    cashGrowthRate, setCashGrowthRate, cryptoGrowthRate, setCryptoGrowthRate,
-    region, setRegion, customTaxRatePct, setCustomTaxRatePct, taxCard, setTaxCard,
+    savingsTargetPercent, setSavingsTargetPercent: setSavingsTargetPercentByUser,
+    growthReturnRate, setGrowthReturnRate: setGrowthReturnRateByUser, forecastAssumptions, setForecastAssumptions,
+    houseGrowthRate, setHouseGrowthRate: setHouseGrowthRateByUser,
+    cashGrowthRate, setCashGrowthRate: setCashGrowthRateByUser, cryptoGrowthRate, setCryptoGrowthRate: setCryptoGrowthRateByUser,
+    region, setRegion, customTaxRatePct, setCustomTaxRatePct: setCustomTaxRatePctByUser, taxCard, setTaxCard,
     skatteetaten, applySkatteetatenImport,
     aiContext, setAiContext,
     profile, updateProfile,
@@ -3359,7 +3435,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     payday, setPayday,
     reminders, setReminderSetting, snoozeReminder, skipReminder,
     formatCurrency, formatCurrencyShort,
-    restoreGrowthRateDefaults, restoreCustomTaxRateDefault,
+    restoreGrowthRateDefaults, restoreCustomTaxRateDefault, restoreSavingsTargetDefault,
     demoMode, toggleDemoMode, demoLocked, resetDemo,
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
@@ -3369,6 +3445,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     lang, t, displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     currentMonth, projectionIncludeGrowth, savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate,
     cashGrowthRate, cryptoGrowthRate, region, customTaxRatePct, taxCard, skatteetaten, applySkatteetatenImport, aiContext, profile, updateProfile,
+    setSavingsTargetPercentByUser, setGrowthReturnRateByUser, setHouseGrowthRateByUser,
+    setCashGrowthRateByUser, setCryptoGrowthRateByUser, setCustomTaxRatePctByUser, restoreSavingsTargetDefault,
     capacityOverrides, setCapacityOverride, employerSalaryOverride, setEmployerSalaryOverride,
     dismissedLinkSuggestions, dismissLinkSuggestion, dismissedRecurringSuggestions, dismissRecurringSuggestion,
     transferHintDismissed, dismissTransferHint, hiddenNavItems, toggleNavItem,
@@ -3427,6 +3505,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     importAll, buildPayload, resetAll,
     restoreAssetTaxDefaults, restorePensionAssumptionDefaults, restoreEmployerCostDefaults,
+    touched, markTouched,
   }), [
     income, budgetMonthlyIncomes, monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
@@ -3458,6 +3537,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     importAll, buildPayload, resetAll, restoreAssetTaxDefaults,
     restorePensionAssumptionDefaults, restoreEmployerCostDefaults,
+    touched, markTouched,
   ]);
 
   const derivedValue = useMemo<FinanceDerivedContextType>(() => ({
