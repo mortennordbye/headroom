@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.44.0](https://github.com/mortennordbye/headroom/compare/v3.43.0...v3.44.0) (2026-12-09)
+
+
+### Features
+
+* show stale balances and record which fields the user set ([#531](https://github.com/mortennordbye/headroom/issues/531)) ([ee3dfdb](https://github.com/mortennordbye/headroom/commit/ee3dfdb1c66be697c2f64af57d47fb121b316230))
+
 ## [3.43.0](https://github.com/mortennordbye/headroom/compare/v3.42.0...v3.43.0) (2026-12-09)
 
 
