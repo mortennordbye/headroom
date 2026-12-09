@@ -58,6 +58,7 @@ import {
   deleteRule,
   markOutlaysRefunded,
   updateAsset,
+  setBufferEarmarks,
   upsertSavingsAccount,
   deleteSavingsAccount,
   DEBT_TYPES,
@@ -939,6 +940,26 @@ export function registerWriteTools(server: McpServer) {
   );
 
   server.registerTool(
+    'set_buffer_earmarks',
+    {
+      title: 'Set the buffer earmarks',
+      description:
+        'Replace the list of parts of the buffer account set aside for a known cost (for example holiday pay saved for next year\'s holiday deduction). The money stays in the buffer and in net worth, but the emergency-fund figures in get_savings_and_goals count only the free part (bufferFree). ' +
+        'Give the whole list each time: keep an existing earmark by its id (from get_savings_and_goals bufferEarmarks), leave id out for a new one, and leave a row out to remove it. An empty list removes all.',
+      inputSchema: {
+        earmarks: z.array(z.object({
+          id: z.string().min(1).optional(),
+          label: z.string().min(1).describe('What the money is for.'),
+          amount: kr.describe('Amount set aside in kr.'),
+          until: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM': the last month it is held. After that it no longer counts."),
+        })),
+      },
+      annotations: { title: 'Set the buffer earmarks', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setBufferEarmarks(blob, args)),
+  );
+
+  server.registerTool(
     'upsert_savings_account',
     {
       title: 'Create or update a savings account',
@@ -970,17 +991,20 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Create or update a debt',
       description:
-        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving). With id (from get_debt_analysis or get_raw_data): change only the provided fields; a minPayment also clears minPaymentUnknown.',
+        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving, and rate may be left out with rateUnknown: true). With id (from get_debt_analysis or get_raw_data): change only the provided fields; a minPayment also clears minPaymentUnknown, and a rate marks the rate known unless rateUnknown is given. ' +
+        'An interest-free period (interestFreeUntil) makes rate the rate after the period; a student loan also needs no payment until then, any other debt is paid as normal. ' +
+        'A card paid in full every month is revolving: true. It still counts as a liability in net worth, but not in the payoff plan or the paydown targets.',
       inputSchema: {
         id: z.string().min(1).optional(),
         name: z.string().min(1).optional(),
         type: debtTypeEnum.optional(),
         balance: kr.optional().describe('Outstanding principal in kr.'),
-        rate: z.number().min(0).optional().describe('Annual nominal interest rate %.'),
+        rate: z.number().min(0).optional().describe('Annual nominal interest rate %. With interestFreeUntil, the rate after the period.'),
+        rateUnknown: z.boolean().optional().describe('true: the rate (or, with interestFreeUntil, the rate after the period) is not known, so rate is a placeholder.'),
         minPayment: kr.optional().describe('Normal monthly payment in kr.'),
-        revolving: z.boolean().optional().describe('A card paid in full every month; rate/minPayment are stored as 0.'),
+        revolving: z.boolean().optional().describe('A card paid in full every month (not debt being paid down); rate/minPayment are stored as 0.'),
         creditLimit: kr.optional().describe('Granted credit frame in kr, for a card or credit line.'),
-        interestFreeUntil: yearMonth.optional().describe("Student loan: 'YYYY-MM' when interest and repayment start."),
+        interestFreeUntil: month12.nullable().optional().describe("'YYYY-MM': the first month interest is charged (interest from this month, not until it), the end of an interest-free period (any debt type; a student loan's repayment also starts then). null removes the period."),
       },
       annotations: { title: 'Create or update a debt', ...readWrite, destructiveHint: true, idempotentHint: false },
     },
