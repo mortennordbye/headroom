@@ -55,6 +55,7 @@ import { ProvenanceBadge } from '../components/ui/ProvenanceBadge';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { provenanceOf } from '../lib/provenance';
 import { ageFromBirthDate } from '../lib/date';
+import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../lib/profile';
 import { parseLocaleNumber } from '../lib/validators';
 import { BankSyncCard } from '../components/BankSyncCard';
 import { CategoryRules } from '../components/CategoryRules';
@@ -136,6 +137,7 @@ export default function SettingsPage() {
   // Profile card derivations: age from the birthday, and the current job read
   // from the active (open-ended) job on the Salary page — displayed, not stored.
   const profileAge = ageFromBirthDate(profile.birthDate);
+  const profileBufferBand = bufferBandFor(profile);
   const activeJob = jobs.find(j => !j.endDate);
   const currentJob = activeJob ? [activeJob.role, activeJob.employer].filter(Boolean).join(' · ') : '';
 
@@ -378,7 +380,45 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>
+                {t.settings.profileSection.riskProfile}
+              </label>
+              <SegmentedControl
+                role="radiogroup"
+                bg="var(--surface-3)"
+                ariaLabel={t.settings.profileSection.riskProfile}
+                value={riskProfileOf(profile) ?? 'medium'}
+                onChange={(riskProfile) => updateProfile({ riskProfile })}
+                items={[
+                  { value: 'low', label: t.settings.profileSection.riskLow },
+                  { value: 'medium', label: t.settings.profileSection.riskMedium },
+                  { value: 'high', label: t.settings.profileSection.riskHigh },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>
+                {t.settings.profileSection.incomeStability}
+              </label>
+              <SegmentedControl
+                role="radiogroup"
+                bg="var(--surface-3)"
+                ariaLabel={t.settings.profileSection.incomeStability}
+                value={incomeStabilityOf(profile) ?? 'stable'}
+                onChange={(incomeStability) => updateProfile({ incomeStability })}
+                items={[
+                  { value: 'stable', label: t.settings.profileSection.incomeStable },
+                  { value: 'variable', label: t.settings.profileSection.incomeVariable },
+                ]}
+              />
+            </div>
           </div>
+          <p className="mt-3 text-[12px]" style={{ color: 'var(--text-3)' }}>
+            {t.settings.profileSection.bufferHint
+              .replace('{min}', String(profileBufferBand.minMonths))
+              .replace('{max}', String(profileBufferBand.targetMonths))}
+          </p>
           <div
             className="mt-5 pt-4 border-t flex items-center justify-between gap-3 flex-wrap"
             style={{ borderColor: 'var(--border)' }}
