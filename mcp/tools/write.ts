@@ -58,6 +58,7 @@ import {
   deleteRule,
   markOutlaysRefunded,
   updateAsset,
+  setBufferEarmarks,
   upsertSavingsAccount,
   deleteSavingsAccount,
   DEBT_TYPES,
@@ -186,6 +187,10 @@ const expenseLinkFields = {
 
 const savingDestinationHelp =
   'Where the money goes: "bufferAccount" (the buffer/emergency account), "portfolio" (Aksjer og fond, the fund portfolio), "bsu", or "savingsAccount" with savingsAccountId (from get_assets_and_debts assets.savingsAccounts).';
+const savingAccountNumberHelp =
+  'The destination\'s account number: Norwegian (11 digits, "1234.56.78903", MOD11-checked) or an IBAN (mod-97-checked). ' +
+  'With it, the cashflow and year review count imported payments to that account as this saving even when the amount or text differs from the plan (rows the user marked by hand excepted); rows without an account number still match by name. ' +
+  'It matters mainly for an account that is not connected: moves between two connected accounts are already netted as transfers.';
 const savingModeHelp =
   'How it is sized: "amount" = fixed kr per month (give amount), "percent" = a share of the month\'s income after fixed expenses, so it follows income (give percent), "rest" = what is left of the savings target after the other transfers.';
 
@@ -637,10 +642,14 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Set user profile',
       description:
-        "Update the user's optional profile. Only provided fields change (the other is left as-is). `birthDate` also drives the pension birth year.",
+        "Update the user's optional profile. Only provided fields change (the others are left as-is). `birthDate` also drives the pension birth year. `riskProfile` and `incomeStability` set the emergency-fund band in get_savings_and_goals and get_recommendations: low 6 to 9 months, medium (or unset) 3 to 6, high 3 to 4, and variable income adds 3 months to both ends. The risk profile also sets when a portfolio goal glide path starts (7/5/3 years before the deadline), and the job-change buffer in get_recommendations.",
       inputSchema: {
         name: z.string().optional().describe("The user's display name."),
         birthDate: isoDate.optional().describe("Date of birth as 'YYYY-MM-DD'."),
+        riskProfile: z.enum(['low', 'medium', 'high']).nullable().optional()
+          .describe('How much risk the user accepts. null clears it (then read as medium).'),
+        incomeStability: z.enum(['stable', 'variable']).nullable().optional()
+          .describe('"variable" for self-employed or commission pay. null clears it (then read as stable).'),
       },
       annotations: { title: 'Set user profile', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -741,6 +750,7 @@ export function registerWriteTools(server: McpServer) {
         paused: z.boolean().optional().describe('true = set up but not moving money yet.'),
         bufferTargetAmount: z.number().positive().optional()
           .describe('Buffer builder only (destinationKind "bufferAccount", mode "amount"): the buffer balance in kr, above today\'s, at which the transfer removes itself.'),
+        accountNumber: z.string().max(40).optional().describe(savingAccountNumberHelp),
       },
       annotations: { title: 'Add a savings transfer', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
@@ -764,6 +774,7 @@ export function registerWriteTools(server: McpServer) {
         amount: z.number().positive().optional().describe('kr per month; only when the mode is "amount".'),
         percent: z.number().positive().max(100).optional().describe('% of the month\'s income after fixed expenses; only when the mode is "percent".'),
         paused: z.boolean().optional().describe('true stops it without losing its setup; false resumes it from next month.'),
+        accountNumber: z.string().max(40).nullable().optional().describe(`${savingAccountNumberHelp} null clears it; a new destination clears it too unless a number is given with it.`),
       },
       annotations: { title: 'Update a savings transfer', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -929,6 +940,26 @@ export function registerWriteTools(server: McpServer) {
   );
 
   server.registerTool(
+    'set_buffer_earmarks',
+    {
+      title: 'Set the buffer earmarks',
+      description:
+        'Replace the list of parts of the buffer account set aside for a known cost (for example holiday pay saved for next year\'s holiday deduction). The money stays in the buffer and in net worth, but the emergency-fund figures in get_savings_and_goals count only the free part (bufferFree). ' +
+        'Give the whole list each time: keep an existing earmark by its id (from get_savings_and_goals bufferEarmarks), leave id out for a new one, and leave a row out to remove it. An empty list removes all.',
+      inputSchema: {
+        earmarks: z.array(z.object({
+          id: z.string().min(1).optional(),
+          label: z.string().min(1).describe('What the money is for.'),
+          amount: kr.describe('Amount set aside in kr.'),
+          until: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM': the last month it is held. After that it no longer counts."),
+        })),
+      },
+      annotations: { title: 'Set the buffer earmarks', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => setBufferEarmarks(blob, args)),
+  );
+
+  server.registerTool(
     'upsert_savings_account',
     {
       title: 'Create or update a savings account',
@@ -960,17 +991,20 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Create or update a debt',
       description:
-        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving). With id (from get_debt_analysis or get_raw_data): change only the provided fields; a minPayment also clears minPaymentUnknown.',
+        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving, and rate may be left out with rateUnknown: true). With id (from get_debt_analysis or get_raw_data): change only the provided fields; a minPayment also clears minPaymentUnknown, and a rate marks the rate known unless rateUnknown is given. ' +
+        'An interest-free period (interestFreeUntil) makes rate the rate after the period; a student loan also needs no payment until then, any other debt is paid as normal. ' +
+        'A card paid in full every month is revolving: true. It still counts as a liability in net worth, but not in the payoff plan or the paydown targets.',
       inputSchema: {
         id: z.string().min(1).optional(),
         name: z.string().min(1).optional(),
         type: debtTypeEnum.optional(),
         balance: kr.optional().describe('Outstanding principal in kr.'),
-        rate: z.number().min(0).optional().describe('Annual nominal interest rate %.'),
+        rate: z.number().min(0).optional().describe('Annual nominal interest rate %. With interestFreeUntil, the rate after the period.'),
+        rateUnknown: z.boolean().optional().describe('true: the rate (or, with interestFreeUntil, the rate after the period) is not known, so rate is a placeholder.'),
         minPayment: kr.optional().describe('Normal monthly payment in kr.'),
-        revolving: z.boolean().optional().describe('A card paid in full every month; rate/minPayment are stored as 0.'),
+        revolving: z.boolean().optional().describe('A card paid in full every month (not debt being paid down); rate/minPayment are stored as 0.'),
         creditLimit: kr.optional().describe('Granted credit frame in kr, for a card or credit line.'),
-        interestFreeUntil: yearMonth.optional().describe("Student loan: 'YYYY-MM' when interest and repayment start."),
+        interestFreeUntil: month12.nullable().optional().describe("'YYYY-MM': the first month interest is charged (interest from this month, not until it), the end of an interest-free period (any debt type; a student loan's repayment also starts then). null removes the period."),
       },
       annotations: { title: 'Create or update a debt', ...readWrite, destructiveHint: true, idempotentHint: false },
     },

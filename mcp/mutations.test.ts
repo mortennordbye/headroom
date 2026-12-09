@@ -30,6 +30,7 @@ import {
   upsertSavingsAccount,
   deleteSavingsAccount,
   upsertDebt,
+  setBufferEarmarks,
   deleteDebt,
   updateLoan,
   updateCurrentMortgage,
@@ -240,6 +241,26 @@ const cases: {
     },
   },
   {
+    name: 'set_profile (risk profile and income stability)',
+    touched: ['profile'],
+    mutate: (b) => setProfile(b, { riskProfile: 'low', incomeStability: 'variable' }),
+    assertChange: (b) => {
+      expect(b.profile).toMatchObject({ name: 'Alex Doe', riskProfile: 'low', incomeStability: 'variable' });
+    },
+  },
+  {
+    name: 'set_profile (null clears the risk profile)',
+    touched: ['profile'],
+    mutate: (b) => {
+      b.profile = { ...b.profile, riskProfile: 'high', incomeStability: 'variable' };
+      return setProfile(b, { riskProfile: null });
+    },
+    assertChange: (b) => {
+      expect(b.profile && 'riskProfile' in b.profile).toBe(false);
+      expect(b.profile?.incomeStability).toBe('variable'); // untouched
+    },
+  },
+  {
     name: 'set_profile (birth date also sets the pension birth year, as the app does)',
     touched: ['profile', 'pension'],
     mutate: (b) => setProfile(b, { birthDate: '1985-03-02' }),
@@ -409,6 +430,54 @@ const cases: {
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd1', create: false, balance: 190000 }),
     assertChange: (b) => expect(b.debts?.find((d) => d.id === 'd1')).toMatchObject({ balance: 190000, interestFreeUntil: '2027-01' }),
+  },
+  {
+    name: 'upsert_debt (create with an unknown rate)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Loan', type: 'other', balance: 9000, minPayment: 500, rateUnknown: true }),
+    assertChange: (b) => expect(b.debts?.at(-1)).toEqual({
+      id: 'd-new', name: 'Loan', type: 'other', balance: 9000, rate: 0, minPayment: 500, rateUnknown: true,
+    }),
+  },
+  {
+    name: 'upsert_debt (create an interest-free consumer loan)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Sofa', type: 'consumer', balance: 20000, rate: 19.9, minPayment: 1000, interestFreeUntil: '2027-03' }),
+    assertChange: (b) => expect(b.debts?.at(-1)).toMatchObject({ rate: 19.9, interestFreeUntil: '2027-03' }),
+  },
+  {
+    name: 'upsert_debt (a saved rate clears the unknown mark)',
+    touched: ['debts'],
+    mutate: (b) => {
+      b.debts = b.debts!.map((d) => (d.id === 'd2' ? { ...d, rateUnknown: true } : d));
+      return upsertDebt(b, { id: 'd2', create: false, rate: 21 });
+    },
+    assertChange: (b) => {
+      const d = b.debts?.find((x) => x.id === 'd2');
+      expect(d?.rate).toBe(21);
+      expect(d && 'rateUnknown' in d).toBe(false);
+    },
+  },
+  {
+    name: 'upsert_debt (interestFreeUntil null ends the period)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd1', create: false, interestFreeUntil: null }),
+    assertChange: (b) => {
+      const d = b.debts?.find((x) => x.id === 'd1');
+      expect(d && 'interestFreeUntil' in d).toBe(false);
+      expect(d?.balance).toBe(200000);
+    },
+  },
+  {
+    name: 'set_buffer_earmarks',
+    touched: ['assets'],
+    mutate: (b) => setBufferEarmarks(b, { earmarks: [{ id: 'e1', label: 'Holiday pay', amount: 25000, until: '2027-06' }, { label: 'Car service', amount: 6000 }] }),
+    assertChange: (b) => {
+      expect(b.assets.bufferEarmarks?.[0]).toEqual({ id: 'e1', label: 'Holiday pay', amount: 25000, until: '2027-06' });
+      expect(b.assets.bufferEarmarks?.[1]).toMatchObject({ label: 'Car service', amount: 6000 });
+      expect(b.assets.bufferEarmarks?.[1].id).toEqual(expect.any(String));
+      expect(b.assets.bufferAccount).toBe(120000);
+    },
   },
   {
     name: 'delete_debt',
@@ -1223,7 +1292,7 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['upsert_savings_account (unknown id)', () => upsertSavingsAccount(fresh(), { id: 'nope', create: false, balance: 1 }), /no savings account/],
     ['delete_savings_account', () => deleteSavingsAccount(fresh(), { id: 'nope' }), /no savings account/],
     ['upsert_debt (create without type)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', balance: 1 }), /required/],
-    ['upsert_debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate and minPayment/],
+    ['upsert_debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate \(or rateUnknown: true\) and minPayment/],
     ['upsert_debt (unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, balance: 1 }), /no debt/],
     ['delete_debt', () => deleteDebt(fresh(), { id: 'nope' }), /no debt/],
     ['update_loan (no fields)', () => updateLoan(fresh(), {}), /no loan fields/],
@@ -1326,6 +1395,33 @@ describe('delete_transaction on a bank-imported row', () => {
     blob.deletedBankIds = ['eb-abc12345-1'];
     deleteTransaction(blob, { id: 'eb-abc12345-1' });
     expect(blob.deletedBankIds).toEqual(['eb-abc12345-1']);
+  });
+});
+
+describe('upsert_debt and the unknown-rate mark', () => {
+  const fresh = () => structuredClone(fullFixture());
+  it('rateUnknown: false on a debt without the mark reports no change', () => {
+    const b = fresh();
+    const before = structuredClone(b.debts);
+    expect(upsertDebt(b, { id: 'd1', create: false, rateUnknown: false })).toEqual([]);
+    expect(b.debts).toEqual(before);
+  });
+  it('rateUnknown: false next to another field reports only that field', () => {
+    const b = fresh();
+    const changes = upsertDebt(b, { id: 'd1', create: false, rateUnknown: false, balance: 1000 });
+    expect(changes.map((c) => c.field)).toEqual(['debts[d1].balance']);
+    const d1 = b.debts?.find((d) => d.id === 'd1');
+    expect(d1).toBeDefined();
+    expect(d1).not.toHaveProperty('rateUnknown');
+  });
+  it('rateUnknown: false on a marked debt removes the mark and reports it', () => {
+    const b = fresh();
+    b.debts = b.debts!.map((d) => (d.id === 'd1' ? { ...d, rateUnknown: true } : d));
+    const changes = upsertDebt(b, { id: 'd1', create: false, rateUnknown: false });
+    expect(changes).toEqual([expect.objectContaining({ field: 'debts[d1].rateUnknown' })]);
+    const d1 = b.debts?.find((d) => d.id === 'd1');
+    expect(d1).toBeDefined();
+    expect(d1).not.toHaveProperty('rateUnknown');
   });
 });
 
@@ -1595,6 +1691,31 @@ describe('savings transfers mirror the saving dialog', () => {
     expect(blob.savings[0].lastPostedMonth).toBe(JUNE);
     expect('paused' in blob.savings[0]).toBe(false);
     expect('postedAmount' in blob.savings[0]).toBe(false);
+  });
+
+  it('sets, keeps and clears the account number', () => {
+    const blob = fresh();
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: 'NO71 1234 5678 903' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', name: 'Buffer' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: null }, JUNE_MONTH);
+    expect('accountNumber' in blob.savings[0]).toBe(false);
+    addSavingsTransfer(blob, { id: 'n', name: 'Ferie', amount: 500, destinationKind: 'portfolio', accountNumber: '1234.56.78903' }, JUNE_MONTH);
+    expect(blob.savings.at(-1)?.accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: 'SE45 5000 0000 0583 9825 7466' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('SE4550000000058398257466');
+    expect(() => updateSavingsTransfer(blob, { id: 's1', accountNumber: '1234.56.78901' }, JUNE_MONTH)).toThrow(/valid Norwegian account number/);
+    expect(() => updateSavingsTransfer(blob, { id: 's1', accountNumber: 'NO93 1234 5678 903' }, JUNE_MONTH)).toThrow(/IBAN/);
+  });
+
+  it('clears the account number with a new destination, unless a new one is given', () => {
+    const blob = fresh();
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: '1234.56.78903' }, JUNE_MONTH);
+    updateSavingsTransfer(blob, { id: 's1', destinationKind: 'portfolio' }, JUNE_MONTH);
+    expect('accountNumber' in blob.savings[0]).toBe(false);
+    updateSavingsTransfer(blob, { id: 's1', destinationKind: 'bufferAccount', accountNumber: '9710.05.12347' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('97100512347');
   });
 
   it('switching to percent without a percent keeps the kroner it moves', () => {

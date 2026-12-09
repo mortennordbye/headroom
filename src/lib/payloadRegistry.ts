@@ -14,6 +14,7 @@
 // Pure and React-free on purpose (CLAUDE.md "pure logic in src/lib with tests"):
 // FinanceContext binds the React state setters to the keys, and the round-trip
 // tests exercise this module directly.
+import { sanitizeBufferEarmarks } from './bufferEarmarks';
 import type { ExportPayload } from '../context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_FORECAST_ASSUMPTIONS } from './forecastProjection';
@@ -189,6 +190,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
           ...d.assets, ...a, savings: 0, savingsAccounts: migrateSavingsAccounts(a),
           // Absent stays absent, so loading an older blob doesn't dirty it.
           ...(a.coOwners !== undefined ? { coOwners: sanitizeCoOwners(a.coOwners) } : {}),
+          ...(a.bufferEarmarks !== undefined ? { bufferEarmarks: sanitizeBufferEarmarks(a.bufferEarmarks) } : {}),
           ...readBsuTotalDeposited(bsuTotalDeposited),
           ...readBsuUsed(bsuUsed),
         };

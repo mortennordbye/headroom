@@ -235,6 +235,14 @@ export interface Saving {
    *  job and self-removes. Presence marks a "buffer builder"; once
    *  `assets.bufferAccount` reaches it, the saving is deleted automatically. */
   bufferTargetAmount?: number;
+  /**
+   * The destination's account number as `parseAccountNumber` gives it: 11
+   * digits, or a foreign IBAN. When set, the cashflow and year review match
+   * this saving to the imported outgoing rows whose `counterpartyAccountNumber`
+   * is this account (savingsMatch.ts), with no name or amount check; rows
+   * without a counterparty number still match by name. Absent = by name only.
+   */
+  accountNumber?: string;
 }
 
 // Non-mortgage debts (studielån, forbrukslån, kredittkort, …). Modeled separately
@@ -271,13 +279,20 @@ export interface Debt {
    */
   creditLimit?: number;
   /**
-   * Lånekassen student-loan basics: the loan is interest-free and
-   * payment-deferred while studying. `interestFreeUntil` (YYYY-MM) is the month
-   * repayment/interest begin — until then the payoff planner accrues 0% interest
-   * and requires no payment (the balance sits flat), then it amortizes normally
-   * at `rate`/`minPayment`. Only surfaced in the UI for `type === 'student'`.
+   * An interest-free period: `interestFreeUntil` (YYYY-MM) is the first month
+   * interest is charged. Until then the payoff planner and the automation accrue
+   * 0% interest; from then on `rate` applies, so `rate` is the rate after the
+   * period. On a student loan (Lånekassen, while studying) the period is also
+   * payment-deferred: no payment is due and the balance sits flat. On any other
+   * debt the payment goes on as normal. Not used on a revolving line.
    */
   interestFreeUntil?: string;
+  /**
+   * The rate was not known when the debt was entered, so its `rate` (often 0)
+   * is a placeholder. With `interestFreeUntil` it is the rate after the period
+   * that is unknown. Saving a known rate clears it. See `debtRateStatus`.
+   */
+  rateUnknown?: boolean;
 }
 
 export interface DailyTransaction {
@@ -369,6 +384,19 @@ export interface SavingsAccount {
   balance: number;
 }
 
+/**
+ * Part of the buffer account set aside for a known cost (e.g. holiday pay saved
+ * for next year's holiday deduction). The money stays in the account and in net
+ * worth, but the emergency-fund figures leave it out. `until` (YYYY-MM) is the
+ * last month it is held; after that it no longer counts. See `bufferEarmarks.ts`.
+ */
+export interface BufferEarmark {
+  id: string;
+  label: string;
+  amount: number;
+  until?: string;
+}
+
 // A multi-month automation catch-up awaiting the user's confirmation (non-
 // persisted view state). Single-month posts apply silently; a gap of ≥2 months
 // surfaces here so the user can confirm a potentially large back-post.
@@ -424,6 +452,8 @@ export interface Assets {
   cryptoUnrealizedGain: number;
   cryptoTaxRate: number;
   bufferAccount: number;
+  /** Parts of the buffer set aside for known costs. Absent or [] = none. */
+  bufferEarmarks?: BufferEarmark[];
   /** Month (YYYY-MM) an automation paid into the portfolio and the unrealized
    *  gain still needs the user's eyes. Cleared when they answer or skip. */
   gainReviewMonth?: string;
@@ -952,6 +982,8 @@ interface FinanceDataContextType {
   /** Replace the co-owner list (validate with validateCoOwners first) and
    *  rewrite every stored snapshot's share to match. */
   setCoOwners: (list: CoOwner[]) => void;
+  /** Replace the buffer account's earmarks (parts set aside for known costs). */
+  setBufferEarmarks: (list: BufferEarmark[]) => void;
   loan: LoanData;
   updateLoan: (key: keyof LoanData, value: number | string) => void;
   pension: Pension;
@@ -2670,6 +2702,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBalanceSnapshots(prev => rewriteSnapshotCoOwners(prev, list));
   }, []);
 
+  const setBufferEarmarks = useCallback((list: BufferEarmark[]) => {
+    setAssets(({ bufferEarmarks: _old, ...rest }) => (list.length ? { ...rest, bufferEarmarks: list } : rest));
+  }, []);
+
   const updateLoan = useCallback((key: keyof LoanData, value: number | string) => {
     setLoan(prev => ({ ...prev, [key]: value }));
     if (typeof value === 'number') markTouched(`loan.${key}`);
@@ -3446,7 +3482,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget,
     recurringTemplates, setRecurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,
+    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension,
     housingMode, setHousingMode: changeHousingMode, homeowner: homeownerNow, updateHomeowner, transition, updateTransition,
     residences, addResidence, updateResidence, removeResidence,
@@ -3482,7 +3518,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, removeAccountData,
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget, recurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners,
+    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension, housingMode,
     changeHousingMode, homeownerNow, updateHomeowner, transition, updateTransition,
     residences, addResidence, updateResidence, removeResidence,

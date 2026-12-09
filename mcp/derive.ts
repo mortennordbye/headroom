@@ -13,13 +13,14 @@ import type {
   DailyTransaction,
   Pension,
   TransitionData,
-  Debt,
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
+import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
+import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
 import {
   calcDebtToIncome,
   calcEmergencyFundStatus,
@@ -31,7 +32,8 @@ import {
   calcMonthlyPayment,
   calcTransitionNewLoan,
 } from '../src/lib/calculations';
-import { planPayoff, extraPaymentSavings, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, type PayoffStrategy } from '../src/lib/debt';
+import { planPayoff, extraPaymentSavings, unknownRateDebtIds, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, type PayoffStrategy } from '../src/lib/debt';
+import { bufferSplit, earmarkActive } from '../src/lib/bufferEarmarks';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
@@ -445,6 +447,9 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
     profile: {
       name: blob.profile?.name || '',
       age: ageFromBirthDate(blob.profile?.birthDate),
+      // null = not set; the advice then treats it as 'medium' / 'stable'.
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
     // Free-text context the user keeps about their plans / long-term goals. Read
@@ -697,6 +702,12 @@ export function debtAnalysis(
     strategy,
     extraMonthly,
     totalBalance: Math.round(totalNonMortgageDebt(blob)),
+    // The part of totalBalance on revolving lines paid in full every month: a
+    // bill that is due, not debt being paid down. It counts in net worth but
+    // stays out of the payoff plan.
+    paidInFullBalance: Math.round(
+      (blob.debts ?? []).reduce((s, d) => (d.revolving ? s + Math.max(0, finiteDebt(d).balance) : s), 0),
+    ),
     // Each debt as the plan pays it (linked expenses included). minPaymentUnknown:
     // no payment was ever entered, so its 0 stands in for an unknown amount.
     debts: debts.map((d) => ({
@@ -705,15 +716,28 @@ export function debtAnalysis(
       type: d.type,
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
+      // What rate means: 'interestFree' (rate is the rate after the period),
+      // 'unknown' (rate is a placeholder) or 'known'.
+      rateStatus: debtRateStatus(d, monthKey),
+      // The rate is not known (also after an interest-free period): rate is a
+      // placeholder, so this debt's interest in the plan is too low.
+      rateUnknown: d.rateUnknown === true && !d.revolving,
+      interestFreeUntil: d.revolving ? null : d.interestFreeUntil ?? null,
+      // Months left of the interest-free period when it ends within 3 months.
+      interestFreeEndsInMonths: interestFreeEndingSoon(d, monthKey),
       // What it is paid now: a loan still deferred takes only its voluntary
       // payment (`paidWhileDeferred`), as the payoff plan pays it.
-      monthlyPayment: d.interestFreeUntil && d.interestFreeUntil > monthKey
+      monthlyPayment: paymentDeferred(d, monthKey)
         ? Math.max(0, Number.isFinite(d.paidWhileDeferred) ? d.paidWhileDeferred! : 0)
         : finiteDebt(d).minPayment,
       revolving: d.revolving === true,
       // Read before finiteDebt fills a missing payment with 0.
       minPaymentUnknown: paymentUnknown(d),
     })),
+    // true when a debt in the plan has an unknown rate: the plan runs it at its
+    // placeholder rate, so the totals, the avalanche order and interestSaved
+    // are incomplete. Say so with the figures.
+    planPartial: unknownRateDebtIds(finiteDebts).length > 0,
     baseline,
     withExtra,
     monthsSaved: baseline.feasible && withExtra.feasible ? baseline.months - withExtra.months : 0,
@@ -746,12 +770,16 @@ function goalCurrentValue(goal: Goal, assets: Assets, monthKey: string): number 
 }
 
 export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) {
-  const buffer = blob.assets.bufferAccount ?? 0;
+  // The emergency fund counts only the free part: earmarks are set aside for known costs.
+  const split = bufferSplit(blob.assets.bufferAccount ?? 0, blob.assets.bufferEarmarks, monthKey);
+  const buffer = split.free;
   const fixedTotal = totalFixedExpenses(blob, monthKey);
   const essential = essentialMonthlyExpenses(blob.fixedExpenses ?? []);
+  // The risk profile and income stability set the months band (unset = 3 to 6).
+  const band = bufferBandFor(blob.profile);
   // Two app call-sites use different denominators; expose both (see derivation report).
-  const efDashboard = calcEmergencyFundStatus(buffer, fixedTotal);
-  const efRunway = calcEmergencyFundStatus(buffer, essential); // EmergencyFundGauge.tsx:22
+  const efDashboard = calcEmergencyFundStatus(buffer, fixedTotal, band.minMonths, band.targetMonths);
+  const efRunway = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths); // EmergencyFundGauge.tsx
 
   // Real monthly pace for net-worth-linked goals, from recorded history.
   const nwSeries = Object.entries(blob.netWorthHistory ?? {}).map(([m, v]) => ({
@@ -785,8 +813,17 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
 
   return {
     monthKey,
-    bufferAccount: Math.round(buffer),
+    bufferAccount: Math.round(split.balance),
+    // Parts of the buffer set aside for known costs (active: still counted this month).
+    bufferEarmarks: (blob.assets.bufferEarmarks ?? []).map((e) => ({
+      ...e, active: earmarkActive(e, monthKey),
+    })),
+    bufferEarmarked: Math.round(split.earmarked),
+    bufferFree: Math.round(split.free),
     emergencyFund: {
+      // What set the minMonths/targetMonths band below (null = not set, read as medium / stable).
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       // The monthly amounts each monthsCovered divides the buffer by.
       monthlyTotalFixed: Math.round(fixedTotal),
       monthlyEssential: Math.round(essential),
@@ -800,9 +837,43 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
 export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) {
   const { view: v, plan, planMonthlySaving } = budgetPlan(blob, monthKey);
   const health = savingsRateHealth(blob, monthKey, v);
+  // The Dashboard's emergency-fund card: the buffer against essential expenses,
+  // with the months band the risk profile and income stability set. Only the
+  // free part of the buffer counts: earmarks are set aside for known costs.
+  const band = bufferBandFor(blob.profile);
+  const buffer = bufferSplit(blob.assets.bufferAccount ?? 0, blob.assets.bufferEarmarks, monthKey).free;
+  const essential = essentialMonthlyExpenses(blob.fixedExpenses ?? []);
+  const ef = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths);
   return {
     monthKey,
     budgetPlan: plan,
+    bufferTarget: {
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
+      minMonths: band.minMonths,
+      targetMonths: band.targetMonths,
+      monthsCovered: Number.isFinite(ef.monthsCovered) ? Math.round(ef.monthsCovered * 10) / 10 : null,
+      status: ef.status,
+      // Kroner the buffer should hold at least (minMonths of essential expenses).
+      minAmount: Math.round(band.minMonths * essential),
+      shortfallToMin: Math.round(ef.shortfallToMin),
+      recommendation: bufferRecommendation(ef),
+    },
+    // Cash to hold before the nearest job change that puts the main income at
+    // risk (within 24 months), with the variable-income band for the risk
+    // profile. null = none planned, or the income is already marked variable.
+    // The set-aside is not reachable when it is more than the monthly surplus (income minus consumption).
+    incomeChangeBuffer: incomeChangeBuffer({
+      jobs: blob.jobs ?? [], bufferBalance: buffer, monthlyEssential: essential, monthlySurplus: v.pool,
+      profile: blob.profile, monthKey, retirementYear: retirementYearOf(blob.pension),
+    }),
+    // Portfolio-funded goals with a deadline: when to move the money for the
+    // goal toward lower-risk funds (start set by the risk profile) and the
+    // highest share of it in equity funds now. Not for completed goals.
+    goalGlidePaths: (blob.goals ?? []).flatMap((g) => {
+      const path = goalGlidePath(g, goalCurrentValue(g, blob.assets, monthKey), blob.profile, monthKey);
+      return path ? [{ goalId: g.id, name: g.name, deadline: g.deadline, ...path }] : [];
+    }),
     // The whole saving, as the app's Saving pill: transfers, the plan's loan
     // paydowns (extra principal) and the unallocated rest.
     plannedMonthlySaving: Math.round(planMonthlySaving + v.planPaydown),
@@ -1566,12 +1637,15 @@ function balanceHistory(blob: ExportPayload) {
  * a debt with no entered payment (marked, or none stored) that no linked fixed
  * expense pays, and left off every other debt.
  */
-function debtsWithPaymentFlag(blob: ExportPayload): Debt[] {
+function debtsWithPaymentFlag(blob: ExportPayload, monthKey: string) {
   const debts = blob.debts ?? [];
   const unknown = new Set(
     withLinkedPayments(debts, blob.fixedExpenses ?? [], blob.savingsAllocations).filter(paymentUnknown).map((d) => d.id),
   );
-  return debts.map((d) => (unknown.has(d.id) ? { ...d, minPaymentUnknown: true } : clearPaymentUnknown(d)));
+  return debts.map((d) => ({
+    ...(unknown.has(d.id) ? { ...d, minPaymentUnknown: true } : clearPaymentUnknown(d)),
+    rateStatus: debtRateStatus(d, monthKey),
+  }));
 }
 
 /** Every balance with its id, for the write tools, plus recent snapshots and wealth tax. */
@@ -1585,7 +1659,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     bsuRoom: bsuStatus(blob.assets.bsu, blob.balanceSnapshots ?? {}, yearOf(monthKey), blob.assets.bsuTotalDeposited),
     equityBreakdown: eq,
     netWorth: Math.round(netWorth(blob, monthKey)),
-    debts: debtsWithPaymentFlag(blob),
+    debts: debtsWithPaymentFlag(blob, monthKey),
     mortgage: { housingMode: blob.housingMode ?? 'first_buyer', homeowner: blob.homeowner ?? null, loan: blob.loan ?? null },
     savingsTransfers: blob.savings ?? [],
     // The plan that splits the savings target (ids for the savings-allocation tools).

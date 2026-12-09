@@ -94,8 +94,8 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
 | `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
 | `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
-| `get_savings_and_goals` | Emergency-fund adequacy (two measures), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
-| `get_recommendations` | Budget plan, savings-rate status, history-based insights |
+| `get_savings_and_goals` | Emergency-fund adequacy (two measures, band set by the risk profile), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
+| `get_recommendations` | Budget plan, savings-rate status, buffer target from the risk profile, buffer before a planned job change, glide path to safer funds for portfolio goals, history-based insights |
 | `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change, the year's tax settlement from the last Skatteetaten import (`year` optional) |
 | `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, Skatteetaten's forecast and import date, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
 | `get_salary_history` | The Salary page's history for every year: base, on-call, bonus, overtime and total; change against the year before with CPI next to it; hours a week and effective hourly. With `year`: that year's months, salary rows, bonuses, overtime and hours rows |
@@ -130,7 +130,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Goals | `add_goal`, `update_goal`, `delete_goal` |
 | Transactions | `add_transaction`, `update_transaction`, `delete_transaction`, `mark_outlays_refunded` (`ids`, `month`, `clear`) |
 | Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer` / `outlay`) |
-| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
+| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `set_buffer_earmarks`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
 | Housing | `set_housing_mode`, `update_transition` (sale and bridge-loan costs, share of the next home), `set_capacity_overrides` |
 | History | `set_history_month` (backfill or correct a past month), `delete_history_month`, `clear_history` |
 | Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
@@ -207,7 +207,12 @@ Notes on a few of them:
 - `set_monthly_income` removes a month's override with `clear: true`; `amount: 0`
   is stored as a real zero-income month.
 - `upsert_savings_account` / `upsert_debt` create when called without `id` and
-  update only the provided fields when called with one.
+  update only the provided fields when called with one. On a debt, `rateUnknown`
+  marks the rate as a placeholder and `interestFreeUntil` (any debt type, `null`
+  removes it) is the first month interest is charged; `rate` is then the rate
+  after the period.
+- `set_buffer_earmarks` replaces the list of parts of the buffer set aside for
+  known costs; the emergency-fund figures count only the free part.
 - `add_rule` replaces an existing rule of the same type with the same match text.
   An `outlay` rule marks new bank rows at sync, and the stored unmarked expense rows
   dated after the last payday (as the app does). A row the user set back from

@@ -56,6 +56,7 @@ import type {
   FixedExpense,
   DailyTransaction,
   SavingsAccount,
+  BufferEarmark,
   Debt,
   DebtType,
   Assets,
@@ -79,7 +80,7 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
-import { birthYearFrom } from '../src/lib/profile';
+import { birthYearFrom, type RiskProfile, type IncomeStability } from '../src/lib/profile';
 import { clearPaymentUnknown } from '../src/lib/debt';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
@@ -102,6 +103,7 @@ import { withNotifiedRate } from '../src/lib/notifiedRate';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
+import { parseAccountNumber } from '../src/lib/transfers';
 import {
   recordDepartedPaydowns,
   paydownStampOnSave,
@@ -455,20 +457,35 @@ export function setAiContext(blob: ExportPayload, args: { text: string }): Field
 }
 
 /**
- * Update the user profile. Only provided fields change. A birth date also writes
+ * Update the user profile. Only provided fields change; a null risk profile or
+ * income stability clears it (back to medium / stable). A birth date also writes
  * its year through to `pension.birthYear`, as the app's updateProfile does (the
  * profile is the single source for it), so pension and BSU math see the age.
  * That second key is a documented exception to the one-key contract.
  */
 export function setProfile(
   blob: ExportPayload,
-  fields: { name?: string; birthDate?: string },
+  fields: {
+    name?: string;
+    birthDate?: string;
+    riskProfile?: RiskProfile | null;
+    incomeStability?: IncomeStability | null;
+  },
 ): FieldChange[] {
   const before = blob.profile ?? {};
   const after = { ...before };
   const changes: FieldChange[] = [];
   if (fields.name !== undefined) { changes.push(diff('profile.name', before.name, fields.name)); after.name = fields.name; }
   if (fields.birthDate !== undefined) { changes.push(diff('profile.birthDate', before.birthDate, fields.birthDate)); after.birthDate = fields.birthDate; }
+  // null clears the field, so the advice falls back to medium / stable.
+  if (fields.riskProfile !== undefined) {
+    changes.push(diff('profile.riskProfile', before.riskProfile, fields.riskProfile ?? undefined));
+    if (fields.riskProfile === null) delete after.riskProfile; else after.riskProfile = fields.riskProfile;
+  }
+  if (fields.incomeStability !== undefined) {
+    changes.push(diff('profile.incomeStability', before.incomeStability, fields.incomeStability ?? undefined));
+    if (fields.incomeStability === null) delete after.incomeStability; else after.incomeStability = fields.incomeStability;
+  }
   if (changes.length === 0) throw new Error('no profile fields provided');
   blob.profile = after;
   const year = fields.birthDate !== undefined ? birthYearFrom(fields.birthDate) : 0;
@@ -1030,6 +1047,8 @@ export interface SavingFields {
   destinationKind?: SavingDestinationKind;
   savingsAccountId?: string;
   paused?: boolean;
+  /** The destination's account number (Norwegian or IBAN); null or '' clears it. */
+  accountNumber?: string | null;
 }
 
 /**
@@ -1088,6 +1107,14 @@ function buildSaving(
   setOpt(row, 'paused', paused || undefined);
   setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
   setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
+  if (args.accountNumber !== undefined) {
+    const accountNumber = args.accountNumber ? parseAccountNumber(args.accountNumber) : undefined;
+    if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)');
+    setOpt(row, 'accountNumber', accountNumber);
+  } else if (!sameDest) {
+    // The number belongs to the destination, as in the dialog: a new one starts blank.
+    setOpt(row, 'accountNumber', undefined);
+  }
   if (mode === 'amount') {
     row.amount = amount!;
   } else {
@@ -1453,6 +1480,25 @@ export function updateAsset(
 }
 
 /**
+ * Replace the buffer account's earmarks (parts set aside for known costs). A row
+ * without an id gets a fresh one; an empty list removes them all.
+ */
+export function setBufferEarmarks(
+  blob: ExportPayload,
+  args: { earmarks: { id?: string; label: string; amount: number; until?: string }[] },
+): FieldChange[] {
+  const before = blob.assets.bufferEarmarks;
+  const list: BufferEarmark[] = args.earmarks.map((e) => ({
+    id: e.id ?? crypto.randomUUID(), label: e.label, amount: e.amount, ...(e.until ? { until: e.until } : {}),
+  }));
+  const ids = list.map((e) => e.id);
+  if (new Set(ids).size !== ids.length) throw new Error('each earmark id must be unique');
+  const { bufferEarmarks: _old, ...rest } = blob.assets;
+  blob.assets = list.length ? { ...rest, bufferEarmarks: list } : rest;
+  return [diff('assets.bufferEarmarks', before ?? [], list)];
+}
+
+/**
  * Create (create=true, caller supplies a fresh id) or update a savings account
  * in `assets.savingsAccounts`. Touches only `assets`.
  */
@@ -1483,39 +1529,73 @@ export function deleteSavingsAccount(blob: ExportPayload, args: { id: string }):
 }
 
 export const DEBT_TYPES: readonly DebtType[] = ['student', 'consumer', 'credit_card', 'other'];
-type DebtFields = Partial<Omit<Debt, 'id'>>;
+type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil'>> & {
+  /** 'YYYY-MM', or null to end the interest-free period. */
+  interestFreeUntil?: string | null;
+};
 
 /**
  * Create (create=true, caller supplies a fresh id) or update a debt. On create,
  * name/type/balance are required, and rate/minPayment too unless revolving (a
- * revolving line stores 0 for both, as the debt form does).
+ * revolving line stores 0 for both, as the debt form does). rate may also be
+ * left out with rateUnknown: true (stored as 0). On update, a rate without
+ * rateUnknown marks the rate known; interestFreeUntil: null removes the period.
  */
 export function upsertDebt(blob: ExportPayload, args: { id: string; create: boolean } & DebtFields): FieldChange[] {
-  const { id, create, ...fields } = args;
+  const { id, create, interestFreeUntil, rateUnknown, ...rest } = args;
   const debts = blob.debts ?? [];
   if (!create) {
-    const { list, changes } = patchById(debts, id, fields, 'debts', 'debt');
-    // A saved payment is no longer unknown.
+    const current = debts.find((d) => d.id === id);
+    if (!current) throw new Error(`no debt with id "${id}"`);
+    const fields: Partial<Debt> = {
+      ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
+    };
+    // The mark is stored only as true (absent = known, as the debt form stores
+    // it). It goes when the caller says the rate is known, or saves a rate
+    // without saying; rateUnknown: false on a debt without it changes nothing.
+    const clearUnknown = current.rateUnknown === true
+      && (rateUnknown === false || (rateUnknown === undefined && rest.rate !== undefined));
+    const clearFree = interestFreeUntil === null && current.interestFreeUntil !== undefined;
+    const patched = Object.values(fields).some((v) => v !== undefined)
+      ? patchById(debts, id, fields, 'debts', 'debt')
+      : { list: [...debts], changes: [] as FieldChange[] };
+    if (patched.changes.length === 0 && !clearFree && !clearUnknown) {
+      if (rateUnknown === false) return [];
+      throw new Error('no debt fields provided');
+    }
+    const { list, changes } = patched;
     const i = list.findIndex((d) => d.id === id);
+    // A saved payment is no longer unknown.
     if (fields.minPayment !== undefined && list[i].minPaymentUnknown) {
       changes.push(diff(`debts[${id}].minPaymentUnknown`, true, undefined));
       list[i] = clearPaymentUnknown(list[i]);
     }
+    if (clearUnknown) {
+      changes.push(diff(`debts[${id}].rateUnknown`, true, undefined));
+      const { rateUnknown: _known, ...known } = list[i];
+      list[i] = known;
+    }
+    if (clearFree) {
+      changes.push(diff(`debts[${id}].interestFreeUntil`, current.interestFreeUntil, undefined));
+      const { interestFreeUntil: _ended, ...ended } = list[i];
+      list[i] = ended;
+    }
     blob.debts = list;
     return changes;
   }
-  const { name, type, balance, revolving, rate, minPayment } = fields;
+  const { name, type, balance, revolving, rate, minPayment } = rest;
   if (!name || !type || balance === undefined) throw new Error('name, type and balance are required to create a debt');
-  if (!revolving && (rate === undefined || minPayment === undefined)) {
-    throw new Error('rate and minPayment are required unless the debt is revolving');
+  if (!revolving && ((rate === undefined && !rateUnknown) || minPayment === undefined)) {
+    throw new Error('rate (or rateUnknown: true) and minPayment are required unless the debt is revolving');
   }
   const debt: Debt = {
     id, name, type, balance,
-    rate: revolving ? 0 : rate!,
+    rate: revolving ? 0 : rate ?? 0,
     minPayment: revolving ? 0 : minPayment!,
     ...(revolving !== undefined ? { revolving } : {}),
-    ...(fields.creditLimit !== undefined ? { creditLimit: fields.creditLimit } : {}),
-    ...(fields.interestFreeUntil ? { interestFreeUntil: fields.interestFreeUntil } : {}),
+    ...(rest.creditLimit !== undefined ? { creditLimit: rest.creditLimit } : {}),
+    ...(interestFreeUntil && !revolving ? { interestFreeUntil } : {}),
+    ...(rateUnknown && !revolving ? { rateUnknown: true } : {}),
   };
   blob.debts = [...debts, debt];
   return [diff(`debts[${id}]`, null, debt)];

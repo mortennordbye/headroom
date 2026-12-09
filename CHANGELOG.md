@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.42.0](https://github.com/mortennordbye/headroom/compare/v3.41.8...v3.42.0) (2026-12-09)
+
+
+### Features
+
+* add a risk profile that sets the buffer and fund advice ([#525](https://github.com/mortennordbye/headroom/issues/525)) ([9669317](https://github.com/mortennordbye/headroom/commit/9669317362e3e7d14aec21e5c450d220c8ef10da))
+
+
+### Bug Fixes
+
+* match a saving to its transfers by account number ([#528](https://github.com/mortennordbye/headroom/issues/528)) ([4d76688](https://github.com/mortennordbye/headroom/commit/4d7668862268441ed80e17d300a9c7c2b743173f))
+
+## [3.41.8](https://github.com/mortennordbye/headroom/compare/v3.41.7...v3.41.8) (2026-12-09)
+
+
+### Bug Fixes
+
+* return the desktop bank link over headroom:// through an https relay ([#526](https://github.com/mortennordbye/headroom/issues/526)) ([76ef182](https://github.com/mortennordbye/headroom/commit/76ef182c7b9be79840b5a49eb5a6d6eceea713f1))
+
 ## [3.41.7](https://github.com/mortennordbye/headroom/compare/v3.41.6...v3.41.7) (2026-12-09)
 
 

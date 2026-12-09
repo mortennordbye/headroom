@@ -229,6 +229,17 @@ describe('computeAutomationPostings — amortization-aware paydown', () => {
     expect(both.newBalance).toBe(Math.round(45_000 + 45_000 * 0.01 - 5_000));
   });
 
+  it('pays an interest-free consumer loan as normal: no interest before its interest month, the rate from it', () => {
+    // Not a student loan: the instalment is due during the period too.
+    const s = state({ debts: { 'debt-1': { balance: 20_000, rate: 19.2, minPayment: 1_000, interestFreeUntil: '2026-07' } } });
+    const pay = (lastPostedMonth: string, month: string) =>
+      computeAutomationPostings([debtRule({ amount: 1_000, lastPostedMonth })], s, month)[0];
+    // 2026-05 and 2026-06 are interest-free: every krone goes to principal.
+    expect(pay('2026-04', '2026-06').newBalance).toBe(18_000);
+    // 2026-07 is the first month with interest: 1.6 % of 18 000 is charged.
+    expect(pay('2026-04', '2026-07').newBalance).toBe(Math.round(18_000 + 18_000 * 0.016 - 1_000));
+  });
+
   it('skips (without stamping) a debt rule whose debt was deleted', () => {
     expect(computeAutomationPostings([debtRule({ lastPostedMonth: '2026-06', debtId: 'gone' })], state(), '2026-07')).toHaveLength(0);
   });
