@@ -113,6 +113,16 @@ in git and the CHANGELOG, not here.
 - **The savings target shrinks as you automate, by construction** (it's a share of the
   uncommitted residual). Surfaced in the panel rather than changed. **Where**:
   `calcRecommendations` in `src/lib/calculations.ts`.
+- **Rows without a counterparty number still match savings by name only.** A saving with an
+  account number takes every bank-synced row to that account, whatever its amount or text
+  (`savingsMatch.ts`). Rows with no `counterpartyAccountNumber` (manual rows, and bank rows synced
+  before #358) and savings with no account number still use the strict name match, so its misses
+  stay there: drift over 1 %, a saving split over several transfers or several savings in one, a
+  'rest' or percent figure that differs from what was sent, a destination text that isn't the
+  saving's name. Such a row counts as spending and the saving as planned. **Why deferred**: a
+  looser name match lets bill payments claim a saving. **Unblock**: backfill the counterparty
+  number on older synced rows (a re-fetch, if the bank still serves them), and an account field on
+  manual rows. **Where**: `src/lib/savingsMatch.ts`, `server/bank.js`.
 
 ## Balances, history and provenance
 

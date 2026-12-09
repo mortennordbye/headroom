@@ -55,8 +55,9 @@ export function normalizeAccountNumber(raw: string | undefined): string {
 
 const MOD11_WEIGHTS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
 
-/** Whether 11 digits carry a valid Norwegian MOD11 control digit. */
+/** Whether 11 digits carry a valid Norwegian MOD11 control digit (all zeros pass MOD11 but are no account). */
 function validMod11(n: string): boolean {
+  if (/^0+$/.test(n)) return false;
   const sum = MOD11_WEIGHTS.reduce((acc, w, i) => acc + w * Number(n[i]), 0);
   const check = (11 - (sum % 11)) % 11;
   return check !== 10 && check === Number(n[10]);
@@ -91,8 +92,12 @@ export function parseAccountNumber(raw: string | undefined): string | null {
   return /^\d{11}$/.test(bban) && validMod11(bban) ? bban : null;
 }
 
-/** 11 digits shown the Norwegian way ("1234.56.78903"), an IBAN in groups of four. */
+/**
+ * 11 digits shown the Norwegian way ("1234.56.78903"), an IBAN in groups of
+ * four. Empty for a non-string, which an imported blob may hold.
+ */
 export function formatAccountNumber(n: string): string {
+  if (typeof n !== 'string') return '';
   if (/^\d{11}$/.test(n)) return `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}`;
   return /^[A-Z]{2}\d{2}/.test(n) ? n.replace(/(.{4})(?=.)/g, '$1 ') : n;
 }

@@ -67,7 +67,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       : targetOptions[0].v,
   );
   const [paused, setPaused] = useState(!!saving?.paused);
-  const [accountNumber, setAccountNumber] = useState(saving?.accountNumber ? formatAccountNumber(saving.accountNumber) : '');
+  const [accountNumber, setAccountNumber] = useState(typeof saving?.accountNumber === 'string' ? formatAccountNumber(saving.accountNumber) : '');
   const [error, setError] = useState('');
 
   // A savings account that is also a connected bank account (same name) has a

@@ -1613,6 +1613,15 @@ describe('savings transfers mirror the saving dialog', () => {
     expect(() => updateSavingsTransfer(blob, { id: 's1', accountNumber: 'NO93 1234 5678 903' }, JUNE_MONTH)).toThrow(/IBAN/);
   });
 
+  it('clears the account number with a new destination, unless a new one is given', () => {
+    const blob = fresh();
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: '1234.56.78903' }, JUNE_MONTH);
+    updateSavingsTransfer(blob, { id: 's1', destinationKind: 'portfolio' }, JUNE_MONTH);
+    expect('accountNumber' in blob.savings[0]).toBe(false);
+    updateSavingsTransfer(blob, { id: 's1', destinationKind: 'bufferAccount', accountNumber: '9710.05.12347' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('97100512347');
+  });
+
   it('switching to percent without a percent keeps the kroner it moves', () => {
     const blob = fresh();
     updateSavingsTransfer(blob, { id: 's1', mode: 'percent' }, JUNE_MONTH);

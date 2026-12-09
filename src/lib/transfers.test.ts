@@ -89,6 +89,15 @@ describe('parseAccountNumber', () => {
     expect(formatAccountNumber('12345678903')).toBe('1234.56.78903');
     expect(formatAccountNumber('SE4550000000058398257466')).toBe('SE45 5000 0000 0583 9825 7466');
   });
+
+  it('formats a non-string from an imported blob as empty, without throwing', () => {
+    expect(formatAccountNumber(12345678903 as unknown as string)).toBe('');
+    expect(formatAccountNumber(null as unknown as string)).toBe('');
+  });
+
+  it('rejects the all-zero number, which passes MOD11', () => {
+    for (const raw of ['00000000000', '0000.00.00000', 'NO1300000000000']) expect(parseAccountNumber(raw), raw).toBeNull();
+  });
 });
 
 describe('normalizeAccountNumber', () => {

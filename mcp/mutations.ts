@@ -1095,6 +1095,9 @@ function buildSaving(
     const accountNumber = args.accountNumber ? parseAccountNumber(args.accountNumber) : undefined;
     if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)');
     setOpt(row, 'accountNumber', accountNumber);
+  } else if (!sameDest) {
+    // The number belongs to the destination, as in the dialog: a new one starts blank.
+    setOpt(row, 'accountNumber', undefined);
   }
   if (mode === 'amount') {
     row.amount = amount!;

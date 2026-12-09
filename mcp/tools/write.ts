@@ -769,7 +769,7 @@ export function registerWriteTools(server: McpServer) {
         amount: z.number().positive().optional().describe('kr per month; only when the mode is "amount".'),
         percent: z.number().positive().max(100).optional().describe('% of the month\'s income after fixed expenses; only when the mode is "percent".'),
         paused: z.boolean().optional().describe('true stops it without losing its setup; false resumes it from next month.'),
-        accountNumber: z.string().max(40).nullable().optional().describe(`${savingAccountNumberHelp} null clears it.`),
+        accountNumber: z.string().max(40).nullable().optional().describe(`${savingAccountNumberHelp} null clears it; a new destination clears it too unless a number is given with it.`),
       },
       annotations: { title: 'Update a savings transfer', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
