@@ -2,9 +2,8 @@
 // SavingsRateChart. Pure + unit-tested. Income for a month is its manual
 // override when set, else an estimate: one flat figure, or each month's own
 // estimate (`estimatedMonthIncome`, which holds the June and December swings).
-// Fixed expenses are
-// either one list/total for every month or resolved per month, so a past month
-// can be measured against the fixed expenses it recorded.
+// Fixed expenses are either one list/total for every month or resolved per
+// month, so a past month can be measured against the fixed expenses it recorded.
 import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { envelopeKeyForTx, reconcile, type Reconciliation } from './envelopes';
 import { isSpend } from './spend';

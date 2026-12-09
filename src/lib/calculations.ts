@@ -145,20 +145,22 @@ export interface BudgetRecommendation {
 export const CONSERVATIVE_FLOOR_RATIO = 0.30;
 
 /**
- * How much monthly net income varies over `series`: its standard deviation over
- * its mean (0 when the mean is not positive). In Norway every steady salary
- * pays more in June (holiday pay, no trekk) and December (half trekk), so those
- * two months are left out there: they are expected, not irregular income.
+ * The typical month of `series` for the budget's warnings: the mean of its
+ * normal months, and how much they vary (standard deviation over the mean, 0
+ * when the mean is not positive). In Norway every steady salary pays more in
+ * June (holiday pay, no trekk) and December (half trekk), so those two months
+ * are left out there: they are expected, not irregular income, and must not
+ * make a normal month look like a shortfall.
  */
-export function incomeVolatility(series: { month: string; value: number }[], region: string): number {
+export function typicalIncome(series: { month: string; value: number }[], region: string): { mean: number; volatility: number } {
   const values = (region === 'no' ? series.filter((p) => !/-(06|12)$/.test(p.month)) : series)
     .map((p) => p.value)
     .filter((v) => Number.isFinite(v));
-  if (values.length === 0) return 0;
+  if (values.length === 0) return { mean: 0, volatility: 0 };
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
-  if (mean <= 0) return 0;
+  if (mean <= 0) return { mean, volatility: 0 };
   const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length;
-  return Math.sqrt(variance) / mean;
+  return { mean, volatility: Math.sqrt(variance) / mean };
 }
 
 /**

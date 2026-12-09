@@ -61,13 +61,13 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   const live = blob.fixedExpenses ?? [];
   const { fixed: viewFixed, fromSnapshot, income, pool, planPaydown, target, monthSaving, contributions, totalFixed } =
     monthBudgetView(blob, monthKey, nowKey);
-  const { average, volatility } = incomeStats(blob, monthKey);
+  const { typical, volatility } = incomeStats(blob, monthKey);
   // A month adjustment restated as the percent calcRecommendations takes (FinanceContext `monthSavingsTargetPercent`).
   const targetPool = pool + planPaydown;
   const monthTargetPct = monthSaving === undefined
     ? target
     : targetPool > 0 ? Math.min(100, ((monthSaving + planPaydown) / targetPool) * 100) : 0;
-  const plan = calcRecommendations(income, average, totalFixed, volatility, monthTargetPct, contributions + planPaydown);
+  const plan = calcRecommendations(income, typical, totalFixed, volatility, monthTargetPct, contributions + planPaydown);
 
   // The spend set: transfers netted out, outlays and one-offs left out (FinanceContext `budgetTransactions`).
   const txs = blob.dailyTransactions ?? [];

@@ -78,22 +78,23 @@ export function estimatedMonthIncome(
 
 /**
  * The income a yearly view (a projection that multiplies one month by 12)
- * should use for `monthKey`: the card year's mean month when the skattekort
- * sets the month, since its June and December are not a normal month; else
- * `null`, and the caller keeps the month's own income.
+ * should use for `mKey` when the skattekort sets it: the mean month of the card
+ * year at this month's own pay, with the holiday pay of a full year at that pay.
+ * June and December are not a normal month, and a raise or a job start earlier
+ * in the year must not pull the year's mean down. Bonuses and overtime are left
+ * out. `null` off the card or with no salary: the caller keeps the month's income.
  */
-export function cardYearMeanIncome(
-  netFor: (monthKey: string) => number,
-  taxCard: unknown,
-  region: string,
-  monthKey: string,
-): number | null {
-  if (!cardAppliesTo(taxCard, region, monthKey)) return null;
-  const year = monthKey.slice(0, 4);
+export function cardYearMeanNet(i: NetIncomeInput, mKey: string): number | null {
+  if (!cardAppliesTo(i.taxCard, i.region, mKey)) return null;
+  const annual = activeJobBreakdown(i.salaries, i.jobs, mKey).reduce((sum, c) => sum + c.gross, 0);
+  if (!(annual > 0)) return null;
+  const year = mKey.slice(0, 4);
+  const hp = holidayPayYear(Number(year), () => [{ jobId: 'steady', gross: annual, endDate: null }], i.feriepengesatsPct);
   let sum = 0;
   for (let m = 1; m <= 12; m++) {
-    const v = netFor(`${year}-${String(m).padStart(2, '0')}`);
-    sum += Number.isFinite(v) ? v : 0;
+    const net = cardNetForMonth(i.taxCard, i.region, `${year}-${String(m).padStart(2, '0')}`, annual, 0,
+      i.ipsAnnualContribution, hp, annual / 12);
+    sum += net ?? 0;
   }
   return sum / 12;
 }

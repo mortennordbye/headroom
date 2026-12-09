@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cardYearMeanIncome, estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from './netIncome';
+import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from './netIncome';
 import { taxCardYearMonths } from './taxCardYear';
 import { feriepengerMonthlyNet, holidayPayYear } from './feriepenger';
 import { jobGrossFor } from './salary';
@@ -111,23 +111,41 @@ describe('netMonthlyIncome on a skattekort', () => {
   }
 });
 
-describe('cardYearMeanIncome', () => {
-  const netFor = (m: string) => (m.endsWith('-06') ? 90000 : m.endsWith('-12') ? 54000 : 42000);
+describe('cardYearMeanNet', () => {
   const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
+  const mean = (i: NetIncomeInput) => months.reduce((sum, m) => sum + netMonthlyIncome(i, m), 0) / 12;
 
-  it('is the card year\'s mean month for any month on the card', () => {
-    const mean = (90000 + 54000 + 42000 * 10) / 12;
-    for (const m of ['2026-01', '2026-06', '2026-12']) expect(cardYearMeanIncome(netFor, card, 'no', m)).toBeCloseTo(mean, 6);
+  it('is the mean month of a steady card year, for any month on the card', () => {
+    const i = input(oneSalary, oneJob, card, [], 12000);
+    for (const m of ['2026-01', '2026-06', '2026-12']) expect(cardYearMeanNet(i, m)).toBeCloseTo(mean(i), 6);
+    // June and December lift the mean above a normal month.
+    expect(cardYearMeanNet(i, '2026-03')!).toBeGreaterThan(netMonthlyIncome(i, '2026-03'));
   });
 
-  it('is null off the card: another year, no card, or another region', () => {
-    expect(cardYearMeanIncome(netFor, card, 'no', '2025-06')).toBeNull();
-    expect(cardYearMeanIncome(netFor, null, 'no', '2026-06')).toBeNull();
-    expect(cardYearMeanIncome(netFor, card, 'generic', '2026-06')).toBeNull();
+  it('uses the month\'s own pay, so a raise earlier in the year does not pull it down', () => {
+    const salaries: SalaryEntry[] = [...oneSalary, { id: 's2', jobId: 'j', effectiveDate: '2026-10', grossAnnual: 900000, changeType: 'raise' }];
+    const steady = input([{ ...oneSalary[0], grossAnnual: 900000 }], oneJob, card);
+    expect(cardYearMeanNet(input(salaries, oneJob, card), '2026-11')).toBeCloseTo(mean(steady), 6);
+    expect(cardYearMeanNet(input(salaries, oneJob, card), '2026-05')).toBeCloseTo(cardYearMeanNet(input(oneSalary, oneJob, card), '2026-05')!, 6);
   });
 
-  it('treats a non-finite month as 0', () => {
-    expect(cardYearMeanIncome((m) => (m.endsWith('-01') ? NaN : 12000), card, 'no', '2026-03')).toBeCloseTo(11000, 6);
+  it('uses a full year at the pay after a job start, not the months before it', () => {
+    const jobs: JobEntry[] = [{ ...oneJob[0], startDate: '2026-09' }];
+    const salaries: SalaryEntry[] = [{ ...oneSalary[0], effectiveDate: '2026-09' }];
+    expect(cardYearMeanNet(input(salaries, jobs, card), '2026-12')).toBeCloseTo(mean(input(oneSalary, oneJob, card)), 6);
+  });
+
+  it('leaves bonuses out', () => {
+    const bonus: BonusEntry[] = [{ id: 'b', date: '2026-03-15', amount: 50000, includeInBudget: true } as BonusEntry];
+    expect(cardYearMeanNet(input(oneSalary, oneJob, card, bonus), '2026-03')).toBeCloseTo(cardYearMeanNet(input(oneSalary, oneJob, card), '2026-03')!, 6);
+  });
+
+  it('is null off the card or with no salary that month', () => {
+    expect(cardYearMeanNet(input(oneSalary, oneJob, card), '2025-06')).toBeNull();
+    expect(cardYearMeanNet({ ...input(oneSalary, oneJob, card), taxCard: null }, '2026-06')).toBeNull();
+    expect(cardYearMeanNet({ ...input(oneSalary, oneJob, card), region: 'generic' }, '2026-06')).toBeNull();
+    const jobs: JobEntry[] = [{ ...oneJob[0], startDate: '2026-09' }];
+    expect(cardYearMeanNet(input([{ ...oneSalary[0], effectiveDate: '2026-09' }], jobs, card), '2026-03')).toBeNull();
   });
 });
 

@@ -632,13 +632,16 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(rows.find((r) => r.month === '2026-06')?.income).toBe(derive.netMonthlyFor(b, '2026-06'));
     expect(rows.find((r) => r.month === '2026-10')?.income).toBe(oct);
     // Yearly views use the card year's mean, so June and December do not inflate them.
-    const mean = Array.from({ length: 12 }, (_, i) => derive.netMonthlyFor(b, `2026-${String(i + 1).padStart(2, '0')}`))
+    const steady = { ...b, salaries: b.salaries?.filter((s) => s.effectiveDate <= '2026-01') };
+    const mean = Array.from({ length: 12 }, (_, i) => derive.netMonthlyFor(steady, `2026-${String(i + 1).padStart(2, '0')}`))
       .reduce((s, v) => s + v, 0) / 12;
-    for (const m of ['2026-06', '2026-10', '2026-12']) expect(derive.projectionIncome(b, m)).toBeCloseTo(mean, 6);
+    for (const m of ['2026-06', '2026-10', '2026-12']) expect(derive.projectionIncome(steady, m)).toBeCloseTo(mean, 0);
     b.forecastAssumptions = undefined;
     expect(derive.forecast(b, {}, '2026-06').scenario.savingsPct).toBe(derive.forecast(b, {}, '2026-10').scenario.savingsPct);
-    // A steady salary on the card is not irregular income.
-    expect(derive.incomeStats(b, '2026-12').volatility).toBeLessThan(0.15);
+    // A steady salary on the card is neither irregular nor short in a normal month.
+    const stats = derive.incomeStats(steady, '2026-12');
+    expect(stats.volatility).toBeLessThan(0.15);
+    expect(stats.typical).toBeCloseTo(oct, -1);
   });
 
   it('salary & tax: a job change pays the old job\'s holiday pay at exit', () => {

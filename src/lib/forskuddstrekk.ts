@@ -362,7 +362,8 @@ export function cardNetForMonth(
   extraGross: number,
   ipsAnnualContribution: number,
   holiday: Pick<HolidayPayYear, 'junePay' | 'juneDeduction' | 'exitPayouts'> | null = null,
-  /** June's own monthly gross salary: June's pay stops at 0, the rest of the fratrekk comes off July. */
+  /** June's own monthly gross salary: June's pay stops at 0, and the rest of
+   *  the fratrekk comes off July. */
   juneSalary?: number,
 ): number | null {
   const card = sanitizeTaxCard(rawCard);

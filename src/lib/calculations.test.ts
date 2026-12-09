@@ -5,7 +5,7 @@ import {
   calcHouseEquityByYear,
   calcMortgageBalanceByYear,
   calcRecommendations,
-  incomeVolatility,
+  typicalIncome,
   planMonthlySavingFor,
   calcEmergencyFundStatus,
   bufferRecommendation,
@@ -625,28 +625,32 @@ describe('calcNetWorthProjectionByBucket', () => {
   });
 });
 
-describe('incomeVolatility', () => {
+describe('typicalIncome', () => {
   const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
-  // A steady salary on a 10.5-month table: June and December pay more.
-  const card = months.map((month) => ({ month, value: month.endsWith('-06') ? 77000 : month.endsWith('-12') ? 51000 : 43000 }));
+  // A steady high salary on a 10.5-month table: June and December pay much more.
+  const card = months.map((month) => ({ month, value: month.endsWith('-06') ? 150000 : month.endsWith('-12') ? 95000 : 70000 }));
 
-  it('leaves June and December out in Norway, so a steady card year is not irregular', () => {
-    expect(incomeVolatility(card, 'no')).toBe(0);
-    expect(calcRecommendations(43000, 46000, 20000, incomeVolatility(card, 'no'), 20).conservativeReason).toBeNull();
+  it('leaves June and December out in Norway, so a steady card year is neither irregular nor short', () => {
+    const t = typicalIncome(card, 'no');
+    expect(t).toEqual({ mean: 70000, volatility: 0 });
+    // With the plain 12-month mean, a normal month would read as a >10 % shortfall.
+    const all = card.reduce((s, p) => s + p.value, 0) / 12;
+    expect(calcRecommendations(70000, all, 20000, 0, 20).conservativeReason).toBe('shortfall');
+    expect(calcRecommendations(70000, t.mean, 20000, t.volatility, 20).conservativeReason).toBeNull();
   });
 
   it('keeps every month elsewhere', () => {
-    expect(incomeVolatility(card, 'generic')).toBeGreaterThan(0.15);
+    expect(typicalIncome(card, 'generic').volatility).toBeGreaterThan(0.15);
   });
 
   it('still sees irregular income in the other months', () => {
     const uneven = months.map((month, i) => ({ month, value: i % 2 === 0 ? 20000 : 60000 }));
-    expect(incomeVolatility(uneven, 'no')).toBeGreaterThan(0.15);
+    expect(typicalIncome(uneven, 'no').volatility).toBeGreaterThan(0.15);
   });
 
   it('is 0 for an empty series, a non-positive mean, or only non-finite values', () => {
-    expect(incomeVolatility([], 'no')).toBe(0);
-    expect(incomeVolatility([{ month: '2026-01', value: -5 }], 'no')).toBe(0);
-    expect(incomeVolatility([{ month: '2026-01', value: NaN }], 'no')).toBe(0);
+    expect(typicalIncome([], 'no')).toEqual({ mean: 0, volatility: 0 });
+    expect(typicalIncome([{ month: '2026-01', value: -5 }], 'no').volatility).toBe(0);
+    expect(typicalIncome([{ month: '2026-01', value: NaN }], 'no')).toEqual({ mean: 0, volatility: 0 });
   });
 });
