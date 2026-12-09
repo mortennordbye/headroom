@@ -1316,8 +1316,12 @@ app.post('/api/bank/link', bankRoute(500, async (req, res) => {
 // BankID redirect lands here; exchange the code, save the session, bounce to Settings.
 app.get('/api/bank/callback', async (req, res) => {
   try {
+    const state = String(req.query.state || '');
+    // Check the state first: an `error` that does not name the started link is not
+    // the bank's answer (any web page can open the desktop app's headroom:// link).
+    if (!bank.isPendingState(state)) throw new Error('state mismatch');
     if (req.query.error) throw new Error(String(req.query.error));
-    await bank.finishLink(String(req.query.code || ''), String(req.query.state || ''));
+    await bank.finishLink(String(req.query.code || ''), state);
     res.redirect('/settings?bank=linked');
   } catch (err) {
     console.error('[bank] callback failed:', err.message);

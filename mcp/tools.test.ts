@@ -400,6 +400,89 @@ describe('derive (pure, no server)', () => {
     expect(derive.debtAnalysis({ ...blob, debts: complete }, 0, 'avalanche', MONTH).planPartial).toBe(false);
   });
 
+  it('recommendations: the buffer target counts only the buffer not set aside', () => {
+    const b: ExportPayload = {
+      ...blob,
+      assets: { ...blob.assets, bufferEarmarks: [{ id: 'e1', label: 'Holiday-pay deduction', amount: 30000, until: '2027-06' }] },
+    };
+    const r = derive.recommendations(b, MONTH).bufferTarget;
+    expect(r.monthsCovered).toBe(Math.round((90000 / 15200) * 10) / 10);
+  });
+
+  it('savings & goals and recommendations: an unset risk profile keeps the 3 to 6 month band', () => {
+    const unset = { ...blob, profile: { name: 'A' } } as ExportPayload;
+    const medium = { ...blob, profile: { name: 'A', riskProfile: 'medium', incomeStability: 'stable' } } as ExportPayload;
+    const g = derive.savingsAndGoals(unset, MONTH);
+    expect(g.emergencyFund.vsTotalFixed).toMatchObject({ minMonths: 3, targetMonths: 6 });
+    expect(g.emergencyFund.vsEssentialRunway).toMatchObject({ minMonths: 3, targetMonths: 6 });
+    expect(g.emergencyFund.riskProfile).toBeNull();
+    // 'medium' + 'stable' give the same numbers as unset.
+    const { riskProfile: _a, incomeStability: _b, ...unsetRest } = g.emergencyFund;
+    const { riskProfile: _c, incomeStability: _d, ...mediumRest } = derive.savingsAndGoals(medium, MONTH).emergencyFund;
+    expect(mediumRest).toEqual(unsetRest);
+    const r = derive.recommendations(unset, MONTH).bufferTarget;
+    expect(r).toMatchObject({ riskProfile: null, incomeStability: null, minMonths: 3, targetMonths: 6, minAmount: 3 * 15200 });
+    expect(r.monthsCovered).toBeCloseTo(120000 / 15200, 1);
+    expect(derive.overview(unset, MONTH).profile).toMatchObject({ riskProfile: null, incomeStability: null });
+  });
+
+  it('savings & goals and recommendations: the risk profile and variable income move the buffer band', () => {
+    const withProfile = (riskProfile: string, incomeStability?: string) =>
+      ({ ...blob, profile: { riskProfile, incomeStability } }) as ExportPayload;
+    // Buffer 120 000 over 15 200 essential is about 7.9 months.
+    const low = derive.recommendations(withProfile('low'), MONTH).bufferTarget;
+    expect(low).toMatchObject({ minMonths: 6, targetMonths: 9, status: 'adequate', shortfallToMin: 0 });
+    const high = derive.recommendations(withProfile('high'), MONTH).bufferTarget;
+    expect(high).toMatchObject({ minMonths: 3, targetMonths: 4, status: 'strong' });
+    const lowVariable = derive.recommendations(withProfile('low', 'variable'), MONTH).bufferTarget;
+    expect(lowVariable).toMatchObject({ riskProfile: 'low', incomeStability: 'variable', minMonths: 9, targetMonths: 12, status: 'low' });
+    expect(lowVariable.shortfallToMin).toBe(9 * 15200 - 120000);
+    expect(lowVariable.recommendation.action).toBe('build');
+    const g = derive.savingsAndGoals(withProfile('low', 'variable'), MONTH).emergencyFund;
+    expect(g.vsEssentialRunway).toMatchObject({ minMonths: 9, targetMonths: 12, status: 'low' });
+    expect(g.vsTotalFixed.recommendation.action).toBe('build');
+  });
+
+  it('recommendations: buffer before a planned job change and glide paths for portfolio goals', () => {
+    const plan = (b: ExportPayload) => derive.recommendations(b, MONTH);
+    const nextMonth = (k: number) => {
+      const [y, m] = MONTH.split('-').map(Number);
+      const total = y * 12 + (m - 1) + k;
+      return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+    };
+    const base = { ...blob, jobs: [], goals: [] } as ExportPayload;
+    expect(plan(base).incomeChangeBuffer).toBeNull();
+    expect(plan(base).goalGlidePaths).toEqual([]);
+    const planned = {
+      ...base,
+      profile: { riskProfile: 'low' },
+      jobs: [{ id: 'j2', startDate: nextMonth(6), endDate: null, employer: 'Own AS', role: 'Owner', contractedHoursPerWeek: 37.5 }],
+      goals: [
+        { id: 'g1', name: 'House', target: 50_000_000, source: 'portfolio', deadline: nextMonth(30) },
+        { id: 'g2', name: 'Car', target: 100000, source: 'savings', deadline: nextMonth(12) },
+      ],
+    } as ExportPayload;
+    const r = plan(planned);
+    // Low risk + variable income: 9 months of the 15 200 essential.
+    expect(r.incomeChangeBuffer).toMatchObject({ kind: 'jobStart', changeMonth: nextMonth(6), monthsUntil: 6, minMonths: 9, targetAmount: 9 * 15200 });
+    expect(r.incomeChangeBuffer?.shortfall).toBe(9 * 15200 - 120000);
+    expect(r.goalGlidePaths).toHaveLength(1);
+    expect(r.goalGlidePaths[0]).toMatchObject({ goalId: 'g1', phase: 'shift', glideStartYears: 7, maxEquityPct: 25 });
+    // A completed portfolio goal gets no glide path.
+    const done = { ...planned, goals: [{ id: 'g1', name: 'Done', target: 1, source: 'portfolio', deadline: nextMonth(30) }] } as ExportPayload;
+    expect(plan(done).goalGlidePaths).toEqual([]);
+    // Income already marked variable: the normal band covers the change.
+    const variable = { ...planned, profile: { riskProfile: 'low', incomeStability: 'variable' } } as ExportPayload;
+    expect(plan(variable).incomeChangeBuffer).toBeNull();
+  });
+
+  it('unknown stored risk values read as null in every read tool', () => {
+    const odd = { ...blob, profile: { riskProfile: 'yolo', incomeStability: 'odd' } } as unknown as ExportPayload;
+    expect(derive.overview(odd, MONTH).profile).toMatchObject({ riskProfile: null, incomeStability: null });
+    expect(derive.savingsAndGoals(odd, MONTH).emergencyFund).toMatchObject({ riskProfile: null, incomeStability: null, vsTotalFixed: { minMonths: 3, targetMonths: 6 } });
+    expect(derive.recommendations(odd, MONTH).bufferTarget).toMatchObject({ riskProfile: null, incomeStability: null, minMonths: 3 });
+  });
+
   it('what_if prepay_vs_invest returns a winner', () => {
     const r = derive.whatIfPrepayVsInvest(blob, 5000, 15, 7);
     expect(['invest', 'prepay', 'tie']).toContain(r.winner);

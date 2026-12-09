@@ -7,28 +7,34 @@ import { calcEmergencyFundStatus } from '../../lib/calculations';
 import { essentialMonthlyExpenses } from '../../lib/fixedExpenseTotals';
 import { bufferSplit } from '../../lib/bufferEarmarks';
 import { currentMonthKey } from '../../lib/date';
+import { bufferBandFor } from '../../lib/profile';
 import { CHART } from '../../lib/chartColors';
 
 const STATUS_COLOR = { low: CHART.rust, adequate: CHART.brass, strong: CHART.forestLight } as const;
 
 /**
  * Emergency-fund runway as a radial gauge: months of *essential* expenses the
- * buffer account covers, against the conventional 3–6 month band. Discretionary
+ * buffer account covers, against the 3–6 month band (or the band the risk profile sets, see bufferBandFor). Discretionary
  * subscriptions are excluded from the denominator (you'd cancel them in a real
  * emergency), so the runway reflects the spend you actually can't drop.
  */
 export default function EmergencyFundGauge() {
-  const { t, assets, fixedExpenses } = useFinance();
+  const { t, assets, fixedExpenses, profile } = useFinance();
   const reduced = useReducedMotion();
 
   const nowKey = currentMonthKey();
   const ef = useMemo(
     // Only the free part of the buffer: earmarks are set aside for known costs.
-    () => calcEmergencyFundStatus(
-      bufferSplit(assets.bufferAccount, assets.bufferEarmarks, nowKey).free,
-      essentialMonthlyExpenses(fixedExpenses),
-    ),
-    [assets.bufferAccount, assets.bufferEarmarks, fixedExpenses, nowKey],
+    () => {
+      const band = bufferBandFor(profile);
+      return calcEmergencyFundStatus(
+        bufferSplit(assets.bufferAccount, assets.bufferEarmarks, nowKey).free,
+        essentialMonthlyExpenses(fixedExpenses),
+        band.minMonths,
+        band.targetMonths,
+      );
+    },
+    [assets.bufferAccount, assets.bufferEarmarks, fixedExpenses, profile, nowKey],
   );
 
   const finite = Number.isFinite(ef.monthsCovered);

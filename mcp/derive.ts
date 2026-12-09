@@ -19,6 +19,8 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../s
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
+import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
+import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
 import {
   calcDebtToIncome,
   calcEmergencyFundStatus,
@@ -445,6 +447,9 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
     profile: {
       name: blob.profile?.name || '',
       age: ageFromBirthDate(blob.profile?.birthDate),
+      // null = not set; the advice then treats it as 'medium' / 'stable'.
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
     // Free-text context the user keeps about their plans / long-term goals. Read
@@ -770,9 +775,11 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
   const buffer = split.free;
   const fixedTotal = totalFixedExpenses(blob, monthKey);
   const essential = essentialMonthlyExpenses(blob.fixedExpenses ?? []);
+  // The risk profile and income stability set the months band (unset = 3 to 6).
+  const band = bufferBandFor(blob.profile);
   // Two app call-sites use different denominators; expose both (see derivation report).
-  const efDashboard = calcEmergencyFundStatus(buffer, fixedTotal);
-  const efRunway = calcEmergencyFundStatus(buffer, essential); // EmergencyFundGauge.tsx:22
+  const efDashboard = calcEmergencyFundStatus(buffer, fixedTotal, band.minMonths, band.targetMonths);
+  const efRunway = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths); // EmergencyFundGauge.tsx
 
   // Real monthly pace for net-worth-linked goals, from recorded history.
   const nwSeries = Object.entries(blob.netWorthHistory ?? {}).map(([m, v]) => ({
@@ -814,6 +821,9 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
     bufferEarmarked: Math.round(split.earmarked),
     bufferFree: Math.round(split.free),
     emergencyFund: {
+      // What set the minMonths/targetMonths band below (null = not set, read as medium / stable).
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
       // The monthly amounts each monthsCovered divides the buffer by.
       monthlyTotalFixed: Math.round(fixedTotal),
       monthlyEssential: Math.round(essential),
@@ -827,9 +837,43 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
 export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) {
   const { view: v, plan, planMonthlySaving } = budgetPlan(blob, monthKey);
   const health = savingsRateHealth(blob, monthKey, v);
+  // The Dashboard's emergency-fund card: the buffer against essential expenses,
+  // with the months band the risk profile and income stability set. Only the
+  // free part of the buffer counts: earmarks are set aside for known costs.
+  const band = bufferBandFor(blob.profile);
+  const buffer = bufferSplit(blob.assets.bufferAccount ?? 0, blob.assets.bufferEarmarks, monthKey).free;
+  const essential = essentialMonthlyExpenses(blob.fixedExpenses ?? []);
+  const ef = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths);
   return {
     monthKey,
     budgetPlan: plan,
+    bufferTarget: {
+      riskProfile: riskProfileOf(blob.profile),
+      incomeStability: incomeStabilityOf(blob.profile),
+      minMonths: band.minMonths,
+      targetMonths: band.targetMonths,
+      monthsCovered: Number.isFinite(ef.monthsCovered) ? Math.round(ef.monthsCovered * 10) / 10 : null,
+      status: ef.status,
+      // Kroner the buffer should hold at least (minMonths of essential expenses).
+      minAmount: Math.round(band.minMonths * essential),
+      shortfallToMin: Math.round(ef.shortfallToMin),
+      recommendation: bufferRecommendation(ef),
+    },
+    // Cash to hold before the nearest job change that puts the main income at
+    // risk (within 24 months), with the variable-income band for the risk
+    // profile. null = none planned, or the income is already marked variable.
+    // The set-aside is not reachable when it is more than the monthly surplus (income minus consumption).
+    incomeChangeBuffer: incomeChangeBuffer({
+      jobs: blob.jobs ?? [], bufferBalance: buffer, monthlyEssential: essential, monthlySurplus: v.pool,
+      profile: blob.profile, monthKey, retirementYear: retirementYearOf(blob.pension),
+    }),
+    // Portfolio-funded goals with a deadline: when to move the money for the
+    // goal toward lower-risk funds (start set by the risk profile) and the
+    // highest share of it in equity funds now. Not for completed goals.
+    goalGlidePaths: (blob.goals ?? []).flatMap((g) => {
+      const path = goalGlidePath(g, goalCurrentValue(g, blob.assets, monthKey), blob.profile, monthKey);
+      return path ? [{ goalId: g.id, name: g.name, deadline: g.deadline, ...path }] : [];
+    }),
     // The whole saving, as the app's Saving pill: transfers, the plan's loan
     // paydowns (extra principal) and the unallocated rest.
     plannedMonthlySaving: Math.round(planMonthlySaving + v.planPaydown),

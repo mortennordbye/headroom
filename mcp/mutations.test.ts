@@ -241,6 +241,26 @@ const cases: {
     },
   },
   {
+    name: 'set_profile (risk profile and income stability)',
+    touched: ['profile'],
+    mutate: (b) => setProfile(b, { riskProfile: 'low', incomeStability: 'variable' }),
+    assertChange: (b) => {
+      expect(b.profile).toMatchObject({ name: 'Alex Doe', riskProfile: 'low', incomeStability: 'variable' });
+    },
+  },
+  {
+    name: 'set_profile (null clears the risk profile)',
+    touched: ['profile'],
+    mutate: (b) => {
+      b.profile = { ...b.profile, riskProfile: 'high', incomeStability: 'variable' };
+      return setProfile(b, { riskProfile: null });
+    },
+    assertChange: (b) => {
+      expect(b.profile && 'riskProfile' in b.profile).toBe(false);
+      expect(b.profile?.incomeStability).toBe('variable'); // untouched
+    },
+  },
+  {
     name: 'set_profile (birth date also sets the pension birth year, as the app does)',
     touched: ['profile', 'pension'],
     mutate: (b) => setProfile(b, { birthDate: '1985-03-02' }),
@@ -1671,6 +1691,31 @@ describe('savings transfers mirror the saving dialog', () => {
     expect(blob.savings[0].lastPostedMonth).toBe(JUNE);
     expect('paused' in blob.savings[0]).toBe(false);
     expect('postedAmount' in blob.savings[0]).toBe(false);
+  });
+
+  it('sets, keeps and clears the account number', () => {
+    const blob = fresh();
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: 'NO71 1234 5678 903' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', name: 'Buffer' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: null }, JUNE_MONTH);
+    expect('accountNumber' in blob.savings[0]).toBe(false);
+    addSavingsTransfer(blob, { id: 'n', name: 'Ferie', amount: 500, destinationKind: 'portfolio', accountNumber: '1234.56.78903' }, JUNE_MONTH);
+    expect(blob.savings.at(-1)?.accountNumber).toBe('12345678903');
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: 'SE45 5000 0000 0583 9825 7466' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('SE4550000000058398257466');
+    expect(() => updateSavingsTransfer(blob, { id: 's1', accountNumber: '1234.56.78901' }, JUNE_MONTH)).toThrow(/valid Norwegian account number/);
+    expect(() => updateSavingsTransfer(blob, { id: 's1', accountNumber: 'NO93 1234 5678 903' }, JUNE_MONTH)).toThrow(/IBAN/);
+  });
+
+  it('clears the account number with a new destination, unless a new one is given', () => {
+    const blob = fresh();
+    updateSavingsTransfer(blob, { id: 's1', accountNumber: '1234.56.78903' }, JUNE_MONTH);
+    updateSavingsTransfer(blob, { id: 's1', destinationKind: 'portfolio' }, JUNE_MONTH);
+    expect('accountNumber' in blob.savings[0]).toBe(false);
+    updateSavingsTransfer(blob, { id: 's1', destinationKind: 'bufferAccount', accountNumber: '9710.05.12347' }, JUNE_MONTH);
+    expect(blob.savings[0].accountNumber).toBe('97100512347');
   });
 
   it('switching to percent without a percent keeps the kroner it moves', () => {

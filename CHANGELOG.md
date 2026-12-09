@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.41.8](https://github.com/mortennordbye/headroom/compare/v3.41.7...v3.41.8) (2026-12-09)
+
+
+### Bug Fixes
+
+* return the desktop bank link over headroom:// through an https relay ([#526](https://github.com/mortennordbye/headroom/issues/526)) ([76ef182](https://github.com/mortennordbye/headroom/commit/76ef182c7b9be79840b5a49eb5a6d6eceea713f1))
+
 ## [3.41.7](https://github.com/mortennordbye/headroom/compare/v3.41.6...v3.41.7) (2026-12-09)
 
 

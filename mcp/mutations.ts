@@ -80,7 +80,7 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
-import { birthYearFrom } from '../src/lib/profile';
+import { birthYearFrom, type RiskProfile, type IncomeStability } from '../src/lib/profile';
 import { clearPaymentUnknown } from '../src/lib/debt';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
@@ -103,6 +103,7 @@ import { withNotifiedRate } from '../src/lib/notifiedRate';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
+import { parseAccountNumber } from '../src/lib/transfers';
 import {
   recordDepartedPaydowns,
   paydownStampOnSave,
@@ -456,20 +457,35 @@ export function setAiContext(blob: ExportPayload, args: { text: string }): Field
 }
 
 /**
- * Update the user profile. Only provided fields change. A birth date also writes
+ * Update the user profile. Only provided fields change; a null risk profile or
+ * income stability clears it (back to medium / stable). A birth date also writes
  * its year through to `pension.birthYear`, as the app's updateProfile does (the
  * profile is the single source for it), so pension and BSU math see the age.
  * That second key is a documented exception to the one-key contract.
  */
 export function setProfile(
   blob: ExportPayload,
-  fields: { name?: string; birthDate?: string },
+  fields: {
+    name?: string;
+    birthDate?: string;
+    riskProfile?: RiskProfile | null;
+    incomeStability?: IncomeStability | null;
+  },
 ): FieldChange[] {
   const before = blob.profile ?? {};
   const after = { ...before };
   const changes: FieldChange[] = [];
   if (fields.name !== undefined) { changes.push(diff('profile.name', before.name, fields.name)); after.name = fields.name; }
   if (fields.birthDate !== undefined) { changes.push(diff('profile.birthDate', before.birthDate, fields.birthDate)); after.birthDate = fields.birthDate; }
+  // null clears the field, so the advice falls back to medium / stable.
+  if (fields.riskProfile !== undefined) {
+    changes.push(diff('profile.riskProfile', before.riskProfile, fields.riskProfile ?? undefined));
+    if (fields.riskProfile === null) delete after.riskProfile; else after.riskProfile = fields.riskProfile;
+  }
+  if (fields.incomeStability !== undefined) {
+    changes.push(diff('profile.incomeStability', before.incomeStability, fields.incomeStability ?? undefined));
+    if (fields.incomeStability === null) delete after.incomeStability; else after.incomeStability = fields.incomeStability;
+  }
   if (changes.length === 0) throw new Error('no profile fields provided');
   blob.profile = after;
   const year = fields.birthDate !== undefined ? birthYearFrom(fields.birthDate) : 0;
@@ -1031,6 +1047,8 @@ export interface SavingFields {
   destinationKind?: SavingDestinationKind;
   savingsAccountId?: string;
   paused?: boolean;
+  /** The destination's account number (Norwegian or IBAN); null or '' clears it. */
+  accountNumber?: string | null;
 }
 
 /**
@@ -1089,6 +1107,14 @@ function buildSaving(
   setOpt(row, 'paused', paused || undefined);
   setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
   setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
+  if (args.accountNumber !== undefined) {
+    const accountNumber = args.accountNumber ? parseAccountNumber(args.accountNumber) : undefined;
+    if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)');
+    setOpt(row, 'accountNumber', accountNumber);
+  } else if (!sameDest) {
+    // The number belongs to the destination, as in the dialog: a new one starts blank.
+    setOpt(row, 'accountNumber', undefined);
+  }
   if (mode === 'amount') {
     row.amount = amount!;
   } else {

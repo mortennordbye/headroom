@@ -141,7 +141,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Savings & goals',
       description:
-        'Emergency-fund adequacy (both the total-fixed and essential-runway measures, with the monthly amounts they divide the buffer by: monthlyTotalFixed and monthlyEssential), buffer recommendation, the buffer split into bufferEarmarked (parts set aside for known costs, listed in bufferEarmarks with label, amount, until and active; set them with set_buffer_earmarks) and bufferFree, which is what the emergency-fund figures use, and per-goal progress with pace/required-monthly. Each goal also has its stored savingsAccountId (source savingsAccount), manualCurrent (source manual) and notes.',
+        'Emergency-fund adequacy (both the total-fixed and essential-runway measures, with the monthly amounts they divide the buffer by: monthlyTotalFixed and monthlyEssential; the minMonths-targetMonths band follows the profile riskProfile and incomeStability, set with set_profile), buffer recommendation, the buffer split into bufferEarmarked (parts set aside for known costs, listed in bufferEarmarks with label, amount, until and active; set them with set_buffer_earmarks) and bufferFree, which is what the emergency-fund figures use, and per-goal progress with pace/required-monthly. Each goal also has its stored savingsAccountId (source savingsAccount), manualCurrent (source manual) and notes.',
       inputSchema: {},
       annotations: { title: 'Savings & goals', ...readOnly },
     },
@@ -160,7 +160,7 @@ export function registerReadTools(server: McpServer) {
     {
       title: 'Recommendations',
       description:
-        'Budget plan (recommended spend vs invest, conservative-mode flag), plannedMonthlySaving (automated transfers, the allocation plan loan paydowns as planLoanPaydown, plus the unallocated target), savings-rate health vs savingsRateTargetOfIncomePct, and history-based insights (mortgage/debt ahead-of-plan, equity change).',
+        'Budget plan (recommended spend vs invest, conservative-mode flag), plannedMonthlySaving (automated transfers, the allocation plan loan paydowns as planLoanPaydown, plus the unallocated target), savings-rate health vs savingsRateTargetOfIncomePct, bufferTarget (the emergency-fund band in months of essential expenses from the profile riskProfile and incomeStability, with the kroner minimum, shortfall and monthly build suggestion), incomeChangeBuffer (cash to hold before the nearest job change that puts the main income at risk within 24 months: a start with no other job, a job replaced by another, or the end of the last job, not at retirement; variable-income band, monthly build suggestion, reachable=false when the set-aside is more than the monthly surplus; null when none or when the income is already marked variable), goalGlidePaths (open portfolio goals with a deadline: when to start moving the money for the goal to lower-risk funds, 7/5/3 years before for low/medium/high risk, reaching 0% equity one year before the deadline; maxEquityPct is the highest share of the money for this goal to keep in equity funds now. The app cannot see the fund mix the user holds, so compare it yourself), and history-based insights (mortgage/debt ahead-of-plan, equity change).',
       inputSchema: {},
       annotations: { title: 'Recommendations', ...readOnly },
     },

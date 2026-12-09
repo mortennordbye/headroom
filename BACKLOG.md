@@ -113,18 +113,16 @@ in git and the CHANGELOG, not here.
 - **The savings target shrinks as you automate, by construction** (it's a share of the
   uncommitted residual). Surfaced in the panel rather than changed. **Where**:
   `calcRecommendations` in `src/lib/calculations.ts`.
-- **Some one-legged savings transfers are still counted twice in the cashflow.** The cashflow
-  and year review match a planned saving to its imported outgoing row only when the payee after
-  "Til:" is the saving's name (`savingsMatch.ts`), so a real purchase can never vanish. Accepted
-  misses, where the old double count stays: the transfer drifts more than 1 % from the plan; a
-  saving is split over several transfers, or several savings go out as one; the transfer lands in
-  another month; a 'rest' or percent saving resolved from estimated income differs from what was
-  sent; the destination text isn't the saving's name. **Why deferred**: matching on text any
-  looser lets bill payments (every nettgiro and avtalegiro has "til:" and an account number)
-  claim a saving. **Unblock**: store an account number on each saving and compare it with the
-  row's `counterpartyAccountNumber` (captured since #358); that match needs no name or amount
-  heuristics. **Where**: `src/lib/savingsMatch.ts`, `src/context/FinanceContext.tsx` (`Saving`),
-  `src/lib/transfers.ts` (`normalizeAccountNumber`).
+- **Rows without a counterparty number still match savings by name only.** A saving with an
+  account number takes every bank-synced row to that account, whatever its amount or text
+  (`savingsMatch.ts`). Rows with no `counterpartyAccountNumber` (manual rows, and bank rows synced
+  before #358) and savings with no account number still use the strict name match, so its misses
+  stay there: drift over 1 %, a saving split over several transfers or several savings in one, a
+  'rest' or percent figure that differs from what was sent, a destination text that isn't the
+  saving's name. Such a row counts as spending and the saving as planned. **Why deferred**: a
+  looser name match lets bill payments claim a saving. **Unblock**: backfill the counterparty
+  number on older synced rows (a re-fetch, if the bank still serves them), and an account field on
+  manual rows. **Where**: `src/lib/savingsMatch.ts`, `server/bank.js`.
 
 ## Balances, history and provenance
 
@@ -175,14 +173,6 @@ in git and the CHANGELOG, not here.
 
 ## AI assistant (MCP)
 
-- **Risk tolerance and risk profile.** The user can only state a risk profile in the free-text AI
-  context notes. Advice on buffer size, how much cash to hold before a big change (for example going
-  self-employed) and when to move a fund portfolio to safer funds depends on it. **Why deferred**:
-  it adds persisted state and a new field in the UI. **Unblock**: a plan picture for where the
-  profile is set (profile or settings) and which advice reads it, for example the buffer target in
-  `savingsAndGoals` and `recommendations`. **Where**: `src/context/FinanceContext.tsx` (every
-  persist site), `set_profile` in `mcp/tools/write.ts`, `savingsAndGoals` and `recommendations` in
-  `mcp/derive.ts`.
 - **Data the MCP does not return.** Found while helping with a holiday-pay and a self-employment
   question. Each gap made the assistant guess or ask:
   (1) without a holdings import, `get_assets_and_debts` gives the portfolio value and gain, but not
@@ -245,6 +235,9 @@ in git and the CHANGELOG, not here.
   the user to move the app. Not fixed because `app.moveToApplicationsFolder()` has not been tried on an
   ad-hoc signed build, and the quarantine cost has not been measured because the Gatekeeper prompt
   needs a person. **Unblock**: try both on a quarantined download. **Where**: `desktop/main.js`.
-- **Bank linking is untested in the desktop app.** The callback lands in the system browser and
-  breaks if the port moves off 3737. **Unblock**: a `headroom://` protocol handler. **Where**:
-  `desktop/main.js`, `server/bank.js`.
+- **A real bank link from the desktop app is not tested end to end.** The `headroom://` return
+  through the relay page is in place and its pure parts are unit-tested, but nobody has checked
+  that Enable Banking accepts the relay URL and that the browser hands `headroom://` to an installed
+  build. Not done because it needs a packaged install, an Enable Banking application and a BankID
+  login by a person. **Unblock**: link a bank from an installed build on macOS and on Windows.
+  **Where**: `desktop/main.js`, `desktop/deepLink.js`, `relay/`.
