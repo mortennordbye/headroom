@@ -102,13 +102,13 @@ describe('monthlyCashflow — envelope reconciliation', () => {
     // Without the rows: 1000 budget + 900 payment = 1900 (double count).
     expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000)[0].expenses).toBe(1900);
     // With them: the 900 draws down the 1000 envelope → 1000.
-    expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000, null, fixedExpenses)[0].expenses).toBe(1000);
+    expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000, fixedExpenses)[0].expenses).toBe(1000);
   });
 
   it('adds the overspend when the real payment exceeds the budget', () => {
     const txs = [tx({ date: '2026-06-05', amount: 1300, kind: 'expense', description: 'stroem AS' })];
     // 1000 budget + 300 over = 1300.
-    expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000, null, fixedExpenses)[0].expenses).toBe(1300);
+    expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000, fixedExpenses)[0].expenses).toBe(1300);
   });
 
   it('still adds spend that no envelope claims', () => {
@@ -117,7 +117,7 @@ describe('monthlyCashflow — envelope reconciliation', () => {
       tx({ date: '2026-06-06', amount: 450, kind: 'expense', description: 'unrelated shop' }),
     ];
     // 1000 envelope + 450 unenveloped.
-    expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000, null, fixedExpenses)[0].expenses).toBe(1450);
+    expect(monthlyCashflow(['2026-06'], txs, {}, 40000, 1000, fixedExpenses)[0].expenses).toBe(1450);
   });
 });
 
@@ -133,7 +133,7 @@ describe('monthlyCashflow — per-month fixed expenses', () => {
       tx({ date: '2026-05-05', amount: 700, kind: 'expense', description: 'stroem AS' }),
       tx({ date: '2026-06-05', amount: 1100, kind: 'expense', description: 'stroem AS' }),
     ];
-    const rows = monthlyCashflow(['2026-05', '2026-06'], txs, {}, 40000, totalFor, null, listFor);
+    const rows = monthlyCashflow(['2026-05', '2026-06'], txs, {}, 40000, totalFor, listFor);
     // May: the 800 envelope covers the 700 payment, plus 200 savings.
     expect(rows[0].expenses).toBe(1000);
     // June: the 1000 envelope plus 100 overspend, plus 200 savings.
@@ -143,7 +143,7 @@ describe('monthlyCashflow — per-month fixed expenses', () => {
   it('keeps savings out of spending when passed as savingsFor instead of in the total', () => {
     const txs = [tx({ date: '2026-06-05', amount: 1100, kind: 'expense', description: 'stroem AS' })];
     const fixedOnly = (m: string) => byMonth[m].reduce((s, e) => s + e.amount, 0);
-    const rows = monthlyCashflow(['2026-05', '2026-06'], txs, {}, 40000, fixedOnly, null, listFor, plan(() => [saving({ amount: 200 })]));
+    const rows = monthlyCashflow(['2026-05', '2026-06'], txs, {}, 40000, fixedOnly, listFor, plan(() => [saving({ amount: 200 })]));
     // June: the 1000 envelope plus 100 overspend is spending; the 200 is saved.
     expect(rows[1].expenses).toBe(1100);
     expect(rows[1].saved).toBe(200);
@@ -161,7 +161,7 @@ describe('monthlyCashflow — savings as their own series', () => {
   ];
 
   it('reports savings apart from spending when savingsFor is given', () => {
-    const rows = monthlyCashflow(months, txs, {}, 40000, 10000, undefined, undefined, plan((m) => (m === '2026-06' ? [saving({ amount: 3000 })] : [])));
+    const rows = monthlyCashflow(months, txs, {}, 40000, 10000, undefined, plan((m) => (m === '2026-06' ? [saving({ amount: 3000 })] : [])));
     // June: spending stays 10000 + 500; the 3000 saved is its own figure.
     expect(rows[1].expenses).toBe(10500);
     expect(rows[1].saved).toBe(3000);
@@ -174,7 +174,7 @@ describe('monthlyCashflow — savings as their own series', () => {
 
   it('reports zero saved without savingsFor, and guards a NaN or negative saving', () => {
     expect(monthlyCashflow(months, txs, {}, 40000, 10000).every(r => r.saved === 0)).toBe(true);
-    const rows = monthlyCashflow(months, txs, {}, 40000, 10000, undefined, undefined, plan((m) => [saving({ amount: m === '2026-05' ? NaN : -50 })]));
+    const rows = monthlyCashflow(months, txs, {}, 40000, 10000, undefined, plan((m) => [saving({ amount: m === '2026-05' ? NaN : -50 })]));
     expect(rows.map(r => r.saved)).toEqual([0, 0]);
     expect(rows[1].net).toBe(29500);
   });
@@ -187,7 +187,7 @@ describe('monthlyCashflow — a one-legged savings transfer', () => {
     tx({ date: '2026-06-25', amount: 3000, kind: 'expense', account: 'brukskonto', description: 'Til: 1234.56.78901 Buffer', ...over });
   const shop = tx({ date: '2026-06-03', amount: 500, kind: 'expense', description: 'Kiwi' });
   const run = (txs: DailyTransaction[], savings: CashflowSavings = plan(() => buffer), fixed?: FixedExpense[]) =>
-    monthlyCashflow(month, txs, {}, 40000, fixed ? fixed.reduce((s, e) => s + e.amount, 0) : 10000, null, fixed, savings)[0];
+    monthlyCashflow(month, txs, {}, 40000, fixed ? fixed.reduce((s, e) => s + e.amount, 0) : 10000, fixed, savings)[0];
 
   it('counts the outgoing leg once, as saved, and keeps expenses = fixed + variable', () => {
     const row = run([leg(), shop]);
@@ -255,7 +255,7 @@ describe('monthlyCashflow — a plan-linked loan paydown', () => {
       debts: [], housingMode: 'homeowner' as const,
     };
     const savings: CashflowSavings = { forMonth: (m) => cashflowSavingsForMonth(data, m, month, 50000), netted: [] };
-    return monthlyCashflow([month], [], { [month]: 50000 }, 50000, 20000, null, fixed, savings)[0];
+    return monthlyCashflow([month], [], { [month]: 50000 }, 50000, 20000, fixed, savings)[0];
   };
 
   it('counts the paydown once, as saved, not as an expense', () => {

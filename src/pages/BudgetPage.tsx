@@ -40,6 +40,7 @@ import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
 import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
 import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercentSavings, isRestSavings } from '../lib/savingsRate';
+import { estimatedMonthIncome } from '../lib/netIncome';
 import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
@@ -167,6 +168,8 @@ const BudgetPage: React.FC = () => {
     setCurrentMonth,
     clearMonthlyIncomeForMonth,
     derivedMonthlyIncome,
+    derivedNetMonthlyFor,
+    taxCard,
     isMonthlyIncomeOverridden,
     effectiveIncome,
     averageIncome,
@@ -247,9 +250,9 @@ const BudgetPage: React.FC = () => {
     const spendFixedTotal = totalFixedExpenses - savingsContributions - paydownPrincipal;
     // Plan-based, matching the chart it sits above: income and fixed expenses
     // only, no transactions.
-    const rows = planSavingsRateSeries(months, monthlyIncomes, Math.round(effectiveIncome), spendFixedTotal, seasonal);
+    const rows = planSavingsRateSeries(months, monthlyIncomes, estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal), spendFixedTotal);
     return savingsRateStatus(rows, savingsTargetRate);
-  }, [currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);

@@ -614,6 +614,36 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(gain).toBeLessThan(surplus);
   });
 
+  it('budget: a month on the tax card is that month\'s take-home on the card, also in the cashflow', () => {
+    const b = fullFixture();
+    b.region = 'no';
+    b.employerCostConfig = { ...DEFAULT_EMPLOYER_COST_CONFIG, ...b.employerCostConfig, feriepengesatsPct: 12 };
+    b.taxCard = { kind: 'table', table: '8130', year: 2026 };
+    b.monthlyIncomes = {};
+    b.payslips = {};
+    const dec = derive.netMonthlyFor(b, '2026-12');
+    const oct = derive.netMonthlyFor(b, '2026-10');
+    // Half trekk in December, none in June: both above a normal month.
+    expect(dec).toBeGreaterThan(oct);
+    expect(derive.netMonthlyFor(b, '2026-06')).toBeGreaterThan(oct);
+    expect(derive.budgetSummary(b, '2026-12').monthlyNetIncome).toBe(dec);
+    // The cashflow does not shape the card's June and December a second time.
+    const rows = derive.budgetSummary(b, '2026-12').cashflowLast12;
+    expect(rows.find((r) => r.month === '2026-06')?.income).toBe(derive.netMonthlyFor(b, '2026-06'));
+    expect(rows.find((r) => r.month === '2026-10')?.income).toBe(oct);
+    // Yearly views use the card year's mean, so June and December do not inflate them.
+    const steady = { ...b, salaries: b.salaries?.filter((s) => s.effectiveDate <= '2026-01') };
+    const mean = Array.from({ length: 12 }, (_, i) => derive.netMonthlyFor(steady, `2026-${String(i + 1).padStart(2, '0')}`))
+      .reduce((s, v) => s + v, 0) / 12;
+    for (const m of ['2026-06', '2026-10', '2026-12']) expect(derive.projectionIncome(steady, m)).toBeCloseTo(mean, 0);
+    b.forecastAssumptions = undefined;
+    expect(derive.forecast(b, {}, '2026-06').scenario.savingsPct).toBe(derive.forecast(b, {}, '2026-10').scenario.savingsPct);
+    // A steady salary on the card is neither irregular nor short in a normal month.
+    const stats = derive.incomeStats(steady, '2026-12');
+    expect(stats.volatility).toBeLessThan(0.15);
+    expect(stats.typical).toBeCloseTo(oct, -1);
+  });
+
   it('salary & tax: a job change pays the old job\'s holiday pay at exit', () => {
     const b = fullFixture();
     b.region = 'no';
