@@ -18,16 +18,67 @@ const monthIndex = (key: string): number => {
 };
 
 /**
- * How many months a debt is still interest-free / payment-deferred, relative to
- * `nowMonthKey`. Lånekassen student loans sit at 0% interest with no payment
- * due while studying; during these months the payoff planner accrues no
- * interest and takes only a voluntary payment (`paidWhileDeferred`), so with
- * none the balance sits flat. 0 for debts with no deferment (or once it's in
- * the past / no `nowMonthKey`).
+ * How many months a debt is still interest-free, relative to `nowMonthKey`:
+ * the months before `interestFreeUntil`. 0 for a debt with no interest-free
+ * period, a revolving line, once the period is in the past, or with no
+ * `nowMonthKey`.
+ */
+function interestFreeMonths(debt: Debt, nowMonthKey?: string): number {
+  if (!debt.interestFreeUntil || debt.revolving || !nowMonthKey) return 0;
+  if (!/^\d{4}-\d{2}$/.test(debt.interestFreeUntil)) return 0;
+  return Math.max(0, monthIndex(debt.interestFreeUntil) - monthIndex(nowMonthKey));
+}
+
+/**
+ * How many months a debt's payment is still deferred. Only a student loan
+ * defers its payment during the interest-free period (Lånekassen: no payment
+ * due while studying); during these months the payoff planner takes only a
+ * voluntary payment (`paidWhileDeferred`), so with none the balance sits flat.
+ * Any other interest-free debt is paid as normal through its period.
  */
 function defermentMonths(debt: Debt, nowMonthKey?: string): number {
-  if (!debt.interestFreeUntil || !nowMonthKey) return 0;
-  return Math.max(0, monthIndex(debt.interestFreeUntil) - monthIndex(nowMonthKey));
+  return debt.type === 'student' ? interestFreeMonths(debt, nowMonthKey) : 0;
+}
+
+/** True while a student loan's payment is deferred (see `defermentMonths`). */
+export function paymentDeferred(debt: Debt, nowMonthKey: string): boolean {
+  return defermentMonths(debt, nowMonthKey) > 0;
+}
+
+export type DebtRateStatus = 'known' | 'unknown' | 'interestFree';
+
+/**
+ * What a debt's `rate` means this month: 'interestFree' while its interest-free
+ * period runs (then `rate` is the rate after the period), 'unknown' when the
+ * rate was never entered (`rateUnknown`), else 'known'. A revolving line is
+ * paid in full and charges no interest, so its rate counts as known.
+ */
+export function debtRateStatus(debt: Debt, nowMonthKey: string): DebtRateStatus {
+  if (debt.revolving) return 'known';
+  if (interestFreeMonths(debt, nowMonthKey) > 0) return 'interestFree';
+  return debt.rateUnknown ? 'unknown' : 'known';
+}
+
+/**
+ * The debts a payoff plan includes (a balance, not revolving) whose rate is
+ * not known (`rateUnknown`, also an unknown rate after an interest-free
+ * period). Their stored rate (usually 0) is a placeholder, so a plan that
+ * includes them has interest and payoff figures that are too low.
+ */
+export function unknownRateDebtIds(debts: readonly Debt[]): string[] {
+  return debts.filter(d => d.rateUnknown === true && !d.revolving && finite(d.balance) > EPS).map(d => d.id);
+}
+
+/** Months before the end of an interest-free period at which to warn. */
+export const INTEREST_FREE_WARN_MONTHS = 3;
+
+/**
+ * The months left of a debt's interest-free period when it ends within
+ * `INTEREST_FREE_WARN_MONTHS` (1 = interest starts next month), else null.
+ */
+export function interestFreeEndingSoon(debt: Debt, nowMonthKey: string): number | null {
+  const left = interestFreeMonths(debt, nowMonthKey);
+  return left > 0 && left <= INTEREST_FREE_WARN_MONTHS ? left : null;
 }
 
 export interface AmortizationResult {
@@ -153,15 +204,17 @@ function simulatePayoff(
   const deferredP = active.map(d => Math.max(0, finite((d as PaidDebt).paidWhileDeferred)));
   const interest = active.map(() => 0);
   const payoffMonth = active.map(() => 0);
-  // Months each debt is still interest-free / deferred (Lånekassen studielån):
-  // while `month < defer[i]` it accrues no interest, takes no rollover, and
-  // only its voluntary payment (`deferredP`) is in the budget, not its minimum;
-  // with none the balance sits flat. Without
-  // `stopWhenInfeasible`, a debt with no positive payment is a payment we don't
-  // know (often a fixed expense pays it): it is held flat the same way, for good,
-  // rather than compounding without bound.
+  // Months each debt's payment is still deferred (Lånekassen studielån):
+  // while `month < defer[i]` it takes no rollover, and only its voluntary
+  // payment (`deferredP`) is in the budget, not its minimum; with none the
+  // balance sits flat. Without `stopWhenInfeasible`, a debt with no positive
+  // payment is a payment we don't know (often a fixed expense pays it): it is
+  // held flat the same way, for good, rather than compounding without bound.
   const defer = active.map(d =>
     !stopWhenInfeasible && !(d.minPayment > 0) ? Infinity : defermentMonths(d, nowMonthKey));
+  // Months each debt accrues no interest: its interest-free period (any debt
+  // type), and at least its deferment, so a held-flat debt never compounds.
+  const free = active.map((d, i) => Math.max(defer[i], interestFreeMonths(d, nowMonthKey)));
 
   const order = active
     .map((_, i) => i)
@@ -192,10 +245,10 @@ function simulatePayoff(
       if (month < defer[i] && bal[i] > EPS) earmarked += Math.min(voluntary(i), bal[i]);
     }
 
-    // Accrue interest (deferred debts accrue nothing).
+    // Accrue interest (interest-free and deferred debts accrue nothing).
     let monthInterest = 0;
     for (let i = 0; i < bal.length; i++) {
-      if (bal[i] > EPS && month >= defer[i]) {
+      if (bal[i] > EPS && month >= free[i]) {
         const int = bal[i] * rate[i];
         bal[i] += int;
         interest[i] += int;

@@ -5,6 +5,8 @@ import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { calcEmergencyFundStatus } from '../../lib/calculations';
 import { essentialMonthlyExpenses } from '../../lib/fixedExpenseTotals';
+import { bufferSplit } from '../../lib/bufferEarmarks';
+import { currentMonthKey } from '../../lib/date';
 import { bufferBandFor } from '../../lib/profile';
 import { CHART } from '../../lib/chartColors';
 
@@ -20,12 +22,19 @@ export default function EmergencyFundGauge() {
   const { t, assets, fixedExpenses, profile } = useFinance();
   const reduced = useReducedMotion();
 
+  const nowKey = currentMonthKey();
   const ef = useMemo(
+    // Only the free part of the buffer: earmarks are set aside for known costs.
     () => {
       const band = bufferBandFor(profile);
-      return calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses), band.minMonths, band.targetMonths);
+      return calcEmergencyFundStatus(
+        bufferSplit(assets.bufferAccount, assets.bufferEarmarks, nowKey).free,
+        essentialMonthlyExpenses(fixedExpenses),
+        band.minMonths,
+        band.targetMonths,
+      );
     },
-    [assets.bufferAccount, fixedExpenses, profile],
+    [assets.bufferAccount, assets.bufferEarmarks, fixedExpenses, profile, nowKey],
   );
 
   const finite = Number.isFinite(ef.monthsCovered);

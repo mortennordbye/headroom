@@ -731,6 +731,14 @@ describe('budget tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
+  it('upsert_debt refuses an interestFreeUntil month outside 01-12', async () => {
+    const before = await getBlob();
+    await expect(call('upsert_debt', {
+      name: 'Sofa', type: 'consumer', balance: 1000, rate: 10, minPayment: 100, interestFreeUntil: '2027-13',
+    })).rejects.toThrow();
+    expect(await getBlob()).toEqual(before);
+  });
+
   it('allocation rows and month adjustments are listed by the read tools', async () => {
     await call('update_savings_allocation', { id: 'a2', destinationKind: 'bufferAccount' });
     await expect(call('set_savings_month_override', { month: '2098-13', amount: 0 })).rejects.toThrow();

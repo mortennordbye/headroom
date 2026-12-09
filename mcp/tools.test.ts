@@ -334,6 +334,81 @@ describe('derive (pure, no server)', () => {
     expect(goal.progressPct).toBe(20); // 120000 / 600000
   });
 
+  it('savings & goals: the emergency fund counts only the buffer not set aside', () => {
+    const b: ExportPayload = {
+      ...blob,
+      assets: {
+        ...blob.assets,
+        bufferEarmarks: [
+          { id: 'e1', label: 'Holiday-pay deduction', amount: 30000, until: '2027-06' },
+          { id: 'e2', label: 'Old tax bill', amount: 5000, until: '2026-05' }, // ended before MONTH
+        ],
+      },
+    };
+    const g = derive.savingsAndGoals(b, MONTH);
+    expect(g.bufferAccount).toBe(120000);
+    expect(g.bufferEarmarked).toBe(30000);
+    expect(g.bufferFree).toBe(90000);
+    expect(g.bufferEarmarks.map((e) => e.active)).toEqual([true, false]);
+    expect(g.emergencyFund.vsEssentialRunway.monthsCovered).toBeCloseTo(90000 / 15200, 4);
+    expect(g.emergencyFund.vsTotalFixed.monthsCovered).toBeCloseTo(90000 / 15350, 4);
+    // The goal on the buffer still tracks the whole balance.
+    expect(g.goals[0].current).toBe(120000);
+  });
+
+  it('debt: rateStatus, the interest-free warning and the paid-in-full balance', () => {
+    const b: ExportPayload = {
+      ...blob,
+      debts: [
+        { id: 'free', name: 'Sofa', type: 'consumer', balance: 20000, rate: 19.9, minPayment: 1000, interestFreeUntil: '2026-08' },
+        { id: 'unk', name: 'Loan', type: 'other', balance: 10000, rate: 0, minPayment: 500, rateUnknown: true },
+        { id: 'card', name: 'Card', type: 'credit_card', balance: 8000, rate: 0, minPayment: 0, revolving: true },
+      ],
+    };
+    const a = derive.debtAnalysis(b, 0, 'avalanche', MONTH);
+    expect(a.debts.find((d) => d.id === 'free')).toMatchObject({
+      rateStatus: 'interestFree', interestFreeUntil: '2026-08', interestFreeEndsInMonths: 2, monthlyPayment: 1000,
+    });
+    expect(a.debts.find((d) => d.id === 'unk')).toMatchObject({ rateStatus: 'unknown', interestFreeEndsInMonths: null });
+    expect(a.debts.find((d) => d.id === 'card')).toMatchObject({ rateStatus: 'known', revolving: true });
+    expect(a.totalBalance).toBe(38000);
+    expect(a.paidInFullBalance).toBe(8000);
+    // The card stays out of the plan: only the two others are paid down.
+    expect(a.baseline.balanceSeries[0].total).toBe(30000);
+    // Not a warning any more once the period is further out.
+    expect(derive.debtAnalysis(b, 0, 'avalanche', '2026-01').debts[0].interestFreeEndsInMonths).toBeNull();
+    // The stored rows carry the status too.
+    expect(derive.assetsAndDebts(b, MONTH).debts?.map((d) => d.rateStatus)).toEqual(['interestFree', 'unknown', 'known']);
+  });
+
+  it('debt: an unknown rate is flagged per debt and makes the plan partial', () => {
+    const debts: NonNullable<ExportPayload['debts']> = [
+      { id: 'known', name: 'Car', type: 'other', balance: 50000, rate: 8, minPayment: 2000 },
+      { id: 'unk', name: 'Loan', type: 'other', balance: 10000, rate: 0, minPayment: 500, rateUnknown: true },
+      // Interest-free now, the rate after the period not known.
+      { id: 'freeUnk', name: 'Sofa', type: 'consumer', balance: 20000, rate: 0, minPayment: 1000, interestFreeUntil: '2027-01', rateUnknown: true },
+      { id: 'card', name: 'Card', type: 'credit_card', balance: 8000, rate: 0, minPayment: 0, revolving: true, rateUnknown: true },
+    ];
+    const a = derive.debtAnalysis({ ...blob, debts }, 0, 'avalanche', MONTH);
+    expect(a.planPartial).toBe(true);
+    expect(a.debts.map((d) => [d.id, d.rateUnknown])).toEqual([
+      ['known', false], ['unk', true], ['freeUnk', true], ['card', false],
+    ]);
+    expect(a.debts.find((d) => d.id === 'freeUnk')?.rateStatus).toBe('interestFree');
+    // Only known rates (or an unknown rate on a paid-off or revolving debt): complete.
+    const complete = debts.map((d) => (d.id === 'unk' || d.id === 'freeUnk' ? { ...d, balance: 0 } : d));
+    expect(derive.debtAnalysis({ ...blob, debts: complete }, 0, 'avalanche', MONTH).planPartial).toBe(false);
+  });
+
+  it('recommendations: the buffer target counts only the buffer not set aside', () => {
+    const b: ExportPayload = {
+      ...blob,
+      assets: { ...blob.assets, bufferEarmarks: [{ id: 'e1', label: 'Holiday-pay deduction', amount: 30000, until: '2027-06' }] },
+    };
+    const r = derive.recommendations(b, MONTH).bufferTarget;
+    expect(r.monthsCovered).toBe(Math.round((90000 / 15200) * 10) / 10);
+  });
+
   it('savings & goals and recommendations: an unset risk profile keeps the 3 to 6 month band', () => {
     const unset = { ...blob, profile: { name: 'A' } } as ExportPayload;
     const medium = { ...blob, profile: { name: 'A', riskProfile: 'medium', incomeStability: 'stable' } } as ExportPayload;

@@ -31,6 +31,16 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);
   });
 
+  it('accepts assets.bufferEarmarks as absent or a list of well-formed rows', () => {
+    expect(isValidFinancePayload(blob({ bufferEarmarks: [] }))).toBe(true);
+    expect(isValidFinancePayload(blob({ bufferEarmarks: [{ id: 'e', label: 'Ferie', amount: 100, until: '2027-06' }] }))).toBe(true);
+    expect(isValidFinancePayload(blob({ bufferEarmarks: [{ id: 'e', label: 'Ferie', amount: 100 }] }))).toBe(true);
+    for (const bad of [
+      {}, [null], [{ id: 'e', label: 'x', amount: -1 }], [{ id: 'e', label: 'x', amount: '100' }],
+      [{ label: 'x', amount: 1 }], [{ id: 'e', label: 'x', amount: 1, until: '2027-13' }],
+    ]) expect(isValidFinancePayload(blob({ bufferEarmarks: bad }))).toBe(false);
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

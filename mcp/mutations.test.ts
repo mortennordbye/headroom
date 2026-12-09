@@ -30,6 +30,7 @@ import {
   upsertSavingsAccount,
   deleteSavingsAccount,
   upsertDebt,
+  setBufferEarmarks,
   deleteDebt,
   updateLoan,
   updateCurrentMortgage,
@@ -429,6 +430,54 @@ const cases: {
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd1', create: false, balance: 190000 }),
     assertChange: (b) => expect(b.debts?.find((d) => d.id === 'd1')).toMatchObject({ balance: 190000, interestFreeUntil: '2027-01' }),
+  },
+  {
+    name: 'upsert_debt (create with an unknown rate)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Loan', type: 'other', balance: 9000, minPayment: 500, rateUnknown: true }),
+    assertChange: (b) => expect(b.debts?.at(-1)).toEqual({
+      id: 'd-new', name: 'Loan', type: 'other', balance: 9000, rate: 0, minPayment: 500, rateUnknown: true,
+    }),
+  },
+  {
+    name: 'upsert_debt (create an interest-free consumer loan)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Sofa', type: 'consumer', balance: 20000, rate: 19.9, minPayment: 1000, interestFreeUntil: '2027-03' }),
+    assertChange: (b) => expect(b.debts?.at(-1)).toMatchObject({ rate: 19.9, interestFreeUntil: '2027-03' }),
+  },
+  {
+    name: 'upsert_debt (a saved rate clears the unknown mark)',
+    touched: ['debts'],
+    mutate: (b) => {
+      b.debts = b.debts!.map((d) => (d.id === 'd2' ? { ...d, rateUnknown: true } : d));
+      return upsertDebt(b, { id: 'd2', create: false, rate: 21 });
+    },
+    assertChange: (b) => {
+      const d = b.debts?.find((x) => x.id === 'd2');
+      expect(d?.rate).toBe(21);
+      expect(d && 'rateUnknown' in d).toBe(false);
+    },
+  },
+  {
+    name: 'upsert_debt (interestFreeUntil null ends the period)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd1', create: false, interestFreeUntil: null }),
+    assertChange: (b) => {
+      const d = b.debts?.find((x) => x.id === 'd1');
+      expect(d && 'interestFreeUntil' in d).toBe(false);
+      expect(d?.balance).toBe(200000);
+    },
+  },
+  {
+    name: 'set_buffer_earmarks',
+    touched: ['assets'],
+    mutate: (b) => setBufferEarmarks(b, { earmarks: [{ id: 'e1', label: 'Holiday pay', amount: 25000, until: '2027-06' }, { label: 'Car service', amount: 6000 }] }),
+    assertChange: (b) => {
+      expect(b.assets.bufferEarmarks?.[0]).toEqual({ id: 'e1', label: 'Holiday pay', amount: 25000, until: '2027-06' });
+      expect(b.assets.bufferEarmarks?.[1]).toMatchObject({ label: 'Car service', amount: 6000 });
+      expect(b.assets.bufferEarmarks?.[1].id).toEqual(expect.any(String));
+      expect(b.assets.bufferAccount).toBe(120000);
+    },
   },
   {
     name: 'delete_debt',
@@ -1243,7 +1292,7 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['upsert_savings_account (unknown id)', () => upsertSavingsAccount(fresh(), { id: 'nope', create: false, balance: 1 }), /no savings account/],
     ['delete_savings_account', () => deleteSavingsAccount(fresh(), { id: 'nope' }), /no savings account/],
     ['upsert_debt (create without type)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', balance: 1 }), /required/],
-    ['upsert_debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate and minPayment/],
+    ['upsert_debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate \(or rateUnknown: true\) and minPayment/],
     ['upsert_debt (unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, balance: 1 }), /no debt/],
     ['delete_debt', () => deleteDebt(fresh(), { id: 'nope' }), /no debt/],
     ['update_loan (no fields)', () => updateLoan(fresh(), {}), /no loan fields/],
@@ -1346,6 +1395,33 @@ describe('delete_transaction on a bank-imported row', () => {
     blob.deletedBankIds = ['eb-abc12345-1'];
     deleteTransaction(blob, { id: 'eb-abc12345-1' });
     expect(blob.deletedBankIds).toEqual(['eb-abc12345-1']);
+  });
+});
+
+describe('upsert_debt and the unknown-rate mark', () => {
+  const fresh = () => structuredClone(fullFixture());
+  it('rateUnknown: false on a debt without the mark reports no change', () => {
+    const b = fresh();
+    const before = structuredClone(b.debts);
+    expect(upsertDebt(b, { id: 'd1', create: false, rateUnknown: false })).toEqual([]);
+    expect(b.debts).toEqual(before);
+  });
+  it('rateUnknown: false next to another field reports only that field', () => {
+    const b = fresh();
+    const changes = upsertDebt(b, { id: 'd1', create: false, rateUnknown: false, balance: 1000 });
+    expect(changes.map((c) => c.field)).toEqual(['debts[d1].balance']);
+    const d1 = b.debts?.find((d) => d.id === 'd1');
+    expect(d1).toBeDefined();
+    expect(d1).not.toHaveProperty('rateUnknown');
+  });
+  it('rateUnknown: false on a marked debt removes the mark and reports it', () => {
+    const b = fresh();
+    b.debts = b.debts!.map((d) => (d.id === 'd1' ? { ...d, rateUnknown: true } : d));
+    const changes = upsertDebt(b, { id: 'd1', create: false, rateUnknown: false });
+    expect(changes).toEqual([expect.objectContaining({ field: 'debts[d1].rateUnknown' })]);
+    const d1 = b.debts?.find((d) => d.id === 'd1');
+    expect(d1).toBeDefined();
+    expect(d1).not.toHaveProperty('rateUnknown');
   });
 });
 

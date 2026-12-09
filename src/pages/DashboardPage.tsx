@@ -25,6 +25,7 @@ import { withTotalBand, BAND_DELTA_PP } from '../lib/scenarioBands';
 import { calcDebtBalanceByYear, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { essentialMonthlyExpenses } from '../lib/fixedExpenseTotals';
+import { bufferSplit } from '../lib/bufferEarmarks';
 import { bufferBandFor } from '../lib/profile';
 import { incomeChangeBuffer, retirementYearOf } from '../lib/riskAdvice';
 import { savingsBase } from '../lib/savingsRate';
@@ -160,8 +161,10 @@ const DashboardPage: React.FC = () => {
   // has to cover if income stops, and neither a subscription nor a savings
   // transfer survives that month. Passing the raw total also disagreed with
   // EmergencyFundGauge on this very page, which has always used the essentials.
+  // Only the free part counts: earmarks are set aside for known costs.
+  const buffer = bufferSplit(assets.bufferAccount, assets.bufferEarmarks, currentMonthKey());
   const bufferBand = bufferBandFor(profile); // the risk profile sets the months (unset = 3 to 6)
-  const emergencyFund = calcEmergencyFundStatus(assets.bufferAccount, essentialMonthlyExpenses(fixedExpenses), bufferBand.minMonths, bufferBand.targetMonths);
+  const emergencyFund = calcEmergencyFundStatus(buffer.free, essentialMonthlyExpenses(fixedExpenses), bufferBand.minMonths, bufferBand.targetMonths);
   const [bufferDialogOpen, setBufferDialogOpen] = useState(false);
   // Recommended contribution + the target to build toward: an existing buffer Goal
   // if set, else the band's minimum (3 months unless the risk profile says otherwise) (current buffer + its shortfall to that band).
@@ -172,7 +175,7 @@ const DashboardPage: React.FC = () => {
   // (variable-income band). Not reachable when the set-aside is more than the
   // month's surplus (income minus consumption, the savings pool).
   const incomeChange = incomeChangeBuffer({
-    jobs, bufferBalance: assets.bufferAccount, monthlyEssential: essentialMonthlyExpenses(fixedExpenses),
+    jobs, bufferBalance: buffer.free, monthlyEssential: essentialMonthlyExpenses(fixedExpenses),
     monthlySurplus: savingsBase(effectiveIncome, fixedExpenses), profile, monthKey: currentMonthKey(),
     retirementYear: retirementYearOf(pension),
   });
@@ -865,7 +868,10 @@ const DashboardPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="text-[11px] mt-2" style={{ color: 'var(--text-3)' }}>
-                  {formatCurrency(assets.bufferAccount)} · {t.dashboardPage.target} {emergencyFund.minMonths}–{emergencyFund.targetMonths} {t.common.moAbbr}
+                  {formatCurrency(buffer.free)} · {t.dashboardPage.target} {emergencyFund.minMonths}–{emergencyFund.targetMonths} {t.common.moAbbr}
+                  {buffer.earmarked > 0 && (
+                    <div>{t.dashboardPage.bufferEarmarked.replace('{amount}', formatCurrency(buffer.earmarked))}</div>
+                  )}
                 </div>
               )}
             </div>
