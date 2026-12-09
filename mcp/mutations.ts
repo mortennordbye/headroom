@@ -102,6 +102,7 @@ import { withNotifiedRate } from '../src/lib/notifiedRate';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
+import { parseAccountNumber } from '../src/lib/transfers';
 import {
   recordDepartedPaydowns,
   paydownStampOnSave,
@@ -1030,6 +1031,8 @@ export interface SavingFields {
   destinationKind?: SavingDestinationKind;
   savingsAccountId?: string;
   paused?: boolean;
+  /** The destination's account number (Norwegian or IBAN); null or '' clears it. */
+  accountNumber?: string | null;
 }
 
 /**
@@ -1088,6 +1091,14 @@ function buildSaving(
   setOpt(row, 'paused', paused || undefined);
   setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
   setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
+  if (args.accountNumber !== undefined) {
+    const accountNumber = args.accountNumber ? parseAccountNumber(args.accountNumber) : undefined;
+    if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)');
+    setOpt(row, 'accountNumber', accountNumber);
+  } else if (!sameDest) {
+    // The number belongs to the destination, as in the dialog: a new one starts blank.
+    setOpt(row, 'accountNumber', undefined);
+  }
   if (mode === 'amount') {
     row.amount = amount!;
   } else {

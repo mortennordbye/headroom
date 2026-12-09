@@ -53,6 +53,55 @@ export function normalizeAccountNumber(raw: string | undefined): string {
   return no ? no[1] : s;
 }
 
+const MOD11_WEIGHTS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+
+/** Whether 11 digits carry a valid Norwegian MOD11 control digit (all zeros pass MOD11 but are no account). */
+function validMod11(n: string): boolean {
+  if (/^0+$/.test(n)) return false;
+  const sum = MOD11_WEIGHTS.reduce((acc, w, i) => acc + w * Number(n[i]), 0);
+  const check = (11 - (sum % 11)) % 11;
+  return check !== 10 && check === Number(n[10]);
+}
+
+/** Whether an IBAN (already without spaces, upper-case) passes the ISO 13616 mod-97 check. */
+function validIbanChecksum(iban: string): boolean {
+  const moved = iban.slice(4) + iban.slice(0, 4);
+  let rest = 0;
+  for (const ch of moved) {
+    const digits = /\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55);
+    for (const d of digits) rest = (rest * 10 + Number(d)) % 97;
+  }
+  return rest === 1;
+}
+
+/**
+ * An account number typed by the user, in the form rows are compared on
+ * (`normalizeAccountNumber`), or null when it isn't a valid one. A Norwegian
+ * number ("1234.56.78903", "1234 56 78903") must pass MOD11; an IBAN must pass
+ * the mod-97 check, and a Norwegian IBAN also MOD11 (it comes back as its
+ * 11-digit BBAN). Checking here catches a typo when it is typed instead of
+ * silently never matching a row.
+ */
+export function parseAccountNumber(raw: string | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.replace(/[\s.-]/g, '').toUpperCase();
+  if (/^\d{11}$/.test(s)) return validMod11(s) ? s : null;
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(s) || !validIbanChecksum(s)) return null;
+  if (!s.startsWith('NO')) return s;
+  const bban = s.slice(4);
+  return /^\d{11}$/.test(bban) && validMod11(bban) ? bban : null;
+}
+
+/**
+ * 11 digits shown the Norwegian way ("1234.56.78903"), an IBAN in groups of
+ * four. Empty for a non-string, which an imported blob may hold.
+ */
+export function formatAccountNumber(n: string): string {
+  if (typeof n !== 'string') return '';
+  if (/^\d{11}$/.test(n)) return `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}`;
+  return /^[A-Z]{2}\d{2}/.test(n) ? n.replace(/(.{4})(?=.)/g, '$1 ') : n;
+}
+
 function withinWindow(a: DailyTransaction, b: DailyTransaction): boolean {
   const da = dayNumber(a.date);
   const db = dayNumber(b.date);

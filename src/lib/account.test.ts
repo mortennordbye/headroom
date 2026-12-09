@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { accountGroupLabel, accountGroupKey } from './account';
+import { accountGroupLabel, accountGroupKey, connectedAccountNamed } from './account';
 import type { DailyTransaction } from '../context/FinanceContext';
 
 function tx(overrides: Partial<DailyTransaction>): DailyTransaction {
@@ -30,5 +30,27 @@ describe('accountGroupKey', () => {
 
   it('returns null for manual rows with no connected account', () => {
     expect(accountGroupKey(tx({}), {})).toBeNull();
+  });
+});
+
+describe('connectedAccountNamed', () => {
+  // Fictitious numbers with a valid MOD11 control digit.
+  const rows = [
+    tx({ id: 'a', account: 'k1', accountName: 'Sparekonto', accountNumber: '1234.56.78903' }),
+    tx({ id: 'b', account: 'k1', accountName: 'Sparekonto', accountNumber: '12345678903' }),
+    tx({ id: 'c', account: 'k2', accountName: 'Brukskonto', accountNumber: '97100512347' }),
+    tx({ id: 'd', account: 'k3', accountName: 'Feil', accountNumber: '12345678901' }),
+  ];
+
+  it('finds the account by its name, case and spacing ignored', () => {
+    expect(connectedAccountNamed(rows, {}, ' sparekonto ')).toEqual({ label: 'Sparekonto', accountNumber: '12345678903' });
+    expect(connectedAccountNamed(rows, { k2: 'Ferie konto' }, 'Ferie  Konto')).toEqual({ label: 'Ferie konto', accountNumber: '97100512347' });
+  });
+
+  it('gives null for no match, an invalid number, or a name on two accounts', () => {
+    expect(connectedAccountNamed(rows, {}, 'Buffer')).toBeNull();
+    expect(connectedAccountNamed(rows, {}, 'Feil')).toBeNull();
+    expect(connectedAccountNamed(rows, {}, '')).toBeNull();
+    expect(connectedAccountNamed(rows, { k1: 'Felles', k2: 'Felles' }, 'Felles')).toBeNull();
   });
 });

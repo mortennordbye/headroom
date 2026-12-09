@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findInternalTransferIds, normalizeAccountNumber } from './transfers';
+import { findInternalTransferIds, formatAccountNumber, normalizeAccountNumber, parseAccountNumber } from './transfers';
 import type { DailyTransaction } from '../context/FinanceContext';
 
 const tx = (o: Partial<DailyTransaction>): DailyTransaction => ({
@@ -61,6 +61,44 @@ describe('findInternalTransferIds', () => {
 // Fictitious account numbers (not real accounts).
 const OWN_A = '11112233333';
 const OWN_B = '44445566666';
+
+describe('parseAccountNumber', () => {
+  it('accepts the usual spellings of a valid number and returns its 11 digits', () => {
+    for (const raw of ['12345678903', '1234.56.78903', '1234 56 78903', ' 1234-56-78903 ', 'NO71 1234 5678 903', 'no7112345678903']) {
+      expect(parseAccountNumber(raw), raw).toBe('12345678903');
+    }
+  });
+
+  it('accepts a foreign IBAN that passes the mod-97 check, as one string', () => {
+    expect(parseAccountNumber('SE45 5000 0000 0583 9825 7466')).toBe('SE4550000000058398257466');
+    expect(parseAccountNumber('de89 3704 0044 0532 0130 00')).toBe('DE89370400440532013000');
+  });
+
+  it('rejects a wrong control digit, wrong IBAN check digits, a wrong length and anything else', () => {
+    for (const raw of [
+      '12345678901', '1234567890', '123456789030', 'abcd.ef.ghijk', '', undefined,
+      'NO93 1234 5678 903', // IBAN check digits wrong
+      'NO28 1234 5678 901', // IBAN check digits right, but the BBAN fails MOD11
+      'SE46 5000 0000 0583 9825 7466', 'DE89370400440532013001',
+    ]) {
+      expect(parseAccountNumber(raw), String(raw)).toBeNull();
+    }
+  });
+
+  it('formats 11 digits the Norwegian way and an IBAN in groups of four', () => {
+    expect(formatAccountNumber('12345678903')).toBe('1234.56.78903');
+    expect(formatAccountNumber('SE4550000000058398257466')).toBe('SE45 5000 0000 0583 9825 7466');
+  });
+
+  it('formats a non-string from an imported blob as empty, without throwing', () => {
+    expect(formatAccountNumber(12345678903 as unknown as string)).toBe('');
+    expect(formatAccountNumber(null as unknown as string)).toBe('');
+  });
+
+  it('rejects the all-zero number, which passes MOD11', () => {
+    for (const raw of ['00000000000', '0000.00.00000', 'NO1300000000000']) expect(parseAccountNumber(raw), raw).toBeNull();
+  });
+});
 
 describe('normalizeAccountNumber', () => {
   it('reduces a Norwegian IBAN to its 11-digit BBAN', () => {
