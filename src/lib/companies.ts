@@ -272,3 +272,63 @@ export function readCompaniesSummary(v: unknown): CompaniesSummary {
   const n = (x: unknown) => { const k = coerceNumber(x); return k === undefined ? 0 : Math.min(KR_MAX, Math.max(-KR_MAX, k)); };
   return { value: n(v.value), wealthShares: Math.max(0, n(v.wealthShares)), wealthOther: Math.max(0, n(v.wealthOther)) };
 }
+
+/** The ownership lines into one company. */
+export function ownersOf(state: CompaniesState, companyId: string): OwnershipLink[] {
+  return state.links.filter((l) => l.company === companyId);
+}
+
+/**
+ * Who may get a new ownership line into `companyId`: the user, another
+ * company that is not an ENK and that the company does not already own
+ * (directly or through others), and other owners. Existing owners are left
+ * out. An ENK takes no new owners.
+ */
+export function possibleOwners(state: CompaniesState, companyId: string): string[] {
+  const target = state.companies.find((c) => c.id === companyId);
+  if (!target || target.form === 'ENK') return [];
+  const taken = new Set(ownersOf(state, companyId).map((l) => l.owner));
+  const out: string[] = [];
+  if (!taken.has(ME_ID)) out.push(ME_ID);
+  for (const c of state.companies) {
+    if (c.id === companyId || c.form === 'ENK' || taken.has(c.id)) continue;
+    if (reaches(state.links, companyId, c.id)) continue;
+    out.push(c.id);
+  }
+  for (const o of state.others) if (!taken.has(o.id)) out.push(o.id);
+  return out;
+}
+
+/** Add or change the line `owner` → `company`. A line the rules refuse is dropped. */
+export function setOwnership(state: CompaniesState, owner: string, company: string, pct: number): CompaniesState {
+  const exists = state.links.some((l) => l.owner === owner && l.company === company);
+  const links = exists
+    ? state.links.map((l) => (l.owner === owner && l.company === company ? { ...l, pct } : l))
+    : [...state.links, { owner, company, pct }];
+  return sanitizeCompanies({ ...state, links });
+}
+
+/** Remove the line `owner` → `company`. */
+export function removeOwnership(state: CompaniesState, owner: string, company: string): CompaniesState {
+  return sanitizeCompanies({ ...state, links: state.links.filter((l) => !(l.owner === owner && l.company === company)) });
+}
+
+/** Change one company. A change of form to ENK drops its other owners and what it owns. */
+export function updateCompany(state: CompaniesState, id: string, patch: Partial<Omit<Company, 'id'>>): CompaniesState {
+  return sanitizeCompanies({ ...state, companies: state.companies.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
+}
+
+/** Remove a company or another owner, and every line to or from it. */
+export function removeBox(state: CompaniesState, id: string): CompaniesState {
+  return sanitizeCompanies({
+    ...state,
+    companies: state.companies.filter((c) => c.id !== id),
+    others: state.others.filter((o) => o.id !== id),
+    links: state.links.filter((l) => l.owner !== id && l.company !== id),
+  });
+}
+
+/** The company form for a Brønnøysund organisasjonsform code. */
+export function formFromBrreg(code: string): CompanyForm {
+  return code === 'AS' ? 'AS' : code === 'ENK' ? 'ENK' : 'other';
+}

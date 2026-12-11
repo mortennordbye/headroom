@@ -4,7 +4,7 @@ import { AlertTriangle, Check } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { calcCompany, NEUTRAL_LEVERS, type CompanyContext, type CompanyModel } from '../lib/companyCost';
 import {
-  accountsResaleSharePct, accountsWarnings, compareWithAccounts, parseBrregResponse, ACCOUNTS_MATCH_TOLERANCE,
+  accountsResaleSharePct, accountsWarnings, compareWithAccounts, fetchBrreg, ACCOUNTS_MATCH_TOLERANCE,
   type AccountsWarning, type BrregLookup,
 } from '../lib/companyAccounts';
 import { accountsStatus, fitModelToAccounts, type CalibrateFailure, type CalibrateMove } from '../lib/companyCalibrate';
@@ -76,13 +76,7 @@ export function CompanyAccountsCard({
     setBusy(true);
     setNotice(null);
     setFitError(null);
-    let lookup: BrregLookup;
-    try {
-      const res = await fetch(`/api/brreg/${encodeURIComponent(orgnr)}`);
-      lookup = parseBrregResponse(res.status, await res.json().catch(() => null), orgnr);
-    } catch {
-      lookup = { kind: 'unavailable' };
-    }
+    const lookup = await fetchBrreg(orgnr);
     setBusy(false);
     if (lookup.kind === 'accounts') {
       const accounts = lookup.accounts;

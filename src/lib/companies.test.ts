@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeCompanies, summarizeCompanies, directHoldings, companyValue, overOwned, ownedPct, readCompaniesSummary,
+  possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownersOf, formFromBrreg,
   ME_ID, EMPTY_COMPANIES, MAX_COMPANIES, type CompaniesState, type Company,
 } from './companies';
 
@@ -167,5 +168,51 @@ describe('readCompaniesSummary', () => {
     expect(readCompaniesSummary({ value: 10, wealthShares: 20, wealthOther: 30 })).toEqual({ value: 10, wealthShares: 20, wealthOther: 30 });
     expect(readCompaniesSummary(undefined)).toEqual({ value: 0, wealthShares: 0, wealthOther: 0 });
     expect(readCompaniesSummary({ value: 'x', wealthShares: -5 })).toEqual({ value: 0, wealthShares: 0, wealthOther: 0 });
+  });
+});
+
+describe('editing helpers', () => {
+  it('lists who may own a company, leaving out loops, ENK and existing owners', () => {
+    // drift is owned by hold; hold may not get drift as an owner (loop), enk never owns.
+    expect(possibleOwners(sample, 'hold')).toEqual(['other']);
+    expect(possibleOwners(sample, 'drift')).toEqual([ME_ID, 'eiend', 'other']);
+    expect(possibleOwners(sample, 'enk')).toEqual([]);
+  });
+
+  it('adds, changes and removes an ownership line', () => {
+    let s = setOwnership(sample, 'other', 'drift', 20);
+    expect(ownersOf(s, 'drift')).toEqual([{ owner: 'hold', company: 'drift', pct: 100 }, { owner: 'other', company: 'drift', pct: 20 }]);
+    s = setOwnership(s, 'hold', 'drift', 80);
+    expect(ownersOf(s, 'drift').map((l) => l.pct)).toEqual([80, 20]);
+    s = removeOwnership(s, 'other', 'drift');
+    expect(ownersOf(s, 'drift')).toEqual([{ owner: 'hold', company: 'drift', pct: 80 }]);
+  });
+
+  it('refuses a line that makes a loop', () => {
+    expect(setOwnership(sample, 'drift', 'hold', 10)).toEqual(sample);
+  });
+
+  it('turns a company into an ENK owned only by the user', () => {
+    const s = updateCompany(sample, 'eiend', { form: 'ENK' });
+    expect(ownersOf(s, 'eiend')).toEqual([{ owner: ME_ID, company: 'eiend', pct: 100 }]);
+  });
+
+  it('removes a box and every line to and from it', () => {
+    const s = removeBox(sample, 'hold');
+    expect(s.companies.map((c) => c.id)).toEqual(['drift', 'eiend', 'enk']);
+    expect(s.links).toEqual([
+      { owner: 'other', company: 'eiend', pct: 50 },
+      { owner: ME_ID, company: 'enk', pct: 100 },
+    ]);
+    expect(removeBox(sample, 'other').others).toEqual([]);
+  });
+});
+
+describe('formFromBrreg', () => {
+  it('maps the register codes', () => {
+    expect(formFromBrreg('AS')).toBe('AS');
+    expect(formFromBrreg('ENK')).toBe('ENK');
+    expect(formFromBrreg('ASA')).toBe('other');
+    expect(formFromBrreg('')).toBe('other');
   });
 });

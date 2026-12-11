@@ -30,11 +30,12 @@ const pages = [
   lazyPage(() => import('./pages/BoligPage')),
   lazyPage(() => import('./pages/ForecastPage')),
   lazyPage(() => import('./pages/PensionPage')),
+  lazyPage(() => import('./pages/CompaniesPage')),
   lazyPage(() => import('./pages/EmployerCostPage')),
   lazyPage(() => import('./pages/YearReviewPage')),
   lazyPage(() => import('./pages/SettingsPage')),
 ];
-const [DashboardPage, BudgetPage, AssetPage, SalaryPage, BoligPage, ForecastPage, PensionPage, EmployerCostPage, YearReviewPage, SettingsPage] =
+const [DashboardPage, BudgetPage, AssetPage, SalaryPage, BoligPage, ForecastPage, PensionPage, CompaniesPage, EmployerCostPage, YearReviewPage, SettingsPage] =
   pages.map(p => p.Page);
 
 // Warm every route once the app is idle, one chunk per idle slot, so the first
@@ -86,6 +87,7 @@ function App() {
                 <Route path="salary" element={<SalaryPage />} />
                 <Route path="forecast" element={<ForecastPage />} />
                 <Route path="pension" element={<PensionPage />} />
+                <Route path="companies" element={<CompaniesPage />} />
                 <Route path="employer-cost" element={<EmployerCostPage />} />
                 <Route path="year" element={<YearReviewPage />} />
                 <Route path="settings" element={<SettingsPage />} />
