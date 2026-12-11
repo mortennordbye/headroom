@@ -218,6 +218,12 @@ export function ownedPct(state: CompaniesState, companyId: string): number {
   return state.links.filter((l) => l.company === companyId).reduce((s, l) => s + l.pct, 0);
 }
 
+/** The share of a company no owner holds yet, % (0 when fully owned or over). A new owner line gets this. */
+export function freePct(state: CompaniesState, companyId: string): number {
+  const free = 100 - ownedPct(state, companyId);
+  return free > 1e-9 ? Math.round(free * 100) / 100 : 0;
+}
+
 /** Companies whose owners hold more than 100 % in total. */
 export function overOwned(state: CompaniesState): string[] {
   return state.companies.filter((c) => ownedPct(state, c.id) > 100 + 1e-9).map((c) => c.id);
@@ -331,4 +337,74 @@ export function removeBox(state: CompaniesState, id: string): CompaniesState {
 /** The company form for a Brønnøysund organisasjonsform code. */
 export function formFromBrreg(code: string): CompanyForm {
   return code === 'AS' ? 'AS' : code === 'ENK' ? 'ENK' : 'other';
+}
+
+export const BOARD_COL = 230;
+export const BOARD_ROW = 150;
+
+/**
+ * A tidy board layout: the user on top, each company one row below its
+ * lowest owner, and another owner one row above the highest company it
+ * owns. Rows are centred on x = 0, in list order.
+ */
+export function autoLayout(state: CompaniesState): Record<string, BoardPos> {
+  const depth = new Map<string, number>();
+  const companyDepth = (id: string, seen = new Set<string>()): number => {
+    const known = depth.get(id);
+    if (known !== undefined) return known;
+    if (seen.has(id)) return 1; // a loop the sanitizer would have dropped; stay finite
+    seen.add(id);
+    let d = 1;
+    for (const l of ownersOf(state, id)) {
+      if (state.companies.some((c) => c.id === l.owner)) d = Math.max(d, companyDepth(l.owner, seen) + 1);
+    }
+    depth.set(id, d);
+    return d;
+  };
+  const rows = new Map<number, string[]>();
+  const put = (row: number, id: string) => rows.set(row, [...(rows.get(row) ?? []), id]);
+  put(0, ME_ID);
+  for (const c of state.companies) put(companyDepth(c.id), c.id);
+  for (const o of state.others) {
+    const owned = state.links.filter((l) => l.owner === o.id).map((l) => companyDepth(l.company));
+    put(owned.length ? Math.max(0, Math.min(...owned) - 1) : 0, o.id);
+  }
+  const out: Record<string, BoardPos> = {};
+  for (const [row, ids] of rows) {
+    ids.forEach((id, i) => { out[id] = { x: (i - (ids.length - 1) / 2) * BOARD_COL, y: row * BOARD_ROW }; });
+  }
+  return out;
+}
+
+/**
+ * Every box's place: the saved one, else the auto layout's, moved right one
+ * column at a time until it no longer covers a box already placed.
+ */
+export function boardPositions(state: CompaniesState): Record<string, BoardPos> {
+  const auto = autoLayout(state);
+  const boxes: { id: string; pos?: BoardPos }[] = [
+    { id: ME_ID, pos: state.mePos }, ...state.companies, ...state.others,
+  ];
+  const out: Record<string, BoardPos> = {};
+  const placed: BoardPos[] = [];
+  const covers = (p: BoardPos) => placed.some((q) => Math.abs(q.x - p.x) < BOARD_COL * 0.9 && Math.abs(q.y - p.y) < BOARD_ROW * 0.6);
+  for (const b of boxes) if (b.pos) { out[b.id] = b.pos; placed.push(b.pos); }
+  for (const b of boxes) {
+    if (b.pos) continue;
+    const p = { ...auto[b.id] };
+    for (let i = 0; i < MAX_COMPANIES + MAX_OTHER_OWNERS + 1 && covers(p); i++) p.x += BOARD_COL;
+    out[b.id] = p;
+    placed.push(p);
+  }
+  return out;
+}
+
+/** Save positions for the boxes named in `pos` (the user's box under ME_ID). */
+export function placeBoxes(state: CompaniesState, pos: Record<string, BoardPos>): CompaniesState {
+  return sanitizeCompanies({
+    ...state,
+    mePos: pos[ME_ID] ?? state.mePos,
+    companies: state.companies.map((c) => (pos[c.id] ? { ...c, pos: pos[c.id] } : c)),
+    others: state.others.map((o) => (pos[o.id] ? { ...o, pos: pos[o.id] } : o)),
+  });
 }
