@@ -211,6 +211,19 @@ describe('projectForecast', () => {
       expect(rows[1].netWorth).toBe(3070000);
       expect(rows[1].financial).toBe(2370000);  // the tax leaves the financial pot
     });
+
+    it('moves a planned dividend out of the companies into the financial assets, after tax', () => {
+      const start = noInputs.startYear;
+      const rows = projectForecast({
+        ...noInputs, startShares: 0,
+        companies: { value: 700000, wealthShares: 625000, wealthOther: 0 },
+        dividends: { [start]: { gross: 100000, net: 62160 }, [start + 2]: { gross: 50000, net: 31080 } },
+      }, noTaxDrift);
+      expect(rows[0].netWorth).toBe(700000);           // today: no dividend yet
+      expect(rows[1].financial).toBe(62160);           // this year's dividend counts in year 1
+      expect(rows[1].netWorth).toBe(662160);           // 700 000 − 100 000 + 62 160
+      expect(rows[2].netWorth).toBe(662160 - 50000 + 31080);
+    });
   });
 });
 

@@ -64,3 +64,37 @@ test('companies: add, fetch, ENK and save', async ({ page, request }) => {
     links: [{ owner: 'me', pct: 100 }],
   });
 });
+
+// Formue → Selskaper → Utbytte: plan a dividend from the user's own AS and see
+// it taxed as a personal dividend after the shielding deduction.
+test('companies: plan a dividend', async ({ page, request }) => {
+  const blob = seedBlob();
+  blob.companies = {
+    companies: [{ id: 'co-a', name: 'Eksempel AS', form: 'AS', role: 'other', equity: 500_000 }],
+    others: [],
+    links: [{ owner: 'me', company: 'co-a', pct: 100 }],
+  };
+  await putBlob(request, blob);
+
+  await page.goto('/companies');
+  await page.getByRole('tab', { name: 'Utbytte' }).click();
+  const amount = page.getByLabel('Utbytte fra hele selskapet');
+  await amount.fill('100000');
+  await amount.blur();
+  const month = page.getByLabel('Utbetales');
+  await month.fill('2030-06');
+  await month.blur();
+  const shielding = page.getByLabel('Ditt skjermingsfradrag');
+  await shielding.fill('10000');
+  await shielding.blur();
+  await page.getByRole('radio', { name: '2030' }).click();
+
+  await expect(page.getByText(/^Utbytteskatt 37,84 % etter skjermingsfradrag$/)).toBeVisible();
+  // (100 000 − 10 000) × 37,84 % = 34 056
+  await expect(page.getByText(/^skatt 34\s056,00\skr$/)).toBeVisible();
+
+  await expect.poll(async () => {
+    const { blob: saved } = await getBlob(request);
+    return saved.companies;
+  }).toMatchObject({ companies: [{ dividend: 100_000, dividendMonth: '2030-06', shielding: 10_000 }] });
+});

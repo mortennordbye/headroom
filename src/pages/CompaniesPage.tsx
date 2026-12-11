@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, LayoutGrid, List, Network, Trash2, User, Workflow } from 'lucide-react';
+import { Building2, Coins, LayoutGrid, List, Network, Trash2, User, Workflow } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   ME_ID, MAX_COMPANIES, MAX_OTHER_OWNERS, autoLayout, placeBoxes, directHoldings, summarizeCompanies, companyValue, ownersOf, removeBox, sanitizeCompanies,
@@ -14,6 +14,7 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Badge, IconButton } from '../components/companyPieces';
 import { CompanyPanel } from '../components/CompanyPanel';
+import { CompanyDividends } from '../components/CompanyDividends';
 
 const newId = () => crypto.randomUUID();
 const CompanyBoard = lazy(() => import('../components/CompanyBoard'));
@@ -41,6 +42,7 @@ const CompaniesPage: React.FC = () => {
   const c = t.companiesPage;
   const [picked, setPicked] = useState<string | null>(null);
   const [view, setView] = useState<'board' | 'list'>('board');
+  const [hubTab, setHubTab] = useState<'structure' | 'dividends'>('structure');
   const selected = state.companies.find((x) => x.id === picked) ?? state.companies[0];
 
   const summary = useMemo(() => summarizeCompanies(state), [state]);
@@ -79,6 +81,18 @@ const CompaniesPage: React.FC = () => {
 
   return (
     <div className="space-y-6 md:space-y-7">
+      {/* Selskaper hub: the structure, and the dividends through it */}
+      <SegmentedControl
+        role="tablist"
+        ariaLabel={c.hubLabel}
+        value={hubTab}
+        onChange={setHubTab}
+        items={[
+          { value: 'structure', label: c.hubStructure, icon: <Network size={14} strokeWidth={1.75} /> },
+          { value: 'dividends', label: c.hubDividends, icon: <Coins size={14} strokeWidth={1.75} /> },
+        ]}
+      />
+
       <header className="max-w-4xl">
         <div className="text-[12px] uppercase tracking-[0.16em] font-semibold mb-3" style={{ color: 'var(--accent)' }}>
           {c.kicker}
@@ -102,6 +116,9 @@ const CompaniesPage: React.FC = () => {
         <SummaryTile label={c.tileCount} value={String(state.companies.length)} sub={countSub || undefined} />
       </div>
 
+      {hubTab === 'dividends' ? (
+        <CompanyDividends state={state} setState={setCompanies} nameOf={nameOf} />
+      ) : (
       <Card padding="md">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <SectionLabel icon={<Network />}>{c.structure}</SectionLabel>
@@ -218,6 +235,7 @@ const CompaniesPage: React.FC = () => {
           </div>
         )}
       </Card>
+      )}
     </div>
   );
 };

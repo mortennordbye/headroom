@@ -21,6 +21,8 @@ export interface NetIncomeInput {
   overtime: OvertimeEntry[];
   taxCard: unknown;
   feriepengesatsPct: number;
+  /** Planned dividends to the user after tax, kr by month (`dividendNetByMonth`). Unset: none. */
+  dividends?: Record<string, number>;
 }
 
 /**
@@ -30,6 +32,15 @@ export interface NetIncomeInput {
  * (`derivedNetMonthlyFor`) and the MCP (`netMonthlyFor`) both use.
  */
 export function netMonthlyIncome(i: NetIncomeInput, mKey: string): number {
+  // A planned dividend from the user's companies lands, after tax, in the month it is paid.
+  return recurringNetMonthlyIncome(i, mKey) + (i.dividends?.[mKey] ?? 0);
+}
+
+/**
+ * `netMonthlyIncome` without a planned dividend: the income a yearly view (one
+ * month × 12) uses, so a one-time dividend is not counted twelve times.
+ */
+export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): number {
   if (i.salaries.length === 0) return i.income;
   const gross = (k: string) => activeJobBreakdown(i.salaries, i.jobs, k).reduce((sum, c) => sum + c.gross, 0);
   const totalAnnual = gross(mKey);
