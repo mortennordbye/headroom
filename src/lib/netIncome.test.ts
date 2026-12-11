@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from './netIncome';
+import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, type NetIncomeInput } from './netIncome';
 import { taxCardYearMonths } from './taxCardYear';
 import { feriepengerMonthlyNet, holidayPayYear } from './feriepenger';
 import { jobGrossFor } from './salary';
@@ -168,5 +168,30 @@ describe('estimatedMonthIncome', () => {
   it('leaves every month flat without a seasonal model, and ignores a card in another region', () => {
     expect(estimatedMonthIncome(netFor, null, 'no', null)('2026-06')).toBe(40006);
     expect(estimatedMonthIncome(netFor, card, 'generic', null)('2026-06')).toBe(40006);
+  });
+});
+
+describe('netMonthlyIncome with a planned dividend', () => {
+  it('adds the dividend after tax in its month only', () => {
+    const card: TaxCard = { kind: 'percent', pct: 38, year: 2026 };
+    const i = input(oneSalary, oneJob, card);
+    const withDividend = { ...i, dividends: { '2026-06': 250_000 } };
+    expect(netMonthlyIncome(withDividend, '2026-06')).toBe(netMonthlyIncome(i, '2026-06') + 250_000);
+    expect(netMonthlyIncome(withDividend, '2026-07')).toBe(netMonthlyIncome(i, '2026-07'));
+    expect(recurringNetMonthlyIncome(withDividend, '2026-06')).toBe(netMonthlyIncome(i, '2026-06'));
+    // Also without a salary: the static income plus the dividend.
+    expect(netMonthlyIncome({ ...withDividend, salaries: [], income: 30_000 }, '2026-06')).toBe(280_000);
+  });
+});
+
+describe('estimatedMonthIncome with a planned dividend', () => {
+  it('shapes the month without the dividend, then adds it back', () => {
+    const seasonal = { grossAnnual: 600_000, feriepengesatsPct: 12 };
+    const flat = (_: string) => 40_000;
+    const withDividend = (m: string) => 40_000 + (m === '2026-12' ? 250_000 : 0);
+    const plain = estimatedMonthIncome(flat, undefined, 'no', seasonal);
+    const est = estimatedMonthIncome(withDividend, undefined, 'no', seasonal, { '2026-12': 250_000 });
+    expect(est('2026-12')).toBe(plain('2026-12') + 250_000);
+    expect(est('2026-05')).toBe(plain('2026-05'));
   });
 });

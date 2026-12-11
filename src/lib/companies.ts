@@ -46,6 +46,12 @@ export interface Company {
   taxValue?: number;
   /** The user's own estimate of the whole company's value, kr; replaces egenkapital. */
   value?: number;
+  /** A planned dividend from the whole company, kr, paid in `dividendMonth`. Not for an ENK. */
+  dividend?: number;
+  /** The month (YYYY-MM) the planned dividend is paid. */
+  dividendMonth?: string;
+  /** The user's skjermingsfradrag on their own shares in this company for the dividend's year, kr. */
+  shielding?: number;
   pos?: BoardPos;
 }
 
@@ -135,6 +141,11 @@ function sanitizeCompany(v: unknown, used: Set<string>): Company | null {
   if (year !== undefined && Number.isInteger(year) && year >= 1900 && year <= 2100) c.accountsYear = year;
   const taxValue = kr(v.taxValue, 0); if (taxValue !== undefined) c.taxValue = taxValue;
   const value = kr(v.value, 0); if (value !== undefined) c.value = value;
+  if (c.form !== 'ENK') {
+    const dividend = kr(v.dividend, 0); if (dividend !== undefined) c.dividend = dividend;
+    if (typeof v.dividendMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.dividendMonth)) c.dividendMonth = v.dividendMonth;
+    const shielding = kr(v.shielding, 0); if (shielding !== undefined) c.shielding = shielding;
+  }
   const p = pos(v.pos); if (p) c.pos = p;
   return c;
 }

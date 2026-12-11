@@ -275,3 +275,22 @@ describe('withCompaniesSummary', () => {
     expect(withCompaniesSummary(a, EMPTY_COMPANIES)).toBe(a);
   });
 });
+
+describe('sanitizeCompanies dividend fields', () => {
+  it('keeps a valid dividend plan and drops it on an ENK or with a bad month', () => {
+    const s = sanitizeCompanies({
+      companies: [
+        { id: 'a', name: 'A', form: 'AS', role: 'other', dividend: 100, dividendMonth: '2027-06', shielding: 5 },
+        { id: 'e', name: 'E', form: 'ENK', role: 'other', dividend: 100, dividendMonth: '2027-06', shielding: 5 },
+        { id: 'b', name: 'B', form: 'AS', role: 'other', dividend: -1, dividendMonth: '2027-6' },
+      ],
+      others: [], links: [],
+    });
+    expect(s.companies[0]).toMatchObject({ dividend: 100, dividendMonth: '2027-06', shielding: 5 });
+    for (const c of s.companies.slice(1)) {
+      expect(c.dividendMonth).toBeUndefined();
+      expect(c.shielding).toBeUndefined();
+    }
+    expect(s.companies[1].dividend).toBeUndefined();
+  });
+});

@@ -8,7 +8,7 @@ import { getData } from '../client';
 import { jsonResult, errorResult } from '../util';
 import {
   COMPANY_FORMS, COMPANY_ROLES, ownedCompaniesView, upsertOwnedCompany, deleteOwnedCompany,
-  upsertCompanyOwner, deleteCompanyOwner, setCompanyOwnership, removeCompanyOwnership,
+  upsertCompanyOwner, deleteCompanyOwner, setCompanyOwnership, removeCompanyOwnership, companyDividendsView,
 } from '../companies';
 import type { CompanyForm, CompanyRole } from '../../src/lib/companies';
 import { run } from './write';
@@ -42,6 +42,27 @@ export function registerCompaniesTools(server: McpServer) {
   );
 
   server.registerTool(
+    'get_company_dividends',
+    {
+      title: 'Planned dividends through the companies',
+      description:
+        'The planned dividends paid in a year (default this year), step by step: payer, receiver, share, amount and the tax rule. ' +
+        'group: tax free, the receiving company owns more than 90 % (same tax group). threePct: 3 % of the dividend is taxed at the corporate rate (fritaksmetoden). ' +
+        'person: to the user, (amount − skjermingsfradrag) × the personal dividend rate. other: to another owner, not the user\'s tax. ' +
+        'Also the user\'s net, what stays in each company, and the tax put off by owning through a holding. Plan dividends with upsert_owned_company (dividend, dividendMonth, shielding).',
+      inputSchema: { year: z.number().int().min(2000).max(2100).optional() },
+      annotations: { title: 'Planned dividends', readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ year }) => {
+      try {
+        return jsonResult(companyDividendsView((await getData()).blob, year ?? new Date().getFullYear()));
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
     'upsert_owned_company',
     {
       title: 'Create or update an owned company',
@@ -60,6 +81,9 @@ export function registerCompaniesTools(server: McpServer) {
         accountsYear: z.number().int().min(1900).max(2100).nullable().optional().describe('The year equity and annualResult are from.'),
         taxValue: z.number().min(0).nullable().optional().describe('Skattemessig formuesverdi of the whole company per 1 January, kr.'),
         value: z.number().min(0).nullable().optional().describe('The user\'s own estimate of the whole company\'s value, kr.'),
+        dividend: z.number().min(0).nullable().optional().describe('Planned dividend from the whole company, kr (not for an ENK). Needs dividendMonth to count.'),
+        dividendMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional().describe('The month the planned dividend is paid, YYYY-MM. The user\'s part, after tax, is added to that month\'s budget income.'),
+        shielding: z.number().min(0).nullable().optional().describe('The user\'s skjermingsfradrag on their own shares in this company for the dividend\'s year, kr.'),
         ownedByMePct: pct.optional().describe('The user\'s own share, %.'),
       },
       annotations: { title: 'Create or update an owned company', ...readWrite, destructiveHint: true, idempotentHint: false },

@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { fullFixture } from './fixture';
 import {
   ownedCompaniesView, upsertOwnedCompany, deleteOwnedCompany, upsertCompanyOwner, deleteCompanyOwner,
-  setCompanyOwnership, removeCompanyOwnership,
+  setCompanyOwnership, removeCompanyOwnership, companyDividendsView,
 } from './companies';
+import { effectiveIncome, incomeStats, netMonthlyFor, projectionIncome } from './derive';
 
 // Build a holding owned by the user with an operating company below it.
 function withStructure() {
@@ -79,5 +80,34 @@ describe('owned companies (MCP)', () => {
     deleteOwnedCompany(blob, { id: 'd' });
     expect(blob.assets.companies).toBeUndefined();
     expect(() => deleteOwnedCompany(blob, { id: 'd' })).toThrow(/no company/);
+  });
+});
+
+describe('planned dividends (MCP)', () => {
+  it('stores a dividend plan, shows the steps and adds the net to the month\'s budget income', () => {
+    const blob = withStructure();
+    const before = netMonthlyFor(blob, '2030-06');
+    upsertOwnedCompany(blob, { id: 'd', create: false, dividend: 300_000, dividendMonth: '2030-05' });
+    upsertOwnedCompany(blob, { id: 'h', create: false, dividend: 100_000, dividendMonth: '2030-06', shielding: 10_000 });
+    const v = companyDividendsView(blob, 2030);
+    expect(v.steps.map((x) => [x.payerName, x.receiverName, x.amount, x.rule, x.tax])).toEqual([
+      ['Holding AS', 'me', 100_000, 'person', Math.round(90_000 * v.rates.personalDividendTaxPct / 100)],
+      ['Drift AS', 'Holding AS', 300_000, 'group', 0],
+    ]);
+    expect(v.toMe.net).toBe(100_000 - v.toMe.tax);
+    expect(v.companies.find((x) => x.id === 'h')).toMatchObject({ received: 300_000, paidOut: 100_000, kept: 200_000 });
+    expect(netMonthlyFor(blob, '2030-06') - before).toBe(v.toMe.net);
+    expect(effectiveIncome(blob, '2030-07')).toBe(netMonthlyFor(blob, '2030-07'));
+    // A yearly view (one month × 12) leaves the one-time dividend out.
+    expect(projectionIncome(blob, '2030-06')).toBe(before);
+    // Nor is it normal income in the 12-month mean.
+    const plain = withStructure();
+    expect(incomeStats(blob, '2030-07')).toEqual(incomeStats(plain, '2030-07'));
+  });
+
+  it('refuses a dividend month that is not YYYY-MM by dropping it', () => {
+    const blob = withStructure();
+    upsertOwnedCompany(blob, { id: 'd', create: false, dividend: 1, dividendMonth: '2030-13' });
+    expect(blob.companies?.companies.find((c) => c.id === 'd')?.dividendMonth).toBeUndefined();
   });
 });
