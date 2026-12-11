@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.46.0](https://github.com/mortennordbye/headroom/compare/v3.45.0...v3.46.0) (2026-12-11)
+
+
+### Features
+
+* add the Selskaper page under Formue ([#569](https://github.com/mortennordbye/headroom/issues/569)) ([d6a0df5](https://github.com/mortennordbye/headroom/commit/d6a0df5212581d0c6164c48d6e3cff554660c19b))
+
 ## [3.45.0](https://github.com/mortennordbye/headroom/compare/v3.44.2...v3.45.0) (2026-12-11)
 
 
