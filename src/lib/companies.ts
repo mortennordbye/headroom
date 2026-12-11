@@ -332,3 +332,59 @@ export function removeBox(state: CompaniesState, id: string): CompaniesState {
 export function formFromBrreg(code: string): CompanyForm {
   return code === 'AS' ? 'AS' : code === 'ENK' ? 'ENK' : 'other';
 }
+
+export const BOARD_COL = 230;
+export const BOARD_ROW = 150;
+
+/**
+ * A tidy board layout: the user on top, each company one row below its
+ * lowest owner, and another owner one row above the highest company it
+ * owns. Rows are centred on x = 0, in list order.
+ */
+export function autoLayout(state: CompaniesState): Record<string, BoardPos> {
+  const depth = new Map<string, number>();
+  const companyDepth = (id: string, seen = new Set<string>()): number => {
+    const known = depth.get(id);
+    if (known !== undefined) return known;
+    if (seen.has(id)) return 1; // a loop the sanitizer would have dropped; stay finite
+    seen.add(id);
+    let d = 1;
+    for (const l of ownersOf(state, id)) {
+      if (state.companies.some((c) => c.id === l.owner)) d = Math.max(d, companyDepth(l.owner, seen) + 1);
+    }
+    depth.set(id, d);
+    return d;
+  };
+  const rows = new Map<number, string[]>();
+  const put = (row: number, id: string) => rows.set(row, [...(rows.get(row) ?? []), id]);
+  put(0, ME_ID);
+  for (const c of state.companies) put(companyDepth(c.id), c.id);
+  for (const o of state.others) {
+    const owned = state.links.filter((l) => l.owner === o.id).map((l) => companyDepth(l.company));
+    put(owned.length ? Math.max(0, Math.min(...owned) - 1) : 0, o.id);
+  }
+  const out: Record<string, BoardPos> = {};
+  for (const [row, ids] of rows) {
+    ids.forEach((id, i) => { out[id] = { x: (i - (ids.length - 1) / 2) * BOARD_COL, y: row * BOARD_ROW }; });
+  }
+  return out;
+}
+
+/** Every box's place: the saved one, else the auto layout's. */
+export function boardPositions(state: CompaniesState): Record<string, BoardPos> {
+  const auto = autoLayout(state);
+  const out: Record<string, BoardPos> = { [ME_ID]: state.mePos ?? auto[ME_ID] };
+  for (const c of state.companies) out[c.id] = c.pos ?? auto[c.id];
+  for (const o of state.others) out[o.id] = o.pos ?? auto[o.id];
+  return out;
+}
+
+/** Save positions for the boxes named in `pos` (the user's box under ME_ID). */
+export function placeBoxes(state: CompaniesState, pos: Record<string, BoardPos>): CompaniesState {
+  return sanitizeCompanies({
+    ...state,
+    mePos: pos[ME_ID] ?? state.mePos,
+    companies: state.companies.map((c) => (pos[c.id] ? { ...c, pos: pos[c.id] } : c)),
+    others: state.others.map((o) => (pos[o.id] ? { ...o, pos: pos[o.id] } : o)),
+  });
+}
