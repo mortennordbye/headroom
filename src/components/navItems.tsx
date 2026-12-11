@@ -6,6 +6,7 @@ import {
   House,
   TrendingUp,
   Briefcase,
+  Building2,
   Receipt,
   CalendarRange,
   Settings as SettingsIcon,
@@ -16,14 +17,14 @@ import {
 export const ALWAYS_VISIBLE_NAV = '/settings';
 
 /** Routes surfaced inside the "Mer" sheet on mobile (everything past the 4 primary tabs).
- *  The nested routes (/pension, /employer-cost, /year) aren't listed here — they're reached
+ *  The nested routes (/pension, /companies, /employer-cost, /year) aren't listed here — they're reached
  *  via their parent's sub-tab strip. */
 export const MORE_ROUTES = ['/forecast', '/bolig', '/settings'];
 
 export interface NavItem {
   path: string;
   /** key into t.nav */
-  key: 'dashboard' | 'budget' | 'assets' | 'salary' | 'forecast' | 'pension' | 'employerCost' | 'year' | 'loan' | 'settings';
+  key: 'dashboard' | 'budget' | 'assets' | 'salary' | 'forecast' | 'pension' | 'employerCost' | 'year' | 'loan' | 'settings' | 'companies';
   /** Rendered at each site's own size (desktop tab, mobile tab, "Mer" sheet). */
   icon: LucideIcon;
 }
@@ -38,6 +39,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/assets', key: 'assets', icon: Gem },
   { path: '/bolig', key: 'loan', icon: House },
   { path: '/pension', key: 'pension', icon: Briefcase },
+  { path: '/companies', key: 'companies', icon: Building2 },
   { path: '/forecast', key: 'forecast', icon: TrendingUp },
   { path: '/employer-cost', key: 'employerCost', icon: Receipt },
   { path: '/year', key: 'year', icon: CalendarRange },
@@ -64,7 +66,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { primary: '/', key: 'dashboard', children: ['/', '/year'] },
   { primary: '/salary', key: 'salary', children: ['/salary', '/employer-cost'] },
   { primary: '/budget', key: 'budget', children: ['/budget'] },
-  { primary: '/assets', key: 'assets', children: ['/assets', '/pension'] },
+  { primary: '/assets', key: 'assets', children: ['/assets', '/pension', '/companies'] },
   { primary: '/bolig', key: 'loan', children: ['/bolig'] },
   { primary: '/forecast', key: 'forecast', children: ['/forecast'] },
   { primary: '/settings', key: 'settings', children: ['/settings'] },

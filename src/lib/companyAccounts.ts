@@ -158,6 +158,16 @@ export function parseBrregResponse(status: number, data: unknown, orgnr: string)
   return accounts ? { kind: 'accounts', accounts, stale: data.stale === true } : { kind: 'unavailable' };
 }
 
+/** Look up one organisation number through the app's /api/brreg route. A network failure is "unavailable". */
+export async function fetchBrreg(orgnr: string): Promise<BrregLookup> {
+  try {
+    const res = await fetch(`/api/brreg/${encodeURIComponent(orgnr)}`);
+    return parseBrregResponse(res.status, await res.json().catch(() => null), orgnr);
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
+
 /**
  * The warnings the card shows under the comparison, in order:
  * - year: the accounts are for an earlier year than the model (always shown);

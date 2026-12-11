@@ -501,9 +501,9 @@ export function getDemoData(): Partial<ExportPayload> {
 // shared with another owner, so the Selskaper page has something to show.
 const DEMO_COMPANIES: CompaniesState = {
   companies: [
-    { id: 'demo-co-holding', name: 'Holding AS', form: 'AS', role: 'holding', equity: 420_000, taxValue: 380_000, annualResult: 150_000, accountsYear: 2025 },
-    { id: 'demo-co-drift', name: 'Drift AS', form: 'AS', role: 'operating', equity: 310_000, taxValue: 290_000, annualResult: 260_000, accountsYear: 2025 },
-    { id: 'demo-co-eiendom', name: 'Eiendom AS', form: 'AS', role: 'property', equity: 600_000, taxValue: 540_000, annualResult: 40_000, accountsYear: 2025 },
+    { id: 'demo-co-holding', name: 'Holding AS', form: 'AS', role: 'holding', equity: 420_000, taxValue: 380_000, annualResult: 150_000 },
+    { id: 'demo-co-drift', name: 'Drift AS', form: 'AS', role: 'operating', equity: 310_000, taxValue: 290_000, annualResult: 260_000 },
+    { id: 'demo-co-eiendom', name: 'Eiendom AS', form: 'AS', role: 'property', equity: 600_000, taxValue: 540_000, annualResult: 40_000 },
   ],
   others: [{ id: 'demo-co-medeier', name: 'Medeier' }],
   links: [
