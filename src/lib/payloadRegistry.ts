@@ -30,6 +30,7 @@ import { sanitizeSkatteetatenData } from './skatteetaten/model';
 import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
+import { EMPTY_COMPANIES, sanitizeCompanies } from './companies';
 import { EMPTY_REMINDERS, sanitizeReminders } from './reminders';
 import { sanitizeTouched } from './provenance';
 
@@ -220,6 +221,11 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     holdings: {
       group: 'reset', demo: 'personal', default: EMPTY_HOLDINGS,
       read: (data) => (data.holdings === undefined ? ABSENT : sanitizeHoldings(data.holdings)),
+    },
+    // Companies the user owns (src/lib/companies). A malformed blob is repaired, not dropped.
+    companies: {
+      group: 'reset', demo: 'personal', default: EMPTY_COMPANIES,
+      read: (data) => (data.companies === undefined ? ABSENT : sanitizeCompanies(data.companies)),
     },
     // Legacy blobs pre-date this flag — absent → treated as onboarded (true) on
     // load so existing users never re-trigger the first-run tour.
