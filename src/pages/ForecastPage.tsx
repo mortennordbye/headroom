@@ -191,6 +191,7 @@ const ForecastPage: React.FC = () => {
     startOtherAssets: netCrypto + sumSavings(assets) + assets.bsu + assets.bufferAccount,
     debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
     monthKey: today,
+    companies: assets.companies,
   }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today]);
 
   // Forecast series — scenario A always, scenario B only while comparing.

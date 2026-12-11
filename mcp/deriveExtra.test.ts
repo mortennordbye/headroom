@@ -109,6 +109,15 @@ describe('assetProjection', () => {
     expect(Math.abs(r.points[0].total - derive.netWorth(blob, MONTH))).toBeLessThanOrEqual(5);
   });
 
+  it('holds the companies flat in each year, as the Assets page does', () => {
+    const plain = fullFixture();
+    const blob: ExportPayload = { ...plain, assets: { ...plain.assets, companies: { value: 500_000, wealthShares: 0, wealthOther: 0 } } };
+    const r = assetProjection(blob, 3, MONTH);
+    const base = assetProjection(plain, 3, MONTH);
+    expect(r.points.map((p) => p.companies)).toEqual([500_000, 500_000, 500_000, 500_000]);
+    expect(r.points[0].total - base.points[0].total).toBe(500_000);
+  });
+
   it('follows the years asked for and the default rates when unset', () => {
     const blob: ExportPayload = { ...fullFixture(), growthReturnRate: undefined, cashGrowthRate: undefined };
     const r = assetProjection(blob, 5, MONTH);

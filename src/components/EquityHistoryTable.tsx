@@ -23,8 +23,8 @@ export default function EquityHistoryTable() {
     return series
       .map((p, i) => {
         const b = p.breakdown;
-        // cash bucket = bsu + savings + buffer = total − the other three buckets.
-        const cash = b.totalEquity - b.netInvestment - b.netCrypto - b.houseEquity;
+        // cash bucket = bsu + savings + buffer = total − the other buckets.
+        const cash = b.totalEquity - b.netInvestment - b.netCrypto - b.houseEquity - b.companies;
         const prev = series[i - 1]?.breakdown.totalEquity;
         return {
           monthKey: p.monthKey,
@@ -32,6 +32,7 @@ export default function EquityHistoryTable() {
           house: b.houseEquity,
           crypto: b.netCrypto,
           cash,
+          companies: b.companies,
           total: b.totalEquity,
           delta: prev === undefined ? null : b.totalEquity - prev,
         };
@@ -43,11 +44,12 @@ export default function EquityHistoryTable() {
   if (rows.length < 2) return null;
 
   const label = (mk: string) => format(parse(mk, 'yyyy-MM', new Date()), 'MMM yy', { locale: dateLocale });
-  const cols: { key: 'stocks' | 'house' | 'crypto' | 'cash'; label: string }[] = [
+  const cols: { key: 'stocks' | 'house' | 'crypto' | 'cash' | 'companies'; label: string }[] = [
     { key: 'stocks', label: t.bucketStocks },
     { key: 'house', label: t.bucketHouse },
     { key: 'crypto', label: t.bucketCrypto },
     { key: 'cash', label: t.bucketCash },
+    ...(rows.some(r => r.companies !== 0) ? [{ key: 'companies' as const, label: t.bucketCompanies }] : []),
   ];
 
   return (

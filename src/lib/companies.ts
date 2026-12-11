@@ -408,3 +408,21 @@ export function placeBoxes(state: CompaniesState, pos: Record<string, BoardPos>)
     others: state.others.map((o) => (pos[o.id] ? { ...o, pos: pos[o.id] } : o)),
   });
 }
+
+/**
+ * `assets` with `companies` set to the summary of `state`, or without the key
+ * when there are no companies and nothing to count. The same object when
+ * nothing changes, so a React state update with it is a no-op.
+ */
+export function withCompaniesSummary<A extends { companies?: CompaniesSummary }>(assets: A, state: CompaniesState): A {
+  const next = summarizeCompanies(state);
+  const none = state.companies.length === 0 && next.value === 0 && next.wealthShares === 0 && next.wealthOther === 0;
+  const cur = assets.companies;
+  if (none) {
+    if (cur === undefined) return assets;
+    const { companies: _old, ...rest } = assets;
+    return rest as A;
+  }
+  if (cur && cur.value === next.value && cur.wealthShares === next.wealthShares && cur.wealthOther === next.wealthOther) return assets;
+  return { ...assets, companies: next };
+}

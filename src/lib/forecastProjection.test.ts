@@ -199,6 +199,18 @@ describe('projectForecast', () => {
       const rows = projectForecast({ ...noInputs, startShares: 1000000 }, noTaxDrift);
       expect(rows.every(r => r.wealthTax === 0)).toBe(true);
     });
+
+    it('holds the companies flat in net worth and counts their formuesverdi as shares', () => {
+      // 2 375 000 listed + 625 000 unlisted shares = the same 3M at 80 % as above.
+      const rows = projectForecast({
+        ...noInputs, startShares: 2375000,
+        companies: { value: 700000, wealthShares: 625000, wealthOther: 0 },
+      }, noTaxDrift);
+      expect(rows[0].netWorth).toBe(3075000);   // 2 375 000 + 700 000
+      expect(rows[1].wealthTax).toBe(5000);
+      expect(rows[1].netWorth).toBe(3070000);
+      expect(rows[1].financial).toBe(2370000);  // the tax leaves the financial pot
+    });
   });
 });
 

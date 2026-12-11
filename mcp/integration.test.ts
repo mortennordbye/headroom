@@ -731,6 +731,48 @@ describe('budget tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
+  it('owned companies: write through the server guard, count in net worth, undo', async () => {
+    const before = await getBlob();
+    const netBefore = (await call<{ netWorth: number }>('get_assets_and_debts')).netWorth;
+    const made = await call<{ rev: number; changed: { field: string; after: { id: string } }[] }>('upsert_owned_company', {
+      name: 'Eksempel Holding AS', role: 'holding', equity: 400000, taxValue: 300000, ownedByMePct: 100,
+    });
+    const id = made.changed[0].after.id;
+    const view = await call<{ summary: { value: number; wealthTaxBase: number }; companies: { id: string }[] }>('get_owned_companies');
+    expect(view.companies.map((c) => c.id)).toEqual([id]);
+    expect(view.summary.value).toBe(400000);
+    expect(view.summary.wealthTaxBase).toBe(240000);
+    expect((await getBlob()).assets.companies).toEqual({ value: 400000, wealthShares: 300000, wealthOther: 0 });
+    expect((await call<{ netWorth: number }>('get_assets_and_debts')).netWorth).toBe(netBefore + 400000);
+    await expect(call('set_company_ownership', { owner: id, company: id, pct: 10 })).rejects.toThrow();
+    await call('undo_change', { rev: made.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
+  it('owned companies stored without the summary on assets still count in MCP net worth', async () => {
+    const before = await getBlob();
+    const netBefore = (await call<{ netWorth: number }>('get_assets_and_debts')).netWorth;
+    // As data saved before the summary existed: companies, but no assets.companies.
+    const old = { ...before, companies: {
+      companies: [{ id: 'old-co', name: 'Eksempel AS', form: 'AS', role: 'other', equity: 250000 }],
+      others: [], links: [{ owner: 'me', company: 'old-co', pct: 100 }],
+    } };
+    const res = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(old),
+    });
+    expect(res.ok).toBe(true);
+    expect((await getBlob()).assets.companies).toBeUndefined();
+    expect((await call<{ netWorth: number }>('get_assets_and_debts')).netWorth).toBe(netBefore + 250000);
+    const back = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(before),
+    });
+    expect(back.ok).toBe(true);
+  });
+
   it('upsert_debt refuses an interestFreeUntil month outside 01-12', async () => {
     const before = await getBlob();
     await expect(call('upsert_debt', {

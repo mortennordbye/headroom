@@ -12,6 +12,7 @@ import { migrateMortgageBalance } from '../src/lib/mortgageSlices';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import type { ComparableSale } from '../src/lib/marketValuation';
 import { parseBrregResponse, type BrregLookup } from '../src/lib/companyAccounts';
+import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/companies';
 
 const BASE_URL = (process.env.HEADROOM_URL || 'http://localhost:8080').replace(/\/$/, '');
 const PASSWORD = process.env.HEADROOM_PASSWORD || '';
@@ -65,7 +66,8 @@ export async function getData(): Promise<DataSnapshot> {
 /** GET the stored blob plus its current rev. Logs in once if auth is on. A
  *  legacy mortgage balance is moved onto assets.houseDebt as the app does on
  *  load (mortgageSlices.ts), so every tool reads the balance the app shows and
- *  a mutation writes the current shape. */
+ *  a mutation writes the current shape. The companies summary is refreshed
+ *  from `companies` as the app does. */
 async function fetchData(retryOnAuth = true): Promise<DataSnapshot> {
   const res = await fetch(`${BASE_URL}/api/data`, { headers: authHeaders() });
   if (res.status === 401 && retryOnAuth) {
@@ -76,7 +78,11 @@ async function fetchData(retryOnAuth = true): Promise<DataSnapshot> {
   const rev = Number(res.headers.get('x-data-rev') ?? 0);
   const blob = (await res.json()) as ExportPayload | null;
   if (!blob) throw new Error('no data yet — open the app and enter some data first');
-  return { blob: migrateMortgageBalance(normalizeSavings(blob), osloMonthKey()), rev };
+  const migrated = migrateMortgageBalance(normalizeSavings(blob), osloMonthKey());
+  // The companies summary on assets as the app keeps it, so data saved before
+  // the summary existed (or not yet opened in the app) still counts them.
+  migrated.assets = withCompaniesSummary(migrated.assets, sanitizeCompanies(migrated.companies));
+  return { blob: migrated, rev };
 }
 
 /** POST the whole blob back, echoing the rev for optimistic concurrency. */

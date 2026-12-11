@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeCompanies, summarizeCompanies, directHoldings, companyValue, overOwned, ownedPct, readCompaniesSummary,
-  possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownersOf, formFromBrreg, freePct, autoLayout, boardPositions, placeBoxes, BOARD_COL, BOARD_ROW,
-  ME_ID, EMPTY_COMPANIES, MAX_COMPANIES, type CompaniesState, type Company,
+  possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownersOf, formFromBrreg, freePct, withCompaniesSummary, autoLayout, boardPositions, placeBoxes, BOARD_COL, BOARD_ROW,
+  ME_ID, EMPTY_COMPANIES, MAX_COMPANIES, type CompaniesState, type Company, type CompaniesSummary,
 } from './companies';
 
 const co = (id: string, extra: Partial<Company> = {}): Company => ({ id, name: id, form: 'AS', role: 'other', ...extra });
@@ -262,5 +262,16 @@ describe('boardPositions', () => {
     expect(p.hold).toEqual({ x: 0, y: BOARD_ROW });
     expect(p.new.y).toBe(BOARD_ROW);
     expect(Math.abs(p.new.x - p.hold.x)).toBeGreaterThanOrEqual(BOARD_COL * 0.9);
+  });
+});
+
+describe('withCompaniesSummary', () => {
+  const a: { portfolio: number; companies?: CompaniesSummary } = { portfolio: 1 };
+  it('adds the summary, keeps the object when it matches, and drops it with no companies', () => {
+    const withCo = withCompaniesSummary(a, sample);
+    expect(withCo).toEqual({ portfolio: 1, companies: { value: 3_520_000, wealthShares: 3_100_000, wealthOther: 100_000 } });
+    expect(withCompaniesSummary(withCo, sample)).toBe(withCo);
+    expect(withCompaniesSummary(withCo, EMPTY_COMPANIES)).toEqual({ portfolio: 1 });
+    expect(withCompaniesSummary(a, EMPTY_COMPANIES)).toBe(a);
   });
 });

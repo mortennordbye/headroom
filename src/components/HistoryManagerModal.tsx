@@ -9,6 +9,7 @@ import { snapshotCoOwners } from '../lib/ownership';
 import { currentMonthKey } from '../lib/date';
 import {
   nearestSnapshot,
+  borrowedSnapshotBase,
   historyRows,
   buildManualSnapshot,
   snapshotBalances,
@@ -100,7 +101,7 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
   };
 
   if (editing) {
-    const base = balanceSnapshots[editing] ?? nearestSnapshot(balanceSnapshots, editing) ?? liveSnapshot;
+    const base = balanceSnapshots[editing] ?? borrowedSnapshotBase(nearestSnapshot(balanceSnapshots, editing) ?? liveSnapshot);
     // Opened straight into this month (balance-page "edit this month"): save/cancel
     // closes the modal rather than dropping to the grid the user never saw.
     const done = editing === initialMonth ? onClose : () => setEditing(null);
