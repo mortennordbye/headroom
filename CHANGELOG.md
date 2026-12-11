@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.50.0](https://github.com/mortennordbye/headroom/compare/v3.49.0...v3.50.0) (2026-12-11)
+
+
+### Features
+
+* plan company structures and compare them with today ([#577](https://github.com/mortennordbye/headroom/issues/577)) ([638835f](https://github.com/mortennordbye/headroom/commit/638835faa1cc89e614b6b405ced2c726265de612))
+
 ## [3.49.0](https://github.com/mortennordbye/headroom/compare/v3.48.0...v3.49.0) (2026-12-11)
 
 
