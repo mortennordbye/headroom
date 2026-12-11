@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.48.0](https://github.com/mortennordbye/headroom/compare/v3.47.0...v3.48.0) (2026-12-11)
+
+
+### Features
+
+* count owned companies in net worth and the wealth tax ([#573](https://github.com/mortennordbye/headroom/issues/573)) ([50e5d35](https://github.com/mortennordbye/headroom/commit/50e5d3559d8ce3f4a70f88f47ef1794f4c3379df))
+
 ## [3.47.0](https://github.com/mortennordbye/headroom/compare/v3.46.0...v3.47.0) (2026-12-11)
 
 
