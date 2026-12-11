@@ -6,11 +6,12 @@
 // the restskatt or refund at the skatteoppgjør.
 //
 // Tabelltrekk follows Skatteetaten's published trekkrutine
-// (github.com/Skatteetaten/trekktabell), monthly period only. Its constants
-// differ from TAX_PARAMS on purpose: the trekk tables use an adjusted
-// minstefradrag (40.48%, capped lower) and split the 22% into kommune + felles
-// so Finnmark tables can use a lower felles rate. Verified row-for-row against
-// Skatteetaten's "trekktabeller i tekstformat" file in forskuddstrekk.test.ts.
+// (github.com/Skatteetaten/trekktabell). Its constants differ from TAX_PARAMS
+// on purpose: the trekk tables use an adjusted minstefradrag (40.48%, capped
+// lower), and until 2026 split the 22% into kommune + felles so Finnmark tables
+// could use a lower felles rate (from 2027 one rate, 18.5% in tiltakssonen).
+// Verified row-for-row against Skatteetaten's "trekktabeller i tekstformat"
+// file in forskuddstrekk.file.test.ts.
 
 import { TAX_YEAR, IPS_MAX_DEDUCTION } from './norwegianTax';
 import type { HolidayExitPayout, HolidayPayYear } from './feriepenger';
@@ -39,9 +40,12 @@ interface TrekkParams {
   standardfradragMax: number;
   sjofradragPct: number;
   sjofradragMax: number;
-  kommunePct: number;
+  kommunePct: number;           // 0 from 2027: fellesPct is then the whole rate
   fellesPct: number;
   fellesFinnmarkPct: number;
+  /** Per pay period: the factor that annualises a payout on ordinary tables,
+   *  and the trekk-payout count a 10.5-month table divides the year's tax by. */
+  periods: Record<PayPeriod, { inntekt: number; trekkPayouts: number }>;
 }
 
 // Skatteetaten trekkrutine, Konstanter.java for the year.
@@ -71,6 +75,43 @@ export const TREKK_PARAMS: Record<number, TrekkParams> = {
     kommunePct: 13.75,
     fellesPct: 8.25,
     fellesFinnmarkPct: 4.75,
+    periods: {
+      month: { inntekt: 12.12, trekkPayouts: 10.5 },
+      '14d': { inntekt: 26.26, trekkPayouts: 23 },
+      week: { inntekt: 52.52, trekkPayouts: 46 },
+    },
+  },
+  // Skatteetaten trekkrutine2027 (Konstanter.java, Trekkrutine.java), added by scripts/trekk/update-trekk-year.mjs.
+  2027: {
+    personfradrag: 121_155,
+    personfradragFinnmark: 166_155,
+    trinn: [
+      { from: 235_150, ratePct: 1.7 },
+      { from: 331_050, ratePct: 4 },
+      { from: 754_050, ratePct: 13.7 },
+      { from: 1_019_300, ratePct: 16.9 },
+      { from: 1_525_900, ratePct: 17.9 },
+    ],
+    trygdeFree: 99_650,
+    trygdeOpptrappingPct: 25,
+    trygdeHighPct: 7.5,
+    trygdeLowPct: 5.1,
+    minstefradragPct: 40.48,
+    minstefradragMax: 87_604,
+    sjoMinstefradragPct: 46,
+    sjoMinstefradragMax: 99_550,
+    standardfradragPct: 10,
+    standardfradragMax: 40_000,
+    sjofradragPct: 30,
+    sjofradragMax: 88_600,
+    kommunePct: 0,
+    fellesPct: 22,
+    fellesFinnmarkPct: 18.5,
+    periods: {
+      month: { inntekt: 12.144, trekkPayouts: 10.5 },
+      '14d': { inntekt: 26.312, trekkPayouts: 22.75 },
+      week: { inntekt: 52.624, trekkPayouts: 45.5 },
+    },
   },
 };
 
@@ -136,20 +177,19 @@ export function parseTableNumber(input: string): TrekkTable | null {
   return null;
 }
 
-// Pay-period constants (trekkrutine Periode): payouts per year, payouts that
-// carry trekk on a 10.5-month table, and the grunnlag step the tables use.
-// `inntekt` annualises a payout on ordinary tables (the trekkrutine's 12.12 /
-// 26.26 / 52.52); the special tables annualise by the plain payout count.
-interface PeriodSpec { payouts: number; trekkPayouts: number; inntekt: number; step: number; juneFree: number; decemberHalf: number }
+// Pay-period constants (trekkrutine Periode): payouts per year and the
+// grunnlag step the tables use. The special tables annualise by the plain
+// payout count; the year's factors for ordinary tables are in TREKK_PARAMS.
+interface PeriodSpec { payouts: number; step: number; juneFree: number; decemberHalf: number }
 const PERIODS: Record<PayPeriod, PeriodSpec> = {
-  month: { payouts: 12, trekkPayouts: 10.5, inntekt: 12.12, step: 100, juneFree: 1, decemberHalf: 1 },
-  '14d': { payouts: 26, trekkPayouts: 23, inntekt: 26.26, step: 50, juneFree: 2, decemberHalf: 2 },
-  week: { payouts: 52, trekkPayouts: 46, inntekt: 52.52, step: 20, juneFree: 4, decemberHalf: 4 },
+  month: { payouts: 12, step: 100, juneFree: 1, decemberHalf: 1 },
+  '14d': { payouts: 26, step: 50, juneFree: 2, decemberHalf: 2 },
+  week: { payouts: 52, step: 20, juneFree: 4, decemberHalf: 4 },
 };
 
 function minstefradrag(t: TrekkTable, P: TrekkParams, pi: number): number {
   const sjo = t.type === 'sjo';
-  const m = Math.round((pi * (sjo ? P.sjoMinstefradragPct : P.minstefradragPct)) / 100);
+  const m = Math.round(pi * ((sjo ? P.sjoMinstefradragPct : P.minstefradragPct) / 100));
   return Math.min(Math.max(0, Math.min(m, sjo ? P.sjoMinstefradragMax : P.minstefradragMax)), pi);
 }
 
@@ -159,7 +199,7 @@ function trinnskatt(P: TrekkParams, pi: number): number {
     const { from, ratePct } = P.trinn[i];
     if (pi < from) break;
     const to = P.trinn[i + 1]?.from ?? Infinity;
-    tax += ((Math.min(pi, to) - from) * ratePct) / 100;
+    tax += (Math.min(pi, to) - from) * (ratePct / 100);
   }
   return Math.round(tax);
 }
@@ -167,10 +207,7 @@ function trinnskatt(P: TrekkParams, pi: number): number {
 function trygdeavgift(t: TrekkTable, P: TrekkParams, pi: number): number {
   if (pi < P.trygdeFree || t.trygde === 'none') return 0;
   const ratePct = t.trygde === 'low' ? P.trygdeLowPct : P.trygdeHighPct;
-  const limit = Math.round((P.trygdeFree * P.trygdeOpptrappingPct) / (P.trygdeOpptrappingPct - ratePct));
-  return pi > limit
-    ? Math.round((pi * ratePct) / 100)
-    : Math.round(((pi - P.trygdeFree) * P.trygdeOpptrappingPct) / 100);
+  return Math.round(Math.min(pi * (ratePct / 100), (pi - P.trygdeFree) * (P.trygdeOpptrappingPct / 100)));
 }
 
 /**
@@ -186,24 +223,25 @@ export function calcTabelltrekk(
   if (!Number.isFinite(grunnlagPerPayout) || grunnlagPerPayout <= 0) return 0;
   const P = paramsFor(year);
   const S = PERIODS[period];
+  const F = P.periods[period];
   const grunnlag = Math.floor(grunnlagPerPayout);
   // Tables are stepped: every grunnlag in a band uses the band's midpoint.
   const rounded = Math.floor(grunnlag / S.step) * S.step + S.step / 2;
   const vanlig = t.type === 'vanlig';
-  const pi = Math.round(rounded * (vanlig ? S.inntekt : S.payouts));
+  const pi = Math.round(rounded * (vanlig ? F.inntekt : S.payouts));
 
   const standardfradrag = t.type === 'standardfradrag' || t.type === 'sjo' || t.type === 'finnmark'
-    ? Math.min(Math.round((pi * P.standardfradragPct) / 100), P.standardfradragMax)
+    ? Math.min(Math.round(pi * (P.standardfradragPct / 100)), P.standardfradragMax)
     : 0;
-  const sjofradrag = t.type === 'sjo' ? Math.min(Math.round((pi * P.sjofradragPct) / 100), P.sjofradragMax) : 0;
+  const sjofradrag = t.type === 'sjo' ? Math.min(Math.round(pi * (P.sjofradragPct / 100)), P.sjofradragMax) : 0;
   const alminnelig = pi - minstefradrag(t, P, pi) - t.tableFradrag - standardfradrag - sjofradrag
     - (t.finnmark ? P.personfradragFinnmark : P.personfradrag);
 
-  const kommune = alminnelig > 0 ? Math.round((alminnelig * P.kommunePct) / 100) : 0;
-  const felles = alminnelig < 0 ? 0 : Math.round((alminnelig * (t.finnmark ? P.fellesFinnmarkPct : P.fellesPct)) / 100);
+  const kommune = alminnelig > 0 ? Math.round(alminnelig * (P.kommunePct / 100)) : 0;
+  const felles = alminnelig < 0 ? 0 : Math.round(alminnelig * ((t.finnmark ? P.fellesFinnmarkPct : P.fellesPct) / 100));
   const sumSkatt = kommune + felles + trinnskatt(P, pi) + trygdeavgift(t, P, pi);
 
-  const perPayout = sumSkatt / (vanlig || !t.twelveMonths ? S.trekkPayouts : S.payouts);
+  const perPayout = sumSkatt / (vanlig || !t.twelveMonths ? F.trekkPayouts : S.payouts);
   const trekk = t.type === 'sjo' ? Math.floor(perPayout) : Math.round(perPayout);
   return Math.min(trekk, grunnlag);
 }

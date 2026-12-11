@@ -41,10 +41,12 @@ in git and the CHANGELOG, not here.
   subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
   monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
   `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
-- **2027 withholding tables aren't out yet.** `TREKK_PARAMS` only has 2026. The Trekk tables
-  workflow opens a `tier:review` PR once Skatteetaten publishes (usually December). **Unblock**:
-  review and merge that PR. **Where**: `.github/workflows/trekk-tables.yml`,
-  `scripts/trekk/update-trekk-year.mjs`, `src/lib/forskuddstrekk.ts`.
+- **2027 tax year figures aren't in yet.** The 2027 withholding tables are in, but `TAX_PARAMS`,
+  `PENSION_TAX_PARAMS` and `WEALTH_TAX_PARAMS` have no 2027 entry, so from 1 January the annual
+  tax model keeps the 2026 figures (`TAX_YEAR` falls back to the latest year). **Why deferred**:
+  on 2026-12-11 Skatteetaten's satser pages still showed 2026, and the oppjusteringsfaktor,
+  pension tax credit and wealth tax figures are not in the trekkrutine. **Unblock**: Skatteetaten
+  publishes the 2027 satser. **Where**: `src/lib/norwegianTax.ts`.
 
 ## Payslip importer
 
