@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.44.2](https://github.com/mortennordbye/headroom/compare/v3.44.1...v3.44.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **tax:** add the 2027 withholding tables ([#565](https://github.com/mortennordbye/headroom/issues/565)) ([8b9ea82](https://github.com/mortennordbye/headroom/commit/8b9ea823031c58168c28d50add5338fcb0ecfc81))
+
 ## [3.44.1](https://github.com/mortennordbye/headroom/compare/v3.44.0...v3.44.1) (2026-12-09)
 
 
