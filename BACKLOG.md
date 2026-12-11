@@ -44,9 +44,10 @@ in git and the CHANGELOG, not here.
 - **2027 tax year figures aren't in yet.** The 2027 withholding tables are in, but `TAX_PARAMS`,
   `PENSION_TAX_PARAMS` and `WEALTH_TAX_PARAMS` have no 2027 entry, so from 1 January the annual
   tax model keeps the 2026 figures (`TAX_YEAR` falls back to the latest year). **Why deferred**:
-  on 2026-12-11 Skatteetaten's satser pages still showed 2026, and the oppjusteringsfaktor,
-  pension tax credit and wealth tax figures are not in the trekkrutine. **Unblock**: Skatteetaten
-  publishes the 2027 satser. **Where**: `src/lib/norwegianTax.ts`.
+  blocked. Stortinget votes on the 2027 tax rules on 2026-12-14; on 2026-12-11 Skatteetaten's
+  satser pages still showed 2026, and the oppjusteringsfaktor, pension tax credit and wealth tax
+  figures existed only as proposals (they are not in the trekkrutine). **Unblock**: Skatteetaten
+  publishes the adopted 2027 satser. **Where**: `src/lib/norwegianTax.ts`.
 
 ## Payslip importer
 
