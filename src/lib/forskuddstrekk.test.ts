@@ -28,9 +28,27 @@ const GOLDEN_2026: Array<[string, number, number]> = [
   ['7500', 45000, 6405], ['7500', 70000, 13840], ['7500', 150000, 44797],
 ];
 
+// Rows from the 2027 file: [table, period, trekkgrunnlag, trekk]. From 2027 one
+// rate covers alminnelig inntekt and the period factors changed (12.144 /
+// 26.312 / 52.624). The full file (every monthly, 14-day and weekly row) was
+// checked with forskuddstrekk.file.test.ts with zero mismatches.
+const GOLDEN_2027: Array<[string, PayPeriod, number, number]> = [
+  ['8000', 'month', 50000, 13912], ['8400', 'month', 70000, 14173], ['9050', 'month', 70000, 23602],
+  ['8120', 'month', 149600, 62520], ['8130', 'month', 87800, 28868],
+  ['7300', 'month', 70000, 21301], ['7350', 'month', 50000, 11239], ['7500', 'month', 70000, 13384],
+  ['7700', 'month', 50000, 10037], ['6300', 'month', 50000, 10878], ['0101', 'month', 50000, 9395],
+  ['8000', '14d', 45000, 16985], ['9280', '14d', 46450, 20470], ['7300', '14d', 45000, 16311],
+  ['6300', '14d', 45000, 14527], ['8000', 'week', 10000, 2614], ['8000', 'week', 30000, 12528],
+  ['9050', 'week', 30000, 12769], ['7300', 'week', 15000, 4345],
+];
+
 describe('calcTabelltrekk', () => {
   it.each(GOLDEN_2026)('table %s at %i matches Skatteetaten (%i)', (n, grunnlag, trekk) => {
     expect(calcTabelltrekk(table(n), grunnlag, 2026)).toBe(trekk);
+  });
+
+  it.each(GOLDEN_2027)('2027 table %s %s at %i matches Skatteetaten (%i)', (n, period, grunnlag, trekk) => {
+    expect(calcTabelltrekk(table(n), grunnlag, 2027, period)).toBe(trekk);
   });
 
   it('uses the same trekk for every grunnlag in a 100-kr band', () => {
@@ -162,7 +180,8 @@ describe('sanitizeTaxCard', () => {
 describe('trekkYear', () => {
   it('falls back to the latest published table year', () => {
     expect(trekkYear(2026)).toBe(2026);
-    expect(trekkYear(2031)).toBe(2026);
+    expect(trekkYear(2027)).toBe(2027);
+    expect(trekkYear(2031)).toBe(2027);
   });
 });
 

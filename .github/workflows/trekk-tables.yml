@@ -99,29 +99,23 @@ jobs:
         if: steps.pick.outputs.status == 'updated' && steps.verify.outcome == 'success'
         env:
           YEAR: ${{ steps.pick.outputs.year }}
-          TAX_ADDED: ${{ steps.pick.outputs.tax_params_added }}
         run: |
           branch="chore/trekk-tables-$YEAR"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$branch"
-          git add src/lib/forskuddstrekk.ts src/lib/norwegianTax.ts
+          git add src/lib/forskuddstrekk.ts
           git commit -m "fix(tax): add the $YEAR withholding tables" \
-            -m "Constants from Skatteetaten's trekkrutine$YEAR (Konstanter.java), added by scripts/trekk/update-trekk-year.mjs."
+            -m "Constants from Skatteetaten's trekkrutine$YEAR (Konstanter.java, Trekkrutine.java), added by scripts/trekk/update-trekk-year.mjs."
           git push -u origin "$branch"
-          tax_note="TAX_PARAMS already had $YEAR, so only TREKK_PARAMS changed."
-          if [ "$TAX_ADDED" = "true" ]; then
-            tax_note="TAX_PARAMS[$YEAR] was missing and is generated from the same constants; check it against the adopted figures (Forskuddsutskrivingen $YEAR)."
-          fi
           gh pr create --base main --head "$branch" --label tier:review \
             --title "fix(tax): add the $YEAR withholding tables" \
             --body "## Why
           Skatteetaten has published the $YEAR trekkrutine and table file.
 
           ## What
-          - \`TREKK_PARAMS[$YEAR]\` in \`src/lib/forskuddstrekk.ts\`, from trekkrutine$YEAR/Konstanter.java.
-          - $tax_note
-          - Still manual if they changed: \`PENSION_TAX_PARAMS\` and \`WEALTH_TAX_PARAMS\` in \`src/lib/norwegianTax.ts\`.
+          - \`TREKK_PARAMS[$YEAR]\` in \`src/lib/forskuddstrekk.ts\`, from trekkrutine$YEAR (Konstanter.java, Trekkrutine.java).
+          - Still manual: \`TAX_PARAMS\`, \`PENSION_TAX_PARAMS\` and \`WEALTH_TAX_PARAMS\` for $YEAR in \`src/lib/norwegianTax.ts\`.
 
           ## Verification
           Run by the Trekk tables workflow: every monthly, 14-day and weekly row of the $YEAR \"trekktabeller i tekstformat\" file matches (\`src/lib/forskuddstrekk.file.test.ts\`), plus tsc, the MCP typecheck, lint and the full test suite.
