@@ -98,3 +98,37 @@ test('companies: plan a dividend', async ({ page, request }) => {
     return saved.companies;
   }).toMatchObject({ companies: [{ dividend: 100_000, dividendMonth: '2030-06', shielding: 10_000 }] });
 });
+
+// Formue → Selskaper → Planer: copy today into a plan, change the plan and
+// compare; today and net worth stay as they were.
+test('companies: plan a structure', async ({ page, request }) => {
+  const blob = seedBlob();
+  blob.companies = {
+    companies: [{ id: 'co-a', name: 'Eksempel AS', form: 'AS', role: 'other', equity: 500_000 }],
+    others: [],
+    links: [{ owner: 'me', company: 'co-a', pct: 100 }],
+  };
+  await putBlob(request, blob);
+
+  await page.goto('/companies');
+  await page.getByRole('tab', { name: 'Planer' }).click();
+  await expect(page.getByText(/^Ingen planer ennå\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Ny plan fra nå' }).click();
+  await expect(page.getByRole('textbox', { name: 'Navn på planen' })).toHaveValue('Plan 1');
+
+  const cost = page.getByLabel('Årlig kostnad');
+  await cost.fill('25000');
+  await cost.blur();
+  await expect(page.getByRole('row', { name: /Årlige kostnader/ })).toContainText(/\+25\s000,00\skr/);
+
+  await expect.poll(async () => {
+    const { blob: saved } = await getBlob(request);
+    return saved.companies;
+  }).toMatchObject({
+    companies: [{ id: 'co-a', name: 'Eksempel AS' }],
+    plans: [{ name: 'Plan 1', companies: [{ id: 'co-a', yearlyCost: 25_000 }] }],
+  });
+  const { blob: saved } = await getBlob(request);
+  expect(saved).toMatchObject({ assets: { companies: { value: 500_000 } } });
+  expect(JSON.stringify(saved).match(/"yearlyCost"/g)).toHaveLength(1);
+});

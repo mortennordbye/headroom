@@ -117,6 +117,9 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_raw_data` | The full app-state blob (escape hatch) |
 | `get_holdings` | The imported broker holdings: every account (type, target, positions, totals, the ASK net deposits the provider sent), transaction flows per account (deposits, withdrawals, net deposits, dividends), the holdings card's flow tiles, the import history and the figures the last import wrote |
 | `get_company_dividends` | The planned dividends paid in a year through the companies: each step with its tax rule (same tax group, the 3 % rule, personal dividend tax), the user's net, what stays in each company and the tax put off by a holding |
+| `get_company_plans` | Planned company structures: each plan's companies and its figures beside today's (companies, the user's share, wealth-tax base, yearly costs, planned dividends and their tax); plans change nothing in net worth |
+| `upsert_company_plan` | Create a plan as a copy of today's structure, or rename one; the company tools take `planId` to change a plan |
+| `delete_company_plan` | Remove a plan; today's structure does not change |
 | `get_owned_companies` | The companies the user owns (Formue → Selskaper): each company's facts and figures, its owners and the user's direct share; other owners; the summary counted in net worth and the wealth-tax base |
 | `get_bank_status` | Connected banks (`id`) and accounts (key, name), last sync, consent days left, re-link needed, the whole sync log the server keeps (`syncLog`, up to 20; `includeItems` adds the rows each sync added), and `autoSyncDaily` |
 | `get_residences_and_scenarios` | Every residence (newest first, `current` marks the current home), every second-home scenario with all its inputs, and the borrowing check (`stored` inputs and the figures `inUse`) |

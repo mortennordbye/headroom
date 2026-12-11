@@ -3,6 +3,7 @@ import { fullFixture } from './fixture';
 import {
   ownedCompaniesView, upsertOwnedCompany, deleteOwnedCompany, upsertCompanyOwner, deleteCompanyOwner,
   setCompanyOwnership, removeCompanyOwnership, companyDividendsView,
+  companyPlansView, upsertCompanyPlan, deleteCompanyPlan,
 } from './companies';
 import { effectiveIncome, incomeStats, netMonthlyFor, projectionIncome } from './derive';
 
@@ -109,5 +110,44 @@ describe('planned dividends (MCP)', () => {
     const blob = withStructure();
     upsertOwnedCompany(blob, { id: 'd', create: false, dividend: 1, dividendMonth: '2030-13' });
     expect(blob.companies?.companies.find((c) => c.id === 'd')?.dividendMonth).toBeUndefined();
+  });
+});
+
+describe('company plans (MCP)', () => {
+  it('copies today into a plan, changes only the plan and leaves net worth alone', () => {
+    const blob = withStructure();
+    const summary = blob.assets.companies;
+    upsertCompanyPlan(blob, { id: 'p', create: true, name: 'Uten holding' });
+    // In the plan, the user owns Drift AS directly and the holding goes.
+    const changes = deleteOwnedCompany(blob, { id: 'h', planId: 'p' });
+    expect(changes[0].field).toBe('companies.plans[p].companies[h]');
+    setCompanyOwnership(blob, { owner: 'me', company: 'd', pct: 100, planId: 'p' });
+    upsertOwnedCompany(blob, { id: 'd', create: false, yearlyCost: 15_000, planId: 'p' });
+
+    expect(blob.companies?.companies.map((c) => c.id)).toEqual(['h', 'd']);
+    expect(blob.assets.companies).toEqual(summary);
+    const v = companyPlansView(blob, 2030);
+    expect(v.now.companies).toBe(2);
+    expect(v.plans).toEqual([{ id: 'p', name: 'Uten holding', companies: [{ id: 'd', name: 'Drift AS', form: 'AS', role: 'operating' }],
+      figures: { companies: 1, value: 500_000, wealthBase: 400_000, yearlyCost: 15_000, dividendNet: 0, dividendTax: 0 } }]);
+    expect(ownedCompaniesView(blob, 'p').companies.map((c) => c.id)).toEqual(['d']);
+  });
+
+  it('renames and deletes a plan, and refuses an unknown plan', () => {
+    const blob = withStructure();
+    upsertCompanyPlan(blob, { id: 'p', create: true, name: 'A' });
+    upsertCompanyPlan(blob, { id: 'p', create: false, name: 'B' });
+    expect(blob.companies?.plans?.[0].name).toBe('B');
+    expect(() => upsertOwnedCompany(blob, { id: 'x', create: true, name: 'X', planId: 'nope' })).toThrow(/no plan/);
+    deleteCompanyPlan(blob, { id: 'p' });
+    expect(blob.companies?.plans).toBeUndefined();
+  });
+
+  it('keeps plans when today is changed', () => {
+    const blob = withStructure();
+    upsertCompanyPlan(blob, { id: 'p', create: true, name: 'A' });
+    upsertOwnedCompany(blob, { id: 'h', create: false, name: 'Ny Holding AS' });
+    expect(blob.companies?.plans?.map((p) => p.id)).toEqual(['p']);
+    expect(blob.companies?.plans?.[0].companies.find((c) => c.id === 'h')?.name).toBe('Holding AS');
   });
 });
