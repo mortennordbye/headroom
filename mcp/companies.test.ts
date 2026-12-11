@@ -4,7 +4,7 @@ import {
   ownedCompaniesView, upsertOwnedCompany, deleteOwnedCompany, upsertCompanyOwner, deleteCompanyOwner,
   setCompanyOwnership, removeCompanyOwnership, companyDividendsView,
 } from './companies';
-import { effectiveIncome, netMonthlyFor, projectionIncome } from './derive';
+import { effectiveIncome, incomeStats, netMonthlyFor, projectionIncome } from './derive';
 
 // Build a holding owned by the user with an operating company below it.
 function withStructure() {
@@ -100,6 +100,9 @@ describe('planned dividends (MCP)', () => {
     expect(effectiveIncome(blob, '2030-07')).toBe(netMonthlyFor(blob, '2030-07'));
     // A yearly view (one month × 12) leaves the one-time dividend out.
     expect(projectionIncome(blob, '2030-06')).toBe(before);
+    // Nor is it normal income in the 12-month mean.
+    const plain = withStructure();
+    expect(incomeStats(blob, '2030-07')).toEqual(incomeStats(plain, '2030-07'));
   });
 
   it('refuses a dividend month that is not YYYY-MM by dropping it', () => {

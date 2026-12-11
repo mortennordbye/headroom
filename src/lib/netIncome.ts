@@ -80,10 +80,13 @@ export function estimatedMonthIncome(
   taxCard: unknown,
   region: string,
   seasonal: FeriepengerConfig | null | undefined,
+  /** Planned dividends after tax by month, inside `netFor`: left out of the shaping and added back. */
+  dividends?: Record<string, number>,
 ): (monthKey: string) => number {
   return (m) => {
-    const net = netFor(m);
-    return seasonal && !cardAppliesTo(taxCard, region, m) ? feriepengerMonthlyNet(m, net, seasonal) : net;
+    const dividend = dividends?.[m] ?? 0;
+    const net = netFor(m) - dividend;
+    return (seasonal && !cardAppliesTo(taxCard, region, m) ? feriepengerMonthlyNet(m, net, seasonal) : net) + dividend;
   };
 }
 

@@ -55,10 +55,12 @@ describe('dividendPlan', () => {
     expect(p.companies.find((c) => c.company === 'hold')).toEqual({ company: 'hold', received: 1_100_000, tax: expect.closeTo(660, 6), paidOut: 400_000, kept: expect.closeTo(699_340, 6) });
   });
 
-  it('compares with owning the companies directly (before skjerming)', () => {
+  it('compares with owning the companies directly, with the same skjerming', () => {
     expect(p.holding?.received).toBe(1_100_000);
-    expect(p.holding?.taxWith).toBeCloseTo(660, 6);
-    expect(p.holding?.taxWithout).toBeCloseTo(416_240, 6);
+    // 660 inside the holding + 146 819.2 on the 400 000 passed on to the user this year.
+    expect(p.holding?.taxWith).toBeCloseTo(147_479.2, 6);
+    // (1 100 000 − 12 000) × 37.84 %
+    expect(p.holding?.taxWithout).toBeCloseTo(411_699.2, 6);
   });
 
   it('counts only the dividends paid in the year', () => {

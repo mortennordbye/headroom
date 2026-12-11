@@ -1115,6 +1115,8 @@ interface FinanceDerivedContextType {
   /** Net monthly income implied for any 'yyyy-MM' from salary history + bonuses
    *  (before manual overrides). Used to reconstruct income for past months. */
   derivedNetMonthlyFor: (monthKey: string) => number;
+  /** Planned dividends to the user after tax, kr by month (inside `derivedNetMonthlyFor`). */
+  plannedDividends: Record<string, number>;
   recommendedSpending: number;
   /** Only the UNALLOCATED remainder of the savings target — 0 once it is fully
    *  automated. For "how much is saved each month", use `plannedMonthlySaving`. */
@@ -2300,9 +2302,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const incomeSeries = useMemo(
     () => lastNMonthKeys(currentMonth, 12).map((mKey) => ({
       month: mKey,
-      value: budgetMonthlyIncomes[mKey] ?? derivedNetMonthlyFor(mKey),
+      // A one-time dividend is not normal income: left out of the mean and volatility.
+      value: budgetMonthlyIncomes[mKey] ?? recurringNetMonthlyIncome(netIncomeInput, mKey),
     })),
-    [budgetMonthlyIncomes, currentMonth, derivedNetMonthlyFor],
+    [budgetMonthlyIncomes, currentMonth, netIncomeInput],
   );
 
   const averageIncome = useMemo(
@@ -3591,7 +3594,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const derivedValue = useMemo<FinanceDerivedContextType>(() => ({
     derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
     prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
-    derivedNetMonthlyFor,
+    derivedNetMonthlyFor, plannedDividends: companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
     totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor,
@@ -3601,7 +3604,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }), [
     derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
     prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
-    derivedNetMonthlyFor,
+    derivedNetMonthlyFor, companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
     totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor,

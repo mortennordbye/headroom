@@ -1,4 +1,4 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { ArrowRight, Coins, GitCompareArrows, Workflow } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { ME_ID, updateCompany, type CompaniesState } from '../lib/companies';
@@ -13,6 +13,26 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { NumberRow } from './ui/NumberRow';
 import { MonthPicker } from './ui/MonthPicker';
 import { Badge, Row } from './companyPieces';
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The dividend's month: a draft while typing, stored when it is a whole month (or cleared). */
+function DividendMonth({ id, value, onCommit }: { id: string; value: string; onCommit: (v: string | undefined) => void }) {
+  const [draft, setDraft] = useState(value);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setDraft(value); }, [value]);
+  return (
+    <MonthPicker
+      id={id}
+      value={draft}
+      onChange={(v) => {
+        setDraft(v);
+        if (v === '') onCommit(undefined);
+        else if (MONTH.test(v)) onCommit(v);
+      }}
+    />
+  );
+}
 
 /** Formue → Selskaper → Utbytte: plan each company's dividend and see where it goes and what it costs in tax. */
 export function CompanyDividends({ state, setState, nameOf }: {
@@ -36,6 +56,8 @@ export function CompanyDividends({ state, setState, nameOf }: {
   const year = picked !== null && years.includes(picked) ? picked : firstPlanned ?? thisYear;
 
   const plan = useMemo(() => dividendPlan(state, year), [state, year]);
+  const nowKey = currentMonthKey();
+  const defaultMonth = `${year}-06` >= nowKey ? `${year}-06` : nowKey;
   const payers = state.companies.filter((co) => co.form !== 'ENK');
   const ownsDirectly = (id: string) => state.links.some((l) => l.owner === ME_ID && l.company === id);
   const kept = plan.companies.reduce((s, x) => s + Math.max(0, x.kept), 0);
@@ -75,17 +97,18 @@ export function CompanyDividends({ state, setState, nameOf }: {
                       placeholder="0"
                       onCommit={(v) => setState((s) => updateCompany(s, co.id, {
                         dividend: Math.max(0, v),
-                        // A first amount needs a month to count in: June of the year shown.
-                        dividendMonth: co.dividendMonth ?? `${year}-06`,
+                        // A first amount needs a month to count in: June of the year
+                        // shown, or this month when that June is past.
+                        dividendMonth: co.dividendMonth ?? defaultMonth,
                       }))}
                       onBlank={() => setState((s) => updateCompany(s, co.id, { dividend: undefined }))}
                     />
                     <div>
                       <label htmlFor={`dividend-month-${co.id}`} className="block mb-2 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{d.month}</label>
-                      <MonthPicker
+                      <DividendMonth
                         id={`dividend-month-${co.id}`}
                         value={co.dividendMonth ?? ''}
-                        onChange={(v) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(v) || v === '') setState((s) => updateCompany(s, co.id, { dividendMonth: v || undefined })); }}
+                        onCommit={(v) => setState((s) => updateCompany(s, co.id, { dividendMonth: v }))}
                       />
                     </div>
                     {ownsDirectly(co.id) && (

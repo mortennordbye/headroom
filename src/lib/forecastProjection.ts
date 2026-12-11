@@ -235,7 +235,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
         const d = inputs.dividends?.[dy];
         if (!d) continue;
         financial += d.net;
-        coValue -= d.gross;
+        coValue = Math.max(0, coValue - d.gross);
         const fromShares = Math.min(coShares, d.gross);
         coShares -= fromShares;
         coOther = Math.max(0, coOther - (d.gross - fromShares));

@@ -183,3 +183,15 @@ describe('netMonthlyIncome with a planned dividend', () => {
     expect(netMonthlyIncome({ ...withDividend, salaries: [], income: 30_000 }, '2026-06')).toBe(280_000);
   });
 });
+
+describe('estimatedMonthIncome with a planned dividend', () => {
+  it('shapes the month without the dividend, then adds it back', () => {
+    const seasonal = { grossAnnual: 600_000, feriepengesatsPct: 12 };
+    const flat = (_: string) => 40_000;
+    const withDividend = (m: string) => 40_000 + (m === '2026-12' ? 250_000 : 0);
+    const plain = estimatedMonthIncome(flat, undefined, 'no', seasonal);
+    const est = estimatedMonthIncome(withDividend, undefined, 'no', seasonal, { '2026-12': 250_000 });
+    expect(est('2026-12')).toBe(plain('2026-12') + 250_000);
+    expect(est('2026-05')).toBe(plain('2026-05'));
+  });
+});

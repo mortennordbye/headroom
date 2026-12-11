@@ -373,7 +373,7 @@ export function monthBudgetView(blob: ExportPayload, monthKey: string, nowKey = 
  */
 export function incomeStats(blob: ExportPayload, monthKey: string) {
   const series = lastNMonthKeys(monthAnchor(monthKey), 12).map(
-    (m) => ({ month: m, value: budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m) }),
+    (m) => ({ month: m, value: budgetIncomes(blob)[m] ?? recurringNetMonthlyIncome(netIncomeInputOf(blob), m) }),
   );
   const mean = series.reduce((s, p) => s + p.value, 0) / series.length;
   const typical = typicalIncome(series, blob.region ?? 'no');
@@ -516,7 +516,7 @@ function seasonalConfig(blob: ExportPayload, monthKey: string) {
 
 /** Each chart month's income estimate with no payslip or set income, as the app's charts. */
 function monthIncomeEstimate(blob: ExportPayload, monthKey: string) {
-  return estimatedMonthIncome((m) => netMonthlyFor(blob, m), blob.taxCard, blob.region ?? 'no', seasonalConfig(blob, monthKey));
+  return estimatedMonthIncome((m) => netMonthlyFor(blob, m), blob.taxCard, blob.region ?? 'no', seasonalConfig(blob, monthKey), netIncomeInputOf(blob).dividends);
 }
 
 /** The equity-building part of the month's paydown expenses (`fixed`). Mirrors FinanceContext `paydownPrincipal`. */

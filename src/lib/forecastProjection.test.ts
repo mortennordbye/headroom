@@ -224,6 +224,15 @@ describe('projectForecast', () => {
       expect(rows[1].netWorth).toBe(662160);           // 700 000 − 100 000 + 62 160
       expect(rows[2].netWorth).toBe(662160 - 50000 + 31080);
     });
+
+    it('never takes the companies\' value below 0', () => {
+      const rows = projectForecast({
+        ...noInputs, startShares: 0,
+        companies: { value: 0, wealthShares: 0, wealthOther: 0 },
+        dividends: { [noInputs.startYear + 1]: { gross: 400000, net: 248640 } },
+      }, noTaxDrift);
+      expect(rows[1].netWorth).toBe(248640);
+    });
   });
 });
 

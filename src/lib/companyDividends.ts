@@ -70,9 +70,10 @@ export interface DividendPlan {
   totalTax: number;
   /**
    * The user's share of what their directly owned companies receive from the
-   * companies below, and its tax there; and the tax had the user owned those
-   * companies directly and taken it all out (before skjermingsfradrag).
-   * Null when the user's companies receive nothing.
+   * companies below. `taxWith`: the tax on it this year (inside the companies,
+   * and the user's own on the part passed on to them). `taxWithout`: the tax
+   * had the user owned those companies directly and taken it all out. Both
+   * with the same skjermingsfradrag. Null when the user's companies receive nothing.
    */
   holding: { received: number; taxWith: number; taxWithout: number } | null;
 }
@@ -122,15 +123,26 @@ export function dividendPlan(state: CompaniesState, year: number): DividendPlan 
     return { company: c.id, received, tax, paidOut, kept: received - tax - paidOut };
   });
 
+  // With the holding: the tax inside it, plus the user's own tax this year on
+  // the part of it the holding passes on. Without: all of it taxed as the
+  // user's dividend. The same skjermingsfradrag in both.
   let received = 0;
   let taxWith = 0;
+  let taxWithout = 0;
   for (const l of state.links.filter((x) => x.owner === ME_ID)) {
     const cash = companies.find((x) => x.company === l.company);
     if (!cash || cash.received === 0) continue;
     const total = ownedPct(state, l.company);
     const share = (total > 100 ? (l.pct * 100) / total : l.pct) / 100;
-    received += cash.received * share;
-    taxWith += cash.tax * share;
+    const mine = cash.received * share;
+    const paid = steps.filter((s) => s.payer === l.company && s.receiver === ME_ID);
+    const paidAmount = paid.reduce((s, x) => s + x.amount, 0);
+    const paidTax = paid.reduce((s, x) => s + x.tax, 0);
+    const shieldingUsed = paid.reduce((s, x) => s + x.shielding, 0);
+    received += mine;
+    taxWith += cash.tax * share + (paidAmount > 0 ? paidTax * Math.min(1, mine / paidAmount) : 0);
+    const shielding = Math.min(mine, paidAmount > 0 ? shieldingUsed : state.companies.find((c) => c.id === l.company)?.shielding ?? 0);
+    taxWithout += (mine - shielding) * personal;
   }
 
   return {
@@ -139,7 +151,7 @@ export function dividendPlan(state: CompaniesState, year: number): DividendPlan 
     toMe: { gross, shielding: shield, tax: myTax, net: gross - myTax },
     companies,
     totalTax: steps.reduce((s, x) => s + x.tax, 0),
-    holding: received > 0 ? { received, taxWith, taxWithout: received * personal } : null,
+    holding: received > 0 ? { received, taxWith, taxWithout } : null,
   };
 }
 
