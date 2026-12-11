@@ -27,6 +27,10 @@ const isReminders = (v) => isPlainObject(v)
 const isCompanies = (v) => isPlainObject(v)
   && ['companies', 'others', 'links'].every((k) => Array.isArray(v[k]) && v[k].length <= 1000 && v[k].every(isPlainObject));
 
+// The companies' summary kept on assets: three finite numbers.
+const isCompaniesSummary = (v) => isPlainObject(v)
+  && ['value', 'wealthShares', 'wealthOther'].every((k) => typeof v[k] === 'number' && Number.isFinite(v[k]));
+
 // Optional; null = nothing imported. Settlements are an array of per-year rows.
 const isSkatteetaten = (v) => v === null || (isPlainObject(v)
   && typeof v.importedAt === 'string'
@@ -57,6 +61,7 @@ function isValidFinancePayload(body) {
     (body.assets.departedPaydowns === undefined || isDepartedPaydowns(body.assets.departedPaydowns)) &&
     // Optional; older blobs don't carry it.
     (body.assets.bufferEarmarks === undefined || isBufferEarmarks(body.assets.bufferEarmarks)) &&
+    (body.assets.companies === undefined || isCompaniesSummary(body.assets.companies)) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined

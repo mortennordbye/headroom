@@ -1,6 +1,7 @@
 import { calcWealthTax, type Region } from './norwegianTax';
 import type { LoanData, TransitionData } from '../context/FinanceContext';
 import { mySaleProceeds } from './ownership';
+import { readCompaniesSummary, type CompaniesSummary } from './companies';
 
 export function calcMonthlyPayment(principal: number, annualRate: number, years: number): number {
   const monthlyRate = annualRate / 100 / 12;
@@ -436,6 +437,9 @@ export interface BucketAmounts {
   crypto: number;
   cash: number;
   house: number;
+  /** The user's companies (`assets.companies`): held flat (their own results are
+   *  not projected) and counted in the wealth tax at formuesverdi. */
+  companies?: CompaniesSummary;
 }
 
 export interface BucketRates {
@@ -451,6 +455,8 @@ export interface BucketProjectionPoint {
   crypto: number;
   cash: number;
   house: number;
+  /** The companies' value, flat over the years (0 without companies). */
+  companies: number;
   /** Non-mortgage debt remaining that year (0 unless `debtByYear` is passed). */
   debt: number;
   /** Estimated formuesskatt assessed that year (0 unless a wealth-tax config is
@@ -590,6 +596,7 @@ export function calcNetWorthProjectionByBucket(
 ): BucketProjectionPoint[] {
   const result: BucketProjectionPoint[] = [];
   let { stocks, crypto, cash, house } = start;
+  const co = readCompaniesSummary(start.companies);
   const currentYear = new Date().getFullYear();
   const wtOn = wealthTax != null && wealthTax.region === 'no';
 
@@ -605,8 +612,8 @@ export function calcNetWorthProjectionByBucket(
       wt = calcWealthTax({
         primaryHomeValue: Math.max(0, houseVal + mortgage),
         primaryHomeShare: wealthTax.ownShare ?? 1,
-        shares: Math.max(0, stocks),
-        otherAssets: Math.max(0, cash + crypto),
+        shares: Math.max(0, stocks) + co.wealthShares,
+        otherAssets: Math.max(0, cash + crypto) + co.wealthOther,
         debt: Math.max(0, mortgage + debtVal),
       }, wealthTax.year).tax;
     }
@@ -617,8 +624,9 @@ export function calcNetWorthProjectionByBucket(
       cash: Math.round(cash),
       house: Math.round(houseVal),
       debt: Math.round(debtVal),
+      companies: co.value,
       wealthTax: Math.round(wt),
-      total: Math.round(stocks + crypto + cash + houseVal - debtVal),
+      total: Math.round(stocks + crypto + cash + houseVal + co.value - debtVal),
     });
     stocks = stocks * (1 + rates.stocks / 100) + annualSavings;
     crypto = crypto * (1 + rates.crypto / 100);

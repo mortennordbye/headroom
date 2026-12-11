@@ -116,6 +116,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_history_revision` | The full dataset as it was at a past revision |
 | `get_raw_data` | The full app-state blob (escape hatch) |
 | `get_holdings` | The imported broker holdings: every account (type, target, positions, totals, the ASK net deposits the provider sent), transaction flows per account (deposits, withdrawals, net deposits, dividends), the holdings card's flow tiles, the import history and the figures the last import wrote |
+| `get_owned_companies` | The companies the user owns (Formue → Selskaper): each company's facts and figures, its owners and the user's direct share; other owners; the summary counted in net worth and the wealth-tax base |
 | `get_bank_status` | Connected banks (`id`) and accounts (key, name), last sync, consent days left, re-link needed, the whole sync log the server keeps (`syncLog`, up to 20; `includeItems` adds the rows each sync added), and `autoSyncDaily` |
 | `get_residences_and_scenarios` | Every residence (newest first, `current` marks the current home), every second-home scenario with all its inputs, and the borrowing check (`stored` inputs and the figures `inUse`) |
 | `list_transaction_templates` | The add-transaction dialog's saved templates |
@@ -139,6 +140,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Company model | `upsert_company_group`, `delete_company_group`, `upsert_company_cost_line`, `delete_company_cost_line`, `update_company_settings`, `setup_company_quick`, `calibrate_company_from_accounts` |
 | Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it), `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable), `remove_account_data` (`key`, `confirm: true`; an old account's rows and name) |
+| Companies | `upsert_owned_company` (`ownedByMePct` for the user's own share; null clears a figure), `delete_owned_company`, `upsert_company_owner`, `delete_company_owner`, `set_company_ownership` (refused for a loop or an ENK, with the reason), `remove_company_ownership` |
 | Holdings | `import_holdings` (Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
 | Skatteetaten | `import_skatteetaten` (the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
 | Residences | `add_residence`, `update_residence`, `delete_residence` |

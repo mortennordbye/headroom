@@ -1,5 +1,6 @@
 import type { Assets } from '../context/FinanceContext';
 import { myHouseDebt, myHouseValue } from './ownership';
+import { readCompaniesSummary } from './companies';
 
 export interface EquityBreakdown {
   taxOnGain: number;
@@ -10,6 +11,8 @@ export interface EquityBreakdown {
   cryptoTaxOnGain: number;
   netCrypto: number;
   savingsTotal: number;
+  /** The user's direct share of their companies' value (Formue → Selskaper). */
+  companies: number;
   totalEquity: number;
 }
 
@@ -75,6 +78,7 @@ export function computeEquityBreakdown(a: Assets, month?: string): EquityBreakdo
   const cryptoTaxOnGain = ((a.cryptoUnrealizedGain ?? 0) * (a.cryptoTaxRate ?? 0)) / 100;
   const netCrypto = (a.crypto ?? 0) - cryptoTaxOnGain;
   const savingsTotal = sumSavings(a);
-  const totalEquity = netInvestment + netCrypto + (a.bsu ?? 0) + savingsTotal + (a.bufferAccount ?? 0) + houseEquity;
-  return { taxOnGain, shieldingUsed, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto, savingsTotal, totalEquity };
+  const companies = readCompaniesSummary(a.companies).value;
+  const totalEquity = netInvestment + netCrypto + (a.bsu ?? 0) + savingsTotal + (a.bufferAccount ?? 0) + houseEquity + companies;
+  return { taxOnGain, shieldingUsed, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto, savingsTotal, companies, totalEquity };
 }

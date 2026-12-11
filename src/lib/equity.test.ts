@@ -131,6 +131,22 @@ describe('computeEquityBreakdown', () => {
   });
 });
 
+describe('computeEquityBreakdown — companies', () => {
+  it('adds the user\'s direct share of their companies to net worth', () => {
+    const without = computeEquityBreakdown(assets({ savings: 10_000 }));
+    const withCo = computeEquityBreakdown(assets({ savings: 10_000, companies: { value: 250_000, wealthShares: 200_000, wealthOther: 0 } }));
+    expect(without.companies).toBe(0);
+    expect(withCo.companies).toBe(250_000);
+    expect(withCo.totalEquity - without.totalEquity).toBe(250_000);
+  });
+
+  it('reads a malformed summary from an old snapshot as zero', () => {
+    const b = computeEquityBreakdown(assets({ companies: { value: NaN } as never }));
+    expect(b.companies).toBe(0);
+    expect(Number.isFinite(b.totalEquity)).toBe(true);
+  });
+});
+
 describe('computeEquityBreakdown — co-owned home', () => {
   it('counts the user\'s share of value and of the loan', () => {
     const a = assets({ houseValue: 6_000_000, houseDebt: 4_000_000, coOwners: [{ id: 'c', name: 'C', ownershipPct: 40, debtSharePct: 50 }] });

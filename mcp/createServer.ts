@@ -9,6 +9,7 @@ import { registerWriteTools } from './tools/write';
 import { registerMarketTools, syncMarketTools } from './tools/market';
 import { registerBankTools } from './tools/bank';
 import { registerHoldingsTools } from './tools/holdings';
+import { registerCompaniesTools } from './tools/companies';
 import { registerSkatteetatenTools } from './tools/skatteetaten';
 import { registerRestTools } from './tools/rest';
 
@@ -23,6 +24,7 @@ export function createServer(): { server: McpServer; syncOptIn: () => Promise<vo
   registerWriteTools(server);
   registerBankTools(server);
   registerHoldingsTools(server);
+  registerCompaniesTools(server);
   registerSkatteetatenTools(server);
   registerRestTools(server);
   const marketTools = registerMarketTools(server);

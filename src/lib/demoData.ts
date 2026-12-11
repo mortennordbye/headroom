@@ -3,7 +3,7 @@ import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_COMPANY_MODEL } from './companyCost';
 import type { HoldingsState } from './holdings/model';
-import type { CompaniesState } from './companies';
+import { summarizeCompanies, type CompaniesState } from './companies';
 import type { AccountFlows, FlowRow } from './holdings/flows';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 
@@ -53,6 +53,8 @@ export function getDemoData(): Partial<ExportPayload> {
     cryptoUnrealizedGain: 15000,
     cryptoTaxRate: 22,
     bufferAccount: 60000,
+    // The demo companies' summary, as the context keeps it (Formue → Selskaper).
+    companies: summarizeCompanies(DEMO_COMPANIES),
   };
   const demoHomeowner = {
     originalLoanAmount: 3400000,

@@ -731,6 +731,24 @@ describe('budget tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
+  it('owned companies: write through the server guard, count in net worth, undo', async () => {
+    const before = await getBlob();
+    const netBefore = (await call<{ netWorth: number }>('get_assets_and_debts')).netWorth;
+    const made = await call<{ rev: number; changed: { field: string; after: { id: string } }[] }>('upsert_owned_company', {
+      name: 'Eksempel Holding AS', role: 'holding', equity: 400000, taxValue: 300000, ownedByMePct: 100,
+    });
+    const id = made.changed[0].after.id;
+    const view = await call<{ summary: { value: number; wealthTaxBase: number }; companies: { id: string }[] }>('get_owned_companies');
+    expect(view.companies.map((c) => c.id)).toEqual([id]);
+    expect(view.summary.value).toBe(400000);
+    expect(view.summary.wealthTaxBase).toBe(240000);
+    expect((await getBlob()).assets.companies).toEqual({ value: 400000, wealthShares: 300000, wealthOther: 0 });
+    expect((await call<{ netWorth: number }>('get_assets_and_debts')).netWorth).toBe(netBefore + 400000);
+    await expect(call('set_company_ownership', { owner: id, company: id, pct: 10 })).rejects.toThrow();
+    await call('undo_change', { rev: made.rev });
+    expect(await getBlob()).toEqual(before);
+  });
+
   it('upsert_debt refuses an interestFreeUntil month outside 01-12', async () => {
     const before = await getBlob();
     await expect(call('upsert_debt', {

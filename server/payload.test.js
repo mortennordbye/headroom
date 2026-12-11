@@ -35,6 +35,14 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts the companies summary on assets as absent or three finite numbers', () => {
+    const b = blob();
+    expect(isValidFinancePayload({ ...b, assets: { ...b.assets, companies: { value: 1, wealthShares: 2, wealthOther: 0 } } })).toBe(true);
+    for (const bad of [null, 1, { value: 1 }, { value: 1, wealthShares: NaN, wealthOther: 0 }, { value: '1', wealthShares: 0, wealthOther: 0 }]) {
+      expect(isValidFinancePayload({ ...b, assets: { ...b.assets, companies: bad } })).toBe(false);
+    }
+  });
+
   it('accepts a row marked as not a transfer', () => {
     const rows = [{ id: 'a', date: '2026-11-24', description: 'Overføring', amount: 400, segment: 'notTransfer' }];
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);

@@ -15,6 +15,7 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
+import { readCompaniesSummary } from '../src/lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
@@ -1380,6 +1381,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       startHolidaySurplus,
       feriepengesatsPct,
       jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
+      companies: blob.assets.companies,
     },
     scenario,
   );
@@ -1695,8 +1697,8 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
       ? calcWealthTax({
           primaryHomeValue: myHouseValue(blob.assets, monthKey),
           primaryHomeShare: ownershipShares(blob.assets, monthKey).own,
-          shares: blob.assets.portfolio,
-          otherAssets: blob.assets.crypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount,
+          shares: blob.assets.portfolio + readCompaniesSummary(blob.assets.companies).wealthShares,
+          otherAssets: blob.assets.crypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount + readCompaniesSummary(blob.assets.companies).wealthOther,
           debt: myHouseDebt(blob.assets, monthKey) + nonMortgageDebt,
         })
       : null,
