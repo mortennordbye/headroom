@@ -1,0 +1,274 @@
+// Companies the user owns (Formue → Selskaper): a sole proprietorship (ENK),
+// holding and operating companies, other owners, and who owns what. Stored as
+// one persisted field; `summarizeCompanies` turns it into what net worth and
+// the wealth-tax estimate need.
+//
+// Value: a company is worth `value` (the user's estimate) or else its
+// egenkapital, and only the companies the user owns directly count. A company
+// owned by the user's holding is already inside the holding's egenkapital, so
+// counting it again would count it twice. An AS is never worth less than 0 to
+// its owner (limited liability); an ENK is the owner's own, so a negative ENK
+// counts as negative.
+//
+// Wealth tax: shares in an unlisted company are valued at the company's
+// skattemessige formuesverdi per 1 January times the owner's share, then get
+// the same verdsettingsrabatt as listed shares (Skatte-ABC «Formue – aksjer»,
+// skatteloven § 4-12 andre ledd). `wealthShares` is that value before the
+// rabatt, so it adds straight onto the `shares` input of calcWealthTax. An ENK
+// counts at the formuesverdi the user types, with no rabatt (simplified). With
+// no formuesverdi typed, egenkapital stands in and `taxValueEstimated` is set.
+import { coerceNumber } from './sanitizePayload';
+import { isValidOrgnr } from './validators';
+
+export type CompanyForm = 'AS' | 'ENK' | 'other';
+export type CompanyRole = 'holding' | 'operating' | 'property' | 'other';
+
+export const COMPANY_FORMS: CompanyForm[] = ['AS', 'ENK', 'other'];
+export const COMPANY_ROLES: CompanyRole[] = ['holding', 'operating', 'property', 'other'];
+
+/** Where a box sits on the board, in board units. */
+export interface BoardPos { x: number; y: number }
+
+export interface Company {
+  id: string;
+  name: string;
+  /** Organisation number, 9 digits with a valid check digit. */
+  orgnr?: string;
+  form: CompanyForm;
+  role: CompanyRole;
+  /** Egenkapital of the whole company, kr (may be negative). */
+  equity?: number;
+  /** Årsresultat of the whole company, kr (may be negative). */
+  annualResult?: number;
+  /** The accounting year `equity` and `annualResult` are from. */
+  accountsYear?: number;
+  /** Skattemessig formuesverdi of the whole company per 1 January, kr. */
+  taxValue?: number;
+  /** The user's own estimate of the whole company's value, kr; replaces egenkapital. */
+  value?: number;
+  pos?: BoardPos;
+}
+
+/** Another owner (a person or a company outside the user's own). Only a name. */
+export interface OtherOwner {
+  id: string;
+  name: string;
+  pos?: BoardPos;
+}
+
+/** `owner` owns `pct` % of `company`. `owner` is ME_ID, a company id or another owner's id. */
+export interface OwnershipLink {
+  owner: string;
+  company: string;
+  pct: number;
+}
+
+export interface CompaniesState {
+  companies: Company[];
+  others: OtherOwner[];
+  links: OwnershipLink[];
+  /** Where the user's own box sits on the board. */
+  mePos?: BoardPos;
+}
+
+/** The figures net worth and the wealth-tax estimate read, kept on `assets.companies`. */
+export interface CompaniesSummary {
+  /** The user's direct share of the companies' value, kr. Counts in net worth. */
+  value: number;
+  /** Formuesverdi of the user's unlisted shares before the rabatt, kr. */
+  wealthShares: number;
+  /** Formuesverdi of the user's ENK, kr, valued at 100 %. */
+  wealthOther: number;
+}
+
+export const ME_ID = 'me';
+export const MAX_COMPANIES = 20;
+export const MAX_OTHER_OWNERS = 20;
+const MAX_LINKS = 400;
+const MAX_TEXT = 80;
+const MAX_ID = 64;
+const KR_MAX = 1e12;
+const POS_MAX = 100_000;
+
+export const EMPTY_COMPANIES: CompaniesState = { companies: [], others: [], links: [] };
+export const EMPTY_COMPANIES_SUMMARY: CompaniesSummary = { value: 0, wealthShares: 0, wealthOther: 0 };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, MAX_TEXT) : '');
+
+function kr(v: unknown, min = -KR_MAX): number | undefined {
+  const n = coerceNumber(v);
+  return n === undefined ? undefined : Math.min(KR_MAX, Math.max(min, n));
+}
+
+function pos(v: unknown): BoardPos | undefined {
+  if (!isObj(v)) return undefined;
+  const x = coerceNumber(v.x);
+  const y = coerceNumber(v.y);
+  if (x === undefined || y === undefined) return undefined;
+  const clamp = (n: number) => Math.min(POS_MAX, Math.max(-POS_MAX, n));
+  return { x: clamp(x), y: clamp(y) };
+}
+
+function id(v: unknown, used: Set<string>): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().slice(0, MAX_ID);
+  if (!s || s === ME_ID || used.has(s)) return null;
+  used.add(s);
+  return s;
+}
+
+function sanitizeCompany(v: unknown, used: Set<string>): Company | null {
+  if (!isObj(v)) return null;
+  const cid = id(v.id, used);
+  if (!cid) return null;
+  const c: Company = {
+    id: cid,
+    name: text(v.name),
+    form: COMPANY_FORMS.includes(v.form as CompanyForm) ? (v.form as CompanyForm) : 'AS',
+    role: COMPANY_ROLES.includes(v.role as CompanyRole) ? (v.role as CompanyRole) : 'other',
+  };
+  if (typeof v.orgnr === 'string' && isValidOrgnr(v.orgnr.replace(/\s/g, ''))) c.orgnr = v.orgnr.replace(/\s/g, '');
+  const equity = kr(v.equity); if (equity !== undefined) c.equity = equity;
+  const result = kr(v.annualResult); if (result !== undefined) c.annualResult = result;
+  const year = coerceNumber(v.accountsYear);
+  if (year !== undefined && Number.isInteger(year) && year >= 1900 && year <= 2100) c.accountsYear = year;
+  const taxValue = kr(v.taxValue, 0); if (taxValue !== undefined) c.taxValue = taxValue;
+  const value = kr(v.value, 0); if (value !== undefined) c.value = value;
+  const p = pos(v.pos); if (p) c.pos = p;
+  return c;
+}
+
+function sanitizeOther(v: unknown, used: Set<string>): OtherOwner | null {
+  if (!isObj(v)) return null;
+  const oid = id(v.id, used);
+  if (!oid) return null;
+  const o: OtherOwner = { id: oid, name: text(v.name) };
+  const p = pos(v.pos); if (p) o.pos = p;
+  return o;
+}
+
+/** True when `owner` already owns `company`, directly or through other companies. */
+function reaches(links: OwnershipLink[], from: string, to: string): boolean {
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length) {
+    const at = stack.pop()!;
+    if (at === to) return true;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    for (const l of links) if (l.owner === at) stack.push(l.company);
+  }
+  return false;
+}
+
+/**
+ * Repair a stored companies blob: drop what is malformed, keep what is not.
+ * Links are dropped when they point at nothing, repeat an owner–company pair,
+ * have a share outside (0, 100], or would make a company own itself through a
+ * loop. An ENK is owned by the user alone, 100 %, and owns nothing.
+ */
+export function sanitizeCompanies(v: unknown): CompaniesState {
+  if (!isObj(v)) return structuredClone(EMPTY_COMPANIES);
+  const used = new Set<string>();
+  const companies = (Array.isArray(v.companies) ? v.companies : [])
+    .map((c) => sanitizeCompany(c, used))
+    .filter((c): c is Company => c !== null)
+    .slice(0, MAX_COMPANIES);
+  const others = (Array.isArray(v.others) ? v.others : [])
+    .map((o) => sanitizeOther(o, used))
+    .filter((o): o is OtherOwner => o !== null)
+    .slice(0, MAX_OTHER_OWNERS);
+
+  const byId = new Map(companies.map((c) => [c.id, c]));
+  const ownerIds = new Set([ME_ID, ...companies.map((c) => c.id), ...others.map((o) => o.id)]);
+  const links: OwnershipLink[] = [];
+  const pairs = new Set<string>();
+  for (const raw of (Array.isArray(v.links) ? v.links : []).slice(0, MAX_LINKS)) {
+    if (!isObj(raw) || typeof raw.owner !== 'string' || typeof raw.company !== 'string') continue;
+    const target = byId.get(raw.company);
+    const pct = coerceNumber(raw.pct);
+    if (!target || !ownerIds.has(raw.owner) || raw.owner === raw.company) continue;
+    if (pct === undefined || !(pct > 0) || pct > 100) continue;
+    if (byId.get(raw.owner)?.form === 'ENK') continue;
+    if (target.form === 'ENK' && raw.owner !== ME_ID) continue;
+    const key = `${raw.owner}>${raw.company}`;
+    if (pairs.has(key)) continue;
+    if (byId.has(raw.owner) && reaches(links, raw.company, raw.owner)) continue;
+    pairs.add(key);
+    links.push({ owner: raw.owner, company: raw.company, pct: target.form === 'ENK' ? 100 : pct });
+  }
+  for (const c of companies) {
+    if (c.form === 'ENK' && !pairs.has(`${ME_ID}>${c.id}`)) links.push({ owner: ME_ID, company: c.id, pct: 100 });
+  }
+
+  const out: CompaniesState = { companies, others, links };
+  const mePos = pos(v.mePos); if (mePos) out.mePos = mePos;
+  return out;
+}
+
+/** The company's value to its owners: the user's estimate, else egenkapital. An AS is floored at 0. */
+export function companyValue(c: Company): number {
+  const v = c.value ?? c.equity ?? 0;
+  return c.form === 'ENK' ? v : Math.max(0, v);
+}
+
+/** Sum of the owners' shares of a company, %. */
+export function ownedPct(state: CompaniesState, companyId: string): number {
+  return state.links.filter((l) => l.company === companyId).reduce((s, l) => s + l.pct, 0);
+}
+
+/** Companies whose owners hold more than 100 % in total. */
+export function overOwned(state: CompaniesState): string[] {
+  return state.companies.filter((c) => ownedPct(state, c.id) > 100 + 1e-9).map((c) => c.id);
+}
+
+export interface DirectHolding {
+  company: Company;
+  /** The user's share after scaling an over-owned company down to 100 %, %. */
+  pct: number;
+  /** The user's share of the company's value, kr. */
+  value: number;
+  /** The user's share of the formuesverdi (before rabatt), kr. */
+  taxValue: number;
+  /** True when egenkapital stood in for a missing formuesverdi. */
+  taxValueEstimated: boolean;
+}
+
+/** The companies the user owns directly, with the user's share of each. */
+export function directHoldings(state: CompaniesState): DirectHolding[] {
+  const byId = new Map(state.companies.map((c) => [c.id, c]));
+  const out: DirectHolding[] = [];
+  for (const l of state.links) {
+    const company = byId.get(l.company);
+    if (l.owner !== ME_ID || !company) continue;
+    const total = ownedPct(state, company.id);
+    const pct = total > 100 ? (l.pct * 100) / total : l.pct;
+    const share = pct / 100;
+    const taxValueEstimated = company.taxValue === undefined;
+    const wholeTax = company.taxValue ?? Math.max(0, company.equity ?? 0);
+    out.push({ company, pct, value: share * companyValue(company), taxValue: share * wholeTax, taxValueEstimated });
+  }
+  return out;
+}
+
+/** What net worth and the wealth-tax estimate need from the companies. */
+export function summarizeCompanies(state: CompaniesState): CompaniesSummary {
+  let value = 0;
+  let wealthShares = 0;
+  let wealthOther = 0;
+  for (const h of directHoldings(state)) {
+    value += h.value;
+    if (h.company.form === 'ENK') wealthOther += h.taxValue;
+    else wealthShares += h.taxValue;
+  }
+  const r = (n: number) => (Number.isFinite(n) ? Math.round(n) : 0);
+  return { value: r(value), wealthShares: r(wealthShares), wealthOther: r(wealthOther) };
+}
+
+/** A stored `assets.companies` summary, or zeros when it is missing or malformed. */
+export function readCompaniesSummary(v: unknown): CompaniesSummary {
+  if (!isObj(v)) return { ...EMPTY_COMPANIES_SUMMARY };
+  const n = (x: unknown) => { const k = coerceNumber(x); return k === undefined ? 0 : Math.min(KR_MAX, Math.max(-KR_MAX, k)); };
+  return { value: n(v.value), wealthShares: Math.max(0, n(v.wealthShares)), wealthOther: Math.max(0, n(v.wealthOther)) };
+}

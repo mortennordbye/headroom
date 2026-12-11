@@ -219,6 +219,15 @@ function fullPayload(): ExportPayload {
         cancelled: ['k4'],
       } },
     },
+    companies: {
+      companies: [
+        { id: 'c1', name: 'Holding AS', orgnr: '999888771', form: 'AS', role: 'holding', equity: 500000, taxValue: 450000, accountsYear: 2025, pos: { x: 10, y: 120 } },
+        { id: 'c2', name: 'Drift AS', form: 'AS', role: 'operating', equity: 200000, annualResult: 90000, value: 400000 },
+      ],
+      others: [{ id: 'o1', name: 'Medeier', pos: { x: 300, y: 120 } }],
+      links: [{ owner: 'me', company: 'c1', pct: 100 }, { owner: 'c1', company: 'c2', pct: 60 }, { owner: 'o1', company: 'c2', pct: 40 }],
+      mePos: { x: 10, y: 0 },
+    },
     hiddenNavItems: ['forecast'],
     onboardingCompleted: true,
     assumptionsNudgeDismissed: true,
@@ -257,15 +266,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 71 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(71);
+  it('registers exactly the 72 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(72);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (47) or preserve (24)', () => {
+  it('partitions every field into reset (48) or preserve (24)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(47);
+    expect(reset).toHaveLength(48);
     expect(preserve).toHaveLength(24);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([

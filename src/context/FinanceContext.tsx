@@ -18,6 +18,7 @@ import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId, type ReminderSetting } from '../lib/reminders';
+import { EMPTY_COMPANIES, type CompaniesState } from '../lib/companies';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { holidayPayYear, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
@@ -1056,6 +1057,9 @@ interface FinanceDataContextType {
   companyModel: CompanyModel;
   /** Imported broker holdings. Empty until the first import. */
   holdings: HoldingsState;
+  /** Companies the user owns (Formue → Selskaper). Empty until the first one is added. */
+  companies: CompaniesState;
+  setCompanies: Dispatch<SetStateAction<CompaniesState>>;
   /** Apply a confirmed holdings import: holdings, portfolio, gain and pension balances. */
   /** `date` (YYYY-MM-DD, default today) is the day the review was computed for. */
   applyHoldingsImport: (imp: HoldingsImport, date?: string) => void;
@@ -1305,6 +1309,8 @@ export interface ExportPayload {
   companyModel?: CompanyModel;
   /** Investment holdings imported from a broker (see src/lib/holdings). */
   holdings?: HoldingsState;
+  /** Companies the user owns and who owns what (see src/lib/companies). */
+  companies?: CompaniesState;
   hiddenNavItems?: string[];
   onboardingCompleted?: boolean;
   assumptionsNudgeDismissed?: boolean;
@@ -1469,6 +1475,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [billingConfig, setBillingConfig] = useState<BillingRateConfig>(DEFAULT_BILLING_CONFIG);
   const [companyModel, setCompanyModel] = useState<CompanyModel>(DEFAULT_COMPANY_MODEL);
   const [holdings, setHoldings] = useState<HoldingsState>(EMPTY_HOLDINGS);
+  const [companies, setCompanies] = useState<CompaniesState>(EMPTY_COMPANIES);
   const [hiddenNavItems, setHiddenNavItems] = useState<string[]>([]);
   const [assumptionsNudgeDismissed, setAssumptionsNudgeDismissed] = useState(false);
   const [incomeReminderDismissedMonth, setIncomeReminderDismissedMonth] = useState('');
@@ -1585,7 +1592,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate, cashGrowthRate, cryptoGrowthRate,
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     jobs, salaries, bonuses, overtime, hoursSnapshots, goals, savingsAllocations,
-    region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
+    region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, companies, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
@@ -1595,7 +1602,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
     customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots,
-    goals, savingsAllocations, region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, hiddenNavItems, onboardingCompleted,
+    goals, savingsAllocations, region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, companies, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
@@ -1635,7 +1642,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       overtime: setOvertime, hoursSnapshots: setHoursSnapshots, goals: setGoals,
       savingsAllocations: setSavingsAllocations, region: setRegion,
       customTaxRatePct: setCustomTaxRatePct, taxCard: setTaxCard, skatteetaten: setSkatteetaten, employerCostConfig: setEmployerCostConfig,
-      billingConfig: setBillingConfig, companyModel: setCompanyModel, holdings: setHoldings, hiddenNavItems: setHiddenNavItems,
+      billingConfig: setBillingConfig, companyModel: setCompanyModel, holdings: setHoldings, companies: setCompanies, hiddenNavItems: setHiddenNavItems,
       onboardingCompleted: setOnboardingCompleted, assumptionsNudgeDismissed: setAssumptionsNudgeDismissed,
       incomeReminderDismissedMonth: setIncomeReminderDismissedMonth,
       conservativeNudgeDismissedMonth: setConservativeNudgeDismissedMonth,
@@ -3522,7 +3529,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     resolveGainReview,
     employerCostConfig, updateEmployerCostConfig, billingConfig, updateBillingConfig,
     companyModel, setCompanyModel,
-    holdings, applyHoldingsImport,
+    holdings, applyHoldingsImport, companies, setCompanies,
     inflation, inflationStale, refreshInflation, wageStats, wageStatsStale,
     kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
@@ -3555,7 +3562,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     automationEnabled, setAutomationEnabled, pendingCatchups, confirmCatchup, declineCatchup,
     resolveGainReview,
     employerCostConfig, updateEmployerCostConfig,
-    billingConfig, updateBillingConfig, companyModel, holdings, applyHoldingsImport, inflation, inflationStale, refreshInflation, wageStats, wageStatsStale,
+    billingConfig, updateBillingConfig, companyModel, holdings, applyHoldingsImport, companies, inflation, inflationStale, refreshInflation, wageStats, wageStatsStale,
     kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     importAll, buildPayload, resetAll, restoreAssetTaxDefaults,

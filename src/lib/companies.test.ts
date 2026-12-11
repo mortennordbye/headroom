@@ -1,0 +1,171 @@
+import { describe, it, expect } from 'vitest';
+import {
+  sanitizeCompanies, summarizeCompanies, directHoldings, companyValue, overOwned, ownedPct, readCompaniesSummary,
+  ME_ID, EMPTY_COMPANIES, MAX_COMPANIES, type CompaniesState, type Company,
+} from './companies';
+
+const co = (id: string, extra: Partial<Company> = {}): Company => ({ id, name: id, form: 'AS', role: 'other', ...extra });
+
+// A holding owned by the user, an operating company and a property company
+// below it (the latter half owned by someone else), and an ENK.
+const sample: CompaniesState = {
+  companies: [
+    co('hold', { role: 'holding', equity: 3_400_000, taxValue: 3_100_000 }),
+    co('drift', { role: 'operating', equity: 1_450_000, taxValue: 1_300_000 }),
+    co('eiend', { role: 'property', equity: 900_000 }),
+    co('enk', { form: 'ENK', equity: 120_000, taxValue: 100_000 }),
+  ],
+  others: [{ id: 'other', name: 'Medeier' }],
+  links: [
+    { owner: ME_ID, company: 'hold', pct: 100 },
+    { owner: 'hold', company: 'drift', pct: 100 },
+    { owner: 'hold', company: 'eiend', pct: 50 },
+    { owner: 'other', company: 'eiend', pct: 50 },
+    { owner: ME_ID, company: 'enk', pct: 100 },
+  ],
+};
+
+describe('summarizeCompanies', () => {
+  it('counts only what the user owns directly', () => {
+    expect(summarizeCompanies(sample)).toEqual({ value: 3_520_000, wealthShares: 3_100_000, wealthOther: 100_000 });
+  });
+
+  it('is zero with no companies', () => {
+    expect(summarizeCompanies(EMPTY_COMPANIES)).toEqual({ value: 0, wealthShares: 0, wealthOther: 0 });
+  });
+
+  it('takes the user\'s share of a part-owned company', () => {
+    const s: CompaniesState = {
+      companies: [co('a', { equity: 1_000_000, taxValue: 800_000 })],
+      others: [{ id: 'o', name: 'X' }],
+      links: [{ owner: ME_ID, company: 'a', pct: 30 }, { owner: 'o', company: 'a', pct: 70 }],
+    };
+    expect(summarizeCompanies(s)).toEqual({ value: 300_000, wealthShares: 240_000, wealthOther: 0 });
+  });
+
+  it('prefers the user\'s own value over egenkapital', () => {
+    const s: CompaniesState = { companies: [co('a', { equity: 100_000, value: 2_000_000 })], others: [], links: [{ owner: ME_ID, company: 'a', pct: 100 }] };
+    expect(summarizeCompanies(s).value).toBe(2_000_000);
+  });
+
+  it('uses egenkapital for a missing formuesverdi and flags it', () => {
+    const s: CompaniesState = { companies: [co('a', { equity: 500_000 })], others: [], links: [{ owner: ME_ID, company: 'a', pct: 100 }] };
+    expect(summarizeCompanies(s).wealthShares).toBe(500_000);
+    expect(directHoldings(s)[0].taxValueEstimated).toBe(true);
+  });
+
+  it('scales owners above 100 % down to 100 %', () => {
+    const s: CompaniesState = {
+      companies: [co('a', { equity: 1_000_000 })],
+      others: [{ id: 'o', name: 'X' }],
+      links: [{ owner: ME_ID, company: 'a', pct: 80 }, { owner: 'o', company: 'a', pct: 80 }],
+    };
+    expect(overOwned(s)).toEqual(['a']);
+    expect(directHoldings(s)[0].pct).toBe(50);
+    expect(summarizeCompanies(s).value).toBe(500_000);
+  });
+});
+
+describe('companyValue', () => {
+  it('floors an AS at 0 and keeps a negative ENK', () => {
+    expect(companyValue(co('a', { equity: -50_000 }))).toBe(0);
+    expect(companyValue(co('e', { form: 'ENK', equity: -50_000 }))).toBe(-50_000);
+    expect(companyValue(co('n'))).toBe(0);
+  });
+});
+
+describe('sanitizeCompanies', () => {
+  it('keeps a valid structure as is', () => {
+    expect(sanitizeCompanies(sample)).toEqual(sample);
+  });
+
+  it('repairs junk to empty', () => {
+    for (const v of [null, 'x', 3, [], { companies: 'no' }]) {
+      expect(sanitizeCompanies(v)).toEqual(EMPTY_COMPANIES);
+    }
+  });
+
+  it('drops duplicate, reserved and empty ids', () => {
+    const s = sanitizeCompanies({ companies: [co('a'), co('a'), co(ME_ID), { id: '', name: 'x' }], others: [{ id: 'a', name: 'dup' }] });
+    expect(s.companies.map((c) => c.id)).toEqual(['a']);
+    expect(s.others).toEqual([]);
+  });
+
+  it('caps the number of companies', () => {
+    const many = Array.from({ length: MAX_COMPANIES + 5 }, (_, i) => co(`c${i}`));
+    expect(sanitizeCompanies({ companies: many }).companies).toHaveLength(MAX_COMPANIES);
+  });
+
+  it('keeps only a valid organisation number', () => {
+    const s = sanitizeCompanies({ companies: [co('a', { orgnr: '999 888 771' }), co('b', { orgnr: '123456789' })] });
+    expect(s.companies[0].orgnr).toBe('999888771');
+    expect(s.companies[1].orgnr).toBeUndefined();
+  });
+
+  it('coerces numbers and drops non-finite ones', () => {
+    const s = sanitizeCompanies({ companies: [{ id: 'a', name: 'A', equity: '1 200 000', taxValue: -5, value: 'x', accountsYear: 2025.5, annualResult: NaN }] });
+    expect(s.companies[0]).toEqual({ id: 'a', name: 'A', form: 'AS', role: 'other', equity: 1_200_000, taxValue: 0 });
+  });
+
+  it('drops links that point at nothing, repeat, or have a bad share', () => {
+    const s = sanitizeCompanies({
+      companies: [co('a'), co('b')],
+      links: [
+        { owner: ME_ID, company: 'a', pct: 60 },
+        { owner: ME_ID, company: 'a', pct: 40 },
+        { owner: 'ghost', company: 'a', pct: 10 },
+        { owner: ME_ID, company: 'ghost', pct: 10 },
+        { owner: ME_ID, company: 'b', pct: 0 },
+        { owner: ME_ID, company: 'b', pct: 101 },
+        { owner: 'a', company: 'a', pct: 50 },
+      ],
+    });
+    expect(s.links).toEqual([{ owner: ME_ID, company: 'a', pct: 60 }]);
+  });
+
+  it('drops a link that closes an ownership loop', () => {
+    const s = sanitizeCompanies({
+      companies: [co('a'), co('b'), co('c')],
+      links: [
+        { owner: 'a', company: 'b', pct: 100 },
+        { owner: 'b', company: 'c', pct: 100 },
+        { owner: 'c', company: 'a', pct: 10 },
+      ],
+    });
+    expect(s.links).toHaveLength(2);
+  });
+
+  it('lets only the user own an ENK, at 100 %, and an ENK own nothing', () => {
+    const s = sanitizeCompanies({
+      companies: [co('e', { form: 'ENK' }), co('a')],
+      others: [{ id: 'o', name: 'X' }],
+      links: [
+        { owner: 'o', company: 'e', pct: 50 },
+        { owner: 'e', company: 'a', pct: 50 },
+      ],
+    });
+    expect(s.links).toEqual([{ owner: ME_ID, company: 'e', pct: 100 }]);
+  });
+
+  it('keeps board positions and drops bad ones', () => {
+    const s = sanitizeCompanies({ companies: [co('a', { pos: { x: 10, y: 20 } }), { ...co('b'), pos: { x: 'q', y: 1 } }], mePos: { x: 1e9, y: 0 } });
+    expect(s.companies[0].pos).toEqual({ x: 10, y: 20 });
+    expect(s.companies[1].pos).toBeUndefined();
+    expect(s.mePos).toEqual({ x: 100_000, y: 0 });
+  });
+});
+
+describe('ownedPct', () => {
+  it('sums every owner of a company', () => {
+    expect(ownedPct(sample, 'eiend')).toBe(100);
+    expect(ownedPct(sample, 'drift')).toBe(100);
+  });
+});
+
+describe('readCompaniesSummary', () => {
+  it('reads a stored summary and repairs a bad one', () => {
+    expect(readCompaniesSummary({ value: 10, wealthShares: 20, wealthOther: 30 })).toEqual({ value: 10, wealthShares: 20, wealthOther: 30 });
+    expect(readCompaniesSummary(undefined)).toEqual({ value: 0, wealthShares: 0, wealthOther: 0 });
+    expect(readCompaniesSummary({ value: 'x', wealthShares: -5 })).toEqual({ value: 0, wealthShares: 0, wealthOther: 0 });
+  });
+});

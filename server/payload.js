@@ -22,6 +22,11 @@ const isDepartedPaydowns = (v) => isPlainObject(v)
 const isReminders = (v) => isPlainObject(v)
   && ['items', 'snoozedUntil', 'skipped'].every((k) => v[k] === undefined || isPlainObject(v[k]));
 
+// Optional companies the user owns (src/lib/companies.ts sanitizes the values
+// on load); here only the outer shape and a size cap, so junk can't replace it.
+const isCompanies = (v) => isPlainObject(v)
+  && ['companies', 'others', 'links'].every((k) => Array.isArray(v[k]) && v[k].length <= 1000 && v[k].every(isPlainObject));
+
 // Optional; null = nothing imported. Settlements are an array of per-year rows.
 const isSkatteetaten = (v) => v === null || (isPlainObject(v)
   && typeof v.importedAt === 'string'
@@ -68,6 +73,7 @@ function isValidFinancePayload(body) {
     Array.isArray(body.dailyTransactions) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
     (body.reminders === undefined || isReminders(body.reminders)) &&
+    (body.companies === undefined || isCompanies(body.companies)) &&
     // Optional; older blobs don't carry it. Field path → month the user set it.
     (body.touched === undefined || (isPlainObject(body.touched)
       && Object.values(body.touched).every(isMonthKey))) &&

@@ -3,6 +3,7 @@ import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_COMPANY_MODEL } from './companyCost';
 import type { HoldingsState } from './holdings/model';
+import type { CompaniesState } from './companies';
 import type { AccountFlows, FlowRow } from './holdings/flows';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 
@@ -334,6 +335,7 @@ export function getDemoData(): Partial<ExportPayload> {
     billingConfig: DEFAULT_BILLING_CONFIG,
     companyModel: DEFAULT_COMPANY_MODEL,
     holdings: demoHoldings(now),
+    companies: DEMO_COMPANIES,
 
     fixedExpenses: demoFixedExpenses,
 
@@ -495,6 +497,23 @@ export function getDemoData(): Partial<ExportPayload> {
 // and the demo PKB balance, with one import a month for the last half year, and
 // transaction rows for the portfolio account (net deposits 225 000 kr, so a
 // total return of 60 000 kr).
+// A small holding with an operating company below it and a property company
+// shared with another owner, so the Selskaper page has something to show.
+const DEMO_COMPANIES: CompaniesState = {
+  companies: [
+    { id: 'demo-co-holding', name: 'Holding AS', form: 'AS', role: 'holding', equity: 420_000, taxValue: 380_000, annualResult: 150_000, accountsYear: 2025 },
+    { id: 'demo-co-drift', name: 'Drift AS', form: 'AS', role: 'operating', equity: 310_000, taxValue: 290_000, annualResult: 260_000, accountsYear: 2025 },
+    { id: 'demo-co-eiendom', name: 'Eiendom AS', form: 'AS', role: 'property', equity: 600_000, taxValue: 540_000, annualResult: 40_000, accountsYear: 2025 },
+  ],
+  others: [{ id: 'demo-co-medeier', name: 'Medeier' }],
+  links: [
+    { owner: 'me', company: 'demo-co-holding', pct: 100 },
+    { owner: 'demo-co-holding', company: 'demo-co-drift', pct: 100 },
+    { owner: 'demo-co-holding', company: 'demo-co-eiendom', pct: 50 },
+    { owner: 'demo-co-medeier', company: 'demo-co-eiendom', pct: 50 },
+  ],
+};
+
 function demoHoldings(now: Date): HoldingsState {
   const day = (monthsBack: number) => {
     const d = new Date(now.getFullYear(), now.getMonth() - monthsBack, Math.min(now.getDate(), 28));

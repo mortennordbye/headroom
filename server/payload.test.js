@@ -26,6 +26,15 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts companies as absent or three arrays of objects, nothing else', () => {
+    const ok = { companies: [{ id: 'a', name: 'A' }], others: [], links: [{ owner: 'me', company: 'a', pct: 100 }] };
+    expect(isValidFinancePayload({ ...blob(), companies: ok })).toBe(true);
+    const tooMany = Array.from({ length: 1001 }, () => ({}));
+    for (const bad of [null, [], 'x', { companies: [] }, { ...ok, links: 'x' }, { ...ok, others: [1] }, { ...ok, links: tooMany }]) {
+      expect(isValidFinancePayload({ ...blob(), companies: bad })).toBe(false);
+    }
+  });
+
   it('accepts a row marked as not a transfer', () => {
     const rows = [{ id: 'a', date: '2026-11-24', description: 'Overføring', amount: 400, segment: 'notTransfer' }];
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);
