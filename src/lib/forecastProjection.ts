@@ -133,6 +133,10 @@ export interface ForecastInputs {
    *  worth (the companies' own results are not projected), and their formuesverdi
    *  counts in each year's wealth tax. Unset: no companies. */
   companies?: CompaniesSummary;
+  /** Planned dividends to the user by year (`forecastDividends`): `gross` leaves
+   *  the companies' value (and their formuesverdi) for good, `net` joins the
+   *  financial assets. One in `startYear` counts in year 1, so year 0 stays today. */
+  dividends?: Record<number, { gross: number; net: number }>;
 }
 
 export interface ForecastRow {
@@ -172,6 +176,10 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     debts, monthKey, homeOwnShare = 1,
     startHolidaySurplus = 0, feriepengesatsPct = 0, jobsFor } = inputs;
   const co = readCompaniesSummary(inputs.companies);
+  // The companies' value and formuesverdi, lowered by each dividend taken out.
+  let coValue = co.value;
+  let coShares = co.wealthShares;
+  let coOther = co.wealthOther;
   // The interest actually paid each year on the amortising schedule, the plan's
   // paydown included, so it falls as the extra principal lowers the balance: the
   // rentefradrag base. Year 0 is today's tax, so it keeps the app's
@@ -223,9 +231,18 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     if (y > 0) {
       // Wealth tax leaves the pot before it can compound further.
       financial = Math.max(0, financial * (1 + s.returnPct / 100) + contribution - wealthTaxDue);
+      for (const dy of y === 1 ? [startYear, year] : [year]) {
+        const d = inputs.dividends?.[dy];
+        if (!d) continue;
+        financial += d.net;
+        coValue = Math.max(0, coValue - d.gross);
+        const fromShares = Math.min(coShares, d.gross);
+        coShares -= fromShares;
+        coOther = Math.max(0, coOther - (d.gross - fromShares));
+      }
     }
     const otherDebt = otherDebtByYear[y] ?? 0;
-    const netWorth = financial + homeValue - homeDebt - otherDebt + co.value;
+    const netWorth = financial + homeValue - homeDebt - otherDebt + coValue;
     const realDeflator = Math.pow(1 + s.inflationPct / 100, y);
     out.push({
       yearIndex: y,
@@ -247,8 +264,8 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
       wealthTaxDue = calcWealthTax({
         primaryHomeValue: homeValue,
         primaryHomeShare: homeOwnShare,
-        shares: financial * sharesRatio + co.wealthShares,
-        otherAssets: financial * (1 - sharesRatio) + co.wealthOther,
+        shares: financial * sharesRatio + coShares,
+        otherAssets: financial * (1 - sharesRatio) + coOther,
         debt: homeDebt + otherDebt,
       }).tax;
     } else {

@@ -15,7 +15,8 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
-import { readCompaniesSummary } from '../src/lib/companies';
+import { readCompaniesSummary, sanitizeCompanies } from '../src/lib/companies';
+import { dividendNetByMonth, forecastDividends } from '../src/lib/companyDividends';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
@@ -71,7 +72,7 @@ import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
-import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, type NetIncomeInput } from '../src/lib/netIncome';
+import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
@@ -254,6 +255,7 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     overtime: blob.overtime ?? [],
     taxCard: blob.taxCard,
     feriepengesatsPct: blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT,
+    dividends: dividendNetByMonth(sanitizeCompanies(blob.companies)),
   };
 }
 
@@ -371,7 +373,7 @@ export function monthBudgetView(blob: ExportPayload, monthKey: string, nowKey = 
  */
 export function incomeStats(blob: ExportPayload, monthKey: string) {
   const series = lastNMonthKeys(monthAnchor(monthKey), 12).map(
-    (m) => ({ month: m, value: budgetIncomes(blob)[m] ?? netMonthlyFor(blob, m) }),
+    (m) => ({ month: m, value: budgetIncomes(blob)[m] ?? recurringNetMonthlyIncome(netIncomeInputOf(blob), m) }),
   );
   const mean = series.reduce((s, p) => s + p.value, 0) / series.length;
   const typical = typicalIncome(series, blob.region ?? 'no');
@@ -387,7 +389,7 @@ export function incomeStats(blob: ExportPayload, monthKey: string) {
 export function projectionIncome(blob: ExportPayload, monthKey: string): number {
   return budgetIncomes(blob)[monthKey]
     ?? cardYearMeanNet(netIncomeInputOf(blob), monthKey)
-    ?? netMonthlyFor(blob, monthKey);
+    ?? recurringNetMonthlyIncome(netIncomeInputOf(blob), monthKey);
 }
 
 /**
@@ -514,7 +516,7 @@ function seasonalConfig(blob: ExportPayload, monthKey: string) {
 
 /** Each chart month's income estimate with no payslip or set income, as the app's charts. */
 function monthIncomeEstimate(blob: ExportPayload, monthKey: string) {
-  return estimatedMonthIncome((m) => netMonthlyFor(blob, m), blob.taxCard, blob.region ?? 'no', seasonalConfig(blob, monthKey));
+  return estimatedMonthIncome((m) => netMonthlyFor(blob, m), blob.taxCard, blob.region ?? 'no', seasonalConfig(blob, monthKey), netIncomeInputOf(blob).dividends);
 }
 
 /** The equity-building part of the month's paydown expenses (`fixed`). Mirrors FinanceContext `paydownPrincipal`. */
@@ -1382,6 +1384,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       feriepengesatsPct,
       jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
       companies: blob.assets.companies,
+      dividends: forecastDividends(sanitizeCompanies(blob.companies), monthKey),
     },
     scenario,
   );

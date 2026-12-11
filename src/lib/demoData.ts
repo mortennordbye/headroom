@@ -54,7 +54,7 @@ export function getDemoData(): Partial<ExportPayload> {
     cryptoTaxRate: 22,
     bufferAccount: 60000,
     // The demo companies' summary, as the context keeps it (Formue → Selskaper).
-    companies: summarizeCompanies(DEMO_COMPANIES),
+    companies: summarizeCompanies(demoCompanies(now)),
   };
   const demoHomeowner = {
     originalLoanAmount: 3400000,
@@ -337,7 +337,7 @@ export function getDemoData(): Partial<ExportPayload> {
     billingConfig: DEFAULT_BILLING_CONFIG,
     companyModel: DEFAULT_COMPANY_MODEL,
     holdings: demoHoldings(now),
-    companies: DEMO_COMPANIES,
+    companies: demoCompanies(now),
 
     fixedExpenses: demoFixedExpenses,
 
@@ -500,21 +500,25 @@ export function getDemoData(): Partial<ExportPayload> {
 // transaction rows for the portfolio account (net deposits 225 000 kr, so a
 // total return of 60 000 kr).
 // A small holding with an operating company below it and a property company
-// shared with another owner, so the Selskaper page has something to show.
-const DEMO_COMPANIES: CompaniesState = {
-  companies: [
-    { id: 'demo-co-holding', name: 'Holding AS', form: 'AS', role: 'holding', equity: 420_000, taxValue: 380_000, annualResult: 150_000 },
-    { id: 'demo-co-drift', name: 'Drift AS', form: 'AS', role: 'operating', equity: 310_000, taxValue: 290_000, annualResult: 260_000 },
-    { id: 'demo-co-eiendom', name: 'Eiendom AS', form: 'AS', role: 'property', equity: 600_000, taxValue: 540_000, annualResult: 40_000 },
-  ],
-  others: [{ id: 'demo-co-medeier', name: 'Medeier' }],
-  links: [
-    { owner: 'me', company: 'demo-co-holding', pct: 100 },
-    { owner: 'demo-co-holding', company: 'demo-co-drift', pct: 100 },
-    { owner: 'demo-co-holding', company: 'demo-co-eiendom', pct: 50 },
-    { owner: 'demo-co-medeier', company: 'demo-co-eiendom', pct: 50 },
-  ],
-};
+// shared with another owner, so the Selskaper page has something to show. The
+// next spring's dividends go up through the holding and on to the user.
+function demoCompanies(now: Date): CompaniesState {
+  const y = now.getMonth() < 4 ? now.getFullYear() : now.getFullYear() + 1;
+  return {
+    companies: [
+      { id: 'demo-co-holding', name: 'Holding AS', form: 'AS', role: 'holding', equity: 420_000, taxValue: 380_000, annualResult: 150_000, dividend: 120_000, dividendMonth: `${y}-06`, shielding: 5_000 },
+      { id: 'demo-co-drift', name: 'Drift AS', form: 'AS', role: 'operating', equity: 310_000, taxValue: 290_000, annualResult: 260_000, dividend: 200_000, dividendMonth: `${y}-05` },
+      { id: 'demo-co-eiendom', name: 'Eiendom AS', form: 'AS', role: 'property', equity: 600_000, taxValue: 540_000, annualResult: 40_000, dividend: 40_000, dividendMonth: `${y}-05` },
+    ],
+    others: [{ id: 'demo-co-medeier', name: 'Medeier' }],
+    links: [
+      { owner: 'me', company: 'demo-co-holding', pct: 100 },
+      { owner: 'demo-co-holding', company: 'demo-co-drift', pct: 100 },
+      { owner: 'demo-co-holding', company: 'demo-co-eiendom', pct: 50 },
+      { owner: 'demo-co-medeier', company: 'demo-co-eiendom', pct: 50 },
+    ],
+  };
+}
 
 function demoHoldings(now: Date): HoldingsState {
   const day = (monthsBack: number) => {

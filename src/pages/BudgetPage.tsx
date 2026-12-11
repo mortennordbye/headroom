@@ -168,7 +168,7 @@ const BudgetPage: React.FC = () => {
     setCurrentMonth,
     clearMonthlyIncomeForMonth,
     derivedMonthlyIncome,
-    derivedNetMonthlyFor,
+    derivedNetMonthlyFor, plannedDividends,
     taxCard,
     isMonthlyIncomeOverridden,
     effectiveIncome,
@@ -250,9 +250,9 @@ const BudgetPage: React.FC = () => {
     const spendFixedTotal = totalFixedExpenses - savingsContributions - paydownPrincipal;
     // Plan-based, matching the chart it sits above: income and fixed expenses
     // only, no transactions.
-    const rows = planSavingsRateSeries(months, monthlyIncomes, estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal), spendFixedTotal);
+    const rows = planSavingsRateSeries(months, monthlyIncomes, estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal, plannedDividends), spendFixedTotal);
     return savingsRateStatus(rows, savingsTargetRate);
-  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);

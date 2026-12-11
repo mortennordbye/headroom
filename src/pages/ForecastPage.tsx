@@ -30,6 +30,7 @@ import { grossFromNetAnnual } from '../lib/grossFromNet';
 import { allSalariedJobsEnded, jobGrossFor } from '../lib/salary';
 import { withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
+import { forecastDividends } from '../lib/companyDividends';
 
 const ForecastPage: React.FC = () => {
   const {
@@ -37,7 +38,7 @@ const ForecastPage: React.FC = () => {
     formatCurrency, region, customTaxRatePct, pension,
     projectionMonthlySaving, savingsContributions, growthReturnRate, inflation, annualMortgageInterest, currentMortgage, bsuTaxCredit,
     assets, houseGrowthRate, netInvestment, netCrypto, netWorth, debts, fixedExpenses, savingsAllocations,
-    forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig,
+    forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig, companies,
   } = useFinance();
   const reduced = useReducedMotion();
 
@@ -192,7 +193,8 @@ const ForecastPage: React.FC = () => {
     debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
     monthKey: today,
     companies: assets.companies,
-  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today]);
+    dividends: forecastDividends(companies, today),
+  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies]);
 
   // Forecast series — scenario A always, scenario B only while comparing.
   const projection = useMemo(() => projectForecast(inputs, effA),

@@ -31,7 +31,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  */
 export default function CashflowChart() {
   const {
-    t, lang, currentMonth, monthlyIncomes, derivedNetMonthlyFor,
+    t, lang, currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends,
     balanceSnapshots, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode,
     region, grossAnnualIncome, employerCostConfig, assets, taxCard,
     // Whole-finance cashflow: net out internal transfers, but not per-account (income
@@ -62,13 +62,13 @@ export default function CashflowChart() {
     };
     // A month with no payslip or set income: its own estimate (the tax card's
     // month, or the June/December shape on that month's net).
-    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal);
+    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal, plannedDividends);
     return monthlyCashflow(months, dailyTransactions, monthlyIncomes, estimate, totalFor, fixedFor, cashflowSavings)
       .map(({ month, income, expenses, saved, net }) => ({
         label: format(new Date(`${month}-01T00:00:00`), 'MMM', { locale: dateLocale }),
         income, expenses, saved, net,
       }));
-  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, taxCard, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, balanceSnapshots, fixedExpenses, dailyTransactions, allTransactions, internalTransferIds, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, balanceSnapshots, fixedExpenses, dailyTransactions, allTransactions, internalTransferIds, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
 
   return (
     <div role="img" aria-label={t.charts.aria.cashflow} className="w-full h-full">
