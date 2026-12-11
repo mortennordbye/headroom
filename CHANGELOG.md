@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.47.0](https://github.com/mortennordbye/headroom/compare/v3.46.0...v3.47.0) (2026-12-11)
+
+
+### Features
+
+* draw the company structure on a board ([#572](https://github.com/mortennordbye/headroom/issues/572)) ([b2390b5](https://github.com/mortennordbye/headroom/commit/b2390b5a76ef3bee1562634154267ef7cef488d0))
+
 ## [3.46.0](https://github.com/mortennordbye/headroom/compare/v3.45.0...v3.46.0) (2026-12-11)
 
 
