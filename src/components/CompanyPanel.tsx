@@ -1,0 +1,232 @@
+import { useState, type Dispatch, type SetStateAction } from 'react';
+import { Download, Trash2, X } from 'lucide-react';
+import { useFinance } from '../context/FinanceContext';
+import {
+  ME_ID, ownersOf, possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownedPct, formFromBrreg,
+  COMPANY_FORMS, COMPANY_ROLES,
+  type CompaniesState, type Company, type CompanyForm, type CompanyRole, type DirectHolding,
+} from '../lib/companies';
+import { fetchBrreg } from '../lib/companyAccounts';
+import { isValidOrgnr } from '../lib/validators';
+import { intlLocale } from '../i18n/locale';
+import { Button } from './ui/Button';
+import { NumberRow } from './ui/NumberRow';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { SectionLabel } from './ui/SectionLabel';
+import { Badge, IconButton, InlineNumber, TextRow } from './companyPieces';
+
+const FIELD_CLASS = 'w-full rounded-[8px] px-3 h-10 text-[14px] outline-none border';
+const FIELD_STYLE = { background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' };
+
+/** The selected company on Formue → Selskaper: its facts, owners and figures. */
+export function CompanyPanel({ state, setState, company, holding, nameOf }: {
+  state: CompaniesState;
+  setState: Dispatch<SetStateAction<CompaniesState>>;
+  company: Company;
+  /** The user's direct share of this company, when there is one. */
+  holding?: DirectHolding;
+  nameOf: (id: string) => string;
+}) {
+  const { t, demoMode, lang, formatCurrency } = useFinance();
+  const c = t.companiesPage;
+  const id = company.id;
+  const patch = (p: Partial<Omit<Company, 'id'>>) => setState((s) => updateCompany(s, id, p));
+
+  const [orgnrDraft, setOrgnrDraft] = useState(company.orgnr ?? '');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const orgnr = orgnrDraft.replace(/\s/g, '');
+  const orgnrValid = isValidOrgnr(orgnr);
+  const orgnrInvalid = orgnr.length >= 9 && !orgnrValid;
+
+  const fetchFromRegister = async () => {
+    if (!orgnrValid) return;
+    if (demoMode) { setNotice(c.fetchDemo); return; }
+    setBusy(true);
+    setNotice(null);
+    const r = await fetchBrreg(orgnr);
+    setBusy(false);
+    if (r.kind === 'accounts') {
+      const a = r.accounts;
+      patch({
+        orgnr, name: a.name || company.name, form: formFromBrreg(a.formCode),
+        equity: a.equity ?? company.equity, annualResult: a.annualResult ?? company.annualResult, accountsYear: a.year,
+      });
+      if (r.stale) setNotice(c.fetchStale.replace('{date}', new Date(a.fetchedAt).toLocaleDateString(intlLocale(lang))));
+    } else if (r.kind === 'noAccounts') {
+      patch({ orgnr, name: r.name || company.name, form: formFromBrreg(r.formCode) });
+      setNotice(c.fetchNoAccounts.replace('{name}', r.name || orgnr));
+    } else {
+      setNotice(r.kind === 'notFound' ? c.fetchNotFound : r.kind === 'invalid' ? c.invalidOrgnr : c.fetchUnavailable);
+    }
+  };
+
+  const owners = ownersOf(state, id);
+  const candidates = possibleOwners(state, id);
+  const total = ownedPct(state, id);
+  const parentCompanies = owners.filter((l) => l.owner !== ME_ID && state.companies.some((x) => x.id === l.owner));
+  const fromRegister = company.accountsYear !== undefined
+    ? <Badge>{c.fromBrreg.replace('{year}', String(company.accountsYear))}</Badge>
+    : undefined;
+  const muted = { color: 'var(--text-3)' };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-end gap-2">
+        <div className="flex-1 min-w-0">
+          <TextRow label={c.name} value={company.name} onCommit={(name) => patch({ name })} />
+        </div>
+        <Button size="md" variant="secondary" leadingIcon={<Trash2 size={14} />} onClick={() => setState((s) => removeBox(s, id))}>
+          {c.delete}
+        </Button>
+      </div>
+
+      <div>
+        <label htmlFor={`orgnr-${id}`} className="block mb-2 text-[11px] font-semibold uppercase tracking-[0.12em]" style={muted}>{c.orgnr}</label>
+        <div className="flex gap-2">
+          <input
+            id={`orgnr-${id}`}
+            type="text"
+            inputMode="numeric"
+            value={orgnrDraft}
+            onChange={(e) => setOrgnrDraft(e.target.value)}
+            onBlur={() => { if (orgnrValid || orgnr === '') patch({ orgnr: orgnr || undefined }); }}
+            aria-invalid={orgnrInvalid}
+            className={`${FIELD_CLASS} font-mono`}
+            style={FIELD_STYLE}
+          />
+          <Button size="md" variant="secondary" leadingIcon={<Download size={14} />} disabled={!orgnrValid || busy} onClick={fetchFromRegister}>
+            {busy ? c.fetching : c.fetch}
+          </Button>
+        </div>
+        {(orgnrInvalid || notice) && (
+          <p className="mt-2 text-[12px]" role="status" style={{ color: orgnrInvalid ? 'var(--negative)' : 'var(--text-2)' }}>
+            {orgnrInvalid ? c.invalidOrgnr : notice}
+          </p>
+        )}
+      </div>
+
+      <div>
+        <SectionLabel className="mb-2">{c.form}</SectionLabel>
+        <SegmentedControl<CompanyForm>
+          role="radiogroup"
+          ariaLabel={c.form}
+          value={company.form}
+          onChange={(form) => patch({ form })}
+          items={COMPANY_FORMS.map((f) => ({ value: f, label: c.forms[f] }))}
+        />
+      </div>
+
+      <div>
+        <SectionLabel className="mb-2">{c.role}</SectionLabel>
+        <SegmentedControl<CompanyRole>
+          role="radiogroup"
+          ariaLabel={c.role}
+          value={company.role}
+          onChange={(role) => patch({ role })}
+          items={COMPANY_ROLES.map((r) => ({ value: r, label: c.roles[r] }))}
+        />
+      </div>
+
+      <div>
+        <SectionLabel className="mb-2">{c.ownedBy}</SectionLabel>
+        {owners.length === 0 && <p className="text-[13px]" style={muted}>{c.noOwners}</p>}
+        <ul className="space-y-1">
+          {owners.map((l) => (
+            <li key={l.owner} className="flex items-center justify-between gap-2 text-[13px]" style={{ color: 'var(--text-1)' }}>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{nameOf(l.owner)}</span>
+              <span className="flex items-center gap-1 shrink-0 font-mono" style={{ color: 'var(--text-2)' }}>
+                {company.form === 'ENK'
+                  ? '100 %'
+                  : <InlineNumber
+                      value={l.pct}
+                      suffix="%"
+                      ariaLabel={c.shareOf.replace('{name}', nameOf(l.owner))}
+                      onCommit={(pct) => setState((s) => setOwnership(s, l.owner, id, pct))}
+                    />}
+                {company.form !== 'ENK' && (
+                  <IconButton label={c.removeOwner.replace('{name}', nameOf(l.owner))} onClick={() => setState((s) => removeOwnership(s, l.owner, id))}>
+                    <X />
+                  </IconButton>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {candidates.length > 0 && (
+          <select
+            aria-label={c.addOwner}
+            value=""
+            onChange={(e) => {
+              const owner = e.target.value;
+              if (owner) setState((s) => setOwnership(s, owner, id, Math.max(1, Math.min(100, 100 - ownedPct(s, id)))));
+            }}
+            className={`${FIELD_CLASS} mt-2`}
+            style={FIELD_STYLE}
+          >
+            <option value="">{c.addOwner}</option>
+            {candidates.map((o) => <option key={o} value={o}>{nameOf(o)}</option>)}
+          </select>
+        )}
+        {total > 100 + 1e-9 && (
+          <p className="mt-2 text-[12px]" style={{ color: 'var(--warning)' }}>
+            {c.overOwned.replace('{pct}', String(Math.round(total * 10) / 10))}
+          </p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4">
+        <NumberRow
+          label={c.equity}
+          badge={fromRegister}
+          value={company.equity ?? null}
+          suffix="kr"
+          onCommit={(equity) => patch({ equity, accountsYear: undefined })}
+          onBlank={() => patch({ equity: undefined, accountsYear: undefined })}
+        />
+        <NumberRow
+          label={c.annualResult}
+          badge={fromRegister}
+          value={company.annualResult ?? null}
+          suffix="kr"
+          onCommit={(annualResult) => patch({ annualResult, accountsYear: undefined })}
+          onBlank={() => patch({ annualResult: undefined, accountsYear: undefined })}
+        />
+        <NumberRow
+          label={c.taxValue}
+          value={company.taxValue ?? null}
+          suffix="kr"
+          onCommit={(taxValue) => patch({ taxValue })}
+          onBlank={() => patch({ taxValue: undefined })}
+        />
+        <NumberRow
+          label={c.value}
+          value={company.value ?? null}
+          placeholder={c.valuePlaceholder}
+          suffix="kr"
+          onCommit={(value) => patch({ value })}
+          onBlank={() => patch({ value: undefined })}
+        />
+      </div>
+
+      {holding && (
+        <div className="flex items-center justify-between gap-3 pt-3 border-t text-[13px]" style={{ borderColor: 'var(--border)' }}>
+          <span style={{ color: 'var(--text-2)' }}>
+            {c.yourShare} · {Math.round(holding.pct * 10) / 10} %
+            {holding.taxValueEstimated && company.form !== 'ENK' && <span className="ml-2 text-[11px]" style={muted}>{c.estimated}</span>}
+          </span>
+          <span className="font-mono tabular-nums font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(holding.value)}</span>
+        </div>
+      )}
+
+      {company.form === 'ENK' && <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{c.enkNote}</p>}
+      {parentCompanies.length > 0 && (
+        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>
+          {c.countedInParent
+            .replace('{name}', company.name || c.newCompany)
+            .replace('{parents}', parentCompanies.map((l) => nameOf(l.owner)).join(', '))}
+        </p>
+      )}
+    </div>
+  );
+}
