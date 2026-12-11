@@ -9,6 +9,7 @@ import { jsonResult, errorResult } from '../util';
 import {
   COMPANY_FORMS, COMPANY_ROLES, ownedCompaniesView, upsertOwnedCompany, deleteOwnedCompany,
   upsertCompanyOwner, deleteCompanyOwner, setCompanyOwnership, removeCompanyOwnership, companyDividendsView,
+  companyPlansView, upsertCompanyPlan, deleteCompanyPlan,
 } from '../companies';
 import type { CompanyForm, CompanyRole } from '../../src/lib/companies';
 import { run } from './write';
@@ -18,6 +19,7 @@ const formEnum = z.enum(COMPANY_FORMS as [CompanyForm, ...CompanyForm[]]);
 const roleEnum = z.enum(COMPANY_ROLES as [CompanyRole, ...CompanyRole[]]);
 const krOrNull = z.number().nullable().optional();
 const pct = z.number().gt(0).max(100);
+const planId = z.string().min(1).optional().describe('Change this plan (id from get_company_plans) instead of today\'s structure. A plan changes nothing in net worth.');
 
 export function registerCompaniesTools(server: McpServer) {
   server.registerTool(
@@ -29,12 +31,12 @@ export function registerCompaniesTools(server: McpServer) {
         'formuesverdi per 1 January (taxValue), the user\'s own value estimate, its owners (`ownedBy`: "me", a company id or an other owner\'s id, with pct) and the user\'s direct share. ' +
         'Other owners (name only). `summary`: value (the user\'s direct share, counted in net worth; a company owned through the user\'s holding is inside the holding\'s egenkapital and not counted again), ' +
         'wealthShares (formuesverdi of the unlisted shares before the 80 % valuation), wealthOther (an ENK at 100 %) and wealthTaxBase.',
-      inputSchema: {},
+      inputSchema: { planId: z.string().min(1).optional().describe('Read this plan\'s structure (id from get_company_plans) instead of today\'s.') },
       annotations: { title: 'Owned companies', readOnlyHint: true, openWorldHint: false },
     },
-    async () => {
+    async ({ planId: plan }) => {
       try {
-        return jsonResult(ownedCompaniesView((await getData()).blob));
+        return jsonResult(ownedCompaniesView((await getData()).blob, plan));
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
@@ -50,12 +52,15 @@ export function registerCompaniesTools(server: McpServer) {
         'group: tax free, the receiving company owns more than 90 % (same tax group). threePct: 3 % of the dividend is taxed at the corporate rate (fritaksmetoden). ' +
         'person: to the user, (amount − skjermingsfradrag) × the personal dividend rate. other: to another owner, not the user\'s tax. ' +
         'Also the user\'s net, what stays in each company, and the tax put off by owning through a holding. Plan dividends with upsert_owned_company (dividend, dividendMonth, shielding).',
-      inputSchema: { year: z.number().int().min(2000).max(2100).optional() },
+      inputSchema: {
+        year: z.number().int().min(2000).max(2100).optional(),
+        planId: z.string().min(1).optional().describe('The dividends in this plan (id from get_company_plans) instead of today\'s structure.'),
+      },
       annotations: { title: 'Planned dividends', readOnlyHint: true, openWorldHint: false },
     },
-    async ({ year }) => {
+    async ({ year, planId: plan }) => {
       try {
-        return jsonResult(companyDividendsView((await getData()).blob, year ?? new Date().getFullYear()));
+        return jsonResult(companyDividendsView((await getData()).blob, year ?? new Date().getFullYear(), plan));
       } catch (e) {
         return errorResult(String((e as Error).message));
       }
@@ -85,6 +90,8 @@ export function registerCompaniesTools(server: McpServer) {
         dividendMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional().describe('The month the planned dividend is paid, YYYY-MM. The user\'s part, after tax, is added to that month\'s budget income.'),
         shielding: z.number().min(0).nullable().optional().describe('The user\'s skjermingsfradrag on their own shares in this company for the dividend\'s year, kr.'),
         ownedByMePct: pct.optional().describe('The user\'s own share, %.'),
+        yearlyCost: z.number().min(0).nullable().optional().describe('What the company costs to run each year (accountant, auditor, fees), kr.'),
+        planId,
       },
       annotations: { title: 'Create or update an owned company', ...readWrite, destructiveHint: true, idempotentHint: false },
     },
@@ -96,7 +103,7 @@ export function registerCompaniesTools(server: McpServer) {
     {
       title: 'Delete an owned company',
       description: 'Remove a company and every ownership line to and from it (id from get_owned_companies).',
-      inputSchema: { id: z.string().min(1) },
+      inputSchema: { id: z.string().min(1), planId },
       annotations: { title: 'Delete an owned company', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => deleteOwnedCompany(blob, args)),
@@ -107,10 +114,10 @@ export function registerCompaniesTools(server: McpServer) {
     {
       title: 'Create or rename an other owner',
       description: 'An owner of the user\'s companies who is not the user (a person or an outside company), name only. Without id: create. With id: rename.',
-      inputSchema: { id: z.string().min(1).optional(), name: z.string().min(1).max(80) },
+      inputSchema: { id: z.string().min(1).optional(), name: z.string().min(1).max(80), planId },
       annotations: { title: 'Create or rename an other owner', ...readWrite, destructiveHint: false, idempotentHint: false },
     },
-    ({ id, name }) => run((blob) => upsertCompanyOwner(blob, { id: id ?? crypto.randomUUID(), create: !id, name })),
+    ({ id, name, planId: plan }) => run((blob) => upsertCompanyOwner(blob, { id: id ?? crypto.randomUUID(), create: !id, name, planId: plan })),
   );
 
   server.registerTool(
@@ -118,7 +125,7 @@ export function registerCompaniesTools(server: McpServer) {
     {
       title: 'Delete an other owner',
       description: 'Remove an other owner and the shares they hold (id from get_owned_companies otherOwners).',
-      inputSchema: { id: z.string().min(1) },
+      inputSchema: { id: z.string().min(1), planId },
       annotations: { title: 'Delete an other owner', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => deleteCompanyOwner(blob, args)),
@@ -131,7 +138,7 @@ export function registerCompaniesTools(server: McpServer) {
       description:
         'Add or change an ownership line: `owner` ("me", a company id or an other owner\'s id) owns `pct` % of `company`. ' +
         'Refused with a reason when it would make a loop, when the owner is an ENK, or when the company is an ENK. Owners above 100 % in total are allowed and scaled down to 100 % in the sums.',
-      inputSchema: { owner: z.string().min(1), company: z.string().min(1), pct },
+      inputSchema: { owner: z.string().min(1), company: z.string().min(1), pct, planId },
       annotations: { title: 'Set company ownership', ...readWrite, destructiveHint: false, idempotentHint: true },
     },
     (args) => run((blob) => setCompanyOwnership(blob, args)),
@@ -142,9 +149,51 @@ export function registerCompaniesTools(server: McpServer) {
     {
       title: 'Remove an ownership line',
       description: 'Remove the line `owner` → `company` (ids as in set_company_ownership).',
-      inputSchema: { owner: z.string().min(1), company: z.string().min(1) },
+      inputSchema: { owner: z.string().min(1), company: z.string().min(1), planId },
       annotations: { title: 'Remove company ownership', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => removeCompanyOwnership(blob, args)),
+  );
+
+  server.registerTool(
+    'get_company_plans',
+    {
+      title: 'Planned company structures',
+      description:
+        'The user\'s plans (Formue → Selskaper → Planer): copies of the company structure to change and compare with today. ' +
+        'Each plan with its companies and figures beside today\'s: number of companies, the user\'s direct share value, the wealth-tax base, yearly running costs, and the planned dividends in `year` (net to the user and all tax). ' +
+        'Plans change nothing in net worth. Change a plan with the company tools and their planId.',
+      inputSchema: { year: z.number().int().min(2000).max(2100).optional() },
+      annotations: { title: 'Company plans', readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ year }) => {
+      try {
+        return jsonResult(companyPlansView((await getData()).blob, year ?? new Date().getFullYear()));
+      } catch (e) {
+        return errorResult(String((e as Error).message));
+      }
+    },
+  );
+
+  server.registerTool(
+    'upsert_company_plan',
+    {
+      title: 'Create or rename a company plan',
+      description: 'Without id: create a plan named `name` as a copy of today\'s structure. With id (from get_company_plans): rename it.',
+      inputSchema: { id: z.string().min(1).optional(), name: z.string().min(1).max(80) },
+      annotations: { title: 'Create or rename a company plan', ...readWrite, destructiveHint: false, idempotentHint: false },
+    },
+    ({ id, name }) => run((blob) => upsertCompanyPlan(blob, { id: id ?? crypto.randomUUID(), create: !id, name })),
+  );
+
+  server.registerTool(
+    'delete_company_plan',
+    {
+      title: 'Delete a company plan',
+      description: 'Remove a plan (id from get_company_plans). Today\'s structure does not change.',
+      inputSchema: { id: z.string().min(1) },
+      annotations: { title: 'Delete a company plan', ...readWrite, destructiveHint: true, idempotentHint: true },
+    },
+    (args) => run((blob) => deleteCompanyPlan(blob, args)),
   );
 }

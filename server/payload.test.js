@@ -35,6 +35,14 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts company plans as absent or structures with an id', () => {
+    const st = { companies: [{ id: 'a' }], others: [], links: [] };
+    expect(isValidFinancePayload({ ...blob(), companies: { ...st, plans: [{ id: 'p', name: 'P', ...st }] } })).toBe(true);
+    for (const plans of [null, 'x', [{ ...st }], [{ id: 'p', companies: [] }], Array.from({ length: 51 }, (_, i) => ({ id: `p${i}`, ...st }))]) {
+      expect(isValidFinancePayload({ ...blob(), companies: { ...st, plans } })).toBe(false);
+    }
+  });
+
   it('accepts the companies summary on assets as absent or three finite numbers', () => {
     const b = blob();
     expect(isValidFinancePayload({ ...b, assets: { ...b.assets, companies: { value: 1, wealthShares: 2, wealthOther: 0 } } })).toBe(true);

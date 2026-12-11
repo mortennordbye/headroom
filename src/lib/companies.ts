@@ -52,6 +52,8 @@ export interface Company {
   dividendMonth?: string;
   /** The user's skjermingsfradrag on their own shares in this company for the dividend's year, kr. */
   shielding?: number;
+  /** What the company costs to run each year (accountant, auditor, fees), kr. */
+  yearlyCost?: number;
   pos?: BoardPos;
 }
 
@@ -75,6 +77,14 @@ export interface CompaniesState {
   links: OwnershipLink[];
   /** Where the user's own box sits on the board. */
   mePos?: BoardPos;
+  /** Planned structures: copies to change and compare with today. They change nothing in net worth. */
+  plans?: CompanyPlan[];
+}
+
+/** A planned structure (Formue → Selskaper → Planer). */
+export interface CompanyPlan extends Omit<CompaniesState, 'plans'> {
+  id: string;
+  name: string;
 }
 
 /** The figures net worth and the wealth-tax estimate read, kept on `assets.companies`. */
@@ -96,6 +106,7 @@ const MAX_ID = 64;
 const KR_MAX = 1e12;
 const POS_MAX = 100_000;
 
+export const MAX_PLANS = 10;
 export const EMPTY_COMPANIES: CompaniesState = { companies: [], others: [], links: [] };
 export const EMPTY_COMPANIES_SUMMARY: CompaniesSummary = { value: 0, wealthShares: 0, wealthOther: 0 };
 
@@ -141,6 +152,7 @@ function sanitizeCompany(v: unknown, used: Set<string>): Company | null {
   if (year !== undefined && Number.isInteger(year) && year >= 1900 && year <= 2100) c.accountsYear = year;
   const taxValue = kr(v.taxValue, 0); if (taxValue !== undefined) c.taxValue = taxValue;
   const value = kr(v.value, 0); if (value !== undefined) c.value = value;
+  const yearlyCost = kr(v.yearlyCost, 0); if (yearlyCost !== undefined) c.yearlyCost = yearlyCost;
   if (c.form !== 'ENK') {
     const dividend = kr(v.dividend, 0); if (dividend !== undefined) c.dividend = dividend;
     if (typeof v.dividendMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.dividendMonth)) c.dividendMonth = v.dividendMonth;
@@ -181,6 +193,19 @@ function reaches(links: OwnershipLink[], from: string, to: string): boolean {
  */
 export function sanitizeCompanies(v: unknown): CompaniesState {
   if (!isObj(v)) return structuredClone(EMPTY_COMPANIES);
+  const out = sanitizeStructure(v);
+  const plans: CompanyPlan[] = [];
+  const planIds = new Set<string>();
+  for (const p of (Array.isArray(v.plans) ? v.plans : []).slice(0, MAX_PLANS)) {
+    if (!isObj(p)) continue;
+    const pid = id(p.id, planIds);
+    if (pid) plans.push({ id: pid, name: text(p.name), ...sanitizeStructure(p) });
+  }
+  if (plans.length > 0) out.plans = plans;
+  return out;
+}
+
+function sanitizeStructure(v: Record<string, unknown>): CompaniesState {
   const used = new Set<string>();
   const companies = (Array.isArray(v.companies) ? v.companies : [])
     .map((c) => sanitizeCompany(c, used))

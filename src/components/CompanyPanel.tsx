@@ -211,6 +211,14 @@ export function CompanyPanel({ state, setState, company, holding, nameOf }: {
           onCommit={(value) => patch({ value })}
           onBlank={() => patch({ value: undefined })}
         />
+        <NumberRow
+          label={c.yearlyCost}
+          value={company.yearlyCost ?? null}
+          placeholder={c.yearlyCostPlaceholder}
+          suffix="kr"
+          onCommit={(v) => patch({ yearlyCost: Math.max(0, v) })}
+          onBlank={() => patch({ yearlyCost: undefined })}
+        />
       </div>
 
       {holding && (

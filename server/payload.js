@@ -24,8 +24,12 @@ const isReminders = (v) => isPlainObject(v)
 
 // Optional companies the user owns (src/lib/companies.ts sanitizes the values
 // on load); here only the outer shape and a size cap, so junk can't replace it.
-const isCompanies = (v) => isPlainObject(v)
+const isStructure = (v) => isPlainObject(v)
   && ['companies', 'others', 'links'].every((k) => Array.isArray(v[k]) && v[k].length <= 1000 && v[k].every(isPlainObject));
+// Plans (optional): at most 50 structures of the same shape, each with a string id.
+const isCompanies = (v) => isStructure(v)
+  && (v.plans === undefined || (Array.isArray(v.plans) && v.plans.length <= 50
+    && v.plans.every((p) => isStructure(p) && typeof p.id === 'string')));
 
 // The companies' summary kept on assets: three finite numbers.
 const isCompaniesSummary = (v) => isPlainObject(v)

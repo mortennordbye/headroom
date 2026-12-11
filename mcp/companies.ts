@@ -5,12 +5,13 @@
 
 import type { ExportPayload } from '../src/context/FinanceContext';
 import {
-  EMPTY_COMPANIES, ME_ID, MAX_COMPANIES, MAX_OTHER_OWNERS, COMPANY_FORMS, COMPANY_ROLES,
+  EMPTY_COMPANIES, ME_ID, MAX_COMPANIES, MAX_PLANS, MAX_OTHER_OWNERS, COMPANY_FORMS, COMPANY_ROLES,
   sanitizeCompanies, summarizeCompanies, directHoldings, ownersOf, ownedPct, overOwned, possibleOwners,
   setOwnership, removeOwnership, updateCompany, removeBox, withCompaniesSummary,
   type CompaniesState, type Company, type CompanyForm, type CompanyRole,
 } from '../src/lib/companies';
 import { WEALTH_PARAMS } from '../src/lib/norwegianTax';
+import { planState, setPlanState, addPlanFromNow, renamePlan, removePlan, structureFigures } from '../src/lib/companyPlans';
 import { dividendPlan, THREE_PCT_RULE, GROUP_OWNERSHIP_PCT } from '../src/lib/companyDividends';
 import { corporateTaxPct, personalDividendTaxPct } from '../src/lib/norwegianCalendar';
 import { isValidOrgnr } from '../src/lib/validators';
@@ -18,12 +19,23 @@ import { diff, type FieldChange } from './util';
 
 export { COMPANY_FORMS, COMPANY_ROLES, ME_ID };
 
-function stateOf(blob: ExportPayload): CompaniesState {
-  return sanitizeCompanies(blob.companies ?? EMPTY_COMPANIES);
+function stateOf(blob: ExportPayload, planId?: string): CompaniesState {
+  const all = sanitizeCompanies(blob.companies ?? EMPTY_COMPANIES);
+  if (planId === undefined) return all;
+  const plan = all.plans?.find((p) => p.id === planId);
+  if (!plan) throw new Error(`no plan with id "${planId}"`);
+  return planState(plan);
 }
 
-/** Store `next` and refresh the summary on assets; report the summary's change too. */
-function commit(blob: ExportPayload, next: CompaniesState, changes: FieldChange[]): FieldChange[] {
+/**
+ * Store `next` (today's structure, or the plan `planId`'s) and refresh the
+ * summary on assets; report the summary's change too. A plan never changes it.
+ */
+function commit(blob: ExportPayload, next: CompaniesState, changes: FieldChange[], planId?: string): FieldChange[] {
+  if (planId !== undefined) {
+    blob.companies = setPlanState(sanitizeCompanies(blob.companies ?? EMPTY_COMPANIES), planId, next);
+    return changes.map((c) => ({ ...c, field: c.field.replace(/^companies\./, `companies.plans[${planId}].`) }));
+  }
   blob.companies = next;
   const before = blob.assets.companies;
   blob.assets = withCompaniesSummary(blob.assets, next);
@@ -34,8 +46,8 @@ function commit(blob: ExportPayload, next: CompaniesState, changes: FieldChange[
 const label = (s: CompaniesState, id: string) => (id === ME_ID ? 'me' : s.companies.find((c) => c.id === id)?.name || s.others.find((o) => o.id === id)?.name || id);
 
 /** What get_company_dividends returns: the planned dividends paid in `year`, step by step, with the tax at each step. */
-export function companyDividendsView(blob: ExportPayload, year: number) {
-  const s = stateOf(blob);
+export function companyDividendsView(blob: ExportPayload, year: number, planId?: string) {
+  const s = stateOf(blob, planId);
   const p = dividendPlan(s, year);
   const r = Math.round;
   return {
@@ -53,8 +65,8 @@ export function companyDividendsView(blob: ExportPayload, year: number) {
 }
 
 /** What get_owned_companies returns. */
-export function ownedCompaniesView(blob: ExportPayload) {
-  const s = stateOf(blob);
+export function ownedCompaniesView(blob: ExportPayload, planId?: string) {
+  const s = stateOf(blob, planId);
   const summary = summarizeCompanies(s);
   const holdings = directHoldings(s);
   const over = new Set(overOwned(s));
@@ -65,7 +77,7 @@ export function ownedCompaniesView(blob: ExportPayload) {
         id: c.id, name: c.name, orgnr: c.orgnr ?? null, form: c.form, role: c.role,
         equity: c.equity ?? null, annualResult: c.annualResult ?? null, accountsYear: c.accountsYear ?? null,
         taxValue: c.taxValue ?? null, value: c.value ?? null,
-        dividend: c.dividend ?? null, dividendMonth: c.dividendMonth ?? null, shielding: c.shielding ?? null,
+        dividend: c.dividend ?? null, dividendMonth: c.dividendMonth ?? null, shielding: c.shielding ?? null, yearlyCost: c.yearlyCost ?? null,
         ownedBy: ownersOf(s, c.id).map((l) => ({ owner: l.owner, name: label(s, l.owner), pct: l.pct })),
         ownersOver100: over.has(c.id),
         yourDirectShare: h ? { pct: h.pct, value: Math.round(h.value), taxValue: Math.round(h.taxValue), taxValueEstimated: h.taxValueEstimated } : null,
@@ -93,16 +105,17 @@ export interface OwnedCompanyFields {
   dividend?: number | null;
   dividendMonth?: string | null;
   shielding?: number | null;
+  yearlyCost?: number | null;
 }
 
-const COMPANY_KEYS = ['name', 'orgnr', 'form', 'role', 'equity', 'annualResult', 'accountsYear', 'taxValue', 'value', 'dividend', 'dividendMonth', 'shielding'] as const;
+const COMPANY_KEYS = ['name', 'orgnr', 'form', 'role', 'equity', 'annualResult', 'accountsYear', 'taxValue', 'value', 'dividend', 'dividendMonth', 'shielding', 'yearlyCost'] as const;
 
 export function upsertOwnedCompany(
   blob: ExportPayload,
-  args: { id: string; create: boolean; ownedByMePct?: number } & OwnedCompanyFields,
+  args: { id: string; create: boolean; ownedByMePct?: number; planId?: string } & OwnedCompanyFields,
 ): FieldChange[] {
-  const s = stateOf(blob);
-  const { id, create, ownedByMePct, ...fields } = args;
+  const { id, create, ownedByMePct, planId, ...fields } = args;
+  const s = stateOf(blob, planId);
   if (fields.orgnr != null && !isValidOrgnr(fields.orgnr.replace(/\s/g, ''))) throw new Error(`"${fields.orgnr}" is not a valid organisation number`);
   const patch: Partial<Omit<Company, 'id'>> = {};
   for (const k of COMPANY_KEYS) {
@@ -117,7 +130,7 @@ export function upsertOwnedCompany(
     let next = sanitizeCompanies({ ...s, companies: [...s.companies, company] });
     if (ownedByMePct !== undefined) next = setOwnership(next, ME_ID, id, ownedByMePct);
     const made = next.companies.find((c) => c.id === id);
-    return commit(blob, next, [diff(`companies.companies[${id}]`, undefined, made)]);
+    return commit(blob, next, [diff(`companies.companies[${id}]`, undefined, made)], planId);
   }
   const current = s.companies.find((c) => c.id === id);
   if (!current) throw new Error(`no company with id "${id}"`);
@@ -135,38 +148,38 @@ export function upsertOwnedCompany(
     const now = ownersOf(next, id).find((l) => l.owner === ME_ID)?.pct;
     if (was !== now) changes.push(diff(`companies.links[me>${id}].pct`, was, now));
   }
-  return commit(blob, next, changes);
+  return commit(blob, next, changes, planId);
 }
 
-export function deleteOwnedCompany(blob: ExportPayload, args: { id: string }): FieldChange[] {
-  const s = stateOf(blob);
+export function deleteOwnedCompany(blob: ExportPayload, args: { id: string; planId?: string }): FieldChange[] {
+  const s = stateOf(blob, args.planId);
   const current = s.companies.find((c) => c.id === args.id);
   if (!current) throw new Error(`no company with id "${args.id}"`);
-  return commit(blob, removeBox(s, args.id), [diff(`companies.companies[${args.id}]`, current, undefined)]);
+  return commit(blob, removeBox(s, args.id), [diff(`companies.companies[${args.id}]`, current, undefined)], args.planId);
 }
 
-export function upsertCompanyOwner(blob: ExportPayload, args: { id: string; create: boolean; name: string }): FieldChange[] {
-  const s = stateOf(blob);
+export function upsertCompanyOwner(blob: ExportPayload, args: { id: string; create: boolean; name: string; planId?: string }): FieldChange[] {
+  const s = stateOf(blob, args.planId);
   if (args.create) {
     if (s.others.length >= MAX_OTHER_OWNERS) throw new Error(`at most ${MAX_OTHER_OWNERS} other owners`);
     const next = sanitizeCompanies({ ...s, others: [...s.others, { id: args.id, name: args.name }] });
-    return commit(blob, next, [diff(`companies.others[${args.id}]`, undefined, { id: args.id, name: args.name })]);
+    return commit(blob, next, [diff(`companies.others[${args.id}]`, undefined, { id: args.id, name: args.name })], args.planId);
   }
   const current = s.others.find((o) => o.id === args.id);
   if (!current) throw new Error(`no other owner with id "${args.id}"`);
   const next = sanitizeCompanies({ ...s, others: s.others.map((o) => (o.id === args.id ? { ...o, name: args.name } : o)) });
-  return commit(blob, next, [diff(`companies.others[${args.id}].name`, current.name, args.name)]);
+  return commit(blob, next, [diff(`companies.others[${args.id}].name`, current.name, args.name)], args.planId);
 }
 
-export function deleteCompanyOwner(blob: ExportPayload, args: { id: string }): FieldChange[] {
-  const s = stateOf(blob);
+export function deleteCompanyOwner(blob: ExportPayload, args: { id: string; planId?: string }): FieldChange[] {
+  const s = stateOf(blob, args.planId);
   const current = s.others.find((o) => o.id === args.id);
   if (!current) throw new Error(`no other owner with id "${args.id}"`);
-  return commit(blob, removeBox(s, args.id), [diff(`companies.others[${args.id}]`, current, undefined)]);
+  return commit(blob, removeBox(s, args.id), [diff(`companies.others[${args.id}]`, current, undefined)], args.planId);
 }
 
-export function setCompanyOwnership(blob: ExportPayload, args: { owner: string; company: string; pct: number }): FieldChange[] {
-  const s = stateOf(blob);
+export function setCompanyOwnership(blob: ExportPayload, args: { owner: string; company: string; pct: number; planId?: string }): FieldChange[] {
+  const s = stateOf(blob, args.planId);
   const target = s.companies.find((c) => c.id === args.company);
   if (!target) throw new Error(`no company with id "${args.company}"`);
   if (!(args.pct > 0 && args.pct <= 100)) throw new Error('pct must be above 0 and at most 100');
@@ -187,13 +200,52 @@ export function setCompanyOwnership(blob: ExportPayload, args: { owner: string; 
   if (ownedPct(next, args.company) > 100 + 1e-9) {
     changes.push(diff(`companies.companies[${args.company}].ownersOver100`, false, true));
   }
-  return commit(blob, next, changes);
+  return commit(blob, next, changes, args.planId);
 }
 
-export function removeCompanyOwnership(blob: ExportPayload, args: { owner: string; company: string }): FieldChange[] {
-  const s = stateOf(blob);
+export function removeCompanyOwnership(blob: ExportPayload, args: { owner: string; company: string; planId?: string }): FieldChange[] {
+  const s = stateOf(blob, args.planId);
   const existing = ownersOf(s, args.company).find((l) => l.owner === args.owner);
   if (!existing) throw new Error(`"${label(s, args.owner)}" does not own a company with id "${args.company}"`);
   if (s.companies.find((c) => c.id === args.company)?.form === 'ENK') throw new Error('an ENK is owned by the user alone; delete the company instead');
-  return commit(blob, removeOwnership(s, args.owner, args.company), [diff(`companies.links[${args.owner}>${args.company}].pct`, existing.pct, undefined)]);
+  return commit(blob, removeOwnership(s, args.owner, args.company), [diff(`companies.links[${args.owner}>${args.company}].pct`, existing.pct, undefined)], args.planId);
+}
+
+/** What get_company_plans returns: each plan with its figures beside today's, for `year`'s dividends. */
+export function companyPlansView(blob: ExportPayload, year: number) {
+  const all = stateOf(blob);
+  const r = (f: ReturnType<typeof structureFigures>) => ({
+    companies: f.companies, value: Math.round(f.value), wealthBase: Math.round(f.wealthBase), yearlyCost: Math.round(f.yearlyCost),
+    dividendNet: Math.round(f.dividendNet), dividendTax: Math.round(f.dividendTax),
+  });
+  return {
+    year,
+    note: 'Plans change nothing in net worth; only today\'s structure counts. Read a plan\'s structure with get_owned_companies { planId }.',
+    now: r(structureFigures(all, year)),
+    plans: (all.plans ?? []).map((p) => ({
+      id: p.id, name: p.name,
+      companies: p.companies.map((c) => ({ id: c.id, name: c.name, form: c.form, role: c.role })),
+      figures: r(structureFigures(planState(p), year)),
+    })),
+  };
+}
+
+/** Create a plan as a copy of today's structure, or rename one. */
+export function upsertCompanyPlan(blob: ExportPayload, args: { id: string; create: boolean; name: string }): FieldChange[] {
+  const s = stateOf(blob);
+  if (args.create) {
+    if ((s.plans?.length ?? 0) >= MAX_PLANS) throw new Error(`at most ${MAX_PLANS} plans`);
+    const next = addPlanFromNow(s, args.id, args.name);
+    return commit(blob, next, [diff(`companies.plans[${args.id}]`, undefined, { id: args.id, name: args.name, companies: next.plans?.find((p) => p.id === args.id)?.companies.length })]);
+  }
+  const current = s.plans?.find((p) => p.id === args.id);
+  if (!current) throw new Error(`no plan with id "${args.id}"`);
+  return commit(blob, renamePlan(s, args.id, args.name), [diff(`companies.plans[${args.id}].name`, current.name, args.name)]);
+}
+
+export function deleteCompanyPlan(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const s = stateOf(blob);
+  const current = s.plans?.find((p) => p.id === args.id);
+  if (!current) throw new Error(`no plan with id "${args.id}"`);
+  return commit(blob, removePlan(s, args.id), [diff(`companies.plans[${args.id}]`, { id: current.id, name: current.name }, undefined)]);
 }
