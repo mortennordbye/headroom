@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.49.0](https://github.com/mortennordbye/headroom/compare/v3.48.0...v3.49.0) (2026-12-11)
+
+
+### Features
+
+* plan dividends through the companies, with the tax at each step ([#575](https://github.com/mortennordbye/headroom/issues/575)) ([e452ec1](https://github.com/mortennordbye/headroom/commit/e452ec123d660f5d3629d120092692321b4837a4))
+
 ## [3.48.0](https://github.com/mortennordbye/headroom/compare/v3.47.0...v3.48.0) (2026-12-11)
 
 
