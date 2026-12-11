@@ -142,6 +142,7 @@ export function CompanyPanel({ state, setState, company, holding, nameOf }: {
                       value={l.pct}
                       suffix="%"
                       ariaLabel={c.shareOf.replace('{name}', nameOf(l.owner))}
+                      accept={(pct) => pct > 0 && pct <= 100}
                       onCommit={(pct) => setState((s) => setOwnership(s, l.owner, id, pct))}
                     />}
                 {company.form !== 'ENK' && (
@@ -181,16 +182,16 @@ export function CompanyPanel({ state, setState, company, holding, nameOf }: {
           badge={fromRegister}
           value={company.equity ?? null}
           suffix="kr"
-          onCommit={(equity) => patch({ equity, accountsYear: undefined })}
-          onBlank={() => patch({ equity: undefined, accountsYear: undefined })}
+          onCommit={(equity) => { if (equity !== company.equity) patch({ equity, accountsYear: undefined }); }}
+          onBlank={() => { if (company.equity !== undefined) patch({ equity: undefined, accountsYear: undefined }); }}
         />
         <NumberRow
           label={c.annualResult}
           badge={fromRegister}
           value={company.annualResult ?? null}
           suffix="kr"
-          onCommit={(annualResult) => patch({ annualResult, accountsYear: undefined })}
-          onBlank={() => patch({ annualResult: undefined, accountsYear: undefined })}
+          onCommit={(annualResult) => { if (annualResult !== company.annualResult) patch({ annualResult, accountsYear: undefined }); }}
+          onBlank={() => { if (company.annualResult !== undefined) patch({ annualResult: undefined, accountsYear: undefined }); }}
         />
         <NumberRow
           label={c.taxValue}
