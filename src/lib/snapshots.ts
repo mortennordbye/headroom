@@ -219,6 +219,17 @@ export function assumptionsToSave(
  * params, fixed expenses and category budgets carry over from `base` untouched.
  * `monthKey` is the snapshot's month: the mortgage balance is stamped as of it.
  */
+/**
+ * A borrowed base for a month without its own snapshot: the companies summary
+ * is dropped, as the user cannot edit it in the history manager and the
+ * companies may not have existed that month.
+ */
+export function borrowedSnapshotBase(base: BalanceSnapshot): BalanceSnapshot {
+  if (!base.assets || !('companies' in base.assets)) return base;
+  const { companies: _companies, ...assets } = base.assets;
+  return { ...base, assets };
+}
+
 /** A snapshot slice without the mortgage balance copy older snapshots held. */
 function withoutLegacyBalance<T extends object>(slice: T): T {
   if (!('currentMortgageBalance' in slice)) return slice;

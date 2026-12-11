@@ -1,4 +1,5 @@
 import React, { useState, useMemo, lazy, Suspense } from 'react';
+import { Link } from 'react-router';
 import {
   BarChart2,
   Percent,
@@ -10,6 +11,7 @@ import {
   Bitcoin,
   Shield,
   Briefcase,
+  Building2,
   Plus,
   Check,
   Trash2,
@@ -42,6 +44,7 @@ import { useBalanceHistory } from '../hooks/useBalanceHistory';
 import { snapshotHasAssumptions, fixedExpensesForMonth } from '../lib/snapshots';
 import { SavingsAllocationPanel } from '../components/SavingsAllocationPanel';
 import { computeEquityBreakdown, sumSavings } from '../lib/equity';
+import { readCompaniesSummary } from '../lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';
@@ -182,12 +185,13 @@ const AssetPage: React.FC = () => {
   const myDebt = myHouseDebt(assets);
   // Norwegian wealth tax (formuesskatt): primary home at 25%/70%, shares at 80%,
   // deposits/crypto/BSU/buffer at full value, minus debt after gjeldsreduksjon. Norway region only.
+  // Unlisted shares count at their formuesverdi as shares, an ENK at full value (Selskaper).
   const wealthTax = useMemo(
     () => calcWealthTax({
       primaryHomeValue: myValue,
       primaryHomeShare: shares.own,
-      shares: assets.portfolio,
-      otherAssets: assets.crypto + assets.bsu + sumSavings(assets) + assets.bufferAccount,
+      shares: assets.portfolio + readCompaniesSummary(assets.companies).wealthShares,
+      otherAssets: assets.crypto + assets.bsu + sumSavings(assets) + assets.bufferAccount + readCompaniesSummary(assets.companies).wealthOther,
       debt: myDebt + totalDebt,
     }),
     [assets, myValue, myDebt, totalDebt, shares.own],
@@ -218,6 +222,7 @@ const AssetPage: React.FC = () => {
       { key: 'crypto', label: t.bucketCrypto, color: 'var(--rust)' },
       { key: 'cash', label: t.bucketCash, color: 'var(--slate)' },
       { key: 'house', label: t.bucketHouse, color: 'var(--teal)' },
+      ...(readCompaniesSummary(assets.companies).value !== 0 ? [{ key: 'companies', label: t.bucketCompanies, color: 'var(--brass)' }] : []),
       // Not buckets: the net-worth line (assets less all debt) and the band around it.
       { key: 'total', label: t.assetPage.projectionTotal, color: 'var(--text-1)' },
       { key: 'band', label: t.forecastPage.band, color: 'var(--accent)', swatchOpacity: 0.25 },
@@ -334,7 +339,7 @@ const AssetPage: React.FC = () => {
   // Stacked buckets plus a bear/bull band around the total (src/lib/assetProjection.ts).
   const growth = useMemo(
     () => assetGrowthProjection({
-      start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity },
+      start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies },
       homeValue: myValue,
       mortgage: {
         balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm,
@@ -348,7 +353,7 @@ const AssetPage: React.FC = () => {
       ownShare: shares.own,
       years: 15,
     }),
-    [netInvestment, netCrypto, cashStart, houseEquity, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own]
+    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own]
   );
   const projectionData = growth.points;
   const mortgageBalances = growth.mortgageByYear;
@@ -507,6 +512,25 @@ const AssetPage: React.FC = () => {
               </div>
             </div>
           </Card>
+
+          {/* Companies (Formue → Selskaper): the user's direct share, counted in net worth */}
+          {readCompaniesSummary(assets.companies).value !== 0 && (
+            <Card padding="none" className="p-5 md:p-7 space-y-5">
+              <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
+                <Building2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
+                <SectionLabel>{t.bucketCompanies}</SectionLabel>
+              </div>
+              <div className="flex justify-between py-1 text-[14px] font-semibold text-[var(--text-1)]">
+                <span>{t.assetPage.companiesShare}</span>
+                <span className="font-mono text-[var(--positive)]">{formatCurrency(readCompaniesSummary(assets.companies).value)}</span>
+              </div>
+              {hist.isLive && (
+                <Link to="/companies" className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: 'var(--accent)' }}>
+                  {t.assetPage.openCompanies}<ArrowUpRight size={12} />
+                </Link>
+              )}
+            </Card>
+          )}
 
           {/* Pension wealth (locked — not in totalEquity) */}
           <Card data-tour="pension" padding="none" className="p-5 md:p-7 space-y-5">
@@ -784,7 +808,7 @@ const AssetPage: React.FC = () => {
                 <div className="flex justify-between">
                   <span style={{ color: 'var(--text-2)' }}>{t.grossAssets}</span>
                   <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>
-                    {formatCurrency(assets.portfolio + assets.crypto + myValue + assets.bsu + sumSavings(assets) + assets.bufferAccount)}
+                    {formatCurrency(assets.portfolio + assets.crypto + myValue + assets.bsu + sumSavings(assets) + assets.bufferAccount + readCompaniesSummary(assets.companies).value)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -983,12 +1007,19 @@ const AssetPage: React.FC = () => {
                   <stop offset="0%" stopColor={CHART.teal} stopOpacity={0.85} />
                   <stop offset="100%" stopColor={CHART.teal} stopOpacity={0.85} />
                 </linearGradient>
+                <linearGradient id="companiesGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={CHART.brass} stopOpacity={0.8} />
+                  <stop offset="100%" stopColor={CHART.brass} stopOpacity={0.8} />
+                </linearGradient>
               </defs>
               <CartesianGrid {...GRID_PROPS} />
               <XAxis dataKey="year" {...AXIS_PROPS} />
               <YAxis tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={52} />
               <Tooltip content={<ChartTooltip />} />
               <Area isAnimationActive={!reduced} hide={hiddenBuckets.has('house')} type="monotone" dataKey="house" stackId="1" name={t.bucketHouse} stroke={CHART.teal} fill="url(#houseGrad)" />
+              {readCompaniesSummary(assets.companies).value !== 0 && (
+                <Area isAnimationActive={!reduced} hide={hiddenBuckets.has('companies')} type="monotone" dataKey="companies" stackId="1" name={t.bucketCompanies} stroke={CHART.brass} fill="url(#companiesGrad)" />
+              )}
               <Area isAnimationActive={!reduced} hide={hiddenBuckets.has('cash')} type="monotone" dataKey="cash" stackId="1" name={t.bucketCash} stroke={CHART.slate} fill="url(#cashGrad)" />
               <Area isAnimationActive={!reduced} hide={hiddenBuckets.has('crypto')} type="monotone" dataKey="crypto" stackId="1" name={t.bucketCrypto} stroke={CHART.rust} fill="url(#cryptoGrad)" />
               <Area isAnimationActive={!reduced} hide={hiddenBuckets.has('stocks')} type="monotone" dataKey="stocks" stackId="1" name={t.bucketStocks} stroke={CHART.forestLight} fill="url(#stocksGrad)" />

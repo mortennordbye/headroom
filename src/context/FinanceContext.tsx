@@ -18,7 +18,7 @@ import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId, type ReminderSetting } from '../lib/reminders';
-import { EMPTY_COMPANIES, type CompaniesState } from '../lib/companies';
+import { EMPTY_COMPANIES, withCompaniesSummary, type CompaniesState, type CompaniesSummary } from '../lib/companies';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { holidayPayYear, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
@@ -464,6 +464,10 @@ export interface Assets {
    *  that left the loan while another expense on it had not caught up, so the
    *  months they paid keep counting as interest-charged. */
   departedPaydowns?: Record<string, PaydownStamp>;
+  /** Derived from the `companies` field (summarizeCompanies) and kept here, so
+   *  net worth and each month's balance snapshot carry the companies too.
+   *  Absent = no companies. */
+  companies?: CompaniesSummary;
 }
 
 /** The scalar `Assets` fields — the ones `updateAsset` may write. */
@@ -1578,6 +1582,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       return pruned ? { ...rest, departedPaydowns: pruned } : rest;
     });
   }, [assets.departedPaydowns, fixedExpenses, debts]);
+
+  // Keep the companies' summary on `assets` in step with the companies, so net
+  // worth and the month's balance snapshot count them. Writes only on a real
+  // change (a load with a matching summary writes nothing); no companies and a
+  // zero summary drop the key, so a blob without companies stays as it was.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAssets(prev => withCompaniesSummary(prev, companies));
+  }, [companies, assets.companies]);
 
   // ── Persist payload: single source of shape (§4.2) ──────────────────────────
   // The one place that projects app state → the persisted/exported blob. Used by

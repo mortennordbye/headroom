@@ -32,6 +32,7 @@ export default function NetWorthCompositionChart() {
         house: Math.round(eq.houseEquity),
         crypto: Math.round(eq.netCrypto),
         cash: Math.round(eq.savingsTotal + a.bsu + a.bufferAccount),
+        companies: Math.round(eq.companies),
       };
     });
   }, [balanceSnapshots, assets, currentMonth, dateLocale]);
@@ -44,11 +45,13 @@ export default function NetWorthCompositionChart() {
     );
   }
 
-  const areas: Array<{ key: 'stocks' | 'house' | 'crypto' | 'cash'; name: string; color: string }> = [
+  const areas: Array<{ key: 'stocks' | 'house' | 'crypto' | 'cash' | 'companies'; name: string; color: string }> = [
     { key: 'house', name: t.charts.house, color: CHART.forest },
     { key: 'stocks', name: t.charts.stocks, color: CHART.forestLight },
     { key: 'cash', name: t.charts.cash, color: CHART.slate },
     { key: 'crypto', name: t.charts.crypto, color: CHART.brass },
+    // Only once some month has companies, so the legend stays as it was without them.
+    ...(data.some(d => d.companies !== 0) ? [{ key: 'companies' as const, name: t.charts.companies, color: CHART.teal }] : []),
   ];
 
   return (

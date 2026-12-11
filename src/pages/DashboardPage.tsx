@@ -1,7 +1,7 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
 import {
   TrendingUp, Wallet, Home, Zap, PiggyBank, BarChart2, Bitcoin, Shield, Receipt,
-  ArrowUpRight, BarChart3, LifeBuoy, Scale, Pencil, AlertTriangle, X,
+  ArrowUpRight, BarChart3, LifeBuoy, Scale, Pencil, AlertTriangle, X, Building2,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { format, parse, format as fmtDate, subMonths } from 'date-fns';
@@ -43,6 +43,7 @@ import { CHART } from '../lib/chartColors';
 import { netWorthSeriesFrom } from '../lib/netWorth';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { sumSavings } from '../lib/equity';
+import { readCompaniesSummary } from '../lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
 import { sumDiscretionarySpent, endPeriodBalance } from '../lib/spentTotals';
 import { formatSignedPct } from '../lib/format';
@@ -234,7 +235,7 @@ const DashboardPage: React.FC = () => {
   const annualSavings = Math.max(0, projectionMonthlySaving * 12);
   const cashStart = sumSavings(assets) + assets.bsu + assets.bufferAccount;
   const projectionRates = { stocks: growthReturnRate, crypto: cryptoGrowthRate, cash: cashGrowthRate, house: houseGrowthRate };
-  const projectionStart = { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity };
+  const projectionStart = { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies };
   const myValue = myHouseValue(assets);
   const ownShare = ownershipShares(assets).own;
   // The home's mortgage amortises from today over its term as of the balance
@@ -249,6 +250,7 @@ const DashboardPage: React.FC = () => {
   const assetRows = useMemo(() => [
     { label: t.investmentNet, value: Math.max(0, netInvestment), icon: <BarChart2 size={14} />, color: 'var(--chart-1)' },
     { label: t.propertyEquity, value: Math.max(0, houseEquity), icon: <Home size={14} />, color: 'var(--chart-2)' },
+    { label: t.charts.companies, value: readCompaniesSummary(assets.companies).value, icon: <Building2 size={14} />, color: 'var(--brass)' },
     { label: t.dashboardPage.cryptoNet, value: Math.max(0, netCrypto), icon: <Bitcoin size={14} />, color: 'var(--chart-4)' },
     { label: t.bsu, value: assets.bsu, icon: <Shield size={14} />, color: 'var(--chart-3)' },
     { label: t.savings, value: sumSavings(assets), icon: <PiggyBank size={14} />, color: 'var(--chart-5)' },
@@ -339,7 +341,7 @@ const DashboardPage: React.FC = () => {
     const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare });
     return withTotalBand(run(projectionRates), projectionRates, BAND_DELTA_PP, run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netInvestment, netCrypto, cashStart, houseEquity, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region]);
+  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region]);
 
   const projectionEndYear = projection15y[projection15y.length - 1]?.year;
   const projectionEndValue = projection15y[projection15y.length - 1]?.total ?? 0;

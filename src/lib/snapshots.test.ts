@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nearestSnapshot, historyRows, buildManualSnapshot, resolveMonthView, fixedExpensesForMonth, recordedFixedExpenses, debtsForMonth, snapshotHasAssumptions, snapshotBalances, assumptionsToSave, type SnapshotBalances } from './snapshots';
+import { nearestSnapshot, historyRows, buildManualSnapshot, borrowedSnapshotBase, resolveMonthView, fixedExpensesForMonth, recordedFixedExpenses, debtsForMonth, snapshotHasAssumptions, snapshotBalances, assumptionsToSave, type SnapshotBalances } from './snapshots';
 import { netWorthFromSnapshot } from './netWorth';
 import type { BalanceSnapshot, Debt, FixedExpense } from '../context/FinanceContext';
 
@@ -127,6 +127,13 @@ describe('buildManualSnapshot', () => {
     expect(s.debts).toEqual(balances.debts);
     expect(s.source).toBe('manual');
     expect(s.v).toBe(2);
+  });
+
+  it('a borrowed base drops the companies summary; the month\'s own snapshot keeps it', () => {
+    const withCo = { ...base, assets: { ...base.assets, companies: { value: 2_000_000, wealthShares: 0, wealthOther: 0 } } } as BalanceSnapshot;
+    expect(buildManualSnapshot(withCo, balances, '2026-03').assets.companies).toEqual({ value: 2_000_000, wealthShares: 0, wealthOther: 0 });
+    expect(buildManualSnapshot(borrowedSnapshotBase(withCo), balances, '2026-03').assets).not.toHaveProperty('companies');
+    expect(borrowedSnapshotBase(base)).toBe(base);
   });
 
   it("writes the month's co-owners when given, else keeps base's", () => {

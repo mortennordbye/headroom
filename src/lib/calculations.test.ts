@@ -536,6 +536,22 @@ describe('calcNetWorthProjectionByBucket', () => {
     expect(p.every(pt => pt.crypto === 0 && pt.cash === 0 && pt.house === 0)).toBe(true);
   });
 
+  it('holds the companies flat in the total and counts their formuesverdi in the wealth tax', () => {
+    const zero = { stocks: 0, crypto: 0, cash: 0, house: 0 };
+    const wt = { mortgageByYear: [0, 0, 0], region: 'no' as const };
+    // 3M of listed shares alone: 2.4M valued, 0.5M above the 1.9M bunnfradrag.
+    const listed = calcNetWorthProjectionByBucket({ ...zero, stocks: 3_000_000 }, 0, zero, 2, undefined, undefined, wt);
+    // The same 3M split into listed and unlisted shares, plus a company value.
+    const p = calcNetWorthProjectionByBucket(
+      { ...zero, stocks: 2_375_000, companies: { value: 700_000, wealthShares: 625_000, wealthOther: 0 } },
+      0, zero, 2, undefined, undefined, wt,
+    );
+    expect(p.map(pt => pt.companies)).toEqual([700_000, 700_000, 700_000]);
+    expect(p[0].total).toBe(3_075_000);
+    expect(p[0].wealthTax).toBe(listed[0].wealthTax);
+    expect(p[0].wealthTax).toBeGreaterThan(0);
+  });
+
   it('compounds each bucket at its own rate', () => {
     const p = calcNetWorthProjectionByBucket(start, 0, rates, 2);
     expect(p[1].stocks).toBe(110_000);
