@@ -121,14 +121,25 @@ test('companies: plan a structure', async ({ page, request }) => {
   await cost.blur();
   await expect(page.getByRole('row', { name: /Årlige kostnader/ })).toContainText(/\+25\s000,00\skr/);
 
+  // The plan's own dividend: in the plan only, not in today's structure.
+  const amount = page.getByLabel('Utbytte fra hele selskapet');
+  await amount.fill('100000');
+  await amount.blur();
+  const month = page.getByLabel('Utbetales');
+  await month.fill('2030-06');
+  await month.blur();
+  await page.getByRole('radiogroup', { name: 'År for utbytte' }).getByRole('radio', { name: '2030' }).click();
+  await expect(page.getByRole('row', { name: /Utbytte til deg etter skatt, 2030/ })).toContainText(/\+62\s160,00\skr/);
+
   await expect.poll(async () => {
     const { blob: saved } = await getBlob(request);
     return saved.companies;
   }).toMatchObject({
     companies: [{ id: 'co-a', name: 'Eksempel AS' }],
-    plans: [{ name: 'Plan 1', companies: [{ id: 'co-a', yearlyCost: 25_000 }] }],
+    plans: [{ name: 'Plan 1', companies: [{ id: 'co-a', yearlyCost: 25_000, dividend: 100_000, dividendMonth: '2030-06' }] }],
   });
   const { blob: saved } = await getBlob(request);
   expect(saved).toMatchObject({ assets: { companies: { value: 500_000 } } });
   expect(JSON.stringify(saved).match(/"yearlyCost"/g)).toHaveLength(1);
+  expect(JSON.stringify(saved).match(/"dividendMonth"/g)).toHaveLength(1);
 });

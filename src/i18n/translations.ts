@@ -1724,6 +1724,8 @@ export const translations = {
         rowDividendTax: 'Skatt på utbytte, {year}',
         note: 'Bare Nå teller i formuen. Årlige kostnader er det du har lagt inn per selskap.',
         structureOf: 'Struktur i {plan}',
+        dividendsOf: 'Utbytte i {plan}',
+        yearLabel: 'År for utbytte',
       },
       dividends: {
         planned: 'Planlagt utbytte',
@@ -1731,6 +1733,7 @@ export const translations = {
         none: 'Ingen aksjeselskaper ennå. Et ENK betaler ikke utbytte.',
         amount: 'Utbytte fra hele selskapet',
         month: 'Utbetales',
+        plannedHintPlan: 'Utbyttet fra hele selskapet i planen. Det deles på eierne etter andel. Det endrer ikke budsjettet eller Prognose.',
         shielding: 'Ditt skjermingsfradrag',
         shieldingHint: 'Står i skattemeldingen under aksjene dine. Trekkes fra før skatten.',
         yearLabel: 'År',
@@ -5130,6 +5133,8 @@ export const translations = {
         rowDividendTax: 'Tax on dividends, {year}',
         note: 'Only Now counts in your net worth. Yearly costs are what you entered for each company.',
         structureOf: 'Structure in {plan}',
+        dividendsOf: 'Dividends in {plan}',
+        yearLabel: 'Dividend year',
       },
       dividends: {
         planned: 'Planned dividends',
@@ -5137,6 +5142,7 @@ export const translations = {
         none: 'No limited companies yet. A sole proprietorship pays no dividend.',
         amount: 'Dividend from the whole company',
         month: 'Paid in',
+        plannedHintPlan: 'The dividend from the whole company in the plan. It is split among the owners by share. It does not change the budget or Forecast.',
         shielding: 'Your shielding deduction',
         shieldingHint: 'Shown in your tax return under your shares. Deducted before tax.',
         yearLabel: 'Year',

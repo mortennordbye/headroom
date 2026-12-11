@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { CopyPlus, GitBranch, Trash2 } from 'lucide-react';
+import { Coins, CopyPlus, GitBranch, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { MAX_PLANS, type CompaniesState } from '../lib/companies';
-import { addPlanFromNow, planState, removePlan, renamePlan, setPlanState, structureFigures, type StructureFigures } from '../lib/companyPlans';
+import { addPlanFromNow, dividendYears, planState, removePlan, renamePlan, setPlanState, structureFigures, type StructureFigures } from '../lib/companyPlans';
+import { ME_ID } from '../lib/companies';
+import { CompanyDividends } from './CompanyDividends';
 import { currentMonthKey } from '../lib/date';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
@@ -37,16 +39,19 @@ export function CompanyPlans({ state, setState }: {
     setPicked(id);
   };
 
-  // Dividends compare in the first year from now that either structure plans one.
+  // Dividends compare in a year the user picks: by default the first one from
+  // now in which either structure pays one.
   const thisYear = Number(currentMonthKey().slice(0, 4));
-  const year = useMemo(() => {
-    const months = [state, ...(plan ? [plan] : [])].flatMap((s) => s.companies.map((c) => ((c.dividend ?? 0) > 0 ? c.dividendMonth : undefined)));
-    const years = months.filter((m): m is string => !!m).map((m) => Number(m.slice(0, 4))).filter((y) => y >= thisYear);
-    return years.length ? Math.min(...years) : thisYear;
-  }, [state, plan, thisYear]);
+  const years = useMemo(() => dividendYears([state, ...(plan ? [plan] : [])], thisYear), [state, plan, thisYear]);
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  const firstPaying = years.find((y) => y > thisYear || [state, ...(plan ? [plan] : [])].some((s) => s.companies.some((c) => (c.dividend ?? 0) > 0 && c.dividendMonth?.startsWith(`${y}-`))));
+  const year = pickedYear !== null && years.includes(pickedYear) ? pickedYear : firstPaying ?? thisYear;
 
   const now = useMemo(() => structureFigures(state, year), [state, year]);
   const structure = useMemo(() => (plan ? planState(plan) : null), [plan]);
+  const planNameOf = useCallback((id: string) => (id === ME_ID
+    ? t.companiesPage.you
+    : structure?.companies.find((x) => x.id === id)?.name || structure?.others.find((o) => o.id === id)?.name || t.companiesPage.newCompany), [structure, t]);
   const planned = useMemo(() => (structure ? structureFigures(structure, year) : null), [structure, year]);
 
   const rows: { label: string; key: keyof StructureFigures; count?: boolean }[] = [
@@ -98,6 +103,17 @@ export function CompanyPlans({ state, setState }: {
                 <Trash2 />
               </IconButton>
             </div>
+            {years.length > 1 && (
+              <div className="mb-3">
+                <SegmentedControl<string>
+                  role="radiogroup"
+                  ariaLabel={p.yearLabel}
+                  value={String(year)}
+                  onChange={(v) => setPickedYear(Number(v))}
+                  items={years.map((y) => ({ value: String(y), label: String(y) }))}
+                />
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[480px]">
                 <caption className="sr-only">{p.compare.replace('{plan}', plan.name || p.unnamed)}</caption>
@@ -132,6 +148,11 @@ export function CompanyPlans({ state, setState }: {
           </Card>
 
           <CompanyStructure key={plan.id} state={structure} setState={setPlan} title={p.structureOf.replace('{plan}', plan.name || p.unnamed)} />
+
+          <div>
+            <SectionLabel icon={<Coins />} className="mb-3">{p.dividendsOf.replace('{plan}', plan.name || p.unnamed)}</SectionLabel>
+            <CompanyDividends key={`div-${plan.id}`} state={structure} setState={setPlan} nameOf={planNameOf} inPlan />
+          </div>
         </>
       ) : (
         <p className="text-[14px]" style={{ color: 'var(--text-2)' }}>{p.empty}</p>

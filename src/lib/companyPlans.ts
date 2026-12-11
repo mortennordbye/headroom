@@ -64,3 +64,15 @@ export function structureFigures(state: CompaniesState, year: number): Structure
     dividendTax: div.totalTax,
   };
 }
+
+/** The years from `fromYear` on in which any of `structures` pays a dividend, and `fromYear`, ascending. */
+export function dividendYears(structures: CompaniesState[], fromYear: number): number[] {
+  const years = new Set<number>([fromYear]);
+  for (const s of structures) {
+    for (const c of s.companies) {
+      const y = (c.dividend ?? 0) > 0 && c.dividendMonth ? Number(c.dividendMonth.slice(0, 4)) : NaN;
+      if (y >= fromYear) years.add(y);
+    }
+  }
+  return [...years].sort((a, b) => a - b);
+}

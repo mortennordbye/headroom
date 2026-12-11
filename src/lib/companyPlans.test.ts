@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addPlanFromNow, setPlanState, renamePlan, removePlan, planState, structureFigures } from './companyPlans';
+import { addPlanFromNow, setPlanState, renamePlan, removePlan, planState, structureFigures, dividendYears } from './companyPlans';
 import { ME_ID, MAX_PLANS, sanitizeCompanies, summarizeCompanies, setOwnership, updateCompany, type CompaniesState } from './companies';
 
 const now: CompaniesState = {
@@ -70,5 +70,15 @@ describe('structureFigures', () => {
       dividendNet: expect.closeTo(100_000 * (1 - 0.3784), 6),
       dividendTax: expect.closeTo(37_840, 6),
     });
+  });
+});
+
+describe('dividendYears', () => {
+  it('lists this year and every later year either structure pays in', () => {
+    const later = updateCompany(now, 'a', { dividendMonth: '2032-06' });
+    const past = updateCompany(now, 'a', { dividendMonth: '2020-06' });
+    expect(dividendYears([now, later], 2026)).toEqual([2026, 2030, 2032]);
+    expect(dividendYears([past], 2026)).toEqual([2026]);
+    expect(dividendYears([updateCompany(now, 'a', { dividend: 0 })], 2026)).toEqual([2026]);
   });
 });

@@ -35,10 +35,12 @@ function DividendMonth({ id, value, onCommit }: { id: string; value: string; onC
 }
 
 /** Formue → Selskaper → Utbytte: plan each company's dividend and see where it goes and what it costs in tax. */
-export function CompanyDividends({ state, setState, nameOf }: {
+export function CompanyDividends({ state, setState, nameOf, inPlan }: {
   state: CompaniesState;
   setState: Dispatch<SetStateAction<CompaniesState>>;
   nameOf: (id: string) => string;
+  /** A plan's dividends: they reach neither the budget nor Prognose. */
+  inPlan?: boolean;
 }) {
   const { t, lang, formatCurrency, formatCurrencyShort } = useFinance();
   const c = t.companiesPage;
@@ -75,7 +77,7 @@ export function CompanyDividends({ state, setState, nameOf }: {
     <div className="space-y-6 md:space-y-7">
       <Card padding="md">
         <SectionLabel icon={<Coins />} className="mb-2">{d.planned}</SectionLabel>
-        <p className="text-[13px] mb-4 max-w-3xl" style={{ color: 'var(--text-2)' }}>{d.plannedHint}</p>
+        <p className="text-[13px] mb-4 max-w-3xl" style={{ color: 'var(--text-2)' }}>{inPlan ? d.plannedHintPlan : d.plannedHint}</p>
         {payers.length === 0 ? (
           <p className="text-[14px] py-4" style={{ color: 'var(--text-2)' }}>{d.none}</p>
         ) : (
