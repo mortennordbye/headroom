@@ -137,7 +137,7 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
     house: blob.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
   };
   const { points } = assetGrowthProjection({
-    start: { stocks: eq.netInvestment, crypto: eq.netCrypto, cash: sumSavings(assets) + assets.bsu + assets.bufferAccount, house: eq.houseEquity },
+    start: { stocks: eq.netInvestment, crypto: eq.netCrypto, cash: sumSavings(assets) + assets.bsu + assets.bufferAccount, house: eq.houseEquity, companies: assets.companies },
     homeValue: myHouseValue(assets, nowKey),
     mortgage: {
       balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12,
@@ -160,6 +160,7 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
       crypto: p.crypto,
       cash: p.cash,
       homeEquity: p.house,
+      companies: p.companies,
       debt: p.debt,
       wealthTax: p.wealthTax,
       total: p.total,

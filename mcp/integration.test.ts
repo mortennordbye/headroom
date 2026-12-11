@@ -749,6 +749,30 @@ describe('budget tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
+  it('owned companies stored without the summary on assets still count in MCP net worth', async () => {
+    const before = await getBlob();
+    const netBefore = (await call<{ netWorth: number }>('get_assets_and_debts')).netWorth;
+    // As data saved before the summary existed: companies, but no assets.companies.
+    const old = { ...before, companies: {
+      companies: [{ id: 'old-co', name: 'Eksempel AS', form: 'AS', role: 'other', equity: 250000 }],
+      others: [], links: [{ owner: 'me', company: 'old-co', pct: 100 }],
+    } };
+    const res = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(old),
+    });
+    expect(res.ok).toBe(true);
+    expect((await getBlob()).assets.companies).toBeUndefined();
+    expect((await call<{ netWorth: number }>('get_assets_and_debts')).netWorth).toBe(netBefore + 250000);
+    const back = await fetch(`${BASE}/api/data`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-data-rev': String(await currentRev()) },
+      body: JSON.stringify(before),
+    });
+    expect(back.ok).toBe(true);
+  });
+
   it('upsert_debt refuses an interestFreeUntil month outside 01-12', async () => {
     const before = await getBlob();
     await expect(call('upsert_debt', {
