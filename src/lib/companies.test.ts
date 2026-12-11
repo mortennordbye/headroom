@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeCompanies, summarizeCompanies, directHoldings, companyValue, overOwned, ownedPct, readCompaniesSummary,
-  possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownersOf, formFromBrreg, autoLayout, boardPositions, placeBoxes, BOARD_COL, BOARD_ROW,
+  possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownersOf, formFromBrreg, freePct, autoLayout, boardPositions, placeBoxes, BOARD_COL, BOARD_ROW,
   ME_ID, EMPTY_COMPANIES, MAX_COMPANIES, type CompaniesState, type Company,
 } from './companies';
 
@@ -241,5 +241,26 @@ describe('board layout', () => {
   it('places an owner of nothing on the top row', () => {
     const s: CompaniesState = { companies: [], others: [{ id: 'o', name: 'X' }], links: [] };
     expect(autoLayout(s)).toEqual({ [ME_ID]: { x: -BOARD_COL / 2, y: 0 }, o: { x: BOARD_COL / 2, y: 0 } });
+  });
+});
+
+describe('freePct', () => {
+  it('is the share no owner holds yet, and 0 when full or over', () => {
+    expect(freePct(sample, 'drift')).toBe(0);
+    expect(freePct(setOwnership(sample, 'hold', 'drift', 60), 'drift')).toBe(40);
+    const over: CompaniesState = { ...sample, links: [...sample.links, { owner: 'other', company: 'drift', pct: 10 }] };
+    expect(freePct(over, 'drift')).toBe(0);
+  });
+});
+
+describe('boardPositions', () => {
+  it('moves a box without a place off a saved box it would cover', () => {
+    // hold is saved where the auto layout would put the new company.
+    const one: CompaniesState = { companies: [co('hold', { pos: { x: 0, y: BOARD_ROW } })], others: [], links: [{ owner: ME_ID, company: 'hold', pct: 100 }] };
+    const two = sanitizeCompanies({ ...one, companies: [...one.companies, co('new')], links: [...one.links, { owner: ME_ID, company: 'new', pct: 100 }] });
+    const p = boardPositions(two);
+    expect(p.hold).toEqual({ x: 0, y: BOARD_ROW });
+    expect(p.new.y).toBe(BOARD_ROW);
+    expect(Math.abs(p.new.x - p.hold.x)).toBeGreaterThanOrEqual(BOARD_COL * 0.9);
   });
 });

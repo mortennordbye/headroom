@@ -218,6 +218,12 @@ export function ownedPct(state: CompaniesState, companyId: string): number {
   return state.links.filter((l) => l.company === companyId).reduce((s, l) => s + l.pct, 0);
 }
 
+/** The share of a company no owner holds yet, % (0 when fully owned or over). A new owner line gets this. */
+export function freePct(state: CompaniesState, companyId: string): number {
+  const free = 100 - ownedPct(state, companyId);
+  return free > 1e-9 ? Math.round(free * 100) / 100 : 0;
+}
+
 /** Companies whose owners hold more than 100 % in total. */
 export function overOwned(state: CompaniesState): string[] {
   return state.companies.filter((c) => ownedPct(state, c.id) > 100 + 1e-9).map((c) => c.id);
@@ -370,12 +376,26 @@ export function autoLayout(state: CompaniesState): Record<string, BoardPos> {
   return out;
 }
 
-/** Every box's place: the saved one, else the auto layout's. */
+/**
+ * Every box's place: the saved one, else the auto layout's, moved right one
+ * column at a time until it no longer covers a box already placed.
+ */
 export function boardPositions(state: CompaniesState): Record<string, BoardPos> {
   const auto = autoLayout(state);
-  const out: Record<string, BoardPos> = { [ME_ID]: state.mePos ?? auto[ME_ID] };
-  for (const c of state.companies) out[c.id] = c.pos ?? auto[c.id];
-  for (const o of state.others) out[o.id] = o.pos ?? auto[o.id];
+  const boxes: { id: string; pos?: BoardPos }[] = [
+    { id: ME_ID, pos: state.mePos }, ...state.companies, ...state.others,
+  ];
+  const out: Record<string, BoardPos> = {};
+  const placed: BoardPos[] = [];
+  const covers = (p: BoardPos) => placed.some((q) => Math.abs(q.x - p.x) < BOARD_COL * 0.9 && Math.abs(q.y - p.y) < BOARD_ROW * 0.6);
+  for (const b of boxes) if (b.pos) { out[b.id] = b.pos; placed.push(b.pos); }
+  for (const b of boxes) {
+    if (b.pos) continue;
+    const p = { ...auto[b.id] };
+    for (let i = 0; i < MAX_COMPANIES + MAX_OTHER_OWNERS + 1 && covers(p); i++) p.x += BOARD_COL;
+    out[b.id] = p;
+    placed.push(p);
+  }
   return out;
 }
 

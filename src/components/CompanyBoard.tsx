@@ -8,7 +8,7 @@ import './companyBoard.css';
 import { Building2, User, UserRound } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  ME_ID, boardPositions, possibleOwners, setOwnership, removeOwnership, placeBoxes, ownedPct, companyValue,
+  ME_ID, boardPositions, possibleOwners, freePct, setOwnership, removeOwnership, placeBoxes, ownedPct, companyValue,
   type CompaniesState,
 } from '../lib/companies';
 
@@ -107,12 +107,13 @@ export default function CompanyBoard({ state, setState, selectedId, onSelect, my
   }), [state, selectedEdge, nameOf, c]);
 
   const isValidConnection: IsValidConnection = useCallback(
-    (conn) => !!conn.source && !!conn.target && possibleOwners(state, conn.target).includes(conn.source),
+    // A fully owned company takes no new line: lower a share in the panel first.
+    (conn) => !!conn.source && !!conn.target && freePct(state, conn.target) > 0 && possibleOwners(state, conn.target).includes(conn.source),
     [state],
   );
   const onConnect = useCallback((conn: Connection) => {
-    setState((s) => (possibleOwners(s, conn.target).includes(conn.source)
-      ? setOwnership(s, conn.source, conn.target, Math.max(1, Math.min(100, 100 - ownedPct(s, conn.target))))
+    setState((s) => (freePct(s, conn.target) > 0 && possibleOwners(s, conn.target).includes(conn.source)
+      ? setOwnership(s, conn.source, conn.target, freePct(s, conn.target))
       : s));
     onSelect(conn.target);
   }, [setState, onSelect]);
@@ -124,9 +125,16 @@ export default function CompanyBoard({ state, setState, selectedId, onSelect, my
         edges={edges}
         nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange}
-        onNodeDragStop={(_, node) => setState((s) => placeBoxes(s, { [node.id]: { x: Math.round(node.position.x), y: Math.round(node.position.y) } }))}
+        // Every dragged box (one, or all the selected ones) keeps its new place.
+        onNodeDragStop={(_, _node, dragged) => setState((s) => placeBoxes(s, Object.fromEntries(
+          dragged.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }]),
+        )))}
         onNodeClick={(_, node) => { setSelectedEdge(null); if (node.data.kind === 'company') onSelect(node.id); }}
         onEdgeClick={(_, edge) => setSelectedEdge(edge.id)}
+        // Keyboard selection (focus a line, Enter) arrives as a change, not a click.
+        onEdgesChange={(changes) => {
+          for (const ch of changes.getByType('select')) setSelectedEdge(ch.selected ? ch.id : null);
+        }}
         onPaneClick={() => setSelectedEdge(null)}
         onEdgesDelete={(gone) => {
           setSelectedEdge(null);
