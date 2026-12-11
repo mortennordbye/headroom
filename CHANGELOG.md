@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.45.0](https://github.com/mortennordbye/headroom/compare/v3.44.2...v3.45.0) (2026-12-11)
+
+
+### Features
+
+* store owned companies and who owns what ([#567](https://github.com/mortennordbye/headroom/issues/567)) ([f503e66](https://github.com/mortennordbye/headroom/commit/f503e66c95733cbe2fdfc7b87e384373fe24cc3d))
+
 ## [3.44.2](https://github.com/mortennordbye/headroom/compare/v3.44.1...v3.44.2) (2026-12-11)
 
 
