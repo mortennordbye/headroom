@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, Network, Trash2, User } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, LayoutGrid, List, Network, Trash2, User, Workflow } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  ME_ID, MAX_COMPANIES, MAX_OTHER_OWNERS, directHoldings, summarizeCompanies, companyValue, ownersOf, removeBox, sanitizeCompanies,
+  ME_ID, MAX_COMPANIES, MAX_OTHER_OWNERS, autoLayout, placeBoxes, directHoldings, summarizeCompanies, companyValue, ownersOf, removeBox, sanitizeCompanies,
   type CompaniesState,
 } from '../lib/companies';
 import { WEALTH_PARAMS } from '../lib/norwegianTax';
@@ -10,10 +10,13 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { SummaryTile } from '../components/ui/SummaryTile';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { Skeleton } from '../components/ui/Skeleton';
 import { Badge, IconButton } from '../components/companyPieces';
 import { CompanyPanel } from '../components/CompanyPanel';
 
 const newId = () => crypto.randomUUID();
+const CompanyBoard = lazy(() => import('../components/CompanyBoard'));
 
 /** A name field without a visible label (the list heading names it), committed on blur. */
 function NameInput({ label, value, onCommit }: { label: string; value: string; onCommit: (v: string) => void }) {
@@ -37,6 +40,7 @@ const CompaniesPage: React.FC = () => {
   const { t, companies: state, setCompanies, formatCurrency, formatCurrencyShort } = useFinance();
   const c = t.companiesPage;
   const [picked, setPicked] = useState<string | null>(null);
+  const [view, setView] = useState<'board' | 'list'>('board');
   const selected = state.companies.find((x) => x.id === picked) ?? state.companies[0];
 
   const summary = useMemo(() => summarizeCompanies(state), [state]);
@@ -44,9 +48,9 @@ const CompaniesPage: React.FC = () => {
   const sharesRatePct = Math.round(WEALTH_PARAMS.sharesRate * 100);
   const wealthBase = Math.round(summary.wealthShares * WEALTH_PARAMS.sharesRate + summary.wealthOther);
 
-  const nameOf = (id: string) => (id === ME_ID
+  const nameOf = useCallback((id: string) => (id === ME_ID
     ? c.you
-    : state.companies.find((x) => x.id === id)?.name || state.others.find((o) => o.id === id)?.name || c.newCompany);
+    : state.companies.find((x) => x.id === id)?.name || state.others.find((o) => o.id === id)?.name || c.newCompany), [state, c]);
 
   const count = (n: number, label: string) => (n > 0 ? label.replace('{n}', String(n)) : null);
   const countSub = [
@@ -101,7 +105,22 @@ const CompaniesPage: React.FC = () => {
       <Card padding="md">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <SectionLabel icon={<Network />}>{c.structure}</SectionLabel>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {view === 'board' && state.companies.length > 0 && (
+              <Button size="sm" variant="secondary" leadingIcon={<Workflow size={14} />} onClick={() => update((s) => placeBoxes(s, autoLayout(s)))}>
+                {c.arrange}
+              </Button>
+            )}
+            <SegmentedControl<'board' | 'list'>
+              role="radiogroup"
+              ariaLabel={c.viewLabel}
+              value={view}
+              onChange={setView}
+              items={[
+                { value: 'board', label: c.viewBoard, icon: <LayoutGrid size={13} /> },
+                { value: 'list', label: c.viewList, icon: <List size={13} /> },
+              ]}
+            />
             <Button size="sm" variant="secondary" leadingIcon={<Building2 size={14} />} onClick={addCompany} disabled={state.companies.length >= MAX_COMPANIES}>
               {c.addCompany}
             </Button>
@@ -119,6 +138,14 @@ const CompaniesPage: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-6">
             <div className="min-w-0">
+              {view === 'board' ? (
+                <>
+                  <Suspense fallback={<Skeleton className="h-[520px] w-full" />}>
+                    <CompanyBoard state={state} setState={setCompanies} selectedId={selected?.id} onSelect={setPicked} myValue={summary.value} nameOf={nameOf} />
+                  </Suspense>
+                  <p className="mt-2 text-[12px]" style={muted}>{c.boardHint}</p>
+                </>
+              ) : (
               <ul>
                 {state.companies.map((co) => {
                   const active = co.id === selected?.id;
@@ -153,6 +180,7 @@ const CompaniesPage: React.FC = () => {
                   );
                 })}
               </ul>
+              )}
 
               {state.others.length > 0 && (
                 <div className="mt-6">

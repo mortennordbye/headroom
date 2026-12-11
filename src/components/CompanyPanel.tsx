@@ -2,7 +2,7 @@ import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Download, Trash2, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  ME_ID, ownersOf, possibleOwners, setOwnership, removeOwnership, updateCompany, removeBox, ownedPct, formFromBrreg,
+  ME_ID, ownersOf, possibleOwners, freePct, setOwnership, removeOwnership, updateCompany, removeBox, ownedPct, formFromBrreg,
   COMPANY_FORMS, COMPANY_ROLES,
   type CompaniesState, type Company, type CompanyForm, type CompanyRole, type DirectHolding,
 } from '../lib/companies';
@@ -154,13 +154,16 @@ export function CompanyPanel({ state, setState, company, holding, nameOf }: {
             </li>
           ))}
         </ul>
-        {candidates.length > 0 && (
+        {candidates.length > 0 && freePct(state, id) === 0 && (
+          <p className="mt-2 text-[12px]" style={muted}>{c.fullyOwned}</p>
+        )}
+        {candidates.length > 0 && freePct(state, id) > 0 && (
           <select
             aria-label={c.addOwner}
             value=""
             onChange={(e) => {
               const owner = e.target.value;
-              if (owner) setState((s) => setOwnership(s, owner, id, Math.max(1, Math.min(100, 100 - ownedPct(s, id)))));
+              if (owner) setState((s) => (freePct(s, id) > 0 ? setOwnership(s, owner, id, freePct(s, id)) : s));
             }}
             className={`${FIELD_CLASS} mt-2`}
             style={FIELD_STYLE}

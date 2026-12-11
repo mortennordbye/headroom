@@ -1,0 +1,66 @@
+import { test, expect, getBlob, putBlob, seedBlob } from './fixtures';
+
+// Formue → Selskaper: add a company, fetch it from Brønnøysund (stubbed at the
+// app route, made-up company), make it an ENK and check what is saved.
+test('companies: add, fetch, ENK and save', async ({ page, request }) => {
+  const blob = seedBlob();
+  delete blob.companies;
+  await putBlob(request, blob);
+
+  const asked: string[] = [];
+  await page.route('**/api/brreg/*', (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ json: {
+      available: true, orgnr: '999888771', stale: false, fetchedAt: '2026-11-01T10:00:00.000Z',
+      entity: { name: 'Eksempel Holding AS', formCode: 'AS', naceCode: '64.200', employees: null, hasParent: false, inGroup: false },
+      accounts: { year: 2025, type: 'SELSKAP', currency: 'NOK', revenue: 0, operatingResult: -20_000, annualResult: 150_000, equity: 900_000 },
+    } });
+  });
+
+  await page.goto('/companies');
+  await expect(page.getByText('Ingen selskaper ennå.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Selskap', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Navn' })).toHaveValue('Nytt selskap');
+
+  await page.getByRole('textbox', { name: 'Org.nr.' }).fill('999 888 771');
+  await page.getByRole('button', { name: 'Hent' }).click();
+  expect(asked).toEqual(['/api/brreg/999888771']);
+  await expect(page.getByRole('textbox', { name: 'Navn' })).toHaveValue('Eksempel Holding AS');
+  await expect(page.getByText('Brønnøysund · 2025').first()).toBeVisible();
+
+  // Owned 100 % by the user, valued at egenkapital: the first tile shows it.
+  await expect(page.getByText(/^900\s000,00\skr$/).first()).toBeVisible();
+
+  // Passing through a register figure without a change keeps its source.
+  const equity = page.getByLabel('Egenkapital');
+  await equity.focus();
+  await equity.blur();
+  await expect(page.getByText('Brønnøysund · 2025')).toHaveCount(2);
+
+  // A share outside (0, 100] is refused and the line stays.
+  const share = page.getByRole('textbox', { name: 'Eierandel for Deg' });
+  await share.fill('150');
+  await share.press('Enter');
+  await expect(share).toHaveValue('100');
+  await expect(page.getByText('Ingen eiere ennå.')).toHaveCount(0);
+
+  await page.getByRole('radio', { name: 'ENK' }).click();
+  const taxValue = page.getByLabel('Formuesverdi 1.1.');
+  await taxValue.fill('50000');
+  await taxValue.blur();
+  await expect(page.getByText(/^ENK 50\s000\skr$/)).toBeVisible();
+
+  // The list shows the same company.
+  await page.getByRole('radio', { name: 'Liste' }).click();
+  await expect(page.getByRole('button', { name: /Eksempel Holding AS/ })).toBeVisible();
+
+  await expect.poll(async () => {
+    const { blob: saved } = await getBlob(request);
+    return saved.companies;
+  }).toMatchObject({
+    companies: [{ name: 'Eksempel Holding AS', orgnr: '999888771', form: 'ENK', equity: 900_000, annualResult: 150_000, accountsYear: 2025, taxValue: 50_000 }],
+    others: [],
+    links: [{ owner: 'me', pct: 100 }],
+  });
+});

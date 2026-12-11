@@ -1,0 +1,36 @@
+/* The Selskaper board (React Flow), drawn with the app's tokens. */
+.company-board .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-dots-color-default: var(--rule);
+  --xy-edge-stroke-default: var(--text-3);
+  --xy-edge-stroke-selected-default: var(--brass);
+  --xy-edge-label-background-color-default: var(--bg-2);
+  --xy-edge-label-color-default: var(--text-2);
+  --xy-connectionline-stroke-default: var(--brass);
+  --xy-handle-background-color-default: var(--text-3);
+  --xy-handle-border-color-default: var(--bg-2);
+  --xy-controls-button-background-color-default: var(--bg-2);
+  --xy-controls-button-background-color-hover-default: var(--surface-5);
+  --xy-controls-button-color-default: var(--text-2);
+  --xy-controls-button-border-color-default: var(--rule);
+  --xy-attribution-background-color-default: transparent;
+  background: transparent;
+}
+
+.company-board .react-flow__edge-textbg { fill: var(--bg-2); }
+.company-board .react-flow__edge-text { fill: var(--text-2); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+.company-board .react-flow__edge.selected .react-flow__edge-path { stroke: var(--brass); }
+.company-board .company-edge-over .react-flow__edge-path { stroke: var(--negative); }
+.company-board .react-flow__attribution a { color: var(--text-3); }
+
+.company-board .company-box {
+  width: 190px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  background: var(--bg-2);
+}
+.company-board .company-box[data-kind='me'] { border-color: var(--accent); }
+.company-board .company-box[data-kind='other'] { border-style: dashed; }
+.company-board .company-box[data-selected='true'] { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); }
+.company-board .react-flow__handle { width: 8px; height: 8px; }

@@ -1,7 +1,7 @@
 import { test, expect, putBlob, seedBlob } from './fixtures';
 
 // Every top-level route in src/App.tsx (the redirects excluded).
-const ROUTES = ['/', '/budget', '/assets', '/bolig', '/salary', '/forecast', '/pension', '/employer-cost', '/year', '/settings'];
+const ROUTES = ['/', '/budget', '/assets', '/bolig', '/salary', '/forecast', '/pension', '/companies', '/employer-cost', '/year', '/settings'];
 
 test.beforeAll(async ({ request }) => {
   await putBlob(request, seedBlob());
