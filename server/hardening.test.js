@@ -194,6 +194,20 @@ describe('Host check (DNS rebinding)', () => {
     expect((await postJson('/api/auth/config', { enabled: false }, asUser)).status).toBe(200);
   });
 
+  it('sees a password change at once and after a restart', async () => {
+    await boot();
+    expect(await status('finance.example.com')).toBe(421);
+    const cookie = cookieOf(await postJson('/api/auth/config', { enabled: true, password: 'pw-1234' }));
+    expect(await status('finance.example.com')).toBe(200);
+    await boot({}, { keepData: true });
+    expect(await status('finance.example.com')).toBe(200);
+    const again = cookieOf(await postJson('/api/auth/login', { password: 'pw-1234' }));
+    expect(again).toBeTruthy();
+    expect((await postJson('/api/auth/config', { enabled: false }, { Cookie: `hr_session=${again}` })).status).toBe(200);
+    expect(await status('finance.example.com')).toBe(421);
+    expect(cookie).toBeTruthy();
+  });
+
   it('allows turning the password off from a host name in ALLOWED_HOSTS', async () => {
     await boot({ ALLOWED_HOSTS: 'finance.example.com' });
     const cookie = cookieOf(await postJson('/api/auth/config', { enabled: true, password: 'pw-1234' }));
