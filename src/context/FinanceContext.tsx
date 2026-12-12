@@ -3427,8 +3427,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       saveTimer.current = setTimeout(() => { pumpSaveRef.current(); }, 500);
       return;
     }
-    // Another write came first. A pending edit goes out now: it lands, or its
-    // 409 brings the server copy. Then pull whatever is still newer.
+    // Another write came first. A pending edit goes out now. It lands only when
+    // that write was this tab's own unanswered save (X-After-Save). After a write
+    // from another client it gets a 409, and the tab takes the server copy and
+    // drops the edit, as for any save on an old rev. Then pull whatever is newer.
     await settleSaves();
     await pullIfNewer(true);
   }, [pullIfNewer, settleSaves]);
