@@ -4,7 +4,7 @@
 # stages share one base so a build pulls a single image and Dependabot has a
 # single digest to keep fresh. Dependabot is pinned off Docker major bumps
 # (.github/dependabot.yml) so this can't drift onto a non-LTS release.
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS base
 
 # Stage 1: build frontend
 FROM base AS frontend-build
@@ -53,6 +53,10 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts \
   && find node_modules/better-sqlite3/prebuilds -name '*.node' ! -name "$keep" -delete \
   && rm -rf node_modules/better-sqlite3/deps node_modules/better-sqlite3/src \
   && node -e "require('better-sqlite3')"
+# The runtime only runs `node`. Drop npm, npx and corepack so their bundled
+# dependencies are not in the image to carry advisories.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 # Wildcard rather than a file-per-line list, so adding a server module doesn't
 # silently ship an image missing it. `*.js` can't match server/node_modules (the
 # glob doesn't cross `/`) and .dockerignore keeps *.test.js out of the context.
@@ -71,6 +75,11 @@ ENV TZ=Europe/Oslo
 ARG BUILD_SHA=dev
 ENV BUILD_SHA=$BUILD_SHA
 EXPOSE 3001
+# Same check as docker-compose.yml, so a plain `docker run` reports health too.
+# It follows PORT and BIND_HOST, so changing either keeps the check working.
+# Node has no curl/wget in the alpine image; use the runtime itself.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "const h=process.env.BIND_HOST;const host=!h||h==='0.0.0.0'||h==='::'?'127.0.0.1':h.includes(':')?'['+h+']':h;fetch('http://'+host+':'+(process.env.PORT||3001)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 # The entrypoint fixes /data ownership (root → node) then execs the app as the
 # non-root `node` user. It is the only code that runs as root, briefly, at start.
 ENTRYPOINT ["./docker-entrypoint.sh"]

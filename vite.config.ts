@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { configDefaults } from 'vitest/config'
 
 export default defineConfig({
   plugins: [
@@ -66,5 +67,9 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3001',
     },
+  },
+  test: {
+    // Agent worktrees under .claude/ hold full copies of the repo.
+    exclude: [...configDefaults.exclude, '.claude/**'],
   },
 })
