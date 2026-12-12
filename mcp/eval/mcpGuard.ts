@@ -4,6 +4,7 @@
 // desktop app's 3737-3756 are all below it). So a wrong config never reaches
 // real data.
 
+import { pathToFileURL } from 'node:url';
 import { MIN_EVAL_PORT } from './ports';
 
 const url = process.env.HEADROOM_URL ?? '';
@@ -12,4 +13,5 @@ if (!m || Number(m[1]) < MIN_EVAL_PORT || process.env.HEADROOM_EVAL !== '1') {
   process.stderr.write(`headroom-eval: refusing to start the MCP for HEADROOM_URL="${url}"\n`);
   process.exit(1);
 }
-await import('../server');
+// HEADROOM_EVAL_MCP: another checkout's mcp/server.ts (run.ts --tools).
+await import(process.env.HEADROOM_EVAL_MCP ? pathToFileURL(process.env.HEADROOM_EVAL_MCP).href : '../server');
