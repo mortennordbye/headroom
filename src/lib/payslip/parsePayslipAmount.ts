@@ -7,7 +7,7 @@
  * a leading minus for deductions.
  *
  * This is deliberately separate from `parseLocaleNumber` (validators.ts), which
- * only handles the comma and rejects the thousands spaces.
+ * accepts only exact three-digit space groups as a user types them.
  *
  * Returns NaN when the string isn't a well-formed amount.
  */

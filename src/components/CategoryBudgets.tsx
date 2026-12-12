@@ -5,10 +5,10 @@ import { useFinance } from '../context/FinanceContext';
 import { CATEGORIES, type CategoryKey } from '../lib/categories';
 import { CATEGORY_ICONS } from './categoryIcons';
 import { budgetProgress } from '../lib/categoryStats';
-import { parseLocaleNumber } from '../lib/validators';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
 import { ProgressBar } from './ui/ProgressBar';
+import { DraftNumberInput } from './ui/DraftNumberInput';
 
 // Per-category monthly budgets: progress bars (actual vs cap) for the selected
 // month with over-budget warnings, plus an inline editor to set/clear caps.
@@ -57,15 +57,15 @@ export function CategoryBudgets() {
                   <Icon size={12} />
                 </span>
                 <span className="flex-1 text-[var(--text-1)]">{label(c.key)}</span>
-                <input
-                  type="text"
+                {/* Only an emptied field (or 0) removes the budget; text that is
+                    not a number goes back to the stored budget. */}
+                <DraftNumberInput
                   inputMode="numeric"
-                  defaultValue={categoryBudgets[c.key]?.toString() ?? ''}
+                  value={categoryBudgets[c.key] ?? null}
                   placeholder="0"
-                  onBlur={(e) => {
-                    const parsed = parseLocaleNumber(e.target.value);
-                    setCategoryBudget(c.key, parsed && parsed > 0 ? parsed : null);
-                  }}
+                  allow={(v) => v >= 0}
+                  onCommit={(v) => setCategoryBudget(c.key, v > 0 ? v : null)}
+                  onBlank={() => setCategoryBudget(c.key, null)}
                   className="w-28 h-9 px-3 rounded-[6px] text-[13px] text-right font-mono border tabular-nums"
                   style={{ background: 'var(--bg-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
                 />

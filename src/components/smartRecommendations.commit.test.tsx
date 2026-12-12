@@ -1,0 +1,99 @@
+// @vitest-environment happy-dom
+// The plan card's editable figures: opening one and leaving it without a change
+// must save nothing. The pill drafts start from the rounded kroner, so a save
+// on blur used to write the rounded figure over the real one; the savings %
+// badge re-saved the same percent and marked it as set by the user.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { translations } from '../i18n/translations';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const t = translations.nb;
+const ctx = {
+  t,
+  averageIncome: 50_000,
+  incomeSeries: [],
+  totalFixedExpenses: 20_000,
+  recommendedSpending: 24_000.4,
+  recommendedInvestment: 6_000,
+  savingsContributions: 0,
+  planPaydown: 0,
+  suggestedInvestment: 6_000,
+  conservativeMode: false,
+  conservativeReason: null,
+  currentMonth: new Date(),
+  conservativeNudgeDismissedMonth: null,
+  dismissConservativeNudge: vi.fn(),
+  monthlyIncomes: {},
+  savingsTargetPercent: 20,
+  setSavingsTargetPercent: vi.fn(),
+  savingsMonthOverrides: {},
+  setSavingsMonthOverride: vi.fn(),
+  planMonthlySaving: 6_000,
+  formatCurrency: (n: number) => `${Math.round(n)} kr`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)}`,
+  effectiveIncome: 50_000,
+};
+
+vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
+
+const { default: SmartRecommendations } = await import('./SmartRecommendations');
+
+let host: HTMLDivElement;
+let root: Root;
+const button = (text: string) => {
+  const b = [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === text);
+  if (!b) throw new Error(`no button "${text}"`);
+  return b;
+};
+const input = () => host.querySelector('input') as HTMLInputElement;
+const type = (value: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(), value);
+  input().dispatchEvent(new Event('input', { bubbles: true }));
+});
+const blur = () => act(() => { input().focus(); input().blur(); });
+
+beforeEach(() => {
+  ctx.setSavingsTargetPercent.mockReset();
+  ctx.setSavingsMonthOverride.mockReset();
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  act(() => root.render(<SmartRecommendations />));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = '';
+});
+
+describe('SmartRecommendations: edits save only a change', () => {
+  it('saves nothing when a pill is opened and left as it was', () => {
+    act(() => { button('24000 kr').click(); });
+    expect(input().value).toBe('24000');
+    blur();
+    expect(ctx.setSavingsMonthOverride).not.toHaveBeenCalled();
+  });
+
+  it('saves a pill value the user changed', () => {
+    act(() => { button('6000 kr').click(); });
+    type('5000');
+    blur();
+    expect(ctx.setSavingsMonthOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing when the savings % is opened and left as it was', () => {
+    act(() => { button('20%').click(); });
+    blur();
+    expect(ctx.setSavingsTargetPercent).not.toHaveBeenCalled();
+  });
+
+  it('saves a savings % the user changed', () => {
+    act(() => { button('20%').click(); });
+    type('25');
+    blur();
+    expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(25);
+  });
+});

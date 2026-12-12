@@ -28,17 +28,21 @@ export function isOptionalYearMonth(s: string): boolean {
 
 /**
  * Parse a number from user input, accepting the Norwegian decimal comma
- * ("4,5" → 4.5). Returns NaN for anything that isn't a clean number — including
- * trailing garbage like "4,5kr", which `parseFloat` would silently truncate to
- * 4. Use this in every text-input save handler instead of `parseFloat`.
+ * ("4,5" → 4.5) and space-grouped thousands ("1 250 000", also with the
+ * non-breaking spaces that `toLocaleString('nb-NO')` prints). Returns NaN for
+ * anything that isn't a clean number — including trailing garbage like
+ * "4,5kr", which `parseFloat` would silently truncate to 4. Use this in every
+ * text-input save handler instead of `parseFloat`.
  *
- * Deliberately STRICTER than `coerceNumber` in sanitizePayload.ts: this rejects
- * a thousands-space ("12 000" → NaN) so an ambiguous live keystroke surfaces as
- * an error, whereas coerceNumber tolerates it when salvaging already-stored /
- * imported blobs. Keep the two grammars distinct on purpose.
+ * The grouping must be exact: one to three digits, then groups of three
+ * ("12 000" → 12000, "12 00" → NaN), so a stray space never turns into a
+ * different number. A '.' is always the decimal point, never a group mark.
+ * Still STRICTER than `coerceNumber` in sanitizePayload.ts, which drops every
+ * space when it salvages already-stored / imported blobs.
  */
 export function parseLocaleNumber(s: string): number {
-  const cleaned = s.trim().replace(',', '.');
+  let cleaned = s.trim().replace(',', '.');
+  if (/^[+-]?\d{1,3}([ \u00a0\u202f]\d{3})+(\.\d*)?$/.test(cleaned)) cleaned = cleaned.replace(/[ \u00a0\u202f]/g, '');
   // Only an optional sign, digits and at most one decimal point — nothing else.
   if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(cleaned)) return NaN;
   return parseFloat(cleaned);

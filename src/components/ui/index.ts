@@ -9,6 +9,7 @@ export { ProgressBar } from './ProgressBar';
 export { SummaryTile } from './SummaryTile';
 export { FitText } from './FitText';
 export { NumberRow } from './NumberRow';
+export { DraftNumberInput } from './DraftNumberInput';
 export { SliderRow } from './SliderRow';
 export { SegmentedControl } from './SegmentedControl';
 export { ToggleRow, Switch } from './ToggleRow';

@@ -21,7 +21,7 @@ export function NumberRow({
   onCommit: (v: number) => void;
   suffix?: string;
   badge?: ReactNode;
-  /** Called instead of committing 0 when the field is left empty. */
+  /** Called when the field is left empty; without it an empty field goes back to `value`. */
   onBlank?: () => void;
   placeholder?: string;
 }) {
@@ -47,9 +47,14 @@ export function NumberRow({
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
-          if (onBlank && draft.trim() === '') { setDraft(shown); onBlank(); return; }
+          if (onBlank && draft.trim() === '') { setDraft(shown); if (value != null) onBlank(); return; }
           const n = parseLocaleNumber(draft);
-          onCommit(Number.isFinite(n) ? n : 0);
+          // An empty or unreadable field (a number input hands back '' for text
+          // it cannot read) goes back to the stored value instead of saving 0,
+          // and an unchanged value is not saved again (a save marks it as the
+          // user's own figure).
+          if (!Number.isFinite(n)) { setDraft(shown); return; }
+          if (n !== value) onCommit(n);
         }}
         className="w-full h-10 px-3 rounded-[8px] text-[14px] font-mono outline-none border"
         style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}

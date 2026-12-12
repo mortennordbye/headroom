@@ -5,6 +5,7 @@ import { useFinance, type AllocationDestinationKind, type Saving } from '../cont
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
+import { DraftNumberInput } from './ui/DraftNumberInput';
 import { SavingsModeToggle } from './SavingsModeToggle';
 import ConfirmModal from './ConfirmModal';
 import { allocationTargetOptions, destinationKey, withMissingTarget, type AllocationRow } from '../lib/savingsAllocation';
@@ -22,6 +23,7 @@ import { allocationSyncPlan, buildActivation, committedByDestination, creatableR
 
 const selectCls = 'appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const pctInputCls = 'w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[13px] font-mono tabular-nums text-right text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
+const nonNegative = (v: number) => v >= 0;
 // Stands in for the number input on a 'rest' row, which has no number to type.
 // Same box so the columns still line up down the list.
 const restSlotCls = 'min-w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[12px] text-center select-none';
@@ -242,20 +244,20 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   {sa.modeRestShort}
                 </span>
               ) : isPercentSavings(sv) ? (
-                <input
+                <DraftNumberInput
                   className={pctInputCls}
-                  inputMode="decimal"
-                  value={sv.percent}
+                  value={sv.percent ?? null}
+                  allow={nonNegative}
                   aria-label={sa.percentLabel}
-                  onChange={ev => patchSaving(sv.id, { percent: Number(ev.target.value) || 0 })}
+                  onCommit={v => patchSaving(sv.id, { percent: v })}
                 />
               ) : (
-                <input
+                <DraftNumberInput
                   className={pctInputCls}
-                  inputMode="decimal"
                   value={sv.amount}
+                  allow={nonNegative}
                   aria-label={sa.amountLabel}
-                  onChange={ev => patchSaving(sv.id, { amount: Number(ev.target.value) || 0 })}
+                  onCommit={v => patchSaving(sv.id, { amount: v })}
                 />
               )}
               <SavingsModeToggle
@@ -316,20 +318,20 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   {sa.modeRestShort}
                 </span>
               ) : row.mode === 'amount' ? (
-                <input
+                <DraftNumberInput
                   className={pctInputCls}
-                  inputMode="decimal"
                   value={(row.excluded ? savingsAllocations.find(a => a.id === row.id)?.amount : row.amount) ?? 0}
+                  allow={nonNegative}
                   aria-label={sa.amountLabel}
-                  onChange={e => updateSavingsAllocation(row.id, { amount: Number(e.target.value) || 0 })}
+                  onCommit={v => updateSavingsAllocation(row.id, { amount: v })}
                 />
               ) : (
-                <input
+                <DraftNumberInput
                   className={pctInputCls}
-                  inputMode="decimal"
                   value={row.percent}
+                  allow={nonNegative}
                   aria-label={sa.percentLabel}
-                  onChange={e => updateSavingsAllocation(row.id, { percent: Number(e.target.value) || 0 })}
+                  onCommit={v => updateSavingsAllocation(row.id, { percent: v })}
                 />
               )}
               {/* Percent tracks income once activated; kr stays put; rest absorbs

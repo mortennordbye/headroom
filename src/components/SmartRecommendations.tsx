@@ -45,9 +45,11 @@ function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint,
     setEditing(true);
   };
 
+  // The draft starts as the rounded value, so leaving it as it was saves
+  // nothing (not the rounded figure in place of the real one).
   const commit = () => {
     const n = parseLocaleNumber(draft);
-    if (!isNaN(n) && n >= 0) onCommit(n);
+    if (!isNaN(n) && n >= 0 && n !== Math.round(value)) onCommit(n);
     setEditing(false);
   };
 
@@ -146,7 +148,7 @@ export default function SmartRecommendations() {
 
   const commitPct = () => {
     const n = parseLocaleNumber(pctDraft);
-    if (!isNaN(n) && n >= 0 && n <= 100) setSavingsTargetPercent(n);
+    if (!isNaN(n) && n >= 0 && n <= 100 && n !== savingsTargetPercent) setSavingsTargetPercent(n);
     setEditingPct(false);
   };
 

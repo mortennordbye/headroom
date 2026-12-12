@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { parseTableNumber, trekkYear, type TaxCard, type PayPeriod } from '../lib/forskuddstrekk';
 import { taxCardYearMonths } from '../lib/taxCardYear';
@@ -57,9 +57,16 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
     if (m === 'none') setTaxCard(null);
   };
 
-  const commit = () => {
+  // Only a typed value or Enter saves the stored card again: a plain focus and
+  // blur would otherwise stamp last year's card with this year and hide the
+  // "enter this year's card" warning. Typing the same number, or Enter, is how
+  // the user keeps last year's card for this year.
+  const typed = useRef(false);
+  const commit = (confirm = false) => {
     // An emptied field (mid-retype) saves nothing; "none" is how a card is removed.
     if (draft.trim() === '') { setError(null); return; }
+    if (!confirm && !typed.current && mode === taxCard?.kind && draft === draftFor(taxCard, locale)) { setError(null); return; }
+    typed.current = false;
     if (mode === 'table') {
       if (!parseTableNumber(draft)) { setError(sp.taxCardInvalidTable); return; }
       setError(null);
@@ -123,9 +130,9 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
               value={draft}
               placeholder={mode === 'table' ? '8130' : '30'}
               aria-invalid={error != null}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
+              onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
+              onBlur={() => commit()}
+              onKeyDown={(e) => { if (e.key === 'Enter') commit(true); }}
               className="w-16 h-6 text-center rounded-[4px] border border-[var(--border)] bg-[var(--bg-raised)] text-[13px] font-mono text-[var(--text-1)] outline-none focus:ring-2 focus:ring-[var(--positive)] placeholder:text-[var(--text-3)]"
             />
           </div>

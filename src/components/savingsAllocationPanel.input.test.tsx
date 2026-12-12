@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+// The allocation panel's % and kr fields used to save `Number(value) || 0` on
+// every keystroke: "2," saved 0, "2." lost the dot, and an emptied field saved
+// 0. They now keep a draft and save the parsed value on blur.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { HousingMode, Saving } from '../context/FinanceContext';
+import type { SavingsAllocation } from '../lib/savingsAllocation';
+import { translations } from '../i18n/translations';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const t = translations.nb;
+const sa = t.savingsAllocation;
+const LIVE: Saving = { id: 's-1', name: 'Fond', amount: 2_000, mode: 'amount', destinationKind: 'portfolio' };
+
+const ctx = {
+  t,
+  lang: 'nb' as const,
+  assets: { savingsAccounts: [] },
+  debts: [],
+  housingMode: 'homeowner' as HousingMode,
+  formatCurrency: (n: number) => `${Math.round(n)} kr`,
+  currentMonth: new Date(),
+  savingsAllocations: [{ id: 'r-1', percent: 40, destinationKind: 'bufferAccount' }] as SavingsAllocation[],
+  addSavingsAllocation: vi.fn(),
+  updateSavingsAllocation: vi.fn(),
+  removeSavingsAllocation: vi.fn(),
+  fixedExpenses: [],
+  setFixedExpenses: vi.fn(),
+  savings: [LIVE],
+  setSavings: vi.fn(),
+  viewSavings: [LIVE],
+  viewFixedExpenses: [],
+  automationEnabled: true,
+  effectiveIncome: 50_000,
+  monthlyIncomes: {},
+  derivedNetMonthlyFor: () => 50_000,
+  savingsTargetPercent: 20,
+};
+
+vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
+
+const { SavingsAllocationPanel } = await import('./SavingsAllocationPanel');
+
+let host: HTMLDivElement;
+let root: Root;
+const fields = (label: string) => [...host.querySelectorAll(`input[aria-label="${label}"]`)] as HTMLInputElement[];
+const type = (el: HTMLInputElement, value: string) => act(() => {
+  el.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+const blur = (el: HTMLInputElement) => act(() => { el.focus(); el.blur(); });
+
+beforeEach(() => {
+  ctx.updateSavingsAllocation.mockReset();
+  ctx.setSavings.mockReset();
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  act(() => root.render(<SavingsAllocationPanel />));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = '';
+});
+
+describe('SavingsAllocationPanel: number fields', () => {
+  it('keeps "2," and "2." while typing and saves 2.5 on blur', () => {
+    const [pct] = fields(sa.percentLabel);
+    type(pct, '2,');
+    expect(pct.value).toBe('2,');
+    type(pct, '2.');
+    expect(pct.value).toBe('2.');
+    type(pct, '2,5');
+    expect(ctx.updateSavingsAllocation).not.toHaveBeenCalled();
+    blur(pct);
+    expect(ctx.updateSavingsAllocation).toHaveBeenCalledWith('r-1', { percent: 2.5 });
+  });
+
+  it('puts the stored value back on an emptied plan field instead of saving 0', () => {
+    const [pct] = fields(sa.percentLabel);
+    type(pct, '');
+    blur(pct);
+    expect(ctx.updateSavingsAllocation).not.toHaveBeenCalled();
+    expect(pct.value).toBe('40');
+  });
+
+  it('puts a running saving\'s amount back on an emptied field, and reads "2 500"', () => {
+    const [kr] = fields(sa.amountLabel);
+    type(kr, '');
+    blur(kr);
+    expect(ctx.setSavings).not.toHaveBeenCalled();
+    expect(kr.value).toBe('2000');
+    type(kr, '2 500');
+    blur(kr);
+    expect(ctx.setSavings).toHaveBeenCalledWith([{ ...LIVE, amount: 2_500 }]);
+  });
+});

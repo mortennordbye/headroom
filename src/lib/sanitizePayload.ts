@@ -10,9 +10,9 @@
  * A finite number, or undefined if the value can't be one.
  *
  * Deliberately MORE lenient than `parseLocaleNumber` in validators.ts: this
- * strips thousands spaces ("12 000" → 12000) to salvage locale-formatted values
+ * strips every space ("12 00" → 1200) to salvage locale-formatted values
  * from an already-stored / hand-edited / imported blob, whereas parseLocaleNumber
- * rejects them so an ambiguous live keystroke errors instead. Keep the grammars
+ * accepts only exact groups of three so an ambiguous live keystroke errors instead. Keep the grammars
  * distinct on purpose (input strict, salvage lenient).
  */
 export function coerceNumber(v: unknown): number | undefined {

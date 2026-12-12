@@ -26,10 +26,29 @@ describe('parseLocaleNumber', () => {
   it('rejects trailing garbage instead of truncating like parseFloat', () => {
     // parseFloat('4,5kr') === 4 — the bug this guards against.
     expect(parseLocaleNumber('4,5kr')).toBeNaN();
-    expect(parseLocaleNumber('12 000')).toBeNaN();
     expect(parseLocaleNumber('1,2,3')).toBeNaN();
     expect(parseLocaleNumber('abc')).toBeNaN();
     expect(parseLocaleNumber('')).toBeNaN();
+  });
+
+  it('accepts space-grouped thousands, as typed or as nb-NO formats them', () => {
+    expect(parseLocaleNumber('1 500')).toBe(1500);
+    expect(parseLocaleNumber('1 250 000')).toBe(1250000);
+    expect(parseLocaleNumber('12 000,50')).toBe(12000.5);
+    expect(parseLocaleNumber('-36 994,31')).toBe(-36994.31);
+    expect(parseLocaleNumber('1\u00a0250\u00a0000')).toBe(1250000);
+    expect(parseLocaleNumber('1\u202f500')).toBe(1500);
+    expect(parseLocaleNumber((1250000).toLocaleString('nb-NO'))).toBe(1250000);
+  });
+
+  it('rejects spaces that are not exact groups of three', () => {
+    expect(parseLocaleNumber('12 00')).toBeNaN();
+    expect(parseLocaleNumber('1 5')).toBeNaN();
+    expect(parseLocaleNumber('1234 567')).toBeNaN();
+    expect(parseLocaleNumber('1 500 0')).toBeNaN();
+    expect(parseLocaleNumber('1  500')).toBeNaN();
+    expect(parseLocaleNumber('1 500,5 0')).toBeNaN();
+    expect(parseLocaleNumber('1.500 000')).toBeNaN();
   });
 });
 

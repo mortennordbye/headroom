@@ -1297,7 +1297,7 @@ function LangCard({
   );
 }
 
-function RangeRow({
+export function RangeRow({
   label,
   value,
   onChange,
@@ -1324,8 +1324,10 @@ function RangeRow({
   const commitDraft = () => {
     const n = parseLocaleNumber(draft);
     // Clamp to the same [0, max] range as the slider, so the number input can't
-    // commit a value the slider would then snap away from.
-    if (Number.isFinite(n) && n >= 0) onChange(Math.min(n, max));
+    // commit a value the slider would then snap away from. An unchanged value
+    // is not saved again: a save marks the setting as the user's own.
+    const next = Number.isFinite(n) && n >= 0 ? Math.min(n, max) : value;
+    if (next !== value) onChange(next);
     else setDraft(value.toString());
   };
   const sliderValue = Math.min(Math.max(value, min), max);
