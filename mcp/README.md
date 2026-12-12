@@ -85,7 +85,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 
 ## Tools
 
-39 tools; 37 are listed until the user turns on housing market data. Each area (a
+38 tools; 36 are listed until the user turns on housing market data. Each area (a
 page of the app) has one read tool (`get_<area>`, with a `view` field) and one write
 tool (`edit_<area>`, with an `action` field). Every delete goes to `delete_record`,
 so one permission rule covers all deletes. In a write tool, `create` and `update`
@@ -115,8 +115,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Gjeld | `get_debts` | read | debts, payoff plan | one view |  |
 | Gjeld | `edit_debts` | write | debts other than the mortgage | `create`, `update` of `debt` | `debt` |
 | Lønn | `get_income` | read | salary, tax, history, payslips | `summary`, `history`, `payslips` |  |
-| Lønn | `edit_income` | write | jobs, salary, bonus, overtime, hours | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot` | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot` |
-| Lønn | `edit_payslips` | write | payslips, tax card, payday | `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `payslip` |
+| Lønn | `edit_income` | write | jobs, salary, bonus, overtime, hours, payslips, tax card, payday | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`; `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` |
 | Bolig | `get_housing` | read | mortgage, borrowing capacity, residences | `mortgage`, `home` (default), `residences` |  |
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
 | Bolig | `edit_residences` | write | residences, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario` | `residence`, `second_home_scenario` |
@@ -272,7 +271,7 @@ Notes on a few of them:
   `initialSalary` also records a salary entry. `delete_record` kind `job` also deletes the
   job's salary, bonus, overtime and hours rows and moves an OTP scheme linked to
   it to every job's pay, as the app does.
-- `edit_payslips` action `set_payslip` stores one month's payslip figures and sets that month's income
+- `edit_income` action `set_payslip` stores one month's payslip figures and sets that month's income
   override to the net pay, as the payslip import does. `delete_record` kind `payslip` leaves
   the income override. Optional `reimbursements` (the slip's expense refund
   lines) are stored on the payslip, so the budget takes exactly their total out
@@ -287,7 +286,7 @@ Notes on a few of them:
   `{ matched, unmatched }` (null when no lines were given) and `reopened` the
   ids of earlier matches open again. It no longer has the before/after
   `changed` list that other write tools return.
-- `edit_payslips` action `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
+- `edit_income` action `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
   year defaults to this year. `edit_budget` `fixed_expense` (create and update)
   refuses an amount of 0, as the expense dialog does. Its `rollover` switch
   ("Overfør ubrukt") needs a category or match: room left in the envelope at
@@ -572,11 +571,11 @@ same now.
 | `set_history_month` | `edit_assets` action `set_history_month` (`history_month`) |
 | `set_housing_mode` | `edit_mortgage` action `set_mode` (`housing_mode`) |
 | `set_monthly_income` | `edit_budget` action `set_month_income` (`month_income`) |
-| `set_payday` | `edit_payslips` action `set_payday` (`payday`) |
-| `set_payslip` | `edit_payslips` action `set_payslip` (`payslip`) |
+| `set_payday` | `edit_income` action `set_payday` (`payday`) |
+| `set_payslip` | `edit_income` action `set_payslip` (`payslip`) |
 | `set_profile` | `edit_settings` action `set_profile` (`profile`) |
 | `set_savings_month_override` | `edit_savings` action `set_month_override` (`month_override`) |
-| `set_tax_card` | `edit_payslips` action `set_tax_card` (`tax_card`) |
+| `set_tax_card` | `edit_income` action `set_tax_card` (`tax_card`) |
 | `set_transactions_category` | `edit_transactions` action `set_category` (`categorize`) |
 | `setup_company_quick` | `edit_company_model` action `quick_setup` (`quick_setup`) |
 | `simulate_company` | `simulate` view `company` |

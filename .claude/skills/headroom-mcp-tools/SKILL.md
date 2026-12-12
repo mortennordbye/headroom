@@ -225,7 +225,7 @@ verify below. Use demo data only.
 
 Prefer a view or an action in the area's tools. A new tool also needs: an entry in
 `mapping.json` (`name`, `kind`, `domain`, `purpose`, `step: 5`, `old: []`), a golden case,
-the counts in `areas.test.ts` ("39 tools are registered") and the count in the
+the counts in `areas.test.ts` ("38 tools are registered") and the count in the
 `mcp/README.md` "Tools" text. `alwaysLoad` only with the user's yes (rule 13).
 
 ## Verify

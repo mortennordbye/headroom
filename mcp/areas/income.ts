@@ -76,7 +76,7 @@ export const incomeArea: Area = {
         view({
           name: 'payslips',
           line: 'every stored payslip, newest month first: month, gross, net, tax withheld, base salary, holiday pay (when stored), expense refund lines (`reimbursements`, when stored: ref and amount, part of net), and the month\'s income override (`incomeOverride`, null = none). '
-            + 'Change one with edit_payslips action set_payslip, remove one with delete_record kind payslip.',
+            + 'Change one with edit_income action set_payslip, remove one with delete_record kind payslip.',
           args: {},
           run: async () => jsonResult(payslipList((await getData()).blob)),
           example: {},
@@ -87,9 +87,9 @@ export const incomeArea: Area = {
     {
       kind: 'write',
       name: 'edit_income',
-      title: 'Change jobs, salary, bonuses, overtime and hours',
-      about: 'Change income (Lønn): add or change a job (or end it), a salary entry, a bonus, an overtime payout or the hours actually worked.',
-      purpose: 'jobs, salary, bonus, overtime, hours',
+      title: 'Change jobs, salary, bonuses, overtime, hours, payslips, the tax card and the payday',
+      about: 'Change income (Lønn): add or change a job (or end it), a salary entry, a bonus, an overtime payout or the hours actually worked; store a month\'s payslip, set the tax card (skattekort) or the payday.',
+      purpose: 'jobs, salary, bonus, overtime, hours, payslips, tax card, payday',
       kinds: [
         recordKind({
           name: 'job',
@@ -215,14 +215,6 @@ export const incomeArea: Area = {
           example: { create: { periodMonth: '2027-02', actualHoursPerWeek: 39, jobId: 'j1' }, update: { id: 'hs1', actualHoursPerWeek: 41 } },
         }),
       ],
-      hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    },
-    {
-      kind: 'write',
-      name: 'edit_payslips',
-      title: 'Change payslips, the tax card and the payday',
-      about: 'Change payslips and pay settings (Lønn): store one month\'s payslip (its net pay becomes that month\'s income), set the tax card (skattekort), or set the payday.',
-      purpose: 'payslips, tax card, payday',
       actions: [
         action({
           name: 'set_payslip',
@@ -272,7 +264,7 @@ export const incomeArea: Area = {
           example: { day: 15 },
         }),
       ],
-      hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
   ],
   deletes: [
