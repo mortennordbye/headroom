@@ -112,7 +112,19 @@ function requestHost(req) {
 // Whether this host is served with the password off.
 const hostServedWithoutPassword = (host) =>
   !host || isLoopbackOrIp(host) || ALLOWED_HOSTS.includes(host) || (ALLOWED_HOSTS.length === 0 && DEMO_MODE);
-app.use((req, res, next) => {
+// Any other host name costs a read of the auth config on every request (page
+// assets too), so those requests are rate-limited per client IP. The limit is
+// generous: it is a cap on hammering, not on normal use behind a proxy.
+const hostCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 3000,
+  keyGenerator: (req) => ipKeyGenerator(req.ip || ''),
+  skip: (req) => hostServedWithoutPassword(requestHost(req)),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  validate: false,
+});
+app.use(hostCheckLimiter, (req, res, next) => {
   const host = requestHost(req);
   if (hostServedWithoutPassword(host)) return next();
   if (ALLOWED_HOSTS.length === 0 && currentAuth().enabled) return next();
