@@ -1,0 +1,14 @@
+{
+  "id": "delete_history_month-recorded-by-app",
+  "tool": "delete_history_month",
+  "args": {
+    "month": "2026-05"
+  },
+  "setup": {
+    "note": "a snapshot for 2026-05 that the app recorded (source auto)"
+  },
+  "isError": true,
+  "result": "Error: 2026-05 was recorded by the app, not entered by hand; only a month entered by hand can be deleted (correct it with set_history_month)",
+  "saved": {},
+  "savedOutside": {}
+}

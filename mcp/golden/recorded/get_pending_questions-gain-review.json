@@ -1,0 +1,21 @@
+{
+  "id": "get_pending_questions-gain-review",
+  "tool": "get_pending_questions",
+  "args": {},
+  "setup": {
+    "note": "a gain review waits for 2026-12 (5000 kr posted into the portfolio)"
+  },
+  "isError": false,
+  "result": {
+    "catchUps": [],
+    "gainReview": {
+      "month": "2026-12",
+      "amount": 5000
+    },
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": true
+  },
+  "saved": {},
+  "savedOutside": {}
+}

@@ -1,0 +1,12 @@
+{
+  "id": "update_fixed_expense-unknown",
+  "tool": "update_fixed_expense",
+  "args": {
+    "id": "nope",
+    "amount": 1
+  },
+  "isError": true,
+  "result": "Error: no fixed expense with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

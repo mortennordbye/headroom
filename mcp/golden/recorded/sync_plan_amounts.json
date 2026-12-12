@@ -1,0 +1,122 @@
+{
+  "id": "sync_plan_amounts",
+  "tool": "sync_plan_amounts",
+  "args": {},
+  "setup": {
+    "note": "transfers made from the plan, then the plan changed to 50/50",
+    "calls": [
+      {
+        "tool": "create_plan_transfers",
+        "args": {}
+      },
+      {
+        "tool": "update_savings_allocation",
+        "args": {
+          "id": "a1",
+          "percent": 50
+        }
+      },
+      {
+        "tool": "update_savings_allocation",
+        "args": {
+          "id": "a2",
+          "percent": 50
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "savings"
+    ],
+    "synced": [
+      {
+        "id": "<new-1>",
+        "kind": "saving",
+        "rowId": "a1",
+        "field": "percent",
+        "from": 15.0014,
+        "to": 12.5024,
+        "name": "Aksjer og fond"
+      },
+      {
+        "id": "<new-2>",
+        "kind": "saving",
+        "rowId": "a2",
+        "field": "percent",
+        "from": 9.9996,
+        "to": 12.4985,
+        "name": "Sparekonto: Rainy day"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "savings": {
+      "before": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount"
+        },
+        {
+          "id": "<new-1>",
+          "name": "Aksjer og fond",
+          "amount": 3848,
+          "mode": "percent",
+          "percent": 15.0014,
+          "destinationKind": "portfolio",
+          "lastPostedMonth": "2026-12",
+          "allocationId": "a1"
+        },
+        {
+          "id": "<new-2>",
+          "name": "Sparekonto: Rainy day",
+          "amount": 2565,
+          "mode": "percent",
+          "percent": 9.9996,
+          "destinationKind": "savingsAccount",
+          "savingsAccountId": "s1",
+          "lastPostedMonth": "2026-12",
+          "allocationId": "a2"
+        }
+      ],
+      "after": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount"
+        },
+        {
+          "id": "<new-1>",
+          "name": "Aksjer og fond",
+          "amount": 3848,
+          "mode": "percent",
+          "percent": 12.5024,
+          "destinationKind": "portfolio",
+          "lastPostedMonth": "2026-12",
+          "allocationId": "a1"
+        },
+        {
+          "id": "<new-2>",
+          "name": "Sparekonto: Rainy day",
+          "amount": 2565,
+          "mode": "percent",
+          "percent": 12.4985,
+          "destinationKind": "savingsAccount",
+          "savingsAccountId": "s1",
+          "lastPostedMonth": "2026-12",
+          "allocationId": "a2"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

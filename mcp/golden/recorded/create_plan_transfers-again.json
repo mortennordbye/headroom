@@ -1,0 +1,18 @@
+{
+  "id": "create_plan_transfers-again",
+  "tool": "create_plan_transfers",
+  "args": {},
+  "setup": {
+    "note": "the plan rows already have transfers",
+    "calls": [
+      {
+        "tool": "create_plan_transfers",
+        "args": {}
+      }
+    ]
+  },
+  "isError": true,
+  "result": "Error: every plan row already has a transfer (or none has a valid target and an amount above 0)",
+  "saved": {},
+  "savedOutside": {}
+}

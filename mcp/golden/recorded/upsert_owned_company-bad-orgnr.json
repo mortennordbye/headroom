@@ -1,0 +1,12 @@
+{
+  "id": "upsert_owned_company-bad-orgnr",
+  "tool": "upsert_owned_company",
+  "args": {
+    "id": "co-hold",
+    "orgnr": "123456780"
+  },
+  "isError": true,
+  "result": "Error: \"123456780\" is not a valid organisation number",
+  "saved": {},
+  "savedOutside": {}
+}

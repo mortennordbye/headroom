@@ -1,0 +1,738 @@
+{
+  "id": "get_company_model",
+  "tool": "get_company_model",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "mode": "advanced",
+    "model": {
+      "mode": "advanced",
+      "groups": [
+        {
+          "id": "cg1",
+          "name": "Consultants",
+          "kind": "delivery",
+          "count": 20,
+          "avgGross": 800000,
+          "billablePct": 85,
+          "hourlyRate": 1250,
+          "realizationPct": 95
+        },
+        {
+          "id": "cg2",
+          "name": "Leads",
+          "kind": "delivery",
+          "count": 3,
+          "avgGross": 950000,
+          "billablePct": 60,
+          "hourlyRate": 1450,
+          "realizationPct": 95
+        },
+        {
+          "id": "cg3",
+          "name": "Management",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 1100000,
+          "billablePct": 10,
+          "hourlyRate": 1600,
+          "realizationPct": 95
+        }
+      ],
+      "selfGroupId": "cg1",
+      "hours": {
+        "sickPct": 4,
+        "internalPct": 5,
+        "holidayDays": 25
+      },
+      "costs": [
+        {
+          "id": "cc1",
+          "label": "Office",
+          "amount": 1500000,
+          "per": "company"
+        },
+        {
+          "id": "cc2",
+          "label": "IT",
+          "amount": 25000,
+          "per": "head"
+        },
+        {
+          "id": "cc3",
+          "label": "Pension admin",
+          "amount": 0.7,
+          "per": "pctOfSalary"
+        }
+      ],
+      "bonus": {
+        "poolPct": 15,
+        "includesHolidayPay": true
+      },
+      "levers": {
+        "utilizationPp": 2,
+        "ratePct": 3,
+        "salaryPct": 0,
+        "realizationPp": 0
+      },
+      "targetMarginPct": null
+    },
+    "basis": "guesses",
+    "accountsMatch": "unknown",
+    "quick": null,
+    "inputs": {
+      "ownGross": 720000,
+      "salaryFromOverride": false,
+      "hoursPerDay": 7.5,
+      "year": 2026
+    },
+    "result": {
+      "hours": {
+        "weekdays": 261,
+        "paid": 1957.5,
+        "publicHolidayHours": 60,
+        "holidayHours": 187.5,
+        "sick": 68.4,
+        "internal": 85.5,
+        "available": 1556.1
+      },
+      "groups": [
+        {
+          "id": "cg1",
+          "name": "Consultants",
+          "kind": "delivery",
+          "count": 20,
+          "avgGross": 800000,
+          "billablePct": 87,
+          "hourlyRate": 1287.5,
+          "realizationPct": 95,
+          "billableHours": 1353.8069999999998,
+          "costPerFte": 980206.7692307692,
+          "revenuePerFte": 1655875.1868749997,
+          "cost": 19604135.384615384,
+          "revenue": 33117503.737499993
+        },
+        {
+          "id": "cg2",
+          "name": "Leads",
+          "kind": "delivery",
+          "count": 3,
+          "avgGross": 950000,
+          "billablePct": 62,
+          "hourlyRate": 1493.5,
+          "realizationPct": 95,
+          "billableHours": 964.7819999999999,
+          "costPerFte": 1163995.5384615385,
+          "revenuePerFte": 1368856.8211499997,
+          "cost": 3491986.6153846155,
+          "revenue": 4106570.463449999
+        },
+        {
+          "id": "cg3",
+          "name": "Management",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 1100000,
+          "billablePct": 10,
+          "hourlyRate": 1648,
+          "realizationPct": 95,
+          "billableHours": 155.61,
+          "costPerFte": 1347784.3076923077,
+          "revenuePerFte": 243623.016,
+          "cost": 2695568.6153846155,
+          "revenue": 487246.032
+        }
+      ],
+      "leave": {
+        "count": 0,
+        "gross": 800000,
+        "refundPerFte": 800000,
+        "holidayRefundPerFte": 18830.769230769227,
+        "costPerFte": 161376.00000000003,
+        "cost": 0
+      },
+      "heads": 25,
+      "deliveryFte": 23,
+      "salaryTotal": 21050000,
+      "lines": [
+        {
+          "id": "cc1",
+          "label": "Office",
+          "amount": 1500000,
+          "per": "company",
+          "total": 1500000
+        },
+        {
+          "id": "cc2",
+          "label": "IT",
+          "amount": 25000,
+          "per": "head",
+          "total": 625000
+        },
+        {
+          "id": "cc3",
+          "label": "Pension admin",
+          "amount": 0.7,
+          "per": "pctOfSalary",
+          "total": 147349.99999999997
+        }
+      ],
+      "linesTotal": 2272350,
+      "revenue": 37711320.23294999,
+      "consultingRevenue": 37711320.23294999,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "depreciation": 0,
+      "peopleCost": 25791690.615384616,
+      "supportNet": 2208322.5833846154,
+      "pool": 4480672.583384615,
+      "preBonus": 9647279.617565371,
+      "bonus": 1849267.7353318713,
+      "ebit": 7798011.8822335,
+      "interest": 0,
+      "pretax": 7798011.8822335,
+      "tax": 1715562.6140913698,
+      "afterTax": 6082449.26814213,
+      "payout": 0,
+      "kept": 6082449.26814213,
+      "marginPct": 20.67817258601316,
+      "meanUtilizationPct": 83.73913043478261,
+      "overheadPerBillableHour": 149.50283366724904,
+      "you": {
+        "gross": 720000,
+        "ownCost": 882186.0923076923,
+        "share": 194811.851451505,
+        "realCost": 1076997.9437591974,
+        "billableHours": 1353.8069999999998,
+        "breakEvenRate": 795.53285199382,
+        "listRate": 1287.5,
+        "realizationPct": 95
+      },
+      "kpis": {
+        "revenuePerFte": 1508452.8093179995,
+        "grossMarginPerFte": 675668.4176442304,
+        "deliverySharePct": 92
+      }
+    },
+    "breakEvenUtilization": {
+      "utilizationPct": 62.15182541141204,
+      "shiftPp": -19.58730502337058
+    },
+    "summary": {
+      "realCost": 1076997.9437591974,
+      "ownCost": 882186.0923076923,
+      "share": 194811.851451505,
+      "billableHours": 1353.8069999999998,
+      "breakEvenRate": 795.53285199382,
+      "breakEvenUtilizationPct": 62.15182541141204,
+      "overheadPerBillableHour": 149.50283366724904,
+      "meanUtilizationPct": 83.73913043478261,
+      "revenue": 37711320.23294999,
+      "consultingRevenue": 37711320.23294999,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 25791690.615384616,
+      "linesTotal": 2272350,
+      "depreciation": 0,
+      "pool": 4480672.583384615,
+      "bonus": 1849267.7353318713,
+      "ebit": 7798011.8822335,
+      "marginPct": 20.67817258601316,
+      "interest": 0,
+      "pretax": 7798011.8822335,
+      "tax": 1715562.6140913698,
+      "afterTax": 6082449.26814213,
+      "payout": 0,
+      "kept": 6082449.26814213,
+      "revenuePerFte": 1508452.8093179995,
+      "grossMarginPerFte": 675668.4176442304
+    },
+    "forYou": {
+      "revenue": 1655875.1868749997,
+      "keep": 578877.2431158024,
+      "keepPct": 34.95899012825181,
+      "fairGross": 846726.3921906555,
+      "ceilingGross": 1192453.1690962175,
+      "salarySharePct": 43.48153808372467,
+      "companySalarySharePct": 50.6392715054252,
+      "raise": {
+        "amount": 100000,
+        "cost": 122525.84615384613,
+        "bonusDrop": 23486.734397538465
+      },
+      "targetMarginPct": 25.581919587997167,
+      "targetIsCompanyPreBonus": true,
+      "targetClampedToZero": false,
+      "companyPreBonusMarginPct": 25.581919587997167
+    },
+    "ranges": null,
+    "rangesUnavailable": "no quick setup: use setup_company_quick",
+    "vsBaseline": {
+      "baseline": {
+        "realCost": 1077614.9712374583,
+        "ownCost": 882186.0923076923,
+        "share": 195428.8789297659,
+        "billableHours": 1322.685,
+        "breakEvenRate": 814.7177682044163,
+        "breakEvenUtilizationPct": 64.03575651624755,
+        "overheadPerBillableHour": 153.64598810804344,
+        "meanUtilizationPct": 81.73913043478261,
+        "revenue": 35745173.1,
+        "consultingRevenue": 35745173.1,
+        "resaleRevenue": 0,
+        "resaleCost": 0,
+        "peopleCost": 25791690.615384616,
+        "linesTotal": 2272350,
+        "depreciation": 0,
+        "pool": 4494864.215384616,
+        "bonus": 1472380.9237109544,
+        "ebit": 6208751.560904431,
+        "marginPct": 17.369482429235823,
+        "interest": 0,
+        "pretax": 6208751.560904431,
+        "tax": 1365925.3433989747,
+        "afterTax": 4842826.217505457,
+        "payout": 0,
+        "kept": 4842826.217505457,
+        "revenuePerFte": 1429806.924,
+        "grossMarginPerFte": 590481.6682692308
+      },
+      "delta": {
+        "realCost": -617.0274782609195,
+        "ownCost": 0,
+        "share": -617.0274782608903,
+        "billableHours": 31.121999999999844,
+        "breakEvenRate": -19.18491621059627,
+        "breakEvenUtilizationPct": -1.8839311048355043,
+        "overheadPerBillableHour": -4.1431544407944045,
+        "meanUtilizationPct": 2,
+        "revenue": 1966147.1329499856,
+        "consultingRevenue": 1966147.1329499856,
+        "resaleRevenue": 0,
+        "resaleCost": 0,
+        "peopleCost": 0,
+        "linesTotal": 0,
+        "depreciation": 0,
+        "pool": -14191.632000000216,
+        "bonus": 376886.81162091694,
+        "ebit": 1589260.3213290684,
+        "marginPct": 3.308690156777338,
+        "interest": 0,
+        "pretax": 1589260.3213290684,
+        "tax": 349637.27069239505,
+        "afterTax": 1239623.0506366733,
+        "payout": 0,
+        "kept": 1239623.0506366733,
+        "revenuePerFte": 78645.8853179994,
+        "grossMarginPerFte": 85186.74937499966
+      }
+    },
+    "money": {
+      "equation": {
+        "fte": 23,
+        "hoursEach": 1303.064608695652,
+        "listRate": 1307.3940809968847,
+        "realizationPct": 94.99999999999999,
+        "fromConsultants": 37224074.20094999,
+        "otherBilling": 487246.0319999978,
+        "resale": 0,
+        "revenue": 37711320.23294999,
+        "costs": 29913308.350716487,
+        "ebit": 7798011.8822335
+      },
+      "revenue": 37711320.23294999,
+      "parts": [
+        {
+          "key": "consultantPay",
+          "kind": "consultantPay",
+          "recipient": "employees",
+          "label": "",
+          "value": 18850000,
+          "cost": true
+        },
+        {
+          "key": "supportPay",
+          "kind": "supportPay",
+          "recipient": "employees",
+          "label": "",
+          "value": 2200000,
+          "cost": true
+        },
+        {
+          "key": "holidayPension",
+          "kind": "holidayPension",
+          "recipient": "employees",
+          "label": "",
+          "value": 1554461.5384615385,
+          "cost": true
+        },
+        {
+          "key": "bonus",
+          "kind": "bonus",
+          "recipient": "employees",
+          "label": "",
+          "value": 1620742.9757509828,
+          "cost": true
+        },
+        {
+          "key": "employerTax",
+          "kind": "employerTax",
+          "recipient": "state",
+          "label": "",
+          "value": 3415753.836503966,
+          "cost": true
+        },
+        {
+          "key": "subcontractors",
+          "kind": "subcontractors",
+          "recipient": "suppliers",
+          "label": "",
+          "value": 0,
+          "cost": true
+        },
+        {
+          "key": "line-cc1",
+          "kind": "line",
+          "recipient": "suppliers",
+          "label": "Office",
+          "value": 1500000,
+          "cost": true
+        },
+        {
+          "key": "line-cc2",
+          "kind": "line",
+          "recipient": "suppliers",
+          "label": "IT",
+          "value": 625000,
+          "cost": true
+        },
+        {
+          "key": "line-cc3",
+          "kind": "line",
+          "recipient": "suppliers",
+          "label": "Pension admin",
+          "value": 147349.99999999997,
+          "cost": true
+        },
+        {
+          "key": "depreciation",
+          "kind": "depreciation",
+          "recipient": "accounting",
+          "label": "",
+          "value": 0,
+          "cost": true
+        },
+        {
+          "key": "interest",
+          "kind": "interest",
+          "recipient": "accounting",
+          "label": "",
+          "value": 0,
+          "cost": false
+        },
+        {
+          "key": "companyTax",
+          "kind": "companyTax",
+          "recipient": "state",
+          "label": "",
+          "value": 1715562.6140913698,
+          "cost": false
+        },
+        {
+          "key": "dividend",
+          "kind": "dividend",
+          "recipient": "owners",
+          "label": "",
+          "value": 0,
+          "cost": false
+        },
+        {
+          "key": "kept",
+          "kind": "kept",
+          "recipient": "kept",
+          "label": "",
+          "value": 6082449.26814213,
+          "cost": false
+        }
+      ],
+      "byRecipient": {
+        "employees": 24225204.514212523,
+        "state": 5131316.450595336,
+        "suppliers": 2272350,
+        "accounting": 0,
+        "kept": 6082449.26814213,
+        "owners": 0
+      },
+      "loss": false,
+      "owners": [],
+      "ownersUnlisted": 0,
+      "personalDividendTaxPct": 37.84,
+      "guide": [
+        {
+          "key": "rate",
+          "unit": "krPerHour",
+          "value": 1269.148936170213,
+          "band": [
+            1300,
+            1800
+          ],
+          "source": "answer",
+          "edit": "people",
+          "nudge": {
+            "step": 50,
+            "ebitDelta": 1123228.1727575986
+          },
+          "compared": 1269.148936170213,
+          "verdict": "low"
+        },
+        {
+          "key": "billable",
+          "unit": "pct",
+          "value": 81.73913043478261,
+          "band": [
+            80,
+            90
+          ],
+          "source": "answer",
+          "edit": "people",
+          "compared": 81.73913043478261,
+          "nudge": {
+            "step": 1,
+            "ebitDelta": 350710.07308974303
+          },
+          "verdict": "typical"
+        },
+        {
+          "key": "realization",
+          "unit": "pct",
+          "value": 95,
+          "band": [
+            95,
+            100
+          ],
+          "source": "answer",
+          "edit": "people",
+          "nudge": {
+            "step": 1,
+            "ebitDelta": 300114.4927435154
+          },
+          "compared": 95,
+          "verdict": "typical"
+        },
+        {
+          "key": "salary",
+          "unit": "kr",
+          "value": 819565.2173913043,
+          "band": null,
+          "source": "answer",
+          "edit": "people",
+          "nudge": {
+            "step": 10000,
+            "ebitDelta": -229091.33935950696
+          },
+          "compared": 819565.2173913043,
+          "verdict": "yours"
+        },
+        {
+          "key": "bench",
+          "unit": "fte",
+          "value": 0,
+          "source": "answer",
+          "edit": "people",
+          "band": null,
+          "nudge": null,
+          "compared": 0,
+          "verdict": "yours"
+        },
+        {
+          "key": "leave",
+          "unit": "fte",
+          "value": 0,
+          "band": null,
+          "source": "answer",
+          "edit": "people",
+          "nudge": {
+            "step": 1,
+            "ebitDelta": -155176.5045119999
+          },
+          "compared": 0,
+          "verdict": "yours"
+        },
+        {
+          "key": "sick",
+          "unit": "pct",
+          "value": 4,
+          "band": [
+            4,
+            5
+          ],
+          "source": "answer",
+          "edit": "hoursSick",
+          "nudge": {
+            "step": 1,
+            "ebitDelta": -317508.2676792005
+          },
+          "compared": 4,
+          "verdict": "typical"
+        },
+        {
+          "key": "internal",
+          "unit": "pct",
+          "value": 5,
+          "band": [
+            2,
+            6
+          ],
+          "source": "answer",
+          "edit": "hoursInternal",
+          "nudge": {
+            "step": 1,
+            "ebitDelta": -317508.2676792005
+          },
+          "compared": 5,
+          "verdict": "typical"
+        },
+        {
+          "key": "pension",
+          "unit": "pct",
+          "value": 5,
+          "band": [
+            5,
+            7
+          ],
+          "source": "settings",
+          "edit": null,
+          "nudge": {
+            "step": 1,
+            "ebitDelta": -194140.78031599987
+          },
+          "compared": 5,
+          "verdict": "typical"
+        },
+        {
+          "key": "running",
+          "unit": "kr",
+          "value": 90894,
+          "band": [
+            156570.4,
+            234855.6
+          ],
+          "source": "answer",
+          "edit": "costs",
+          "nudge": {
+            "step": 10,
+            "ebitDelta": -183676.77732000034
+          },
+          "compared": 90894,
+          "verdict": "low"
+        },
+        {
+          "key": "supportSalary",
+          "unit": "kr",
+          "value": 1100000,
+          "band": null,
+          "source": "answer",
+          "edit": "people",
+          "nudge": {
+            "step": 100000,
+            "ebitDelta": -199209.86031261552
+          },
+          "compared": 1100000,
+          "verdict": "yours"
+        },
+        {
+          "key": "bonus",
+          "unit": "pct",
+          "value": 15,
+          "band": null,
+          "source": "answer",
+          "edit": "costsBonus",
+          "nudge": {
+            "step": 1,
+            "ebitDelta": -98158.72824739665
+          },
+          "compared": 15,
+          "verdict": "yours"
+        },
+        {
+          "key": "payout",
+          "unit": "pct",
+          "value": 0,
+          "band": null,
+          "source": "answer",
+          "edit": "ownersPayout",
+          "nudge": null,
+          "compared": 0,
+          "verdict": "yours"
+        },
+        {
+          "key": "employerTax",
+          "unit": "pct",
+          "value": 14.1,
+          "band": null,
+          "verdict": "law",
+          "source": "law",
+          "edit": null,
+          "nudge": null,
+          "compared": 14.1
+        },
+        {
+          "key": "companyTax",
+          "unit": "pct",
+          "value": 22,
+          "band": null,
+          "verdict": "law",
+          "source": "law",
+          "edit": null,
+          "nudge": null,
+          "compared": 22
+        },
+        {
+          "key": "holidayDays",
+          "unit": "days",
+          "value": 25,
+          "band": null,
+          "source": "law",
+          "edit": "hoursHoliday",
+          "verdict": "law",
+          "nudge": {
+            "step": 1,
+            "ebitDelta": -126724.79104740266
+          },
+          "compared": 25
+        }
+      ],
+      "pay": {
+        "revenue": 1570688.4375,
+        "hours": 1322.685,
+        "billedPerHour": 1187.5,
+        "now": {
+          "gross": 720000,
+          "pay": 773169.2307692308,
+          "aga": 109016.86153846153,
+          "cost": 882186.0923076923,
+          "left": 688502.3451923077,
+          "per100": 45.83977209038314,
+          "split": {
+            "pay": 49.2248629524422,
+            "aga": 6.94070567629435,
+            "left": 43.83443137126345
+          }
+        },
+        "target": null,
+        "change": null,
+        "billedSoFar": null
+      }
+    },
+    "notes": "tax is an estimate: max(0, EBIT - net finance) x corporate tax %; payout = max(0, afterTax) x payoutPct; kept = afterTax - payout. revenue = consultingRevenue + resaleRevenue (resold subcontractors: cost x (1 + mark-up)); resale cost and depreciation are costs before bonus. share = overhead pool / delivery FTE; realCost = ownCost + share. forYou: keep = your revenue (billable hours x rate x realization) - realCost; fairGross = the gross where keepPct = targetMarginPct (default: the consulting margin before bonus, without resale and depreciation); ceilingGross = the gross where keep = 0; null = no solution. salarySharePct = gross / your revenue; companySalarySharePct = delivery salaries / delivery revenue. raise = employer cost of +100 000 kr gross and the bonus pool drop. ranges (null when rangesUnavailable says why): low / mid / high of keep, keepPct, fairGross, ceilingGross and companyPreBonusMarginPct. Each uncertain or dontKnow answer goes to its low and high value one at a time (dontKnow twice as wide), the swings are combined by root-sum-square, down and up apart; no guesses = zero width. drivers is \"what matters most\": the guesses sorted by how much they move fairGross (down <= 0, up >= 0, kr); rankedBy says \"keep\" when there is no fair salary and the list is sorted by keep instead. money: where the revenue goes. equation is the revenue as one line (billing FTE x billed hours each x list rate x realization % = fromConsultants; + otherBilling by support groups + resale = revenue; costs = revenue - ebit). parts split every krone by recipient (employees, state, suppliers, accounting = depreciation and interest, kept, owners); cost=true parts come before the operating result. byRecipient sums them; loss=true means the result after tax is below 0, and the parts then do not add up. owners is the dividend per owner (afterTax: for a person, after the personal dividend tax %, before the shielding deduction); ownersUnlisted is the part no entered owner gets; shares above 100 % in total are scaled down to 100 %. guide is every input with a typical band (rules of thumb; salary has no band here, the page uses SSB's middle half), verdict (typical/low/high/yours/law), source and the change in the operating result (after bonus) of a small step. pay is your pay today and at model.salaryTarget against what the client pays for you (pay = salary + holiday pay + pension; left = revenue - your cost, before shared costs). now.split and target.split are pay, aga and left per 100 kr the client pays for you; they add up to 100, left is negative when your cost is above that revenue, and all are 0 with no revenue. change.salaryPct is the target salary against today's in % (0 when there is no salary today).",
+    "market": {
+      "code": "2512",
+      "year": 2025,
+      "median": 768000,
+      "projected": 798720
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

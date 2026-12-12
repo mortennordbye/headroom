@@ -1,0 +1,63 @@
+{
+  "id": "update_loan",
+  "tool": "update_loan",
+  "args": {
+    "rente": 5.2,
+    "kjoepesum": 4200000,
+    "gyldigTil": "2027-03"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "loan.rente",
+        "before": 5.5,
+        "after": 5.2
+      },
+      {
+        "field": "loan.kjoepesum",
+        "before": 4000000,
+        "after": 4200000
+      },
+      {
+        "field": "loan.gyldigTil",
+        "before": "2026-12",
+        "after": "2027-03"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "loan": {
+      "before": {
+        "arslonn": 720000,
+        "eksisterendeGjeld": 0,
+        "egenkapital": 800000,
+        "laanebelop": 2500000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "etableringsgebyr": 5000,
+        "betingetLaan": 0,
+        "kjoepesum": 4000000,
+        "gyldigTil": "2026-12"
+      },
+      "after": {
+        "arslonn": 720000,
+        "eksisterendeGjeld": 0,
+        "egenkapital": 800000,
+        "laanebelop": 2500000,
+        "rente": 5.2,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "etableringsgebyr": 5000,
+        "betingetLaan": 0,
+        "kjoepesum": 4200000,
+        "gyldigTil": "2027-03"
+      }
+    }
+  },
+  "savedOutside": {}
+}

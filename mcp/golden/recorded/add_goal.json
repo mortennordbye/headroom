@@ -1,0 +1,79 @@
+{
+  "id": "add_goal",
+  "tool": "add_goal",
+  "args": {
+    "name": "Holiday",
+    "target": 40000,
+    "source": "manual",
+    "manualCurrent": 5000,
+    "deadline": "2027-07",
+    "notes": "Summer trip"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "goals[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "name": "Holiday",
+          "target": 40000,
+          "source": "manual",
+          "manualCurrent": 5000,
+          "deadline": "2027-07",
+          "notes": "Summer trip"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "goals": {
+      "before": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        }
+      ],
+      "after": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        },
+        {
+          "id": "<new-1>",
+          "name": "Holiday",
+          "target": 40000,
+          "source": "manual",
+          "manualCurrent": 5000,
+          "deadline": "2027-07",
+          "notes": "Summer trip"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

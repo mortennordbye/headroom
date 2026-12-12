@@ -1,0 +1,11 @@
+{
+  "id": "resolve_gain_review-none-waiting",
+  "tool": "resolve_gain_review",
+  "args": {
+    "skip": true
+  },
+  "isError": true,
+  "result": "Error: no portfolio gain review waits for an answer",
+  "saved": {},
+  "savedOutside": {}
+}

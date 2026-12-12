@@ -1,0 +1,11 @@
+{
+  "id": "delete_company_plan-unknown",
+  "tool": "delete_company_plan",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no plan with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

@@ -1,0 +1,213 @@
+{
+  "id": "set_payslip-reimbursement",
+  "tool": "set_payslip",
+  "args": {
+    "month": "2026-12",
+    "net": 53000,
+    "reimbursements": [
+      {
+        "ref": "17",
+        "amount": 450
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "payslips",
+      "monthlyIncomes",
+      "dailyTransactions"
+    ],
+    "refunds": {
+      "matched": [
+        {
+          "ref": "17",
+          "amount": 450,
+          "ids": [
+            "t6"
+          ]
+        }
+      ],
+      "unmatched": []
+    },
+    "reopened": [],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "dailyTransactions": {
+      "before": [
+        {
+          "id": "t1",
+          "date": "2026-06-03",
+          "description": "Grocery store",
+          "amount": 5000,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t2",
+          "date": "2026-06-10",
+          "description": "Restaurant",
+          "amount": 2000,
+          "category": "dining",
+          "kind": "expense"
+        },
+        {
+          "id": "t3",
+          "date": "2026-05-04",
+          "description": "Grocery store",
+          "amount": 4500,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t4",
+          "date": "2026-11-20",
+          "description": "Kiosk",
+          "amount": 89,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "old00000:acc-9"
+        },
+        {
+          "id": "t5",
+          "date": "2026-12-02",
+          "description": "Grocery store",
+          "amount": 640,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "a1b2c3d4:acc-1"
+        },
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450,
+          "category": "transport",
+          "kind": "expense",
+          "segment": "outlay"
+        },
+        {
+          "id": "t7",
+          "date": "2026-12-08",
+          "description": "Cinema",
+          "amount": 300,
+          "category": "entertainment",
+          "kind": "expense"
+        }
+      ],
+      "after": [
+        {
+          "id": "t1",
+          "date": "2026-06-03",
+          "description": "Grocery store",
+          "amount": 5000,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t2",
+          "date": "2026-06-10",
+          "description": "Restaurant",
+          "amount": 2000,
+          "category": "dining",
+          "kind": "expense"
+        },
+        {
+          "id": "t3",
+          "date": "2026-05-04",
+          "description": "Grocery store",
+          "amount": 4500,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t4",
+          "date": "2026-11-20",
+          "description": "Kiosk",
+          "amount": 89,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "old00000:acc-9"
+        },
+        {
+          "id": "t5",
+          "date": "2026-12-02",
+          "description": "Grocery store",
+          "amount": 640,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "a1b2c3d4:acc-1"
+        },
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450,
+          "category": "transport",
+          "kind": "expense",
+          "segment": "outlay",
+          "outlayRefund": {
+            "month": "2026-12",
+            "source": "payslip",
+            "ref": "17"
+          }
+        },
+        {
+          "id": "t7",
+          "date": "2026-12-08",
+          "description": "Cinema",
+          "amount": 300,
+          "category": "entertainment",
+          "kind": "expense"
+        }
+      ]
+    },
+    "monthlyIncomes": {
+      "before": {
+        "2026-05": 61000,
+        "2026-06": 60000
+      },
+      "after": {
+        "2026-05": 61000,
+        "2026-06": 60000,
+        "2026-12": 53000
+      }
+    },
+    "payslips": {
+      "before": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        }
+      },
+      "after": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        },
+        "2026-12": {
+          "gross": 0,
+          "net": 53000,
+          "tax": 0,
+          "base": 0,
+          "reimbursements": [
+            {
+              "ref": "17",
+              "amount": 450
+            }
+          ]
+        }
+      }
+    }
+  },
+  "savedOutside": {}
+}

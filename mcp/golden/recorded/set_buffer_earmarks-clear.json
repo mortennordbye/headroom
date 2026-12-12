@@ -1,0 +1,112 @@
+{
+  "id": "set_buffer_earmarks-clear",
+  "tool": "set_buffer_earmarks",
+  "args": {
+    "earmarks": []
+  },
+  "setup": {
+    "note": "one earmark set first",
+    "calls": [
+      {
+        "tool": "set_buffer_earmarks",
+        "args": {
+          "earmarks": [
+            {
+              "id": "em-1",
+              "label": "Car repair",
+              "amount": 20000,
+              "until": "2027-03"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "assets.bufferEarmarks",
+        "before": [
+          {
+            "id": "em-1",
+            "label": "Car repair",
+            "amount": 20000,
+            "until": "2027-03"
+          }
+        ],
+        "after": []
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        },
+        "bufferEarmarks": [
+          {
+            "id": "em-1",
+            "label": "Car repair",
+            "amount": 20000,
+            "until": "2027-03"
+          }
+        ]
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    }
+  },
+  "savedOutside": {}
+}

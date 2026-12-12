@@ -1,0 +1,45 @@
+{
+  "id": "delete_residence",
+  "tool": "delete_residence",
+  "args": {
+    "id": "r1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "residences[r1]",
+        "before": {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": null,
+          "postalCode": "0570",
+          "sizeSqm": 40
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "residences": {
+      "before": [
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": null,
+          "postalCode": "0570",
+          "sizeSqm": 40
+        }
+      ],
+      "after": []
+    }
+  },
+  "savedOutside": {}
+}

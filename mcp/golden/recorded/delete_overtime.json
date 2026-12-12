@@ -1,0 +1,43 @@
+{
+  "id": "delete_overtime",
+  "tool": "delete_overtime",
+  "args": {
+    "id": "ot1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "overtime[ot1]",
+        "before": {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "overtime": {
+      "before": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "after": []
+    }
+  },
+  "savedOutside": {}
+}

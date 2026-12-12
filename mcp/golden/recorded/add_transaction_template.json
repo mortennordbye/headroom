@@ -1,0 +1,54 @@
+{
+  "id": "add_transaction_template",
+  "tool": "add_transaction_template",
+  "args": {
+    "description": "Lunch",
+    "amount": 120,
+    "category": "dining"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "recurringTemplates[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "description": "Lunch",
+          "amount": 120,
+          "category": "dining"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "recurringTemplates": {
+      "before": [
+        {
+          "id": "rt1",
+          "description": "Coffee",
+          "amount": 45,
+          "category": "dining"
+        }
+      ],
+      "after": [
+        {
+          "id": "rt1",
+          "description": "Coffee",
+          "amount": 45,
+          "category": "dining"
+        },
+        {
+          "id": "<new-1>",
+          "description": "Lunch",
+          "amount": 120,
+          "category": "dining"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

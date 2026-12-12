@@ -1,0 +1,42 @@
+{
+  "id": "undo_change",
+  "tool": "undo_change",
+  "args": {
+    "rev": 2
+  },
+  "setup": {
+    "note": "one write first (set_category_budget transport 1500)",
+    "calls": [
+      {
+        "tool": "set_category_budget",
+        "args": {
+          "category": "transport",
+          "amount": 1500
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "undid": "<rev>",
+    "keys": [
+      "categoryBudgets"
+    ]
+  },
+  "saved": {
+    "categoryBudgets": {
+      "before": {
+        "groceries": 6000,
+        "dining": 2500,
+        "transport": 1500
+      },
+      "after": {
+        "groceries": 6000,
+        "dining": 2500
+      }
+    }
+  },
+  "savedOutside": {}
+}

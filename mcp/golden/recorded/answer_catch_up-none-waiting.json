@@ -1,0 +1,12 @@
+{
+  "id": "answer_catch_up-none-waiting",
+  "tool": "answer_catch_up",
+  "args": {
+    "ruleId": "s1",
+    "choice": "all"
+  },
+  "isError": true,
+  "result": "Error: no catch-up question waits for rule \"s1\" (see get_pending_questions)",
+  "saved": {},
+  "savedOutside": {}
+}

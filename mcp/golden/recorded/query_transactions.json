@@ -1,0 +1,71 @@
+{
+  "id": "query_transactions",
+  "tool": "query_transactions",
+  "args": {},
+  "isError": false,
+  "result": {
+    "count": 6,
+    "returned": 6,
+    "totalExpenses": 12529,
+    "totalIncome": 0,
+    "expensesByCategory": {
+      "entertainment": 300,
+      "groceries": 10229,
+      "dining": 2000
+    },
+    "transactions": [
+      {
+        "id": "t7",
+        "date": "2026-12-08",
+        "description": "Cinema",
+        "amount": 300,
+        "category": "entertainment",
+        "kind": "expense"
+      },
+      {
+        "id": "t5",
+        "date": "2026-12-02",
+        "description": "Grocery store",
+        "amount": 640,
+        "category": "groceries",
+        "kind": "expense",
+        "account": "a1b2c3d4:acc-1"
+      },
+      {
+        "id": "t4",
+        "date": "2026-11-20",
+        "description": "Kiosk",
+        "amount": 89,
+        "category": "groceries",
+        "kind": "expense",
+        "account": "old00000:acc-9"
+      },
+      {
+        "id": "t2",
+        "date": "2026-06-10",
+        "description": "Restaurant",
+        "amount": 2000,
+        "category": "dining",
+        "kind": "expense"
+      },
+      {
+        "id": "t1",
+        "date": "2026-06-03",
+        "description": "Grocery store",
+        "amount": 5000,
+        "category": "groceries",
+        "kind": "expense"
+      },
+      {
+        "id": "t3",
+        "date": "2026-05-04",
+        "description": "Grocery store",
+        "amount": 4500,
+        "category": "groceries",
+        "kind": "expense"
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

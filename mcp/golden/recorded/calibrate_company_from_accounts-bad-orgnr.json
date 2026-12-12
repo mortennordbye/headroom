@@ -1,0 +1,11 @@
+{
+  "id": "calibrate_company_from_accounts-bad-orgnr",
+  "tool": "calibrate_company_from_accounts",
+  "args": {
+    "orgnr": "123456780"
+  },
+  "isError": true,
+  "result": "Error: orgnr is not a valid organisation number (9 digits with the mod-11 check digit)",
+  "saved": {},
+  "savedOutside": {}
+}

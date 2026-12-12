@@ -14,7 +14,8 @@ import type { ComparableSale } from '../src/lib/marketValuation';
 import { parseBrregResponse, type BrregLookup } from '../src/lib/companyAccounts';
 import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/companies';
 
-const BASE_URL = (process.env.HEADROOM_URL || 'http://localhost:8080').replace(/\/$/, '');
+/** The app this server talks to, fixed when the module loads (exported for the golden test's guard). */
+export const BASE_URL = (process.env.HEADROOM_URL || 'http://localhost:8080').replace(/\/$/, '');
 const PASSWORD = process.env.HEADROOM_PASSWORD || '';
 
 /** Thrown when the stored rev moved between GET and POST and the retry was exhausted. */

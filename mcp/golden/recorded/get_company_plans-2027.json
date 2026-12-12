@@ -1,0 +1,56 @@
+{
+  "id": "get_company_plans-2027",
+  "tool": "get_company_plans",
+  "args": {
+    "year": 2027
+  },
+  "isError": false,
+  "result": {
+    "year": 2027,
+    "note": "Plans change nothing in net worth; only today's structure counts. Read a plan's structure with get_owned_companies { planId }.",
+    "now": {
+      "companies": 3,
+      "value": 2000000,
+      "wealthBase": 1490000,
+      "yearlyCost": 45000,
+      "dividendNet": 0,
+      "dividendTax": 0
+    },
+    "plans": [
+      {
+        "id": "plan-1",
+        "name": "Second holding",
+        "companies": [
+          {
+            "id": "co-hold",
+            "name": "Demo Holding AS",
+            "form": "AS",
+            "role": "holding"
+          },
+          {
+            "id": "co-hold2",
+            "name": "Demo Holding II AS",
+            "form": "AS",
+            "role": "holding"
+          },
+          {
+            "id": "co-ops",
+            "name": "Demo Drift AS",
+            "form": "AS",
+            "role": "operating"
+          }
+        ],
+        "figures": {
+          "companies": 3,
+          "value": 2030000,
+          "wealthBase": 1464000,
+          "yearlyCost": 35000,
+          "dividendNet": 0,
+          "dividendTax": 0
+        }
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

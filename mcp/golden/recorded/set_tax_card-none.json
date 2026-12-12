@@ -1,0 +1,27 @@
+{
+  "id": "set_tax_card-none",
+  "tool": "set_tax_card",
+  "args": {
+    "kind": "none"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "taxCard",
+        "before": null,
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "taxCard": {
+      "before": null,
+      "after": null
+    }
+  },
+  "savedOutside": {}
+}

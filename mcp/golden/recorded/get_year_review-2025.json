@@ -1,0 +1,178 @@
+{
+  "id": "get_year_review-2025",
+  "tool": "get_year_review",
+  "args": {
+    "year": 2025
+  },
+  "isError": false,
+  "result": {
+    "availableYears": [
+      2026
+    ],
+    "year": 2026,
+    "months": [
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12"
+    ],
+    "totalIncome": 591010,
+    "totalVariable": 12529,
+    "totalSpending": 258500,
+    "totalSaved": 24000,
+    "totalNet": 308510,
+    "savingsRate": 56.3,
+    "taxPaid": 26000,
+    "taxMonths": 1,
+    "netWorthStart": 2100000,
+    "netWorthEnd": 3998376,
+    "netWorthChange": 1898376,
+    "topCategories": [
+      {
+        "category": "groceries",
+        "amount": 10229
+      },
+      {
+        "category": "dining",
+        "amount": 2000
+      },
+      {
+        "category": "entertainment",
+        "amount": 300
+      }
+    ],
+    "monthly": [
+      {
+        "month": "2026-01",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-02",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-03",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-04",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-05",
+        "income": 61000,
+        "variable": 4500,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 37650,
+        "rate": 65,
+        "measured": true
+      },
+      {
+        "month": "2026-06",
+        "income": 60000,
+        "variable": 7000,
+        "expenses": 23350,
+        "saved": 2000,
+        "net": 34650,
+        "rate": 61.1,
+        "measured": true
+      },
+      {
+        "month": "2026-07",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-08",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-09",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-10",
+        "income": 47001,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": false
+      },
+      {
+        "month": "2026-11",
+        "income": 47001,
+        "variable": 89,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 23651,
+        "rate": 54.6,
+        "measured": true
+      },
+      {
+        "month": "2026-12",
+        "income": 47001,
+        "variable": 940,
+        "expenses": 21650,
+        "saved": 2000,
+        "net": 23351,
+        "rate": 53.9,
+        "measured": true
+      }
+    ],
+    "taxSettlement": null
+  },
+  "saved": {},
+  "savedOutside": {}
+}

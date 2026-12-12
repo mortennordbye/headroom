@@ -1,0 +1,12 @@
+{
+  "id": "update_job-unknown",
+  "tool": "update_job",
+  "args": {
+    "id": "nope",
+    "role": "x"
+  },
+  "isError": true,
+  "result": "Error: no job with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

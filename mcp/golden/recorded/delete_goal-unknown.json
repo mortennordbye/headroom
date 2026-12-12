@@ -1,0 +1,11 @@
+{
+  "id": "delete_goal-unknown",
+  "tool": "delete_goal",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no goal with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

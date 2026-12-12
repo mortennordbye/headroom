@@ -1,0 +1,56 @@
+{
+  "id": "delete_goal",
+  "tool": "delete_goal",
+  "args": {
+    "id": "g1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "goals[g1]",
+        "before": {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "goals": {
+      "before": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        }
+      ],
+      "after": [
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

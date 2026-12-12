@@ -1,0 +1,41 @@
+{
+  "id": "update_borrowing_check-overrides",
+  "tool": "update_borrowing_check",
+  "args": {
+    "baseSalaryOverride": 800000,
+    "creditFramesOverride": 0,
+    "liquidOverride": null
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "boligAssumptions.baseSalaryOverride",
+        "before": null,
+        "after": 800000
+      },
+      {
+        "field": "boligAssumptions.creditFramesOverride",
+        "before": null,
+        "after": 0
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "boligAssumptions": {
+      "before": null,
+      "after": {
+        "baseSalaryOverride": 800000,
+        "bonusAnnual": 0,
+        "includeBonus": false,
+        "rentFactorPct": 85,
+        "creditFramesOverride": 0,
+        "liquidOverride": null
+      }
+    }
+  },
+  "savedOutside": {}
+}

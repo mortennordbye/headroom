@@ -1,0 +1,290 @@
+{
+  "id": "get_pension",
+  "tool": "get_pension",
+  "args": {},
+  "isError": false,
+  "result": {
+    "configured": true,
+    "settings": {
+      "otpBalance": 250000,
+      "otpEmployerPct": 5,
+      "otpEmployeePct": 0,
+      "otpGrowthRate": 5,
+      "otpIncludesBonuses": false,
+      "otpIncludesOvertime": false,
+      "ipsBalance": 40000,
+      "pkbBalance": 0,
+      "ipsAnnualContribution": 15000,
+      "ipsGrowthRate": 5,
+      "birthYear": 1990,
+      "retirementAge": 67,
+      "folketrygdBeholdning": 0,
+      "folketrygdSingle": true,
+      "pensionPayoutYears": 10,
+      "afpEligible": false,
+      "otpAutoPost": false,
+      "ipsAutoPost": false,
+      "otpBonusPostedByYear": {}
+    },
+    "birthYearFromProfile": true,
+    "hasBirthYear": true,
+    "yearsToRetire": 31,
+    "pensionableIncome": 720000,
+    "otpIncludesBonuses": false,
+    "otpIncludesOvertime": false,
+    "otpJobId": null,
+    "otpBase": 720000,
+    "otpProjectionBase": 720000,
+    "otpAnnualContribution": 36000,
+    "ipsAnnualContribution": 15000,
+    "ipsAnnualTaxSaving": 3300,
+    "balanceNow": 290000,
+    "pkbBalance": 0,
+    "pkbHoldings": null,
+    "balanceAtRetirement": 4924832,
+    "projection": [
+      {
+        "year": 2026,
+        "otp": 250000,
+        "ips": 40000,
+        "total": 290000
+      },
+      {
+        "year": 2027,
+        "otp": 298500,
+        "ips": 57000,
+        "total": 355500
+      },
+      {
+        "year": 2028,
+        "otp": 349425,
+        "ips": 74850,
+        "total": 424275
+      },
+      {
+        "year": 2029,
+        "otp": 402896,
+        "ips": 93593,
+        "total": 496489
+      },
+      {
+        "year": 2030,
+        "otp": 459041,
+        "ips": 113272,
+        "total": 572313
+      },
+      {
+        "year": 2031,
+        "otp": 517993,
+        "ips": 133936,
+        "total": 651929
+      },
+      {
+        "year": 2032,
+        "otp": 579893,
+        "ips": 155633,
+        "total": 735525
+      },
+      {
+        "year": 2033,
+        "otp": 644887,
+        "ips": 178414,
+        "total": 823302
+      },
+      {
+        "year": 2034,
+        "otp": 713132,
+        "ips": 202335,
+        "total": 915467
+      },
+      {
+        "year": 2035,
+        "otp": 784788,
+        "ips": 227452,
+        "total": 1012240
+      },
+      {
+        "year": 2036,
+        "otp": 860028,
+        "ips": 253824,
+        "total": 1113852
+      },
+      {
+        "year": 2037,
+        "otp": 939029,
+        "ips": 281515,
+        "total": 1220545
+      },
+      {
+        "year": 2038,
+        "otp": 1021981,
+        "ips": 310591,
+        "total": 1332572
+      },
+      {
+        "year": 2039,
+        "otp": 1109080,
+        "ips": 341121,
+        "total": 1450200
+      },
+      {
+        "year": 2040,
+        "otp": 1200534,
+        "ips": 373177,
+        "total": 1573710
+      },
+      {
+        "year": 2041,
+        "otp": 1296560,
+        "ips": 406836,
+        "total": 1703396
+      },
+      {
+        "year": 2042,
+        "otp": 1397388,
+        "ips": 442177,
+        "total": 1839566
+      },
+      {
+        "year": 2043,
+        "otp": 1503258,
+        "ips": 479286,
+        "total": 1982544
+      },
+      {
+        "year": 2044,
+        "otp": 1614421,
+        "ips": 518251,
+        "total": 2132671
+      },
+      {
+        "year": 2045,
+        "otp": 1731142,
+        "ips": 559163,
+        "total": 2290305
+      },
+      {
+        "year": 2046,
+        "otp": 1853699,
+        "ips": 602121,
+        "total": 2455820
+      },
+      {
+        "year": 2047,
+        "otp": 1982384,
+        "ips": 647227,
+        "total": 2629611
+      },
+      {
+        "year": 2048,
+        "otp": 2117503,
+        "ips": 694589,
+        "total": 2812092
+      },
+      {
+        "year": 2049,
+        "otp": 2259378,
+        "ips": 744318,
+        "total": 3003696
+      },
+      {
+        "year": 2050,
+        "otp": 2408347,
+        "ips": 796534,
+        "total": 3204881
+      },
+      {
+        "year": 2051,
+        "otp": 2564764,
+        "ips": 851361,
+        "total": 3416125
+      },
+      {
+        "year": 2052,
+        "otp": 2729003,
+        "ips": 908929,
+        "total": 3637931
+      },
+      {
+        "year": 2053,
+        "otp": 2901453,
+        "ips": 969375,
+        "total": 3870828
+      },
+      {
+        "year": 2054,
+        "otp": 3082525,
+        "ips": 1032844,
+        "total": 4115369
+      },
+      {
+        "year": 2055,
+        "otp": 3272652,
+        "ips": 1099486,
+        "total": 4372138
+      },
+      {
+        "year": 2056,
+        "otp": 3472284,
+        "ips": 1169460,
+        "total": 4641745
+      },
+      {
+        "year": 2057,
+        "otp": 3681898,
+        "ips": 1242933,
+        "total": 4924832
+      }
+    ],
+    "retirementIncomeAnnual": {
+      "folketrygd": 316009,
+      "afp": 0,
+      "otp": 176512,
+      "ips": 59587,
+      "gross": 552107,
+      "net": 438259
+    },
+    "netPensionMonthly": 36522,
+    "pensionTaxAnnual": 113848,
+    "replacementRatePct": 82.1,
+    "folketrygd": {
+      "beholdningNow": 1824480,
+      "beholdningIsEstimate": true,
+      "beholdningEstimate": 1824480,
+      "beholdningAtRetirement": 5864400,
+      "annual": 316009,
+      "delingstall": 18.85
+    },
+    "autoPost": {
+      "automationEnabled": true,
+      "otp": {
+        "on": false,
+        "lastPostedMonth": null,
+        "monthly": 3000,
+        "blockedReason": null
+      },
+      "ips": {
+        "on": false,
+        "lastPostedMonth": null,
+        "monthly": 1250,
+        "blockedReason": null
+      }
+    },
+    "balanceHistory": [
+      {
+        "month": "2026-06",
+        "otp": 250000,
+        "ips": 40000,
+        "pkb": 0
+      }
+    ],
+    "inTodaysKroner": {
+      "inflationPct": 2.4,
+      "grossAnnual": 552107,
+      "netMonthly": 36522,
+      "replacementRatePct": 82.1
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

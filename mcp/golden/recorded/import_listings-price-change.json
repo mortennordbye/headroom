@@ -1,0 +1,125 @@
+{
+  "id": "import_listings-price-change",
+  "tool": "import_listings",
+  "args": {
+    "listings": [
+      {
+        "url": "https://example.com/ad/1",
+        "address": "Annengata 2",
+        "postnr": "0570",
+        "bra": 60,
+        "askingPrice": 4800000
+      }
+    ],
+    "seenOn": "2026-10-25"
+  },
+  "setup": {
+    "note": "the listing imported first at 5 000 000",
+    "calls": [
+      {
+        "tool": "import_listings",
+        "args": {
+          "listings": [
+            {
+              "url": "https://example.com/ad/1",
+              "address": "Annengata 2",
+              "postnr": "0570",
+              "bra": 60,
+              "askingPrice": 5000000
+            }
+          ],
+          "seenOn": "2026-09-28"
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "added": 0,
+    "updated": 1,
+    "priceChanges": [
+      {
+        "url": "https://example.com/ad/1",
+        "from": 5000000,
+        "to": 4800000
+      }
+    ],
+    "seenOn": "2026-10-25"
+  },
+  "saved": {},
+  "savedOutside": {
+    "marketListingPrices": {
+      "before": [
+        {
+          "listing_id": 1,
+          "seen_on": "2026-09-28",
+          "asking_price": 5000000
+        }
+      ],
+      "after": [
+        {
+          "listing_id": 1,
+          "seen_on": "2026-09-28",
+          "asking_price": 5000000
+        },
+        {
+          "listing_id": 1,
+          "seen_on": "2026-10-25",
+          "asking_price": 4800000
+        }
+      ]
+    },
+    "marketListings": {
+      "before": [
+        {
+          "id": 1,
+          "url": "https://example.com/ad/1",
+          "address": "Annengata 2",
+          "unit": null,
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 60,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": 5000000,
+          "fellesgjeld": null,
+          "felleskost": null,
+          "status": null,
+          "source": null,
+          "first_seen": "2026-09-28",
+          "last_seen": "2026-09-28"
+        }
+      ],
+      "after": [
+        {
+          "id": 1,
+          "url": "https://example.com/ad/1",
+          "address": "Annengata 2",
+          "unit": null,
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 60,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": 4800000,
+          "fellesgjeld": null,
+          "felleskost": null,
+          "status": null,
+          "source": null,
+          "first_seen": "2026-09-28",
+          "last_seen": "2026-10-25"
+        }
+      ]
+    }
+  }
+}

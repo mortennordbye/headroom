@@ -1,0 +1,45 @@
+{
+  "id": "add_rule-transfer",
+  "tool": "add_rule",
+  "args": {
+    "type": "transfer",
+    "match": "Sparekonto"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "transferRules[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "match": "Sparekonto"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "transferRules": {
+      "before": [
+        {
+          "id": "tr1",
+          "match": "Overføring egen konto"
+        }
+      ],
+      "after": [
+        {
+          "id": "tr1",
+          "match": "Overføring egen konto"
+        },
+        {
+          "id": "<new-1>",
+          "match": "Sparekonto"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

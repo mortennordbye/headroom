@@ -1,0 +1,588 @@
+{
+  "id": "delete_transactions-over-20-confirm",
+  "tool": "delete_transactions",
+  "args": {
+    "ids": [
+      "x1",
+      "x2",
+      "x3",
+      "x4",
+      "x5",
+      "x6",
+      "x7",
+      "x8",
+      "x9",
+      "x10",
+      "x11",
+      "x12",
+      "x13",
+      "x14",
+      "x15",
+      "x16",
+      "x17",
+      "x18",
+      "x19",
+      "x20",
+      "x21"
+    ],
+    "confirm": true
+  },
+  "setup": {
+    "note": "21 extra transactions x1..x21"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "dailyTransactions[x1]",
+        "before": {
+          "id": "x1",
+          "date": "2026-11-15",
+          "description": "Row 1",
+          "amount": 10,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x2]",
+        "before": {
+          "id": "x2",
+          "date": "2026-11-15",
+          "description": "Row 2",
+          "amount": 20,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x3]",
+        "before": {
+          "id": "x3",
+          "date": "2026-11-15",
+          "description": "Row 3",
+          "amount": 30,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x4]",
+        "before": {
+          "id": "x4",
+          "date": "2026-11-15",
+          "description": "Row 4",
+          "amount": 40,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x5]",
+        "before": {
+          "id": "x5",
+          "date": "2026-11-15",
+          "description": "Row 5",
+          "amount": 50,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x6]",
+        "before": {
+          "id": "x6",
+          "date": "2026-11-15",
+          "description": "Row 6",
+          "amount": 60,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x7]",
+        "before": {
+          "id": "x7",
+          "date": "2026-11-15",
+          "description": "Row 7",
+          "amount": 70,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x8]",
+        "before": {
+          "id": "x8",
+          "date": "2026-11-15",
+          "description": "Row 8",
+          "amount": 80,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x9]",
+        "before": {
+          "id": "x9",
+          "date": "2026-11-15",
+          "description": "Row 9",
+          "amount": 90,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x10]",
+        "before": {
+          "id": "x10",
+          "date": "2026-11-15",
+          "description": "Row 10",
+          "amount": 100,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x11]",
+        "before": {
+          "id": "x11",
+          "date": "2026-11-15",
+          "description": "Row 11",
+          "amount": 110,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x12]",
+        "before": {
+          "id": "x12",
+          "date": "2026-11-15",
+          "description": "Row 12",
+          "amount": 120,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x13]",
+        "before": {
+          "id": "x13",
+          "date": "2026-11-15",
+          "description": "Row 13",
+          "amount": 130,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x14]",
+        "before": {
+          "id": "x14",
+          "date": "2026-11-15",
+          "description": "Row 14",
+          "amount": 140,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x15]",
+        "before": {
+          "id": "x15",
+          "date": "2026-11-15",
+          "description": "Row 15",
+          "amount": 150,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x16]",
+        "before": {
+          "id": "x16",
+          "date": "2026-11-15",
+          "description": "Row 16",
+          "amount": 160,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x17]",
+        "before": {
+          "id": "x17",
+          "date": "2026-11-15",
+          "description": "Row 17",
+          "amount": 170,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x18]",
+        "before": {
+          "id": "x18",
+          "date": "2026-11-15",
+          "description": "Row 18",
+          "amount": 180,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x19]",
+        "before": {
+          "id": "x19",
+          "date": "2026-11-15",
+          "description": "Row 19",
+          "amount": 190,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x20]",
+        "before": {
+          "id": "x20",
+          "date": "2026-11-15",
+          "description": "Row 20",
+          "amount": 200,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      },
+      {
+        "field": "dailyTransactions[x21]",
+        "before": {
+          "id": "x21",
+          "date": "2026-11-15",
+          "description": "Row 21",
+          "amount": 210,
+          "category": "other",
+          "kind": "expense"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "dailyTransactions": {
+      "before": [
+        {
+          "id": "t1",
+          "date": "2026-06-03",
+          "description": "Grocery store",
+          "amount": 5000,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t2",
+          "date": "2026-06-10",
+          "description": "Restaurant",
+          "amount": 2000,
+          "category": "dining",
+          "kind": "expense"
+        },
+        {
+          "id": "t3",
+          "date": "2026-05-04",
+          "description": "Grocery store",
+          "amount": 4500,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t4",
+          "date": "2026-11-20",
+          "description": "Kiosk",
+          "amount": 89,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "old00000:acc-9"
+        },
+        {
+          "id": "t5",
+          "date": "2026-12-02",
+          "description": "Grocery store",
+          "amount": 640,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "a1b2c3d4:acc-1"
+        },
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450,
+          "category": "transport",
+          "kind": "expense",
+          "segment": "outlay"
+        },
+        {
+          "id": "t7",
+          "date": "2026-12-08",
+          "description": "Cinema",
+          "amount": 300,
+          "category": "entertainment",
+          "kind": "expense"
+        },
+        {
+          "id": "x1",
+          "date": "2026-11-15",
+          "description": "Row 1",
+          "amount": 10,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x2",
+          "date": "2026-11-15",
+          "description": "Row 2",
+          "amount": 20,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x3",
+          "date": "2026-11-15",
+          "description": "Row 3",
+          "amount": 30,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x4",
+          "date": "2026-11-15",
+          "description": "Row 4",
+          "amount": 40,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x5",
+          "date": "2026-11-15",
+          "description": "Row 5",
+          "amount": 50,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x6",
+          "date": "2026-11-15",
+          "description": "Row 6",
+          "amount": 60,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x7",
+          "date": "2026-11-15",
+          "description": "Row 7",
+          "amount": 70,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x8",
+          "date": "2026-11-15",
+          "description": "Row 8",
+          "amount": 80,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x9",
+          "date": "2026-11-15",
+          "description": "Row 9",
+          "amount": 90,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x10",
+          "date": "2026-11-15",
+          "description": "Row 10",
+          "amount": 100,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x11",
+          "date": "2026-11-15",
+          "description": "Row 11",
+          "amount": 110,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x12",
+          "date": "2026-11-15",
+          "description": "Row 12",
+          "amount": 120,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x13",
+          "date": "2026-11-15",
+          "description": "Row 13",
+          "amount": 130,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x14",
+          "date": "2026-11-15",
+          "description": "Row 14",
+          "amount": 140,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x15",
+          "date": "2026-11-15",
+          "description": "Row 15",
+          "amount": 150,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x16",
+          "date": "2026-11-15",
+          "description": "Row 16",
+          "amount": 160,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x17",
+          "date": "2026-11-15",
+          "description": "Row 17",
+          "amount": 170,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x18",
+          "date": "2026-11-15",
+          "description": "Row 18",
+          "amount": 180,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x19",
+          "date": "2026-11-15",
+          "description": "Row 19",
+          "amount": 190,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x20",
+          "date": "2026-11-15",
+          "description": "Row 20",
+          "amount": 200,
+          "category": "other",
+          "kind": "expense"
+        },
+        {
+          "id": "x21",
+          "date": "2026-11-15",
+          "description": "Row 21",
+          "amount": 210,
+          "category": "other",
+          "kind": "expense"
+        }
+      ],
+      "after": [
+        {
+          "id": "t1",
+          "date": "2026-06-03",
+          "description": "Grocery store",
+          "amount": 5000,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t2",
+          "date": "2026-06-10",
+          "description": "Restaurant",
+          "amount": 2000,
+          "category": "dining",
+          "kind": "expense"
+        },
+        {
+          "id": "t3",
+          "date": "2026-05-04",
+          "description": "Grocery store",
+          "amount": 4500,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t4",
+          "date": "2026-11-20",
+          "description": "Kiosk",
+          "amount": 89,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "old00000:acc-9"
+        },
+        {
+          "id": "t5",
+          "date": "2026-12-02",
+          "description": "Grocery store",
+          "amount": 640,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "a1b2c3d4:acc-1"
+        },
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450,
+          "category": "transport",
+          "kind": "expense",
+          "segment": "outlay"
+        },
+        {
+          "id": "t7",
+          "date": "2026-12-08",
+          "description": "Cinema",
+          "amount": 300,
+          "category": "entertainment",
+          "kind": "expense"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

@@ -1,0 +1,64 @@
+{
+  "id": "delete_debt",
+  "tool": "delete_debt",
+  "args": {
+    "id": "d1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "debts[d1]",
+        "before": {
+          "id": "d1",
+          "name": "Student loan",
+          "type": "student",
+          "balance": 200000,
+          "rate": 0,
+          "minPayment": 2000,
+          "interestFreeUntil": "2027-01"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "debts": {
+      "before": [
+        {
+          "id": "d1",
+          "name": "Student loan",
+          "type": "student",
+          "balance": 200000,
+          "rate": 0,
+          "minPayment": 2000,
+          "interestFreeUntil": "2027-01"
+        },
+        {
+          "id": "d2",
+          "name": "Credit card",
+          "type": "credit_card",
+          "balance": 40000,
+          "rate": 20,
+          "minPayment": 1500,
+          "revolving": true
+        }
+      ],
+      "after": [
+        {
+          "id": "d2",
+          "name": "Credit card",
+          "type": "credit_card",
+          "balance": 40000,
+          "rate": 20,
+          "minPayment": 1500,
+          "revolving": true
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

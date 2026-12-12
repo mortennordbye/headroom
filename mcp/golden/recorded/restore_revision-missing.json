@@ -1,0 +1,11 @@
+{
+  "id": "restore_revision-missing",
+  "tool": "restore_revision",
+  "args": {
+    "rev": 999
+  },
+  "isError": true,
+  "result": "Error: no stored revision 999",
+  "saved": {},
+  "savedOutside": {}
+}

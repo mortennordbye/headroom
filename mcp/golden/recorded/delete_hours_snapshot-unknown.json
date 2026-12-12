@@ -1,0 +1,11 @@
+{
+  "id": "delete_hours_snapshot-unknown",
+  "tool": "delete_hours_snapshot",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no hours row with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

@@ -1,0 +1,29 @@
+{
+  "id": "calibrate_company_from_accounts-no-accounts",
+  "tool": "calibrate_company_from_accounts",
+  "args": {},
+  "setup": {
+    "note": "quick setup of the company model first",
+    "calls": [
+      {
+        "tool": "setup_company_quick",
+        "args": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300
+          },
+          "confirmReplace": true
+        }
+      }
+    ]
+  },
+  "isError": true,
+  "result": "Error: no accounts are stored: pass orgnr to fetch them",
+  "saved": {},
+  "savedOutside": {}
+}

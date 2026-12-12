@@ -1,0 +1,134 @@
+{
+  "id": "import_holdings-targets",
+  "tool": "import_holdings",
+  "args": {
+    "files": [
+      {
+        "fileName": "fondslister_konto-11112222_2026-08-15.csv",
+        "text": "Navn\tValuta\tAntall\tKostpris\t1 dag %\tNAV\tBelåningsverdi\tKjøpsverdi NOK\tVerdi NOK\tAvkast. %\tAvkast. NOK\r\nGlobalt indeksfond\tNOK\t612,4\t209,73\t0,1\t277,01\t0\t128 440,00\t169 640,00\t32,08\t41 200,00\r\nTeknologifond\tNOK\t81,9\t644,57\t−0,4\t857,14\t0\t52 790,00\t70 200,00\t32,98\t17 410,00"
+      }
+    ],
+    "targets": {
+      "11112222": "ips"
+    }
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "holdings.importedAt",
+        "before": null,
+        "after": "2026-12-12"
+      },
+      {
+        "field": "holdings.accounts",
+        "before": [],
+        "after": [
+          {
+            "id": "11112222",
+            "type": "",
+            "target": "ips",
+            "positions": 2,
+            "value": 239840
+          }
+        ]
+      },
+      {
+        "field": "pension.ipsBalance",
+        "before": 40000,
+        "after": 239840
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "holdings": {
+      "before": null,
+      "after": {
+        "accounts": [
+          {
+            "id": "11112222",
+            "type": "",
+            "target": "ips",
+            "holdings": [
+              {
+                "name": "Globalt indeksfond",
+                "kind": "fund",
+                "value": 169640,
+                "cost": 128440,
+                "quantity": 612.4,
+                "avgPrice": 209.73,
+                "lastPrice": 277.01,
+                "currency": "NOK"
+              },
+              {
+                "name": "Teknologifond",
+                "kind": "fund",
+                "value": 70200,
+                "cost": 52790,
+                "quantity": 81.9,
+                "avgPrice": 644.57,
+                "lastPrice": 857.14,
+                "currency": "NOK"
+              }
+            ]
+          }
+        ],
+        "history": [],
+        "provider": "nordnet",
+        "importedAt": "2026-12-12",
+        "applied": {
+          "ips": 239840
+        },
+        "appliedAt": {
+          "ips": "2026-12-12"
+        }
+      }
+    },
+    "pension": {
+      "before": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {}
+      },
+      "after": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 239840,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {}
+      }
+    }
+  },
+  "savedOutside": {}
+}

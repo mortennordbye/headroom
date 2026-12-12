@@ -1,0 +1,47 @@
+{
+  "id": "update_assumptions",
+  "tool": "update_assumptions",
+  "args": {
+    "growthReturnRate": 6,
+    "houseGrowthRate": 2.5,
+    "savingsTargetPercent": 20
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "savingsTargetPercent",
+        "before": 25,
+        "after": 20
+      },
+      {
+        "field": "growthReturnRate",
+        "before": 7,
+        "after": 6
+      },
+      {
+        "field": "houseGrowthRate",
+        "before": 3,
+        "after": 2.5
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "growthReturnRate": {
+      "before": 7,
+      "after": 6
+    },
+    "houseGrowthRate": {
+      "before": 3,
+      "after": 2.5
+    },
+    "savingsTargetPercent": {
+      "before": 25,
+      "after": 20
+    }
+  },
+  "savedOutside": {}
+}

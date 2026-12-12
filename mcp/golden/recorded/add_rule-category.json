@@ -1,0 +1,50 @@
+{
+  "id": "add_rule-category",
+  "tool": "add_rule",
+  "args": {
+    "type": "category",
+    "match": "KIWI",
+    "category": "groceries"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "categoryRules[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "match": "KIWI",
+          "category": "groceries"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "categoryRules": {
+      "before": [
+        {
+          "id": "cr1",
+          "match": "REMA",
+          "category": "groceries"
+        }
+      ],
+      "after": [
+        {
+          "id": "cr1",
+          "match": "REMA",
+          "category": "groceries"
+        },
+        {
+          "id": "<new-1>",
+          "match": "KIWI",
+          "category": "groceries"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

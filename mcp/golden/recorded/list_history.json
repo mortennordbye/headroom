@@ -1,0 +1,106 @@
+{
+  "id": "list_history",
+  "tool": "list_history",
+  "args": {},
+  "setup": {
+    "note": "one write first (set_category_budget transport 1500)",
+    "calls": [
+      {
+        "tool": "set_category_budget",
+        "args": {
+          "category": "transport",
+          "amount": 1500
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "revisions": [
+      {
+        "rev": "<rev>",
+        "ts": "<ts>",
+        "bytes": 10402,
+        "source": "mcp",
+        "label": "categoryBudgets.transport",
+        "keys": [
+          "categoryBudgets"
+        ],
+        "undoable": true
+      },
+      {
+        "rev": "<rev-1>",
+        "ts": "<ts>",
+        "bytes": 10385,
+        "source": "ui",
+        "label": null,
+        "keys": [
+          "income",
+          "monthlyIncomes",
+          "payslips",
+          "payday",
+          "fixedExpenses",
+          "savings",
+          "savingsAllocations",
+          "savingsMonthOverrides",
+          "dailyTransactions",
+          "deletedBankIds",
+          "deletedBankTombstones",
+          "categoryBudgets",
+          "recurringTemplates",
+          "accountLabels",
+          "categoryRules",
+          "labelRules",
+          "transferRules",
+          "assets",
+          "debts",
+          "housingMode",
+          "loan",
+          "homeowner",
+          "transition",
+          "residences",
+          "secondHomeScenarios",
+          "pension",
+          "jobs",
+          "salaries",
+          "bonuses",
+          "overtime",
+          "hoursSnapshots",
+          "employerCostConfig",
+          "billingConfig",
+          "companyModel",
+          "profile",
+          "goals",
+          "netWorthHistory",
+          "balanceSnapshots",
+          "forecastAssumptions",
+          "savingsTargetPercent",
+          "growthReturnRate",
+          "houseGrowthRate",
+          "cashGrowthRate",
+          "cryptoGrowthRate",
+          "lang",
+          "region",
+          "customTaxRatePct",
+          "displayCurrency",
+          "nokToUsd",
+          "customCurrencyCode",
+          "customCurrencyRate",
+          "hiddenNavItems",
+          "aiContext",
+          "onboardingCompleted",
+          "assumptionsNudgeDismissed",
+          "incomeReminderDismissedMonth",
+          "conservativeNudgeDismissedMonth",
+          "companies"
+        ],
+        "undoable": false
+      }
+    ],
+    "retentionDays": 90,
+    "minKept": 20,
+    "maxBytes": 209715200
+  },
+  "saved": {},
+  "savedOutside": {}
+}

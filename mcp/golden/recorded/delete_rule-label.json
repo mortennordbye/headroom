@@ -1,0 +1,38 @@
+{
+  "id": "delete_rule-label",
+  "tool": "delete_rule",
+  "args": {
+    "type": "label",
+    "id": "lr1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "labelRules[lr1]",
+        "before": {
+          "id": "lr1",
+          "match": "FORE",
+          "label": "Foreningen"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "labelRules": {
+      "before": [
+        {
+          "id": "lr1",
+          "match": "FORE",
+          "label": "Foreningen"
+        }
+      ],
+      "after": []
+    }
+  },
+  "savedOutside": {}
+}

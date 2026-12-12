@@ -1,0 +1,52 @@
+{
+  "id": "update_bonus",
+  "tool": "update_bonus",
+  "args": {
+    "id": "b1",
+    "amount": 35000,
+    "includeInBudget": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "bonuses[b1].amount",
+        "before": 30000,
+        "after": 35000
+      },
+      {
+        "field": "bonuses[b1].includeInBudget",
+        "before": false,
+        "after": true
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "bonuses": {
+      "before": [
+        {
+          "id": "b1",
+          "date": "2026-03-15",
+          "amount": 30000,
+          "type": "annual",
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "after": [
+        {
+          "id": "b1",
+          "date": "2026-03-15",
+          "amount": 35000,
+          "type": "annual",
+          "jobId": "j1",
+          "includeInBudget": true
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

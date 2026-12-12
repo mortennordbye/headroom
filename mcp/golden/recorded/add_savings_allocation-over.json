@@ -1,0 +1,64 @@
+{
+  "id": "add_savings_allocation-over",
+  "tool": "add_savings_allocation",
+  "args": {
+    "destinationKind": "bsu",
+    "mode": "percent",
+    "percent": 10
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "savingsAllocations[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "percent": 10,
+          "mode": "percent",
+          "destinationKind": "bsu"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "savingsAllocations": {
+      "before": [
+        {
+          "id": "a1",
+          "percent": 60,
+          "destinationKind": "portfolio"
+        },
+        {
+          "id": "a2",
+          "percent": 40,
+          "destinationKind": "savingsAccount",
+          "savingsAccountId": "s1"
+        }
+      ],
+      "after": [
+        {
+          "id": "a1",
+          "percent": 60,
+          "destinationKind": "portfolio"
+        },
+        {
+          "id": "a2",
+          "percent": 40,
+          "destinationKind": "savingsAccount",
+          "savingsAccountId": "s1"
+        },
+        {
+          "id": "<new-1>",
+          "percent": 10,
+          "mode": "percent",
+          "destinationKind": "bsu"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

@@ -1,0 +1,44 @@
+{
+  "id": "update_salary",
+  "tool": "update_salary",
+  "args": {
+    "id": "sal1",
+    "grossAnnual": 730000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "salaries[sal1].grossAnnual",
+        "before": 720000,
+        "after": 730000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "salaries": {
+      "before": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        }
+      ],
+      "after": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 730000,
+          "changeType": "initial"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

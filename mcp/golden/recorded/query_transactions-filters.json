@@ -1,0 +1,31 @@
+{
+  "id": "query_transactions-filters",
+  "tool": "query_transactions",
+  "args": {
+    "from": "2026-06",
+    "to": "2026-06",
+    "category": "groceries"
+  },
+  "isError": false,
+  "result": {
+    "count": 1,
+    "returned": 1,
+    "totalExpenses": 5000,
+    "totalIncome": 0,
+    "expensesByCategory": {
+      "groceries": 5000
+    },
+    "transactions": [
+      {
+        "id": "t1",
+        "date": "2026-06-03",
+        "description": "Grocery store",
+        "amount": 5000,
+        "category": "groceries",
+        "kind": "expense"
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

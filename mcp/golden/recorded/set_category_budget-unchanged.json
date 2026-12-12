@@ -1,0 +1,17 @@
+{
+  "id": "set_category_budget-unchanged",
+  "tool": "set_category_budget",
+  "args": {
+    "category": "groceries",
+    "amount": 6000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev>",
+    "unchanged": true,
+    "note": "already set; nothing was saved"
+  },
+  "saved": {},
+  "savedOutside": {}
+}

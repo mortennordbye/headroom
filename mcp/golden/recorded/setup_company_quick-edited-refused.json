@@ -1,0 +1,45 @@
+{
+  "id": "setup_company_quick-edited-refused",
+  "tool": "setup_company_quick",
+  "args": {
+    "answers": {
+      "totalFte": 32
+    }
+  },
+  "setup": {
+    "note": "quick setup, then a group changed by hand (quick.edited)",
+    "calls": [
+      {
+        "tool": "setup_company_quick",
+        "args": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300
+          },
+          "confirmReplace": true
+        }
+      },
+      {
+        "tool": "upsert_company_group",
+        "args": {
+          "name": "Hand-made group",
+          "kind": "delivery",
+          "count": 1,
+          "avgGross": 700000,
+          "billablePct": 70,
+          "hourlyRate": 1100,
+          "realizationPct": 95
+        }
+      }
+    ]
+  },
+  "isError": true,
+  "result": "Error: the company groups, cost lines, your own share, the bonus pool or parental leave were changed by hand (or set up without the quick setup); the setup replaces those edits. Ask the user, then call again with confirmReplace: true",
+  "saved": {},
+  "savedOutside": {}
+}

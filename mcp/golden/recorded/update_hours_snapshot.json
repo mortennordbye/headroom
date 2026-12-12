@@ -1,0 +1,42 @@
+{
+  "id": "update_hours_snapshot",
+  "tool": "update_hours_snapshot",
+  "args": {
+    "id": "hs1",
+    "actualHoursPerWeek": 38
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "hoursSnapshots[hs1].actualHoursPerWeek",
+        "before": 40,
+        "after": 38
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "hoursSnapshots": {
+      "before": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        }
+      ],
+      "after": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 38,
+          "jobId": "j1"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

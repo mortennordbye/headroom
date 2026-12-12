@@ -1,0 +1,37 @@
+{
+  "id": "update_settings-generic",
+  "tool": "update_settings",
+  "args": {
+    "region": "generic",
+    "customTaxRatePct": 30
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "region",
+        "before": "no",
+        "after": "generic"
+      },
+      {
+        "field": "customTaxRatePct",
+        "before": 37.84,
+        "after": 30
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "customTaxRatePct": {
+      "before": 37.84,
+      "after": 30
+    },
+    "region": {
+      "before": "no",
+      "after": "generic"
+    }
+  },
+  "savedOutside": {}
+}

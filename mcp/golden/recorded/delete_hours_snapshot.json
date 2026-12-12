@@ -1,0 +1,39 @@
+{
+  "id": "delete_hours_snapshot",
+  "tool": "delete_hours_snapshot",
+  "args": {
+    "id": "hs1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "hoursSnapshots[hs1]",
+        "before": {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "hoursSnapshots": {
+      "before": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        }
+      ],
+      "after": []
+    }
+  },
+  "savedOutside": {}
+}
