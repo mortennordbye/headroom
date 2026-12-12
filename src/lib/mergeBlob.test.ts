@@ -206,6 +206,46 @@ describe('mergeBlob: rule lists', () => {
   });
 });
 
+describe('mergeBlob: linked keys', () => {
+  it('a job deleted here with its rows, and a row added to it on the server: the server group wins, no orphan', () => {
+    const base = { jobs: [{ id: 'j1' }], salaries: [{ id: 's1', jobId: 'j1' }], payday: 25 };
+    const mine = { jobs: [], salaries: [], payday: 20 };
+    const server = { jobs: [{ id: 'j1' }], salaries: [{ id: 's1', jobId: 'j1' }], bonuses: [{ id: 'b1', jobId: 'j1' }], payday: 25 };
+    expect(merge(base, mine, server)).toEqual({
+      merged: { jobs: [{ id: 'j1' }], salaries: [{ id: 's1', jobId: 'j1' }], bonuses: [{ id: 'b1', jobId: 'j1' }], payday: 20 },
+      conflicts: ['jobs', 'salaries'],
+    });
+  });
+
+  it('merges a group as usual when only one side changed it', () => {
+    const base = { jobs: [{ id: 'j1' }], salaries: [] as unknown[], goals: [] as unknown[] };
+    const mine = { jobs: [{ id: 'j1' }, { id: 'j2' }], salaries: [{ id: 's2', jobId: 'j2' }], goals: [] };
+    const server = { jobs: [{ id: 'j1' }], salaries: [], goals: [{ id: 'g1' }] };
+    expect(merge(base, mine, server)).toEqual({ merged: { jobs: mine.jobs, salaries: mine.salaries, goals: [{ id: 'g1' }] }, conflicts: [] });
+  });
+
+  it('savings transfers and the plan are one group', () => {
+    const base = { savings: [{ id: 't1', amount: 1 }], savingsAllocations: [{ id: 'a1', percent: 100 }] };
+    const mine = { savings: [{ id: 't1', amount: 2 }], savingsAllocations: [{ id: 'a1', percent: 100 }] };
+    const server = { savings: [{ id: 't1', amount: 1 }], savingsAllocations: [{ id: 'a1', percent: 50 }, { id: 'a2', percent: 50 }] };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['savings'] });
+  });
+
+  it('companies are one value when both sides changed them', () => {
+    const base = { companies: { companies: [{ id: 'c1' }], links: [] as unknown[] } };
+    const mine = { companies: { companies: [], links: [] } };
+    const server = { companies: { companies: [{ id: 'c1' }], links: [{ id: 'l1', to: 'c1' }] } };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['companies'] });
+  });
+
+  it('no conflict when both sides made the same change in a group', () => {
+    const base = { jobs: [{ id: 'j1' }], salaries: [] as unknown[] };
+    const mine = { jobs: [], salaries: [] };
+    const server = { jobs: [], salaries: [{ id: 'x' }] };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: [] });
+  });
+});
+
 describe('mergeBlob: safety', () => {
   it('does not change its inputs', () => {
     const base = { a: 1, o: { x: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] };

@@ -7,7 +7,8 @@
 // Plain objects merge per key. Lists of records with a unique `id` merge per
 // record, and inside a record per field. The persisted lists that are sets
 // (SET_KEYS) merge as sets, the rule lists (MATCH_KEYS) per match. Any other
-// value is one whole value.
+// value is one whole value. Keys that link to each other (LINKED_KEYS) are not
+// merged when both sides changed the group: the server's group wins.
 import { stableStringify } from './stableStringify';
 
 /**
@@ -105,6 +106,25 @@ function mergeByMatch(base: unknown, mine: unknown, server: unknown, conflict: (
   return out;
 }
 
+/**
+ * Keys whose records point at each other, written together by one action (a
+ * cascade), or one key with links inside it. Merged apart they could leave an
+ * orphan (a salary row for a job deleted here). When both sides changed a
+ * group, the server's version of the whole group wins and my changed keys in it
+ * are conflicts.
+ * - jobs: removeJob / deleteJob also delete the job's salary, bonus, overtime and hours rows.
+ * - savings: the plan (savingsAllocations) makes and sizes the transfers (savings), and
+ *   setSavingsMonthOverride writes the transfers' posted amounts.
+ * - companies: companies, other owners and ownership links in one value.
+ * - companyModel: groups, cost lines and the self group id in one value.
+ */
+export const LINKED_KEYS: readonly (readonly string[])[] = [
+  ['jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots'],
+  ['savings', 'savingsAllocations', 'savingsMonthOverrides'],
+  ['companies'],
+  ['companyModel'],
+];
+
 type Item = string | number;
 const isItemList = (v: unknown): v is Item[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
@@ -146,7 +166,20 @@ export function mergeBlob<T extends object>(base: T, mine: T, server: T): { merg
   const s = server as Record<string, unknown>;
   const conflicts: (keyof T & string)[] = [];
   const merged: Record<string, unknown> = {};
+  const done = new Set<string>();
+  for (const group of LINKED_KEYS) {
+    const changed = (side: Record<string, unknown>) => group.filter((k) => !same(read(side, k), read(b, k)));
+    const mineChanged = changed(m);
+    if (!mineChanged.length || !changed(s).length) continue;
+    for (const key of group) {
+      done.add(key);
+      const v = read(s, key);
+      if (v !== ABSENT) merged[key] = v;
+    }
+    for (const key of mineChanged) if (!same(read(m, key), read(s, key))) conflicts.push(key as keyof T & string);
+  }
   for (const key of new Set([...Object.keys(s), ...Object.keys(m)])) {
+    if (done.has(key)) continue;
     const [vb, vm, vs] = [read(b, key), read(m, key), read(s, key)];
     const conflict = () => {
       if (!conflicts.includes(key as keyof T & string)) conflicts.push(key as keyof T & string);
