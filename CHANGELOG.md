@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.55.6](https://github.com/mortennordbye/headroom/compare/v3.55.5...v3.55.6) (2026-12-12)
+
+
+### Bug Fixes
+
+* stop client save races that lost data ([#603](https://github.com/mortennordbye/headroom/issues/603)) ([255a123](https://github.com/mortennordbye/headroom/commit/255a12321fecff7cf6c648c8011b0ec81feb4661))
+* stop number fields from saving 0 or re-saving unchanged values ([#611](https://github.com/mortennordbye/headroom/issues/611)) ([c5d2e96](https://github.com/mortennordbye/headroom/commit/c5d2e96378cd4440ea61012cef39e644204c0b25))
+
 ## [3.55.5](https://github.com/mortennordbye/headroom/compare/v3.55.4...v3.55.5) (2026-12-12)
 
 
