@@ -84,11 +84,31 @@ describe('mergeBlob: lists of records with ids', () => {
     expect(merge(base, mine, server).merged.txs).toEqual([t('s1'), t('a'), t('s2'), t('m2'), t('m1')]);
   });
 
-  it('merges the fields of a record changed on both sides', () => {
+  it('a record changed on both sides is one value: the server\'s record wins whole', () => {
     const base = { txs: [t('a', { category: 'food', note: '' })] };
     const mine = { txs: [t('a', { category: 'travel', note: '' })] };
     const server = { txs: [t('a', { category: 'food', note: 'bank' })] };
-    expect(merge(base, mine, server)).toEqual({ merged: { txs: [t('a', { category: 'travel', note: 'bank' })] }, conflicts: [] });
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['txs'] });
+  });
+
+  it('never splits coupled fields: a category and its source come from one side', () => {
+    const base = { txs: [t('a', { category: 'food', categorySource: 'auto' })] };
+    const mine = { txs: [t('a', { category: 'travel', categorySource: 'manual' })] };
+    const server = { txs: [t('a', { category: 'dining', categorySource: 'auto' })] };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['txs'] });
+  });
+
+  it('a record changed the same way on both sides is no conflict', () => {
+    const base = { txs: [t('a', { category: 'food' })] };
+    const both = { txs: [t('a', { category: 'travel' })] };
+    expect(merge(base, both, structuredClone(both))).toEqual({ merged: both, conflicts: [] });
+  });
+
+  it('a record changed on one side only takes that side\'s record', () => {
+    const base = { txs: [t('a'), t('b')] };
+    const mine = { txs: [t('a', { category: 'travel' }), t('b')] };
+    const server = { txs: [t('a'), t('b', { note: 'bank' })] };
+    expect(merge(base, mine, server)).toEqual({ merged: { txs: [t('a', { category: 'travel' }), t('b', { note: 'bank' })] }, conflicts: [] });
   });
 
   it('a record deleted here and unchanged on the server stays deleted', () => {

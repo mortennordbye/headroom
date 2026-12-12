@@ -5,7 +5,8 @@
 // changed to the same value → that value; both changed differently → the
 // server's value wins and the top-level key is reported as a conflict.
 // Plain objects merge per key. Lists of records with a unique `id` merge per
-// record, and inside a record per field. The persisted lists that are sets
+// record; a record both sides changed is one whole value (its fields can depend
+// on each other, like a category and its source). The persisted lists that are sets
 // (SET_KEYS) merge as sets, the rule lists (MATCH_KEYS) per match. Any other
 // value is one whole value. Keys that link to each other (LINKED_KEYS) are not
 // merged when both sides changed the group: the server's group wins.
@@ -56,7 +57,12 @@ function mergeObject(base: Record<string, unknown>, mine: Record<string, unknown
 function mergeRecords(base: Map<Id, Record<string, unknown>>, mine: Map<Id, Record<string, unknown>>, server: Map<Id, Record<string, unknown>>, conflict: () => void) {
   const out: unknown[] = [];
   const merge = (id: Id) => {
-    const v = mergeValue(base.get(id) ?? ABSENT, mine.get(id) ?? ABSENT, server.get(id) ?? ABSENT, conflict);
+    const [b, m, s] = [base.get(id) ?? ABSENT, mine.get(id) ?? ABSENT, server.get(id) ?? ABSENT];
+    // Changed on both sides, differently: the server's record wins whole.
+    let v: unknown = s;
+    if (same(m, b)) v = s;
+    else if (same(s, b)) v = m;
+    else if (!same(m, s)) conflict();
     if (v !== ABSENT) out.push(v);
   };
   // Server order, then the records only this tab has, in its order.
