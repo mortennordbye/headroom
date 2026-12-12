@@ -300,6 +300,42 @@ describe('mergeBlob: bank rows and their tombstones', () => {
   });
 });
 
+describe('mergeBlob: derived parts', () => {
+  const month = '2026-12';
+  const snap = (fixed: number, budget: number) => ({ fixedExpenses: [{ id: 'f1', amount: fixed }], categoryBudgets: { food: budget }, source: 'auto' });
+  const base = {
+    fixedExpenses: [{ id: 'f1', amount: 100 }], categoryBudgets: { food: 50 },
+    balanceSnapshots: { '2026-06': snap(90, 40), [month]: snap(100, 50) }, netWorthHistory: { '2026-06': 1, [month]: 2 },
+  };
+
+  it('edits that only rewrite this month\'s snapshot on both sides merge, with no conflict', () => {
+    const mine = { ...base, fixedExpenses: [{ id: 'f1', amount: 120 }], balanceSnapshots: { ...base.balanceSnapshots, [month]: snap(120, 50) } };
+    const server = { ...base, categoryBudgets: { food: 70 }, balanceSnapshots: { ...base.balanceSnapshots, [month]: snap(100, 70) } };
+    const { merged, conflicts } = mergeBlob(base, mine, server, month);
+    expect(merged.fixedExpenses).toEqual([{ id: 'f1', amount: 120 }]);
+    expect(merged.categoryBudgets).toEqual({ food: 70 });
+    // The server's copy until the app computes it again.
+    expect(merged.balanceSnapshots).toEqual(server.balanceSnapshots);
+    expect(conflicts).toEqual([]);
+  });
+
+  it('this month\'s net worth and the companies\' summary do not mark the group changed', () => {
+    const b = { assets: { cash: 1, companies: 5 }, netWorthHistory: { [month]: 6 }, goals: [] as unknown[] };
+    const mine = { ...b, assets: { cash: 2, companies: 5 }, netWorthHistory: { [month]: 7 } };
+    const server = { ...b, assets: { cash: 1, companies: 9 }, netWorthHistory: { [month]: 10 }, goals: [{ id: 'g1' }] };
+    const { merged, conflicts } = mergeBlob(b, mine, server, month);
+    expect(merged).toEqual({ assets: { cash: 2, companies: 9 }, netWorthHistory: { [month]: 10 }, goals: [{ id: 'g1' }] });
+    expect(conflicts).toEqual([]);
+  });
+
+  it('a past month of history edited here still counts: against a server savings change the group rule applies', () => {
+    const b = { ...base, savings: [{ id: 's1', amount: 1 }] };
+    const mine = { ...b, balanceSnapshots: { ...b.balanceSnapshots, '2026-06': snap(95, 40) } };
+    const server = { ...b, savings: [{ id: 's1', amount: 2 }] };
+    expect(mergeBlob(b, mine, server, month)).toEqual({ merged: server, conflicts: ['balanceSnapshots'] });
+  });
+});
+
 describe('mergeBlob: safety', () => {
   it('does not change its inputs', () => {
     const base = { a: 1, o: { x: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] };

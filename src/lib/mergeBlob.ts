@@ -172,21 +172,54 @@ function mergeValue(base: unknown, mine: unknown, server: unknown, conflict: () 
 }
 
 /**
- * Merge `mine` and `server` against their common `base`. `conflicts` lists the
+ * Parts an effect in the app derives from other state and rewrites on almost
+ * any edit: this month's balance snapshot (from the balances, the plan, the
+ * budgets and the assumptions), this month's net worth (from assets and debts)
+ * and the companies' summary on assets. The merge takes the server's value and
+ * the app computes them again from the merged state, so they never count as a
+ * change of a group. Past months are real history and still count.
+ */
+function derivedParts(month: string | undefined): [string, string][] {
+  return [...(month ? [['balanceSnapshots', month], ['netWorthHistory', month]] as [string, string][] : []), ['assets', 'companies']];
+}
+
+/** `obj` with each derived part set to `from`'s value, or left out when `from` has none. */
+function withDerived(obj: Record<string, unknown>, from: Record<string, unknown>, parts: [string, string][]) {
+  let out = obj;
+  for (const [key, sub] of parts) {
+    const inner = obj[key];
+    if (!isPlainObject(inner)) continue;
+    const src = isPlainObject(from[key]) ? read(from[key], sub) : ABSENT;
+    if (same(read(inner, sub), src)) continue;
+    const next = { ...inner };
+    if (src === ABSENT) delete next[sub];
+    else next[sub] = src;
+    out = { ...out, [key]: next };
+  }
+  return out;
+}
+
+/**
+ * Merge `mine` and `server` against their common `base`. `month` is the
+ * current month ('YYYY-MM'), whose derived records are left to the app. `conflicts` lists the
  * top-level keys where both sides changed a value differently (the server's
  * value was kept), once each. The inputs are not changed.
  */
-export function mergeBlob<T extends object>(base: T, mine: T, server: T): { merged: T; conflicts: (keyof T & string)[] } {
+export function mergeBlob<T extends object>(base: T, mine: T, server: T, month?: string): { merged: T; conflicts: (keyof T & string)[] } {
+  const parts = derivedParts(month);
   const b = base as Record<string, unknown>;
-  const m = mine as Record<string, unknown>;
   const s = server as Record<string, unknown>;
+  // My derived parts give way to the server's: they are computed again after the merge.
+  const m = withDerived(mine as Record<string, unknown>, s, parts);
   const conflicts: (keyof T & string)[] = [];
   const merged: Record<string, unknown> = {};
   const done = new Set<string>();
+  // Whether a side changed a group is judged without the derived parts.
+  const [bv, mv, sv] = [b, m, s].map((o) => withDerived(o, {}, parts));
   for (const group of LINKED_KEYS) {
-    const changed = (side: Record<string, unknown>) => group.filter((k) => !same(read(side, k), read(b, k)));
-    const mineChanged = changed(m);
-    if (!mineChanged.length || !changed(s).length) continue;
+    const changed = (side: Record<string, unknown>) => group.filter((k) => !same(read(side, k), read(bv, k)));
+    const mineChanged = changed(mv);
+    if (!mineChanged.length || !changed(sv).length) continue;
     for (const key of group) {
       done.add(key);
       const v = read(s, key);

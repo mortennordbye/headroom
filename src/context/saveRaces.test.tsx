@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { FinanceProvider, useFinance, type DailyTransaction, type Goal } from './FinanceContext';
 import { navKeysForFields } from '../components/navItems';
 import { reloadApp } from '../lib/appReload';
+import { currentMonthKey } from '../lib/date';
 import { fullFixture } from '../../mcp/fixture';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -700,5 +701,36 @@ describe('merge on 409', () => {
     expect(latest!.dataMerged).toBeNull();
     expect(latest!.dataReloaded).toBe(true);
     expect(latest!.savingsTargetPercent).toBe(35);
+  });
+
+  it('a fixed expense edited here and a budget on the server: both kept, and this month\'s snapshot is computed again', async () => {
+    const month = currentMonthKey();
+    type Snap = { fixedExpenses: { id: string; amount: number }[]; categoryBudgets: Record<string, number> };
+    act(() => latest!.setFixedExpenses(latest!.fixedExpenses.map((e) => (e.id === 'f2' ? { ...e, amount: 999 } : e))));
+    // The other client's edit also rewrote this month's snapshot.
+    const snaps = server.blob.balanceSnapshots as Record<string, Snap>;
+    const budgets = { groceries: 7000, dining: 2500 };
+    remoteWrite({ categoryBudgets: budgets, balanceSnapshots: { ...snaps, [month]: { ...snaps[month], categoryBudgets: budgets } } });
+    await settle();
+    await settle();
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+    expect(server.blob.categoryBudgets).toEqual(budgets);
+    expect((server.blob.fixedExpenses as { id: string; amount: number }[]).find((e) => e.id === 'f2')!.amount).toBe(999);
+    const snap = (server.blob.balanceSnapshots as Record<string, Snap>)[month];
+    expect(snap.categoryBudgets).toEqual(budgets);
+    expect(snap.fixedExpenses.find((e) => e.id === 'f2')!.amount).toBe(999);
+  });
+
+  it('this month\'s net worth is computed again after a merge took the server\'s value', async () => {
+    const month = currentMonthKey();
+    act(() => latest!.updateAsset('bufferAccount', (latest!.assets.bufferAccount ?? 0) + 50_000));
+    await tick();
+    const mineNetWorth = latest!.netWorthHistory[month];
+    remoteWrite({ categoryBudgets: { groceries: 7000, dining: 2500 } });
+    await settle();
+    await settle();
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+    expect(latest!.netWorthHistory[month]).toBe(mineNetWorth);
+    expect((server.blob.netWorthHistory as Record<string, number>)[month]).toBe(mineNetWorth);
   });
 });

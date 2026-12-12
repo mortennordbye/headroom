@@ -2102,7 +2102,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (hasBase && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
             const first = mergesInRow.current === 0;
             mergesInRow.current += 1;
-            const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server);
+            const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server, currentMonthKey());
             applyPayload(merged, true);
             payloadRef.current = merged as ExportPayload;
             setDataReloaded(false);
@@ -2835,8 +2835,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const v = netWorthSnapshotValue(assets, debts);
       return prev[monthKey] === v ? prev : { ...prev, [monthKey]: v };
     });
+  // Also when the stored value changes: a 409 merge takes the server's value for
+  // this month (mergeBlob), and it is computed again here.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netWorth]);
+  }, [netWorth, netWorthHistory]);
 
   // Today's balances in snapshot shape. Two readers: the capture effect below
   // stores it as this month's record, and a projected future month grows it
