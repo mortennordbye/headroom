@@ -94,7 +94,7 @@ export const savingsArea: Area = {
           },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => (input.create ? addGoal(blob, fieldsOf(input)) : updateGoal(blob, fieldsOf(input))),
-          example: { create: { name: 'Holiday', target: 40000 }, update: { id: 'g2', target: 250000 } },
+          example: { create: { name: 'Holiday', target: 40000 }, update: { id: 'g2', deadline: '2027-12' } },
         }),
         recordKind({
           name: 'savings_transfer',
@@ -170,7 +170,7 @@ export const savingsArea: Area = {
             + 'The plan\'s loan paydowns are fixed expenses and come on top. When this month\'s transfers already posted, their balances are corrected by the difference. The set months are in get_budget_summary savingsMonthAdjustments.',
           shape: {
             month: month12.describe("'YYYY-MM' (month 01-12), the current month or later."),
-            amount: z.number().min(0).nullable().describe('Kr the transfers move that month (rounded to whole kr); null clears the adjustment.'),
+            amount: z.number().min(0).nullable().describe('kr the transfers move that month (rounded to whole kr); null clears the adjustment.'),
           },
           build: (blob, input) => setSavingsMonthOverride(blob, input, savingsMonth(blob)),
           example: { month: '2027-01', amount: 500 },
@@ -186,9 +186,11 @@ export const savingsArea: Area = {
               label: z.string().min(1).describe('What the money is for.'),
               amount: kr.describe('Amount set aside in kr.'),
               until: month12.optional().describe("'YYYY-MM': the last month it is held. After that it no longer counts."),
+              active: z.boolean().optional().describe('From the read (get_savings_and_goals bufferEarmarks); ignored.'),
             })).describe('The whole list.'),
           },
-          build: (blob, input) => setBufferEarmarks(blob, input),
+          // A row copied from the read keeps its active flag: it is derived, so it is not stored.
+          build: (blob, input) => setBufferEarmarks(blob, { earmarks: input.earmarks.map(({ active: _active, ...e }) => e) }),
           example: { earmarks: [{ label: 'Car repair', amount: 20000, until: '2027-03' }] },
         }),
       ],

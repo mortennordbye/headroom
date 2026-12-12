@@ -54,6 +54,11 @@ export interface Action {
   /** The nested object's name; omitted when the action takes no fields. */
   object?: string;
   shape?: Shape;
+  /**
+   * The object may be left out (the action then gets {}). Only for an action that
+   * runs without any field; every key of its shape must then be optional.
+   */
+  mayOmit?: boolean;
   guard?: Guard;
   /** One revision-checked write. */
   build?(blob: ExportPayload, input: Args): FieldChange[];

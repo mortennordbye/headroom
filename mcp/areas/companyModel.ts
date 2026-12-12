@@ -259,6 +259,7 @@ export const companyModelArea: Area = {
         action({
           name: 'quick_setup',
           object: 'quick_setup',
+          mayOmit: true,
           line: 'the page\'s quick setup ("Bruk svarene"): role groups (consultants, bench, leadership/HR/marketing), cost lines and your own share and rate from a few plain answers. Hours, target margin and mode are kept; the levers go to 0. '
             + 'When quick.edited is true (get_company_model), hand edits are replaced: ask the user first, then pass confirmReplace: true.',
           shape: quickSetupShape,
@@ -268,6 +269,7 @@ export const companyModelArea: Area = {
         action({
           name: 'calibrate',
           object: 'calibrate',
+          mayOmit: true,
           line: 'the accounts card\'s "Gjør modellen lik regnskapet": marks salary and typicalBillablePct as uncertain, then moves those two guesses so the model gives the revenue (less quick.answers.resaleSharePct) and operating result in the public annual accounts (Brønnøysund). '
             + 'A fitted dontKnow answer becomes uncertain. An estimate, not a proof: two unknowns fitted to two numbers always match. Stores model.accounts.fittedAt and fitMoves; a later change of the answers or groups drops them. '
             + 'Refused, nothing saved, with no quick setup, a hand-edited model, accounts not in NOK, or no solution.',
@@ -302,7 +304,7 @@ export const companyModelArea: Area = {
           update: { id: z.string().min(1).describe('For update only: the cost line\'s id (from get_company_model model.costs).'), ...companyCostLineFields },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => upsertCompanyCostLine(blob, input),
-          example: { create: { label: 'Travel', amount: 200000, per: 'company' }, update: { id: 'cc1', amount: 1600000 } },
+          example: { create: { label: 'Software', amount: 150000, per: 'company' }, update: { id: 'cc1', amount: 1600000 } },
         }),
       ],
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },

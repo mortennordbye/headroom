@@ -53,7 +53,8 @@ export const monthlyWorkArea: Area = {
             + 'post this month\'s automatic transfers and loan paydowns for every rule due for exactly one month; mark a portfolio posting for a gain review; remove a buffer builder that reached its target; save this month\'s net-worth and balance snapshots. '
             + 'A rule two months or more behind posts nothing and becomes a catch-up question (pendingQuestions.catchUps). Nothing posts while automation is off. A second run in a month changes nothing. dryRun true reports and writes nothing. '
             + 'Run it when the user asks, or when a write is refused because a posting is due.',
-          shape: { dryRun: z.boolean().optional().describe('True = report what would change, write nothing.') },
+          shape: { dryRun: z.boolean().optional().describe('true = report what would change, write nothing.') },
+          mayOmit: true,
           call: runMonth,
           example: { dryRun: true },
         }),
@@ -64,7 +65,7 @@ export const monthlyWorkArea: Area = {
             + 'Give ruleId for one question, or all: true for every waiting one. Needs action run first.',
           shape: {
             ruleId: z.string().min(1).optional().describe('RuleId from get_pending_questions catchUps.'),
-            all: z.boolean().optional().describe('True = answer every waiting catch-up question with the same choice.'),
+            all: z.boolean().optional().describe('true = answer every waiting catch-up question with the same choice.'),
             choice: z.enum(['all', 'one']).describe('"all" posts every due month, "one" posts one month and skips the rest.'),
           },
           call: (args) => runReport((blob) => {
@@ -79,9 +80,9 @@ export const monthlyWorkArea: Area = {
           line: 'after an automatic transfer into the fund portfolio the app asks for the real figures from the broker, because a deposit does not change the gain (get_pending_questions gainReview). '
             + 'Give both unrealizedGain and portfolio as the user reads them, or skip: true to keep the figures. Either way the question clears.',
           shape: {
-            unrealizedGain: z.number().optional().describe('Unrealized gain in kr; negative for a loss.'),
-            portfolio: z.number().min(0).optional().describe('Total portfolio value in kr.'),
-            skip: z.boolean().optional().describe('True = keep the figures, only clear the question.'),
+            unrealizedGain: z.number().optional().describe('Unrealized gain in kr; negative for a loss. Required with portfolio, unless skip is true.'),
+            portfolio: z.number().min(0).optional().describe('Total portfolio value in kr. Required with unrealizedGain, unless skip is true.'),
+            skip: z.boolean().optional().describe('true = keep the figures, only clear the question; then give neither figure.'),
           },
           build: (blob, input) => resolveGainReview(blob, input),
           example: { unrealizedGain: 120000, portfolio: 520000 },

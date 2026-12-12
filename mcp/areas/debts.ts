@@ -39,7 +39,7 @@ export const debtsArea: Area = {
           update: { id: z.string().min(1).describe('For update only: the debt\'s id (from get_debt_analysis or get_assets_and_debts debts).'), ...debtFields },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => upsertDebt(blob, input),
-          example: { create: { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }, update: { id: 'd2', balance: 35000 } },
+          example: { create: { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }, update: { id: 'd2', creditLimit: 50000 } },
         }),
       ],
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -51,7 +51,7 @@ export const debtsArea: Area = {
       line: 'a debt that is not the mortgage.',
       keys: { id: recordId },
       build: (blob, keys) => deleteDebt(blob, keys),
-      example: { id: 'd1' },
+      example: { id: 'd2' },
     }),
   ],
 };

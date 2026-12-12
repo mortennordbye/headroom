@@ -64,7 +64,7 @@ export const budgetArea: Area = {
           },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => (input.create ? addFixedExpense(blob, fieldsOf(input)) : updateFixedExpense(blob, fieldsOf(input))),
-          example: { create: { name: 'Gym', amount: 500, type: 'subscription', category: 'health' }, update: { id: 'f2', amount: 199 } },
+          example: { create: { name: 'Phone plan', amount: 350, type: 'subscription' }, update: { id: 'f4', amount: 450 } },
         }),
       ],
       actions: [
@@ -77,7 +77,7 @@ export const budgetArea: Area = {
             amount: kr.describe('Monthly budget in kr; 0 clears it.'),
           },
           build: (blob, input) => setCategoryBudget(blob, input),
-          example: { category: 'groceries', amount: 6500 },
+          example: { category: 'transport', amount: 1500 },
         }),
         action({
           name: 'set_month_income',
@@ -86,7 +86,7 @@ export const budgetArea: Area = {
           shape: {
             month: z.string().regex(/^\d{4}-\d{2}$/).describe("'YYYY-MM'."),
             amount: kr.optional().describe('Net income for the month in kr.'),
-            clear: z.boolean().optional().describe('True removes the override.'),
+            clear: z.boolean().optional().describe('true removes the override.'),
           },
           build: (blob, input) => setMonthlyIncome(blob, input),
           example: { month: '2027-01', amount: 62000 },
@@ -101,7 +101,7 @@ export const budgetArea: Area = {
       line: 'a recurring budget line; a loan link\'s stamp stays in assets.departedPaydowns.',
       keys: { id: recordId },
       build: (blob, keys) => deleteFixedExpense(blob, keys),
-      example: { id: 'f3' },
+      example: { id: 'f1' },
     }),
   ],
 };

@@ -65,7 +65,7 @@ export const transactionsArea: Area = {
           },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => (input.create ? addTransaction(blob, fieldsOf(input)) : updateTransaction(blob, fieldsOf(input))),
-          example: { create: { date: '2026-12-10', description: 'Bookshop', amount: 299, category: 'shopping' }, update: { id: 't2', category: 'groceries' } },
+          example: { create: { date: '2026-12-10', description: 'Bookshop', amount: 299, category: 'shopping' }, update: { id: 't3', category: 'shopping' } },
         }),
         recordKind({
           name: 'transaction_template',
@@ -106,7 +106,7 @@ export const transactionsArea: Area = {
           shape: {
             ids: z.array(z.string().min(1)).min(1).describe('The outlays\' ids.'),
             month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
-            clear: z.boolean().optional().describe('True = the outlays are open again.'),
+            clear: z.boolean().optional().describe('true = the outlays are open again.'),
           },
           build: (blob, input) => markOutlaysRefunded(blob, {
             ids: input.ids, month: input.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()), clear: input.clear,
@@ -125,7 +125,7 @@ export const transactionsArea: Area = {
             label: z.string().min(1).optional().describe('Required when type is "label".'),
           },
           build: (blob, input) => addRule(blob, { id: crypto.randomUUID(), ...input }),
-          example: { type: 'category', match: 'KIWI', category: 'groceries' },
+          example: { type: 'label', match: 'VIPPS', label: 'Vipps' },
         }),
       ],
       notes: 'Rule ids are in get_raw_data (categoryRules, labelRules, transferRules, outlayRules).',
@@ -156,7 +156,7 @@ export const transactionsArea: Area = {
       line: 'a category, label, transfer or outlay rule: type and id (from get_raw_data categoryRules, labelRules, transferRules, outlayRules).',
       keys: { type: ruleTypeEnum.describe('Kind rule: "category", "label", "transfer" or "outlay".'), id: recordId },
       build: (blob, keys) => deleteRule(blob, keys),
-      example: { type: 'category', id: 'cr1' },
+      example: { type: 'label', id: 'lr1' },
     }),
     deleteKind({
       name: 'transaction_template',

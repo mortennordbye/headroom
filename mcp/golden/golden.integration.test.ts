@@ -123,7 +123,6 @@ const TEXT_RENAMES: Record<string, string> = {
   setup_company_quick: 'edit_company_model action quick_setup',
   get_owned_companies: 'get_companies view structure',
   run_monthly_work: 'monthly_work action run',
-  answer_catch_up: 'monthly_work action answer_catch_up',
 };
 
 const adapt = (tool: string, args: Args) => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };

@@ -6,12 +6,14 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
 import { startData } from '../golden/cases';
+import { TASKS, type Call } from '../eval/tasks';
 import { companyContext } from '../derive';
 import { createPlanTransfers, setupCompanyQuick } from '../mutations';
 import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib/companyCost';
@@ -46,6 +48,20 @@ const ENTRIES: Record<string, string[]> = Object.fromEntries([
   ...AREA_TOOLS.map((t) => [t.name, t.kind === 'read' ? t.views.map((v) => v.name) : [...(t.kinds?.length ? ['create', 'update'] : []), ...(t.actions ?? []).map((a) => a.name)]]),
   [DELETE_TOOL, allDeletes(AREAS).map((d) => d.name)],
 ]);
+
+/** Every example call of the area files: each view, create, update, action and delete kind. */
+function allExamples(): [string, Record<string, unknown>][] {
+  const examples: [string, Record<string, unknown>][] = [];
+  for (const t of AREA_TOOLS) {
+    if (t.kind === 'read') for (const v of t.views) examples.push([t.name, { view: v.name, ...v.example }]);
+    else {
+      for (const k of t.kinds ?? []) examples.push([t.name, { action: 'create', [k.name]: k.example.create }], [t.name, { action: 'update', [k.name]: k.example.update }]);
+      for (const a of t.actions ?? []) examples.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
+    }
+  }
+  for (const d of allDeletes(AREAS)) examples.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
+  return examples;
+}
 
 let mcp: Client;
 let registered: string[];
@@ -119,15 +135,7 @@ describe('the area tools', () => {
   });
 
   it('every example parses against its tool', async () => {
-    const examples: [string, Record<string, unknown>][] = [];
-    for (const t of AREA_TOOLS) {
-      if (t.kind === 'read') for (const v of t.views) examples.push([t.name, { view: v.name, ...v.example }]);
-      else {
-        for (const k of t.kinds ?? []) examples.push([t.name, { action: 'create', [k.name]: k.example.create }], [t.name, { action: 'update', [k.name]: k.example.update }]);
-        for (const a of t.actions ?? []) examples.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
-      }
-    }
-    for (const d of allDeletes(AREAS)) examples.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
+    const examples = allExamples();
     for (const [tool, args] of examples) {
       blob = startData();
       const r = await call(tool, args);
@@ -254,7 +262,7 @@ describe('the superRefine on the top object', () => {
     expect(JSON.parse(model.text)).toHaveProperty('forYou');
   });
 
-  it('an action whose object has no required field may leave it out', async () => {
+  it('only an action marked mayOmit may leave its object out', async () => {
     blob = withoutModel(startData());
     const quick = await call('edit_company_model', { action: 'quick_setup' });
     expect(quick.isError, quick.text).toBe(false);
@@ -263,16 +271,90 @@ describe('the superRefine on the top object', () => {
     const fit = await call('edit_company_model', { action: 'calibrate' });
     expect(fit.isError, fit.text).toBe(false);
     expect(blob.companyModel?.accounts?.fittedAt).toEqual(expect.any(String));
-    // Every field of model_settings is optional too: the call passes the schema, and the write refuses an empty change, as before.
-    const empty = await call('edit_company_model', { action: 'update_model_settings' });
-    expect(empty.isError).toBe(true);
-    expect(empty.text).toMatch(/^Error: no company settings provided/);
+    blob = startData();
+    const month = await call('monthly_work', { action: 'run' });
+    expect(month.isError, month.text).toBe(false);
+    // All fields optional, but the write needs some: the object is required, so the description does not call it optional.
+    await refused('edit_company_model', { action: 'update_model_settings' }, /takes the object model_settings/);
+    await refused('edit_company_model', { action: 'update_employer_cost' }, /takes the object employer_cost/);
+    await refused('monthly_work', { action: 'resolve_gain_review' }, /takes the object gain_review/);
+    const described = AREA_TOOLS.flatMap((t) => (t.kind === 'write' ? (t.actions ?? []).map((a) => [a, listed.find((x) => x.name === t.name)!.description!] as const) : []));
+    for (const [a, text] of described) {
+      if (a.object) expect(text.includes(`- ${a.name} (${a.object}, may be left out)`), a.name).toBe(!!a.mayOmit);
+    }
   });
 
   it('shows the full inner schema of a nested object', () => {
     const t = listed.find((x) => x.name === 'edit_company_model_rows')!;
     const group = (t.inputSchema as { properties: Record<string, { properties?: Record<string, unknown> }> }).properties.company_group;
     expect(Object.keys(group.properties ?? {})).toEqual(expect.arrayContaining(['id', 'name', 'kind', 'count', 'avgGross']));
+  });
+});
+
+describe('rows a read returns are taken back by the write', () => {
+  it('get_savings_and_goals bufferEarmarks (with active) back into edit_savings action set_buffer_earmarks', async () => {
+    blob = startData();
+    const stored = [{ id: 'em-1', label: 'Holiday pay', amount: 10000, until: '2027-06' }, { id: 'em-2', label: 'Dentist', amount: 3000 }];
+    blob.assets.bufferEarmarks = structuredClone(stored);
+    const read = JSON.parse((await call('get_savings_and_goals', {})).text) as { bufferEarmarks: Record<string, unknown>[] };
+    expect(read.bufferEarmarks.every((e) => typeof e.active === 'boolean')).toBe(true);
+    const r = await call('edit_savings', { action: 'set_buffer_earmarks', buffer_earmarks: { earmarks: read.bufferEarmarks } });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.assets.bufferEarmarks).toEqual(stored);
+  });
+
+  it('get_company_model model.owners and model.salaryTarget back into edit_company_model action update_model_settings', async () => {
+    blob = startData();
+    blob.companyModel!.owners = [
+      { name: 'Demo Eier AS', pct: 60, kind: 'company', holdings: [{ name: 'Demo Søster AS', pct: 100 }] },
+      { name: 'Demo Person', pct: 40, kind: 'person' },
+    ];
+    blob.companyModel!.salaryTarget = { gross: 900000, monthsOnAssignment: 3, market: [{ label: 'Demo survey', value: 850000 }] };
+    const read = JSON.parse((await call('get_company_model', { view: 'model' })).text) as { model: Record<string, unknown> };
+    const r = await call('edit_company_model', { action: 'update_model_settings', model_settings: { owners: read.model.owners, salaryTarget: read.model.salaryTarget } });
+    expect(r.text).not.toMatch(/Input validation error/);
+  });
+
+  it('get_company_model model.groups and model.costs back into simulate view company', async () => {
+    blob = startData();
+    const read = JSON.parse((await call('get_company_model', { view: 'model' })).text) as { model: { groups: unknown[]; costs: unknown[] } };
+    expect(read.model.groups.length).toBeGreaterThan(0);
+    const r = await call('simulate', { view: 'company', groups: read.model.groups, costs: read.model.costs });
+    expect(r.isError, r.text).toBe(false);
+  });
+});
+
+describe('examples give away no eval answer', () => {
+  const oracleCalls = TASKS.flatMap((t) => t.oracle.filter((o): o is Call => typeof o !== 'function'));
+  const prompts = TASKS.flatMap((t) => (Array.isArray(t.prompt) ? t.prompt : [t.prompt]));
+  /** Names, labels and texts an example writes. */
+  const names = (v: unknown, out: string[] = []): string[] => {
+    if (Array.isArray(v)) v.forEach((x) => names(x, out));
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (['name', 'label', 'description', 'match'].includes(k) && typeof x === 'string') out.push(x);
+        else names(x, out);
+      }
+    }
+    return out;
+  };
+
+  it('no example (the descriptions\' included) is an oracle call, deletes the same record, or names a record from a prompt', () => {
+    const shown = listed.filter((t) => AREA_NAMES.includes(t.name))
+      .map((t) => [t.name, JSON.parse(/\nExample: (.*)$/.exec(t.description!)![1]) as Record<string, unknown>] as const);
+    const bad: string[] = [];
+    for (const [tool, args] of [...allExamples(), ...shown]) {
+      const at = `${tool} ${JSON.stringify(args)}`;
+      // A read view called with no argument has one possible call, so it tells nothing.
+      const bareRead = AREA_TOOLS.some((t) => t.name === tool && t.kind === 'read') && Object.keys(args).every((k) => k === 'view');
+      if (!bareRead && oracleCalls.some((o) => o.name === tool && isDeepStrictEqual(o.args ?? {}, args))) bad.push(`${at}: an oracle call`);
+      if (tool === DELETE_TOOL && oracleCalls.some((o) => o.name === DELETE_TOOL && o.args?.kind === args.kind && o.args?.id === args.id)) bad.push(`${at}: an oracle delete`);
+      for (const n of names(args)) {
+        const re = new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+        if (prompts.some((p) => re.test(p))) bad.push(`${at}: "${n}" is in an eval prompt`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });
 
@@ -286,8 +368,10 @@ describe('guards stay per action', () => {
     };
     // What some actions need to run: an untouched model; a quick setup with accounts; a gain review; plan-made transfers.
     const PREPARE: Record<string, (b: ExportPayload) => ExportPayload> = {
-      quick_setup: withoutModel, calibrate: withAccounts,
-      resolve_gain_review: withGainReview, sync_plan_amounts: withPlanTransfers, // monthly_work
+      'edit_company_model action quick_setup': withoutModel,
+      'edit_company_model action calibrate': withAccounts,
+      'monthly_work action resolve_gain_review': withGainReview,
+      'monthly_work action sync_plan_amounts': withPlanTransfers,
     };
     const calls: [string, Record<string, unknown>][] = [];
     for (const t of AREA_TOOLS) {
@@ -297,7 +381,7 @@ describe('guards stay per action', () => {
     }
     for (const d of allDeletes(AREAS)) calls.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
     for (const [tool, args] of calls) {
-      blob = waiting(PREPARE[String(args.action)]);
+      blob = waiting(PREPARE[`${tool} action ${String(args.action)}`]);
       const r = await call(tool, args);
       expect(r.isError, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(false);
     }
@@ -344,7 +428,11 @@ describe('names of tools, views and actions in mcp/', () => {
           // An action named like an old tool: fine next to its own tool, or where it is declared.
           const owners = entryOf.get(name) ?? [];
           const declared = file.startsWith(join(MCP_DIR, 'areas')) && /name: '$/.test(line.slice(0, m.index));
-          if (!declared && !owners.some((t) => new RegExp(`\\b${t}\\b`).test(line))) bad.push(`${at}: ${name} is not a tool`);
+          // Only as `<tool> action <name>` or `<tool> view <name>` (backticks allowed), or as a call in code:
+          // '<tool>' with action: '<name>' (or view:) on the same line.
+          const paired = owners.some((t) => new RegExp(`\\b${t}\`?\\s+(view|action)\\s+\`?${name}\\b`).test(line)
+            || (line.includes(`'${t}'`) && new RegExp(`\\b(view|action): '${name}'`).test(line)));
+          if (!declared && !paired) bad.push(`${at}: ${name} is not a tool`);
         }
         for (const m of line.matchAll(/\b(view|action|kind)\b[^a-z\n]{1,4}([a-z][a-z0-9_]*)/g)) {
           const before = line.slice(Math.max(0, m.index - 30), m.index);

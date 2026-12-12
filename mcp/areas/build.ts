@@ -70,8 +70,6 @@ function keysCheck(ctx: Ctx, v: Args, shape: Shape, what: string, selector: stri
   }
 }
 
-/** An object whose fields are all optional may be left out: the action then gets {}. */
-const objectOptional = (shape: Shape = {}) => Object.values(shape).every(isOptional);
 
 const pick = (v: Args, shape: Shape) => Object.fromEntries(Object.keys(shape).filter((k) => v[k] !== undefined).map((k) => [k, v[k]]));
 
@@ -137,7 +135,7 @@ function writeSchema(t: WriteTool) {
     for (const o of sent) {
       if (o !== a.object) ctx.addIssue({ code: 'custom', message: `action ${a.name} does not take ${o}${a.object ? `; it takes ${a.object}` : ''}`, path: [o] });
     }
-    if (a.object && v[a.object] === undefined && !objectOptional(a.shape)) ctx.addIssue({ code: 'custom', message: `action ${a.name} takes the object ${a.object}`, path: [a.object] });
+    if (a.object && v[a.object] === undefined && !a.mayOmit) ctx.addIssue({ code: 'custom', message: `action ${a.name} takes the object ${a.object}`, path: [a.object] });
   });
 }
 
@@ -209,7 +207,7 @@ export function describeTool(t: AreaTool, deletes: DeleteKind[] = []): string {
     lines.push(`- create (one of ${names}): add a record; no id, the result has the new one.`);
     lines.push(`- update (one of ${names}, with its id): only the given fields change.`);
   }
-  for (const a of t.actions ?? []) lines.push(`- ${a.name}${a.object ? ` (${a.object}${objectOptional(a.shape) ? ', may be left out' : ''})` : ''}: ${a.line}`);
+  for (const a of t.actions ?? []) lines.push(`- ${a.name}${a.object ? ` (${a.object}${a.mayOmit ? ', may be left out' : ''})` : ''}: ${a.line}`);
   if (kinds.length) {
     lines.push('Objects:');
     for (const k of kinds) lines.push(`- ${k.name}: ${k.line}`);
@@ -235,6 +233,9 @@ export function areaTools(areas: Area[]) {
   const tools = areas.flatMap((area) => area.tools.map((t) => {
     if (t.kind === 'write') {
       for (const a of t.actions ?? []) if (a.guard && a.call) throw new Error(`${t.name} ${a.name}: a guard wraps build, not call`);
+      for (const a of t.actions ?? []) {
+        if (a.mayOmit && !Object.values(a.shape ?? {}).every(isOptional)) throw new Error(`${t.name} ${a.name}: an object with a required key cannot be left out`);
+      }
     }
     return {
       name: t.name,
