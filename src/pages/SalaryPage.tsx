@@ -29,6 +29,7 @@ import {
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import {
   useFinance,
+  type Language,
   type SalaryEntry,
   type JobEntry,
   type BonusEntry,
@@ -429,12 +430,12 @@ const SalaryPage: React.FC = () => {
           setModal(prev => prev && { ...prev, error: t.salaryPage.errInvalidEndDate });
           return;
         }
-        if (!isNonNegativeNumber(vals.contractedHoursPerWeek)) {
+        if (!isNonNegativeNumber(vals.contractedHoursPerWeek, lang)) {
           setModal(prev => prev && { ...prev, error: t.salaryPage.errHoursPositive });
           return;
         }
         const onCallRaw = vals.onCallAnnual?.trim() ?? '';
-        const onCallNum = onCallRaw === '' ? null : parseLocaleNumber(onCallRaw);
+        const onCallNum = onCallRaw === '' ? null : parseLocaleNumber(onCallRaw, lang);
         if (onCallNum !== null && (isNaN(onCallNum) || onCallNum < 0)) {
           setModal(prev => prev && { ...prev, error: t.salaryPage.errOnCallPositive });
           return;
@@ -442,7 +443,7 @@ const SalaryPage: React.FC = () => {
         const initialSalaryRaw = vals.initialSalary?.trim() ?? '';
         let initialSalaryNum: number | null = null;
         if (!existing && initialSalaryRaw !== '') {
-          const parsed = parseLocaleNumber(initialSalaryRaw);
+          const parsed = parseLocaleNumber(initialSalaryRaw, lang);
           if (isNaN(parsed) || parsed <= 0) {
             setModal(prev => prev && { ...prev, error: t.salaryPage.errInitialSalaryPositive });
             return;
@@ -454,7 +455,7 @@ const SalaryPage: React.FC = () => {
           role: vals.role.trim(),
           startDate: vals.startDate,
           endDate: isValidYearMonth(vals.endDate) ? vals.endDate : null,
-          contractedHoursPerWeek: parseLocaleNumber(vals.contractedHoursPerWeek),
+          contractedHoursPerWeek: parseLocaleNumber(vals.contractedHoursPerWeek, lang),
           onCallAnnual: onCallNum,
         };
         if (existing) {
@@ -923,6 +924,7 @@ const SalaryPage: React.FC = () => {
         <NextReviewCard
           ctx={reviewContext}
           t={t}
+          lang={lang}
           formatCurrency={formatCurrency}
         />
       )}
@@ -1700,10 +1702,11 @@ interface NextReviewCtx {
 interface NextReviewCardProps {
   ctx: NextReviewCtx;
   t: Translations;
+  lang: Language;
   formatCurrency: (v: number) => string;
 }
 
-const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, formatCurrency }) => {
+const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCurrency }) => {
   const [mode, setMode] = useState<'kr' | 'pct'>('kr');
   const [draft, setDraft] = useState<string>('');
 
@@ -1713,7 +1716,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, formatCurrency 
   const refCpi = ctx.cpiSincePct ?? ctx.cpiRolling12Pct;
   const floor = refCpi != null ? base * (1 + refCpi / 100) : null;
 
-  const raw = parseLocaleNumber(draft);
+  const raw = parseLocaleNumber(draft, lang);
   const hasInput = draft.trim() !== '' && Number.isFinite(raw);
   let newSalary: number | null = null;
   let pct: number | null = null;

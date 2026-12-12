@@ -19,18 +19,18 @@ const lbl = 'block text-[11px] font-semibold uppercase tracking-[0.08em] text-[v
 const input = 'w-full bg-[var(--bg-raised)] border border-[var(--border)] rounded-[10px] px-3.5 py-3 text-[15px] font-mono tabular-nums text-[var(--text-1)] outline-none focus:border-[var(--forest)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--forest)_30%,transparent)] transition-colors';
 
 export default function BufferBuilderDialog({ recommendedMonthly, recommendedTarget, onClose }: Props) {
-  const { t, assets, savings, setSavings, formatCurrency } = useFinance();
+  const { t, lang, assets, savings, setSavings, formatCurrency } = useFinance();
   const currentBuffer = assets.bufferAccount;
 
   const [monthly, setMonthly] = useState(String(recommendedMonthly));
   const [target, setTarget] = useState(String(recommendedTarget));
   const [error, setError] = useState('');
 
-  const targetNum = parseLocaleNumber(target) || 0;
+  const targetNum = parseLocaleNumber(target, lang) || 0;
 
   const create = () => {
-    const amt = parseLocaleNumber(monthly);
-    const tgt = parseLocaleNumber(target);
+    const amt = parseLocaleNumber(monthly, lang);
+    const tgt = parseLocaleNumber(target, lang);
     if (!(amt > 0)) { setError(t.bufferBuilder.errorMonthly); return; }
     if (!(tgt > currentBuffer)) { setError(t.bufferBuilder.errorTarget); return; }
     setSavings([

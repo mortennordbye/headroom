@@ -28,11 +28,11 @@ describe('coerceNumber', () => {
     expect(coerceNumber({})).toBeUndefined();
   });
 
-  it('tolerates a thousands-space that parseLocaleNumber deliberately rejects', () => {
+  it('tolerates loose spaces that parseLocaleNumber deliberately rejects', () => {
     // Salvage grammar (stored/imported blobs) vs strict input grammar are
     // intentionally different — this documents that divergence.
-    expect(coerceNumber('12 000')).toBe(12000);
-    expect(parseLocaleNumber('12 000')).toBeNaN();
+    expect(coerceNumber('12 00')).toBe(1200);
+    expect(parseLocaleNumber('12 00')).toBeNaN();
   });
 });
 

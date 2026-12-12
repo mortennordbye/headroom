@@ -48,7 +48,7 @@ interface Props {
  */
 export default function RecordEventModal({ target, initialType, onClose, onNewJob }: Props) {
   const {
-    t, formatCurrency, jobs, salaries,
+    t, lang, formatCurrency, jobs, salaries,
     addSalary, updateSalary,
     addBonus, updateBonus,
     addOvertime, updateOvertime,
@@ -122,7 +122,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const prevGross = prior ? prior.grossAnnual : null;
   const hasPrev = prevGross != null;
   const effMode: SalaryEntryMode = hasPrev ? salaryMode : 'total';
-  const sAmt = parseLocaleNumber(salaryAmount);
+  const sAmt = parseLocaleNumber(salaryAmount, lang);
   const newGross = salaryAmount.trim() !== '' && Number.isFinite(sAmt)
     ? computeNewGross(effMode, sAmt, prevGross ?? 0) : null;
   const amountLabel = effMode === 'percent' ? t.salary.amountPercent
@@ -154,11 +154,11 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     } else if (entity === 'bonus') {
       const bd = normalizeMonthOrDay(bonusDate, 'day');
       if (bd === null || !isValidYearMonthDay(bd)) return setError(t.salaryPage.errInvalidDateDay);
-      if (!isNonNegativeNumber(bonusAmount)) return setError(t.salaryPage.errAmountPositive);
+      if (!isNonNegativeNumber(bonusAmount, lang)) return setError(t.salaryPage.errAmountPositive);
       const payload = {
         jobId: jobId || undefined,
         date: bd,
-        amount: parseLocaleNumber(bonusAmount),
+        amount: parseLocaleNumber(bonusAmount, lang),
         type: bonusType,
         includeInBudget: bonusInclude || undefined,
         notes: notes.trim() || undefined,
@@ -167,12 +167,12 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     } else if (entity === 'overtime') {
       const od = normalizeMonthOrDay(otDate, 'day');
       if (od === null || !isValidYearMonthDay(od)) return setError(t.salaryPage.errInvalidDateDay);
-      if (!isNonNegativeNumber(otHours) || !isNonNegativeNumber(otAmount)) return setError(t.salaryPage.errHoursAmountPositive);
+      if (!isNonNegativeNumber(otHours, lang) || !isNonNegativeNumber(otAmount, lang)) return setError(t.salaryPage.errHoursAmountPositive);
       const payload = {
         jobId: jobId || undefined,
         date: od,
-        hours: parseLocaleNumber(otHours),
-        amount: parseLocaleNumber(otAmount),
+        hours: parseLocaleNumber(otHours, lang),
+        amount: parseLocaleNumber(otAmount, lang),
         includeInBudget: otInclude || undefined,
         notes: notes.trim() || undefined,
       };
@@ -180,11 +180,11 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     } else {
       const hm = normalizeMonthOrDay(hoursMonth, 'month');
       if (hm === null || !isValidYearMonth(hm)) return setError(t.salaryPage.errInvalidMonth);
-      if (!isNonNegativeNumber(hoursValue)) return setError(t.salaryPage.errHoursPositiveShort);
+      if (!isNonNegativeNumber(hoursValue, lang)) return setError(t.salaryPage.errHoursPositiveShort);
       const payload = {
         jobId: jobId || undefined,
         periodMonth: hm,
-        actualHoursPerWeek: parseLocaleNumber(hoursValue),
+        actualHoursPerWeek: parseLocaleNumber(hoursValue, lang),
         notes: notes.trim() || undefined,
       };
       if (hTarget) updateHoursSnapshot(hTarget.id, payload); else addHoursSnapshot(payload);

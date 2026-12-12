@@ -80,6 +80,13 @@ describe('planOwnershipShare (committing the onboarding answer)', () => {
   const row = { id: 'coo-new', name: 'Medeier 1' };
   const old: CoOwner = { id: 'coo-1', name: 'Medeier 1', ownershipPct: 50, since: '2023-04' };
 
+  it('reads the share in the UI language', () => {
+    expect(planOwnershipShare('62,5', [old], M, row)).toEqual(planOwnershipShare('62.5', [old], M, row));
+    expect(planOwnershipShare('62.5', [old], M, row, undefined, 'en')).toEqual(planOwnershipShare('62,5', [old], M, row, undefined, 'nb'));
+    expect(planOwnershipShare('62,5', [old], M, row, undefined, 'en')).toEqual({ kind: 'none' });
+    expect(planOwnershipShare('62.5', [old], M, row, undefined, 'en').kind).toBe('write');
+  });
+
   it('does nothing for a partial or out-of-range draft', () => {
     for (const raw of ['', '1x', '-5', '150']) {
       expect(planOwnershipShare(raw, [old], M, row)).toEqual({ kind: 'none' });

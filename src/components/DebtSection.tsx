@@ -52,7 +52,7 @@ interface DebtSectionProps {
 }
 
 export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesProp, readOnly = false }: DebtSectionProps = {}) {
-  const { t, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched } = useFinance();
+  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched } = useFinance();
   const balanceAges = useBalanceAges();
   const debts = debtsProp ?? liveDebts;
   // What each debt is actually paid: its linked fixed expenses, never under the
@@ -75,7 +75,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
 
   const d = t.debt;
   const typeOptions = DEBT_TYPES.map(v => ({ value: v, label: d.types[v] }));
-  const parseNum = (s: string) => { const n = parseLocaleNumber(s); return isNaN(n) || n < 0 ? null : n; };
+  const parseNum = (s: string) => { const n = parseLocaleNumber(s, lang); return isNaN(n) || n < 0 ? null : n; };
 
   const revolvingOptions = [
     { value: 'no', label: d.revolvingNo },

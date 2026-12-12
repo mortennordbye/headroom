@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { parseLocaleNumber } from '../lib/validators';
+import { useFinance } from '../context/FinanceContext';
 import { FitText } from './ui/FitText';
 
 /** Small pieces shared by the company model's blocks. */
@@ -98,10 +99,11 @@ export function AddButton({ onClick, children }: { onClick: () => void; children
 /** Small inline number field with a local draft, committed on blur or Enter.
  *  `accept`, when given, rejects a value (the draft goes back to the stored one). */
 export function InlineNumber({ value, onCommit, suffix, ariaLabel, accept }: { value: number; onCommit: (v: number) => void; suffix: string; ariaLabel: string; accept?: (v: number) => boolean }) {
+  const { lang } = useFinance();
   const [draft, setDraft] = useState(String(value));
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setDraft(String(value)); }, [value]);
-  const commit = () => { const n = parseLocaleNumber(draft); if (Number.isFinite(n) && (!accept || accept(n))) onCommit(n); else setDraft(String(value)); };
+  const commit = () => { const n = parseLocaleNumber(draft, lang); if (Number.isFinite(n) && (!accept || accept(n))) onCommit(n); else setDraft(String(value)); };
   return (
     <span className="inline-flex items-center gap-1">
       <input

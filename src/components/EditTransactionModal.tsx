@@ -22,7 +22,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
   setUndo?: (undo: { message: string; onUndo: () => void } | null) => void;
 }) {
   const {
-    t, fixedExpenses, setFixedExpenses, dailyTransactions, setDailyTransactions,
+    t, lang, fixedExpenses, setFixedExpenses, dailyTransactions, setDailyTransactions,
     addCategoryRule, addLabelRule, transferRules, addTransferRule, removeTransferRule,
     outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, internalTransferIds,
   } = useFinance();
@@ -95,7 +95,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
   ];
 
   const onSave = (vals: Record<string, string>) => {
-    const newAmount = parseLocaleNumber(vals.amount);
+    const newAmount = parseLocaleNumber(vals.amount, lang);
     if (!vals.description.trim() || isNaN(newAmount) || newAmount < 0) {
       setError(!vals.description.trim() ? t.editDescription + t.validation.requiredSuffix : t.editAmount + t.validation.positiveAmountSuffix);
       return;

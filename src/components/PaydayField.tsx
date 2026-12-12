@@ -9,7 +9,7 @@ import { parseLocaleNumber } from '../lib/validators';
  * Salary card header. Reads/writes the single value in context.
  */
 export function PaydayField({ className = '' }: { className?: string }) {
-  const { payday, setPayday, t } = useFinance();
+  const { payday, setPayday, t, lang } = useFinance();
   const inputId = useId();
   const [draft, setDraft] = useState(payday >= 1 ? String(payday) : '');
   // Re-sync the editable draft when the committed value changes from outside.
@@ -17,7 +17,7 @@ export function PaydayField({ className = '' }: { className?: string }) {
   useEffect(() => { setDraft(payday >= 1 ? String(payday) : ''); }, [payday]);
 
   const commit = () => {
-    const n = parseLocaleNumber(draft);
+    const n = parseLocaleNumber(draft, lang);
     setPayday(Number.isFinite(n) && n >= 1 ? Math.min(31, Math.round(n)) : 0);
   };
 

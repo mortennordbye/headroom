@@ -122,6 +122,7 @@ const AssetPage: React.FC = () => {
     savingsAllocations,
     holdings,
     touched,
+    lang,
   } = useFinance();
   const reduced = useReducedMotion();
 
@@ -238,7 +239,7 @@ const AssetPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && (allowNegative || n >= 0)) updateAsset(key, n);
         closeModal();
       },
@@ -250,7 +251,7 @@ const AssetPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) updatePension(key, n);
         closeModal();
       },
@@ -267,7 +268,7 @@ const AssetPage: React.FC = () => {
       ],
       onSave: (vals) => {
         const name = vals.name.trim() || t.savings;
-        const parsed = parseLocaleNumber(vals.balance);
+        const parsed = parseLocaleNumber(vals.balance, lang);
         const balance = isNaN(parsed) || parsed < 0 ? 0 : parsed;
         if (acc) updateSavingsAccount(acc.id, { name, balance });
         else addSavingsAccount(name, balance);
@@ -288,7 +289,7 @@ const AssetPage: React.FC = () => {
       ],
       onSave: (vals) => {
         const label = vals.label.trim();
-        const amount = parsePositiveNumber(vals.amount);
+        const amount = parsePositiveNumber(vals.amount, lang);
         if (!label || amount === null) {
           setModal({ ...config, error: t.validation.fillAllFields });
           return;
@@ -326,7 +327,7 @@ const AssetPage: React.FC = () => {
       onSave: (vals) => {
         if (vals.value.trim() === '') setBsuTotalDeposited(undefined);
         else {
-          const n = parseLocaleNumber(vals.value);
+          const n = parseLocaleNumber(vals.value, lang);
           if (!isNaN(n) && n >= 0) setBsuTotalDeposited(n);
         }
         closeModal();
@@ -367,7 +368,7 @@ const AssetPage: React.FC = () => {
       title: label,
       fields: [{ key: 'rate', label: t.annualReturn, type: 'number', value: current.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.rate);
+        const n = parseLocaleNumber(vals.rate, lang);
         if (!isNaN(n) && n >= 0 && n <= 100) onCommit(n);
         closeModal();
       },
