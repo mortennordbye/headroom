@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.8](https://github.com/mortennordbye/headroom/compare/v3.55.7...v3.55.8) (2026-12-12)
+
+
+### Bug Fixes
+
+* merge unsaved edits with the server copy when a save gets a 409 ([#617](https://github.com/mortennordbye/headroom/issues/617)) ([919de96](https://github.com/mortennordbye/headroom/commit/919de96eae3552aea7721d697024bad907385b6e))
+
 ## [3.55.7](https://github.com/mortennordbye/headroom/compare/v3.55.6...v3.55.7) (2026-12-12)
 
 
