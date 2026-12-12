@@ -634,13 +634,16 @@ describe('merge on 409', () => {
     expect(latest!.dataMerged).toBeNull();
   });
 
-  it('a refused import is merged and still saved as an import', async () => {
+  it('a refused import is not merged: the server copy is taken and the notice shown', async () => {
     act(() => latest!.importAll({ payday: 21 }));
     remoteWrite({ savingsTargetPercent: 35 });
     await settle();
     await settle();
-    expect(posts.slice(0, 2).map((p) => [p.status, p.source])).toEqual([[409, 'import'], [200, 'import']]);
-    expect(server.blob.payday).toBe(21);
-    expect(server.blob.savingsTargetPercent).toBe(35);
+    expect(posts[0].status).toBe(409);
+    expect(server.blob.payday).toBe(1);
+    expect(latest!.payday).toBe(1);
+    expect(latest!.savingsTargetPercent).toBe(35);
+    expect(latest!.dataReloaded).toBe(true);
+    expect(latest!.dataMerged).toBeNull();
   });
 });

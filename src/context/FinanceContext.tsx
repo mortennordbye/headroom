@@ -2093,7 +2093,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const server = conflict.current;
           revRef.current = Number(conflict.currentRev ?? revRef.current);
           lastSyncedRef.current = stableStringify(server);
-          if (hasBase && !unchanged && mergesInRow.current < 3) {
+          // An import or restore is not merged: keeping server values would not
+          // restore. It is adopted as before, so the user can import again.
+          const importing = source === 'import' || saveSourceRef.current === 'import';
+          if (hasBase && !unchanged && !importing && mergesInRow.current < 3) {
             const first = mergesInRow.current === 0;
             mergesInRow.current += 1;
             const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server);
@@ -2106,9 +2109,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             pumpSaveRef.current();
             return;
           }
-          // No edits of ours to keep, no base to merge on, or three merges in a
-          // row did not save: adopt the server copy and say so.
+          // No edits of ours to keep, no base to merge on, an import, or three
+          // merges in a row did not save: adopt the server copy and say so.
           mergesInRow.current = 0;
+          saveSourceRef.current = 'ui';
           applyPayload(server, true);
           setDataMerged(null);
           setDataReloaded(true);
