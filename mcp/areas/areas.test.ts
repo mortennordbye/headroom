@@ -250,6 +250,31 @@ describe('the superRefine on the top object', () => {
     await refused(DELETE_TOOL, { kind: 'payslip', month: '2026-13' }, /month/);
   });
 
+  it('create takes every value its own shape takes, and update every value its shape takes, for every key in both shapes', async () => {
+    // Probe values: strings of many forms and lengths, dates, numbers, booleans, null, empty lists and objects.
+    const PROBES: unknown[] = [
+      '', 'x', 'x'.repeat(250), 'x'.repeat(1500), '2027-01', '2027-01-15', '0570', '8100',
+      -1, 0, 0.5, 1, 99, 101, 1_000_000, true, false, null, [], {},
+    ];
+    const bad: string[] = [];
+    for (const t of AREA_TOOLS) {
+      if (t.kind !== 'write') continue;
+      for (const k of t.kinds ?? []) {
+        for (const key of Object.keys(k.create).filter((x) => x in k.update)) {
+          for (const [action, shape, example] of [['create', k.create, k.example.create], ['update', k.update, k.example.update]] as const) {
+            for (const v of [...PROBES, (example as Record<string, unknown>)[key]]) {
+              if (v === undefined || !shape[key].safeParse(v).success) continue;
+              blob = startData();
+              const r = await call(t.name, { action, [k.name]: { ...example, [key]: v } });
+              if (/Input validation error/.test(r.text)) bad.push(`${t.name} ${action} ${k.name}.${key} = ${JSON.stringify(v).slice(0, 20)}`);
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('delete_record kind transaction: one id, or ids with confirm above 20', async () => {
     blob = startData();
     for (let i = 1; i <= 21; i++) blob.dailyTransactions.push({ id: `x${i}`, date: '2026-11-15', description: `Row ${i}`, amount: 10 * i, category: 'other', kind: 'expense' });
@@ -384,12 +409,12 @@ describe('rows the life-area reads return are taken back by the write', () => {
 describe('examples give away no eval answer', () => {
   const oracleCalls = TASKS.flatMap((t) => t.oracle.filter((o): o is Call => typeof o !== 'function'));
   const prompts = TASKS.flatMap((t) => (Array.isArray(t.prompt) ? t.prompt : [t.prompt]));
-  /** Names, labels and texts an example writes. */
+  /** Names, labels and other free text an example writes. */
   const names = (v: unknown, out: string[] = []): string[] => {
     if (Array.isArray(v)) v.forEach((x) => names(x, out));
     else if (v && typeof v === 'object') {
       for (const [k, x] of Object.entries(v)) {
-        if (['name', 'label', 'description', 'match'].includes(k) && typeof x === 'string') out.push(x);
+        if (['name', 'label', 'description', 'match', 'employer', 'role', 'address', 'ref', 'notes', 'accountLabel', 'text'].includes(k) && typeof x === 'string') out.push(x);
         else names(x, out);
       }
     }
