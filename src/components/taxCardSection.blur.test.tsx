@@ -76,6 +76,41 @@ describe('TaxCardSection: last year\'s card', () => {
     expect(ctx.setTaxCard).toHaveBeenCalledWith({ kind: 'table', table: '8130', period: 'month', year });
   });
 
+  // Every way the draft comes back without typing must forget the typing
+  // before it, or a later plain blur saves the card with this year.
+  const pick = (label: string) => act(() => {
+    const b = [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`no button "${label}"`);
+    b.click();
+  });
+
+  it('does not save it after the field was emptied and the mode switched away and back', () => {
+    type('');
+    blur();
+    pick(sp.taxCardPercent);
+    pick(sp.taxCardTable);
+    expect(field().value).toBe('8130');
+    blur();
+    expect(ctx.setTaxCard).not.toHaveBeenCalled();
+  });
+
+  it('does not save it after typing, then switching the mode away and back', () => {
+    type('8131');
+    pick(sp.taxCardPercent);
+    pick(sp.taxCardTable);
+    blur();
+    expect(ctx.setTaxCard).not.toHaveBeenCalled();
+  });
+
+  it('does not save it after typing, then the card changing elsewhere', () => {
+    type('8131');
+    ctx.taxCard = { kind: 'table', table: '8100', year: year - 1 };
+    act(() => root.render(<TaxCardSection />));
+    expect(field().value).toBe('8100');
+    blur();
+    expect(ctx.setTaxCard).not.toHaveBeenCalled();
+  });
+
   it('keeps it for this year on Enter', () => {
     act(() => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
     expect(ctx.setTaxCard).toHaveBeenCalledWith({ kind: 'table', table: '8130', period: 'month', year });

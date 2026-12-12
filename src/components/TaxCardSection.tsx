@@ -38,9 +38,15 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const [error, setError] = useState<string | null>(null);
   const storedPeriod: PayPeriod = taxCard?.kind === 'table' ? taxCard.period ?? 'month' : 'month';
   const [period, setPeriod] = useState<PayPeriod>(storedPeriod);
+  // Only a typed value or Enter saves the stored card again: a plain focus and
+  // blur would otherwise stamp last year's card with this year and hide the
+  // "enter this year's card" warning. Typing the same number, or Enter, is how
+  // the user keeps last year's card for this year. Every path that puts a
+  // draft back without typing clears it.
+  const typed = useRef(false);
   // Re-sync when the stored card changes from outside (load, import, undo).
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setMode(taxCard?.kind ?? 'none'); setDraft(draftFor(taxCard, locale)); setPeriod(storedPeriod); setError(null); }, [taxCard, locale, storedPeriod]);
+  useEffect(() => { typed.current = false; setMode(taxCard?.kind ?? 'none'); setDraft(draftFor(taxCard, locale)); setPeriod(storedPeriod); setError(null); }, [taxCard, locale, storedPeriod]);
 
   const changePeriod = (p: PayPeriod) => {
     setPeriod(p);
@@ -52,19 +58,15 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const changeMode = (m: Mode) => {
     if (m === mode) return;
     setMode(m);
+    typed.current = false;
     setDraft(m === taxCard?.kind ? draftFor(taxCard, locale) : '');
     setError(null);
     if (m === 'none') setTaxCard(null);
   };
 
-  // Only a typed value or Enter saves the stored card again: a plain focus and
-  // blur would otherwise stamp last year's card with this year and hide the
-  // "enter this year's card" warning. Typing the same number, or Enter, is how
-  // the user keeps last year's card for this year.
-  const typed = useRef(false);
   const commit = (confirm = false) => {
     // An emptied field (mid-retype) saves nothing; "none" is how a card is removed.
-    if (draft.trim() === '') { setError(null); return; }
+    if (draft.trim() === '') { typed.current = false; setError(null); return; }
     if (!confirm && !typed.current && mode === taxCard?.kind && draft === draftFor(taxCard, locale)) { setError(null); return; }
     typed.current = false;
     if (mode === 'table') {
