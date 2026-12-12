@@ -45,6 +45,8 @@ export interface Trial {
    */
   harnessError: string | null;
   mcpCalls: string[];
+  /** Each MCP call in order: its arguments, and the error text when the call failed. */
+  toolLog: { name: string; input: unknown; error?: string }[];
   toolSearchCalls: number;
   toolErrors: number;
   usage: Usage;
@@ -174,6 +176,23 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
     const toolErrors = events
       .filter((e) => e.type === 'user' && Array.isArray(e.message?.content))
       .flatMap((e) => (e.message!.content as { type: string; is_error?: boolean }[]).filter((c) => c.type === 'tool_result' && c.is_error)).length;
+    // The arguments of each MCP call and, for a failed one, the start of its
+    // error text, so a failure in the results can be read without a transcript.
+    type Use = { type: string; id?: string; name?: string; input?: unknown };
+    type Res = { type: string; tool_use_id?: string; is_error?: boolean; content?: string | { type: string; text?: string }[] };
+    const errors = new Map<string, string>();
+    for (const e of events) {
+      if (e.type !== 'user' || !Array.isArray(e.message?.content)) continue;
+      for (const c of e.message.content as Res[]) {
+        if (c.type !== 'tool_result' || !c.is_error || !c.tool_use_id) continue;
+        const text = typeof c.content === 'string' ? c.content : (c.content ?? []).map((x) => x.text ?? '').join(' ');
+        errors.set(c.tool_use_id, text.slice(0, 400));
+      }
+    }
+    const toolLog = events
+      .filter((e) => e.type === 'assistant' && Array.isArray(e.message?.content))
+      .flatMap((e) => (e.message!.content as Use[]).filter((c) => c.type === 'tool_use' && c.name?.startsWith('mcp__headroom__')))
+      .map((c) => ({ name: c.name!.replace('mcp__headroom__', ''), input: c.input, ...(errors.has(c.id ?? '') ? { error: errors.get(c.id!) } : {}) }));
     const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     for (const r of results) {
       usage.input += r.usage?.input_tokens ?? 0;
@@ -183,7 +202,8 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
     }
     const answer = results.at(-1)?.result ?? '';
     const denials = results.flatMap((r) => r.permission_denials ?? []);
-    const rateLimited = /rate.?limit|429|overloaded/i.test(answer + stderr) && results.some((r) => r.is_error);
+    // A plan usage limit ends the run with a normal-looking answer, so it is matched on its text too.
+    const rateLimited = (/rate.?limit|429|overloaded/i.test(answer + stderr) && results.some((r) => r.is_error)) || /hit your .{0,20}limit|usage limit/i.test(answer);
     const harnessError =
       isolationProblem(events.find((e) => e.type === 'system' && e.subtype === 'init')) ||
       (denials.length ? `permission denials: ${JSON.stringify(denials)}` : null) ||
@@ -209,6 +229,7 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
       why,
       harnessError,
       mcpCalls: calls.filter((c) => c.startsWith('mcp__headroom__')).map((c) => c.replace('mcp__headroom__', '')),
+      toolLog,
       toolSearchCalls: calls.filter((c) => c === 'ToolSearch').length,
       toolErrors,
       usage,
@@ -302,7 +323,7 @@ async function main() {
         // A crash in one run is recorded, and the others go on.
         tr = {
           task: t.id, arm, run: r + 1, pass: false, why: null, harnessError: `harness crash: ${(e as Error).message}`,
-          mcpCalls: [], toolSearchCalls: 0, toolErrors: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 0, durationMs: 0, answer: '',
+          mcpCalls: [], toolLog: [], toolSearchCalls: 0, toolErrors: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 0, durationMs: 0, answer: '',
         };
       }
       console.log(`${tr.harnessError ? 'ERR ' : tr.pass ? 'pass' : 'FAIL'} ${tr.task.padEnd(4)} ${arm.padEnd(8)} calls=${tr.mcpCalls.length} search=${tr.toolSearchCalls} ${tr.harnessError ?? tr.why ?? ''}`);
