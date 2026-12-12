@@ -20,6 +20,6 @@ for (const route of ROUTES) {
 
 test('sends an unknown path to the dashboard', async ({ page }) => {
   await page.goto('/no-such-page');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL((url) => url.pathname === '/');
   await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
 });
