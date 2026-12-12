@@ -297,6 +297,7 @@ Only change the port binding to `0.0.0.0` (all interfaces) if you understand tha
 - Any other host name is refused with status `421` while the password is off. To use one, add it to `ALLOWED_HOSTS` (see [Configuration](#configuration)), for example `ALLOWED_HOSTS=finance.example.com`.
 - While the [password](#optional-password) is on and `ALLOWED_HOSTS` is not set, every host name is served, so an instance behind a reverse proxy with a password keeps working with no new settings. Turning the password off from such a host name is refused until that name is in `ALLOWED_HOSTS`, so you can't lock yourself out.
 - **Upgrade note:** an instance reached by a host name with the password off and no `ALLOWED_HOSTS` now gets `421` until you set `ALLOWED_HOSTS` to that name and restart. The `421` answer says which name to add.
+- **Upgrade note:** `POST /api/bank/sync` now needs an `X-Headroom-Source` header (any value). A cron job that calls it with `curl` needs `-H 'X-Headroom-Source: cron'`, or it gets `403`.
 - When `ALLOWED_HOSTS` is set, only the loopback names, IP addresses and the names in the list are served, with or without the password. The desktop app sets it to `127.0.0.1`.
 
 ### Optional password
