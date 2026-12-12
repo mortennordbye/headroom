@@ -67,6 +67,7 @@ const blur = (el: HTMLInputElement) => act(() => { el.focus(); el.blur(); });
 
 beforeEach(() => {
   ctx.savingsAllocations = [{ id: 'r-1', percent: 40, destinationKind: 'bufferAccount' }];
+  ctx.savings = [LIVE];
   ctx.viewSavings = [LIVE];
   ctx.updateSavingsAllocation.mockReset();
   ctx.setSavings.mockReset();
@@ -156,5 +157,17 @@ describe('SavingsAllocationPanel: number fields', () => {
     type(pct, 'abc');
     act(() => { pct.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(ctx.updateSavingsAllocation).not.toHaveBeenCalled();
+  });
+
+  // A field that unmounts with a typed figure saves it. When the row went away
+  // because another client or MCP deleted it, that save must not bring it back.
+  it('does not bring back a saving deleted elsewhere while its field had a typed figure', () => {
+    const [kr] = fields(sa.amountLabel);
+    type(kr, '2500');
+    ctx.savings = [];
+    ctx.viewSavings = [];
+    act(() => root.render(<SavingsAllocationPanel />));
+    expect(fields(sa.amountLabel)).toHaveLength(0);
+    expect(ctx.setSavings).not.toHaveBeenCalled();
   });
 });

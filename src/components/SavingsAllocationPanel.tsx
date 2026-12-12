@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { ChevronDown, Plus, RefreshCw, Trash2, Wand2 } from 'lucide-react';
-import { useFinance, type AllocationDestinationKind, type Saving } from '../context/FinanceContext';
+import { useFinance, type AllocationDestinationKind, type Saving, type SavingMode } from '../context/FinanceContext';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -113,8 +113,25 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   const storedSaving = (id: string) => savings.find(x => x.id === id);
   const storedRow = (id: string) => savingsAllocations.find(a => a.id === id);
 
+  // The latest committed lists. A field that unmounts with a typed figure
+  // saves it after the commit that removed it (see DraftNumberInput), so it
+  // must patch these, not the lists of the render it was last drawn in: those
+  // would bring back a row deleted elsewhere or undo a mode changed elsewhere.
+  const latest = useRef({ savings, savingsAllocations });
+  useLayoutEffect(() => { latest.current = { savings, savingsAllocations }; });
+
   const patchSaving = (id: string, patch: Partial<Saving>) =>
-    setSavings(savings.map(sv => (sv.id === id ? { ...sv, ...patch } : sv)));
+    setSavings(latest.current.savings.map(sv => (sv.id === id ? { ...sv, ...patch } : sv)));
+  // A typed figure lands only on the row it was typed for, still in the mode
+  // it was typed in; a row deleted or switched meanwhile is left alone.
+  const saveSavingField = (id: string, mode: SavingMode, patch: Partial<Saving>) => {
+    const sv = latest.current.savings.find(x => x.id === id);
+    if (sv && (sv.mode ?? 'amount') === mode) patchSaving(id, patch);
+  };
+  const saveRowField = (id: string, mode: 'percent' | 'amount', patch: { percent: number } | { amount: number }) => {
+    const row = latest.current.savingsAllocations.find(a => a.id === id);
+    if (row && (row.mode ?? 'percent') === mode) updateSavingsAllocation(id, patch);
+  };
 
   const labelFor = (row: AllocationRow) =>
     options.find(o => o.v === destinationKey(row))?.l ?? sa.targetMissing;
@@ -255,7 +272,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   baseline={storedSaving(sv.id)?.percent ?? null}
                   allow={nonNegative}
                   aria-label={sa.percentLabel}
-                  onCommit={v => patchSaving(sv.id, { percent: v })}
+                  onCommit={v => saveSavingField(sv.id, 'percent', { percent: v })}
                 />
               ) : (
                 <DraftNumberInput
@@ -264,7 +281,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   baseline={storedSaving(sv.id)?.amount ?? null}
                   allow={nonNegative}
                   aria-label={sa.amountLabel}
-                  onCommit={v => patchSaving(sv.id, { amount: v })}
+                  onCommit={v => saveSavingField(sv.id, 'amount', { amount: v })}
                 />
               )}
               <SavingsModeToggle
@@ -331,7 +348,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   baseline={storedRow(row.id)?.amount ?? null}
                   allow={nonNegative}
                   aria-label={sa.amountLabel}
-                  onCommit={v => updateSavingsAllocation(row.id, { amount: v })}
+                  onCommit={v => saveRowField(row.id, 'amount', { amount: v })}
                 />
               ) : (
                 <DraftNumberInput
@@ -340,7 +357,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   baseline={storedRow(row.id)?.percent ?? null}
                   allow={nonNegative}
                   aria-label={sa.percentLabel}
-                  onCommit={v => updateSavingsAllocation(row.id, { percent: v })}
+                  onCommit={v => saveRowField(row.id, 'percent', { percent: v })}
                 />
               )}
               {/* Percent tracks income once activated; kr stays put; rest absorbs
