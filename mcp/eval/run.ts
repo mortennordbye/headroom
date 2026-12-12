@@ -205,8 +205,11 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
     }
     const answer = results.at(-1)?.result ?? '';
     const denials = results.flatMap((r) => r.permission_denials ?? []);
-    // A plan usage limit ends the run with a normal-looking answer, so it is matched on its text too.
-    const rateLimited = (/rate.?limit|429|overloaded/i.test(answer + stderr) && results.some((r) => r.is_error)) || /hit your .{0,20}limit|usage limit/i.test(answer);
+    // A plan usage limit ends the run with a normal-looking answer, so it is matched on
+    // the CLI's own line ("You've hit your 5-hour limit · resets 3pm (...)"), never on
+    // free answer text such as "you would hit your credit card limit".
+    const usageLimit = /^You['’]ve hit your [\w -]{0,20}limit · resets\b/.test(answer.trim());
+    const rateLimited = (/rate.?limit|429|overloaded/i.test(answer + stderr) && results.some((r) => r.is_error)) || usageLimit;
     const harnessError =
       isolationProblem(events.find((e) => e.type === 'system' && e.subtype === 'init')) ||
       (denials.length ? `permission denials: ${JSON.stringify(denials)}` : null) ||
