@@ -1,4 +1,4 @@
-// import_holdings and get_holdings through the real server and the real MCP
+// import_data action holdings and get_assets view holdings through the real server and the real MCP
 // protocol, against a throwaway DATA_DIR (never live data). Made-up Nordnet
 // exports in the parser's test layout; no real figures.
 
@@ -95,10 +95,10 @@ afterAll(async () => {
 
 beforeEach(() => store(fullFixture()));
 
-describe('import_holdings through the real server', () => {
+describe('import_data action holdings through the real server', () => {
   it('dryRun returns the review and saves nothing', async () => {
     const before = await getBlob();
-    const r = await call('import_holdings', { files: [FUNDS], dryRun: true });
+    const r = await call('import_data', { action: 'holdings', holdings: { files: [FUNDS], dryRun: true } });
     expect(r.isError).toBe(false);
     expect(r.json()).toMatchObject({
       dryRun: true,
@@ -112,9 +112,9 @@ describe('import_holdings through the real server', () => {
     expect((await getBlob()).rev).toBe(before.rev);
   });
 
-  it('an import writes holdings, flows and the portfolio; get_holdings reads them; undo_change reverts it', async () => {
+  it('an import writes holdings, flows and the portfolio; get_assets view holdings reads them; undo action undo reverts it', async () => {
     const before = (await getBlob()).blob;
-    const r = await call('import_holdings', { files: [FUNDS, TX] });
+    const r = await call('import_data', { action: 'holdings', holdings: { files: [FUNDS, TX] } });
     expect(r.isError).toBe(false);
     const { rev } = r.json<{ rev: number }>();
     const after = (await getBlob()).blob;
@@ -122,12 +122,12 @@ describe('import_holdings through the real server', () => {
     expect(after.holdings!.flows!['11112222']).toMatchObject({ from: '2020-01-10', to: '2021-03-02' });
     expect({ ...after, holdings: undefined, assets: before.assets }).toEqual({ ...before, holdings: undefined });
 
-    const h = (await call('get_holdings')).json<{ accounts: { id: string }[]; flows: { accountId: string; netDeposits: number }[]; portfolioFlows: { netDeposits: number } }>();
+    const h = (await call('get_assets', { view: 'holdings' })).json<{ accounts: { id: string }[]; flows: { accountId: string; netDeposits: number }[]; portfolioFlows: { netDeposits: number } }>();
     expect(h.accounts.map((a) => a.id)).toEqual(['11112222']);
     expect(h.flows).toEqual([expect.objectContaining({ accountId: '11112222', netDeposits: 180000 })]);
     expect(h.portfolioFlows).toMatchObject({ netDeposits: 180000 });
 
-    expect((await call('undo_change', { rev })).isError).toBe(false);
+    expect((await call('undo', { action: 'undo', revision: { rev } })).isError).toBe(false);
     expect((await getBlob()).blob).toEqual(before);
   });
 
@@ -135,20 +135,20 @@ describe('import_holdings through the real server', () => {
     const b = fullFixture();
     b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -1);
     await store(b);
-    const dry = await call('import_holdings', { files: [FUNDS], dryRun: true });
+    const dry = await call('import_data', { action: 'holdings', holdings: { files: [FUNDS], dryRun: true } });
     expect(dry.json<{ refused: string }>().refused).toMatch(/monthly_work action run/);
-    const r = await call('import_holdings', { files: [FUNDS] });
+    const r = await call('import_data', { action: 'holdings', holdings: { files: [FUNDS] } });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/portfolio can only change once this month's automatic postings are done/);
-    expect((await call('import_holdings', { files: [TX] })).isError).toBe(false);
+    expect((await call('import_data', { action: 'holdings', holdings: { files: [TX] } })).isError).toBe(false);
   });
 
   it('refuses other formats and oversized text cleanly, saving nothing', async () => {
     const before = await getBlob();
-    const bad = await call('import_holdings', { files: [{ fileName: 'export_konto-1.csv', text: 'Dato;Beløp\n2026-01-01;5' }] });
+    const bad = await call('import_data', { action: 'holdings', holdings: { files: [{ fileName: 'export_konto-1.csv', text: 'Dato;Beløp\n2026-01-01;5' }] } });
     expect(bad).toMatchObject({ isError: true });
     expect(bad.text).toMatch(/is not a Nordnet/);
-    const big = await call('import_holdings', { files: [{ fileName: 'x_konto-1.csv', text: 'x'.repeat(2 * 1024 * 1024 + 1) }] });
+    const big = await call('import_data', { action: 'holdings', holdings: { files: [{ fileName: 'x_konto-1.csv', text: 'x'.repeat(2 * 1024 * 1024 + 1) }] } });
     expect(big.isError).toBe(true);
     expect((await getBlob()).rev).toBe(before.rev);
   });

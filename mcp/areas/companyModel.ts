@@ -194,7 +194,7 @@ export const companyModelArea: Area = {
       name: 'get_company_model',
       title: 'Company model and employer cost',
       about: 'Company model and employer cost (the employer-cost page): what the user costs, break-even and target hourly rates, the fair salary, and the company model\'s groups, cost lines, results and ranges.',
-      purpose: 'the company model (Avansert) and the employer cost and billing (Enkel).',
+      purpose: 'company model, employer cost',
       defaultView: 'model',
       views: [
         view({
@@ -237,7 +237,7 @@ export const companyModelArea: Area = {
       name: 'edit_company_model',
       title: 'Change the company model and employer-cost settings',
       about: 'Change the company model and employer-cost settings (the employer-cost page): model settings, cost and billing settings, the quick setup ("Hurtigoppsett") and the fit to the public accounts.',
-      purpose: 'model settings, employer-cost settings, quick setup, fit to the accounts.',
+      purpose: 'model settings, employer cost, quick setup, calibration',
       actions: [
         action({
           name: 'update_model_settings',
@@ -286,7 +286,7 @@ export const companyModelArea: Area = {
       name: 'edit_company_model_rows',
       title: 'Change company model groups and cost lines',
       about: 'Change the company model\'s rows: add or change a role group (company_group) or a cost line (company_cost_line).',
-      purpose: 'the company model\'s role groups and cost lines.',
+      purpose: 'groups, cost lines',
       kinds: [
         recordKind({
           name: 'company_group',

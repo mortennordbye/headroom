@@ -17,7 +17,7 @@ import { freePort } from './freePort';
 
 let PORT: number;
 let BASE: string;
-const MARKET_TOOLS = ['import_listings', 'import_sales', 'get_home_valuation'];
+const MARKET_TOOLS = ['import_market_data', 'get_home_valuation'];
 
 let proc: ChildProcess;
 let mcp: Client;
@@ -137,8 +137,8 @@ describe('market data opt-in', () => {
     const sales = [3_800_000, 4_000_000, 4_200_000, 4_400_000].map((soldPrice, i) => ({
       address: `Testveien 3${'ABCE'[i]}`, postnr: '0570', bra: 40, soldPrice, soldOn: '2026-03-01',
     }));
-    expect((await call('import_sales', { sales })).json()).toEqual({ added: 4, duplicates: 0 });
-    expect((await call('import_sales', { sales })).json()).toEqual({ added: 0, duplicates: 4 });
+    expect((await call('import_market_data', { action: 'sales', sales: { sales } })).json()).toEqual({ added: 4, duplicates: 0 });
+    expect((await call('import_market_data', { action: 'sales', sales: { sales } })).json()).toEqual({ added: 0, duplicates: 4 });
     const v = (await call('get_home_valuation')).json<{ confidence: { level: string } }>();
     // Flat index (no adjustment), same date and size (equal weights): the
     // weighted 25/50/75 of 95–110k/m² × 40 m².
@@ -151,13 +151,13 @@ describe('market data opt-in', () => {
 
   it('imports listings and reports asking-price changes between snapshots', async () => {
     const ad = { url: 'https://example.com/ad/1', address: 'Annengata 2', postnr: '0570', bra: 60, askingPrice: 5_000_000 };
-    expect((await call('import_listings', { listings: [ad], seenOn: '2026-09-28' })).json()).toMatchObject({ added: 1 });
-    const second = (await call('import_listings', { listings: [{ ...ad, askingPrice: 4_800_000 }], seenOn: '2026-10-25' })).json<{ priceChanges: unknown }>();
+    expect((await call('import_market_data', { action: 'listings', listings: { listings: [ad], seenOn: '2026-09-28' } })).json()).toMatchObject({ added: 1 });
+    const second = (await call('import_market_data', { action: 'listings', listings: { listings: [{ ...ad, askingPrice: 4_800_000 }], seenOn: '2026-10-25' } })).json<{ priceChanges: unknown }>();
     expect(second.priceChanges).toEqual([{ url: ad.url, from: 5_000_000, to: 4_800_000 }]);
   });
 
   it('rejects fields outside the allowlist', async () => {
-    const r = await call('import_listings', { listings: [{ url: 'https://example.com/ad/2', description: 'Lys og fin' }] });
+    const r = await call('import_market_data', { action: 'listings', listings: { listings: [{ url: 'https://example.com/ad/2', description: 'Lys og fin' }] } });
     expect(r.isError).toBe(true);
     const res = await fetch(`${BASE}/api/market/listings`, {
       method: 'POST',
@@ -175,7 +175,7 @@ describe('market data opt-in', () => {
       body: JSON.stringify({ seenOn: '2099-01-01', listings: [{ url: 'https://example.com/ad/3' }] }),
     });
     expect(res.status).toBe(400);
-    expect((await call('import_listings', { seenOn: '2099-01-01', listings: [{ url: 'https://example.com/ad/3' }] })).isError).toBe(true);
+    expect((await call('import_market_data', { action: 'listings', listings: { seenOn: '2099-01-01', listings: [{ url: 'https://example.com/ad/3' }] } })).isError).toBe(true);
   });
 
   it('turning it off with wipe deletes the data and hides the tools again', async () => {

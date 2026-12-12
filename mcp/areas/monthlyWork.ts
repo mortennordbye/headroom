@@ -44,7 +44,7 @@ export const monthlyWorkArea: Area = {
       name: 'monthly_work',
       title: 'Monthly work, its questions and the savings plan buttons',
       about: 'Monthly work (månedlig arbeid): the work the app does when it is opened (bank-row categories, this month\'s automatic transfers and loan paydowns, snapshots), the catch-up and portfolio gain-review questions, and the savings plan\'s transfers.',
-      purpose: 'run the monthly work, answer its catch-up and gain-review questions, create or sync the savings plan\'s transfers.',
+      purpose: 'run the month, answer its questions, savings plan buttons',
       actions: [
         action({
           name: 'run',
@@ -61,10 +61,10 @@ export const monthlyWorkArea: Area = {
         action({
           name: 'answer_catch_up',
           object: 'catch_up',
-          line: 'answer a transfer or loan paydown two months or more behind (get_pending_questions catchUps), as the app\'s prompt does: choice "all" posts every due month, "one" posts one month and skips the rest; either way the rule is then up to date. '
+          line: 'answer a transfer or loan paydown two months or more behind (get_overview view questions catchUps), as the app\'s prompt does: choice "all" posts every due month, "one" posts one month and skips the rest; either way the rule is then up to date. '
             + 'Give ruleId for one question, or all: true for every waiting one. Needs action run first.',
           shape: {
-            ruleId: z.string().min(1).optional().describe('RuleId from get_pending_questions catchUps.'),
+            ruleId: z.string().min(1).optional().describe('RuleId from get_overview view questions catchUps.'),
             all: z.boolean().optional().describe('true = answer every waiting catch-up question with the same choice.'),
             choice: z.enum(['all', 'one']).describe('"all" posts every due month, "one" posts one month and skips the rest.'),
           },
@@ -77,7 +77,7 @@ export const monthlyWorkArea: Area = {
         action({
           name: 'resolve_gain_review',
           object: 'gain_review',
-          line: 'after an automatic transfer into the fund portfolio the app asks for the real figures from the broker, because a deposit does not change the gain (get_pending_questions gainReview). '
+          line: 'after an automatic transfer into the fund portfolio the app asks for the real figures from the broker, because a deposit does not change the gain (get_overview view questions gainReview). '
             + 'Give both unrealizedGain and portfolio as the user reads them, or skip: true to keep the figures. Either way the question clears.',
           shape: {
             unrealizedGain: z.number().optional().describe('Unrealized gain in kr; negative for a loss. Required with portfolio, unless skip is true.'),

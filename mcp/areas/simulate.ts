@@ -25,7 +25,7 @@ export const simulateArea: Area = {
       name: 'simulate',
       title: 'What-if and company simulation',
       about: 'What-if scenarios and simulation, nothing saved: pay extra on the mortgage or invest it, pay extra on one debt, or try changes to the company model.',
-      purpose: 'what-if for mortgage prepayment and extra debt payments, and company model simulation (saves nothing).',
+      purpose: 'what-if for mortgage, debt and company; saves nothing',
       views: [
         view({
           name: 'what_if',
@@ -35,7 +35,7 @@ export const simulateArea: Area = {
             extraMonthly: z.number().min(0).describe('Extra kr/month to apply in the scenario. simulate view what_if needs it.'),
             years: z.number().min(1).optional().describe('simulate view what_if, prepay_vs_invest: horizon in years; defaults to the saved Forecast horizon (else 15).'),
             investReturnPct: z.number().optional().describe('simulate view what_if, prepay_vs_invest: expected annual investment return %; defaults to the saved Forecast return (else the app growth assumption).'),
-            debtId: z.string().optional().describe('simulate view what_if, extra_debt_payment: the id of the debt (see get_debt_analysis).'),
+            debtId: z.string().optional().describe('simulate view what_if, extra_debt_payment: the id of the debt (see get_debts).'),
           },
           run: async ({ mode, extraMonthly, years, investReturnPct, debtId }) => {
             const { blob } = await getData();

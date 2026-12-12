@@ -1,20 +1,27 @@
-// Formue: today's balances and the balance history (the history manager).
-// Thin wrappers over mcp/mutations.ts.
+// Formue: every balance with its id, the growth projection and the imported
+// holdings; today's balances and the balance history (the history manager).
+// Thin wrappers over mcp/derive.ts, mcp/deriveExtra.ts, mcp/holdings.ts and
+// mcp/mutations.ts.
 
 import { z } from 'zod';
 import { osloMonthKey } from '../../src/lib/date';
+import { getData } from '../client';
+import { assetsAndDebts } from '../derive';
+import { assetProjection } from '../deriveExtra';
+import { holdingsView } from '../holdings';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
 import { updateAsset, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
-import { action, confirmKey, deleteKind, recordMonth, type Area } from './types';
+import { jsonResult } from '../util';
+import { action, confirmKey, deleteKind, recordMonth, view, type Area } from './types';
 
 const kr = z.number().min(0);
 const month12 = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const historyBalance = z.number().describe('kr');
 
-/** A balance row of a past month, as get_assets_and_debts history lists it (the name is the read's, not stored). */
+/** A balance row of a past month, as get_assets view summary history lists it (the name is the read's, not stored). */
 const historyRow = (what: string) => z.strictObject({
   id: z.string().min(1).describe(`The ${what}'s id that month.`),
-  name: z.string().optional().describe('From the read (get_assets_and_debts history); ignored.'),
+  name: z.string().optional().describe('From the read (get_assets view summary history); ignored.'),
   balance: z.number().describe('kr'),
 });
 const withoutName = (rows: { id: string; balance: number; name?: string }[] | undefined) => rows?.map(({ name: _name, ...r }) => r);
@@ -23,11 +30,50 @@ export const assetsArea: Area = {
   name: 'Formue',
   tools: [
     {
+      kind: 'read',
+      name: 'get_assets',
+      title: 'Assets and debts with ids, projection and holdings',
+      about: 'Assets (Formue): every balance and record with its id (accounts, debts, savings transfers, the savings plan, fixed expenses), the recorded history per month, the growth projection, and the imported broker holdings. '
+        + 'Net worth at a glance is get_overview.',
+      purpose: 'balances with ids, history, projection, holdings',
+      views: [
+        view({
+          name: 'summary',
+          line: 'every balance with its id: assets (savings accounts included), equity breakdown, debts, mortgage and loan settings, savingsTransfers, savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, lastPostedMonth), '
+            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance), the wealth-tax estimate and the last 12 snapshots\' net worth. '
+            + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
+            + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
+            + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
+          args: {},
+          run: async () => jsonResult(assetsAndDebts((await getData()).blob)),
+          example: {},
+        }),
+        view({
+          name: 'projection',
+          line: 'the Assets page\'s growth projection, one row a year from this year: stocks (net of latent tax, plus the planned yearly saving), crypto, cash (savings accounts, BSU, buffer), homeEquity (the user\'s share, the mortgage amortised), non-mortgage debt, wealthTax and total (assets less all debt), '
+            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used (the Assets page settings), annualSavings the yearly saving added to stocks. get_forecast is the separate salary-driven forecast.',
+          args: { years: z.number().int().min(1).max(40).optional().describe('Years ahead; defaults to 15, as the page.') },
+          run: async ({ years }) => jsonResult(assetProjection((await getData()).blob, years)),
+          example: { years: 10 },
+        }),
+        view({
+          name: 'holdings',
+          line: 'the broker holdings from the last import (Assets page «Beholdning»): every account with id, type (e.g. Aksjesparekonto), target (portfolio, pkb, ips, otp), positions and totals; netDepositsFromProvider (an aksjesparekonto\'s net deposits as the provider sent them, or null); '
+            + '`flows` per account from imported transactions (period, deposits, withdrawals, net deposits, dividends); `portfolioFlows`, the holdings card\'s tiles over the portfolio accounts with transactions; returnSinceStart, the import history and the figures the last import wrote (`applied`, `appliedAt`). '
+            + 'Every value is as of the import, not a live price. Null when nothing was imported.',
+          args: {},
+          run: async () => jsonResult(holdingsView((await getData()).blob)),
+          example: {},
+        }),
+      ],
+      hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    {
       kind: 'write',
       name: 'edit_assets',
       title: 'Change balances and past months of the balance history',
       about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account) and past months of the balance history.',
-      purpose: 'today\'s balances (portfolio, BSU, home value, mortgage balance, crypto, buffer), past months of the balance history.',
+      purpose: 'today\'s balances, past months',
       actions: [
         action({
           name: 'update_balances',
@@ -61,7 +107,7 @@ export const assetsArea: Area = {
           name: 'set_history_month',
           object: 'history_month',
           line: 'store the balances of one past month, as the history manager\'s month editor ("add" on a missing month, "edit" on a recorded one). It starts from the month\'s own record, else the nearest recorded month (older first), else today\'s balances; the given fields replace those values. '
-            + 'Give only month to backfill a missing month with those values. The month is stored as entered by hand (source "manual"); only months before this month (this month is recorded from today\'s balances). Every month, with its account and debt ids: get_assets_and_debts history.',
+            + 'Give only month to backfill a missing month with those values. The month is stored as entered by hand (source "manual"); only months before this month (this month is recorded from today\'s balances). Every month, with its account and debt ids: get_assets view summary history.',
           shape: {
             month: month12.describe("The month 'YYYY-MM', before this month."),
             portfolio: historyBalance.optional(),
@@ -74,7 +120,7 @@ export const assetsArea: Area = {
             ipsBalance: historyBalance.optional(),
             pkbBalance: historyBalance.optional().describe('Pensjonskapitalbevis, kr.'),
             savingsAccounts: z.array(historyRow('savings account')).optional()
-              .describe('Balances of that month\'s savings accounts by id (the ids that month has; see get_assets_and_debts history).'),
+              .describe('Balances of that month\'s savings accounts by id (the ids that month has; see get_assets view summary history).'),
             debts: z.array(historyRow('debt')).optional()
               .describe('Balances of that month\'s debts by id (the ids that month has).'),
             assumptions: z.strictObject({

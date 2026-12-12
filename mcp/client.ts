@@ -157,7 +157,7 @@ export interface HistoryEntry {
   label: string | null;
   /** Top-level keys the revision changed (null on revisions before change tracking). */
   keys: string[] | null;
-  /** Whether undo_change can revert it on its own (the state before it is still kept). */
+  /** Whether undo action undo can revert it on its own (the state before it is still kept). */
   undoable: boolean;
 }
 
@@ -232,7 +232,7 @@ export async function undoRevision(
   if (res.status === 409 && body.conflicts) {
     throw new Error(
       `cannot undo revision ${rev}: changed again since (${body.conflicts.join(', ')}). ` +
-        'Undo the later revisions first, or use restore_revision.',
+        'Undo the later revisions first, or use undo action restore.',
     );
   }
   if (!res.ok) throw new Error(body.error ?? `undo of revision ${rev} failed (${res.status})`);

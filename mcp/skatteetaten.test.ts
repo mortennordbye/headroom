@@ -26,7 +26,7 @@ const file = (over: Record<string, unknown> = {}) => JSON.stringify({
 
 const imported = (b: ExportPayload, text = file()) => applySkatteetatenImport(b, prepareSkatteetatenImport(b, text));
 
-describe('import_skatteetaten: dry run', () => {
+describe('import_data action skatteetaten: dry run', () => {
   it('reviews new, changed and unchanged months, the tax card, settlements and forecast', () => {
     const b = fullFixture();
     b.payslips = { ...b.payslips, '2026-05': { gross: 78000, tax: 26000, net: 52000, base: 78000 } };
@@ -53,7 +53,7 @@ describe('import_skatteetaten: dry run', () => {
   });
 });
 
-describe('import_skatteetaten: what the app writes', () => {
+describe('import_data action skatteetaten: what the app writes', () => {
   it('writes payslips, tax card and skatteetaten; everything else stays, budget income too', () => {
     const before = fullFixture();
     const b = fullFixture();
@@ -115,7 +115,7 @@ describe('import_skatteetaten: what the app writes', () => {
 });
 
 describe('read tools', () => {
-  it('get_year_review: taxSettlement for an imported year, null otherwise', () => {
+  it('get_history view year_review: taxSettlement for an imported year, null otherwise', () => {
     const b = fullFixture();
     expect(derive.yearReviewSummary(b, 2026, '2026-06').taxSettlement).toBeNull();
     imported(b);
@@ -123,7 +123,7 @@ describe('read tools', () => {
     expect(taxSettlementFor(b, 2026)).toBeNull();
   });
 
-  it('get_salary_and_tax: forecast and import date, null without an import', () => {
+  it('get_income view summary: forecast and import date, null without an import', () => {
     const b = fullFixture();
     expect(derive.salaryAndTax(b, '2026-06')).toMatchObject({ skatteetatenPrognosis: null, skatteetatenImportedAt: null });
     imported(b);

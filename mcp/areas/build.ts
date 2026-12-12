@@ -3,8 +3,9 @@
 // on the view or action, the description, the hints, and delete_record from
 // every area's delete kinds. Also the server instructions.
 
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { run } from '../tools/write';
 import { errorResult } from '../util';
 import type { Area, AreaTool, DeleteKind, Hints, ReadTool, Shape, SingleWriteTool, ToolResult, WriteTool } from './types';
@@ -100,11 +101,15 @@ async function guarded(f: () => Promise<ToolResult>): Promise<ToolResult> {
 
 // ── Read tools ───────────────────────────────────────────────────────────────
 
+/** The default view: the old tool's of the same name, or the only one. */
+const defaultViewOf = (t: ReadTool) => t.defaultView ?? (t.views.length === 1 ? t.views[0].name : undefined);
+
 function readSchema(t: ReadTool) {
   const names = t.views.map((v) => v.name);
-  const viewField = t.defaultView
-    ? enumOf(names).default(t.defaultView).describe(`The view; default ${t.defaultView}.`)
-    : enumOf(names).describe('The view.');
+  const def = defaultViewOf(t);
+  const viewField = names.length === 1
+    ? enumOf(names).default(names[0]).describe('Leave out: this tool has one view.')
+    : def ? enumOf(names).default(def).describe(`The view; default ${def}.`) : enumOf(names).describe('The view.');
   return z.strictObject({ view: viewField, ...flat(t.name, t.views.map((v) => v.args)) }).superRefine((v: Args, ctx) => {
     const view = t.views.find((x) => x.name === v.view);
     if (view) keysCheck(ctx, v, view.args, `view ${view.name}`, 'view');
@@ -113,7 +118,7 @@ function readSchema(t: ReadTool) {
 
 function readHandler(t: ReadTool) {
   return (args: Args) => {
-    const view = t.views.find((x) => x.name === (args.view ?? t.defaultView))!;
+    const view = t.views.find((x) => x.name === (args.view ?? defaultViewOf(t)))!;
     return guarded(() => view.run(pick(args, view.args)));
   };
 }
@@ -129,7 +134,16 @@ function writeSchema(t: WriteTool) {
   const names = [...(kinds.length ? [CREATE, UPDATE] : []), ...actions.map((a) => a.name)];
   const shape: Shape = { action: enumOf(names).describe('What to do; each action takes its own nested object (see the description).') };
   for (const k of kinds) shape[k.name] = nested(merged(k.create, k.update)).optional().describe(k.line);
-  for (const a of actions) if (a.object) shape[a.object] = nested(a.shape ?? {}).optional().describe(`For action ${a.name}: ${a.line}`);
+  for (const a of actions) {
+    if (!a.object) continue;
+    // Two actions may share an object (undo and restore both take revision): then it is one schema.
+    const sharing = actions.filter((x) => x.object === a.object);
+    if (sharing.some((x) => !isDeepStrictEqual(z.toJSONSchema(z.strictObject(x.shape ?? {})), z.toJSONSchema(z.strictObject(a.shape ?? {}))))) {
+      throw new Error(`${t.name}: actions ${sharing.map((x) => x.name).join(', ')} share the object ${a.object} with different fields`);
+    }
+    shape[a.object] = nested(a.shape ?? {}).optional()
+      .describe(sharing.length > 1 ? `For action ${sharing.map((x) => x.name).join(' or ')}.` : `For action ${a.name}: ${a.line}`);
+  }
   const objects = Object.keys(shape).filter((k) => k !== 'action');
   return z.strictObject(shape).superRefine((v: Args, ctx) => {
     const sent = objects.filter((o) => v[o] !== undefined);
@@ -185,7 +199,8 @@ const singleSchema = (t: SingleWriteTool) => z.strictObject(t.shape);
 function singleHandler(t: SingleWriteTool) {
   return (args: Args): Promise<ToolResult> => {
     const input = singleSchema(t).parse(args);
-    return run((blob) => t.build(blob, input));
+    if (t.call) return guarded(() => t.call!(input));
+    return run((blob) => t.build!(blob, input));
   };
 }
 
@@ -211,27 +226,36 @@ function deleteDescription(kinds: DeleteKind[]): string {
     `Delete by kind: ${kinds.map((k) => k.name.replace(/_/g, ' ')).join(', ')}. Each kind deletes one record unless its line says more. One tool for every delete, so one permission rule covers them all.`,
     'kind, with the keys it takes (? = optional); a key the kind does not take is refused:',
     ...kinds.map((k) => `- ${k.name} (${keyList(k)}): ${k.line}`),
-    'Ids come from the area\'s read tool. Every delete returns rev; undo_change with that rev brings the record back.',
+    'Ids come from the area\'s read tool. Every delete returns rev; undo action undo with that rev brings the record back.',
     `Example: ${JSON.stringify({ kind: kinds[0].name, ...kinds[0].example })}`,
   ].join('\n');
 }
 
 // ── Descriptions ─────────────────────────────────────────────────────────────
 
-const UNDO_LINE = 'Every write returns rev; undo_change with that rev reverts it.';
+const UNDO_LINE = 'Every write returns rev; undo action undo with that rev reverts it.';
 
 export function describeTool(t: AreaTool, deletes: DeleteKind[] = []): string {
   const lines = [t.about];
+  const undoLine = t.undoLine ?? UNDO_LINE;
   if (t.kind === 'single') {
     if (t.notes) lines.push(t.notes);
-    lines.push(UNDO_LINE, `Example: ${JSON.stringify(t.example)}`);
+    if (undoLine) lines.push(undoLine);
+    lines.push(`Example: ${JSON.stringify(t.example)}`);
     return lines.join('\n');
   }
   if (t.kind === 'read') {
-    lines.push(t.defaultView ? `view (default ${t.defaultView}):` : 'view:');
+    const first = t.views[0];
+    if (t.views.length === 1) {
+      lines.push(first.line);
+      if (t.notes) lines.push(t.notes);
+      lines.push(`Example: ${JSON.stringify(first.example)}`);
+      return lines.join('\n');
+    }
+    const def = defaultViewOf(t);
+    lines.push(def ? `view (default ${def}):` : 'view:');
     for (const v of t.views) lines.push(`- ${v.name}: ${v.line}`);
     if (t.notes) lines.push(t.notes);
-    const first = t.views[0];
     lines.push(`Example: ${JSON.stringify({ view: first.name, ...first.example })}`);
     return lines.join('\n');
   }
@@ -249,8 +273,8 @@ export function describeTool(t: AreaTool, deletes: DeleteKind[] = []): string {
   }
   if (t.notes) lines.push(t.notes);
   const ours = deletes.filter((d) => kinds.some((k) => k.name === d.name) || (t.actions ?? []).some((a) => a.object === d.name));
-  if (ours.length) lines.push(`Delete with ${DELETE_TOOL} (kind ${ours.map((d) => d.name).join(', ')}). ${UNDO_LINE}`);
-  else lines.push(UNDO_LINE);
+  if (ours.length) lines.push(`Delete with ${DELETE_TOOL} (kind ${ours.map((d) => d.name).join(', ')}).${undoLine ? ` ${undoLine}` : ''}`);
+  else if (undoLine) lines.push(undoLine);
   const example = kinds.length
     ? { action: CREATE, [kinds[0].name]: kinds[0].example.create }
     : { action: t.actions![0].name, ...(t.actions![0].object ? { [t.actions![0].object]: t.actions![0].example } : {}) };
@@ -272,13 +296,20 @@ export function areaTools(areas: Area[]) {
         if (a.mayOmit && !Object.values(a.shape ?? {}).every(isOptional)) throw new Error(`${t.name} ${a.name}: an object with a required key cannot be left out`);
       }
     }
+    if (t.kind === 'single' && !t.build === !t.call) throw new Error(`${t.name}: a one-action tool has build or call, not both or neither`);
+    const meta = {
+      ...(t.alwaysLoad ? { 'anthropic/alwaysLoad': true } : {}),
+      ...(t.requiresUserInteraction ? { 'anthropic/requiresUserInteraction': true } : {}),
+    };
     return {
       name: t.name,
+      optIn: t.optIn,
       config: {
         title: t.title,
         description: describeTool(t, area.deletes),
         inputSchema: t.kind === 'read' ? readSchema(t) : t.kind === 'single' ? singleSchema(t) : writeSchema(t),
         annotations: { title: t.title, ...t.hints },
+        ...(Object.keys(meta).length ? { _meta: meta } : {}),
       },
       handler: t.kind === 'read' ? readHandler(t) : t.kind === 'single' ? singleHandler(t) : writeHandler(t),
     };
@@ -286,36 +317,45 @@ export function areaTools(areas: Area[]) {
   if (deletes.length) {
     tools.push({
       name: DELETE_TOOL,
+      optIn: undefined,
       config: {
         title: 'Delete a record',
         description: deleteDescription(deletes),
         inputSchema: deleteSchema(deletes),
         annotations: { title: 'Delete a record', ...DELETE_HINTS },
       },
-      handler: (args: Args) => {
+      handler: async (args: Args) => {
         const kind = deletes.find((k) => k.name === args.kind)!;
         const keys = pick(args, kind.keys);
-        return run((blob) => kind.build(blob, keys));
+        let prepared: unknown;
+        try {
+          prepared = await kind.prepare?.(keys);
+        } catch (e) {
+          return errorResult(String((e as Error).message));
+        }
+        return run((blob) => kind.build(blob, keys, prepared));
       },
     });
   }
   return tools;
 }
 
-export function registerAreaTools(server: McpServer, areas: Area[]) {
+/** Registers every area tool; returns the opt-in tools (market data), which the caller hides until the user turns them on. */
+export function registerAreaTools(server: McpServer, areas: Area[]): RegisteredTool[] {
+  const optIn: RegisteredTool[] = [];
   for (const t of areaTools(areas)) {
-    server.registerTool(t.name, t.config, (args: Args) => t.handler(args));
+    const registered = server.registerTool(t.name, t.config, (args: Args) => t.handler(args));
+    if (t.optIn) optIn.push(registered);
   }
+  return optIn;
 }
 
-/** The server instructions: which tool covers which area, then the rules for every tool. */
+/** The server instructions: which tools cover which area (one line each), then the rules for every tool. */
 export function serverInstructions(areas: Area[], rest: string[]): string {
-  const deletes = allDeletes(areas);
   return [
-    'Headroom: one person\'s finances in the Headroom app (Norwegian rules, amounts in kr).',
-    'Area tools: read with get_*, change with edit_*; each tool lists its views or actions.',
-    ...areas.flatMap((a) => a.tools.map((t) => `- ${t.name}: ${t.purpose}`)),
-    ...(deletes.length ? [`- ${DELETE_TOOL}: deletes by kind (${deletes.map((d) => d.name).join(', ')}); a kind deletes one record unless it says more.`] : []),
+    'Headroom: one person\'s finances in the Headroom app (Norwegian rules, amounts in kr). The tools by area (the app\'s page), each with what it covers:',
+    ...areas.map((a) => `- ${a.name}: ${a.tools.map((t) => `${t.name} (${t.purpose})`).join(', ')}`),
+    `- Every delete: ${DELETE_TOOL}, by kind (its description lists the kinds and their keys).`,
     ...rest,
   ].join('\n');
 }

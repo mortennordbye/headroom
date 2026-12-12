@@ -1,6 +1,6 @@
-// Transaksjoner: transactions, the transaction log's bulk category, refunded
-// outlays, rules and the add-transaction dialog's templates. Thin wrappers over
-// mcp/mutations.ts and mcp/restMutations.ts.
+// Transaksjoner: search transactions, and the transaction log's bulk category,
+// refunded outlays, rules and the add-transaction dialog's templates. Thin
+// wrappers over mcp/derive.ts, mcp/mutations.ts and mcp/restMutations.ts.
 
 import { z } from 'zod';
 import {
@@ -13,8 +13,11 @@ import {
 import { CATEGORY_KEYS } from '../../src/lib/categories';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
+import { getData } from '../client';
+import { queryTransactions } from '../derive';
+import { jsonResult } from '../util';
 import { categoryEnum } from './budget';
-import { action, confirmKey, deleteKind, fieldsOf, recordId, recordKind, type Area } from './types';
+import { action, confirmKey, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
 
 const kindEnum = z.enum(['expense', 'income']);
 const segmentEnum = z.enum(TRANSACTION_SEGMENTS as unknown as [TransactionSegment, ...TransactionSegment[]]);
@@ -31,16 +34,71 @@ const segmentHelp =
   'How the row counts: "transfer" = a move between your own accounts (not spending, not income), "oneOff" = spending outside the normal month (expenses only), "outlay" = paid for the employer and paid back (on an expense: an outlay, open until edit_transactions action mark_refunded; on income: the refund of one). Outlays count as neither spending nor income. "notTransfer" = ordinary spending or income that the transfer matcher or a transfer rule would net out; the other leg of a matched pair counts again too, unless it is marked "transfer". Absent = ordinary.';
 
 const templateDescription = z.string().min(1).max(200);
+const monthOrDay = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/);
 
 export const transactionsArea: Area = {
   name: 'Transaksjoner',
   tools: [
     {
+      kind: 'read',
+      name: 'query_transactions',
+      title: 'Search transactions, templates and rules',
+      about: 'Search transactions (Transaksjoner), newest first, with totals; the add-transaction dialog\'s saved templates; and the category, label, transfer and outlay rules, with their ids.',
+      purpose: 'search transactions, templates, rules',
+      defaultView: 'transactions',
+      views: [
+        view({
+          name: 'transactions',
+          line: 'the transactions that match every filter given (all optional). Amounts are positive; direction is `kind` (rows categorised income count as income). Totals and per-category sums cover every match, not only the returned rows. '
+            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false.',
+          args: {
+            from: monthOrDay.optional().describe("Inclusive start, 'YYYY-MM' or 'YYYY-MM-DD'."),
+            to: monthOrDay.optional().describe("Inclusive end, 'YYYY-MM' or 'YYYY-MM-DD'."),
+            category: z.enum(CATEGORY_KEYS as [string, ...string[]]).optional(),
+            text: z.string().optional().describe('Case-insensitive match on description or merchant.'),
+            minAmount: z.number().optional(),
+            maxAmount: z.number().optional(),
+            kind: kindEnum.optional(),
+            excludeTransfers: z.boolean().optional().describe('Default true: hides own-account transfers, and outlays for the employer and their refunds. false shows every row.'),
+            limit: z.number().int().min(1).max(1000).optional().describe('Rows to return (default 100).'),
+          },
+          run: async (q) => jsonResult(queryTransactions((await getData()).blob, q)),
+          example: { from: '2026-11', category: 'transport' },
+        }),
+        view({
+          name: 'templates',
+          line: 'the add-transaction dialog\'s saved templates («Lagrede maler»): id, description, amount and category.',
+          args: {},
+          run: async () => jsonResult({ templates: (await getData()).blob.recurringTemplates ?? [] }),
+          example: {},
+        }),
+        view({
+          name: 'rules',
+          line: 'every rule on transaction text, one row each: type ("category", "label", "transfer" or "outlay"), id, match, and category or label. delete_record kind rule takes its type and id.',
+          args: {},
+          run: async () => {
+            const { blob } = await getData();
+            return jsonResult({
+              rules: [
+                ...(blob.categoryRules ?? []).map((r) => ({ type: 'category', ...r })),
+                ...(blob.labelRules ?? []).map((r) => ({ type: 'label', ...r })),
+                ...(blob.transferRules ?? []).map((r) => ({ type: 'transfer', ...r })),
+                ...(blob.outlayRules ?? []).map((r) => ({ type: 'outlay', ...r })),
+              ],
+            });
+          },
+          example: {},
+        }),
+      ],
+      alwaysLoad: true,
+      hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    {
       kind: 'write',
       name: 'edit_transactions',
       title: 'Change transactions, rules and templates',
       about: 'Change transactions (Transaksjoner): add or change a transaction, set the category of many, mark outlays refunded, add a category, label, transfer or outlay rule, and the add-transaction dialog\'s templates.',
-      purpose: 'transactions, bulk category, refunded outlays, transaction rules, transaction templates.',
+      purpose: 'transactions, categories, refunds, rules, templates',
       kinds: [
         recordKind({
           name: 'transaction',
@@ -69,14 +127,14 @@ export const transactionsArea: Area = {
         }),
         recordKind({
           name: 'transaction_template',
-          line: 'a saved template of the add-transaction dialog («Lagre som mal»; ids from list_transaction_templates). On create: description and amount. Category is not "income"; on update null removes it.',
+          line: 'a saved template of the add-transaction dialog («Lagre som mal»; ids from query_transactions view templates). On create: description and amount. Category is not "income"; on update null removes it.',
           create: {
             description: templateDescription.describe('Required on create.'),
             amount: kr.describe('kr. Required on create.'),
             category: spendCategoryEnum.optional().describe('Not "income". On update null removes it.'),
           },
           update: {
-            id: z.string().min(1).describe('For update only: the template\'s id (from list_transaction_templates).'),
+            id: z.string().min(1).describe('For update only: the template\'s id (from query_transactions view templates).'),
             description: templateDescription.optional().describe('Required on create.'),
             amount: kr.optional().describe('kr. Required on create.'),
             category: spendCategoryEnum.nullable().optional().describe('Not "income". On update null removes it.'),
@@ -101,7 +159,7 @@ export const transactionsArea: Area = {
         action({
           name: 'mark_refunded',
           object: 'refund',
-          line: 'mark outlays (segment "outlay", money out) refunded by the employer, or with clear: true open again. ids from get_spending_analysis openOutlays, or query_transactions with excludeTransfers=false. '
+          line: 'mark outlays (segment "outlay", money out) refunded by the employer, or with clear: true open again. ids from get_budget view spending openOutlays, or query_transactions with excludeTransfers=false. '
             + 'The refund counts in month (default: the month of the last payday, since the refund came with that salary); when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it.',
           shape: {
             ids: z.array(z.string().min(1)).min(1).describe('The outlays\' ids.'),
@@ -128,7 +186,7 @@ export const transactionsArea: Area = {
           example: { type: 'label', match: 'VIPPS', label: 'Vipps' },
         }),
       ],
-      notes: 'Rule ids are in get_raw_data (categoryRules, labelRules, transferRules, outlayRules).',
+      notes: 'Rule ids are in query_transactions view rules.',
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
   ],
@@ -153,7 +211,7 @@ export const transactionsArea: Area = {
     }),
     deleteKind({
       name: 'rule',
-      line: 'a category, label, transfer or outlay rule: type and id (from get_raw_data categoryRules, labelRules, transferRules, outlayRules).',
+      line: 'a category, label, transfer or outlay rule: type and id (from query_transactions view rules).',
       keys: { type: ruleTypeEnum.describe('Kind rule: "category", "label", "transfer" or "outlay".'), id: recordId },
       build: (blob, keys) => deleteRule(blob, keys),
       example: { type: 'label', id: 'lr1' },

@@ -34,7 +34,7 @@ function importInto(blob: ExportPayload, args: HoldingsImportArgs, date = DATE) 
   return applyPreparedImport(blob, prev, imp, plan, date);
 }
 
-describe('import_holdings: what the app writes', () => {
+describe('import_data action holdings: what the app writes', () => {
   it('a new account goes to the portfolio; only holdings and assets change', () => {
     const before = fullFixture();
     const b = fullFixture();
@@ -100,7 +100,7 @@ describe('import_holdings: what the app writes', () => {
   });
 });
 
-describe('import_holdings: an aksjesparekonto and its transactions', () => {
+describe('import_data action holdings: an aksjesparekonto and its transactions', () => {
   /** A blob with the account stored as an aksjesparekonto (the type comes from an earlier bookmark import). */
   function askBlob(): ExportPayload {
     const b = fullFixture();
@@ -184,7 +184,7 @@ describe('import_holdings: an aksjesparekonto and its transactions', () => {
   });
 });
 
-describe('import_holdings: refused input', () => {
+describe('import_data action holdings: refused input', () => {
   const refuse = (files: CsvFile[], re: RegExp) => expect(() => prepareHoldingsImport(fullFixture(), { files }, DATE)).toThrow(re);
 
   it('a file that is not a Nordnet export', () => {

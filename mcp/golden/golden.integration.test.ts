@@ -40,16 +40,21 @@ type Args = Record<string, unknown>;
 
 /**
  * Old tool → the call that does the same after a rename (tool and arguments).
- * Empty while the old tools exist; every case and setup call goes through it.
+ * Every case and setup call goes through it. `object` is the nested object
+ * the old flat arguments now sit in: a refused argument's path inside it is
+ * the old path.
  */
-const viewOf = (tool: string, view: string) => (args: Args) => ({ tool, args: { view, ...args } });
+type Adapted = { tool: string; args: Args; object?: string };
+const viewOf = (tool: string, view: string) => (args: Args): Adapted => ({ tool, args: { view, ...args } });
+/** A tool with one view or one action: the same arguments at the top. */
+const sameArgs = (tool: string) => (args: Args): Adapted => ({ tool, args });
 /** add or change by id → action create (no id) or update. */
-const upsertOf = (tool: string, object: string) => (args: Args) => ({ tool, args: { action: args.id === undefined ? 'create' : 'update', [object]: args } });
-const actionOf = (tool: string, action: string, object: string) => (args: Args) => ({ tool, args: { action, [object]: args } });
-const deleteOf = (kind: string) => (args: Args) => ({ tool: 'delete_record', args: { kind, ...args } });
+const upsertOf = (tool: string, object: string) => (args: Args): Adapted => ({ tool, args: { action: args.id === undefined ? 'create' : 'update', [object]: args }, object });
+const actionOf = (tool: string, action: string, object: string) => (args: Args): Adapted => ({ tool, args: { action, [object]: args }, object });
+const deleteOf = (kind: string) => (args: Args): Adapted => ({ tool: 'delete_record', args: { kind, ...args } });
 /** An action that takes no fields: the old tool took none either. */
-const bareAction = (tool: string, action: string) => () => ({ tool, args: { action } });
-const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }> = {
+const bareAction = (tool: string, action: string) => (): Adapted => ({ tool, args: { action } });
+const CALL_ADAPTERS: Record<string, (args: Args) => Adapted> = {
   // Step 2: the company areas and simulate.
   get_owned_companies: viewOf('get_companies', 'structure'),
   get_company_dividends: viewOf('get_companies', 'dividends'),
@@ -152,6 +157,50 @@ const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }
   delete_history_month: deleteOf('history_month'),
   // A delete of many records: the old tool asked nothing, the new kind needs confirm.
   clear_history: () => ({ tool: 'delete_record', args: { kind: 'all_history', confirm: true } }),
+  // Step 5: the reads, settings, bank, imports, undo and market data.
+  get_overview: viewOf('get_overview', 'overview'),
+  get_pending_questions: viewOf('get_overview', 'questions'),
+  get_recommendations: viewOf('get_overview', 'recommendations'),
+  get_budget_summary: viewOf('get_budget', 'summary'),
+  get_spending_analysis: viewOf('get_budget', 'spending'),
+  get_savings_and_goals: sameArgs('get_savings'),
+  get_debt_analysis: sameArgs('get_debts'),
+  get_salary_and_tax: viewOf('get_income', 'summary'),
+  get_salary_history: viewOf('get_income', 'history'),
+  list_payslips: viewOf('get_income', 'payslips'),
+  get_pension: sameArgs('get_pension'),
+  get_forecast: sameArgs('get_forecast'),
+  get_mortgage: viewOf('get_housing', 'mortgage'),
+  get_housing: viewOf('get_housing', 'home'),
+  get_residences_and_scenarios: viewOf('get_housing', 'residences'),
+  get_assets_and_debts: viewOf('get_assets', 'summary'),
+  get_asset_projection: viewOf('get_assets', 'projection'),
+  get_holdings: viewOf('get_assets', 'holdings'),
+  query_transactions: viewOf('query_transactions', 'transactions'),
+  list_transaction_templates: viewOf('query_transactions', 'templates'),
+  list_history: viewOf('get_history', 'revisions'),
+  get_history_revision: viewOf('get_history', 'revision'),
+  get_year_review: viewOf('get_history', 'year_review'),
+  get_settings: sameArgs('get_settings'),
+  get_raw_data: sameArgs('get_raw_data'),
+  get_bank_status: sameArgs('get_bank'),
+  get_home_valuation: sameArgs('get_home_valuation'),
+  update_settings: actionOf('edit_settings', 'update_settings', 'settings'),
+  update_assumptions: actionOf('edit_settings', 'update_assumptions', 'assumptions'),
+  update_forecast_scenarios: actionOf('edit_settings', 'update_forecast_scenarios', 'forecast_scenarios'),
+  set_profile: actionOf('edit_settings', 'set_profile', 'profile'),
+  set_ai_context: actionOf('edit_settings', 'set_ai_context', 'ai_context'),
+  sync_bank: bareAction('bank', 'sync'),
+  set_bank_auto_sync: actionOf('bank', 'set_auto_sync', 'auto_sync'),
+  rename_bank_account: actionOf('bank', 'rename_account', 'bank_account'),
+  disconnect_bank: sameArgs('disconnect_bank'),
+  remove_account_data: deleteOf('bank_account_data'),
+  import_holdings: actionOf('import_data', 'holdings', 'holdings'),
+  import_skatteetaten: actionOf('import_data', 'skatteetaten', 'skatteetaten'),
+  undo_change: actionOf('undo', 'undo', 'revision'),
+  restore_revision: actionOf('undo', 'restore', 'revision'),
+  import_listings: actionOf('import_market_data', 'listings', 'listings'),
+  import_sales: actionOf('import_market_data', 'sales', 'sales'),
 };
 
 /**
@@ -165,9 +214,15 @@ const TEXT_RENAMES: Record<string, string> = {
   get_owned_companies: 'get_companies view structure',
   run_monthly_work: 'monthly_work action run',
   set_history_month: 'edit_assets action set_history_month',
+  undo_change: 'undo action undo',
+  restore_revision: 'undo action restore',
+  get_pending_questions: 'get_overview view questions',
+  get_bank_status: 'get_bank',
+  get_assets_and_debts: 'get_assets view summary',
+  import_sales: 'import_market_data action sales',
 };
 
-const adapt = (tool: string, args: Args) => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };
+const adapt = (tool: string, args: Args): Adapted => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };
 
 let port: number;
 let BASE: string;
@@ -295,13 +350,13 @@ async function store(blob: ExportPayload, rev: number) {
 }
 
 async function call(name: string, args: Args) {
-  const { tool, args: adapted } = adapt(name, args);
+  const { tool, args: adapted, object } = adapt(name, args);
   try {
     const r = (await mcp.callTool({ name: tool, arguments: adapted })) as { content: { type: string; text?: string }[]; isError?: boolean };
-    return { isError: !!r.isError, text: r.content.map((x) => x.text ?? '').join('\n') };
+    return { isError: !!r.isError, text: r.content.map((x) => x.text ?? '').join('\n'), object };
   } catch (e) {
     // A protocol error (e.g. arguments the schema refuses) is the behaviour too.
-    return { isError: true, text: (e as Error).message };
+    return { isError: true, text: (e as Error).message, object };
   }
 }
 
@@ -310,14 +365,16 @@ async function call(name: string, args: Args) {
  * schema refused, the path of each problem. Without the tool name and the
  * schema library's wording, which a rename or an upgrade changes.
  */
-function protocolError(text: string): unknown {
+function protocolError(text: string, object?: string): unknown {
   const m = /^MCP error (-?\d+): ([\s\S]*)$/.exec(text);
   if (!m) return undefined;
   const invalid = /^Input validation error: Invalid arguments for tool [^:]+: ([\s\S]*)$/.exec(m[2]);
   if (!invalid) return { protocolError: true, code: Number(m[1]) };
   const paths = invalid[1].split('\n').map((issue) => {
     const at = issue.lastIndexOf(' at ');
-    return at < 0 ? '' : issue.slice(at + 4);
+    const path = at < 0 ? '' : issue.slice(at + 4);
+    // The old flat argument now sits in the action's object: its path inside it is the old path.
+    return object && path.startsWith(`${object}.`) ? path.slice(object.length + 1) : path;
   });
   return { protocolError: true, code: Number(m[1]), paths };
 }
@@ -483,8 +540,8 @@ function renamed(value: unknown): unknown {
   return walk(value);
 }
 
-function parsed(text: string): unknown {
-  const shape = protocolError(text);
+function parsed(text: string, object?: string): unknown {
+  const shape = protocolError(text, object);
   if (shape) return shape;
   try {
     return JSON.parse(text);
@@ -512,7 +569,7 @@ async function runCase(c: GoldenCase) {
   expect(serverErr, 'a case reached for the network').not.toContain(BLOCKED);
   const outcome = normalize({
     isError: r.isError,
-    result: parsed(r.text),
+    result: parsed(r.text, r.object),
     saved: dataChange(before.blob, after.blob),
     savedOutside: dataChange(outsideBefore, outsideAfter),
   }, before.rev);
@@ -561,7 +618,7 @@ afterAll(async () => {
 
 describe('golden results of the MCP tools', () => {
   it('has a case for every registered tool, and every case names one', () => {
-    expect(toolNames).toEqual(expect.arrayContaining(['import_listings', 'import_sales', 'get_home_valuation']));
+    expect(toolNames).toEqual(expect.arrayContaining(['import_market_data', 'get_home_valuation']));
     // Through CALL_ADAPTERS, so after a rename the new names must be covered.
     const cased = new Set(CASES.map((c) => adapt(c.tool, c.args).tool));
     expect(toolNames.filter((n) => !cased.has(n)), 'tools without a case').toEqual([]);

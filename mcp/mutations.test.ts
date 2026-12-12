@@ -211,13 +211,13 @@ const cases: {
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f4')?.rollover).toBe(true),
   },
   {
-    name: 'update_assumptions (one field)',
+    name: 'edit_settings action update_assumptions (one field)',
     touched: ['savingsTargetPercent'],
     mutate: (b) => updateAssumptions(b, { savingsTargetPercent: 30 }),
     assertChange: (b) => expect(b.savingsTargetPercent).toBe(30),
   },
   {
-    name: 'update_assumptions (several fields)',
+    name: 'edit_settings action update_assumptions (several fields)',
     touched: ['growthReturnRate', 'houseGrowthRate'],
     mutate: (b) => updateAssumptions(b, { growthReturnRate: 8, houseGrowthRate: 4 }),
     assertChange: (b) => {
@@ -226,13 +226,13 @@ const cases: {
     },
   },
   {
-    name: 'set_ai_context',
+    name: 'edit_settings action set_ai_context',
     touched: ['aiContext'],
     mutate: (b) => setAiContext(b, { text: 'New plan: sabbatical in 2028.' }),
     assertChange: (b) => expect(b.aiContext).toBe('New plan: sabbatical in 2028.'),
   },
   {
-    name: 'set_profile (single field, preserves the other)',
+    name: 'edit_settings action set_profile (single field, preserves the other)',
     touched: ['profile'],
     mutate: (b) => setProfile(b, { name: 'Sam Roe' }),
     assertChange: (b) => {
@@ -241,7 +241,7 @@ const cases: {
     },
   },
   {
-    name: 'set_profile (risk profile and income stability)',
+    name: 'edit_settings action set_profile (risk profile and income stability)',
     touched: ['profile'],
     mutate: (b) => setProfile(b, { riskProfile: 'low', incomeStability: 'variable' }),
     assertChange: (b) => {
@@ -249,7 +249,7 @@ const cases: {
     },
   },
   {
-    name: 'set_profile (null clears the risk profile)',
+    name: 'edit_settings action set_profile (null clears the risk profile)',
     touched: ['profile'],
     mutate: (b) => {
       b.profile = { ...b.profile, riskProfile: 'high', incomeStability: 'variable' };
@@ -261,7 +261,7 @@ const cases: {
     },
   },
   {
-    name: 'set_profile (birth date also sets the pension birth year, as the app does)',
+    name: 'edit_settings action set_profile (birth date also sets the pension birth year, as the app does)',
     touched: ['profile', 'pension'],
     mutate: (b) => setProfile(b, { birthDate: '1985-03-02' }),
     assertChange: (b) => {
@@ -1165,7 +1165,7 @@ const cases: {
     assertChange: (b) => expect(b.pension).toMatchObject({ otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: JUNE, ipsLastPostedMonth: JUNE }),
   },
   {
-    name: 'update_assumptions (restore defaults)',
+    name: 'edit_settings action update_assumptions (restore defaults)',
     touched: ['savingsTargetPercent'],
     mutate: (b) => updateAssumptions(b, { restoreDefaults: true }),
     assertChange: (b, changes) => {
@@ -1175,13 +1175,13 @@ const cases: {
     },
   },
   {
-    name: 'update_settings (region, flat rate, automation, language)',
+    name: 'edit_settings action update_settings (region, flat rate, automation, language)',
     touched: ['region', 'customTaxRatePct', 'automationEnabled', 'lang'],
     mutate: (b) => updateSettings(b, { region: 'generic', customTaxRatePct: 28, automationEnabled: false, lang: 'en' }),
     assertChange: (b) => expect(b).toMatchObject({ region: 'generic', customTaxRatePct: 28, automationEnabled: false, lang: 'en' }),
   },
   {
-    name: 'update_settings (custom currency, as the OK button)',
+    name: 'edit_settings action update_settings (custom currency, as the OK button)',
     touched: ['customCurrencyCode', 'customCurrencyRate', 'displayCurrency'],
     mutate: (b) => updateSettings(b, { customCurrency: { code: ' sek ', rate: 0.95 } }),
     assertChange: (b) => expect(b).toMatchObject({ customCurrencyCode: 'SEK', customCurrencyRate: 0.95, displayCurrency: 'custom' }),
@@ -1197,7 +1197,7 @@ const cases: {
     },
   },
   {
-    name: 'update_forecast_scenarios',
+    name: 'edit_settings action update_forecast_scenarios',
     touched: ['forecastAssumptions'],
     mutate: (b) => updateForecastScenarios(b, { a: { years: 25, raisePct: null }, b: { returnPct: 5 }, compareOn: true }),
     assertChange: (b, changes) => {
@@ -1269,10 +1269,10 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     updateFixedExpense(blob, { id: 'f4', category: null });
     expect(blob.fixedExpenses.find((e) => e.id === 'f4')?.rollover).toBeUndefined();
   });
-  it('update_assumptions with no fields throws', () => {
+  it('edit_settings action update_assumptions with no fields throws', () => {
     expect(() => updateAssumptions(structuredClone(fullFixture()), {})).toThrow(/no assumption/);
   });
-  it('set_profile with no fields throws', () => {
+  it('edit_settings action set_profile with no fields throws', () => {
     expect(() => setProfile(structuredClone(fullFixture()), {})).toThrow(/no profile/);
   });
 
@@ -2491,7 +2491,7 @@ describe('edit_pension mirrors the Pension page', () => {
 
   it('the birth year follows the profile when it has a birth date', () => {
     const b = fresh();
-    expect(() => updatePension(b, { birthYear: 1980 }, JUNE)).toThrow(/set_profile/);
+    expect(() => updatePension(b, { birthYear: 1980 }, JUNE)).toThrow(/edit_settings action set_profile/);
     delete b.profile!.birthDate;
     updatePension(b, { birthYear: 1980 }, JUNE);
     expect(b.pension?.birthYear).toBe(1980);

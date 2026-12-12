@@ -75,7 +75,9 @@ export interface DeleteKind {
   name: string;
   line: string;
   keys: Shape;
-  build(blob: ExportPayload, keys: Args): FieldChange[];
+  /** A lookup outside the data before the write (for example the bank status); its result is the build's third argument. */
+  prepare?(keys: Args): Promise<unknown>;
+  build(blob: ExportPayload, keys: Args, prepared?: unknown): FieldChange[];
   example: Args;
 }
 
@@ -88,11 +90,18 @@ interface ToolBase {
   purpose: string;
   /** Rules that hold for the whole tool, after the per-action lines. */
   notes?: string;
+  /** The line on undo after the notes; '' when the notes say it (a tool undo cannot reverse). Default: every write returns rev. */
+  undoLine?: string;
   hints: Hints;
+  /** _meta: loaded up front in Claude Code (rule 13), or always asks the user first (rule 11). */
+  alwaysLoad?: true;
+  requiresUserInteraction?: true;
+  /** Hidden until the user turns the feature on (registerAreas returns these tools). */
+  optIn?: 'market';
 }
 export interface ReadTool extends ToolBase {
   kind: 'read';
-  /** The view of the old tool with the same name; none when no old tool had it. */
+  /** The view of the old tool with the same name; none when no old tool had it. A tool with one view has it as the default. */
   defaultView?: string;
   views: View[];
 }
@@ -106,7 +115,9 @@ export interface SingleWriteTool extends ToolBase {
   kind: 'single';
   shape: Shape;
   /** One revision-checked write. */
-  build(blob: ExportPayload, input: Args): FieldChange[];
+  build?(blob: ExportPayload, input: Args): FieldChange[];
+  /** For a tool that does not write the finance data (a server action). */
+  call?(input: Args): Promise<ToolResult>;
   /** The arguments of a working call. */
   example: Args;
 }
@@ -152,9 +163,17 @@ export const action = <S extends Shape>(
 ): Action => a;
 
 export const singleTool = <S extends Shape>(
-  t: Omit<SingleWriteTool, 'shape' | 'build'> & { shape: S; build(blob: ExportPayload, input: Out<S>): FieldChange[] },
+  t: Omit<SingleWriteTool, 'shape' | 'build' | 'call'> & {
+    shape: S;
+    build?(blob: ExportPayload, input: Out<S>): FieldChange[];
+    call?(input: Out<S>): Promise<ToolResult>;
+  },
 ): SingleWriteTool => t;
 
 export const deleteKind = <S extends Shape>(
-  d: Omit<DeleteKind, 'keys' | 'build'> & { keys: S; build(blob: ExportPayload, keys: Out<S>): FieldChange[] },
+  d: Omit<DeleteKind, 'keys' | 'prepare' | 'build'> & {
+    keys: S;
+    prepare?(keys: Out<S>): Promise<unknown>;
+    build(blob: ExportPayload, keys: Out<S>, prepared?: unknown): FieldChange[];
+  },
 ): DeleteKind => d;
