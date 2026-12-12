@@ -684,4 +684,21 @@ describe('merge on 409', () => {
     expect(ids).not.toContain('eb-41');
     expect(latest!.dataMerged).toEqual({ conflicts: [] });
   });
+
+  it('does not merge while a save of ours has no answer: it may have committed', async () => {
+    hold = true; // S1 adds the row and commits, but its answer never comes
+    act(() => latest!.setDailyTransactions([...latest!.dailyTransactions, row(50)]));
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(latest!.saveFailed).toBe(true);
+    hold = false;
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions.filter((t) => t.id !== 'eb-50')));
+    remoteWrite({ savingsTargetPercent: 35 });
+    await settle();
+    await settle();
+    expect(posts.map((p) => p.status)).toContain(409);
+    expect(latest!.dataMerged).toBeNull();
+    expect(latest!.dataReloaded).toBe(true);
+    expect(latest!.savingsTargetPercent).toBe(35);
+  });
 });

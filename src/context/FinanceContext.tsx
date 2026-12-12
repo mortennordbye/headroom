@@ -2073,6 +2073,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (res.status === 409) {
+        // A save of ours with no answer may have committed: the base then lacks it,
+        // and a merge could bring back what this tab deleted since. Adopt instead.
+        const hadUnanswered = after.length > 0 || unanswered.current.length > 0;
         unanswered.current = [];
         // A newer write landed (another tab/device or the bank cron). Not while
         // demo data is on screen: that would replace it, and the rev adopted here
@@ -2096,7 +2099,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           // An import or restore is not merged: keeping server values would not
           // restore. It is adopted as before, so the user can import again.
           const importing = source === 'import' || saveSourceRef.current === 'import';
-          if (hasBase && !unchanged && !importing && mergesInRow.current < 3) {
+          if (hasBase && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
             const first = mergesInRow.current === 0;
             mergesInRow.current += 1;
             const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server);
@@ -2109,8 +2112,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             pumpSaveRef.current();
             return;
           }
-          // No edits of ours to keep, no base to merge on, an import, or three
-          // merges in a row did not save: adopt the server copy and say so.
+          // No edits of ours to keep, no base to merge on, an import, a save with
+          // no answer, or three merges in a row did not save: adopt the server
+          // copy and say so.
           mergesInRow.current = 0;
           saveSourceRef.current = 'ui';
           applyPayload(server, true);
