@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { ChevronDown, Plus, RefreshCw, Trash2, Wand2 } from 'lucide-react';
-import { useFinance, type AllocationDestinationKind, type Saving, type SavingMode } from '../context/FinanceContext';
+import { useFinance, type AllocationDestinationKind, type Saving } from '../context/FinanceContext';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -24,6 +24,13 @@ import { allocationSyncPlan, buildActivation, committedByDestination, creatableR
 const selectCls = 'appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const pctInputCls = 'w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[13px] font-mono tabular-nums text-right text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const nonNegative = (v: number) => v >= 0;
+// Which number field a row shows: none for 'rest', else % or kr. The render
+// and the save guard ask this same question, so a figure typed in the field a
+// row shows is never dropped. A saving set to % with no share yet shows kr.
+const savingField = (sv: Saving): 'percent' | 'amount' | null =>
+  isRestSavings(sv) ? null : isPercentSavings(sv) ? 'percent' : 'amount';
+const rowField = (row: Pick<AllocationRow, 'mode'>): 'percent' | 'amount' | null =>
+  row.mode === 'rest' ? null : row.mode === 'amount' ? 'amount' : 'percent';
 // Stands in for the number input on a 'rest' row, which has no number to type.
 // Same box so the columns still line up down the list.
 const restSlotCls = 'min-w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[12px] text-center select-none';
@@ -123,13 +130,13 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
     setSavings(latest.current.savings.map(sv => (sv.id === id ? { ...sv, ...patch } : sv)));
   // A typed figure lands only on the row it was typed for, still in the mode
   // it was typed in; a row deleted or switched meanwhile is left alone.
-  const saveSavingField = (id: string, mode: SavingMode, patch: Partial<Saving>) => {
+  const saveSavingField = (id: string, field: 'percent' | 'amount', patch: Partial<Saving>) => {
     const sv = latest.current.savings.find(x => x.id === id);
-    if (sv && (sv.mode ?? 'amount') === mode) patchSaving(id, patch);
+    if (sv && savingField(sv) === field) patchSaving(id, patch);
   };
-  const saveRowField = (id: string, mode: 'percent' | 'amount', patch: { percent: number } | { amount: number }) => {
+  const saveRowField = (id: string, field: 'percent' | 'amount', patch: { percent: number } | { amount: number }) => {
     const row = latest.current.savingsAllocations.find(a => a.id === id);
-    if (row && (row.mode ?? 'percent') === mode) updateSavingsAllocation(id, patch);
+    if (row && rowField(row) === field) updateSavingsAllocation(id, patch);
   };
 
   const labelFor = (row: AllocationRow) =>
@@ -260,11 +267,11 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
               >
                 {sv.name}
               </span>
-              {isRestSavings(sv) ? (
+              {savingField(sv) === null ? (
                 <span className={restSlotCls} style={{ color: 'var(--text-3)' }} title={sa.modeRestHint}>
                   {sa.modeRestShort}
                 </span>
-              ) : isPercentSavings(sv) ? (
+              ) : savingField(sv) === 'percent' ? (
                 // A key per mode, so a draft typed as kr is not kept as %.
                 <DraftNumberInput
                   key="pct"
@@ -337,11 +344,11 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 </select>
                 <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
               </div>
-              {row.mode === 'rest' ? (
+              {rowField(row) === null ? (
                 <span className={restSlotCls} style={{ color: 'var(--text-3)' }} title={sa.modeRestHint}>
                   {sa.modeRestShort}
                 </span>
-              ) : row.mode === 'amount' ? (
+              ) : rowField(row) === 'amount' ? (
                 // A key per mode, so a draft typed as kr is not kept as %.
                 <DraftNumberInput
                   key="kr"

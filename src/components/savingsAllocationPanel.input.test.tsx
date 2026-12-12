@@ -198,4 +198,17 @@ describe('SavingsAllocationPanel: number fields', () => {
     blur(pct);
     expect(ctx.updateSavingsAllocation).not.toHaveBeenCalledWith('r-2', { percent: 1_500 });
   });
+
+  // A saving set to % with no share yet shows the kr field; a figure typed
+  // there must be saved, not dropped by a guard that asks a different question.
+  it('saves a kr figure on a saving set to % with no share yet', () => {
+    const noShare: Saving = { ...LIVE, mode: 'percent', percent: 0 };
+    ctx.savings = [noShare];
+    ctx.viewSavings = [noShare];
+    act(() => root.render(<SavingsAllocationPanel />));
+    const [kr] = fields(sa.amountLabel);
+    type(kr, '2500');
+    blur(kr);
+    expect(ctx.setSavings).toHaveBeenCalledWith([{ ...noShare, amount: 2_500 }]);
+  });
 });
