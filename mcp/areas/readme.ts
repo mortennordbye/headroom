@@ -98,7 +98,10 @@ function newCall(tool: string, how: string, entries: Map<string, Set<string>>): 
   let m: RegExpExecArray | null;
   if ((m = /^view: (\w+)$/.exec(how))) return `${code(tool)} view ${need(m[1])}`;
   if (how.startsWith('—')) return code(tool);
-  if ((m = /^action: (\w+)(?: · (\w+))?/.exec(how))) return `${code(tool)} action ${need(m[1])}${m[2] ? ` (${code(m[2])})` : ''}`;
+  if ((m = /^action: (\w+(?: \/ \w+)*)(?: · (\w+))?/.exec(how))) {
+    const actions = m[1].split(' / ').map(need).join(' or ');
+    return `${code(tool)} action ${actions}${m[2] ? ` (${code(m[2])})` : ''}`;
+  }
   if ((m = /^(create|update|create \/ update) · (\w+)/.exec(how))) {
     need(m[2]);
     const actions = m[1].split(' / ').map(code).join(' or ');

@@ -469,7 +469,8 @@ them when auth is off.
 Before the area tools, the server had 140 tools, one for each read, add, update
 and delete. They are gone, with no aliases. If you have prompts, notes or
 permission rules with the old names, this table gives the call that does the
-same now.
+same now. It also lists area tools that a later release merged into another
+tool.
 
 <!-- BEGIN old-tools: made by npx tsx mcp/areas/readme.ts, do not edit -->
 | Old tool | Now |
@@ -517,6 +518,7 @@ same now.
 | `delete_transaction_template` | `delete_record` kind `transaction_template` (`id`) |
 | `delete_transactions` | `delete_record` kind `transaction` (`ids`) |
 | `disconnect_bank` | `disconnect_bank` |
+| `edit_payslips` | `edit_income` action `set_payslip` or `set_tax_card` or `set_payday` |
 | `get_asset_projection` | `get_assets` view `projection` |
 | `get_assets_and_debts` | `get_assets` view `summary` |
 | `get_bank_status` | `get_bank` |

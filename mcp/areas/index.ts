@@ -31,9 +31,6 @@ export const AREAS: Area[] = [
   forecastArea, companiesArea, companyModelArea, simulateArea, settingsArea, bankArea, importArea, historyArea, rawDataArea, marketArea,
 ];
 
-/** The plan's steps done so far: every old tool of these steps (mapping.json) is an area tool now. */
-export const MOVED_THROUGH_STEP = 5;
-
 /** The rules for every tool, after the list of tools. */
 const RULES = [
   'Read before you write: ids come from the area\'s read tool (each id field says which view), never guess them. Pass each action\'s fields in its own nested object, never at the top; '
