@@ -64,6 +64,7 @@ import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
 import { activeJobBreakdown, jobGrossFor, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
+import { mergeBlob } from '../lib/mergeBlob';
 import { sanitizePayload } from '../lib/sanitizePayload';
 import {
   type EmployerCostConfig,
@@ -896,10 +897,15 @@ interface FinanceSettingsContextType {
   retrySave: () => void;
   /** True after a newer server version was adopted (concurrent write elsewhere). */
   dataReloaded: boolean;
+  /** Set after this tab's edits were merged with a newer server version and saved:
+   *  `conflicts` lists the persisted keys where the server's value was kept. */
+  dataMerged: { conflicts: string[] } | null;
   /** True once the stored data (or the demo data) is in state. Before that, state holds empty defaults. */
   dataReady: boolean;
   /** Dismiss the "data reloaded" banner. */
   dismissDataReloaded: () => void;
+  /** Dismiss the "data merged" banner. */
+  dismissDataMerged: () => void;
 }
 
 interface FinanceDataContextType {
@@ -1567,6 +1573,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // True after we adopted a newer server version (another tab/device or the bank
   // cron wrote in between) — surfaced as a dismissable banner.
   const [dataReloaded, setDataReloaded] = useState(false);
+  // Set after a 409 merged this tab's edits with the newer server copy.
+  const [dataMerged, setDataMerged] = useState<{ conflicts: string[] } | null>(null);
   const [dataReady, setDataReady] = useState(false);
 
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
@@ -1993,6 +2001,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Bytes of keepalive bodies in flight: the browser allows 64 KiB in all.
   const keepaliveBytes = useRef(0);
   const saveRetries = useRef(0);
+  // 409s merged in a row without a successful save (see the 409 branch).
+  const mergesInRow = useRef(0);
   // Lets a save's answer and the backoff timer call the latest pumpSave.
   const pumpSaveRef = useRef<() => void>(() => {});
   // Set while applyBankSync waits to apply a sync result: no save goes out until
@@ -2064,25 +2074,52 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
       if (res.status === 409) {
         unanswered.current = [];
-        // A newer write landed (another tab/device or the bank cron). Adopt the
-        // server's version rather than clobber it, and warn the user. Not while
+        // A newer write landed (another tab/device or the bank cron). Not while
         // demo data is on screen: that would replace it, and the rev adopted here
         // would later let the older demo snapshot save over the newer data. Demo
         // exit applies the snapshot with the old rev, so that save gets this 409.
         if (conflict?.current && !demoModeRef.current) {
-          // As in pullIfNewer: no queued save may send the dropped edit on the new rev.
+          // As in pullIfNewer: no queued save may send the old payload on the new rev.
           if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
-          revRef.current = Number(conflict.currentRev ?? revRef.current);
-          lastSyncedRef.current = stableStringify(conflict.current);
-          applyPayload(conflict.current, true);
           saveRetries.current = 0;
           setSaveFailed(false);
-          setDataReloaded(true);
+          // Merge this tab's newest edits (not only this request's body) with the
+          // server copy, against the server copy they were made on (mergeBlob.ts).
+          let base: unknown = null;
+          try { base = lastSyncedRef.current ? JSON.parse(lastSyncedRef.current) : null; } catch { /* no base: adopt */ }
+          const hasBase = !!base && typeof base === 'object' && !Array.isArray(base);
+          const mine = payloadRef.current ?? payload;
+          const unchanged = hasBase && stableStringify(mine) === stableStringify(base);
+          const server = conflict.current;
+          revRef.current = Number(conflict.currentRev ?? revRef.current);
+          lastSyncedRef.current = stableStringify(server);
+          if (hasBase && !unchanged && mergesInRow.current < 3) {
+            const first = mergesInRow.current === 0;
+            mergesInRow.current += 1;
+            const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server);
+            applyPayload(merged, true);
+            payloadRef.current = merged as ExportPayload;
+            setDataReloaded(false);
+            setDataMerged((prev) => ({ conflicts: [...new Set([...(first ? [] : prev?.conflicts ?? []), ...conflicts])] }));
+            // Save the merged copy now, on the new rev, with this request's tag.
+            giveBackSource();
+            pumpSaveRef.current();
+            return;
+          }
+          // No base to merge on, or three merges in a row did not save: adopt the
+          // server copy and say so. With no edits of ours to keep, adopt silently.
+          mergesInRow.current = 0;
+          applyPayload(server, true);
+          if (!unchanged) {
+            setDataMerged(null);
+            setDataReloaded(true);
+          }
         }
         return;
       }
       if (!res.ok) { giveBackSource(); failSave(); return; }
       unanswered.current = [];
+      mergesInRow.current = 0;
       revRef.current = Number(res.headers.get('X-Data-Rev') ?? revRef.current + 1);
       lastSyncedRef.current = stable;
       saveRetries.current = 0;
@@ -2111,6 +2148,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const stable = stableStringify(payload);
     if (stable === lastSyncedRef.current && unanswered.current.length === 0) {
       saveRetries.current = 0;
+      mergesInRow.current = 0;
       saveSourceRef.current = 'ui'; // nothing to attribute: don't tag the next edit
       return;
     }
@@ -2168,7 +2206,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         revRef.current = serverRev;
         lastSyncedRef.current = data === null ? null : stableStringify(data);
         applyPayload(data, true);
-        if (notify) setDataReloaded(true);
+        if (notify) {
+          setDataMerged(null);
+          setDataReloaded(true);
+        }
       }
     } catch { /* offline — ignore */ }
   }, [applyPayload, hasUnsavedEdits]);
@@ -3429,8 +3470,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
     // Another write came first. A pending edit goes out now. It lands only when
     // that write was this tab's own unanswered save (X-After-Save). After a write
-    // from another client it gets a 409, and the tab takes the server copy and
-    // drops the edit, as for any save on an old rev. Then pull whatever is newer.
+    // from another client it gets a 409, and the tab merges the edit with the
+    // server copy and saves that, as for any save on an old rev. Then pull
+    // whatever is newer.
     await settleSaves();
     await pullIfNewer(true);
   }, [pullIfNewer, settleSaves]);
@@ -3641,6 +3683,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const formatCurrencyShort = useCallback((val: number) => formatMoney(val, money, 'none'), [money]);
 
   const dismissDataReloaded = useCallback(() => setDataReloaded(false), []);
+  const dismissDataMerged = useCallback(() => setDataMerged(null), []);
 
   const settingsValue = useMemo<FinanceSettingsContextType>(() => ({
     lang, setLang, t, displayCurrency, setDisplayCurrency, nokToUsd, setNokToUsd,
@@ -3673,7 +3716,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
     dataLoadFailed, authRequired, authEnabled, authSource, login, logout, setAuthConfig,
-    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataReady,
+    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataMerged, dismissDataMerged, dataReady,
   }), [
     lang, t, displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
     currentMonth, projectionIncludeGrowth, savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate,
@@ -3694,7 +3737,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     onboardingCompleted, onboardingActive, onboardingEntry, onboardingNonce,
     startOnboarding, resetGuide, completeOnboarding,
     dataLoadFailed, authRequired, authEnabled, authSource, login, logout, setAuthConfig,
-    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataReady,
+    saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataMerged, dismissDataMerged, dataReady,
   ]);
 
   const dataValue = useMemo<FinanceDataContextType>(() => ({

@@ -1,0 +1,165 @@
+import { describe, it, expect } from 'vitest';
+import { mergeBlob } from './mergeBlob';
+import { stableStringify } from './stableStringify';
+
+type Blob = Record<string, unknown>;
+const merge = (base: Blob, mine: Blob, server: Blob) => mergeBlob(base, mine, server);
+
+describe('mergeBlob: plain values', () => {
+  it('takes the server value when this side did not change it', () => {
+    expect(merge({ a: 1 }, { a: 1 }, { a: 2 })).toEqual({ merged: { a: 2 }, conflicts: [] });
+  });
+
+  it('takes my value when the server did not change it', () => {
+    expect(merge({ a: 1 }, { a: 3 }, { a: 1 })).toEqual({ merged: { a: 3 }, conflicts: [] });
+  });
+
+  it('keeps a value both sides changed the same way, with no conflict', () => {
+    expect(merge({ a: 1 }, { a: 5 }, { a: 5 })).toEqual({ merged: { a: 5 }, conflicts: [] });
+  });
+
+  it('keeps the server value and reports the key when both changed it differently', () => {
+    expect(merge({ a: 1, b: 'x' }, { a: 2, b: 'y' }, { a: 3, b: 'x' })).toEqual({ merged: { a: 3, b: 'y' }, conflicts: ['a'] });
+  });
+
+  it('merges changes to different keys', () => {
+    expect(merge({ payday: 25, goals: [] }, { payday: 20, goals: [] }, { payday: 25, goals: [{ id: 'g1' }] }))
+      .toEqual({ merged: { payday: 20, goals: [{ id: 'g1' }] }, conflicts: [] });
+  });
+
+  it('a key missing on one side counts as deleted there', () => {
+    expect(merge({ a: 1, b: 2 }, { b: 2 }, { a: 1, b: 3 }).merged).toEqual({ b: 3 });
+    expect(merge({ a: 1, b: 2 }, { a: 1, b: 4 }, { b: 2 }).merged).toEqual({ b: 4 });
+    expect(merge({ a: 1 }, { }, { a: 9 })).toEqual({ merged: { a: 9 }, conflicts: ['a'] });
+  });
+
+  it('takes a key added on one side only', () => {
+    expect(merge({}, { a: 1 }, { b: 2 }).merged).toEqual({ a: 1, b: 2 });
+  });
+
+  it('returns the server copy when mine equals the base', () => {
+    const base = { a: 1, list: [{ id: 1, v: 1 }], o: { x: 1 } };
+    const server = { a: 2, list: [{ id: 2, v: 2 }], o: { y: 1 }, extra: 'e' };
+    const { merged, conflicts } = merge(base, structuredClone(base), server);
+    expect(stableStringify(merged)).toBe(stableStringify(server));
+    expect(conflicts).toEqual([]);
+  });
+
+  it('ignores key order when comparing', () => {
+    expect(merge({ o: { a: 1, b: 2 } }, { o: { b: 2, a: 1 } }, { o: { a: 1, b: 3 } }).merged).toEqual({ o: { a: 1, b: 3 } });
+  });
+});
+
+describe('mergeBlob: nested objects', () => {
+  it('merges per key, recursively', () => {
+    const base = { pension: { a: 1, deep: { x: 1, y: 1 } } };
+    const mine = { pension: { a: 2, deep: { x: 2, y: 1 } } };
+    const server = { pension: { a: 1, deep: { x: 1, y: 3 } } };
+    expect(merge(base, mine, server)).toEqual({ merged: { pension: { a: 2, deep: { x: 2, y: 3 } } }, conflicts: [] });
+  });
+
+  it('reports the top-level key of a nested conflict, once', () => {
+    const base = { pension: { a: 1, b: 1 } };
+    const mine = { pension: { a: 2, b: 2 } };
+    const server = { pension: { a: 3, b: 3 } };
+    expect(merge(base, mine, server)).toEqual({ merged: { pension: { a: 3, b: 3 } }, conflicts: ['pension'] });
+  });
+
+  it('merges objects both sides added, with a missing base as empty', () => {
+    expect(merge({}, { o: { a: 1, c: 1 } }, { o: { b: 2, c: 2 } })).toEqual({ merged: { o: { b: 2, c: 2, a: 1 } }, conflicts: ['o'] });
+  });
+
+  it('treats a change of type as one whole value', () => {
+    expect(merge({ o: { a: 1 } }, { o: null }, { o: { a: 2 } })).toEqual({ merged: { o: { a: 2 } }, conflicts: ['o'] });
+  });
+});
+
+describe('mergeBlob: lists of records with ids', () => {
+  const t = (id: string | number, extra: Blob = {}) => ({ id, amount: 1, ...extra });
+
+  it('keeps records added on each side: server order, then mine in my order', () => {
+    const base = { txs: [t('a')] };
+    const mine = { txs: [t('m2'), t('a'), t('m1')] };
+    const server = { txs: [t('s1'), t('a'), t('s2')] };
+    expect(merge(base, mine, server).merged.txs).toEqual([t('s1'), t('a'), t('s2'), t('m2'), t('m1')]);
+  });
+
+  it('merges the fields of a record changed on both sides', () => {
+    const base = { txs: [t('a', { category: 'food', note: '' })] };
+    const mine = { txs: [t('a', { category: 'travel', note: '' })] };
+    const server = { txs: [t('a', { category: 'food', note: 'bank' })] };
+    expect(merge(base, mine, server)).toEqual({ merged: { txs: [t('a', { category: 'travel', note: 'bank' })] }, conflicts: [] });
+  });
+
+  it('a record deleted here and unchanged on the server stays deleted', () => {
+    expect(merge({ txs: [t('a'), t('b')] }, { txs: [t('b')] }, { txs: [t('a'), t('b'), t('c')] }).merged.txs)
+      .toEqual([t('b'), t('c')]);
+  });
+
+  it('a record deleted on the server and unchanged here stays deleted', () => {
+    expect(merge({ txs: [t('a'), t('b')] }, { txs: [t('a'), t('b'), t('m')] }, { txs: [t('b')] }).merged.txs)
+      .toEqual([t('b'), t('m')]);
+  });
+
+  it('a record deleted here and changed on the server is a conflict: it stays, as the server has it', () => {
+    expect(merge({ txs: [t('a')] }, { txs: [] }, { txs: [t('a', { amount: 5 })] }))
+      .toEqual({ merged: { txs: [t('a', { amount: 5 })] }, conflicts: ['txs'] });
+  });
+
+  it('a record deleted on the server and changed here is a conflict: it stays deleted', () => {
+    expect(merge({ txs: [t('a'), t('b')] }, { txs: [t('a', { amount: 5 }), t('b')] }, { txs: [t('b')] }))
+      .toEqual({ merged: { txs: [t('b')] }, conflicts: ['txs'] });
+  });
+
+  it('a record deleted on both sides is gone', () => {
+    expect(merge({ txs: [t('a'), t('b')] }, { txs: [t('b'), t('m')] }, { txs: [t('b'), t('s')] }).merged.txs)
+      .toEqual([t('b'), t('s'), t('m')]);
+  });
+
+  it('works with numeric ids', () => {
+    expect(merge({ l: [t(1)] }, { l: [t(1), t(2)] }, { l: [t(1), t(3)] }).merged.l).toEqual([t(1), t(3), t(2)]);
+  });
+
+  it('merges lists both sides created from nothing', () => {
+    expect(merge({}, { l: [t('m')] }, { l: [t('s')] }).merged.l).toEqual([t('s'), t('m')]);
+  });
+});
+
+describe('mergeBlob: whole values', () => {
+  it('a list without ids is one value', () => {
+    expect(merge({ hidden: ['a'] }, { hidden: ['a', 'b'] }, { hidden: ['a', 'c'] }))
+      .toEqual({ merged: { hidden: ['a', 'c'] }, conflicts: ['hidden'] });
+    expect(merge({ hidden: ['a'] }, { hidden: ['a', 'b'] }, { hidden: ['a'] }).merged).toEqual({ hidden: ['a', 'b'] });
+  });
+
+  it('a list with duplicate ids is one value', () => {
+    const base = { l: [{ id: 1, v: 0 }] };
+    const mine = { l: [{ id: 1, v: 0 }, { id: 1, v: 1 }] };
+    const server = { l: [{ id: 1, v: 0 }, { id: 2, v: 2 }] };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['l'] });
+  });
+
+  it('a list of mixed items is one value', () => {
+    const base = { l: [{ id: 1 }] };
+    const mine = { l: [{ id: 1 }, 'x'] };
+    const server = { l: [{ id: 1 }, { id: 2 }] };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['l'] });
+  });
+});
+
+describe('mergeBlob: safety', () => {
+  it('does not change its inputs', () => {
+    const base = { a: 1, o: { x: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] };
+    const mine = { a: 2, o: { x: 2, y: 1 }, l: [{ id: 'a', v: 2 }, { id: 'm', v: 1 }] };
+    const server = { a: 1, o: { x: 1, z: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 3 }, { id: 's', v: 1 }] };
+    const copies = [base, mine, server].map((v) => structuredClone(v));
+    merge(base, mine, server);
+    expect([base, mine, server]).toEqual(copies);
+  });
+
+  it('never puts undefined in place of a value', () => {
+    const { merged } = merge({ a: 1, n: 0 }, { a: undefined, n: 0, l: [] }, { a: 1, n: null });
+    expect(Object.values(merged)).not.toContain(undefined);
+    expect(merged).toEqual({ n: null, l: [] });
+  });
+});

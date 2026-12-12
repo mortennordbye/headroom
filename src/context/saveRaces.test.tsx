@@ -2,10 +2,12 @@
 // Save races that lost data: a bank sync adopting a rev without its data, an
 // aborted save the server still committed, a tab-close flush that never left
 // the page, and a demo-mode 409 that let an old snapshot save over newer data.
+// A 409 merges this tab's unsaved edits with the newer server copy.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { FinanceProvider, useFinance, type DailyTransaction } from './FinanceContext';
+import { FinanceProvider, useFinance, type DailyTransaction, type Goal } from './FinanceContext';
+import { navKeysForFields } from '../components/navItems';
 import { reloadApp } from '../lib/appReload';
 import { fullFixture } from '../../mcp/fixture';
 
@@ -29,6 +31,9 @@ let posts: Post[];
 let hold = false;
 let offline = false;
 let held: (() => void)[] = [];
+// Runs when a POST reaches the server, before the rev check, with the number of
+// POSTs before it: lets a test put another writer's save in between.
+let beforePost: ((n: number) => void) | null = null;
 const release = () => { const h = held; held = []; h.forEach((r) => r()); };
 /** Answer only the i-th POST held so far (in the order they were sent). */
 const releaseAt = (i: number) => { held[i](); };
@@ -40,6 +45,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   if (method === 'POST' && offline) throw new TypeError('Failed to fetch');
   if (method === 'HEAD') return new Response(null, { headers: headers() });
   if (method === 'GET') return new Response(JSON.stringify(server.blob), { headers: headers() });
+  beforePost?.(posts.length);
   const h = new Headers(init!.headers);
   const rev = h.get('X-Data-Rev');
   const after = h.get('X-After-Save');
@@ -88,6 +94,7 @@ beforeEach(async () => {
   hold = false;
   offline = false;
   held = [];
+  beforePost = null;
   visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   // What sendBeacon does with a real-size blob (over its 64 KiB limit).
@@ -352,7 +359,7 @@ describe('second review', () => {
     await act(async () => { await latest!.applyBankSync(txs, server.rev, prevRev); });
     expect(latest!.dailyTransactions.some((t) => t.id === 'eb-3')).toBe(true);
     expect(latest!.savingsTargetPercent).toBe(35);
-    expect(latest!.dataReloaded).toBe(true);
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
     expect(server.blob.savingsTargetPercent).toBe(35);
   });
 
@@ -526,5 +533,114 @@ describe('fourth review', () => {
     expect(latest!.saveFailed).toBe(false);
     await act(async () => { await vi.advanceTimersByTimeAsync(70_000); });
     expect(latest!.saveFailed).toBe(true);
+  });
+});
+
+describe('merge on 409', () => {
+  const goal = (id: string): Goal => ({ id, name: `Mål ${id}`, target: 10_000, source: 'manual', manualCurrent: 0 });
+  const goalIds = (goals: unknown) => (goals as Goal[]).map((g) => g.id);
+
+  it('"Sync now" after another write keeps the unsaved payday edit and the other write, with the green notice', async () => {
+    remoteWrite({ savingsTargetPercent: 35 });
+    const prevRev = server.rev;
+    const txs = [...(server.blob.dailyTransactions as DailyTransaction[]), row(20)];
+    remoteWrite({ dailyTransactions: txs });
+    act(() => latest!.setPayday(20));
+    await act(async () => { await latest!.applyBankSync(txs, server.rev, prevRev); });
+    await settle();
+    expect(server.blob.payday).toBe(20);
+    expect(server.blob.savingsTargetPercent).toBe(35);
+    expect((server.blob.dailyTransactions as DailyTransaction[]).some((t) => t.id === 'eb-20')).toBe(true);
+    expect(latest!.payday).toBe(20);
+    expect(latest!.savingsTargetPercent).toBe(35);
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+    expect(latest!.dataReloaded).toBe(false);
+  });
+
+  it('two clients editing different fields: both edits stay', async () => {
+    act(() => latest!.setPayday(20));
+    remoteWrite({ goals: [...((server.blob.goals as Goal[] | undefined) ?? []), goal('phone')] });
+    await settle();
+    await settle();
+    expect(posts.map((p) => p.status)).toEqual([409, 200]);
+    expect(server.blob.payday).toBe(20);
+    expect(goalIds(server.blob.goals)).toContain('phone');
+    expect(latest!.payday).toBe(20);
+    expect(goalIds(latest!.goals)).toContain('phone');
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+  });
+
+  it('the same field edited differently keeps the server value and names its page; the rest is saved', async () => {
+    act(() => latest!.setPayday(20));
+    act(() => latest!.setSavingsTargetPercent(25));
+    remoteWrite({ payday: 7 });
+    await settle();
+    await settle();
+    expect(server.blob.payday).toBe(7);
+    expect(server.blob.savingsTargetPercent).toBe(25);
+    expect(latest!.payday).toBe(7);
+    expect(latest!.dataMerged).toEqual({ conflicts: ['payday'] });
+    expect(navKeysForFields(latest!.dataMerged!.conflicts)).toEqual(['salary']);
+  });
+
+  it('merges again when a third writer saves during the merged save', async () => {
+    act(() => latest!.setPayday(20));
+    remoteWrite({ goals: [...((server.blob.goals as Goal[] | undefined) ?? []), goal('phone')] });
+    beforePost = (n) => { if (n === 1) remoteWrite({ savingsTargetPercent: 35 }); };
+    await settle();
+    await settle();
+    // The merged save, then at most the follow-up of the month's snapshot.
+    expect(posts.slice(0, 3).map((p) => p.status)).toEqual([409, 409, 200]);
+    expect(posts.slice(3).map((p) => p.status)).not.toContain(409);
+    expect(server.blob.payday).toBe(20);
+    expect(server.blob.savingsTargetPercent).toBe(35);
+    expect(goalIds(server.blob.goals)).toContain('phone');
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+  });
+
+  it('after three merged saves are refused in a row, takes the server copy as before', async () => {
+    act(() => latest!.setPayday(20));
+    remoteWrite({ savingsTargetPercent: 30 });
+    beforePost = (n) => { if (n >= 1 && n <= 3) remoteWrite({ savingsTargetPercent: 30 + n }); };
+    await settle();
+    await settle();
+    expect(posts.slice(0, 4).map((p) => p.status)).toEqual([409, 409, 409, 409]);
+    expect(posts.slice(4).map((p) => p.status)).not.toContain(409);
+    expect(server.blob.payday).toBe(1);
+    expect(latest!.payday).toBe(1);
+    expect(latest!.savingsTargetPercent).toBe(33);
+    expect(latest!.dataReloaded).toBe(true);
+    expect(latest!.dataMerged).toBeNull();
+    // The next edit saves as usual.
+    act(() => latest!.setPayday(22));
+    await settle();
+    expect(posts.at(-1)!.status).toBe(200);
+    expect(server.blob.payday).toBe(22);
+  });
+
+  it('a 409 with no edits left to keep takes the server copy without a notice', async () => {
+    remoteWrite({ savingsTargetPercent: 35 });
+    hold = true;
+    act(() => latest!.setPayday(65));
+    await settle(); // refused (409), answer held
+    act(() => latest!.setPayday(1)); // the edit is undone
+    hold = false;
+    release();
+    await settle();
+    expect(posts.map((p) => p.status)).toEqual([409]);
+    expect(latest!.savingsTargetPercent).toBe(35);
+    expect(latest!.payday).toBe(1);
+    expect(latest!.dataReloaded).toBe(false);
+    expect(latest!.dataMerged).toBeNull();
+  });
+
+  it('a refused import is merged and still saved as an import', async () => {
+    act(() => latest!.importAll({ payday: 21 }));
+    remoteWrite({ savingsTargetPercent: 35 });
+    await settle();
+    await settle();
+    expect(posts.slice(0, 2).map((p) => [p.status, p.source])).toEqual([[409, 'import'], [200, 'import']]);
+    expect(server.blob.payday).toBe(21);
+    expect(server.blob.savingsTargetPercent).toBe(35);
   });
 });
