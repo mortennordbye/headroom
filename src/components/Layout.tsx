@@ -405,7 +405,7 @@ const Layout: React.FC = () => {
           >
             <span>{t.dataLoadError}</span>
             <button
-              onClick={() => reloadApp()}
+              onClick={() => { void reloadApp(); }}
               className="shrink-0 px-3 h-8 rounded-[6px] text-[12px] font-semibold"
               style={{ background: 'var(--negative)', color: 'var(--bg-page)' }}
             >

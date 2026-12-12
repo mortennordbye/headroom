@@ -1,19 +1,21 @@
 // A reload the app starts itself (after login or logout, a restore point, an
-// app update, a crash) must not show the browser's "Leave site?" prompt: the
-// unsaved-edit flush still runs on the way out, the prompt only asks the user
-// about a reload they just asked for. FinanceContext's beforeunload reads this.
-let reloading = false;
+// app update, a crash) first saves what is pending and waits for it, so the
+// reload neither drops an edit nor asks "Leave site?" for one that would have
+// landed. If a save fails, the usual unsaved-changes prompt still shows.
+// FinanceProvider registers its save queue here; without it there is nothing to wait for.
+let settle: () => Promise<void> = () => Promise.resolve();
 
-export function isAppReload(): boolean {
-  return reloading;
+/** Called by FinanceProvider. Returns the unregister function. */
+export function registerSaveSettle(fn: () => Promise<void>): () => void {
+  settle = fn;
+  return () => { if (settle === fn) settle = () => Promise.resolve(); };
 }
 
-export function reloadApp(): void {
-  reloading = true;
+export function settleSaves(): Promise<void> {
+  return settle();
+}
+
+export async function reloadApp(): Promise<void> {
+  await settle();
   window.location.reload();
-}
-
-/** For a reload the app does not call itself (the service-worker update). */
-export function markAppReload(): void {
-  reloading = true;
 }

@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FinanceProvider, useFinance, type DailyTransaction } from './FinanceContext';
-import { markAppReload } from '../lib/appReload';
+import { reloadApp } from '../lib/appReload';
 import { fullFixture } from '../../mcp/fixture';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,6 +30,8 @@ let hold = false;
 let offline = false;
 let held: (() => void)[] = [];
 const release = () => { const h = held; held = []; h.forEach((r) => r()); };
+/** Answer only the i-th POST held so far (in the order they were sent). */
+const releaseAt = (i: number) => { held[i](); };
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const headers = () => new Headers({ 'X-Data-Rev': String(server.rev) });
   if (url === '/api/config') return new Response(JSON.stringify({ demoMode: false }));
@@ -41,7 +43,8 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const h = new Headers(init!.headers);
   const rev = h.get('X-Data-Rev');
   const after = h.get('X-After-Save');
-  const afterOwn = !!after && lastAppSave?.id === after && lastAppSave.rev === server.rev && lastAppSave.baseRev === Number(rev);
+  const afterOwn = !!lastAppSave && (after ?? '').split(',').includes(lastAppSave.id)
+    && lastAppSave.rev === server.rev && lastAppSave.baseRev === Number(rev);
   let res: Response;
   if (rev != null && Number(rev) !== server.rev && !afterOwn) {
     res = new Response(JSON.stringify({ currentRev: server.rev, current: server.blob }), { status: 409 });
@@ -154,7 +157,15 @@ describe('saves in a row', () => {
     expect(latest!.payday).toBe(11);
   });
 
-  it('gives up on a stalled save, shows the failure, and the retry is not a 409 when it had committed', async () => {
+  it('shows the failure when a save stalls', async () => {
+    hold = true;
+    act(() => latest!.setPayday(29));
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(latest!.saveFailed).toBe(true);
+  });
+
+  it('gives up on a stalled save, "Sync now" does not hang, and the retry is not a 409 when it had committed', async () => {
     hold = true; // the answer never comes, though the server committed it
     act(() => latest!.setPayday(30));
     await settle();
@@ -165,7 +176,6 @@ describe('saves in a row', () => {
     hold = false;
     act(() => latest!.setPayday(31));
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(latest!.saveFailed).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(synced).toBe(true);
     expect(posts.map((p) => p.status)).not.toContain(409);
@@ -289,16 +299,94 @@ describe('demo mode', () => {
   });
 });
 
-// Last in the file: the reload mark stays set for the module, as for a page that is going away.
-describe('a reload the app starts itself', () => {
-  it('does not ask to stay, even with a failed save', async () => {
-    offline = true;
-    act(() => latest!.setPayday(17));
+describe('second review', () => {
+  it('a retry that never reached the server still names the earlier save that did commit', async () => {
+    hold = true; // committed, but the answer never comes
+    act(() => latest!.setPayday(60));
     await settle();
+    act(() => latest!.setPayday(61));
+    hold = false;
+    offline = true; // the first retry never reaches the server
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
     expect(latest!.saveFailed).toBe(true);
-    markAppReload();
+    offline = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(posts.map((p) => p.status)).not.toContain(409);
+    expect(server.blob.payday).toBe(61);
+    expect(latest!.payday).toBe(61);
+  });
+
+  it('a reload the app starts itself saves first, and still asks to stay when that save fails', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    act(() => latest!.setPayday(62));
+    await act(async () => { await reloadApp(); });
+    expect(server.blob.payday).toBe(62);
+    expect(reload).toHaveBeenCalled();
+    offline = true;
+    act(() => latest!.setPayday(63));
+    await act(async () => { await reloadApp(); });
     const e = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(e);
-    expect(e.defaultPrevented).toBe(false);
+    expect(e.defaultPrevented).toBe(true);
+    reload.mockRestore();
+  });
+
+  it('never sends the same big payload twice on hide, pagehide and beforeunload', async () => {
+    hold = true;
+    act(() => latest!.setDailyTransactions(Array.from({ length: 800 }, (_, i) => row(200 + i))));
+    setVisibility('hidden');
+    await tick();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await tick();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('"Sync now" with an edit in the debounce after another write shows the rows at once', async () => {
+    remoteWrite({ savingsTargetPercent: 35 });
+    const prevRev = server.rev;
+    const txs = [...(server.blob.dailyTransactions as DailyTransaction[]), row(3)];
+    remoteWrite({ dailyTransactions: txs });
+    act(() => latest!.setPayday(64));
+    await act(async () => { await latest!.applyBankSync(txs, server.rev, prevRev); });
+    expect(latest!.dailyTransactions.some((t) => t.id === 'eb-3')).toBe(true);
+    expect(latest!.savingsTargetPercent).toBe(35);
+    expect(latest!.dataReloaded).toBe(true);
+    expect(server.blob.savingsTargetPercent).toBe(35);
+  });
+
+  it('does not adopt its own save in flight as another writer\'s', async () => {
+    hold = true;
+    act(() => latest!.setPayday(65));
+    await settle();
+    // The edit is undone while its save is out; the server already holds 65.
+    act(() => latest!.setPayday(1));
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await tick();
+    expect(latest!.payday).toBe(1);
+    hold = false;
+    release();
+    await settle();
+    expect(latest!.payday).toBe(1);
+    expect(server.blob.payday).toBe(1);
+  });
+
+  it('an edit made while a replaced save is still out goes out after the newer save', async () => {
+    hold = true;
+    act(() => latest!.setPayday(70));
+    await settle(); // save A, held
+    act(() => latest!.setPayday(71));
+    setVisibility('hidden');
+    await tick(); // save B replaces A, held
+    setVisibility('visible');
+    act(() => latest!.setPayday(72));
+    await settle(); // waits for B
+    hold = false;
+    releaseAt(1); // B answers; A never does
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(server.blob.payday).toBe(72);
+    expect(latest!.saveFailed).toBe(false);
   });
 });

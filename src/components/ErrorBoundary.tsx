@@ -45,7 +45,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (Date.now() - last > RELOAD_WINDOW_MS) {
       sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
       this.setState({ reloading: true });
-      reloadApp();
+      void reloadApp();
     }
   }
 
@@ -71,7 +71,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </p>
           <button
             type="button"
-            onClick={() => reloadApp()}
+            onClick={() => { void reloadApp(); }}
             className="px-4 py-2 rounded-[8px] text-[13px] font-medium"
             style={{ background: 'var(--accent)', color: 'var(--bg)' }}
           >

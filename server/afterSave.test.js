@@ -58,6 +58,15 @@ describe('POST /api/data with X-After-Save', () => {
     expect((await current()).blob.payday).toBe(14);
   });
 
+  it('accepts a save naming several unanswered saves when one of them is the newest write', async () => {
+    const { rev } = await current();
+    expect((await post(blob(21), { 'X-Data-Rev': String(rev), 'X-Save-Id': 'save-eeee-1' })).status).toBe(200);
+    // save-eeee-2 never reached the server; the next save names both.
+    const res = await post(blob(22), { 'X-Data-Rev': String(rev), 'X-Save-Id': 'save-eeee-3', 'X-After-Save': 'save-eeee-1,save-eeee-2' });
+    expect(res.status).toBe(200);
+    expect((await current()).blob.payday).toBe(22);
+  });
+
   it('still rejects it when another writer saved after that save', async () => {
     const { rev } = await current();
     expect((await post(blob(15), { 'X-Data-Rev': String(rev), 'X-Save-Id': 'save-cccc-1' })).status).toBe(200);

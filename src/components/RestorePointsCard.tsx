@@ -94,7 +94,7 @@ export function RestorePointsCard() {
         throw new Error(rp.undoConflict.replace('{fields}', () => (body.conflicts ?? []).join(', ')));
       }
       if (!res.ok) throw new Error(action === 'undo' ? rp.undoError : rp.restoreError);
-      reloadApp(); // re-run the initial data-load with the new blob
+      await reloadApp(); // re-run the initial data-load with the new blob
     } catch (e) {
       setFailure((e as Error).message);
       setBusyRev(null);
