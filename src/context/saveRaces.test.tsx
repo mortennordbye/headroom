@@ -10,6 +10,7 @@ import { FinanceProvider, useFinance, type DailyTransaction, type Goal } from '.
 import { navKeysForFields } from '../components/navItems';
 import { reloadApp } from '../lib/appReload';
 import { currentMonthKey } from '../lib/date';
+import { netWorthSnapshotValue } from '../lib/automationPlan';
 import { fullFixture } from '../../mcp/fixture';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -732,5 +733,29 @@ describe('merge on 409', () => {
     expect(latest!.dataMerged).toEqual({ conflicts: [] });
     expect(latest!.netWorthHistory[month]).toBe(mineNetWorth);
     expect((server.blob.netWorthHistory as Record<string, number>)[month]).toBe(mineNetWorth);
+  });
+
+  it('this month\'s net worth is computed again on return when the merge happened while a past month was shown', async () => {
+    const month = currentMonthKey();
+    const now = new Date();
+    act(() => latest!.setCurrentMonth(new Date(now.getFullYear(), now.getMonth() - 2, 1)));
+    await tick();
+    act(() => latest!.updateAsset('bufferAccount', (latest!.assets.bufferAccount ?? 0) + 50_000));
+    await tick();
+    remoteWrite({ categoryBudgets: { groceries: 7000, dining: 2500 } });
+    await settle();
+    await settle();
+    act(() => latest!.setCurrentMonth(now));
+    await settle();
+    expect(latest!.netWorthHistory[month]).toBe(netWorthSnapshotValue(latest!.assets, latest!.debts));
+  });
+
+  it('a net worth that is not a number is never stored and does not loop', async () => {
+    const month = currentMonthKey();
+    const before = latest!.netWorthHistory[month];
+    act(() => latest!.updateAsset('bufferAccount', Number.NaN));
+    await settle();
+    expect(Number.isNaN(netWorthSnapshotValue(latest!.assets, latest!.debts))).toBe(true);
+    expect(latest!.netWorthHistory[month]).toBe(before);
   });
 });

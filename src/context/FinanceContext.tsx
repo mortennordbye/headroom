@@ -2833,12 +2833,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNetWorthHistory(prev => {
       const v = netWorthSnapshotValue(assets, debts);
+      // A value that is not a number is never stored (and NaN !== NaN would
+      // make a new object on every run of this effect).
+      if (!Number.isFinite(v)) return prev;
       return prev[monthKey] === v ? prev : { ...prev, [monthKey]: v };
     });
   // Also when the stored value changes: a 409 merge takes the server's value for
-  // this month (mergeBlob), and it is computed again here.
+  // this month (mergeBlob), and it is computed again here. And on a return to
+  // this month, when that merge happened while a past month was shown.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netWorth, netWorthHistory]);
+  }, [netWorth, netWorthHistory, monthKey]);
 
   // Today's balances in snapshot shape. Two readers: the capture effect below
   // stores it as this month's record, and a projected future month grows it
