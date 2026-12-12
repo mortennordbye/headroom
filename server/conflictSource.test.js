@@ -73,4 +73,20 @@ describe('409 currentSource', () => {
     expect((await history(stale2, 'undo')).status).toBe(200);
     expect(await staleSource(stale2)).toBe('undo');
   });
+
+  it('is null when the history cannot tell: a gap in the rows, or a client rev ahead of the server', async () => {
+    const stale = await rev();
+    expect((await post(8, stale, 'mcp')).status).toBe(200);
+    const middle = await rev();
+    expect((await post(9, middle, 'mcp')).status).toBe(200);
+    expect((await post(10, await rev(), 'mcp')).status).toBe(200);
+    expect(await staleSource(stale)).toBe('mcp');
+    const Database = require('better-sqlite3');
+    const db = new Database(path.join(dataDir, 'database.sqlite'));
+    db.prepare('DELETE FROM finance_history WHERE rev = ?').run(middle + 1);
+    db.close();
+    expect(await staleSource(stale)).toBeNull();
+    // A data volume put back from a backup: the tab's rev is ahead of the server's.
+    expect(await staleSource((await rev()) + 5)).toBeNull();
+  });
 });

@@ -88,6 +88,9 @@ import { formatMoney } from '../lib/format';
 import { IS_DESKTOP } from '../lib/platform';
 import { isServerReplacing, registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
 
+// Writers whose revisions a refused save may merge into (server history sources).
+const MERGEABLE_SOURCES = new Set(['ui', 'mcp', 'bank-sync', 'auto']);
+
 // --- Types ---
 
 // Category of a fixed expense — drives its colour role in the budget charts.
@@ -2109,9 +2112,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           // An import or restore is not merged: keeping server values would not
           // restore. It is adopted as before, so the user can import again.
           // Nor is one that meets a restore, undo or import: started here
-          // (appReload.ts) or elsewhere (the server names it in currentSource).
+          // (appReload.ts) or elsewhere. The server names the writer in
+          // currentSource; only a known edit source is merged, and an unknown or
+          // missing one (null: the history cannot tell) takes the server copy.
           const importing = source === 'import' || saveSourceRef.current === 'import' || isServerReplacing()
-            || ['import', 'restore', 'undo'].includes(conflict.currentSource ?? '');
+            || !MERGEABLE_SOURCES.has(conflict.currentSource ?? '');
           if (baseN && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
             mergesInRow.current += 1;
             const { merged, conflicts } = mergeBlob(baseN, mineN, normalize(server), month);

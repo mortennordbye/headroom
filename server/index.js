@@ -453,18 +453,38 @@ const {
   list: historyListStmt,
   get: historyGetStmt,
 } = historyStatements(db);
-const historySourcesSinceStmt = db.prepare('SELECT source FROM finance_history WHERE rev > ? ORDER BY rev DESC');
+const historySourcesSinceStmt = db.prepare('SELECT rev, source, change FROM finance_history WHERE rev > ? ORDER BY rev DESC');
 // Writes that replace the data rather than edit it. A client refused with a 409
 // takes the server copy after one of these instead of merging its edits into it.
 const REPLACING_SOURCES = new Set(['import', 'restore', 'undo']);
 
 /**
- * Who wrote since `rev`, for a 409: the newest import, restore or undo among the
- * revisions after it, else the newest revision's source (null when unknown).
+ * Who wrote since `clientRev`, for a 409: the newest import, restore or undo
+ * among the revisions after it, else the newest revision's source. Null when the
+ * history cannot tell: the client's rev is not behind the stored one (a data
+ * volume put back from a backup), or the rows do not chain back from `storedRev`
+ * to `clientRev` through each row's prevRev (history is best-effort and pruned).
+ * The client merges only after a known edit source, so null means "take the
+ * server copy".
  */
-function sourceSince(rev) {
-  const rows = historySourcesSinceStmt.all(Number.isFinite(rev) ? rev : 0);
-  return (rows.find((r) => REPLACING_SOURCES.has(r.source)) ?? rows[0])?.source ?? null;
+function sourceSince(clientRev, storedRev) {
+  if (!Number.isFinite(clientRev) || !Number.isFinite(storedRev) || clientRev >= storedRev) return null;
+  let expected = storedRev;
+  let newest = null;
+  let replacing = null;
+  for (const row of historySourcesSinceStmt.all(clientRev)) {
+    if (row.rev !== expected) return null;
+    newest ??= row.source;
+    if (REPLACING_SOURCES.has(row.source)) replacing ??= row.source;
+    const change = parseChange(row.change);
+    if (!change) return null; // a legacy row: no chain to follow
+    // The first write ever has no revision before it: its chain starts at 0.
+    const prevRev = change.prevRev ?? 0;
+    if (!Number.isFinite(prevRev)) return null;
+    if (prevRev <= clientRev) return replacing ?? newest;
+    expected = prevRev;
+  }
+  return null;
 }
 
 /** Parse a stored `change` column ({ keys, prevRev, since }); null for legacy rows. */
@@ -765,7 +785,7 @@ app.post('/api/data', (req, res) => {
       error: 'stale revision — data changed elsewhere',
       currentRev: stored.rev,
       current: storedContent,
-      currentSource: sourceSince(Number(clientRev)),
+      currentSource: sourceSince(Number(clientRev), stored.rev),
     });
   }
   const merged = preserveUserFields(reconcileBankTransactions(req.body));

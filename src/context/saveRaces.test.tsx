@@ -37,7 +37,7 @@ let held: (() => void)[] = [];
 // POSTs before it: lets a test put another writer's save in between.
 let beforePost: ((n: number) => void) | null = null;
 // The source the mock server names in a 409 (who wrote since the client's rev).
-let currentSource = 'mcp';
+let currentSource: string | null = 'mcp';
 const release = () => { const h = held; held = []; h.forEach((r) => r()); };
 /** Answer only the i-th POST held so far (in the order they were sent). */
 const releaseAt = (i: number) => { held[i](); };
@@ -794,7 +794,7 @@ describe('merge on 409', () => {
     reload.mockRestore();
   });
 
-  it.each(['restore', 'undo', 'import'])('a 409 after a %s made elsewhere takes the server copy, no merge', async (src) => {
+  it.each(['restore', 'undo', 'import', null, 'something-new'])('a 409 after a %s write elsewhere takes the server copy, no merge', async (src) => {
     act(() => latest!.setPayday(20));
     remoteWrite({ savingsTargetPercent: 44 });
     currentSource = src;
