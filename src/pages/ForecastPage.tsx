@@ -12,7 +12,7 @@ import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import { AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { calcTaxByRegion, calcPensionIncomeTax, IPS_MAX_DEDUCTION, TAX_YEAR } from '../lib/norwegianTax';
+import { calcTaxByRegion, calcPensionIncomeTax, IPS_MAX_DEDUCTION, taxYearNow } from '../lib/norwegianTax';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { prepayVsInvestFor } from '../lib/prepayVsInvest';
@@ -45,16 +45,19 @@ const ForecastPage: React.FC = () => {
   // Current month in render scope so the memos below recompute if the month
   // rolls over during a long-lived session.
   const today = currentMonthKey();
+  // The forecast starts this year and taxes with its figures (as projectForecast).
+  const startYear = Number(today.slice(0, 4));
+  // The tax year for today's pension figures, in the memo deps so an open tab moves on at New Year.
+  const taxYear = taxYearNow();
   // Total current gross = base + on-call across all active jobs — the same
   // figure the Salary and Budget pages use, not just one job's base salary.
   // Without salaries, the gross that nets the monthly-net `income` (as the context).
   const salaryGross = useMemo(() => calcActiveGrossAnnual(salaries, jobs, today), [salaries, jobs, today]);
   const currentGross = useMemo(() => (
-    salaryGross > 0 ? salaryGross : grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit)
-  ), [salaryGross, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
+    salaryGross > 0 ? salaryGross : grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, startYear)
+  ), [salaryGross, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, startYear]);
   // Holiday pay above salary, taxed with it as the budget does. Only with real
   // salaries: the gross backed out of a flat net income already contains it.
-  const startYear = Number(today.slice(0, 4));
   const startHolidaySurplus = salaryGross > 0 ? holidaySurplusFor(startYear) : 0;
   const feriepengesatsPct = salaryGross > 0 ? employerCostConfig.feriepengesatsPct : 0;
   // Per-job pay, so later years split holiday pay per employer after a job change.
@@ -69,7 +72,7 @@ const ForecastPage: React.FC = () => {
       : 0;
     // Long-run OTP base: fixed pay plus the recurring bonus and overtime estimate the scheme counts.
     const otpBase = otpProjectedPensionableIncome(currentGross, otpCountedPay(bonuses, overtime, otpSchemeFor(pension, jobs)), currentYear);
-    const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, TAX_YEAR);
+    const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, taxYear);
     const ipsAnnual = Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION);
     const otpAtRetire = pensionFutureValue(otpPotBalance(pension), otpAnnual, pension.otpGrowthRate, yearsToRetire);
     const ipsAtRetire = pensionFutureValue(pension.ipsBalance, ipsAnnual, pension.ipsGrowthRate, yearsToRetire);
@@ -78,18 +81,18 @@ const ForecastPage: React.FC = () => {
     const currentBeholdning = pension.folketrygdBeholdning > 0
       ? pension.folketrygdBeholdning
       : estimateBeholdning({ birthYear: pension.birthYear, currentYear, annualIncome: currentGross });
-    const beholdningAtRetire = projectBeholdning(currentBeholdning, currentGross, yearsToRetire, TAX_YEAR);
+    const beholdningAtRetire = projectBeholdning(currentBeholdning, currentGross, yearsToRetire, taxYear);
     const ft = annualFolketrygdPension({
       beholdning: beholdningAtRetire,
       birthYear: pension.birthYear,
       retirementAge: pension.retirementAge,
       single: pension.folketrygdSingle ?? true,
-      year: TAX_YEAR,
+      year: taxYear,
     });
     const payoutYears = Math.max(1, pension.pensionPayoutYears || 10);
     const afpAnnual = pension.afpEligible
       ? annualAfp({
-          grunnlag: estimateAfpGrunnlag({ birthYear: pension.birthYear, annualIncome: currentGross, year: TAX_YEAR }),
+          grunnlag: estimateAfpGrunnlag({ birthYear: pension.birthYear, annualIncome: currentGross, year: taxYear }),
           birthYear: pension.birthYear,
           retirementAge: pension.retirementAge,
         })
@@ -105,8 +108,8 @@ const ForecastPage: React.FC = () => {
       inflationPct: latestInflationPct(inflation),
     }).gross;
     const netPensionAnnual = region === 'no'
-      ? calcPensionIncomeTax(grossPensionAnnual, TAX_YEAR).netAnnual
-      : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct).netAnnual;
+      ? calcPensionIncomeTax(grossPensionAnnual, taxYear).netAnnual
+      : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct, 0, 0, 0, taxYear).netAnnual;
 
     return {
       hasBirthYear,
@@ -119,7 +122,7 @@ const ForecastPage: React.FC = () => {
       folketrygdAnnual: ft.annual,
       netPensionMonthly: netPensionAnnual / 12,
     };
-  }, [pension, jobs, currentGross, bonuses, overtime, region, customTaxRatePct, inflation]);
+  }, [pension, jobs, currentGross, bonuses, overtime, region, customTaxRatePct, inflation, taxYear]);
 
   // Seeds from the user's real data — the sliders start from these instead of
   // magic numbers, and follow the data until the user overrides a slider.
@@ -138,11 +141,11 @@ const ForecastPage: React.FC = () => {
   const inflationSeed = useMemo(() => latestInflationPct(inflation), [inflation]);
 
   const savingsSeed = useMemo(() => {
-    const net = calcTaxByRegion(currentGross + startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest).netAnnual;
+    const net = calcTaxByRegion(currentGross + startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, 0, startYear).netAnnual;
     if (net <= 0) return 25;
     const pct = (projectionMonthlySaving * 12 / net) * 100;
     return Number.isFinite(pct) && pct > 0 ? Math.min(90, Math.round(pct)) : 25;
-  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, projectionMonthlySaving]);
+  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, projectionMonthlySaving, startYear]);
 
   // Assumptions are persisted per scenario (null-until-dragged, so each slider
   // keeps following its live-data seed until the user sets it). Scenario B seeds

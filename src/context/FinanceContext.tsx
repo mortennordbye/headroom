@@ -42,7 +42,7 @@ import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
 import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/provenance';
-import { lastNMonthKeys, currentMonthKey, addMonthsKey } from '../lib/date';
+import { lastNMonthKeys, currentMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
 import { withNotifiedRate } from '../lib/notifiedRate';
@@ -2209,7 +2209,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const grossAnnualIncome = useMemo(() => {
     const fromSalaries = calcActiveGrossAnnual(salaries, jobs, monthKey);
     if (fromSalaries > 0) return fromSalaries;
-    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit);
+    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, yearOf(monthKey));
   }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
 
   const isMonthlyIncomeOverridden = monthlyIncomes[monthKey] !== undefined;

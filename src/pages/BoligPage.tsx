@@ -55,7 +55,7 @@ import {
 } from '../lib/calculations';
 import { parseLocaleNumber } from '../lib/validators';
 import type { CapacityOverrides } from '../lib/capacityOverrides';
-import { RENTEFRADRAG_RATE_PCT } from '../lib/norwegianTax';
+import { rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
 import { loanTimeline, currentResidence, residenceMetrics } from '../lib/property';
 import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners } from '../lib/ownership';
@@ -397,6 +397,8 @@ const BoligPage: React.FC = () => {
   );
   const chartData = amortizationSchedule.filter((_, i) => i % Math.ceil(amortizationSchedule.length / 15) === 0 || i === amortizationSchedule.length - 1);
 
+  // The rentefradrag rate's year, read at render and kept in the memo deps.
+  const taxYear = taxYearNow();
   // First-buyer calculations
   const calc = useMemo(() => {
     const n = loan.nedbetalingstid * 12;
@@ -409,7 +411,7 @@ const BoligPage: React.FC = () => {
     const yearOneInterest = amortizationSchedule[0]?.interestPaid ?? 0;
     const totalInterest = amortizationSchedule.reduce((s, y) => s + y.interestPaid, 0);
     const totalCost = loan.laanebelop + totalInterest + loan.etableringsgebyr + loan.termingebyr * n;
-    const taxDeduction = yearOneInterest * (RENTEFRADRAG_RATE_PCT / 100);
+    const taxDeduction = yearOneInterest * (rentefradragRatePct(taxYear) / 100);
     // Real Norwegian lending limits: the affordable price is the lower of the
     // 5× income cap and the 15%-equity (85% LTV) cap, plus a +3pp stress test.
     const capacity = calcBorrowingCapacity(
@@ -417,7 +419,7 @@ const BoligPage: React.FC = () => {
     );
     const totalpris = loan.betingetLaan + loan.egenkapital;
     return { monthlyPaymentBase, monthlyPaymentWithFee, totalInterest, totalCost, yearOneInterest, taxDeduction, capacity, totalpris };
-  }, [loan, effArslonn, effEgenkapital, effGjeld, amortizationSchedule]);
+  }, [loan, effArslonn, effEgenkapital, effGjeld, amortizationSchedule, taxYear]);
 
   // Homeowner calculations. Money uses the term as of the balance's month;
   // the remaining-term row, payoff date and progress count down (loanTerm.ts).
@@ -429,9 +431,9 @@ const BoligPage: React.FC = () => {
       homeowner.originalLoanAmount,
       homeowner.rente,
       paymentTermYears,
-      RENTEFRADRAG_RATE_PCT,
+      rentefradragRatePct(taxYear),
     ),
-    [mortgageBalance, homeowner, paymentTermYears]
+    [mortgageBalance, homeowner, paymentTermYears, taxYear]
   );
 
   const homeownerAmortization = useMemo(
@@ -671,7 +673,7 @@ const BoligPage: React.FC = () => {
                 <LoanRow label={lp.yearOneInterest} notes={lp.yearOneInterestNote}
                   value={fmtNum(calc.yearOneInterest)} />
                 <LoanRow label={lp.deductionRate} notes={lp.deductionRateNote}
-                  value={fmtPct(RENTEFRADRAG_RATE_PCT)} />
+                  value={fmtPct(rentefradragRatePct(taxYear))} />
                 <LoanRow label={lp.annualRelief} notes={lp.annualReliefNote}
                   value={fmtNum(calc.taxDeduction)} highlight highlightColor="green" />
               </div>
@@ -871,7 +873,7 @@ const BoligPage: React.FC = () => {
                     value={fmtNum(homeownerStatus.monthlyInterest * shares.debt)} />
                 )}
                 <LoanRow label={lp.deductionRate}
-                  value={fmtPct(RENTEFRADRAG_RATE_PCT)} />
+                  value={fmtPct(rentefradragRatePct(taxYear))} />
                 {/* Rentefradrag follows the user's share of the joint loan. */}
                 <LoanRow label={t.annualTaxBenefit}
                   value={fmtNum(homeownerStatus.annualTaxDeduction * shares.debt)}

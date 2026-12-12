@@ -174,7 +174,7 @@ Applies to any project with a network, auth, or data surface — APIs, web apps,
 ### Safety rules for AI-assisted changes
 
 - This is a money-math app: the highest-risk bug class is `undefined`/`NaN` leaking into arithmetic and rendering in a chart. Guard divisions and array lookups; prefer the shared helpers.
-- **Pure calculation logic lives in `src/lib/` and must have unit tests.** Don't inline financial formulas into page components — reuse `calcMonthlyPayment`, `calcNorwegianTax`, `parseLocaleNumber`, `currentMonthKey`, etc. Tax constants are year-keyed in `norwegianTax.ts` (`TAX_PARAMS[TAX_YEAR]`).
+- **Pure calculation logic lives in `src/lib/` and must have unit tests.** Don't inline financial formulas into page components — reuse `calcMonthlyPayment`, `calcNorwegianTax`, `parseLocaleNumber`, `currentMonthKey`, etc. Tax constants are year-keyed in `norwegianTax.ts` (`TAX_PARAMS`, resolved per call by `taxYearNow()` or the year passed in).
 - `POST /api/data` shape-validates the payload; keep that guard when touching the endpoint.
 
 ### Environment variables

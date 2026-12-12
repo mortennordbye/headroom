@@ -474,7 +474,7 @@ export interface WealthTaxProjectionConfig {
   mortgageByYear: number[];
   /** Only applies the drag under the Norwegian region ('no'); a no-op otherwise. */
   region: Region;
-  /** Tax-year params for `calcWealthTax` (defaults to the current TAX_YEAR). */
+  /** Tax-year params for `calcWealthTax` (defaults to the current tax year, `taxYearNow()`). */
   year?: number;
   /** The user's ownership share (0..1) when the house inputs are their share of a
    *  co-owned home; the 70 % threshold is then applied to the whole home. Default 1. */

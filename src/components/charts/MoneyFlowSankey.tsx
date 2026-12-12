@@ -50,13 +50,15 @@ export default function MoneyFlowSankey() {
   // The year's holiday pay above salary is taxed income on top of it, as in the
   // budget. Only with real salaries: a gross backed out of a flat net has it.
   const monthKey = monthKeyFromDate(currentMonth);
+  const year = Number(monthKey.slice(0, 4));
   const holidaySurplus = calcActiveGrossAnnual(salaries, jobs, monthKey) > 0
-    ? holidaySurplusFor(Number(monthKey.slice(0, 4)))
+    ? holidaySurplusFor(year)
     : 0;
 
   const data = useMemo(() => {
     const grossAnnual = grossAnnualIncome + holidaySurplus;
-    const b = calcTaxByRegion(grossAnnual, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest);
+    // The month's own tax year, as the budget's net for the month.
+    const b = calcTaxByRegion(grossAnnual, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, 0, year);
     const grossM = grossAnnual / 12;
     const taxM = b.totalTax / 12;
     const netM = b.netMonthly;
@@ -103,7 +105,7 @@ export default function MoneyFlowSankey() {
     const nodes = usedIdx.map(i => allNodes[i]);
     const links = rawLinks.map(l => ({ ...l, source: remap.get(l.source)!, target: remap.get(l.target)! }));
     return { nodes, links, grossM };
-  }, [region, grossAnnualIncome, holidaySurplus, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, t]);
+  }, [region, grossAnnualIncome, holidaySurplus, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, t, year]);
 
   if (!(data.grossM > 0)) {
     return (

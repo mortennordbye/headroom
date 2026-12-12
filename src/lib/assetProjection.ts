@@ -55,7 +55,8 @@ export function assetGrowthProjection(i: AssetProjectionInput): AssetProjection 
     years,
     houseByYear,
     debtByYear,
-    { mortgageByYear, region: i.region, ownShare: i.ownShare },
+    // Wealth tax on the figures of the start month's year.
+    { mortgageByYear, region: i.region, ownShare: i.ownShare, year: Number(i.monthKey.slice(0, 4)) },
   );
   // A bear/bull band around the total (the Forecast's ±3 pp spread, rerun
   // through this chart's own model per leg).

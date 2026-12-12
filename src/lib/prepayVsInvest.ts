@@ -17,7 +17,7 @@
 // payoff timing and assumes the extra is put to work for the whole horizon.
 
 import type { CurrentMortgage } from './existingMortgage';
-import { RENTEFRADRAG_RATE_PCT } from './norwegianTax';
+import { rentefradragRatePct } from './norwegianTax';
 
 export interface PrepayVsInvest {
   extraMonthly: number;
@@ -116,7 +116,7 @@ export function prepayVsInvestFor(
   investReturnPct: number,
   years: number,
 ): PrepayVsInvest {
-  const deductionRatePct = s.region === 'no' ? RENTEFRADRAG_RATE_PCT : s.customTaxRatePct;
+  const deductionRatePct = s.region === 'no' ? rentefradragRatePct() : s.customTaxRatePct;
   return prepayVsInvest(
     extraMonthly,
     mortgageRatePctFor(s),

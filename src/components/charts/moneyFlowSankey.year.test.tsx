@@ -1,0 +1,35 @@
+// The money-flow chart taxes the viewed month with that month's year, as the
+// budget's net does: a 2026 month viewed in January 2027 keeps the 2026 figures.
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { translations } from '../../i18n/translations';
+
+vi.mock('../../lib/norwegianTax', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../lib/norwegianTax')>();
+  return { ...real, calcTaxByRegion: vi.fn(real.calcTaxByRegion) };
+});
+
+const mockCtx = {
+  t: translations.nb, region: 'no', grossAnnualIncome: 750_000, customTaxRatePct: 0,
+  pension: { ipsAnnualContribution: 0 }, annualMortgageInterest: 0,
+  totalFixedExpenses: 20_000, savingsContributions: 0, plannedMonthlySaving: 5_000, planPaydown: 0,
+  formatCurrency: (n: number) => `kr ${Math.round(n)}`,
+  salaries: [], jobs: [], currentMonth: new Date('2026-06-15T12:00:00'), holidaySurplusFor: () => 0,
+};
+vi.mock('../../context/FinanceContext', () => ({ useFinance: () => mockCtx, calcActiveGrossAnnual: () => 0 }));
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('MoneyFlowSankey tax year', () => {
+  it('taxes a 2026 month with the 2026 figures in January 2027', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-15T12:00:00'));
+    const { calcTaxByRegion } = await import('../../lib/norwegianTax');
+    const { default: MoneyFlowSankey } = await import('./MoneyFlowSankey');
+    vi.mocked(calcTaxByRegion).mockClear();
+    renderToStaticMarkup(<MoneyFlowSankey />);
+    const years = vi.mocked(calcTaxByRegion).mock.calls.map((c) => c[6]);
+    expect(years.length).toBeGreaterThan(0);
+    expect(years.every((y) => y === 2026)).toBe(true);
+  });
+});

@@ -1,4 +1,4 @@
-import { calcTaxByRegion, type Region } from './norwegianTax';
+import { calcTaxByRegion, taxYearNow, type Region } from './norwegianTax';
 
 /**
  * The gross annual income whose `calcTaxByRegion` net equals `netAnnual`, with
@@ -14,10 +14,11 @@ export function grossFromNetAnnual(
   ipsContribution = 0,
   interestDeduction = 0,
   bsuTaxCredit = 0,
+  year = taxYearNow(),
 ): number {
   if (!Number.isFinite(netAnnual) || netAnnual <= 0) return 0;
   const net = (gross: number) =>
-    calcTaxByRegion(gross, region, customRatePct, ipsContribution, interestDeduction, bsuTaxCredit).netAnnual;
+    calcTaxByRegion(gross, region, customRatePct, ipsContribution, interestDeduction, bsuTaxCredit, year).netAnnual;
   let lo = netAnnual;
   let hi = netAnnual * 2;
   // A flat 100% rate never reaches the target; stop at a finite bound.

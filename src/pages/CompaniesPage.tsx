@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Coins, GitBranch, Network } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { ME_ID, summarizeCompanies } from '../lib/companies';
-import { WEALTH_PARAMS } from '../lib/norwegianTax';
+import { wealthTaxParams } from '../lib/norwegianTax';
 import { SummaryTile } from '../components/ui/SummaryTile';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { CompanyStructure } from '../components/CompanyStructure';
@@ -15,8 +15,8 @@ const CompaniesPage: React.FC = () => {
   const [hubTab, setHubTab] = useState<'structure' | 'dividends' | 'plans'>('structure');
 
   const summary = useMemo(() => summarizeCompanies(state), [state]);
-  const sharesRatePct = Math.round(WEALTH_PARAMS.sharesRate * 100);
-  const wealthBase = Math.round(summary.wealthShares * WEALTH_PARAMS.sharesRate + summary.wealthOther);
+  const sharesRatePct = Math.round(wealthTaxParams().sharesRate * 100);
+  const wealthBase = Math.round(summary.wealthShares * wealthTaxParams().sharesRate + summary.wealthOther);
 
   const nameOf = useCallback((id: string) => (id === ME_ID
     ? c.you

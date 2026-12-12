@@ -226,7 +226,8 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
           }, feriepengesatsPct).surplus
           : feriepengerSurplus(year, (k) => (k < `${year}-01` ? prevGross : gross), feriepengesatsPct)
         : 0;
-    const net = calcTaxByRegion(gross + holidaySurplus, region, customTaxRatePct, ipsAnnualContribution, mortgageInterest).netAnnual;
+    // Taxed on the start year's figures, held flat over the projection.
+    const net = calcTaxByRegion(gross + holidaySurplus, region, customTaxRatePct, ipsAnnualContribution, mortgageInterest, 0, startYear).netAnnual;
     const contribution = Math.max(0, net * (s.savingsPct / 100));
     if (y > 0) {
       // Wealth tax leaves the pot before it can compound further.
@@ -267,7 +268,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
         shares: financial * sharesRatio + coShares,
         otherAssets: financial * (1 - sharesRatio) + coOther,
         debt: homeDebt + otherDebt,
-      }).tax;
+      }, startYear).tax;
     } else {
       wealthTaxDue = 0;
     }
