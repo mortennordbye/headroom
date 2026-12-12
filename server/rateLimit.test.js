@@ -9,15 +9,15 @@ import { createRequire } from 'node:module';
 // throwaway DATA_DIR and an ephemeral loopback port, then reads the remaining
 // count from the draft-7 RateLimit header to see which bucket a request hit.
 const require = createRequire(import.meta.url);
-const ENV_KEYS = ['DATA_DIR', 'DEMO_MODE', 'TRUST_PROXY', 'ALLOWED_HOSTS', 'AUTH_PASSWORD'];
+const ENV_KEYS = ['DATA_DIR', 'DEMO_MODE', 'TRUST_PROXY', 'ALLOWED_HOSTS'];
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 let server;
 let dataDir;
 let base;
 
 // node:http rather than fetch, so the Host header can be set freely.
-const get = (headers, urlPath = '/api/config') => new Promise((resolve, reject) => {
-  http.get(`${base}${urlPath}`, { headers }, (r) => { r.resume(); r.on('end', () => resolve(r)); }).on('error', reject);
+const get = (headers) => new Promise((resolve, reject) => {
+  http.get(`${base}/api/config`, { headers }, (r) => { r.resume(); r.on('end', () => resolve(r)); }).on('error', reject);
 });
 
 async function boot(env) {
@@ -74,36 +74,5 @@ describe('ALLOWED_HOSTS with TRUST_PROXY set', () => {
     expect((await get({ Host: 'evil.test', 'X-Forwarded-Host': 'demo.example.com' })).statusCode).toBe(421);
     expect((await get({ Host: 'demo.example.com:8080' })).statusCode).toBe(200);
     expect((await get({ Host: 'demo.example.com', 'X-Forwarded-Host': 'evil.test' })).statusCode).toBe(200);
-  });
-});
-
-describe('host check rate limit', () => {
-  const remaining = (r) => Number(/remaining=(\d+)/.exec(r.headers.ratelimit ?? '')?.[1] ?? NaN);
-
-  it('counts requests from a host name that needs the auth lookup, per client IP', async () => {
-    await boot({});
-    const first = await get({ Host: 'other.example' }, '/');
-    expect(first.statusCode).toBe(421);
-    expect(remaining(first)).toBeGreaterThan(0);
-    expect(remaining(await get({ Host: 'other.example' }, '/'))).toBe(remaining(first) - 1);
-  });
-
-  it('does not count a request with a valid session, so a stranger cannot lock out the owner', async () => {
-    await boot({ AUTH_PASSWORD: 'pw' });
-    const login = await new Promise((resolve, reject) => {
-      const req = http.request(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', () => resolve(r)); });
-      req.on('error', reject);
-      req.end(JSON.stringify({ password: 'pw' }));
-    });
-    const cookie = /hr_session=([^;]*)/.exec(login.headers['set-cookie']?.[0] || '')?.[1];
-    expect(cookie).toBeTruthy();
-    expect(remaining(await get({ Host: 'other.example' }, '/'))).toBeGreaterThan(0);
-    expect((await get({ Host: 'other.example', Cookie: `hr_session=${cookie}` }, '/')).headers.ratelimit).toBeUndefined();
-  });
-
-  it('does not count loopback and allowed host names', async () => {
-    await boot({ ALLOWED_HOSTS: 'demo.example.com' });
-    expect((await get({ Host: 'localhost' }, '/')).headers.ratelimit).toBeUndefined();
-    expect((await get({ Host: 'demo.example.com' }, '/')).headers.ratelimit).toBeUndefined();
   });
 });

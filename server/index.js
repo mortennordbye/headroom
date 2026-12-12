@@ -112,23 +112,7 @@ function requestHost(req) {
 // Whether this host is served with the password off.
 const hostServedWithoutPassword = (host) =>
   !host || isLoopbackOrIp(host) || ALLOWED_HOSTS.includes(host) || (ALLOWED_HOSTS.length === 0 && DEMO_MODE);
-// Any other host name costs a read of the auth config on every request (page
-// assets too), so those requests are rate-limited per client IP. The limit is
-// generous: it is a cap on hammering, not on normal use behind a proxy. A
-// request with a valid session is never counted: behind a proxy without
-// TRUST_PROXY every client shares the proxy's IP, and a stranger filling that
-// bucket must not lock out the signed-in owner. (sessions and sessionToken are
-// set further down; skip only runs per request, after they exist.)
-const hostCheckLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 3000,
-  keyGenerator: (req) => ipKeyGenerator(req.ip || ''),
-  skip: (req) => hostServedWithoutPassword(requestHost(req)) || sessions.isValid(sessionToken(req)),
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  validate: false,
-});
-app.use(hostCheckLimiter, (req, res, next) => {
+app.use((req, res, next) => {
   const host = requestHost(req);
   if (hostServedWithoutPassword(host)) return next();
   if (ALLOWED_HOSTS.length === 0 && currentAuth().enabled) return next();
@@ -257,9 +241,17 @@ function readAuthConfig() {
   const row = authGetStmt.get('auth');
   return row ? { enabled: !!row.enabled, salt: row.salt, hash: row.hash } : null;
 }
+// The stored config, held in memory. The host check and the auth gate read it
+// on every request, so no request (page assets included) costs a database read.
+// Only writeAuthConfig changes the row, and it updates this copy too.
+let authConfig = readAuthConfig();
+function writeAuthConfig(config) {
+  authWriteStmt.run({ id: 'auth', ...config });
+  authConfig = readAuthConfig();
+}
 // The effective auth mode right now (env override beats the stored config).
 function currentAuth() {
-  return resolveAuth(process.env, readAuthConfig());
+  return resolveAuth(process.env, authConfig);
 }
 
 const SESSION_COOKIE = 'hr_session';
@@ -411,7 +403,7 @@ app.post('/api/auth/config', (req, res) => {
   if (enabled) {
     if (!password || String(password).length < 4) return res.status(400).json({ error: 'password too short' });
     const { salt, hash } = hashPassword(String(password));
-    authWriteStmt.run({ id: 'auth', enabled: 1, salt, hash });
+    writeAuthConfig({ enabled: 1, salt, hash });
     // A new password ends every session made under the old one, then logs the
     // caller in (they just set it) so they aren't bounced to the login screen.
     sessions.clear();
@@ -423,7 +415,7 @@ app.post('/api/auth/config', (req, res) => {
     if (!hostServedWithoutPassword(requestHost(req))) {
       return res.status(409).json({ error: AUTH_OFF_HOST_ERROR });
     }
-    authWriteStmt.run({ id: 'auth', enabled: 0, salt: null, hash: null });
+    writeAuthConfig({ enabled: 0, salt: null, hash: null });
     sessions.clear(); // disabling logs everyone out
     res.setHeader('Set-Cookie', serializeCookie(SESSION_COOKIE, '', { maxAge: 0, secure: cookieSecure(req) }));
   }
