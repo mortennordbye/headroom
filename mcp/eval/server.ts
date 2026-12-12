@@ -8,10 +8,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { freePort } from '../freePort';
+import { MIN_EVAL_PORT } from './ports';
 
 export const REPO = join(import.meta.dirname, '..', '..');
-/** Ports of real instances on this machine. The eval never uses them. */
-const FORBIDDEN_PORTS = new Set([8080, 3001]);
+
+/** Servers that are running, so an exit or Ctrl-C never leaves one behind. */
+const live = new Set<ChildProcess>();
+const killAll = () => {
+  for (const p of live) p.kill('SIGKILL');
+};
+process.once('exit', killAll);
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(sig, () => {
+    killAll();
+    process.exit(130);
+  });
+}
 
 export interface EvalServer {
   base: string;
@@ -25,7 +37,7 @@ export interface EvalServer {
 /** A free port that is not one of a real instance. */
 export async function evalPort(): Promise<number> {
   let port = await freePort();
-  while (FORBIDDEN_PORTS.has(port)) port = await freePort();
+  while (port < MIN_EVAL_PORT) port = await freePort();
   return port;
 }
 
@@ -34,7 +46,7 @@ export async function startServer(fromDir?: string, fixedPort?: number): Promise
   const dir = mkdtempSync(join(tmpdir(), 'hr-eval-'));
   if (fromDir) cpSync(fromDir, dir, { recursive: true });
   const port = fixedPort ?? (await evalPort());
-  if (FORBIDDEN_PORTS.has(port)) throw new Error(`port ${port} belongs to a real instance`);
+  if (port < MIN_EVAL_PORT) throw new Error(`port ${port} is below the eval range`);
   const base = `http://127.0.0.1:${port}`;
   const proc: ChildProcess = spawn('node', ['server/index.js'], {
     cwd: REPO,
@@ -50,18 +62,29 @@ export async function startServer(fromDir?: string, fixedPort?: number): Promise
     },
     stdio: 'ignore',
   });
+  live.add(proc);
+  proc.once('exit', () => live.delete(proc));
+  const exited = () => proc.exitCode !== null || proc.signalCode !== null;
+  const giveUp = (why: string) => {
+    proc.kill('SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(why);
+  };
   for (let i = 0; ; i++) {
+    // Our own server died (for example the port was taken): never accept
+    // another process that answers on the same port.
+    if (exited()) giveUp(`the throwaway server exited at start (port ${port})`);
     try {
       if ((await fetch(`${base}/healthz`)).ok) break;
     } catch {
       /* not up yet */
     }
-    if (i > 150) {
-      proc.kill();
-      throw new Error('the throwaway server did not start');
-    }
+    if (i > 150) giveUp('the throwaway server did not start');
     await new Promise((r) => setTimeout(r, 100));
   }
+  // A server that loses the port exits within milliseconds; check once more.
+  await new Promise((r) => setTimeout(r, 300));
+  if (exited()) giveUp(`the throwaway server exited at start (port ${port})`);
   const getBlob = async () => {
     const res = await fetch(`${base}/api/data`);
     return { blob: (await res.json()) as ExportPayload, rev: Number(res.headers.get('x-data-rev') ?? 0) };

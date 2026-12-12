@@ -6,10 +6,11 @@
 //     [--runs 1] [--parallel 2] [--probe] [TASK_ID ...]
 //
 // --probe runs one isolation check and no tasks. Results go to
-// mcp/eval/results/<label>.json. Demo data only; never live data.
+// mcp/eval/results/<label>.json, rewritten after every run, so a crash keeps
+// what was spent. Demo data only; never live data.
 
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { changedKeys, type Blob } from './grade';
@@ -38,7 +39,10 @@ export interface Trial {
   pass: boolean;
   /** Why the task failed; null when it passed. */
   why: string | null;
-  /** A problem with the run itself (isolation, permission, rate limit): not graded. */
+  /**
+   * A problem with the run itself (isolation, permission, rate limit, a crash
+   * in the harness): not graded. A timeout or a missing answer is a failure.
+   */
   harnessError: string | null;
   mcpCalls: string[];
   toolSearchCalls: number;
@@ -113,6 +117,8 @@ async function runClaude(turns: string[], base: string, arm: Arm): Promise<{ eve
   const child = spawn('claude', args, { cwd: work, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const events: StreamEvent[] = [];
   let stderr = '';
+  child.on('error', (e) => (stderr += `spawn error: ${e.message}\n`));
+  child.stdin.on('error', (e) => (stderr += `stdin error: ${e.message}\n`));
   let buf = '';
   let next = 0;
   const send = () => {
@@ -140,6 +146,7 @@ async function runClaude(turns: string[], base: string, arm: Arm): Promise<{ eve
   const timer = setTimeout(() => {
     timedOut = true;
     child.kill();
+    setTimeout(() => child.kill('SIGKILL'), 10_000).unref();
   }, TRIAL_TIMEOUT_MS);
   send();
   await new Promise<void>((resolve) => child.on('close', () => resolve()));
@@ -155,9 +162,11 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
   const s = await startServer(startDir);
   const t0 = Date.now();
   try {
-    const before = (await s.getBlob()).blob as Blob;
+    const start = await s.getBlob();
+    const before = start.blob as Blob;
     const { events, stderr, timedOut } = await runClaude(turns, s.base, arm);
-    const after = (await s.getBlob()).blob as Blob;
+    const end = await s.getBlob();
+    const after = end.blob as Blob;
     const results = events.filter((e) => e.type === 'result');
     const calls = events
       .filter((e) => e.type === 'assistant' && Array.isArray(e.message?.content))
@@ -176,17 +185,22 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
     const denials = results.flatMap((r) => r.permission_denials ?? []);
     const rateLimited = /rate.?limit|429|overloaded/i.test(answer + stderr) && results.some((r) => r.is_error);
     const harnessError =
-      (timedOut && 'timed out') ||
       isolationProblem(events.find((e) => e.type === 'system' && e.subtype === 'init')) ||
       (denials.length ? `permission denials: ${JSON.stringify(denials)}` : null) ||
       (rateLimited ? 'rate limited' : null) ||
-      (results.length !== turns.length ? `${results.length} results for ${turns.length} turns; stderr: ${stderr.slice(0, 300)}` : null);
+      (/spawn error/.test(stderr) ? stderr.slice(0, 300) : null);
     const extra = changedKeys(before, after).filter((k) => !task.mayChange.includes(k));
+    // A run that loops until the timeout, or ends without an answer to each
+    // turn, fails: a tool design that makes the model loop must look worse.
     const why = harnessError
       ? null
-      : extra.length
-        ? `changed fields it may not: ${extra.join(', ')}`
-        : task.check({ before, after, answer, oracleText: o.text, oracleAfter: o.after });
+      : timedOut
+        ? 'timed out'
+        : results.length !== turns.length
+          ? `${results.length} answers for ${turns.length} turns`
+          : extra.length
+            ? `changed fields it may not: ${extra.join(', ')}`
+            : task.check({ before, after, answer, oracleText: o.text, oracleAfter: o.after, revBefore: start.rev, revAfter: end.rev });
     return {
       task: task.id,
       arm,
@@ -198,7 +212,8 @@ async function trial(o: OracleResult, startDir: string, arm: Arm, run: number): 
       toolSearchCalls: calls.filter((c) => c === 'ToolSearch').length,
       toolErrors,
       usage,
-      costUsd: results.reduce((n, r) => n + (r.total_cost_usd ?? 0), 0),
+      // total_cost_usd is the session's total so far, so the last one counts.
+      costUsd: results.at(-1)?.total_cost_usd ?? 0,
       durationMs: Date.now() - t0,
       answer: answer.slice(0, 2000),
     };
@@ -259,24 +274,9 @@ async function main() {
     return;
   }
 
-  const jobs = tasks.flatMap((t) => {
-    const o = oracles.find((x) => x.task.id === t.id)!;
-    return arms.flatMap((arm) => Array.from({ length: runs }, (_, r) => async () => {
-      let tr = await trial(o, startDir, arm, r + 1);
-      if (tr.harnessError === 'rate limited') {
-        await new Promise((res) => setTimeout(res, 120_000));
-        tr = await trial(o, startDir, arm, r + 1);
-      }
-      console.log(`${tr.harnessError ? 'ERR ' : tr.pass ? 'pass' : 'FAIL'} ${tr.task.padEnd(4)} ${arm.padEnd(8)} calls=${tr.mcpCalls.length} search=${tr.toolSearchCalls} ${tr.harnessError ?? tr.why ?? ''}`);
-      return tr;
-    }));
-  });
-  const trials = await pool(jobs, parallel);
-
   const dir = join(import.meta.dirname, 'results');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${label}.json`);
-  const prev: Trial[] = existsSync(file) && argv.includes('--append') ? JSON.parse(readFileSync(file, 'utf8')).trials : [];
   const meta = {
     label,
     date: new Date().toISOString(),
@@ -285,7 +285,33 @@ async function main() {
     model: MODEL,
     effort: EFFORT,
   };
-  writeFileSync(file, JSON.stringify({ ...meta, trials: [...prev, ...trials] }, null, 1) + '\n');
+  const done: Trial[] = [];
+  const save = () => writeFileSync(file, JSON.stringify({ ...meta, trials: done }, null, 1) + '\n');
+
+  const jobs = tasks.flatMap((t) => {
+    const o = oracles.find((x) => x.task.id === t.id)!;
+    return arms.flatMap((arm) => Array.from({ length: runs }, (_, r) => async () => {
+      let tr: Trial;
+      try {
+        tr = await trial(o, startDir, arm, r + 1);
+        if (tr.harnessError === 'rate limited') {
+          await new Promise((res) => setTimeout(res, 120_000));
+          tr = await trial(o, startDir, arm, r + 1);
+        }
+      } catch (e) {
+        // A crash in one run is recorded, and the others go on.
+        tr = {
+          task: t.id, arm, run: r + 1, pass: false, why: null, harnessError: `harness crash: ${(e as Error).message}`,
+          mcpCalls: [], toolSearchCalls: 0, toolErrors: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 0, durationMs: 0, answer: '',
+        };
+      }
+      console.log(`${tr.harnessError ? 'ERR ' : tr.pass ? 'pass' : 'FAIL'} ${tr.task.padEnd(4)} ${arm.padEnd(8)} calls=${tr.mcpCalls.length} search=${tr.toolSearchCalls} ${tr.harnessError ?? tr.why ?? ''}`);
+      done.push(tr);
+      save();
+      return tr;
+    }));
+  });
+  const trials = await pool(jobs, parallel);
   const graded = trials.filter((t) => !t.harnessError);
   console.log(`\n${graded.filter((t) => t.pass).length}/${graded.length} passed, ${trials.length - graded.length} harness errors → ${file}`);
 }

@@ -190,9 +190,9 @@ in git and the CHANGELOG, not here.
 
 ## Tooling and infrastructure
 
-- **Dependabot ignores `@modelcontextprotocol/sdk` during the MCP tool consolidation.** The
-  schema rules of the consolidation were tested on SDK 1.32.2, so a minor bump must not land in
-  the middle. **Why deferred**: on purpose, until the consolidation's last step (measure again).
+- **Dependabot holds new minor and major `@modelcontextprotocol/sdk` versions during the MCP
+  tool consolidation.** The schema rules of the consolidation were tested on SDK 1.32, so a minor
+  bump must not land in the middle. Patch and security updates still come through. **Why deferred**: on purpose, until the consolidation's last step (measure again).
   **Unblock**: the consolidation is merged; then remove the `ignore` entry and take the SDK
   update by hand. **Where**: `.github/dependabot.yml` (root npm entry).
 

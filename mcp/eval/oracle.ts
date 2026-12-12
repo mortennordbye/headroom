@@ -10,6 +10,9 @@ import { dispose, evalPort, startServer } from './server';
 import { changedKeys, type Blob } from './grade';
 import { TASKS, type Task } from './tasks';
 
+/** The oracle's stand-in answer: a read task's ANSWER line (its check also needs a tool result that names the figure). */
+const oracleAnswer = (task: Task, text: string) => (task.expect === undefined ? text : `${text}\nANSWER: ${task.expect}`);
+
 export interface OracleResult {
   task: Task;
   before: Blob;
@@ -36,7 +39,8 @@ export async function runOracles(tasks: Task[], rebuild = false): Promise<{ star
       await createServer().server.connect(a);
       const c = new Client({ name: 'eval-oracle', version: '1' });
       await c.connect(b);
-      const before = (await s.getBlob()).blob as Blob;
+      const start = await s.getBlob();
+      const before = start.blob as Blob;
       const texts: string[] = [];
       let prev: Record<string, unknown> = {};
       let toolError = '';
@@ -53,10 +57,11 @@ export async function runOracles(tasks: Task[], rebuild = false): Promise<{ star
         }
       }
       await c.close();
-      const after = (await s.getBlob()).blob as Blob;
+      const end = await s.getBlob();
+      const after = end.blob as Blob;
       const extra = changedKeys(before, after).filter((k) => !task.mayChange.includes(k));
       const text = texts.join('\n');
-      const why = toolError || (extra.length ? `changed fields it may not: ${extra.join(', ')}` : task.check({ before, after, answer: text, oracleText: text, oracleAfter: after }));
+      const why = toolError || (extra.length ? `changed fields it may not: ${extra.join(', ')}` : task.check({ before, after, answer: oracleAnswer(task, text), oracleText: text, oracleAfter: after, revBefore: start.rev, revAfter: end.rev }));
       results.push({ task, before, after, text, why });
     } finally {
       await dispose(s);

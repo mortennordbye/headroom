@@ -37,18 +37,38 @@ export function othersSame<T extends Row>(before: T[] | undefined, after: T[] | 
 }
 
 /**
- * Whether `text` names the figure `n`, written the Norwegian or the English
- * way: "2 100 000", "2 100 000 kr", "2,100,000", "5,7 %", "5.7%". JavaScript's
- * \s also matches the no-break spaces that Norwegian number formats use.
+ * A number written the Norwegian or the English way: "2 100 000", "2,100,000",
+ * "2.100.000", "5,7", "5.7", "120 000 kr", "20 %". Groups of three after a space,
+ * comma or dot are thousands; any other comma or dot is the decimal mark.
+ * JavaScript's \s also matches the no-break spaces of Norwegian formats.
  */
-export function hasNumber(text: string, n: number): boolean {
-  const found = text.match(/\d[\d\s.,]*/g) ?? [];
-  return found.some((raw) => {
-    const t = raw.replace(/\s/g, '').replace(/[.,]$/, '');
-    const variants = [
-      t.replace(/,/g, ''), // 2,100,000 or 5.7
-      t.replace(/\./g, '').replace(',', '.'), // 2.100.000 or 5,7
-    ];
-    return variants.some((v) => v !== '' && !Number.isNaN(Number(v)) && Math.abs(Number(v) - n) < 1e-9);
-  });
+export function parseNumber(raw: string): number | null {
+  const t = raw.replace(/[^\d\s.,-]/g, '').trim();
+  const m = /^-?\d{1,3}(?:[\s.,]\d{3})+(?:[.,]\d+)?$|^-?\d+(?:[.,]\d+)?$/.exec(t);
+  if (!m) return null;
+  const grouped = /^-?\d{1,3}(?:[\s.,]\d{3})+/.exec(t)?.[0] ?? '';
+  const rest = t.slice(grouped.length);
+  const whole = (grouped || t.replace(/[.,]\d+$/, '')).replace(/[\s.,]/g, '');
+  const frac = /[.,](\d+)$/.exec(grouped ? rest : t)?.[1];
+  const v = Number(frac ? `${whole}.${frac}` : whole);
+  return Number.isFinite(v) ? v : null;
+}
+
+/** Every number in `text` (see parseNumber); a year next to an amount stays apart. */
+export function numbersIn(text: string): number[] {
+  const found = text.match(/\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?/g) ?? [];
+  return found.map(parseNumber).filter((n): n is number => n !== null);
+}
+
+export const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+/** Whether `text` names `n` anywhere (to check that a tool result holds a figure). */
+export const hasNumber = (text: string, n: number) => numbersIn(text).some((x) => near(x, n));
+
+/** The number on the last "ANSWER: <number>" line of `text`, or null. */
+export function answerNumber(text: string): number | null {
+  const lines = text.split('\n').filter((l) => /^\W*ANSWER\W*:/i.test(l.trim()));
+  const line = lines.at(-1);
+  if (!line) return null;
+  return parseNumber(line.replace(/^\W*ANSWER\W*:/i, '').replace(/[*_`]/g, '').trim());
 }
