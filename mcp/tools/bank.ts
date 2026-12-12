@@ -110,7 +110,7 @@ export function registerBankTools(server: McpServer) {
         return jsonResult({ ok: true, ...r, rowsCategorized, ...(unchanged ? {} : { categorizeRev: rev }) });
       } catch (e) {
         const reason = e instanceof RevConflictError ? 'the data changed during the write' : String((e as Error).message);
-        return jsonResult({ ok: true, ...r, rowsCategorized: 0, categorizeError: `${reason}; run run_monthly_work to categorize the new rows` });
+        return jsonResult({ ok: true, ...r, rowsCategorized: 0, categorizeError: `${reason}; run monthly_work action run to categorize the new rows` });
       }
     },
   );

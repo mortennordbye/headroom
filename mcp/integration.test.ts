@@ -686,7 +686,7 @@ describe('budget tools through the MCP protocol', () => {
   // that the server's reconcile keeps through a reseed.
   it('a savings transfer moved to a savings account reads back, touches only savings, and undo reverts it', async () => {
     const before = await getBlob();
-    const r = await call<{ rev: number }>('update_savings_transfer', { id: 's1', destinationKind: 'savingsAccount', savingsAccountId: 's1' });
+    const r = await call<{ rev: number }>('edit_savings', { action: 'update', savings_transfer: { id: 's1', destinationKind: 'savingsAccount', savingsAccountId: 's1' } });
     const read = await call<{ savingsTransfers: { id: string; destinationKind: string; savingsAccountId?: string; lastPostedMonth?: string }[] }>('get_assets_and_debts');
     expect(read.savingsTransfers[0]).toMatchObject({ id: 's1', destinationKind: 'savingsAccount', savingsAccountId: 's1' });
     expect(read.savingsTransfers[0].lastPostedMonth).toMatch(/^\d{4}-\d{2}$/);
@@ -698,8 +698,8 @@ describe('budget tools through the MCP protocol', () => {
 
   it('null clears a fixed-expense category and a transaction category, and undo reverts both', async () => {
     const before = await getBlob();
-    const fx = await call<{ rev: number }>('update_fixed_expense', { id: 'f4', category: null, destinationKind: 'debt', debtId: 'd1' });
-    const tx = await call<{ rev: number }>('update_transaction', { id: 't1', category: null, segment: 'oneOff' });
+    const fx = await call<{ rev: number }>('edit_budget', { action: 'update', fixed_expense: { id: 'f4', category: null, destinationKind: 'debt', debtId: 'd1' } });
+    const tx = await call<{ rev: number }>('edit_transactions', { action: 'update', transaction: { id: 't1', category: null, segment: 'oneOff' } });
     const stored = await getBlob();
     const f4 = stored.fixedExpenses.find((e) => e.id === 'f4')!;
     expect(f4).toMatchObject({ destinationKind: 'debt', debtId: 'd1' });
@@ -716,13 +716,13 @@ describe('budget tools through the MCP protocol', () => {
 
   it('an outlay leaves the spending, shows as open, is marked refunded, and undo reverts it', async () => {
     const before = await getBlob();
-    const seg = await call<{ rev: number }>('update_transaction', { id: 't2', segment: 'outlay' });
+    const seg = await call<{ rev: number }>('edit_transactions', { action: 'update', transaction: { id: 't2', segment: 'outlay' } });
     type Spending = { byCategory: { category: string }[]; openOutlays: { total: number; rows: { id: string }[] } };
     const open = await call<Spending>('get_spending_analysis');
     expect(open.openOutlays.rows.map((r) => r.id)).toEqual(['t2']);
     expect(open.openOutlays.total).toBe(before.dailyTransactions.find((t) => t.id === 't2')!.amount);
-    await expect(call('mark_outlays_refunded', { ids: ['t1'] })).rejects.toThrow(/not an outlay/);
-    const mark = await call<{ rev: number }>('mark_outlays_refunded', { ids: ['t2'], month: '2026-06' });
+    await expect(call('edit_transactions', { action: 'mark_refunded', refund: { ids: ['t1'] } })).rejects.toThrow(/not an outlay/);
+    const mark = await call<{ rev: number }>('edit_transactions', { action: 'mark_refunded', refund: { ids: ['t2'], month: '2026-06' } });
     const t2 = (await getBlob()).dailyTransactions.find((t) => t.id === 't2')!;
     expect(t2.outlayRefund).toEqual({ month: '2026-06', source: 'manual' });
     expect((await call<Spending>('get_spending_analysis')).openOutlays).toEqual({ total: 0, rows: [] });
@@ -773,18 +773,18 @@ describe('budget tools through the MCP protocol', () => {
     expect(back.ok).toBe(true);
   });
 
-  it('upsert_debt refuses an interestFreeUntil month outside 01-12', async () => {
+  it('edit_debts debt refuses an interestFreeUntil month outside 01-12', async () => {
     const before = await getBlob();
-    await expect(call('upsert_debt', {
+    await expect(call('edit_debts', { action: 'create', debt: {
       name: 'Sofa', type: 'consumer', balance: 1000, rate: 10, minPayment: 100, interestFreeUntil: '2027-13',
-    })).rejects.toThrow();
+    } })).rejects.toThrow();
     expect(await getBlob()).toEqual(before);
   });
 
   it('allocation rows and month adjustments are listed by the read tools', async () => {
-    await call('update_savings_allocation', { id: 'a2', destinationKind: 'bufferAccount' });
-    await expect(call('set_savings_month_override', { month: '2098-13', amount: 0 })).rejects.toThrow();
-    await call('set_savings_month_override', { month: '2098-12', amount: 0 });
+    await call('edit_savings', { action: 'update', savings_allocation: { id: 'a2', destinationKind: 'bufferAccount' } });
+    await expect(call('edit_savings', { action: 'set_month_override', month_override: { month: '2098-13', amount: 0 } })).rejects.toThrow();
+    await call('edit_savings', { action: 'set_month_override', month_override: { month: '2098-12', amount: 0 } });
     const read = await call<{ savingsAllocations: unknown[] }>('get_assets_and_debts');
     expect(read.savingsAllocations).toEqual([
       { id: 'a1', percent: 60, destinationKind: 'portfolio' },
@@ -871,8 +871,8 @@ describe('salary tools through the MCP protocol', () => {
     await call('update_hours_snapshot', { id: 'hs1', jobId: 'j1' });
     read = await call<SalaryRead>('get_salary_and_tax');
     expect(read.hoursSnapshots[0].jobId).toBe('j1');
-    await expect(call('add_fixed_expense', { name: 'Zero', amount: 0 })).rejects.toThrow();
-    await expect(call('update_fixed_expense', { id: 'f1', amount: 0 })).rejects.toThrow();
+    await expect(call('edit_budget', { action: 'create', fixed_expense: { name: 'Zero', amount: 0 } })).rejects.toThrow();
+    await expect(call('edit_budget', { action: 'update', fixed_expense: { id: 'f1', amount: 0 } })).rejects.toThrow();
   });
 
   type PensionRead = {
@@ -942,7 +942,7 @@ describe('monthly work through the MCP protocol', () => {
   it('dryRun reports the work and writes nothing', async () => {
     const before = await storeDue(1);
     const rev = await currentRev();
-    const out = await call<{ dryRun: boolean; postings: { ruleId: string }[] }>('run_monthly_work', { dryRun: true });
+    const out = await call<{ dryRun: boolean; postings: { ruleId: string }[] }>('monthly_work', { action: 'run', run: { dryRun: true } });
     expect(out.dryRun).toBe(true);
     expect(out.postings.map((p) => p.ruleId)).toEqual(['s1']);
     expect(await currentRev()).toBe(rev);
@@ -954,7 +954,7 @@ describe('monthly work through the MCP protocol', () => {
     const read = await call<{ monthlyWorkDue: boolean; monthlyWorkReason?: string }>('get_overview');
     expect(read.monthlyWorkDue).toBe(true);
     expect(read.monthlyWorkReason).toMatch(/automatic transfer/);
-    const out = await call<{ rev: number; postings: { balanceAfter: number }[]; changedFields: string[] }>('run_monthly_work');
+    const out = await call<{ rev: number; postings: { balanceAfter: number }[]; changedFields: string[] }>('monthly_work', { action: 'run' });
     expect(out.postings).toEqual([expect.objectContaining({ balanceAfter: before.assets.bufferAccount + 2000 })]);
     expect(out.changedFields).toEqual(expect.arrayContaining(['assets', 'savings', 'netWorthHistory', 'balanceSnapshots']));
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);
@@ -962,30 +962,30 @@ describe('monthly work through the MCP protocol', () => {
       expect(await call<{ monthlyWorkDue: boolean; questionsWaiting: boolean }>(tool))
         .toMatchObject({ monthlyWorkDue: false, questionsWaiting: false });
     }
-    const again = await call<{ unchanged?: boolean }>('run_monthly_work');
+    const again = await call<{ unchanged?: boolean }>('monthly_work', { action: 'run' });
     expect(again.unchanged).toBe(true);
     await call('undo_change', { rev: out.rev });
     expect(await getBlob()).toEqual(before);
   });
 
-  it('a rule three months behind waits as a question, and answer_catch_up posts it', async () => {
+  it('a rule three months behind waits as a question, and monthly_work action answer_catch_up posts it', async () => {
     const before = await storeDue(3);
-    await call('run_monthly_work');
+    await call('monthly_work', { action: 'run' });
     const q = await call<{ catchUps: { ruleId: string; monthsDue: number }[] }>('get_pending_questions');
     expect(q.catchUps).toEqual([expect.objectContaining({ ruleId: 's1', monthsDue: 3 })]);
     expect(q).toMatchObject({ monthlyWorkDue: false, questionsWaiting: true });
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount);
-    await call('answer_catch_up', { ruleId: 's1', choice: 'one' });
+    await call('monthly_work', { action: 'answer_catch_up', catch_up: { ruleId: 's1', choice: 'one' } });
     expect((await getBlob()).assets.bufferAccount).toBe(before.assets.bufferAccount + 2000);
     expect((await call<{ catchUps: unknown[] }>('get_pending_questions')).catchUps).toEqual([]);
   });
 
-  it('update_pension refuses a posting setting while a posting is due, and allows it after run_monthly_work', async () => {
+  it('update_pension refuses a posting setting while a posting is due, and allows it after monthly_work action run', async () => {
     await storeDue(1);
-    await expect(call('update_pension', { otpEmployerPct: 6 })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('update_pension', { ipsAutoPost: true })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_pension', { otpEmployerPct: 6 })).rejects.toThrow(/monthly_work action run/);
+    await expect(call('update_pension', { ipsAutoPost: true })).rejects.toThrow(/monthly_work action run/);
     await call('update_pension', { otpBalance: 260000 });
-    await call('run_monthly_work');
+    await call('monthly_work', { action: 'run' });
     await call('update_pension', { otpEmployerPct: 6 });
     expect((await getBlob()).pension).toMatchObject({ otpBalance: 260000, otpEmployerPct: 6 });
   });
@@ -1070,12 +1070,12 @@ describe('housing, goal and history tools through the MCP protocol', () => {
   it('a goal linked to a savings account, with notes cleared, is read back by get_savings_and_goals', async () => {
     const before = await getBlob();
     type GoalsRead = { goals: { id: string; name: string; savingsAccountId: string | null; current: number; notes: string | null; deadline: string | null }[] };
-    const r1 = await call<{ rev: number }>('add_goal', { name: 'Car', target: 250000, source: 'savingsAccount', savingsAccountId: 's1', deadline: '2027-01', notes: 'new car' });
+    const r1 = await call<{ rev: number }>('edit_savings', { action: 'create', goal: { name: 'Car', target: 250000, source: 'savingsAccount', savingsAccountId: 's1', deadline: '2027-01', notes: 'new car' } });
     const car = (await call<GoalsRead>('get_savings_and_goals')).goals.find((g) => g.name === 'Car')!;
     expect(car).toMatchObject({ savingsAccountId: 's1', current: 80000, notes: 'new car', deadline: '2027-01' });
-    const r2 = await call<{ rev: number }>('update_goal', { id: car.id, notes: null, deadline: null });
+    const r2 = await call<{ rev: number }>('edit_savings', { action: 'update', goal: { id: car.id, notes: null, deadline: null } });
     expect((await call<GoalsRead>('get_savings_and_goals')).goals.find((g) => g.id === car.id)).toMatchObject({ notes: null, deadline: null });
-    await expect(call('add_goal', { name: 'X', target: 1, source: 'savingsAccount', savingsAccountId: 'nope' })).rejects.toThrow(/no savings account/);
+    await expect(call('edit_savings', { action: 'create', goal: { name: 'X', target: 1, source: 'savingsAccount', savingsAccountId: 'nope' } })).rejects.toThrow(/no savings account/);
     await call('undo_change', { rev: r2.rev });
     await call('undo_change', { rev: r1.rev });
     expect(await getBlob()).toEqual(before);
@@ -1085,7 +1085,7 @@ describe('housing, goal and history tools through the MCP protocol', () => {
     await call('set_bsu_used', { used: true });
     const read = await call<{ assets: { bsu: number; bsuUsed?: boolean } }>('get_assets_and_debts');
     expect(read.assets).toMatchObject({ bsu: 0, bsuUsed: true });
-    await expect(call('add_goal', { name: 'BSU', target: 1, source: 'bsu' })).rejects.toThrow(/BSU is used/);
+    await expect(call('edit_savings', { action: 'create', goal: { name: 'BSU', target: 1, source: 'bsu' } })).rejects.toThrow(/BSU is used/);
     await call('set_bsu_used', { used: false });
     expect((await getBlob()).assets).toEqual({ ...fullFixture().assets, bsu: 0 });
   });
@@ -1114,15 +1114,15 @@ describe('housing, goal and history tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
-  it('a due mortgage paydown blocks the balance and the mode until run_monthly_work posts it', async () => {
+  it('a due mortgage paydown blocks the balance and the mode until monthly_work action run posts it', async () => {
     await store((b) => {
       b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1' ? { ...e, destinationKind: 'mortgage' as const, lastPostedMonth: addMonthsKey(osloMonthKey(), -1) } : e));
     });
-    await expect(call('update_current_mortgage', { balance: 2400000 })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('update_asset', { houseDebt: 2400000 })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('set_housing_mode', { mode: 'first_buyer' })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_current_mortgage', { balance: 2400000 })).rejects.toThrow(/monthly_work action run/);
+    await expect(call('update_asset', { houseDebt: 2400000 })).rejects.toThrow(/monthly_work action run/);
+    await expect(call('set_housing_mode', { mode: 'first_buyer' })).rejects.toThrow(/monthly_work action run/);
     await call('update_current_mortgage', { accountLabel: 'Boliglån ung' });
-    await call('run_monthly_work');
+    await call('monthly_work', { action: 'run' });
     await call('update_current_mortgage', { balance: 2400000 });
     await call('set_housing_mode', { mode: 'first_buyer' });
     const stored = await getBlob();
@@ -1187,7 +1187,7 @@ describe('settings tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
-  it('a due transfer blocks the automation switch, the region, the savings target and the holiday-pay rate until run_monthly_work', async () => {
+  it('a due transfer blocks the automation switch, the region, the savings target and the holiday-pay rate until monthly_work action run', async () => {
     const blob = await getBlob();
     blob.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -1);
     const res = await fetch(`${BASE}/api/data`, {
@@ -1196,12 +1196,12 @@ describe('settings tools through the MCP protocol', () => {
       body: JSON.stringify(blob),
     });
     if (!res.ok) throw new Error(`store failed (${res.status})`);
-    await expect(call('update_settings', { automationEnabled: false })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('update_settings', { region: 'generic' })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('update_assumptions', { savingsTargetPercent: 30 })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('update_settings', { automationEnabled: false })).rejects.toThrow(/monthly_work action run/);
+    await expect(call('update_settings', { region: 'generic' })).rejects.toThrow(/monthly_work action run/);
+    await expect(call('update_assumptions', { savingsTargetPercent: 30 })).rejects.toThrow(/monthly_work action run/);
+    await expect(call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } })).rejects.toThrow(/monthly_work action run/);
     await call('update_settings', { lang: 'en' });
-    await call('run_monthly_work');
+    await call('monthly_work', { action: 'run' });
     await call('update_settings', { automationEnabled: false });
     expect((await getBlob()).automationEnabled).toBe(false);
   });

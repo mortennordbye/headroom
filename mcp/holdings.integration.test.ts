@@ -136,7 +136,7 @@ describe('import_holdings through the real server', () => {
     b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -1);
     await store(b);
     const dry = await call('import_holdings', { files: [FUNDS], dryRun: true });
-    expect(dry.json<{ refused: string }>().refused).toMatch(/run_monthly_work/);
+    expect(dry.json<{ refused: string }>().refused).toMatch(/monthly_work action run/);
     const r = await call('import_holdings', { files: [FUNDS] });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/portfolio can only change once this month's automatic postings are done/);

@@ -162,19 +162,19 @@ const cases: {
   assertChange: (blob: ExportPayload, changes: FieldChange[]) => void;
 }[] = [
   {
-    name: 'set_category_budget (set)',
+    name: 'edit_budget action set_category_budget (set)',
     touched: ['categoryBudgets'],
     mutate: (b) => setCategoryBudget(b, { category: 'transport', amount: 1800 }),
     assertChange: (b) => expect(b.categoryBudgets?.transport).toBe(1800),
   },
   {
-    name: 'set_category_budget (clear with 0)',
+    name: 'edit_budget action set_category_budget (clear with 0)',
     touched: ['categoryBudgets'],
     mutate: (b) => setCategoryBudget(b, { category: 'groceries', amount: 0 }),
     assertChange: (b) => expect('groceries' in (b.categoryBudgets ?? {})).toBe(false),
   },
   {
-    name: 'add_goal',
+    name: 'edit_savings create goal',
     touched: ['goals'],
     mutate: (b) => addGoal(b, { id: 'new-goal', name: 'Car', target: 250000 }),
     assertChange: (b) => {
@@ -183,7 +183,7 @@ const cases: {
     },
   },
   {
-    name: 'update_goal (single field)',
+    name: 'edit_savings update goal (single field)',
     touched: ['goals'],
     mutate: (b) => updateGoal(b, { id: 'g1', target: 700000 }),
     assertChange: (b) => {
@@ -193,19 +193,19 @@ const cases: {
     },
   },
   {
-    name: 'add_fixed_expense',
+    name: 'edit_budget create fixed_expense',
     touched: ['fixedExpenses'],
     mutate: (b) => addFixedExpense(b, { id: 'new-fx', name: 'Gym', amount: 400, type: 'subscription' }),
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'new-fx')?.amount).toBe(400),
   },
   {
-    name: 'update_fixed_expense',
+    name: 'edit_budget update fixed_expense',
     touched: ['fixedExpenses'],
     mutate: (b) => updateFixedExpense(b, { id: 'f1', amount: 14500 }),
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f1')?.amount).toBe(14500),
   },
   {
-    name: 'update_fixed_expense (envelope rollover)',
+    name: 'edit_budget update fixed_expense (envelope rollover)',
     touched: ['fixedExpenses'],
     mutate: (b) => updateFixedExpense(b, { id: 'f4', rollover: true }),
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f4')?.rollover).toBe(true),
@@ -271,25 +271,25 @@ const cases: {
     },
   },
   {
-    name: 'update_fixed_expense (category)',
+    name: 'edit_budget update fixed_expense (category)',
     touched: ['fixedExpenses'],
     mutate: (b) => updateFixedExpense(b, { id: 'f2', category: 'subscriptions' }),
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f2')?.category).toBe('subscriptions'),
   },
   {
-    name: 'delete_goal',
+    name: 'delete_record kind goal',
     touched: ['goals'],
     mutate: (b) => deleteGoal(b, { id: 'g1' }),
     assertChange: (b) => expect(b.goals?.map((g) => g.id)).toEqual(['g2']),
   },
   {
-    name: 'delete_fixed_expense',
+    name: 'delete_record kind fixed_expense',
     touched: ['fixedExpenses'],
     mutate: (b) => deleteFixedExpense(b, { id: 'f2' }),
     assertChange: (b) => expect(b.fixedExpenses.map((e) => e.id)).toEqual(['f1', 'f3', 'f4']),
   },
   {
-    name: 'add_transaction',
+    name: 'edit_transactions create transaction',
     touched: ['dailyTransactions'],
     mutate: (b) => addTransaction(b, { id: 'new-tx', date: '2026-06-20', description: 'Bus', amount: 40, category: 'transport' }),
     assertChange: (b) => expect(b.dailyTransactions.find((t) => t.id === 'new-tx')).toEqual({
@@ -297,7 +297,7 @@ const cases: {
     }),
   },
   {
-    name: 'update_transaction (category marks manual)',
+    name: 'edit_transactions update transaction (category marks manual)',
     touched: ['dailyTransactions'],
     mutate: (b) => updateTransaction(b, { id: 't2', category: 'entertainment' }),
     assertChange: (b) => {
@@ -307,13 +307,13 @@ const cases: {
     },
   },
   {
-    name: 'delete_transaction (manual row leaves deletedBankIds and deletedBankTombstones alone)',
+    name: 'delete_record kind transaction (manual row leaves deletedBankIds and deletedBankTombstones alone)',
     touched: ['dailyTransactions'],
     mutate: (b) => deleteTransaction(b, { id: 't1' }),
     assertChange: (b) => expect(b.dailyTransactions.some((t) => t.id === 't1')).toBe(false),
   },
   {
-    name: 'add_rule (category)',
+    name: 'edit_transactions action add_rule (category)',
     touched: ['categoryRules'],
     mutate: (b) => addRule(b, { id: 'cr-new', type: 'category', match: 'Ruter', category: 'transport' }),
     assertChange: (b) => expect(b.categoryRules).toEqual([
@@ -322,31 +322,31 @@ const cases: {
     ]),
   },
   {
-    name: 'add_rule (category, same match replaces)',
+    name: 'edit_transactions action add_rule (category, same match replaces)',
     touched: ['categoryRules'],
     mutate: (b) => addRule(b, { id: 'cr-new', type: 'category', match: ' rema ', category: 'shopping' }),
     assertChange: (b) => expect(b.categoryRules).toEqual([{ id: 'cr-new', match: 'rema', category: 'shopping' }]),
   },
   {
-    name: 'add_rule (label)',
+    name: 'edit_transactions action add_rule (label)',
     touched: ['labelRules'],
     mutate: (b) => addRule(b, { id: 'lr-new', type: 'label', match: 'VIPPS*', label: 'Vipps' }),
     assertChange: (b) => expect(b.labelRules?.at(-1)).toEqual({ id: 'lr-new', match: 'VIPPS*', label: 'Vipps' }),
   },
   {
-    name: 'add_rule (transfer)',
+    name: 'edit_transactions action add_rule (transfer)',
     touched: ['transferRules'],
     mutate: (b) => addRule(b, { id: 'tr-new', type: 'transfer', match: 'Sparekonto' }),
     assertChange: (b) => expect(b.transferRules?.at(-1)).toEqual({ id: 'tr-new', match: 'Sparekonto' }),
   },
   {
-    name: 'add_rule (outlay)',
+    name: 'edit_transactions action add_rule (outlay)',
     touched: ['outlayRules'],
     mutate: (b) => addRule(b, { id: 'or-new', type: 'outlay', match: 'Lunsjkollektivet' }),
     assertChange: (b) => expect(b.outlayRules?.at(-1)).toEqual({ id: 'or-new', match: 'Lunsjkollektivet' }),
   },
   {
-    name: 'mark_outlays_refunded',
+    name: 'edit_transactions action mark_refunded',
     touched: ['dailyTransactions'],
     mutate: (b) => {
       b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't2' ? { ...t, segment: 'outlay' as const } : t));
@@ -355,7 +355,7 @@ const cases: {
     assertChange: (b) => expect(b.dailyTransactions.find((t) => t.id === 't2')?.outlayRefund).toEqual({ month: '2026-06', source: 'manual' }),
   },
   {
-    name: 'delete_rule (label)',
+    name: 'delete_record kind rule (label)',
     touched: ['labelRules'],
     mutate: (b) => deleteRule(b, { type: 'label', id: 'lr1' }),
     assertChange: (b) => expect(b.labelRules).toEqual([]),
@@ -391,13 +391,13 @@ const cases: {
     },
   },
   {
-    name: 'upsert_savings_account (create)',
+    name: 'edit_savings savings_account (create)',
     touched: ['assets'],
     mutate: (b) => upsertSavingsAccount(b, { id: 'sa-new', create: true, name: 'Holiday', balance: 5000 }),
     assertChange: (b) => expect(b.assets.savingsAccounts?.at(-1)).toEqual({ id: 'sa-new', name: 'Holiday', balance: 5000 }),
   },
   {
-    name: 'upsert_savings_account (update balance)',
+    name: 'edit_savings savings_account (update balance)',
     touched: ['assets'],
     mutate: (b) => upsertSavingsAccount(b, { id: 's1', create: false, balance: 90000 }),
     assertChange: (b) => {
@@ -406,13 +406,13 @@ const cases: {
     },
   },
   {
-    name: 'delete_savings_account',
+    name: 'delete_record kind savings_account',
     touched: ['assets'],
     mutate: (b) => deleteSavingsAccount(b, { id: 's1' }),
     assertChange: (b) => expect(b.assets.savingsAccounts).toEqual([]),
   },
   {
-    name: 'upsert_debt (create)',
+    name: 'edit_debts debt (create)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Car loan', type: 'consumer', balance: 90000, rate: 9, minPayment: 2500 }),
     assertChange: (b) => expect(b.debts?.at(-1)).toEqual({
@@ -420,19 +420,19 @@ const cases: {
     }),
   },
   {
-    name: 'upsert_debt (create revolving zeroes rate/minPayment)',
+    name: 'edit_debts debt (create revolving zeroes rate/minPayment)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Card', type: 'credit_card', balance: 3000, revolving: true, creditLimit: 50000 }),
     assertChange: (b) => expect(b.debts?.at(-1)).toMatchObject({ rate: 0, minPayment: 0, revolving: true, creditLimit: 50000 }),
   },
   {
-    name: 'upsert_debt (update balance)',
+    name: 'edit_debts debt (update balance)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd1', create: false, balance: 190000 }),
     assertChange: (b) => expect(b.debts?.find((d) => d.id === 'd1')).toMatchObject({ balance: 190000, interestFreeUntil: '2027-01' }),
   },
   {
-    name: 'upsert_debt (create with an unknown rate)',
+    name: 'edit_debts debt (create with an unknown rate)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Loan', type: 'other', balance: 9000, minPayment: 500, rateUnknown: true }),
     assertChange: (b) => expect(b.debts?.at(-1)).toEqual({
@@ -440,13 +440,13 @@ const cases: {
     }),
   },
   {
-    name: 'upsert_debt (create an interest-free consumer loan)',
+    name: 'edit_debts debt (create an interest-free consumer loan)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Sofa', type: 'consumer', balance: 20000, rate: 19.9, minPayment: 1000, interestFreeUntil: '2027-03' }),
     assertChange: (b) => expect(b.debts?.at(-1)).toMatchObject({ rate: 19.9, interestFreeUntil: '2027-03' }),
   },
   {
-    name: 'upsert_debt (a saved rate clears the unknown mark)',
+    name: 'edit_debts debt (a saved rate clears the unknown mark)',
     touched: ['debts'],
     mutate: (b) => {
       b.debts = b.debts!.map((d) => (d.id === 'd2' ? { ...d, rateUnknown: true } : d));
@@ -459,7 +459,7 @@ const cases: {
     },
   },
   {
-    name: 'upsert_debt (interestFreeUntil null ends the period)',
+    name: 'edit_debts debt (interestFreeUntil null ends the period)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd1', create: false, interestFreeUntil: null }),
     assertChange: (b) => {
@@ -469,7 +469,7 @@ const cases: {
     },
   },
   {
-    name: 'set_buffer_earmarks',
+    name: 'edit_savings action set_buffer_earmarks',
     touched: ['assets'],
     mutate: (b) => setBufferEarmarks(b, { earmarks: [{ id: 'e1', label: 'Holiday pay', amount: 25000, until: '2027-06' }, { label: 'Car service', amount: 6000 }] }),
     assertChange: (b) => {
@@ -480,7 +480,7 @@ const cases: {
     },
   },
   {
-    name: 'delete_debt',
+    name: 'delete_record kind debt',
     touched: ['debts'],
     mutate: (b) => deleteDebt(b, { id: 'd2' }),
     assertChange: (b) => expect(b.debts?.map((d) => d.id)).toEqual(['d1']),
@@ -584,13 +584,13 @@ const cases: {
     assertChange: (b) => expect(b.assets.coOwners?.[0]).toMatchObject({ name: 'Samboer', since: '2020-01' }),
   },
   {
-    name: 'set_monthly_income (set, including 0)',
+    name: 'edit_budget action set_month_income (set, including 0)',
     touched: ['monthlyIncomes'],
     mutate: (b) => setMonthlyIncome(b, { month: '2026-07', amount: 0 }),
     assertChange: (b) => expect(b.monthlyIncomes).toEqual({ '2026-05': 61000, '2026-06': 60000, '2026-07': 0 }),
   },
   {
-    name: 'set_monthly_income (clear)',
+    name: 'edit_budget action set_month_income (clear)',
     touched: ['monthlyIncomes'],
     mutate: (b) => setMonthlyIncome(b, { month: '2026-05', clear: true }),
     assertChange: (b) => expect(b.monthlyIncomes).toEqual({ '2026-06': 60000 }),
@@ -898,7 +898,7 @@ const cases: {
     },
   },
   {
-    name: 'add_fixed_expense (mortgage link stamps this month)',
+    name: 'edit_budget create fixed_expense (mortgage link stamps this month)',
     touched: ['fixedExpenses'],
     mutate: (b) => addFixedExpense(b, { id: 'fx-loan', name: 'Boliglån', amount: 15000, destinationKind: 'mortgage', match: ' 1234.56.78901 ' }, JUNE),
     assertChange: (b) => expect(b.fixedExpenses.at(-1)).toEqual({
@@ -906,7 +906,7 @@ const cases: {
     }),
   },
   {
-    name: 'update_fixed_expense (link to a debt, clear category)',
+    name: 'edit_budget update fixed_expense (link to a debt, clear category)',
     touched: ['fixedExpenses'],
     mutate: (b) => updateFixedExpense(b, { id: 'f4', category: null, destinationKind: 'debt', debtId: 'd1' }, JUNE),
     assertChange: (b) => expect(b.fixedExpenses.find((e) => e.id === 'f4')).toEqual({
@@ -914,7 +914,7 @@ const cases: {
     }),
   },
   {
-    name: 'add_transaction (segment)',
+    name: 'edit_transactions create transaction (segment)',
     touched: ['dailyTransactions'],
     mutate: (b) => addTransaction(b, { id: 'tx-seg', date: '2026-06-20', description: 'Sofa', amount: 9000, segment: 'oneOff' }),
     assertChange: (b) => expect(b.dailyTransactions.at(-1)).toEqual({
@@ -922,7 +922,7 @@ const cases: {
     }),
   },
   {
-    name: 'update_transaction (clear category, set segment)',
+    name: 'edit_transactions update transaction (clear category, set segment)',
     touched: ['dailyTransactions'],
     mutate: (b) => updateTransaction(b, { id: 't2', category: null, segment: 'transfer' }),
     assertChange: (b) => expect(b.dailyTransactions.find((t) => t.id === 't2')).toEqual({
@@ -930,7 +930,7 @@ const cases: {
     }),
   },
   {
-    name: 'add_savings_transfer (fixed amount to a savings account)',
+    name: 'edit_savings create savings_transfer (fixed amount to a savings account)',
     touched: ['savings'],
     mutate: (b) => addSavingsTransfer(b, { id: 'sv-new', name: ' Holiday ', amount: 1500, destinationKind: 'savingsAccount', savingsAccountId: 's1' }, JUNE_MONTH),
     assertChange: (b) => expect(b.savings?.at(-1)).toEqual({
@@ -938,7 +938,7 @@ const cases: {
     }),
   },
   {
-    name: 'add_savings_transfer (percent stores this month\'s kr)',
+    name: 'edit_savings create savings_transfer (percent stores this month\'s kr)',
     touched: ['savings'],
     // Base 60 000 - 21 350 fixed = 38 650; 10 % of it.
     mutate: (b) => addSavingsTransfer(b, { id: 'sv-pct', name: 'Funds', mode: 'percent', percent: 10, destinationKind: 'portfolio' }, JUNE_MONTH),
@@ -947,20 +947,20 @@ const cases: {
     }),
   },
   {
-    name: 'add_savings_transfer (rest takes what the target leaves)',
+    name: 'edit_savings create savings_transfer (rest takes what the target leaves)',
     touched: ['savings'],
     // Target 25 % of 38 650 = 9 663, less the 2 000 the buffer transfer claims.
     mutate: (b) => addSavingsTransfer(b, { id: 'sv-rest', name: 'Rest', mode: 'rest', destinationKind: 'portfolio' }, JUNE_MONTH),
     assertChange: (b) => expect(b.savings?.at(-1)).toMatchObject({ amount: 7663, mode: 'rest' }),
   },
   {
-    name: 'add_savings_transfer (buffer builder)',
+    name: 'edit_savings create savings_transfer (buffer builder)',
     touched: ['savings'],
     mutate: (b) => addSavingsTransfer(b, { id: 'sv-bb', name: 'Buffer', amount: 3000, destinationKind: 'bufferAccount', bufferTargetAmount: 200000 }, JUNE_MONTH),
     assertChange: (b) => expect(b.savings?.at(-1)).toMatchObject({ amount: 3000, mode: 'amount', destinationKind: 'bufferAccount', bufferTargetAmount: 200000 }),
   },
   {
-    name: 'update_savings_transfer (new destination restamps)',
+    name: 'edit_savings update savings_transfer (new destination restamps)',
     touched: ['savings'],
     mutate: (b) => updateSavingsTransfer(b, { id: 's1', destinationKind: 'portfolio' }, JUNE_MONTH),
     assertChange: (b, changes) => {
@@ -969,37 +969,37 @@ const cases: {
     },
   },
   {
-    name: 'delete_savings_transfer',
+    name: 'delete_record kind savings_transfer',
     touched: ['savings'],
     mutate: (b) => deleteSavingsTransfer(b, { id: 's1' }),
     assertChange: (b) => expect(b.savings).toEqual([]),
   },
   {
-    name: 'set_savings_month_override (a later month)',
+    name: 'edit_savings action set_month_override (a later month)',
     touched: ['savingsMonthOverrides'],
     mutate: (b) => setSavingsMonthOverride(b, { month: '2026-08', amount: 499.6 }, JUNE_MONTH),
     assertChange: (b) => expect(b.savingsMonthOverrides).toEqual({ '2099-01': 1000, '2026-08': 500 }),
   },
   {
-    name: 'set_savings_month_override (clear)',
+    name: 'edit_savings action set_month_override (clear)',
     touched: ['savingsMonthOverrides'],
     mutate: (b) => setSavingsMonthOverride(b, { month: '2099-01', amount: null }, JUNE_MONTH),
     assertChange: (b) => expect(b.savingsMonthOverrides).toEqual({}),
   },
   {
-    name: 'add_savings_allocation',
+    name: 'edit_savings create savings_allocation',
     touched: ['savingsAllocations'],
     mutate: (b) => addSavingsAllocation(b, { id: 'a-new', destinationKind: 'debt', debtId: 'd1', mode: 'amount', amount: 1000 }),
     assertChange: (b) => expect(b.savingsAllocations?.at(-1)).toEqual({ id: 'a-new', percent: 0, mode: 'amount', amount: 1000, destinationKind: 'debt', debtId: 'd1' }),
   },
   {
-    name: 'update_savings_allocation (new destination drops the old account id)',
+    name: 'edit_savings update savings_allocation (new destination drops the old account id)',
     touched: ['savingsAllocations'],
     mutate: (b) => updateSavingsAllocation(b, { id: 'a2', destinationKind: 'bufferAccount', percent: 30 }, JUNE_MONTH),
     assertChange: (b) => expect(b.savingsAllocations?.[1]).toEqual({ id: 'a2', percent: 30, destinationKind: 'bufferAccount' }),
   },
   {
-    name: 'delete_savings_allocation',
+    name: 'delete_record kind savings_allocation',
     touched: ['savingsAllocations'],
     mutate: (b) => deleteSavingsAllocation(b, { id: 'a1' }),
     assertChange: (b) => expect(b.savingsAllocations?.map((a) => a.id)).toEqual(['a2']),
@@ -1235,7 +1235,7 @@ describe('write builders preserve all other data', () => {
 });
 
 describe('write builders never mutate the caller-visible snapshot in place', () => {
-  it('update_goal replaces the element, not the shared array member', () => {
+  it('edit_savings update goal replaces the element, not the shared array member', () => {
     const blob = structuredClone(fullFixture());
     const snapshot = structuredClone(blob);
     updateGoal(blob, { id: 'g1', target: 999999 });
@@ -1245,16 +1245,16 @@ describe('write builders never mutate the caller-visible snapshot in place', () 
 });
 
 describe('write builders reject bad references loudly (no silent no-op)', () => {
-  it('update_goal on a missing id throws', () => {
+  it('edit_savings update goal on a missing id throws', () => {
     expect(() => updateGoal(structuredClone(fullFixture()), { id: 'nope', target: 1 })).toThrow(/no goal/);
   });
-  it('update_fixed_expense on a missing id throws', () => {
+  it('edit_budget update fixed_expense on a missing id throws', () => {
     expect(() => updateFixedExpense(structuredClone(fullFixture()), { id: 'nope', amount: 1 })).toThrow(/no fixed expense/);
   });
-  it('update_fixed_expense refuses rollover on an expense that is no envelope', () => {
+  it('edit_budget update fixed_expense refuses rollover on an expense that is no envelope', () => {
     expect(() => updateFixedExpense(structuredClone(fullFixture()), { id: 'f1', rollover: true })).toThrow(/rollover needs/);
   });
-  it('update_fixed_expense sets rollover on every expense that shares the category envelope', () => {
+  it('edit_budget update fixed_expense sets rollover on every expense that shares the category envelope', () => {
     const blob = structuredClone(fullFixture());
     addFixedExpense(blob, { id: 'mat2', name: 'Mat ekstra', amount: 500, category: 'groceries' });
     const changes = updateFixedExpense(blob, { id: 'f4', rollover: true });
@@ -1263,7 +1263,7 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     updateFixedExpense(blob, { id: 'mat2', rollover: false });
     expect(blob.fixedExpenses.find((e) => e.id === 'f4')).not.toHaveProperty('rollover');
   });
-  it('update_fixed_expense drops rollover when the envelope link goes', () => {
+  it('edit_budget update fixed_expense drops rollover when the envelope link goes', () => {
     const blob = structuredClone(fullFixture());
     updateFixedExpense(blob, { id: 'f4', rollover: true });
     updateFixedExpense(blob, { id: 'f4', category: null });
@@ -1278,32 +1278,32 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
 
   const fresh = () => structuredClone(fullFixture());
   it.each([
-    ['delete_goal', () => deleteGoal(fresh(), { id: 'nope' }), /no goal/],
-    ['delete_fixed_expense', () => deleteFixedExpense(fresh(), { id: 'nope' }), /no fixed expense/],
-    ['update_transaction', () => updateTransaction(fresh(), { id: 'nope', amount: 1 }), /no transaction/],
-    ['update_transaction (no fields)', () => updateTransaction(fresh(), { id: 't1' }), /no transaction fields/],
-    ['delete_transaction', () => deleteTransaction(fresh(), { id: 'nope' }), /no transaction/],
-    ['add_rule (category without category)', () => addRule(fresh(), { id: 'x', type: 'category', match: 'A' }), /category is required/],
-    ['add_rule (label without label)', () => addRule(fresh(), { id: 'x', type: 'label', match: 'A' }), /label is required/],
-    ['add_rule (blank match)', () => addRule(fresh(), { id: 'x', type: 'transfer', match: '  ' }), /blank/],
-    ['delete_rule (id of another rule type)', () => deleteRule(fresh(), { type: 'category', id: 'lr1' }), /no category rule/],
+    ['delete_record kind goal', () => deleteGoal(fresh(), { id: 'nope' }), /no goal/],
+    ['delete_record kind fixed_expense', () => deleteFixedExpense(fresh(), { id: 'nope' }), /no fixed expense/],
+    ['edit_transactions update transaction', () => updateTransaction(fresh(), { id: 'nope', amount: 1 }), /no transaction/],
+    ['edit_transactions update transaction (no fields)', () => updateTransaction(fresh(), { id: 't1' }), /no transaction fields/],
+    ['delete_record kind transaction', () => deleteTransaction(fresh(), { id: 'nope' }), /no transaction/],
+    ['edit_transactions action add_rule (category without category)', () => addRule(fresh(), { id: 'x', type: 'category', match: 'A' }), /category is required/],
+    ['edit_transactions action add_rule (label without label)', () => addRule(fresh(), { id: 'x', type: 'label', match: 'A' }), /label is required/],
+    ['edit_transactions action add_rule (blank match)', () => addRule(fresh(), { id: 'x', type: 'transfer', match: '  ' }), /blank/],
+    ['delete_record kind rule (id of another rule type)', () => deleteRule(fresh(), { type: 'category', id: 'lr1' }), /no category rule/],
     ['update_asset (no fields)', () => updateAsset(fresh(), {}), /no asset fields/],
-    ['upsert_savings_account (create without name)', () => upsertSavingsAccount(fresh(), { id: 'x', create: true }), /name is required/],
-    ['upsert_savings_account (unknown id)', () => upsertSavingsAccount(fresh(), { id: 'nope', create: false, balance: 1 }), /no savings account/],
-    ['delete_savings_account', () => deleteSavingsAccount(fresh(), { id: 'nope' }), /no savings account/],
-    ['upsert_debt (create without type)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', balance: 1 }), /required/],
-    ['upsert_debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate \(or rateUnknown: true\) and minPayment/],
-    ['upsert_debt (unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, balance: 1 }), /no debt/],
-    ['delete_debt', () => deleteDebt(fresh(), { id: 'nope' }), /no debt/],
+    ['edit_savings savings_account (create without name)', () => upsertSavingsAccount(fresh(), { id: 'x', create: true }), /name is required/],
+    ['edit_savings savings_account (unknown id)', () => upsertSavingsAccount(fresh(), { id: 'nope', create: false, balance: 1 }), /no savings account/],
+    ['delete_record kind savings_account', () => deleteSavingsAccount(fresh(), { id: 'nope' }), /no savings account/],
+    ['edit_debts debt (create without type)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', balance: 1 }), /required/],
+    ['edit_debts debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate \(or rateUnknown: true\) and minPayment/],
+    ['edit_debts debt (unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, balance: 1 }), /no debt/],
+    ['delete_record kind debt', () => deleteDebt(fresh(), { id: 'nope' }), /no debt/],
     ['update_loan (no fields)', () => updateLoan(fresh(), {}), /no loan fields/],
     ['update_current_mortgage (no fields)', () => updateCurrentMortgage(fresh(), {}), /no mortgage fields/],
     ['update_current_mortgage (years without months)', () => updateCurrentMortgage(fresh(), { termYears: 20 }), /together/],
     ['update_current_mortgage (zero term)', () => updateCurrentMortgage(fresh(), { termYears: 0, termMonths: 0 }), /at least one month/],
     ['set_co_owners (since after until)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, since: '2026-05', until: '2026-01' }] }), /since <= until/],
     ['set_co_owners (over 100 %)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 60 }, { name: 'B', ownershipPct: 50 }] }), /more than 100%/],
-    ['set_monthly_income (neither)', () => setMonthlyIncome(fresh(), { month: '2026-07' }), /exactly one/],
-    ['set_monthly_income (both)', () => setMonthlyIncome(fresh(), { month: '2026-07', amount: 1, clear: true }), /exactly one/],
-    ['set_monthly_income (clear missing)', () => setMonthlyIncome(fresh(), { month: '2020-01', clear: true }), /no income override/],
+    ['edit_budget action set_month_income (neither)', () => setMonthlyIncome(fresh(), { month: '2026-07' }), /exactly one/],
+    ['edit_budget action set_month_income (both)', () => setMonthlyIncome(fresh(), { month: '2026-07', amount: 1, clear: true }), /exactly one/],
+    ['edit_budget action set_month_income (clear missing)', () => setMonthlyIncome(fresh(), { month: '2020-01', clear: true }), /no income override/],
     ['add_salary (unknown job)', () => addSalary(fresh(), { id: 'x', jobId: 'nope', effectiveDate: '2026-07', grossAnnual: 1, changeType: 'raise' }), /no job/],
     ['add_bonus (unknown job)', () => addBonus(fresh(), { id: 'x', date: '2026-07-01', amount: 1, type: 'other', jobId: 'nope' }), /no job/],
     ['edit_company_model_rows company_group (unknown id)', () => upsertCompanyGroup(fresh(), { id: 'nope', create: false, count: 1 }), /no company group/],
@@ -1360,7 +1360,7 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
   });
 });
 
-describe('delete_transaction on a bank-imported row', () => {
+describe('delete_record kind transaction on a bank-imported row', () => {
   // The documented two-key exception: without the deletedBankIds entry the
   // server's reconcileBankTransactions would re-add the row on the next write.
   function withBankRow() {
@@ -1398,7 +1398,7 @@ describe('delete_transaction on a bank-imported row', () => {
   });
 });
 
-describe('upsert_debt and the unknown-rate mark', () => {
+describe('edit_debts debt and the unknown-rate mark', () => {
   const fresh = () => structuredClone(fullFixture());
   it('rateUnknown: false on a debt without the mark reports no change', () => {
     const b = fresh();
@@ -1620,7 +1620,7 @@ describe('transactions: outlays', () => {
     expect('outlayOptOut' in row(blob, 't2')).toBe(false);
   });
 
-  it('add_rule outlay marks the unmarked rows after the last payday, not earlier or opted-out ones', () => {
+  it('edit_transactions action add_rule outlay marks the unmarked rows after the last payday, not earlier or opted-out ones', () => {
     const blob = fresh();
     blob.payday = 25;
     blob.dailyTransactions = [
@@ -1751,7 +1751,7 @@ describe('savings transfers mirror the saving dialog', () => {
   });
 });
 
-describe('set_savings_month_override mirrors FinanceContext.setSavingsMonthOverride', () => {
+describe('edit_savings action set_month_override mirrors FinanceContext.setSavingsMonthOverride', () => {
   const fresh = () => structuredClone(fullFixture());
 
   it('a past month is read-only', () => {
@@ -1897,7 +1897,7 @@ describe('savings allocations mirror the allocation panel', () => {
   });
 });
 
-describe('delete_fixed_expense on a paydown expense', () => {
+describe('delete_record kind fixed_expense on a paydown expense', () => {
   // 'f1' last paid May with a catch-up still to come; 'f2' paid June.
   function withPaydowns() {
     const blob = structuredClone(fullFixture());
@@ -2382,8 +2382,8 @@ describe('salary page writes mirror the app', () => {
     ['set_payday (fraction)', () => setPayday(fresh(), { day: 1.5 }), /0-31/],
     ['set_payslip (month 13)', () => setPayslip(fresh(), { month: '2026-13', net: 1 }), /01-12/],
     ['delete_payslip (none stored)', () => deletePayslip(fresh(), { month: '2020-01' }), /no payslip/],
-    ['add_fixed_expense (amount 0)', () => addFixedExpense(fresh(), { id: 'x', name: 'A', amount: 0 }), /above 0/],
-    ['update_fixed_expense (amount 0)', () => updateFixedExpense(fresh(), { id: 'f1', amount: 0 }), /above 0/],
+    ['edit_budget create fixed_expense (amount 0)', () => addFixedExpense(fresh(), { id: 'x', name: 'A', amount: 0 }), /above 0/],
+    ['edit_budget update fixed_expense (amount 0)', () => updateFixedExpense(fresh(), { id: 'f1', amount: 0 }), /above 0/],
   ])('%s throws', (_name, fn, re) => {
     expect(fn).toThrow(re);
   });
@@ -2806,7 +2806,7 @@ describe('settings writes mirror the Settings, employer-cost and Forecast pages'
   });
 });
 
-describe('upsert_debt and an unknown payment', () => {
+describe('edit_debts debt and an unknown payment', () => {
   const flagged = () => {
     const b = structuredClone(fullFixture());
     b.debts = b.debts!.map((d) => (d.id === 'd1' ? { ...d, minPayment: 0, minPaymentUnknown: true } : d));

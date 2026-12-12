@@ -591,7 +591,7 @@ export function budgetSummary(blob: ExportPayload, monthKey = osloMonthKey(), no
     monthlySavings: Math.round(m.contributions),
     planLoanPaydown: Math.round(m.planPaydown),
     monthAdjustment: m.monthSaving ?? null,
-    // Every month with an adjustment, 'YYYY-MM' -> kr (set_savings_month_override).
+    // Every month with an adjustment, 'YYYY-MM' -> kr (edit_savings action set_month_override).
     savingsMonthAdjustments: blob.savingsMonthOverrides ?? {},
     // `savingsRate.trailingRate` is a share of income: compare it with
     // `savingsRateTargetOfIncomePct`, not with `savingsTargetPercent`.
@@ -663,7 +663,7 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey())
     headline: topSpendInsight(txs, monthKey, prior6),
     recurringUntracked: detectRecurring(txs, blob.fixedExpenses ?? [], monthKey),
     // Outlays paid for the employer, from any month, not refunded yet. Not part
-    // of the spending above; mark them with mark_outlays_refunded.
+    // of the spending above; mark them with edit_transactions action mark_refunded.
     openOutlays: openOutlaysSummary(blob),
   };
 }
@@ -831,7 +831,7 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
       remaining: Math.round(remaining),
       progressPct: g.target > 0 ? Math.round((current / g.target) * 100) : 0,
       deadline: g.deadline ?? null,
-      // The stored link and notes (what add_goal / update_goal set).
+      // The stored link and notes (what edit_savings goal sets).
       savingsAccountId: g.savingsAccountId ?? null,
       manualCurrent: g.source === 'manual' ? g.manualCurrent ?? 0 : null,
       notes: g.notes ?? null,

@@ -7,28 +7,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
-import { applyMutation, RevConflictError, restoreRevision, undoRevision, getData } from '../client';
-import { budgetIncomes, effectiveIncome, netMonthlyFor } from '../derive';
+import { applyMutation, RevConflictError, restoreRevision, undoRevision } from '../client';
 import {
-  runMonthlyWork, answerCatchUp, assertPensionPostingsSettled, assertPostingsSettled, assertSettingsSettled, MORTGAGE_POSTING_FIELDS,
+  assertPensionPostingsSettled, assertPostingsSettled, assertSettingsSettled, MORTGAGE_POSTING_FIELDS,
 } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
-import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
-import { outlayRefundMonth } from '../../src/lib/outlays';
 import { makeId } from '../../src/lib/savingsMigration';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 import {
-  CATEGORY_KEYS,
-  GOAL_SOURCES,
-  EXPENSE_TYPES,
-  type CategoryKey,
-  type GoalSource,
-  type ExpenseType,
-  setCategoryBudget,
-  addGoal,
-  updateGoal,
-  addFixedExpense,
-  updateFixedExpense,
   updateAssumptions,
   ASSUMPTION_RANGES,
   type AssumptionKey,
@@ -43,27 +29,10 @@ import {
   FORECAST_RANGES,
   setAiContext,
   setProfile,
-  deleteGoal,
-  deleteFixedExpense,
-  addTransaction,
-  updateTransaction,
-  deleteTransaction,
-  RULE_TYPES,
-  type RuleType,
-  addRule,
-  deleteRule,
-  markOutlaysRefunded,
   updateAsset,
-  setBufferEarmarks,
-  upsertSavingsAccount,
-  deleteSavingsAccount,
-  DEBT_TYPES,
-  upsertDebt,
-  deleteDebt,
   updateLoan,
   updateCurrentMortgage,
   setCoOwners,
-  setMonthlyIncome,
   SALARY_CHANGE_TYPES,
   BONUS_TYPES,
   addSalary,
@@ -97,86 +66,24 @@ import {
   setHistoryMonth,
   deleteHistoryMonth,
   clearHistory,
-  EXPENSE_DESTINATIONS,
-  SAVING_DESTINATIONS,
-  SAVING_MODES,
-  ALLOCATION_DESTINATIONS,
-  ALLOCATION_MODES,
-  type AllocationMode,
-  type SavingsMonth,
-  addSavingsTransfer,
-  updateSavingsTransfer,
-  deleteSavingsTransfer,
-  setSavingsMonthOverride,
-  addSavingsAllocation,
-  updateSavingsAllocation,
-  deleteSavingsAllocation,
-  createPlanTransfers,
-  syncPlanAmounts,
-  resolveGainReview,
-  type PlanMonth,
 } from '../mutations';
 import type { PayPeriod } from '../../src/lib/forskuddstrekk';
 import type { Region } from '../../src/lib/norwegianTax';
 import type { Language } from '../../src/i18n/translations';
 import type {
-  DebtType, SalaryChangeType, BonusType, ExpenseDestinationKind, SavingDestinationKind, SavingMode, AllocationDestinationKind, HousingMode,
+  SalaryChangeType, BonusType, HousingMode,
 } from '../../src/context/FinanceContext';
 
 const readWrite = { readOnlyHint: false, openWorldHint: false } as const;
-const categoryEnum = z.enum(CATEGORY_KEYS as unknown as [CategoryKey, ...CategoryKey[]]);
-const sourceEnum = z.enum(GOAL_SOURCES as unknown as [GoalSource, ...GoalSource[]]);
-const typeEnum = z.enum(EXPENSE_TYPES as unknown as [ExpenseType, ...ExpenseType[]]);
 const yearMonth = z.string().regex(/^\d{4}-\d{2}$/);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** 'YYYY-MM' with a month of 01-12. */
 const month12 = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
-const ruleTypeEnum = z.enum(RULE_TYPES as unknown as [RuleType, ...RuleType[]]);
-const debtTypeEnum = z.enum(DEBT_TYPES as unknown as [DebtType, ...DebtType[]]);
 const salaryChangeEnum = z.enum(SALARY_CHANGE_TYPES as unknown as [SalaryChangeType, ...SalaryChangeType[]]);
 const bonusTypeEnum = z.enum(BONUS_TYPES as unknown as [BonusType, ...BonusType[]]);
-const kindEnum = z.enum(['expense', 'income']);
 const payPeriodEnum = z.enum(PAY_PERIODS as unknown as [PayPeriod, ...PayPeriod[]]);
 const kr = z.number().min(0);
 const pct = z.number().min(0).max(100);
-const segmentEnum = z.enum(TRANSACTION_SEGMENTS as unknown as [TransactionSegment, ...TransactionSegment[]]);
-const segmentHelp =
-  'How the row counts: "transfer" = a move between your own accounts (not spending, not income), "oneOff" = spending outside the normal month (expenses only), "outlay" = paid for the employer and paid back (on an expense: an outlay, open until mark_outlays_refunded; on income: the refund of one). Outlays count as neither spending nor income. "notTransfer" = ordinary spending or income that the transfer matcher or a transfer rule would net out; the other leg of a matched pair counts again too, unless it is marked "transfer". Absent = ordinary.';
-const expenseDestinationEnum = z.enum(EXPENSE_DESTINATIONS as unknown as [ExpenseDestinationKind, ...ExpenseDestinationKind[]]);
-const savingDestinationEnum = z.enum(SAVING_DESTINATIONS as unknown as [SavingDestinationKind, ...SavingDestinationKind[]]);
-const savingModeEnum = z.enum(SAVING_MODES as unknown as [SavingMode, ...SavingMode[]]);
-const allocationDestinationEnum = z.enum(ALLOCATION_DESTINATIONS as unknown as [AllocationDestinationKind, ...AllocationDestinationKind[]]);
-const allocationModeEnum = z.enum(ALLOCATION_MODES as unknown as [AllocationMode, ...AllocationMode[]]);
-
-/** The loan-link and matching fields of a fixed expense (ExpenseDialog). */
-const expenseLinkFields = {
-  match: z.string().max(200).nullable().optional()
-    .describe('Merchant or text pattern (for example an account number or "Ruter"): only transactions that contain it draw this expense down. Takes priority over category. null or "" removes it.'),
-  destinationKind: expenseDestinationEnum.optional()
-    .describe('"mortgage" or "debt" (with debtId): the payment brings that loan balance down each month by its principal part. The mortgage is only offered when housingMode is not "first_buyer".'),
-  debtId: z.string().min(1).optional().describe('The debt this expense pays, from get_assets_and_debts debts. Only with destinationKind "debt".'),
-  mortgagePaymentScope: z.enum(['whole', 'myShare']).optional()
-    .describe('Mortgage with co-owners only: "whole" (default) = amount is the whole joint instalment, "myShare" = amount is only your share of it. Without co-owners carrying part of the loan it is ignored and the stored value is kept, as in the app.'),
-  automationPaused: z.boolean().optional()
-    .describe('true keeps the loan link but stops moving the balance. Setting it back to false resumes from next month; paused months are never back-posted.'),
-  rollover: z.boolean().optional()
-    .describe('Envelope only (with category or match): true rolls the room left at month end into next month ("Overfør ubrukt"). Overspending does not carry. false turns it off (the default).'),
-};
-
-const savingDestinationHelp =
-  'Where the money goes: "bufferAccount" (the buffer/emergency account), "portfolio" (Aksjer og fond, the fund portfolio), "bsu", or "savingsAccount" with savingsAccountId (from get_assets_and_debts assets.savingsAccounts).';
-const savingAccountNumberHelp =
-  'The destination\'s account number: Norwegian (11 digits, "1234.56.78903", MOD11-checked) or an IBAN (mod-97-checked). ' +
-  'With it, the cashflow and year review count imported payments to that account as this saving even when the amount or text differs from the plan (rows the user marked by hand excepted); rows without an account number still match by name. ' +
-  'It matters mainly for an account that is not connected: moves between two connected accounts are already netted as transfers.';
-const savingModeHelp =
-  'How it is sized: "amount" = fixed kr per month (give amount), "percent" = a share of the month\'s income after fixed expenses, so it follows income (give percent), "rest" = what is left of the savings target after the other transfers.';
-
-/** This month and its net income, which percent and rest transfers are sized against. */
-const savingsMonth = (blob: ExportPayload): SavingsMonth => {
-  const monthKey = osloMonthKey();
-  return { monthKey, income: effectiveIncome(blob, monthKey) };
-};
 
 export async function run(build: (blob: ExportPayload) => FieldChange[]) {
   try {
@@ -241,215 +148,7 @@ export const settled = (build: (blob: ExportPayload) => FieldChange[]) => (blob:
   return changes;
 };
 
-/** The current month as the allocation panel sizes it (see PlanMonth). */
-const planMonth = (blob: ExportPayload): PlanMonth => {
-  const monthKey = osloMonthKey();
-  return { monthKey, planIncome: budgetIncomes(blob)[monthKey] ?? netMonthlyFor(blob, monthKey), viewIncome: effectiveIncome(blob, monthKey) };
-};
-
 export function registerWriteTools(server: McpServer) {
-  server.registerTool(
-    'run_monthly_work',
-    {
-      title: 'Run the monthly work',
-      description:
-        'Do the work the app does by itself when it is opened in a browser, on the stored data, in the same order and with the same code: ' +
-        'drop old paydown stamps, categorize bank rows with the app\'s own categorizer across all history: rows without a category, rows auto-labelled «other», auto labels an older ruleset got wrong, and any row a category rule matches get relabelled; rows the user labelled by hand never change, ' +
-        'post this month\'s automatic transfers and loan paydowns for every rule due for exactly one month, mark a portfolio posting for a gain review, ' +
-        'remove a buffer builder that reached its target, and save this month\'s net-worth and balance snapshots. ' +
-        'A rule due for two months or more posts nothing: it comes back in pendingQuestions.catchUps, answer it with answer_catch_up. ' +
-        'Nothing posts while automation is off (automationEnabled false). Running it twice in a month changes nothing the second time. ' +
-        'Call it first whenever a read tool returns monthlyWorkDue: true. dryRun true returns the same summary and writes nothing. One undoable write.',
-      inputSchema: { dryRun: z.boolean().optional().describe('true = report what would change, write nothing.') },
-      annotations: { title: 'Run the monthly work', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    async ({ dryRun }) => {
-      const month = osloMonthKey();
-      if (dryRun) {
-        try {
-          const { blob } = await getData();
-          const { changes, summary } = runMonthlyWork(structuredClone(blob), month);
-          return jsonResult({ ok: true, dryRun: true, wouldChangeFields: [...new Set(changes.map((c) => c.field))], ...summary });
-        } catch (e) {
-          return errorResult(String((e as Error).message));
-        }
-      }
-      return runReport((blob) => {
-        const { changes, summary } = runMonthlyWork(blob, month);
-        return { changes, report: summary };
-      });
-    },
-  );
-
-  server.registerTool(
-    'answer_catch_up',
-    {
-      title: 'Answer a catch-up question',
-      description:
-        'Answer an automatic transfer or loan paydown that is two months or more behind (get_pending_questions catchUps), as the app\'s prompt does. ' +
-        'choice "all" posts every month that is due; "one" posts only one month and skips the rest. Either way the rule is then up to date, so it does not ask again. ' +
-        'Give ruleId for one question, or all: true for every waiting question (answered one after another). Call run_monthly_work first. One undoable write.',
-      inputSchema: {
-        ruleId: z.string().min(1).optional().describe('ruleId from get_pending_questions catchUps.'),
-        all: z.boolean().optional().describe('true = answer every waiting catch-up question with the same choice.'),
-        choice: z.enum(['all', 'one']),
-      },
-      annotations: { title: 'Answer a catch-up question', ...readWrite, destructiveHint: true, idempotentHint: false },
-    },
-    (args) => runReport((blob) => {
-      const { changes, answered } = answerCatchUp(blob, args, osloMonthKey());
-      return { changes, report: { answered } };
-    }),
-  );
-
-  server.registerTool(
-    'resolve_gain_review',
-    {
-      title: 'Answer the portfolio gain review',
-      description:
-        'After an automatic transfer into the fund portfolio the app asks the user to read the real figures off the broker, because a deposit does not change the gain (get_pending_questions gainReview). ' +
-        'Give both unrealizedGain (may be negative) and portfolio (the total value) as the user reads them, or skip: true to keep the figures. Either way the question clears. One undoable write.',
-      inputSchema: {
-        unrealizedGain: z.number().optional().describe('Unrealized gain in kr; negative for a loss.'),
-        portfolio: kr.optional().describe('Total portfolio value in kr.'),
-        skip: z.boolean().optional().describe('true = keep the figures, only clear the question.'),
-      },
-      annotations: { title: 'Answer the portfolio gain review', ...readWrite, destructiveHint: true, idempotentHint: false },
-    },
-    (args) => run((blob) => resolveGainReview(blob, args)),
-  );
-
-  server.registerTool(
-    'create_plan_transfers',
-    {
-      title: 'Create transfers from the savings plan',
-      description:
-        'Turn the savings plan rows (savingsAllocations) that nothing moves to yet into live transfers, as the plan\'s «Aktiver fordelingen» button does: ' +
-        'a savings target becomes a savings transfer, the mortgage or a debt a fixed expense that pays it down. The first move is next month. ' +
-        'Refused when the plan is over-allocated or every row already has a transfer. Returns the created transfers. One undoable write.',
-      inputSchema: {},
-      annotations: { title: 'Create transfers from the savings plan', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    () => runReport((blob) => {
-      const { changes, created } = createPlanTransfers(blob, planMonth(blob));
-      return { changes, report: { created } };
-    }),
-  );
-
-  server.registerTool(
-    'sync_plan_amounts',
-    {
-      title: 'Sync the savings plan amounts',
-      description:
-        'Bring the transfers the savings plan created back in line with the plan after it was edited, as the plan\'s «Oppdater beløpene» button does. ' +
-        'Only transfers made from a plan row change, never one set up by hand; a percent transfer gets a new percent, the others a new amount. ' +
-        'Returns each change (name, field, from, to). Refused when nothing differs. One undoable write.',
-      inputSchema: {},
-      annotations: { title: 'Sync the savings plan amounts', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    () => runReport((blob) => {
-      const { changes, synced } = syncPlanAmounts(blob, planMonth(blob));
-      return { changes, report: { synced } };
-    }),
-  );
-
-  server.registerTool(
-    'set_category_budget',
-    {
-      title: 'Set a category budget',
-      description: 'Set (or clear, with amount 0) the monthly budget for one spending category.',
-      inputSchema: { category: categoryEnum, amount: z.number().min(0).describe('Monthly budget in kr; 0 clears it.') },
-      annotations: { title: 'Set a category budget', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    ({ category, amount }) => run((blob) => setCategoryBudget(blob, { category, amount })),
-  );
-
-  const goalSourceHelp =
-    'source is where the goal\'s current amount comes from: "manual" (manualCurrent), "bsu", "savings" (all savings accounts), "savingsAccount" (one account: give savingsAccountId), "bufferAccount", "portfolio" or "totalEquity". A used BSU (assets.bsuUsed) stays only on a goal that already tracks it.';
-  const goalFields = {
-    savingsAccountId: z.string().min(1).optional()
-      .describe('The savings account the goal tracks, from get_assets_and_debts assets.savingsAccounts. Only with source "savingsAccount".'),
-    manualCurrent: kr.optional().describe('Current amount in kr. Only with source "manual" (default 0).'),
-    deadline: yearMonth.nullable().optional().describe("Target month 'YYYY-MM'. null removes it."),
-    notes: z.string().max(2000).nullable().optional().describe('Free text. null or "" removes it.'),
-  };
-
-  server.registerTool(
-    'add_goal',
-    {
-      title: 'Add a savings goal',
-      description: `Create a new goal, as the goal dialog does. ${goalSourceHelp}`,
-      inputSchema: {
-        name: z.string().min(1),
-        target: kr.describe('Target amount in kr.'),
-        source: sourceEnum.optional().describe('Default "manual".'),
-        ...goalFields,
-      },
-      annotations: { title: 'Add a savings goal', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addGoal(blob, { id: crypto.randomUUID(), ...args })),
-  );
-
-  server.registerTool(
-    'update_goal',
-    {
-      title: 'Update a savings goal',
-      description:
-        `Change fields of an existing goal (id from get_savings_and_goals). Only provided fields change. ${goalSourceHelp} ` +
-        'As in the goal dialog, a goal that leaves "manual" drops manualCurrent, and one that leaves "savingsAccount" drops savingsAccountId.',
-      inputSchema: {
-        id: z.string().min(1),
-        name: z.string().min(1).optional(),
-        target: kr.optional().describe('Target amount in kr.'),
-        source: sourceEnum.optional(),
-        ...goalFields,
-      },
-      annotations: { title: 'Update a savings goal', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => updateGoal(blob, args)),
-  );
-
-  server.registerTool(
-    'add_fixed_expense',
-    {
-      title: 'Add a fixed expense',
-      description:
-        'Add a recurring budget line (rent, insurance, subscription, loan payment, etc.). Money that stays yours (a transfer to savings, the buffer or funds) is not an expense: use add_savings_transfer. ' +
-        'To make the payment bring a loan balance down each month, set destinationKind ("mortgage", or "debt" with debtId from get_assets_and_debts). The first move is next month, so the current balance is not paid down twice.',
-      inputSchema: {
-        name: z.string().min(1),
-        amount: z.number().positive().describe('Monthly amount in kr, above 0.'),
-        type: typeEnum.optional().describe('Default "fixed". "subscription" is excluded from the emergency-fund runway.'),
-        category: categoryEnum.optional().describe('Link to a spending category to make this an envelope.'),
-        ...expenseLinkFields,
-      },
-      annotations: { title: 'Add a fixed expense', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addFixedExpense(blob, { id: crypto.randomUUID(), ...args })),
-  );
-
-  server.registerTool(
-    'update_fixed_expense',
-    {
-      title: 'Update a fixed expense',
-      description:
-        'Change an existing fixed expense (id and current fields from get_assets_and_debts fixedExpenses). Only provided fields change; null clears category, match or the loan link. ' +
-        'A new loan link, or automationPaused true to false, starts the automation from next month: months the balance already includes are never posted again.',
-      inputSchema: {
-        id: z.string().min(1),
-        name: z.string().min(1).optional(),
-        amount: z.number().positive().optional().describe('Monthly amount in kr, above 0.'),
-        type: typeEnum.optional(),
-        category: categoryEnum.nullable().optional().describe('Link to a spending category to make this an envelope; null removes the link.'),
-        ...expenseLinkFields,
-        destinationKind: expenseDestinationEnum.nullable().optional()
-          .describe('"mortgage" or "debt" (with debtId): the payment brings that loan balance down each month. null removes the link.'),
-      },
-      annotations: { title: 'Update a fixed expense', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => updateFixedExpense(blob, args)),
-  );
-
   const assumption = (key: AssumptionKey) => z.number().min(ASSUMPTION_RANGES[key][0]).max(ASSUMPTION_RANGES[key][1]);
   server.registerTool(
     'update_assumptions',
@@ -457,7 +156,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update planning assumptions',
       description:
         'Change the Settings page\'s "Growth & savings" card. Only given fields change; ranges are the card\'s own. Rates are percent per year. The current values are in get_settings assumptions. ' +
-        'savingsTargetPercent sizes "rest" savings transfers, so a change to it is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first. A call that changes only growth rates is always allowed; a call that also changes savingsTargetPercent is refused as a whole.',
+        'savingsTargetPercent sizes "rest" savings transfers, so a change to it is refused while an automatic posting is due this month or any catch-up question waits: call monthly_work action run (and monthly_work action answer_catch_up) first. A call that changes only growth rates is always allowed; a call that also changes savingsTargetPercent is refused as a whole.',
       inputSchema: {
         savingsTargetPercent: assumption('savingsTargetPercent').optional().describe('Savings target, % of net income (0-100). Default 20.'),
         growthReturnRate: assumption('growthReturnRate').optional().describe('Expected yearly investment return, % (0-30). Default 7.'),
@@ -478,8 +177,8 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update the app settings',
       description:
         'Change the Settings page\'s region, flat tax rate, balance-automation switch, language and display currency. Only given fields change. The current values are in get_settings. ' +
-        'region, customTaxRatePct and automationEnabled change what posts this month, so a change to them is refused while an automatic posting is due this month or any catch-up question waits: call run_monthly_work (and answer_catch_up) first. ' +
-        'Turning automationEnabled off stops every automatic transfer, loan paydown and pension post; balances stay. Turning it on posts nothing by itself: run_monthly_work then posts the rules due for one month and asks a catch-up question (answer_catch_up) for rules due two months or more, as the app does when the switch is turned on. ' +
+        'region, customTaxRatePct and automationEnabled change what posts this month, so a change to them is refused while an automatic posting is due this month or any catch-up question waits: call monthly_work action run (and monthly_work action answer_catch_up) first. ' +
+        'Turning automationEnabled off stops every automatic transfer, loan paydown and pension post; balances stay. Turning it on posts nothing by itself: monthly_work action run then posts the rules due for one month and asks a catch-up question (monthly_work action answer_catch_up) for rules due two months or more, as the app does when the switch is turned on. ' +
         'lang and the currency settings only change how the app shows text and amounts; the MCP always reports kr.',
       inputSchema: {
         region: z.enum(REGIONS as unknown as [Region, ...Region[]]).optional()
@@ -564,256 +263,6 @@ export function registerWriteTools(server: McpServer) {
     (fields) => run((blob) => setProfile(blob, fields)),
   );
 
-  server.registerTool(
-    'delete_goal',
-    {
-      title: 'Delete a savings goal',
-      description: 'Remove a goal (id from get_savings_and_goals).',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a savings goal', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteGoal(blob, args)),
-  );
-
-  server.registerTool(
-    'delete_fixed_expense',
-    {
-      title: 'Delete a fixed expense',
-      description: 'Remove a recurring budget line (id from get_assets_and_debts fixedExpenses).',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a fixed expense', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteFixedExpense(blob, args)),
-  );
-
-  // ── Transactions ──────────────────────────────────────────────────────────
-
-  server.registerTool(
-    'add_transaction',
-    {
-      title: 'Add a transaction',
-      description: 'Record a manual transaction. amount is always positive; kind says whether it is money out or in.',
-      inputSchema: {
-        date: isoDate.describe("'YYYY-MM-DD'."),
-        description: z.string().min(1),
-        amount: z.number().positive().describe('Amount in kr, positive.'),
-        category: categoryEnum.optional(),
-        kind: kindEnum.optional().describe('Default "expense".'),
-        segment: segmentEnum.optional().describe(segmentHelp),
-      },
-      annotations: { title: 'Add a transaction', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addTransaction(blob, { id: crypto.randomUUID(), ...args })),
-  );
-
-  server.registerTool(
-    'update_transaction',
-    {
-      title: 'Update a transaction',
-      description:
-        'Change fields of a transaction (id from query_transactions or get_raw_data). Only provided fields change. Setting category marks it as a manual choice, so bank sync and rules leave it alone; category null makes it uncategorized. A row changed to income loses a "oneOff" segment; an "outlay" whose kind flips loses it too. A row that stops being an outlay expense loses its refunded mark.',
-      inputSchema: {
-        id: z.string().min(1),
-        date: isoDate.optional(),
-        description: z.string().min(1).optional(),
-        amount: z.number().positive().optional(),
-        category: categoryEnum.nullable().optional(),
-        kind: kindEnum.optional(),
-        segment: segmentEnum.nullable().optional().describe(`${segmentHelp} null makes it ordinary spending again.`),
-      },
-      annotations: { title: 'Update a transaction', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => updateTransaction(blob, args)),
-  );
-
-  server.registerTool(
-    'delete_transaction',
-    {
-      title: 'Delete a transaction',
-      description:
-        'Remove a transaction (id from get_raw_data). A bank-imported row is also remembered as deleted so the next bank sync does not bring it back.',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a transaction', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteTransaction(blob, args)),
-  );
-
-  // ── Savings transfers, month adjustment, allocation plan ─────────────────
-
-  server.registerTool(
-    'add_savings_transfer',
-    {
-      title: 'Add a savings transfer',
-      description:
-        'Add a recurring monthly transfer of money that stays yours (to the buffer account, the fund portfolio, BSU or a savings account), as the Budget page saving dialog does. ' +
-        'The budget counts it as saving, not spending. The first move is next month, so the balance is not raised for the current month. ' +
-        'bufferTargetAmount makes it a buffer builder: a fixed amount to the buffer account that removes itself once the buffer balance reaches the target.',
-      inputSchema: {
-        name: z.string().min(1).max(200),
-        destinationKind: savingDestinationEnum.describe(savingDestinationHelp),
-        savingsAccountId: z.string().min(1).optional().describe('Only with destinationKind "savingsAccount".'),
-        mode: savingModeEnum.optional().describe(`${savingModeHelp} Default "amount".`),
-        amount: z.number().positive().optional().describe('kr per month; required when mode is "amount".'),
-        percent: z.number().positive().max(100).optional().describe('% of the month\'s income after fixed expenses; required when mode is "percent".'),
-        paused: z.boolean().optional().describe('true = set up but not moving money yet.'),
-        bufferTargetAmount: z.number().positive().optional()
-          .describe('Buffer builder only (destinationKind "bufferAccount", mode "amount"): the buffer balance in kr, above today\'s, at which the transfer removes itself.'),
-        accountNumber: z.string().max(40).optional().describe(savingAccountNumberHelp),
-      },
-      annotations: { title: 'Add a savings transfer', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addSavingsTransfer(blob, { id: crypto.randomUUID(), ...args }, savingsMonth(blob))),
-  );
-
-  server.registerTool(
-    'update_savings_transfer',
-    {
-      title: 'Update a savings transfer',
-      description:
-        'Change a savings transfer (id from get_assets_and_debts savingsTransfers). Only provided fields change. ' +
-        'Changing the mode keeps what it moves now: to "percent" without percent takes the share that moves the same kr, to "amount" without amount keeps the current kr. ' +
-        'A new destination, or paused true to false, starts it from next month, so no month is posted twice.',
-      inputSchema: {
-        id: z.string().min(1),
-        name: z.string().min(1).max(200).optional(),
-        destinationKind: savingDestinationEnum.optional().describe(savingDestinationHelp),
-        savingsAccountId: z.string().min(1).optional().describe('Required with destinationKind "savingsAccount"; alone it moves a savings-account transfer to another account.'),
-        mode: savingModeEnum.optional().describe(savingModeHelp),
-        amount: z.number().positive().optional().describe('kr per month; only when the mode is "amount".'),
-        percent: z.number().positive().max(100).optional().describe('% of the month\'s income after fixed expenses; only when the mode is "percent".'),
-        paused: z.boolean().optional().describe('true stops it without losing its setup; false resumes it from next month.'),
-        accountNumber: z.string().max(40).nullable().optional().describe(`${savingAccountNumberHelp} null clears it; a new destination clears it too unless a number is given with it.`),
-      },
-      annotations: { title: 'Update a savings transfer', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => updateSavingsTransfer(blob, args, savingsMonth(blob))),
-  );
-
-  server.registerTool(
-    'delete_savings_transfer',
-    {
-      title: 'Delete a savings transfer',
-      description: 'Remove a savings transfer (id from get_assets_and_debts savingsTransfers). Balances it already moved stay as they are.',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a savings transfer', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteSavingsTransfer(blob, args)),
-  );
-
-  server.registerTool(
-    'set_savings_month_override',
-    {
-      title: 'Adjust one month\'s saving',
-      description:
-        'Set what the savings transfers move in one month instead of the plan (for example 0 in a tight month), or clear it with amount null so the month follows the plan again. ' +
-        'Only the current or a later month; a past month is recorded. The plan\'s loan paydowns are fixed expenses and come on top. ' +
-        'If this month\'s transfers already posted, the balances they moved are corrected by the difference. The months set now are in get_budget_summary savingsMonthAdjustments.',
-      inputSchema: {
-        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("'YYYY-MM' (month 01-12), the current month or later."),
-        amount: z.number().min(0).nullable().describe('kr the transfers move that month (rounded to whole kr); null clears the adjustment.'),
-      },
-      annotations: { title: 'Adjust one month\'s saving', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => setSavingsMonthOverride(blob, args, savingsMonth(blob))),
-  );
-
-  const allocationFields = {
-    destinationKind: allocationDestinationEnum
-      .describe(`${savingDestinationHelp} Also "mortgage" (not for a first-time buyer) or "debt" with debtId (not a revolving debt): extra paydown.`),
-    savingsAccountId: z.string().min(1).optional().describe('Only with destinationKind "savingsAccount".'),
-    debtId: z.string().min(1).optional().describe('Only with destinationKind "debt" (id from get_assets_and_debts debts).'),
-    mode: allocationModeEnum.optional()
-      .describe('"percent" (default) = a share of the savings target, "amount" = fixed kr per month taken off the top, "rest" = what the other rows leave.'),
-    percent: pct.optional().describe('Share of the savings target in %, for mode "percent". Default 0 on add.'),
-    amount: kr.optional().describe('kr per month; required for mode "amount".'),
-  };
-
-  server.registerTool(
-    'add_savings_allocation',
-    {
-      title: 'Add a savings-plan row',
-      description:
-        'Add a row to the plan that splits the monthly savings target across destinations (the Budget page allocation panel). It is a plan only: no money moves until the user creates the transfers from it in the app. The rows are in get_assets_and_debts savingsAllocations.',
-      inputSchema: allocationFields,
-      annotations: { title: 'Add a savings-plan row', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addSavingsAllocation(blob, { id: crypto.randomUUID(), ...args })),
-  );
-
-  server.registerTool(
-    'update_savings_allocation',
-    {
-      title: 'Update a savings-plan row',
-      description:
-        'Change a savings-plan row (id from get_assets_and_debts savingsAllocations). Only provided fields change. A new destination replaces the old account or debt id. ' +
-        'A mode change keeps what the row moves now, as the app does: to "amount" without amount pins its current kr, to "percent" without percent takes the share of the target that moves the same kr, leaving "amount" drops its kr. A given amount or percent wins. A row that is not counted (paused, revolving debt, no mortgage) only changes its mode.',
-      inputSchema: { id: z.string().min(1), ...allocationFields, destinationKind: allocationFields.destinationKind.optional() },
-      annotations: { title: 'Update a savings-plan row', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => updateSavingsAllocation(blob, args, savingsMonth(blob))),
-  );
-
-  server.registerTool(
-    'delete_savings_allocation',
-    {
-      title: 'Delete a savings-plan row',
-      description: 'Remove a savings-plan row (id from get_assets_and_debts savingsAllocations). Transfers already created from it stay.',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a savings-plan row', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteSavingsAllocation(blob, args)),
-  );
-
-  // ── Rules ─────────────────────────────────────────────────────────────────
-
-  server.registerTool(
-    'add_rule',
-    {
-      title: 'Add a transaction rule',
-      description:
-        'Add a rule that matches transaction text (case-insensitive substring of merchant/description). type "category" sets a category (needs category), "label" sets a display name (needs label), "transfer" marks matches as own-account transfers (not spending), "outlay" marks matching rows as outlays for the employer: new bank rows at sync, and stored unmarked expense rows dated after the last payday (a transfer rule wins; a row the user set back from outlay is never marked). An existing rule of the same type with the same match is replaced.',
-      inputSchema: {
-        type: ruleTypeEnum,
-        match: z.string().min(1).describe('Text to match, e.g. a merchant name.'),
-        category: categoryEnum.optional().describe('Required when type="category".'),
-        label: z.string().min(1).optional().describe('Required when type="label".'),
-      },
-      annotations: { title: 'Add a transaction rule', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addRule(blob, { id: crypto.randomUUID(), ...args })),
-  );
-
-  server.registerTool(
-    'delete_rule',
-    {
-      title: 'Delete a transaction rule',
-      description: 'Remove a category, label, transfer or outlay rule (id from get_raw_data: categoryRules / labelRules / transferRules / outlayRules).',
-      inputSchema: { type: ruleTypeEnum, id: z.string().min(1) },
-      annotations: { title: 'Delete a transaction rule', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteRule(blob, args)),
-  );
-
-  // ── Outlays ───────────────────────────────────────────────────────────────
-
-  server.registerTool(
-    'mark_outlays_refunded',
-    {
-      title: 'Mark outlays as refunded',
-      description:
-        'Mark outlays (transactions with segment "outlay", money out) as refunded by the employer, or with clear=true make them open again. ids from get_spending_analysis openOutlays, or query_transactions with excludeTransfers=false (by default it hides outlays). The refund counts in `month` (default: the month of the last payday, since the refund came with that salary): when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it, since the payslip includes the refund.',
-      inputSchema: {
-        ids: z.array(z.string().min(1)).min(1),
-        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
-        clear: z.boolean().optional().describe('true = undo: the outlays are open again.'),
-      },
-      annotations: { title: 'Mark outlays as refunded', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => markOutlaysRefunded(blob, {
-      ids: args.ids, month: args.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()), clear: args.clear,
-    })),
-  );
-
   // ── Balances ──────────────────────────────────────────────────────────────
 
   server.registerTool(
@@ -821,8 +270,8 @@ export function registerWriteTools(server: McpServer) {
     {
       title: 'Update asset balances',
       description:
-        'Change numeric asset fields. Only provided fields change. houseDebt is the current mortgage balance and stamps its month; houseValue is also mirrored into the transition housing data, as the app does. Savings accounts use upsert_savings_account; marking the BSU used is set_bsu_used. ' +
-        'houseDebt is refused while an automatic posting is due this month or any catch-up question waits (the app posts those before the balance can be edited): call run_monthly_work (and answer_catch_up) first.',
+        'Change numeric asset fields. Only provided fields change. houseDebt is the current mortgage balance and stamps its month; houseValue is also mirrored into the transition housing data, as the app does. Savings accounts use edit_savings savings_account; marking the BSU used is set_bsu_used. ' +
+        'houseDebt is refused while an automatic posting is due this month or any catch-up question waits (the app posts those before the balance can be edited): call monthly_work action run (and monthly_work action answer_catch_up) first.',
       inputSchema: {
         portfolio: kr.optional().describe('Funds/shares market value in kr.'),
         unrealizedGain: z.number().optional().describe('Unrealized gain on the portfolio in kr (may be negative).'),
@@ -845,89 +294,6 @@ export function registerWriteTools(server: McpServer) {
       assertPostingsSettled(blob, fields, MORTGAGE_POSTING_FIELDS, 'any', month);
       return updateAsset(blob, fields, month);
     }),
-  );
-
-  server.registerTool(
-    'set_buffer_earmarks',
-    {
-      title: 'Set the buffer earmarks',
-      description:
-        'Replace the list of parts of the buffer account set aside for a known cost (for example holiday pay saved for next year\'s holiday deduction). The money stays in the buffer and in net worth, but the emergency-fund figures in get_savings_and_goals count only the free part (bufferFree). ' +
-        'Give the whole list each time: keep an existing earmark by its id (from get_savings_and_goals bufferEarmarks), leave id out for a new one, and leave a row out to remove it. An empty list removes all.',
-      inputSchema: {
-        earmarks: z.array(z.object({
-          id: z.string().min(1).optional(),
-          label: z.string().min(1).describe('What the money is for.'),
-          amount: kr.describe('Amount set aside in kr.'),
-          until: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM': the last month it is held. After that it no longer counts."),
-        })),
-      },
-      annotations: { title: 'Set the buffer earmarks', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => setBufferEarmarks(blob, args)),
-  );
-
-  server.registerTool(
-    'upsert_savings_account',
-    {
-      title: 'Create or update a savings account',
-      description:
-        'Without id: create a savings account (name required, balance defaults to 0). With id (from get_raw_data assets.savingsAccounts): change its name and/or balance.',
-      inputSchema: {
-        id: z.string().min(1).optional(),
-        name: z.string().min(1).optional(),
-        balance: kr.optional().describe('Balance in kr.'),
-      },
-      annotations: { title: 'Create or update a savings account', ...readWrite, destructiveHint: true, idempotentHint: false },
-    },
-    ({ id, ...rest }) => run((blob) => upsertSavingsAccount(blob, { id: id ?? crypto.randomUUID(), create: !id, ...rest })),
-  );
-
-  server.registerTool(
-    'delete_savings_account',
-    {
-      title: 'Delete a savings account',
-      description: 'Remove a savings account (id from get_raw_data assets.savingsAccounts).',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a savings account', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteSavingsAccount(blob, args)),
-  );
-
-  server.registerTool(
-    'upsert_debt',
-    {
-      title: 'Create or update a debt',
-      description:
-        'Without id: create a non-mortgage debt (name, type, balance required; rate and minPayment too unless revolving, and rate may be left out with rateUnknown: true). With id (from get_debt_analysis or get_raw_data): change only the provided fields; a minPayment also clears minPaymentUnknown, and a rate marks the rate known unless rateUnknown is given. ' +
-        'An interest-free period (interestFreeUntil) makes rate the rate after the period; a student loan also needs no payment until then, any other debt is paid as normal. ' +
-        'A card paid in full every month is revolving: true. It still counts as a liability in net worth, but not in the payoff plan or the paydown targets.',
-      inputSchema: {
-        id: z.string().min(1).optional(),
-        name: z.string().min(1).optional(),
-        type: debtTypeEnum.optional(),
-        balance: kr.optional().describe('Outstanding principal in kr.'),
-        rate: z.number().min(0).optional().describe('Annual nominal interest rate %. With interestFreeUntil, the rate after the period.'),
-        rateUnknown: z.boolean().optional().describe('true: the rate (or, with interestFreeUntil, the rate after the period) is not known, so rate is a placeholder.'),
-        minPayment: kr.optional().describe('Normal monthly payment in kr.'),
-        revolving: z.boolean().optional().describe('A card paid in full every month (not debt being paid down); rate/minPayment are stored as 0.'),
-        creditLimit: kr.optional().describe('Granted credit frame in kr, for a card or credit line.'),
-        interestFreeUntil: month12.nullable().optional().describe("'YYYY-MM': the first month interest is charged (interest from this month, not until it), the end of an interest-free period (any debt type; a student loan's repayment also starts then). null removes the period."),
-      },
-      annotations: { title: 'Create or update a debt', ...readWrite, destructiveHint: true, idempotentHint: false },
-    },
-    ({ id, ...rest }) => run((blob) => upsertDebt(blob, { id: id ?? crypto.randomUUID(), create: !id, ...rest })),
-  );
-
-  server.registerTool(
-    'delete_debt',
-    {
-      title: 'Delete a debt',
-      description: 'Remove a non-mortgage debt (id from get_debt_analysis or get_raw_data).',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a debt', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteDebt(blob, args)),
   );
 
   server.registerTool(
@@ -960,7 +326,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Update the current mortgage',
       description:
         'Change the mortgage the user already has (the `homeowner` slice): a homeowner\'s loan, and while transitioning the current home\'s loan owed until the sale (its rate and term drive the projections until the mode is switched). Only provided fields change. The remaining term is given as termYears + termMonths (both together) and counts down from the current month. balance is written to assets.houseDebt, the one stored mortgage balance, and dates it to this month; balanceAsOf sets that date (it wins when both are given). For the planned purchase loan use update_loan. ' +
-        'rente, balance and balanceAsOf are refused while an automatic posting is due this month or any catch-up question waits (the app posts those first, at the old figures): call run_monthly_work (and answer_catch_up) first.',
+        'rente, balance and balanceAsOf are refused while an automatic posting is due this month or any catch-up question waits (the app posts those first, at the old figures): call monthly_work action run (and monthly_work action answer_catch_up) first.',
       inputSchema: {
         rente: z.number().min(0).optional().describe('Nominal interest rate %.'),
         termingebyr: kr.optional().describe('Fee per instalment in kr.'),
@@ -987,8 +353,8 @@ export function registerWriteTools(server: McpServer) {
       title: 'Set the housing mode',
       description:
         'Switch the Bolig page\'s mode: "first_buyer" (no home yet; plan a purchase), "homeowner" (owns a home with a mortgage), "transitioning" (selling the current home and buying the next). ' +
-        'As in the app, an owner mode dates the mortgage balance to this month when it has no date; the balance itself (assets.houseDebt) and every other field stay. In first_buyer no mortgage paydown posts; a fixed expense linked to the mortgage keeps its link and catches up through answer_catch_up when an owner mode comes back. ' +
-        'Refused while an automatic posting is due this month or a catch-up question waits: call run_monthly_work (and answer_catch_up) first. The current mode is in get_housing housingMode.',
+        'As in the app, an owner mode dates the mortgage balance to this month when it has no date; the balance itself (assets.houseDebt) and every other field stay. In first_buyer no mortgage paydown posts; a fixed expense linked to the mortgage keeps its link and catches up through monthly_work action answer_catch_up when an owner mode comes back. ' +
+        'Refused while an automatic posting is due this month or a catch-up question waits: call monthly_work action run (and monthly_work action answer_catch_up) first. The current mode is in get_housing housingMode.',
       inputSchema: {
         mode: z.enum(HOUSING_MODES as unknown as [HousingMode, ...HousingMode[]]),
       },
@@ -1044,7 +410,7 @@ export function registerWriteTools(server: McpServer) {
       title: 'Mark the BSU used',
       description:
         'used: true marks the BSU used (withdrawn for a home purchase), as the asset page does: the balance is set to 0, the account is closed, no BSU tax deduction or transfer posts, and no new transfer or goal can use it. used: false undoes the mark; the balance stays 0 (set it with update_asset bsu). ' +
-        'Refused while an automatic posting is due this month or any catch-up question waits (the BSU mark changes net income, which sizes the waiting postings): call run_monthly_work (and answer_catch_up) first.',
+        'Refused while an automatic posting is due this month or any catch-up question waits (the BSU mark changes net income, which sizes the waiting postings): call monthly_work action run (and monthly_work action answer_catch_up) first.',
       inputSchema: { used: z.boolean() },
       annotations: { title: 'Mark the BSU used', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1086,7 +452,7 @@ export function registerWriteTools(server: McpServer) {
         'Store the balances of one past month, as the history manager\'s month editor does ("add" on a missing month, "edit" on a recorded one). The balance pages, the net-worth chart, the BSU yearly room and the paydown-vs-plan chart read these months. ' +
         'The editor starts from the month\'s own record, else the nearest recorded month (older first), else today\'s balances; the given fields replace those values and every other value is kept. Give nothing but month to backfill a missing month with those starting values. ' +
         'The month is stored as entered by hand (source "manual", which delete_history_month can remove), with the mortgage balance dated to that month and the co-owners in force then. An auto-recorded month that is corrected becomes a month entered by hand. ' +
-        'Only months before this month; this month is recorded from today\'s balances by run_monthly_work. Every month with its balances, account and debt ids is in get_assets_and_debts history.',
+        'Only months before this month; this month is recorded from today\'s balances by monthly_work action run. Every month with its balances, account and debt ids is in get_assets_and_debts history.',
       inputSchema: {
         month: month12.describe("The month 'YYYY-MM', before this month."),
         portfolio: historyBalance.optional(),
@@ -1138,22 +504,6 @@ export function registerWriteTools(server: McpServer) {
   );
 
   // ── Income ────────────────────────────────────────────────────────────────
-
-  server.registerTool(
-    'set_monthly_income',
-    {
-      title: 'Set a month\'s income',
-      description:
-        'Override the net income for one month, or remove the override with clear=true (the month then falls back to the default income). Give exactly one of amount or clear. 0 is a valid amount (a month with no pay).',
-      inputSchema: {
-        month: yearMonth.describe("'YYYY-MM'."),
-        amount: kr.optional().describe('Net income for the month in kr.'),
-        clear: z.boolean().optional().describe('true removes the override.'),
-      },
-      annotations: { title: 'Set a month\'s income', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => setMonthlyIncome(blob, args)),
-  );
 
   server.registerTool(
     'add_salary',
@@ -1485,7 +835,7 @@ export function registerWriteTools(server: McpServer) {
     'delete_payslip',
     {
       title: 'Delete a month\'s payslip',
-      description: 'Remove one month\'s stored payslip, as the Budget page does. The month\'s income override stays; remove it with set_monthly_income clear=true.',
+      description: 'Remove one month\'s stored payslip, as the Budget page does. The month\'s income override stays; remove it with edit_budget action set_month_income, clear: true.',
       inputSchema: { month: month12.describe("'YYYY-MM'.") },
       annotations: { title: 'Delete a month\'s payslip', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
@@ -1504,7 +854,7 @@ export function registerWriteTools(server: McpServer) {
         'Rates are percent (5 = 5 %). Changing the OTP rates or which pay the OTP counts (otpIncludesBonuses, otpIncludesOvertime, otpJobId) applies from the next unposted month, as on the page: bonus and overtime OTP already posted is neither posted again nor held back. ' +
         'Switching an auto-post on starts from this month: the first contribution posts next month and the months it was off are not caught up; it is refused when there is nothing to post (see get_pension autoPost). Switching it off keeps the balances. ' +
         'Order in one call: plain fields (rates included), then the OTP base, then the auto-posts. So a rebase in the same call uses the new rates, and a new IPS contribution and ipsAutoPost can go together. ' +
-        'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused while an automatic posting is due this month or a pension catch-up question waits: call run_monthly_work (and answer_catch_up) first. Balances, ages, folketrygd and the other fields are always allowed.',
+        'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused while an automatic posting is due this month or a pension catch-up question waits: call monthly_work action run (and monthly_work action answer_catch_up) first. Balances, ages, folketrygd and the other fields are always allowed.',
       inputSchema: {
         otpBalance: z.number().optional().describe('OTP (employer pension) balance today, kr.'),
         pkbBalance: kr.optional().describe('Pensjonskapitalbevis (paid-up OTP from earlier jobs), kr.'),

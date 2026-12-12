@@ -155,35 +155,35 @@ describe('residences and scenarios', () => {
 
 describe('templates and bulk transaction actions', () => {
   it('template add, update, delete and list', async () => {
-    const after = await writeOnlyThenUndo('add_transaction_template', { description: 'Lunsj', amount: 120, category: 'dining' }, ['recurringTemplates']);
+    const after = await writeOnlyThenUndo('edit_transactions', { action: 'create', transaction_template: { description: 'Lunsj', amount: 120, category: 'dining' } }, ['recurringTemplates']);
     expect(after.recurringTemplates?.at(-1)).toMatchObject({ description: 'Lunsj', amount: 120, category: 'dining' });
-    await writeOnlyThenUndo('update_transaction_template', { id: 'rt1', amount: 50 }, ['recurringTemplates']);
-    await writeOnlyThenUndo('delete_transaction_template', { id: 'rt1' }, ['recurringTemplates']);
+    await writeOnlyThenUndo('edit_transactions', { action: 'update', transaction_template: { id: 'rt1', amount: 50 } }, ['recurringTemplates']);
+    await writeOnlyThenUndo('delete_record', { kind: 'transaction_template', id: 'rt1' }, ['recurringTemplates']);
     expect((await call<{ templates: unknown[] }>('list_transaction_templates')).templates).toEqual(fullFixture().recurringTemplates);
-    expect((await callRaw('add_transaction_template', { description: 'Lønn', amount: 1, category: 'income' })).isError).toBe(true);
+    expect((await callRaw('edit_transactions', { action: 'create', transaction_template: { description: 'Lønn', amount: 1, category: 'income' } })).isError).toBe(true);
   });
 
-  it('set_transactions_category marks the rows manual; delete_transactions remembers the bank row', async () => {
-    const cat = await writeOnlyThenUndo('set_transactions_category', { ids: ['t1', 't2'], category: 'transport' }, ['dailyTransactions']);
+  it('edit_transactions action set_category marks the rows manual; delete_record kind transaction (ids) remembers the bank row', async () => {
+    const cat = await writeOnlyThenUndo('edit_transactions', { action: 'set_category', categorize: { ids: ['t1', 't2'], category: 'transport' } }, ['dailyTransactions']);
     expect(cat.dailyTransactions.slice(0, 2).map((t) => [t.category, t.categorySource])).toEqual([['transport', 'manual'], ['transport', 'manual']]);
-    const del = await writeOnlyThenUndo('delete_transactions', { ids: ['t1', 'eb-cccc3333-old1'] }, ['dailyTransactions', 'deletedBankIds', 'deletedBankTombstones']);
+    const del = await writeOnlyThenUndo('delete_record', { kind: 'transaction', ids: ['t1', 'eb-cccc3333-old1'] }, ['dailyTransactions', 'deletedBankIds', 'deletedBankTombstones']);
     expect(del.dailyTransactions.map((t) => t.id)).not.toContain('eb-cccc3333-old1');
     expect(del.deletedBankIds).toContain('eb-cccc3333-old1');
     const r0 = await rev();
-    expect((await callRaw('delete_transactions', { ids: ['t1', 'nope'] })).isError).toBe(true);
+    expect((await callRaw('delete_record', { kind: 'transaction', ids: ['t1', 'nope'] })).isError).toBe(true);
     expect(await rev()).toBe(r0);
   });
 
-  it('delete_transactions needs confirm for more than 20 ids, and undo_change reverts it', async () => {
+  it('delete_record kind transaction (ids) needs confirm for more than 20 ids, and undo_change reverts it', async () => {
     const before = await getBlob();
     const many = Array.from({ length: 21 }, (_, i) => ({ id: `bulk-${i}`, date: '2026-06-15', description: 'Kaffe', amount: 40, kind: 'expense' as const }));
     const seeded = { ...before, dailyTransactions: [...before.dailyTransactions, ...many] };
     await fetch(`${BASE}/api/data`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-data-rev': String(await rev()) }, body: JSON.stringify(seeded) });
     const ids = many.map((t) => t.id);
     const r0 = await rev();
-    expect((await callRaw('delete_transactions', { ids })).content[0].text).toMatch(/confirm: true/);
+    expect((await callRaw('delete_record', { kind: 'transaction', ids })).content[0].text).toMatch(/confirm: true/);
     expect(await rev()).toBe(r0);
-    const out = await call<{ rev: number }>('delete_transactions', { ids, confirm: true });
+    const out = await call<{ rev: number }>('delete_record', { kind: 'transaction', ids, confirm: true });
     expect((await getBlob()).dailyTransactions).toEqual(before.dailyTransactions);
     await call('undo_change', { rev: out.rev });
     expect((await getBlob()).dailyTransactions).toEqual(seeded.dailyTransactions);
