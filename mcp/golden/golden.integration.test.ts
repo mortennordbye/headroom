@@ -42,14 +42,47 @@ type Args = Record<string, unknown>;
  * Old tool → the call that does the same after a rename (tool and arguments).
  * Empty while the old tools exist; every case and setup call goes through it.
  */
-const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }> = {};
+const viewOf = (tool: string, view: string) => (args: Args) => ({ tool, args: { view, ...args } });
+/** add or change by id → action create (no id) or update. */
+const upsertOf = (tool: string, object: string) => (args: Args) => ({ tool, args: { action: args.id === undefined ? 'create' : 'update', [object]: args } });
+const actionOf = (tool: string, action: string, object: string) => (args: Args) => ({ tool, args: { action, [object]: args } });
+const deleteOf = (kind: string) => (args: Args) => ({ tool: 'delete_record', args: { kind, ...args } });
+const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }> = {
+  // Step 2: the company areas and simulate.
+  get_owned_companies: viewOf('get_companies', 'structure'),
+  get_company_dividends: viewOf('get_companies', 'dividends'),
+  get_company_plans: viewOf('get_companies', 'plans'),
+  get_company_model: viewOf('get_company_model', 'model'),
+  get_employer_cost: viewOf('get_company_model', 'employer_cost'),
+  what_if: viewOf('simulate', 'what_if'),
+  simulate_company: viewOf('simulate', 'company'),
+  upsert_owned_company: upsertOf('edit_companies', 'owned_company'),
+  upsert_company_owner: upsertOf('edit_companies', 'company_owner'),
+  set_company_ownership: actionOf('edit_companies', 'set_ownership', 'company_ownership'),
+  upsert_company_plan: upsertOf('edit_companies', 'company_plan'),
+  update_company_settings: actionOf('edit_company_model', 'update_model_settings', 'model_settings'),
+  update_employer_cost: actionOf('edit_company_model', 'update_employer_cost', 'employer_cost'),
+  setup_company_quick: actionOf('edit_company_model', 'quick_setup', 'quick_setup'),
+  calibrate_company_from_accounts: actionOf('edit_company_model', 'calibrate', 'calibrate'),
+  upsert_company_group: upsertOf('edit_company_model_rows', 'company_group'),
+  upsert_company_cost_line: upsertOf('edit_company_model_rows', 'company_cost_line'),
+  delete_owned_company: deleteOf('owned_company'),
+  delete_company_owner: deleteOf('company_owner'),
+  remove_company_ownership: deleteOf('company_ownership'),
+  delete_company_plan: deleteOf('company_plan'),
+  delete_company_group: deleteOf('company_group'),
+  delete_company_cost_line: deleteOf('company_cost_line'),
+};
 
 /**
  * Text in results that names an old tool → what the new tools say instead
  * (e.g. 'undo_change with rev' → the new hint). Applied to the recorded and
- * the actual result before they are compared, as whole words. Empty today.
+ * the actual result before they are compared, as whole words.
  */
-const TEXT_RENAMES: Record<string, string> = {};
+const TEXT_RENAMES: Record<string, string> = {
+  setup_company_quick: 'edit_company_model action quick_setup',
+  get_owned_companies: 'get_companies view structure',
+};
 
 const adapt = (tool: string, args: Args) => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };
 

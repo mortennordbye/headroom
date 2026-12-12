@@ -457,14 +457,14 @@ describe('company model tools through the MCP protocol', () => {
     return JSON.parse(r.content[0].text) as T;
   }
   const groupIds = async () =>
-    (await call<{ model: { groups: { id: string }[] } }>('get_company_model')).model.groups.map((g) => g.id);
+    (await call<{ model: { groups: { id: string }[] } }>('get_company_model', { view: 'model' })).model.groups.map((g) => g.id);
 
   // Compared with the stored blob, not the fixture: earlier tests leave bank rows
   // that the server's reconcile keeps through a reseed.
   it('a group added through MCP reads back, and undo_change removes it again', async () => {
     const before = await getBlob();
-    const added = await call<{ rev: number; changed: { field: string }[] }>('upsert_company_group', {
-      name: 'Juniors', kind: 'delivery', count: 3, avgGross: 600000, billablePct: 80, hourlyRate: 1000,
+    const added = await call<{ rev: number; changed: { field: string }[] }>('edit_company_model_rows', {
+      action: 'create', company_group: { name: 'Juniors', kind: 'delivery', count: 3, avgGross: 600000, billablePct: 80, hourlyRate: 1000 },
     });
     const newId = added.changed[0].field.match(/groups\[(.+)\]/)![1];
     expect(await groupIds()).toEqual(['cg1', 'cg2', 'cg3', newId]);
@@ -483,25 +483,25 @@ describe('company model tools through the MCP protocol', () => {
       return b;
     });
     const before = await getBlob();
-    const out = await call<{ rev: number; changed: { field: string; before: unknown }[] }>('update_company_settings', { mode: 'advanced' });
+    const out = await call<{ rev: number; changed: { field: string; before: unknown }[] }>('edit_company_model', { action: 'update_model_settings', model_settings: { mode: 'advanced' } });
     expect(out.changed).toEqual([expect.objectContaining({ field: 'companyModel', before: null })]);
     expect((await getBlob()).companyModel?.mode).toBe('advanced');
     await call('undo_change', { rev: out.rev });
     expect(await getBlob()).toEqual(before);
   });
 
-  it('setup_company_quick touches only companyModel, returns ranges, refuses after a hand edit, and undo reverts it', async () => {
+  it('edit_company_model quick_setup touches only companyModel, returns ranges, refuses after a hand edit, and undo reverts it', async () => {
     const before = await getBlob();
-    const out = await call<{ rev: number }>('setup_company_quick', { answers: { totalFte: 30, nonBilling: 3, onBench: 1 }, uncertain: ['salary', 'rateAverage'], confirmReplace: true });
+    const out = await call<{ rev: number }>('edit_company_model', { action: 'quick_setup', quick_setup: { answers: { totalFte: 30, nonBilling: 3, onBench: 1 }, uncertain: ['salary', 'rateAverage'], confirmReplace: true } });
     const stored = await getBlob();
     expect({ ...stored, companyModel: before.companyModel }).toEqual(before);
     expect(stored.companyModel?.quick?.uncertain).toEqual(['salary', 'rateAverage']);
-    const s = await call<{ ranges: { guesses: number; drivers: { key: string }[] } }>('get_company_model');
+    const s = await call<{ ranges: { guesses: number; drivers: { key: string }[] } }>('get_company_model', { view: 'model' });
     expect(s.ranges.guesses).toBe(2);
     expect(s.ranges.drivers).toHaveLength(2);
 
-    const edit = await call<{ rev: number }>('upsert_company_group', { id: 'kons', count: 10 });
-    const r = (await mcp.callTool({ name: 'setup_company_quick', arguments: { answers: { totalFte: 40 } } })) as { isError?: boolean; content: { text: string }[] };
+    const edit = await call<{ rev: number }>('edit_company_model_rows', { action: 'update', company_group: { id: 'kons', count: 10 } });
+    const r = (await mcp.callTool({ name: 'edit_company_model', arguments: { action: 'quick_setup', quick_setup: { answers: { totalFte: 40 } } } })) as { isError?: boolean; content: { text: string }[] };
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toMatch(/confirmReplace/);
     await call('undo_change', { rev: edit.rev });
@@ -510,9 +510,9 @@ describe('company model tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
-  it('calibrate_company_from_accounts fits the stored accounts in one undoable write, and refuses after a hand edit', async () => {
+  it('edit_company_model calibrate fits the stored accounts in one undoable write, and refuses after a hand edit', async () => {
     const before = await getBlob();
-    await call('setup_company_quick', { uncertain: ['salary', 'typicalBillablePct'], confirmReplace: true });
+    await call('edit_company_model', { action: 'quick_setup', quick_setup: { uncertain: ['salary', 'typicalBillablePct'], confirmReplace: true } });
     // Made-up accounts: the setup's own numbers at a lower billable share and a higher salary.
     const blob = await getBlob();
     const truth = buildModelFromAnswers({ ...blob.companyModel!.quick!.answers, typicalBillablePct: 78, salaryLow: 900_000, salaryHigh: 1_200_000 }, blob.companyModel!);
@@ -533,7 +533,7 @@ describe('company model tools through the MCP protocol', () => {
     expect(put.ok).toBe(true);
     const withAccounts = await getBlob();
 
-    const out = await call<{ rev: number }>('calibrate_company_from_accounts', {});
+    const out = await call<{ rev: number }>('edit_company_model', { action: 'calibrate', calibrate: {} });
     const stored = await getBlob();
     expect({ ...stored, companyModel: withAccounts.companyModel }).toEqual(withAccounts);
     expect(stored.companyModel!.quick!.answers.typicalBillablePct).toBeCloseTo(78, 0);
@@ -542,12 +542,12 @@ describe('company model tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(withAccounts);
 
     // A bad org number is refused before any lookup.
-    const bad = (await mcp.callTool({ name: 'calibrate_company_from_accounts', arguments: { orgnr: '999900004' } })) as { isError?: boolean; content: { text: string }[] };
+    const bad = (await mcp.callTool({ name: 'edit_company_model', arguments: { action: 'calibrate', calibrate: { orgnr: '999900004' } } })) as { isError?: boolean; content: { text: string }[] };
     expect(bad.isError).toBe(true);
     expect(bad.content[0].text).toMatch(/not a valid organisation number/);
 
-    await call('upsert_company_group', { id: 'kons', create: false, count: 3 });
-    const edited = (await mcp.callTool({ name: 'calibrate_company_from_accounts', arguments: {} })) as { isError?: boolean; content: { text: string }[] };
+    await call('edit_company_model_rows', { action: 'update', company_group: { id: 'kons', count: 3 } });
+    const edited = (await mcp.callTool({ name: 'edit_company_model', arguments: { action: 'calibrate', calibrate: {} } })) as { isError?: boolean; content: { text: string }[] };
     expect(edited.isError).toBe(true);
     expect(edited.content[0].text).toMatch(/changed by hand/);
 
@@ -555,10 +555,10 @@ describe('company model tools through the MCP protocol', () => {
     expect(await getBlob()).toEqual(before);
   });
 
-  it('simulate_company saves nothing', async () => {
+  it('simulate view company saves nothing', async () => {
     const before = await getBlob();
     const r0 = await currentRev();
-    const sim = await call<{ saved: boolean; delta: { ebit: number } }>('simulate_company', { levers: { utilizationPp: -10 } });
+    const sim = await call<{ saved: boolean; delta: { ebit: number } }>('simulate', { view: 'company', levers: { utilizationPp: -10 } });
     expect(sim.saved).toBe(false);
     expect(sim.delta.ebit).toBeLessThan(0);
     expect(await currentRev()).toBe(r0);
@@ -734,17 +734,17 @@ describe('budget tools through the MCP protocol', () => {
   it('owned companies: write through the server guard, count in net worth, undo', async () => {
     const before = await getBlob();
     const netBefore = (await call<{ netWorth: number }>('get_assets_and_debts')).netWorth;
-    const made = await call<{ rev: number; changed: { field: string; after: { id: string } }[] }>('upsert_owned_company', {
-      name: 'Eksempel Holding AS', role: 'holding', equity: 400000, taxValue: 300000, ownedByMePct: 100,
+    const made = await call<{ rev: number; changed: { field: string; after: { id: string } }[] }>('edit_companies', {
+      action: 'create', owned_company: { name: 'Eksempel Holding AS', role: 'holding', equity: 400000, taxValue: 300000, ownedByMePct: 100 },
     });
     const id = made.changed[0].after.id;
-    const view = await call<{ summary: { value: number; wealthTaxBase: number }; companies: { id: string }[] }>('get_owned_companies');
+    const view = await call<{ summary: { value: number; wealthTaxBase: number }; companies: { id: string }[] }>('get_companies', { view: 'structure' });
     expect(view.companies.map((c) => c.id)).toEqual([id]);
     expect(view.summary.value).toBe(400000);
     expect(view.summary.wealthTaxBase).toBe(240000);
     expect((await getBlob()).assets.companies).toEqual({ value: 400000, wealthShares: 300000, wealthOther: 0 });
     expect((await call<{ netWorth: number }>('get_assets_and_debts')).netWorth).toBe(netBefore + 400000);
-    await expect(call('set_company_ownership', { owner: id, company: id, pct: 10 })).rejects.toThrow();
+    await expect(call('edit_companies', { action: 'set_ownership', company_ownership: { owner: id, company: id, pct: 10 } })).rejects.toThrow();
     await call('undo_change', { rev: made.rev });
     expect(await getBlob()).toEqual(before);
   });
@@ -1164,7 +1164,7 @@ describe('settings tools through the MCP protocol', () => {
     const before = await getBlob();
     const r1 = await call<{ rev: number }>('update_settings', { region: 'generic', customTaxRatePct: 28, lang: 'en', customCurrency: { code: 'eur', rate: 0.085 } });
     const r2 = await call<{ rev: number }>('update_assumptions', { savingsTargetPercent: 30, growthReturnRate: 6 });
-    const r3 = await call<{ rev: number }>('update_employer_cost', { feriepengesatsPct: 10.2, solveFor: 'margin', salaryOverride: 800000 });
+    const r3 = await call<{ rev: number }>('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2, solveFor: 'margin', salaryOverride: 800000 } });
     const r4 = await call<{ rev: number }>('update_forecast_scenarios', { a: { years: 25 }, b: { returnPct: 5 }, compareOn: true });
     const s = await call<SettingsRead>('get_settings');
     expect(s).toMatchObject({
@@ -1176,7 +1176,7 @@ describe('settings tools through the MCP protocol', () => {
     });
     // The fixture's company model is Avansert: the switch stores nothing else.
     expect(s.employerCost.billing.billedHourly).toBeNull();
-    expect((await call<{ solveFor: string }>('get_employer_cost')).solveFor).toBe('margin');
+    expect((await call<{ solveFor: string }>('get_company_model', { view: 'employer_cost' })).solveFor).toBe('margin');
     // Out of the page's range or not offered by the page: refused, nothing saved.
     const stored = await getBlob();
     await expect(call('update_assumptions', { growthReturnRate: 31 })).rejects.toThrow();
@@ -1199,7 +1199,7 @@ describe('settings tools through the MCP protocol', () => {
     await expect(call('update_settings', { automationEnabled: false })).rejects.toThrow(/run_monthly_work/);
     await expect(call('update_settings', { region: 'generic' })).rejects.toThrow(/run_monthly_work/);
     await expect(call('update_assumptions', { savingsTargetPercent: 30 })).rejects.toThrow(/run_monthly_work/);
-    await expect(call('update_employer_cost', { feriepengesatsPct: 10.2 })).rejects.toThrow(/run_monthly_work/);
+    await expect(call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } })).rejects.toThrow(/run_monthly_work/);
     await call('update_settings', { lang: 'en' });
     await call('run_monthly_work');
     await call('update_settings', { automationEnabled: false });

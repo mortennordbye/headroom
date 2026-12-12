@@ -1,0 +1,940 @@
+[
+ {
+  "step": 5,
+  "name": "get_overview",
+  "kind": "read",
+  "domain": "Oversikt",
+  "purpose": "Net worth, month, warnings, open questions, recommendations",
+  "old": [
+   {
+    "name": "get_overview",
+    "how": "view: overview"
+   },
+   {
+    "name": "get_pending_questions",
+    "how": "view: questions"
+   },
+   {
+    "name": "get_recommendations",
+    "how": "view: recommendations"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_budget",
+  "kind": "read",
+  "domain": "Budsjett",
+  "purpose": "One month: plan, spending, cash flow",
+  "old": [
+   {
+    "name": "get_budget_summary",
+    "how": "view: summary"
+   },
+   {
+    "name": "get_spending_analysis",
+    "how": "view: spending"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_savings",
+  "kind": "read",
+  "domain": "Sparing",
+  "purpose": "Savings plan, accounts, goals",
+  "old": [
+   {
+    "name": "get_savings_and_goals",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_debts",
+  "kind": "read",
+  "domain": "Gjeld",
+  "purpose": "Debts and payoff order",
+  "old": [
+   {
+    "name": "get_debt_analysis",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_income",
+  "kind": "read",
+  "domain": "Lønn",
+  "purpose": "Salary, tax, history, payslips",
+  "old": [
+   {
+    "name": "get_salary_and_tax",
+    "how": "view: summary"
+   },
+   {
+    "name": "get_salary_history",
+    "how": "view: history"
+   },
+   {
+    "name": "list_payslips",
+    "how": "view: payslips"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_pension",
+  "kind": "read",
+  "domain": "Pensjon",
+  "purpose": "Pension estimate",
+  "old": [
+   {
+    "name": "get_pension",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_forecast",
+  "kind": "read",
+  "domain": "Prognose",
+  "purpose": "Forecast with scenarios",
+  "old": [
+   {
+    "name": "get_forecast",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_housing",
+  "kind": "read",
+  "domain": "Bolig",
+  "purpose": "Mortgage, home, residences, second home",
+  "old": [
+   {
+    "name": "get_mortgage",
+    "how": "view: mortgage"
+   },
+   {
+    "name": "get_housing",
+    "how": "view: home"
+   },
+   {
+    "name": "get_residences_and_scenarios",
+    "how": "view: residences"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_assets",
+  "kind": "read",
+  "domain": "Formue",
+  "purpose": "Assets and debts, projection, holdings",
+  "old": [
+   {
+    "name": "get_assets_and_debts",
+    "how": "view: summary"
+   },
+   {
+    "name": "get_asset_projection",
+    "how": "view: projection"
+   },
+   {
+    "name": "get_holdings",
+    "how": "view: holdings"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "get_companies",
+  "kind": "read",
+  "domain": "Selskaper",
+  "purpose": "Structure, dividends, plans",
+  "old": [
+   {
+    "name": "get_owned_companies",
+    "how": "view: structure"
+   },
+   {
+    "name": "get_company_dividends",
+    "how": "view: dividends"
+   },
+   {
+    "name": "get_company_plans",
+    "how": "view: plans"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "get_company_model",
+  "kind": "read",
+  "domain": "Selskapsmodell",
+  "purpose": "Company model and employer cost",
+  "old": [
+   {
+    "name": "get_company_model",
+    "how": "view: model"
+   },
+   {
+    "name": "get_employer_cost",
+    "how": "view: employer_cost"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "simulate",
+  "kind": "read",
+  "domain": "Beregn",
+  "purpose": "What-if for debt and mortgage, company simulation",
+  "old": [
+   {
+    "name": "what_if",
+    "how": "view: what_if"
+   },
+   {
+    "name": "simulate_company",
+    "how": "view: company"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "query_transactions",
+  "kind": "read",
+  "domain": "Transaksjoner",
+  "purpose": "Search transactions; templates; rules (new view: rule ids were only in get_raw_data)",
+  "old": [
+   {
+    "name": "query_transactions",
+    "how": "view: transactions"
+   },
+   {
+    "name": "list_transaction_templates",
+    "how": "view: templates"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_history",
+  "kind": "read",
+  "domain": "Historikk",
+  "purpose": "Revisions, one revision, year review",
+  "old": [
+   {
+    "name": "list_history",
+    "how": "view: revisions"
+   },
+   {
+    "name": "get_history_revision",
+    "how": "view: revision"
+   },
+   {
+    "name": "get_year_review",
+    "how": "view: year_review"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_settings",
+  "kind": "read",
+  "domain": "Innstillinger",
+  "purpose": "Settings",
+  "old": [
+   {
+    "name": "get_settings",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_raw_data",
+  "kind": "read",
+  "domain": "Rådata",
+  "purpose": "The whole saved state (the escape hatch)",
+  "old": [
+   {
+    "name": "get_raw_data",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_bank",
+  "kind": "read",
+  "domain": "Bank",
+  "purpose": "Bank connection status",
+  "old": [
+   {
+    "name": "get_bank_status",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 3,
+  "name": "monthly_work",
+  "kind": "write",
+  "domain": "Månedlig arbeid",
+  "purpose": "Run the month, answer questions, plan transfers",
+  "old": [
+   {
+    "name": "run_monthly_work",
+    "how": "action: run · run"
+   },
+   {
+    "name": "answer_catch_up",
+    "how": "action: answer_catch_up · catch_up"
+   },
+   {
+    "name": "resolve_gain_review",
+    "how": "action: resolve_gain_review · gain_review"
+   },
+   {
+    "name": "create_plan_transfers",
+    "how": "action: create_plan_transfers (no fields)"
+   },
+   {
+    "name": "sync_plan_amounts",
+    "how": "action: sync_plan_amounts (no fields)"
+   }
+  ]
+ },
+ {
+  "step": 3,
+  "name": "edit_budget",
+  "kind": "write",
+  "domain": "Budsjett",
+  "purpose": "Fixed expenses, category budgets, month income",
+  "old": [
+   {
+    "name": "add_fixed_expense",
+    "how": "create · fixed_expense"
+   },
+   {
+    "name": "update_fixed_expense",
+    "how": "update · fixed_expense"
+   },
+   {
+    "name": "set_category_budget",
+    "how": "action: set_category_budget · category_budget"
+   },
+   {
+    "name": "set_monthly_income",
+    "how": "action: set_month_income · month_income"
+   }
+  ]
+ },
+ {
+  "step": 3,
+  "name": "edit_transactions",
+  "kind": "write",
+  "domain": "Transaksjoner",
+  "purpose": "Transactions, rules, templates",
+  "old": [
+   {
+    "name": "add_transaction",
+    "how": "create · transaction"
+   },
+   {
+    "name": "update_transaction",
+    "how": "update · transaction"
+   },
+   {
+    "name": "set_transactions_category",
+    "how": "action: set_category · categorize"
+   },
+   {
+    "name": "mark_outlays_refunded",
+    "how": "action: mark_refunded · refund"
+   },
+   {
+    "name": "add_rule",
+    "how": "action: add_rule · rule (no update today)"
+   },
+   {
+    "name": "add_transaction_template",
+    "how": "create · transaction_template"
+   },
+   {
+    "name": "update_transaction_template",
+    "how": "update · transaction_template"
+   }
+  ]
+ },
+ {
+  "step": 3,
+  "name": "edit_savings",
+  "kind": "write",
+  "domain": "Sparing",
+  "purpose": "Goals, transfers, allocations, accounts, buffer",
+  "old": [
+   {
+    "name": "add_goal",
+    "how": "create · goal"
+   },
+   {
+    "name": "update_goal",
+    "how": "update · goal"
+   },
+   {
+    "name": "add_savings_transfer",
+    "how": "create · savings_transfer"
+   },
+   {
+    "name": "update_savings_transfer",
+    "how": "update · savings_transfer"
+   },
+   {
+    "name": "add_savings_allocation",
+    "how": "create · savings_allocation"
+   },
+   {
+    "name": "update_savings_allocation",
+    "how": "update · savings_allocation"
+   },
+   {
+    "name": "upsert_savings_account",
+    "how": "create / update · savings_account"
+   },
+   {
+    "name": "set_savings_month_override",
+    "how": "action: set_month_override · month_override"
+   },
+   {
+    "name": "set_buffer_earmarks",
+    "how": "action: set_buffer_earmarks · buffer_earmarks"
+   }
+  ]
+ },
+ {
+  "step": 3,
+  "name": "edit_debts",
+  "kind": "write",
+  "domain": "Gjeld",
+  "purpose": "Debts",
+  "old": [
+   {
+    "name": "upsert_debt",
+    "how": "create / update · debt"
+   }
+  ]
+ },
+ {
+  "step": 4,
+  "name": "edit_income",
+  "kind": "write",
+  "domain": "Lønn",
+  "purpose": "Jobs, salary, bonus, overtime, hours",
+  "old": [
+   {
+    "name": "add_job",
+    "how": "create · job"
+   },
+   {
+    "name": "update_job",
+    "how": "update · job"
+   },
+   {
+    "name": "add_salary",
+    "how": "create · salary"
+   },
+   {
+    "name": "update_salary",
+    "how": "update · salary"
+   },
+   {
+    "name": "add_bonus",
+    "how": "create · bonus"
+   },
+   {
+    "name": "update_bonus",
+    "how": "update · bonus"
+   },
+   {
+    "name": "add_overtime",
+    "how": "create · overtime"
+   },
+   {
+    "name": "update_overtime",
+    "how": "update · overtime"
+   },
+   {
+    "name": "add_hours_snapshot",
+    "how": "create · hours_snapshot"
+   },
+   {
+    "name": "update_hours_snapshot",
+    "how": "update · hours_snapshot"
+   }
+  ]
+ },
+ {
+  "step": 4,
+  "name": "edit_payslips",
+  "kind": "write",
+  "domain": "Lønn",
+  "purpose": "Payslips, tax card, payday",
+  "old": [
+   {
+    "name": "set_payslip",
+    "how": "action: set_payslip · payslip"
+   },
+   {
+    "name": "set_tax_card",
+    "how": "action: set_tax_card · tax_card"
+   },
+   {
+    "name": "set_payday",
+    "how": "action: set_payday · payday"
+   }
+  ]
+ },
+ {
+  "step": 4,
+  "name": "edit_mortgage",
+  "kind": "write",
+  "domain": "Bolig",
+  "purpose": "Mortgage, loan check, capacity, mode, sale, co-owners, BSU",
+  "old": [
+   {
+    "name": "update_current_mortgage",
+    "how": "action: update_mortgage · current_mortgage"
+   },
+   {
+    "name": "update_loan",
+    "how": "action: update_loan_check · loan_check"
+   },
+   {
+    "name": "update_borrowing_check",
+    "how": "action: update_borrowing_check · borrowing_check"
+   },
+   {
+    "name": "set_capacity_overrides",
+    "how": "action: set_capacity_overrides · capacity_overrides"
+   },
+   {
+    "name": "set_housing_mode",
+    "how": "action: set_mode · housing_mode"
+   },
+   {
+    "name": "update_transition",
+    "how": "action: update_transition · transition"
+   },
+   {
+    "name": "set_co_owners",
+    "how": "action: set_co_owners · co_owners"
+   },
+   {
+    "name": "set_bsu_used",
+    "how": "action: set_bsu_used · bsu_used"
+   }
+  ]
+ },
+ {
+  "step": 4,
+  "name": "edit_residences",
+  "kind": "write",
+  "domain": "Bolig",
+  "purpose": "Residences and second-home scenarios",
+  "old": [
+   {
+    "name": "add_residence",
+    "how": "create · residence"
+   },
+   {
+    "name": "update_residence",
+    "how": "update · residence"
+   },
+   {
+    "name": "add_second_home_scenario",
+    "how": "create · second_home_scenario"
+   },
+   {
+    "name": "update_second_home_scenario",
+    "how": "update · second_home_scenario"
+   }
+  ]
+ },
+ {
+  "step": 4,
+  "name": "edit_assets",
+  "kind": "write",
+  "domain": "Formue",
+  "purpose": "Current balances, history months",
+  "old": [
+   {
+    "name": "update_asset",
+    "how": "action: update_balances · balances"
+   },
+   {
+    "name": "set_history_month",
+    "how": "action: set_history_month · history_month"
+   }
+  ]
+ },
+ {
+  "step": 4,
+  "name": "edit_pension",
+  "kind": "write",
+  "domain": "Pensjon",
+  "purpose": "Pension figures and assumptions",
+  "old": [
+   {
+    "name": "update_pension",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "edit_companies",
+  "kind": "write",
+  "domain": "Selskaper",
+  "purpose": "Companies, owners, ownership, plans",
+  "old": [
+   {
+    "name": "upsert_owned_company",
+    "how": "create / update · owned_company (planId)"
+   },
+   {
+    "name": "upsert_company_owner",
+    "how": "create / update · company_owner (planId)"
+   },
+   {
+    "name": "set_company_ownership",
+    "how": "action: set_ownership · company_ownership (planId)"
+   },
+   {
+    "name": "upsert_company_plan",
+    "how": "create / update · company_plan"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "edit_company_model",
+  "kind": "write",
+  "domain": "Selskapsmodell",
+  "purpose": "Model settings, employer cost, quick setup, calibration",
+  "old": [
+   {
+    "name": "update_company_settings",
+    "how": "action: update_model_settings · model_settings"
+   },
+   {
+    "name": "update_employer_cost",
+    "how": "action: update_employer_cost · employer_cost"
+   },
+   {
+    "name": "setup_company_quick",
+    "how": "action: quick_setup · quick_setup"
+   },
+   {
+    "name": "calibrate_company_from_accounts",
+    "how": "action: calibrate · calibrate"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "edit_company_model_rows",
+  "kind": "write",
+  "domain": "Selskapsmodell",
+  "purpose": "Groups and cost lines",
+  "old": [
+   {
+    "name": "upsert_company_group",
+    "how": "create / update · company_group"
+   },
+   {
+    "name": "upsert_company_cost_line",
+    "how": "create / update · company_cost_line"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "edit_settings",
+  "kind": "write",
+  "domain": "Innstillinger",
+  "purpose": "Settings, assumptions, scenarios, profile, AI context",
+  "old": [
+   {
+    "name": "update_settings",
+    "how": "action: update_settings · settings"
+   },
+   {
+    "name": "update_assumptions",
+    "how": "action: update_assumptions · assumptions"
+   },
+   {
+    "name": "update_forecast_scenarios",
+    "how": "action: update_forecast_scenarios · forecast_scenarios"
+   },
+   {
+    "name": "set_profile",
+    "how": "action: set_profile · profile"
+   },
+   {
+    "name": "set_ai_context",
+    "how": "action: set_ai_context · ai_context"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "bank",
+  "kind": "write",
+  "domain": "Bank",
+  "purpose": "Sync and account names (reaches the bank: open world)",
+  "old": [
+   {
+    "name": "sync_bank",
+    "how": "action: sync (no fields; two revisions)"
+   },
+   {
+    "name": "set_bank_auto_sync",
+    "how": "action: set_auto_sync · auto_sync (server setting, no undo)"
+   },
+   {
+    "name": "rename_bank_account",
+    "how": "action: rename_account · bank_account"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "disconnect_bank",
+  "kind": "write",
+  "domain": "Bank",
+  "purpose": "Forget a bank connection. Undo cannot reverse it, so Claude Code always asks you first",
+  "old": [
+   {
+    "name": "disconnect_bank",
+    "how": "— (one action, always asks you; no undo)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "import_data",
+  "kind": "write",
+  "domain": "Import",
+  "purpose": "Holdings files, Skatteetaten text",
+  "old": [
+   {
+    "name": "import_holdings",
+    "how": "action: holdings · holdings"
+   },
+   {
+    "name": "import_skatteetaten",
+    "how": "action: skatteetaten · skatteetaten"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "undo",
+  "kind": "write",
+  "domain": "Angre",
+  "purpose": "Undo a change, restore a revision",
+  "old": [
+   {
+    "name": "undo_change",
+    "how": "action: undo · revision"
+   },
+   {
+    "name": "restore_revision",
+    "how": "action: restore · revision"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "get_home_valuation",
+  "kind": "read",
+  "domain": "Markedsdata (off by default)",
+  "purpose": "Home valuation. Hidden until the user turns market data on, as today",
+  "old": [
+   {
+    "name": "get_home_valuation",
+    "how": "— (one action: fields at the top)"
+   }
+  ]
+ },
+ {
+  "step": 5,
+  "name": "import_market_data",
+  "kind": "write",
+  "domain": "Markedsdata (off by default)",
+  "purpose": "Listings and sales. Hidden until turned on, as today",
+  "old": [
+   {
+    "name": "import_listings",
+    "how": "action: listings · listings (no undo)"
+   },
+   {
+    "name": "import_sales",
+    "how": "action: sales · sales (no undo)"
+   }
+  ]
+ },
+ {
+  "step": 2,
+  "name": "delete_record",
+  "kind": "write",
+  "domain": "Alle områder",
+  "purpose": "Delete one record of any kind. One tool, so one permission rule covers every delete. Undo brings it back",
+  "old": [
+   {
+    "name": "delete_fixed_expense",
+    "how": "kind: fixed_expense · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_transaction",
+    "how": "kind: transaction · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_transactions",
+    "how": "kind: transaction · ids (confirm above 20) (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_rule",
+    "how": "kind: rule · type + id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_transaction_template",
+    "how": "kind: transaction_template · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_goal",
+    "how": "kind: goal · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_savings_transfer",
+    "how": "kind: savings_transfer · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_savings_allocation",
+    "how": "kind: savings_allocation · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_savings_account",
+    "how": "kind: savings_account · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_debt",
+    "how": "kind: debt · id (step 3)",
+    "step": 3
+   },
+   {
+    "name": "delete_job",
+    "how": "kind: job · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_salary",
+    "how": "kind: salary · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_bonus",
+    "how": "kind: bonus · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_overtime",
+    "how": "kind: overtime · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_hours_snapshot",
+    "how": "kind: hours_snapshot · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_payslip",
+    "how": "kind: payslip · month (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_residence",
+    "how": "kind: residence · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_second_home_scenario",
+    "how": "kind: second_home_scenario · id (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_history_month",
+    "how": "kind: history_month · month (step 4)",
+    "step": 4
+   },
+   {
+    "name": "clear_history",
+    "how": "kind: all_history · confirm (step 4)",
+    "step": 4
+   },
+   {
+    "name": "delete_owned_company",
+    "how": "kind: owned_company · id, planId (step 2)",
+    "step": 2
+   },
+   {
+    "name": "delete_company_owner",
+    "how": "kind: company_owner · id, planId (step 2)",
+    "step": 2
+   },
+   {
+    "name": "remove_company_ownership",
+    "how": "kind: company_ownership · owner + company, planId (step 2)",
+    "step": 2
+   },
+   {
+    "name": "delete_company_plan",
+    "how": "kind: company_plan · id (step 2)",
+    "step": 2
+   },
+   {
+    "name": "delete_company_group",
+    "how": "kind: company_group · id (step 2)",
+    "step": 2
+   },
+   {
+    "name": "delete_company_cost_line",
+    "how": "kind: company_cost_line · id (step 2)",
+    "step": 2
+   },
+   {
+    "name": "remove_account_data",
+    "how": "kind: bank_account_data · key + confirm (step 5)",
+    "step": 5
+   }
+  ]
+ }
+]
