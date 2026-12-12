@@ -97,6 +97,24 @@ describe('sessions', () => {
     expect(row.hash).toBe(crypto.createHmac('sha256', fs.readFileSync(keyPath, 'utf8')).update('one').digest('hex'));
   });
 
+  it('replaces an empty fingerprint key file (sessions end once)', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await boot({ AUTH_PASSWORD: 'one' });
+    const cookie = cookieOf(await postJson('/api/auth/login', { password: 'one' }));
+    const keyPath = path.join(dataDir, 'auth-fingerprint.key');
+    fs.writeFileSync(keyPath, '');
+    await boot({ AUTH_PASSWORD: 'one' }, { keepData: true });
+    const key = fs.readFileSync(keyPath, 'utf8');
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(fs.readdirSync(dataDir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    expect((await request('GET', '/api/data', { headers: { Cookie: `hr_session=${cookie}` } })).status).toBe(401);
+    // The new key holds from then on: same password, same key, session kept.
+    const again = cookieOf(await postJson('/api/auth/login', { password: 'one' }));
+    await boot({ AUTH_PASSWORD: 'one' }, { keepData: true });
+    expect(fs.readFileSync(keyPath, 'utf8')).toBe(key);
+    expect((await request('GET', '/api/data', { headers: { Cookie: `hr_session=${again}` } })).status).toBe(200);
+  });
+
   it('a cookie with a bad escape next to a valid session does not fail the request', async () => {
     await boot({ AUTH_PASSWORD: 'pw' });
     const cookie = cookieOf(await postJson('/api/auth/login', { password: 'pw' }));
@@ -114,6 +132,17 @@ describe('errors', () => {
     expect(res.headers['content-type']).toMatch(/application\/json/);
     expect(JSON.parse(res.text)).toEqual({ error: 'bad request' });
     expect(res.text).not.toContain(path.sep + 'node_modules');
+  });
+
+  it('never logs the body of a malformed request (it can hold a password)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await boot();
+    const res = await request('POST', '/api/auth/login', { headers: { 'Content-Type': 'application/json' }, body: '{"password": hunter2-secret}' });
+    expect(res.status).toBe(400);
+    const logged = [...warn.mock.calls, ...error.mock.calls].flat().map(String).join(' ');
+    expect(logged).toContain('entity.parse.failed');
+    expect(logged).not.toContain('hunter2-secret');
   });
 
   it('keeps the 413 of a body over the size limit', async () => {
@@ -189,20 +218,40 @@ describe('CSRF guard', () => {
 });
 
 describe('login rate limit', () => {
-  it('counts failed logins per client IP, so one IP cannot lock out another', async () => {
+  // Behind a trusted proxy (loopback here), so X-Forwarded-For picks the client.
+  const bootLimited = async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     await boot({ AUTH_PASSWORD: 'pw', TRUST_PROXY: 'loopback' });
-    const login = (ip) => postJson('/api/auth/login', { password: 'wrong' }, { 'X-Forwarded-For': ip });
-    for (let i = 0; i < 30; i++) expect((await login('203.0.113.1')).status).toBe(401);
+  };
+  const login = (ip, password = 'wrong') => postJson('/api/auth/login', { password }, { 'X-Forwarded-For': ip });
+
+  it('refuses the 11th failed login from one IP, while another IP still gets 401', async () => {
+    await bootLimited();
+    for (let i = 0; i < 10; i++) expect((await login('203.0.113.1')).status).toBe(401);
     expect((await login('203.0.113.1')).status).toBe(429);
     expect((await login('203.0.113.2')).status).toBe(401);
   });
 
-  it('logins refused per IP do not count against the global backstop', async () => {
-    await boot({ AUTH_PASSWORD: 'pw', TRUST_PROXY: 'loopback' });
-    const login = (ip) => postJson('/api/auth/login', { password: 'wrong' }, { 'X-Forwarded-For': ip });
-    for (let i = 0; i < 301; i++) await login('203.0.113.1');
-    expect((await login('203.0.113.1')).status).toBe(429);
+  it('logins refused per IP do not count against the global cap', async () => {
+    await bootLimited();
+    for (let i = 0; i < 50; i++) await login('203.0.113.1');
     expect((await login('203.0.113.2')).status).toBe(401);
+  });
+
+  it('caps failed logins at 30 in all, spread over several IPs', async () => {
+    await bootLimited();
+    for (const ip of ['203.0.113.1', '203.0.113.2', '203.0.113.3']) {
+      for (let i = 0; i < 10; i++) expect((await login(ip)).status).toBe(401);
+    }
+    expect((await login('203.0.113.4')).status).toBe(429);
+  });
+
+  it('a successful login does not count', async () => {
+    await bootLimited();
+    for (let i = 0; i < 9; i++) expect((await login('203.0.113.1')).status).toBe(401);
+    for (let i = 0; i < 5; i++) expect((await login('203.0.113.1', 'pw')).status).toBe(200);
+    expect((await login('203.0.113.1')).status).toBe(401); // the 10th failure
+    expect((await login('203.0.113.1')).status).toBe(429);
   });
 });
 
@@ -214,6 +263,12 @@ describe('TRUST_PROXY', () => {
       expect((await request('GET', '/api/config')).status).toBe(200);
     }
     expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('[proxy] TRUST_PROXY ignored'))).toHaveLength(3);
+  });
+
+  it('a valid value outside demo mode warns that the port must not be reachable directly', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await boot({ TRUST_PROXY: '10.0.0.1' });
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('must be reachable only through that proxy'))).toBe(true);
   });
 
   it('a bad value still stops a demo instance', async () => {

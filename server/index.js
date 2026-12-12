@@ -49,7 +49,13 @@ const app = express();
 // trusting any proxy, instead of failing every start after an upgrade.
 try {
   const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY);
-  if (TRUST_PROXY !== undefined) app.set('trust proxy', TRUST_PROXY);
+  if (TRUST_PROXY !== undefined) {
+    app.set('trust proxy', TRUST_PROXY);
+    if (!DEMO_MODE) {
+      console.warn('[proxy] TRUST_PROXY is set: X-Forwarded-For from %j is trusted for the login rate limit. '
+        + 'The app port must be reachable only through that proxy, never directly.', TRUST_PROXY);
+    }
+  }
 } catch (err) {
   if (DEMO_MODE) throw err;
   console.warn('[proxy] TRUST_PROXY ignored (%s): forwarded headers are not trusted', err.message);
@@ -275,9 +281,18 @@ sessPruneStmt.run(Date.now()); // drop anything already expired on boot
   const seen = authGetStmt.get('env');
   let fingerprint = null;
   if (envPw) {
+    // 32 random bytes as 64 hex characters. Anything else (missing, empty after a
+    // full disk, damaged) is replaced; the fingerprint then differs once and the
+    // sessions end. Written to a temp file and renamed, so it is never partial.
     const keyPath = path.join(DATA_DIR, 'auth-fingerprint.key');
-    if (!fs.existsSync(keyPath)) fs.writeFileSync(keyPath, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
-    fingerprint = crypto.createHmac('sha256', fs.readFileSync(keyPath, 'utf8')).update(envPw).digest('hex');
+    let key = fs.existsSync(keyPath) ? fs.readFileSync(keyPath, 'utf8') : '';
+    if (!/^[0-9a-f]{64}$/.test(key)) {
+      key = crypto.randomBytes(32).toString('hex');
+      const tmp = `${keyPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, key, { mode: 0o600 });
+      fs.renameSync(tmp, keyPath);
+    }
+    fingerprint = crypto.createHmac('sha256', key).update(envPw).digest('hex');
   }
   const same = fingerprint ? !!seen && safeEqual(seen.hash || '', fingerprint) : !seen;
   if (!same) {
@@ -301,18 +316,19 @@ const sessions = createSessionStore(SESSION_TTL_MS, sessionStore);
 // A public demo has many callers, so there the API ceiling is per client IP
 // (IPv6 grouped by /56 via ipKeyGenerator) instead of one bucket any visitor
 // could drain for everyone.
-// The auth mutations get a strict guard against password guessing: per client
-// IP, so a stranger's failed attempts don't lock the owner out, plus a global
-// backstop that caps guessing spread over many addresses. Behind a reverse proxy
-// every client shares the proxy's IP unless TRUST_PROXY names it.
+// The auth mutations get a strict guard against password guessing that counts
+// only failed attempts (4xx/5xx answers): 10 per client IP, so one client can't
+// lock the owner out, and 30 in all, the cap on total guessing (also against a
+// client that fakes X-Forwarded-For for a new bucket each time). Behind a
+// reverse proxy every client shares the proxy's IP unless TRUST_PROXY names it.
 const globalKey = () => 'single-user';
 const ipKey = (req) => ipKeyGenerator(req.ip || '');
 const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 2000, keyGenerator: DEMO_MODE ? ipKey : globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, keyGenerator: ipKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
-const authBackstopLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, keyGenerator: globalKey, standardHeaders: false, legacyHeaders: false, validate: false });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, keyGenerator: ipKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+const authBackstopLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, skipSuccessfulRequests: true, keyGenerator: globalKey, standardHeaders: false, legacyHeaders: false, validate: false });
 app.use('/api/', apiLimiter);
 // Per IP first: a request refused there never counts against the backstop, so
-// one address cannot use up the backstop for everyone.
+// one address adds at most 10 to it.
 app.use(['/api/auth/login', '/api/auth/config'], authLimiter, authBackstopLimiter);
 
 const sessionToken = (req) => parseCookies(req.headers.cookie)[SESSION_COOKIE];
@@ -1505,6 +1521,9 @@ app.use((err, req, res, next) => {
   const status = Number(err.status || err.statusCode);
   const code = status >= 400 && status < 500 ? status : 500;
   if (code === 500) console.error('[http] %s %s failed:', req.method, req.path, err);
+  // body-parser errors carry a `type`; their message can quote the body (a
+  // password, financial data), so only the type is logged.
+  else if (typeof err.type === 'string') console.warn('[http] %s %s → %d (%s)', req.method, req.path, code, err.type);
   else console.warn('[http] %s %s → %d: %s', req.method, req.path, code, err.message);
   if (res.headersSent) return next(err);
   res.status(code).json({ error: code === 500 ? 'internal server error' : (http.STATUS_CODES[code] || 'bad request').toLowerCase() });
