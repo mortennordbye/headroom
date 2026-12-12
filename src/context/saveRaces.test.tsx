@@ -646,4 +646,19 @@ describe('merge on 409', () => {
     expect(latest!.dataReloaded).toBe(true);
     expect(latest!.dataMerged).toBeNull();
   });
+
+  it('a row synced by "Sync now" and deleted before the next save stays deleted after a 409', async () => {
+    const prevRev = server.rev;
+    const txs = [...(server.blob.dailyTransactions as DailyTransaction[]), row(30)];
+    remoteWrite({ dailyTransactions: txs });
+    await act(async () => { await latest!.applyBankSync(txs, server.rev, prevRev); });
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions.filter((t) => t.id !== 'eb-30')));
+    remoteWrite({ savingsTargetPercent: 35 });
+    await settle();
+    await settle();
+    expect((server.blob.dailyTransactions as DailyTransaction[]).map((t) => t.id)).not.toContain('eb-30');
+    expect(server.blob.deletedBankIds).toContain('eb-30');
+    expect(server.blob.savingsTargetPercent).toBe(35);
+    expect(latest!.dailyTransactions.map((t) => t.id)).not.toContain('eb-30');
+  });
 });

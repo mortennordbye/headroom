@@ -3450,10 +3450,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       revRef.current = rev;
       const { dailyTransactions: current, deletedBankIds: deletedIds, setDailyTransactionsTracked: setTracked } = bankSyncLatest.current;
       const known = new Map<string, string>();
+      let last: Partial<ExportPayload> | null = null;
       try {
-        const last = lastSyncedRef.current ? JSON.parse(lastSyncedRef.current) as Partial<ExportPayload> : null;
+        last = lastSyncedRef.current ? JSON.parse(lastSyncedRef.current) as Partial<ExportPayload> : null;
         for (const t of last?.dailyTransactions ?? []) known.set(t.id, stableStringify(t));
       } catch { /* no server copy to compare with: keep every local row */ }
+      // The server copy at the sync's rev: the sync wrote only the rows. A later
+      // 409 merges against it (mergeBlob), so it must hold the synced rows.
+      if (last) lastSyncedRef.current = stableStringify({ ...last, dailyTransactions: txs });
       const deleted = new Set(deletedIds);
       const synced = new Map(txs.map((t) => [t.id, t]));
       const have = new Set(current.map((t) => t.id));
