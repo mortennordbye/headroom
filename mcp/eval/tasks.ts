@@ -67,7 +67,7 @@ export const TASKS: Task[] = [
   { id: 'R8', area: 'company model', prompt: ask('In my company model, how many people are in the Consultants group?'), oracle: [{ name: 'get_company_model', args: { view: 'model' } }], mayChange: [], expect: 20, check: answerHas(20) },
   { id: 'R9', area: 'history', prompt: ask('What was my net worth in April 2026?'), oracle: [{ name: 'get_assets', args: { view: 'summary' } }], mayChange: [], expect: 2100000, check: answerHas(2100000) },
   {
-    id: 'R11', area: 'simulate', prompt: ask('If I paid 5 000 kr extra each month on my credit card, how many months sooner would it be paid off?'),
+    id: 'R11', area: 'simulate', prompt: ask('Assume I carry the credit card balance and pay it down, even if the app marks the card as paid in full each month. If I paid 5 000 kr extra each month on it, how many months sooner would it be paid off?'),
     oracle: [{ name: 'simulate', args: { view: 'what_if', mode: 'extra_debt_payment', debtId: 'd2', extraMonthly: 5000 } }], mayChange: [], expect: 29, check: answerHas(29),
   },
   { id: 'R10', area: 'companies', prompt: ask('What equity does Alex Consulting AS have?'), oracle: [{ name: 'get_companies', args: { view: 'structure' } }], mayChange: [], expect: 300000, check: answerHas(300000) },
