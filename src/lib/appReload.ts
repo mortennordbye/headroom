@@ -22,6 +22,14 @@ declare global {
 }
 if (typeof window !== 'undefined') window.headroomSettleSaves = () => settle();
 
+// A restore or undo replaces the data on the server and then reloads. From the
+// moment it starts, a save of this tab the server refuses (409) must take the
+// server copy, not merge this tab's edits back on top of the restored data.
+// Cleared again when the restore fails; a successful one reloads the page.
+let serverReplacing = false;
+export function setServerReplacing(on: boolean): void { serverReplacing = on; }
+export function isServerReplacing(): boolean { return serverReplacing; }
+
 export async function reloadApp(): Promise<void> {
   await settle();
   window.location.reload();

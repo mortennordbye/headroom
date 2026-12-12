@@ -8,7 +8,7 @@ import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FinanceProvider, useFinance, type DailyTransaction, type Goal } from './FinanceContext';
 import { navKeysForFields } from '../components/navItems';
-import { reloadApp } from '../lib/appReload';
+import { reloadApp, setServerReplacing } from '../lib/appReload';
 import { currentMonthKey } from '../lib/date';
 import { netWorthSnapshotValue } from '../lib/automationPlan';
 import { fullFixture } from '../../mcp/fixture';
@@ -97,6 +97,7 @@ beforeEach(async () => {
   offline = false;
   held = [];
   beforePost = null;
+  setServerReplacing(false);
   visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   // What sendBeacon does with a real-size blob (over its 64 KiB limit).
@@ -757,5 +758,21 @@ describe('merge on 409', () => {
     await settle();
     expect(Number.isNaN(netWorthSnapshotValue(latest!.assets, latest!.debts))).toBe(true);
     expect(latest!.netWorthHistory[month]).toBe(before);
+  });
+
+  it('a restore started here is not merged with a pending edit: the server keeps the restored copy', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    act(() => latest!.setPayday(77)); // still in the debounce
+    // RestorePointsCard: flag, then the restore writes an older copy on the server.
+    setServerReplacing(true);
+    remoteWrite({ savingsTargetPercent: 44 });
+    await act(async () => { await reloadApp(); });
+    await settle();
+    expect(reload).toHaveBeenCalled();
+    expect(posts[0].status).toBe(409);
+    expect(server.blob.payday).toBe(1);
+    expect(server.blob.savingsTargetPercent).toBe(44);
+    expect(latest!.dataMerged).toBeNull();
+    reload.mockRestore();
   });
 });

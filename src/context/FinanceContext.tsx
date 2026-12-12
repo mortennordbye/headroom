@@ -86,7 +86,7 @@ import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/f
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
 import { IS_DESKTOP } from '../lib/platform';
-import { registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
+import { isServerReplacing, registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
 
 // --- Types ---
 
@@ -2098,7 +2098,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           lastSyncedRef.current = stableStringify(server);
           // An import or restore is not merged: keeping server values would not
           // restore. It is adopted as before, so the user can import again.
-          const importing = source === 'import' || saveSourceRef.current === 'import';
+          // A restore or undo started here (appReload.ts) is not merged either.
+          const importing = source === 'import' || saveSourceRef.current === 'import' || isServerReplacing();
           if (hasBase && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
             const first = mergesInRow.current === 0;
             mergesInRow.current += 1;
@@ -2112,7 +2113,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             pumpSaveRef.current();
             return;
           }
-          // No edits of ours to keep, no base to merge on, an import, a save with
+          // No edits of ours to keep, no base to merge on, an import or restore, a save with
           // no answer, or three merges in a row did not save: adopt the server
           // copy and say so.
           mergesInRow.current = 0;

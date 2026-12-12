@@ -3,7 +3,7 @@ import { format } from 'date-fns';
 import { History, RotateCcw, Undo2 } from 'lucide-react';
 import { useFinanceSettings } from '../context/FinanceContext';
 import { formatBytes } from '../lib/format';
-import { reloadApp } from '../lib/appReload';
+import { reloadApp, setServerReplacing } from '../lib/appReload';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -87,6 +87,8 @@ export function RestorePointsCard() {
     setBusyRev(rev);
     setFailure(null);
     try {
+      // A save refused from now on takes the restored copy (no merge on top of it).
+      setServerReplacing(true);
       // The custom header is required by the server (it blocks cross-site POSTs).
       const res = await fetch(`/api/history/${rev}/${action}`, { method: 'POST', headers: { 'X-Headroom-Source': 'ui' } });
       if (res.status === 409 && action === 'undo') {
@@ -96,6 +98,7 @@ export function RestorePointsCard() {
       if (!res.ok) throw new Error(action === 'undo' ? rp.undoError : rp.restoreError);
       await reloadApp(); // re-run the initial data-load with the new blob
     } catch (e) {
+      setServerReplacing(false);
       setFailure((e as Error).message);
       setBusyRev(null);
       setConfirming(null);
