@@ -110,7 +110,7 @@ import {
 } from '../src/lib/companyCost';
 import { buildModelFromAnswers, QUICK_DEFAULTS } from '../src/lib/companySetup';
 
-// Made-up public accounts for calibrate_company_from_accounts: the quick setup's
+// Made-up public accounts for edit_company_model calibrate: the quick setup's
 // own revenue and EBIT at a typical billable share of 80 % and a mean salary of
 // 1 000 000 kr, so the fit has a solution.
 function madeUpAccounts(b: ExportPayload): CompanyAccounts {
@@ -612,7 +612,7 @@ const cases: {
     }),
   },
   {
-    name: 'upsert_company_group (create delivery)',
+    name: 'edit_company_model_rows company_group (create delivery)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'Juniors', kind: 'delivery', count: 4, avgGross: 600000, billablePct: 80, hourlyRate: 1000 }),
     assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toEqual({
@@ -620,13 +620,13 @@ const cases: {
     }),
   },
   {
-    name: 'upsert_company_group (create support defaults billable and rate to 0)',
+    name: 'edit_company_model_rows company_group (create support defaults billable and rate to 0)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'HR', kind: 'support', count: 1, avgGross: 650000 }),
     assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toMatchObject({ billablePct: 0, hourlyRate: 0, realizationPct: 100 }),
   },
   {
-    name: 'upsert_company_group (update one field)',
+    name: 'edit_company_model_rows company_group (update one field)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg2', create: false, count: 4 }),
     assertChange: (b, changes) => {
@@ -635,7 +635,7 @@ const cases: {
     },
   },
   {
-    name: 'upsert_company_group (your group made support moves your group)',
+    name: 'edit_company_model_rows company_group (your group made support moves your group)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg1', create: false, kind: 'support' }),
     assertChange: (b, changes) => {
@@ -644,7 +644,7 @@ const cases: {
     },
   },
   {
-    name: 'delete_company_group (your group)',
+    name: 'delete_record company_group (your group)',
     touched: ['companyModel'],
     mutate: (b) => deleteCompanyGroup(b, { id: 'cg1' }),
     assertChange: (b) => {
@@ -653,13 +653,13 @@ const cases: {
     },
   },
   {
-    name: 'upsert_company_cost_line (create, per defaults to company)',
+    name: 'edit_company_model_rows company_cost_line (create, per defaults to company)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyCostLine(b, { id: 'cc-new', create: true, label: 'Travel', amount: 200000 }),
     assertChange: (b) => expect(b.companyModel?.costs.at(-1)).toEqual({ id: 'cc-new', label: 'Travel', amount: 200000, per: 'company' }),
   },
   {
-    name: 'upsert_company_cost_line (update)',
+    name: 'edit_company_model_rows company_cost_line (update)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyCostLine(b, { id: 'cc2', create: false, amount: 30000, per: 'head' }),
     assertChange: (b, changes) => {
@@ -669,7 +669,7 @@ const cases: {
     },
   },
   {
-    name: 'delete_company_cost_line',
+    name: 'delete_record company_cost_line',
     touched: ['companyModel'],
     mutate: (b) => deleteCompanyCostLine(b, { id: 'cc1' }),
     assertChange: (b, changes) => {
@@ -680,7 +680,7 @@ const cases: {
     },
   },
   {
-    name: 'upsert_company_group (support made delivery keeps its billable share and rate)',
+    name: 'edit_company_model_rows company_group (support made delivery keeps its billable share and rate)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg3', create: false, kind: 'delivery' }),
     assertChange: (b, changes) => {
@@ -689,13 +689,13 @@ const cases: {
     },
   },
   {
-    name: 'upsert_company_cost_line (pctOfSalary at 100)',
+    name: 'edit_company_model_rows company_cost_line (pctOfSalary at 100)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyCostLine(b, { id: 'cc3', create: false, amount: 100 }),
     assertChange: (b) => expect(b.companyModel?.costs.find((c) => c.id === 'cc3')?.amount).toBe(100),
   },
   {
-    name: 'update_company_settings (only given fields change)',
+    name: 'edit_company_model update_model_settings (only given fields change)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { mode: 'simple', hours: { sickPct: 5 }, bonus: { poolPct: 20 } }),
     assertChange: (b) => expect(b.companyModel).toMatchObject({
@@ -706,7 +706,7 @@ const cases: {
     }),
   },
   {
-    name: 'update_company_settings (levers clamp to the slider range)',
+    name: 'edit_company_model update_model_settings (levers clamp to the slider range)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { levers: { ratePct: 40, utilizationPp: -99 } }),
     assertChange: (b) => expect(b.companyModel?.levers).toEqual({
@@ -714,7 +714,7 @@ const cases: {
     }),
   },
   {
-    name: 'update_company_settings (targetMarginPct is set, listed and reset to null)',
+    name: 'edit_company_model update_model_settings (targetMarginPct is set, listed and reset to null)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { targetMarginPct: 18 }),
     assertChange: (b, changes) => {
@@ -725,7 +725,7 @@ const cases: {
     },
   },
   {
-    name: 'update_company_settings (leave is set, listed, patched and removed with null)',
+    name: 'edit_company_model update_model_settings (leave is set, listed, patched and removed with null)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { leave: { count: 2 } }),
     assertChange: (b, changes) => {
@@ -738,7 +738,7 @@ const cases: {
     },
   },
   {
-    name: 'update_company_settings (market.styrk is set, listed and reset to null)',
+    name: 'edit_company_model update_model_settings (market.styrk is set, listed and reset to null)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { market: { styrk: '2511' } }),
     assertChange: (b, changes) => {
@@ -749,7 +749,7 @@ const cases: {
     },
   },
   {
-    name: 'update_company_settings (money settings, owners and the salary target are set, listed, patched and removed with null)',
+    name: 'edit_company_model update_model_settings (money settings, owners and the salary target are set, listed, patched and removed with null)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, {
       resale: { cost: 1_000_000 }, depreciation: 200_000, financeNet: 50_000, payoutPct: 30,
@@ -773,13 +773,13 @@ const cases: {
     },
   },
   {
-    name: 'update_company_settings (selfGroupId)',
+    name: 'edit_company_model update_model_settings (selfGroupId)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { selfGroupId: 'cg2' }),
     assertChange: (b) => expect(b.companyModel?.selfGroupId).toBe('cg2'),
   },
   {
-    name: 'setup_company_quick (first setup builds the model from the answers)',
+    name: 'edit_company_model quick_setup (first setup builds the model from the answers)',
     touched: ['companyModel'],
     mutate: (b) => setupCompanyQuick(b, { answers: { totalFte: 20, nonBilling: 2, onBench: 1 }, uncertain: ['salary'], confirmReplace: true }),
     assertChange: (b, changes) => {
@@ -792,7 +792,7 @@ const cases: {
     },
   },
   {
-    name: 'setup_company_quick (a first setup keeps the parental leave already in the model)',
+    name: 'edit_company_model quick_setup (a first setup keeps the parental leave already in the model)',
     touched: ['companyModel'],
     mutate: (b) => {
       updateCompanySettings(b, { leave: { count: 2, fullPay: false } });
@@ -805,7 +805,7 @@ const cases: {
     },
   },
   {
-    name: 'setup_company_quick (dontKnow uses the industry value)',
+    name: 'edit_company_model quick_setup (dontKnow uses the industry value)',
     touched: ['companyModel'],
     mutate: (b) => setupCompanyQuick(b, { answers: { realizationPct: 80 }, dontKnow: ['realizationPct'], confirmReplace: true }),
     assertChange: (b) => {
@@ -814,7 +814,7 @@ const cases: {
     },
   },
   {
-    name: 'calibrate_company_from_accounts (stores the accounts and fits the guesses)',
+    name: 'edit_company_model calibrate (stores the accounts and fits the guesses)',
     touched: ['companyModel'],
     mutate: (b) => {
       setupCompanyQuick(b, { uncertain: ['salary'], dontKnow: ['typicalBillablePct'], confirmReplace: true });
@@ -835,7 +835,7 @@ const cases: {
     },
   },
   {
-    name: 'update_company_settings (hours or bonus holiday pay drop the accounts fit, not a hand edit)',
+    name: 'edit_company_model update_model_settings (hours or bonus holiday pay drop the accounts fit, not a hand edit)',
     touched: ['companyModel'],
     mutate: (b) => {
       setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
@@ -869,7 +869,7 @@ const cases: {
     },
   },
   {
-    name: 'calibrate_company_from_accounts (marks salary and the typical share as guesses itself)',
+    name: 'edit_company_model calibrate (marks salary and the typical share as guesses itself)',
     touched: ['companyModel'],
     mutate: (b) => {
       setupCompanyQuick(b, { uncertain: ['rateAverage'], dontKnow: [], confirmReplace: true });
@@ -889,7 +889,7 @@ const cases: {
     },
   },
   {
-    name: 'update_company_settings (applyLevers writes them into the groups)',
+    name: 'edit_company_model update_model_settings (applyLevers writes them into the groups)',
     touched: ['companyModel'],
     mutate: (b) => updateCompanySettings(b, { applyLevers: true }),
     assertChange: (b) => {
@@ -1187,7 +1187,7 @@ const cases: {
     assertChange: (b) => expect(b).toMatchObject({ customCurrencyCode: 'SEK', customCurrencyRate: 0.95, displayCurrency: 'custom' }),
   },
   {
-    name: 'update_employer_cost (cost, billing and salary override)',
+    name: 'edit_company_model action update_employer_cost (cost, billing and salary override)',
     touched: ['employerCostConfig', 'billingConfig', 'employerSalaryOverride'],
     mutate: (b) => updateEmployerCost(b, { feriepengesatsPct: 10.2, overheadAnnual: 70000, utilizationPct: 75, billedHourly: 1200, salaryOverride: 800000 }, SOLVED),
     assertChange: (b) => {
@@ -1306,55 +1306,55 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['set_monthly_income (clear missing)', () => setMonthlyIncome(fresh(), { month: '2020-01', clear: true }), /no income override/],
     ['add_salary (unknown job)', () => addSalary(fresh(), { id: 'x', jobId: 'nope', effectiveDate: '2026-07', grossAnnual: 1, changeType: 'raise' }), /no job/],
     ['add_bonus (unknown job)', () => addBonus(fresh(), { id: 'x', date: '2026-07-01', amount: 1, type: 'other', jobId: 'nope' }), /no job/],
-    ['upsert_company_group (unknown id)', () => upsertCompanyGroup(fresh(), { id: 'nope', create: false, count: 1 }), /no company group/],
-    ['upsert_company_group (no fields)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: false }), /no company group fields/],
-    ['upsert_company_group (create with a taken id)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: true, name: 'A', kind: 'support', count: 1, avgGross: 1 }), /already exists/],
-    ['upsert_company_group (create without avgGross)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'support', count: 1 }), /required/],
-    ['upsert_company_group (delivery without rate)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, avgGross: 1, billablePct: 80 }), /billablePct and hourlyRate/],
-    ['delete_company_group', () => deleteCompanyGroup(fresh(), { id: 'nope' }), /no company group/],
-    ['upsert_company_cost_line (unknown id)', () => upsertCompanyCostLine(fresh(), { id: 'nope', create: false, amount: 1 }), /no company cost line/],
-    ['upsert_company_cost_line (create without amount)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A' }), /required/],
-    ['delete_company_cost_line', () => deleteCompanyCostLine(fresh(), { id: 'nope' }), /no company cost line/],
-    ['upsert_company_cost_line (create pctOfSalary over 100)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A', amount: 101, per: 'pctOfSalary' }), /100 or less/],
-    ['upsert_company_cost_line (update amount of a pctOfSalary line over 100)', () => upsertCompanyCostLine(fresh(), { id: 'cc3', create: false, amount: 150 }), /100 or less/],
-    ['upsert_company_cost_line (update per to pctOfSalary on a kr line)', () => upsertCompanyCostLine(fresh(), { id: 'cc2', create: false, per: 'pctOfSalary' }), /100 or less/],
-    ['upsert_company_group (support made delivery without a rate)', () => {
+    ['edit_company_model_rows company_group (unknown id)', () => upsertCompanyGroup(fresh(), { id: 'nope', create: false, count: 1 }), /no company group/],
+    ['edit_company_model_rows company_group (no fields)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: false }), /no company group fields/],
+    ['edit_company_model_rows company_group (create with a taken id)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: true, name: 'A', kind: 'support', count: 1, avgGross: 1 }), /already exists/],
+    ['edit_company_model_rows company_group (create without avgGross)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'support', count: 1 }), /required/],
+    ['edit_company_model_rows company_group (delivery without rate)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, avgGross: 1, billablePct: 80 }), /billablePct and hourlyRate/],
+    ['delete_record company_group', () => deleteCompanyGroup(fresh(), { id: 'nope' }), /no company group/],
+    ['edit_company_model_rows company_cost_line (unknown id)', () => upsertCompanyCostLine(fresh(), { id: 'nope', create: false, amount: 1 }), /no company cost line/],
+    ['edit_company_model_rows company_cost_line (create without amount)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A' }), /required/],
+    ['delete_record company_cost_line', () => deleteCompanyCostLine(fresh(), { id: 'nope' }), /no company cost line/],
+    ['edit_company_model_rows company_cost_line (create pctOfSalary over 100)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A', amount: 101, per: 'pctOfSalary' }), /100 or less/],
+    ['edit_company_model_rows company_cost_line (update amount of a pctOfSalary line over 100)', () => upsertCompanyCostLine(fresh(), { id: 'cc3', create: false, amount: 150 }), /100 or less/],
+    ['edit_company_model_rows company_cost_line (update per to pctOfSalary on a kr line)', () => upsertCompanyCostLine(fresh(), { id: 'cc2', create: false, per: 'pctOfSalary' }), /100 or less/],
+    ['edit_company_model_rows company_group (support made delivery without a rate)', () => {
       const b = fresh();
       upsertCompanyGroup(b, { id: 'hr', create: true, name: 'HR', kind: 'support', count: 1, avgGross: 1 });
       return upsertCompanyGroup(b, { id: 'hr', create: false, kind: 'delivery', billablePct: 50 });
     }, /billablePct and hourlyRate/],
-    ['update_company_settings (no fields)', () => updateCompanySettings(fresh(), {}), /no company settings/],
-    ['setup_company_quick (after a hand edit, without confirmReplace)', () => {
+    ['edit_company_model update_model_settings (no fields)', () => updateCompanySettings(fresh(), {}), /no company settings/],
+    ['edit_company_model quick_setup (after a hand edit, without confirmReplace)', () => {
       const b = fresh();
       setupCompanyQuick(b, { confirmReplace: true });
       upsertCompanyGroup(b, { id: 'kons', create: false, count: 3 });
       return setupCompanyQuick(b, { answers: { totalFte: 10 } });
     }, /changed by hand.*confirmReplace: true/],
-    ['setup_company_quick (no quick setup, groups differ from the example, without confirmReplace)', () => setupCompanyQuick(fresh(), {}), /changed by hand.*confirmReplace: true/],
-    ['calibrate_company_from_accounts (no accounts stored or given)', () => {
+    ['edit_company_model quick_setup (no quick setup, groups differ from the example, without confirmReplace)', () => setupCompanyQuick(fresh(), {}), /changed by hand.*confirmReplace: true/],
+    ['edit_company_model calibrate (no accounts stored or given)', () => {
       const b = fresh();
       setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
       return calibrateCompanyFromAccounts(b, { ctx: companyContext(b) });
     }, /no accounts are stored/],
-    ['calibrate_company_from_accounts (accounts not in NOK)', () => {
+    ['edit_company_model calibrate (accounts not in NOK)', () => {
       const b = fresh();
       setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
       return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: { ...madeUpAccounts(b), currency: 'SEK' } });
     }, /not in NOK/],
-    ['calibrate_company_from_accounts (no solution)', () => {
+    ['edit_company_model calibrate (no solution)', () => {
       const b = fresh();
       setupCompanyQuick(b, { uncertain: ['salary', 'typicalBillablePct'], confirmReplace: true });
       const a = madeUpAccounts(b);
       return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: { ...a, revenue: a.revenue * 10 } });
     }, /no solution.*Nothing was saved/],
-    ['calibrate_company_from_accounts (hand edited)', () => {
+    ['edit_company_model calibrate (hand edited)', () => {
       const b = fresh();
       setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
       upsertCompanyGroup(b, { id: 'kons', create: false, count: 3 });
       return calibrateCompanyFromAccounts(b, { ctx: companyContext(b), accounts: madeUpAccounts(b) });
     }, /changed by hand/],
-    ['update_company_settings (support group as yours)', () => updateCompanySettings(fresh(), { selfGroupId: 'cg3' }), /no delivery group/],
-    ['update_company_settings (unknown group as yours)', () => updateCompanySettings(fresh(), { selfGroupId: 'nope' }), /no delivery group/],
+    ['edit_company_model update_model_settings (support group as yours)', () => updateCompanySettings(fresh(), { selfGroupId: 'cg3' }), /no delivery group/],
+    ['edit_company_model update_model_settings (unknown group as yours)', () => updateCompanySettings(fresh(), { selfGroupId: 'nope' }), /no delivery group/],
   ] as const)('%s throws', (_name, call, msg) => {
     expect(call).toThrow(msg);
   });
@@ -2023,11 +2023,11 @@ describe('company model writes store a sanitized model', () => {
     };
 
     it.each([
-      ['upsert_company_group', (b: ExportPayload) => upsertCompanyGroup(b, { id: 'kons', create: false, count: 30 })],
-      ['delete_company_group', (b: ExportPayload) => deleteCompanyGroup(b, { id: 'benk' })],
-      ['upsert_company_cost_line', (b: ExportPayload) => upsertCompanyCostLine(b, { id: 'office', create: false, amount: 1 })],
-      ['delete_company_cost_line', (b: ExportPayload) => deleteCompanyCostLine(b, { id: 'it' })],
-      ['update_company_settings applyLevers', (b: ExportPayload) => updateCompanySettings(b, { levers: { ratePct: 5 }, applyLevers: true })],
+      ['edit_company_model_rows company_group', (b: ExportPayload) => upsertCompanyGroup(b, { id: 'kons', create: false, count: 30 })],
+      ['delete_record company_group', (b: ExportPayload) => deleteCompanyGroup(b, { id: 'benk' })],
+      ['edit_company_model_rows company_cost_line', (b: ExportPayload) => upsertCompanyCostLine(b, { id: 'office', create: false, amount: 1 })],
+      ['delete_record company_cost_line', (b: ExportPayload) => deleteCompanyCostLine(b, { id: 'it' })],
+      ['edit_company_model update_model_settings applyLevers', (b: ExportPayload) => updateCompanySettings(b, { levers: { ratePct: 5 }, applyLevers: true })],
     ])('%s marks the quick setup as hand-edited, and the change list says so', (_name, write) => {
       const blob = withQuick();
       const changes = write(blob);
@@ -2058,7 +2058,7 @@ describe('company model writes store a sanitized model', () => {
       expect(blob.companyModel?.quick?.edited).toBe(false);
     });
 
-    it('setup_company_quick replaces hand edits only with confirmReplace, and keeps omitted answers and flags', () => {
+    it('edit_company_model quick_setup replaces hand edits only with confirmReplace, and keeps omitted answers and flags', () => {
       const blob = withQuick();
       setupCompanyQuick(blob, { uncertain: ['rateAverage'], dontKnow: ['office'], confirmReplace: false });
       upsertCompanyGroup(blob, { id: 'kons', create: false, count: 30 });
@@ -2077,7 +2077,7 @@ describe('company model writes store a sanitized model', () => {
       expect(changes).toContainEqual({ field: 'companyModel.quick.edited', before: true, after: false });
     });
 
-    it('setup_company_quick takes your rate from the billing settings on a first setup', () => {
+    it('edit_company_model quick_setup takes your rate from the billing settings on a first setup', () => {
       const blob = structuredClone(fullFixture());
       blob.billingConfig = { ...blob.billingConfig!, billedHourly: 1725 };
       setupCompanyQuick(blob, { confirmReplace: true });
@@ -2085,7 +2085,7 @@ describe('company model writes store a sanitized model', () => {
       expect(blob.companyModel?.self?.hourlyRate).toBe(1725);
     });
 
-    it('setup_company_quick needs no confirmReplace on the untouched example model', () => {
+    it('edit_company_model quick_setup needs no confirmReplace on the untouched example model', () => {
       const { companyModel: _omit, ...rest } = structuredClone(fullFixture());
       const blob = rest as ExportPayload;
       expect(() => setupCompanyQuick(blob, {})).not.toThrow();
@@ -2767,7 +2767,7 @@ describe('settings writes mirror the Settings, employer-cost and Forecast pages'
     expect(updateEmployerCost(fresh(), { solveFor: 'margin' }, solved).map((c) => c.field)).toEqual(['billingConfig.solveFor']);
   });
 
-  it('the freeze stores what get_employer_cost shows before the switch', () => {
+  it('the freeze stores what get_company_model view employer_cost shows before the switch', () => {
     const b = fresh();
     b.companyModel = { ...b.companyModel!, mode: 'simple' };
     const shown = employerCost(b, JUNE);

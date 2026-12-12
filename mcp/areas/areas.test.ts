@@ -1,0 +1,310 @@
+// The area format's rules, for every tool built from an area file: the schema
+// (strict at every depth, one superRefine), the sizes, the registry against
+// mapping.json, the tool + view/action names in mcp/ strings, and the guards
+// per action. Writes run against a blob in memory, never a server.
+
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { ExportPayload } from '../../src/context/FinanceContext';
+import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
+import { fullFixture } from '../fixture';
+import { startData } from '../golden/cases';
+import { companyContext } from '../derive';
+import { setupCompanyQuick } from '../mutations';
+import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/companySetup';
+
+let blob: ExportPayload = structuredClone(fullFixture());
+vi.mock('../client', async (orig) => ({
+  ...(await orig<typeof import('../client')>()),
+  applyMutation: (mutate: (b: ExportPayload) => ExportPayload) => { mutate(blob); return Promise.resolve({ rev: 1 }); },
+  getData: () => Promise.resolve({ blob, rev: 1 }),
+}));
+
+const { createServer } = await import('../createServer');
+const { AREAS, INSTRUCTIONS, MOVED_THROUGH_STEP } = await import('./index');
+const { DELETE_TOOL, allDeletes } = await import('./build');
+
+const MCP_DIR = join(import.meta.dirname, '..');
+const DESCRIPTION_MAX = 3600;
+/** Set from the step 2 measurement (largest: edit_company_model, about 18 400 characters). */
+const DEFINITION_MAX = 20_000;
+
+interface MappingTool { step: number; name: string; old: { name: string; step?: number }[] }
+const MAPPING = JSON.parse(readFileSync(join(import.meta.dirname, 'mapping.json'), 'utf8')) as MappingTool[];
+
+const AREA_TOOLS = AREAS.flatMap((a) => a.tools);
+const AREA_NAMES = [...AREA_TOOLS.map((t) => t.name), DELETE_TOOL];
+/** Old tools whose step is still to come: registered as they are. */
+const NOT_MOVED = MAPPING.flatMap((t) => t.old.filter((o) => (o.step ?? t.step) > MOVED_THROUGH_STEP).map((o) => o.name));
+/** The views or actions of each area tool, and the delete kinds. */
+const ENTRIES: Record<string, string[]> = Object.fromEntries([
+  ...AREA_TOOLS.map((t) => [t.name, t.kind === 'read' ? t.views.map((v) => v.name) : [...(t.kinds?.length ? ['create', 'update'] : []), ...(t.actions ?? []).map((a) => a.name)]]),
+  [DELETE_TOOL, allDeletes(AREAS).map((d) => d.name)],
+]);
+
+let mcp: Client;
+let registered: string[];
+let listed: { name: string; description?: string; inputSchema: unknown }[];
+
+type Result = { isError?: boolean; content: { text: string }[] };
+const call = async (name: string, args: Record<string, unknown>) => {
+  const r = (await mcp.callTool({ name, arguments: args })) as Result;
+  return { isError: !!r.isError, text: r.content.map((c) => c.text).join('\n') };
+};
+
+beforeAll(async () => {
+  const { server } = createServer();
+  registered = Object.keys((server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  mcp = new Client({ name: 'areas-test', version: '1' });
+  await mcp.connect(b);
+  listed = (await mcp.listTools()).tools;
+});
+
+describe('the area tools', () => {
+  it('every JSON schema object has properties and additionalProperties: false, at every depth', () => {
+    const bad: string[] = [];
+    const walk = (node: unknown, path: string) => {
+      if (!node || typeof node !== 'object') return;
+      const s = node as Record<string, unknown>;
+      if (s.type === 'object' || s.properties) {
+        if (!s.properties || Object.keys(s.properties).length === 0) bad.push(`${path}: no properties`);
+        if (s.additionalProperties !== false) bad.push(`${path}: additionalProperties is not false`);
+      }
+      for (const [k, v] of Object.entries(s)) {
+        if (k === 'properties') for (const [p, x] of Object.entries(v as object)) walk(x, `${path}.${p}`);
+        else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}.${k}[${i}]`));
+        else if (typeof v === 'object') walk(v, `${path}.${k}`);
+      }
+    };
+    for (const name of AREA_NAMES) walk(listed.find((t) => t.name === name)?.inputSchema, name);
+    expect(bad).toEqual([]);
+  });
+
+  it('descriptions and the server instructions stay under the limit; definitions under the measured size', () => {
+    for (const name of AREA_NAMES) {
+      const t = listed.find((x) => x.name === name)!;
+      expect(t.description!.length, name).toBeLessThan(DESCRIPTION_MAX);
+      expect(JSON.stringify(t).length, name).toBeLessThan(DEFINITION_MAX);
+    }
+    expect(INSTRUCTIONS.length).toBeLessThan(DESCRIPTION_MAX);
+    expect(mcp.getInstructions()).toBe(INSTRUCTIONS);
+  });
+
+  it('every hint is set by hand, and the title too', () => {
+    for (const name of AREA_NAMES) {
+      const t = listed.find((x) => x.name === name) as { title?: string; annotations?: Record<string, unknown> };
+      expect(t.title, name).toBeTruthy();
+      for (const h of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) expect(typeof t.annotations?.[h], `${name} ${h}`).toBe('boolean');
+    }
+  });
+
+  it('every registered tool is an area tool or an old tool not moved yet (mapping.json), and the other way round', () => {
+    const known = new Set([...AREA_NAMES, ...NOT_MOVED]);
+    expect(registered.filter((n) => !known.has(n)), 'in neither an area file nor the not-moved list').toEqual([]);
+    expect([...known].filter((n) => !registered.includes(n)), 'listed but not registered').toEqual([]);
+    const planned = new Set(MAPPING.filter((t) => t.step <= MOVED_THROUGH_STEP).map((t) => t.name));
+    expect(AREA_NAMES.filter((n) => !planned.has(n)), 'area tools the mapping has in a later step').toEqual([]);
+  });
+
+  it('no action name is used by two tools', () => {
+    const names = AREA_TOOLS.flatMap((t) => (t.kind === 'write' ? (t.actions ?? []).map((a) => a.name) : []));
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
+  });
+
+  it('every example parses against its tool', async () => {
+    const examples: [string, Record<string, unknown>][] = [];
+    for (const t of AREA_TOOLS) {
+      if (t.kind === 'read') for (const v of t.views) examples.push([t.name, { view: v.name, ...v.example }]);
+      else {
+        for (const k of t.kinds ?? []) examples.push([t.name, { action: 'create', [k.name]: k.example.create }], [t.name, { action: 'update', [k.name]: k.example.update }]);
+        for (const a of t.actions ?? []) examples.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
+      }
+    }
+    for (const d of allDeletes(AREAS)) examples.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
+    for (const [tool, args] of examples) {
+      blob = startData();
+      const r = await call(tool, args);
+      expect(r.text, `${tool} ${JSON.stringify(args)}`).not.toMatch(/Input validation error/);
+    }
+  });
+});
+
+/** No stored company model: the quick setup needs no confirmReplace on the untouched example. */
+function withoutModel(b: ExportPayload): ExportPayload {
+  delete b.companyModel;
+  return b;
+}
+
+/** A quick setup, then made-up public accounts the fit can meet (as in mutations.test.ts). */
+function withAccounts(b: ExportPayload): ExportPayload {
+  setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
+  const truth = buildModelFromAnswers({ ...QUICK_DEFAULTS, typicalBillablePct: 80, salaryLow: 850_000, salaryHigh: 1_150_000 }, sanitizeCompanyModel(b.companyModel));
+  const r = calcCompany(truth, companyContext(b), NEUTRAL_LEVERS);
+  b.companyModel!.accounts = {
+    orgnr: '999900003', name: 'Eksempel Konsulent AS', year: 2025, type: 'SELSKAP', currency: 'NOK',
+    revenue: Math.round(r.revenue), operatingResult: Math.round(r.ebit), employees: 52, formCode: 'AS', naceCode: '62.020',
+    hasParent: false, inGroup: false, fetchedAt: '2026-11-01T10:00:00.000Z',
+  };
+  return b;
+}
+
+describe('the superRefine on the top object', () => {
+  const refused = async (tool: string, args: Record<string, unknown>, why: RegExp) => {
+    blob = structuredClone(fullFixture());
+    const before = structuredClone(blob);
+    const r = await call(tool, args);
+    expect(r.isError, JSON.stringify(args)).toBe(true);
+    expect(r.text).toMatch(/Input validation error/);
+    expect(r.text).toMatch(why);
+    expect(blob).toEqual(before);
+  };
+
+  it('refuses fields at the top level', async () => {
+    await refused('edit_companies', { action: 'create', name: 'Flat AS' }, /Unrecognized key/);
+    await refused('edit_company_model_rows', { action: 'update', id: 'cg2', company_group: { id: 'cg2', count: 4 } }, /Unrecognized key/);
+  });
+
+  it('refuses two objects, an object the action does not take, and a missing object', async () => {
+    await refused('edit_companies', { action: 'create', company_plan: { name: 'A' }, company_owner: { name: 'B' } }, /exactly one object/);
+    await refused('edit_companies', { action: 'set_ownership', company_ownership: { owner: 'me', company: 'co-1', pct: 10 }, company_plan: { name: 'A' } }, /does not take company_plan/);
+    await refused('edit_companies', { action: 'set_ownership', company_plan: { name: 'A' } }, /takes the object company_ownership/);
+    await refused('edit_company_model', { action: 'calibrate', quick_setup: {} }, /does not take quick_setup/);
+    await refused('edit_companies', { action: 'create' }, /exactly one object/);
+  });
+
+  it('create takes no id, update needs one, and each parses with its own shape', async () => {
+    await refused('edit_companies', { action: 'create', company_plan: { id: 'p9', name: 'A' } }, /create takes no id/);
+    await refused('edit_companies', { action: 'update', company_plan: { name: 'A' } }, /company_plan\.id/);
+    await refused('edit_companies', { action: 'update', company_owner: { id: 'oo-1' } }, /company_owner\.name/);
+    await refused('edit_company_model', { action: 'update_model_settings', model_settings: { hours: { sickPct: 5, typo: 1 } } }, /Unrecognized key/);
+  });
+
+  it('reads: refuses an argument the view does not take, and needs the ones it does', async () => {
+    await refused('get_companies', { view: 'plans', planId: 'plan-1' }, /view plans does not take planId/);
+    await refused('simulate', { view: 'what_if', extraMonthly: 1000 }, /view what_if needs mode/);
+    await refused('simulate', { view: 'company', mode: 'prepay_vs_invest' }, /view company does not take mode/);
+    await refused('get_companies', {}, /view/);
+  });
+
+  it('delete_record: refuses a key the kind does not take, and needs the ones it does', async () => {
+    await refused(DELETE_TOOL, { kind: 'company_plan', id: 'p', planId: 'x' }, /kind company_plan does not take planId/);
+    await refused(DELETE_TOOL, { kind: 'company_ownership', owner: 'me' }, /kind company_ownership needs company/);
+    await refused(DELETE_TOOL, { kind: 'company_group' }, /needs id/);
+  });
+
+  it('takes a nested object sent as a JSON string, and the read default view', async () => {
+    blob = structuredClone(fullFixture());
+    const r = await call('edit_company_model_rows', { action: 'create', company_cost_line: JSON.stringify({ label: 'Travel', amount: 200000 }) });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.companyModel!.costs.some((c) => c.label === 'Travel' && c.amount === 200000)).toBe(true);
+    const model = await call('get_company_model', {});
+    expect(model.isError, model.text).toBe(false);
+    expect(JSON.parse(model.text)).toHaveProperty('forYou');
+  });
+
+  it('an action whose object has no required field may leave it out', async () => {
+    blob = withoutModel(startData());
+    const quick = await call('edit_company_model', { action: 'quick_setup' });
+    expect(quick.isError, quick.text).toBe(false);
+    expect(blob.companyModel?.quick).toBeTruthy();
+    blob = withAccounts(startData());
+    const fit = await call('edit_company_model', { action: 'calibrate' });
+    expect(fit.isError, fit.text).toBe(false);
+    expect(blob.companyModel?.accounts?.fittedAt).toEqual(expect.any(String));
+    // Every field of model_settings is optional too: the call passes the schema, and the write refuses an empty change, as before.
+    const empty = await call('edit_company_model', { action: 'update_model_settings' });
+    expect(empty.isError).toBe(true);
+    expect(empty.text).toMatch(/^Error: no company settings provided/);
+  });
+
+  it('shows the full inner schema of a nested object', () => {
+    const t = listed.find((x) => x.name === 'edit_company_model_rows')!;
+    const group = (t.inputSchema as { properties: Record<string, { properties?: Record<string, unknown> }> }).properties.company_group;
+    expect(Object.keys(group.properties ?? {})).toEqual(expect.arrayContaining(['id', 'name', 'kind', 'count', 'avgGross']));
+  });
+});
+
+describe('guards stay per action', () => {
+  it('only the holiday-pay change waits for the catch-up; every other company action runs', async () => {
+    // The golden start data has the companies, owners and plan the examples name.
+    const waiting = (prepare: (b: ExportPayload) => ExportPayload = (b) => b) => {
+      const b = prepare(startData());
+      b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -3);
+      return b;
+    };
+    // What quick_setup and calibrate need to run: an untouched model; a quick setup with accounts.
+    const PREPARE: Record<string, (b: ExportPayload) => ExportPayload> = { quick_setup: withoutModel, calibrate: withAccounts };
+    const calls: [string, Record<string, unknown>][] = [];
+    for (const t of AREA_TOOLS) {
+      if (t.kind !== 'write') continue;
+      for (const k of t.kinds ?? []) calls.push([t.name, { action: 'create', [k.name]: k.example.create }]);
+      for (const a of t.actions ?? []) calls.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
+    }
+    for (const d of allDeletes(AREAS)) calls.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
+    for (const [tool, args] of calls) {
+      blob = waiting(PREPARE[String(args.action)]);
+      const r = await call(tool, args);
+      expect(r.isError, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(false);
+    }
+    blob = waiting();
+    const r = await call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/run_monthly_work/);
+  });
+});
+
+// ── The tool-name scan (rule 14) ─────────────────────────────────────────────
+
+/** Files that name old tools on purpose: the golden cases (old calls) and their adapter. */
+const SCAN_SKIP = new Set(['golden/cases.ts', 'golden/golden.integration.test.ts']);
+const SCAN_SKIP_DIRS = new Set(['golden/recorded', 'eval/results', 'eval/.out', 'node_modules']);
+
+function scanFiles(dir: string, out: string[] = []): string[] {
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f);
+    const rel = relative(MCP_DIR, p);
+    if (statSync(p).isDirectory()) {
+      if (!SCAN_SKIP_DIRS.has(rel)) scanFiles(p, out);
+    } else if (/\.(ts|md)$/.test(f) && !SCAN_SKIP.has(rel)) out.push(p);
+  }
+  return out;
+}
+
+describe('names of tools, views and actions in mcp/', () => {
+  it('every tool named in mcp/ exists, and every tool + view, action or kind pair too', () => {
+    const tools = new Set(registered);
+    // Old names, and the new names of the steps done (later new names are plain words like "undo").
+    const known = new Set([...MAPPING.flatMap((t) => t.old.map((o) => o.name)), ...AREA_NAMES]);
+    const entryOf = new Map<string, string[]>();
+    for (const [tool, names] of Object.entries(ENTRIES)) for (const n of names) entryOf.set(n, [...(entryOf.get(n) ?? []), tool]);
+    const toolRe = new RegExp(`\\b(${AREA_NAMES.join('|')})\\b`, 'g');
+    const bad: string[] = [];
+    for (const file of scanFiles(MCP_DIR)) {
+      const lines = readFileSync(file, 'utf8').split('\n');
+      lines.forEach((line, i) => {
+        const at = `${relative(MCP_DIR, file)}:${i + 1}`;
+        for (const m of line.matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)) {
+          const name = m[0];
+          if (!known.has(name) || tools.has(name)) continue;
+          // An action named like an old tool: fine next to its own tool, or where it is declared.
+          const owners = entryOf.get(name) ?? [];
+          const declared = file.startsWith(join(MCP_DIR, 'areas')) && /name: '$/.test(line.slice(0, m.index));
+          if (!declared && !owners.some((t) => new RegExp(`\\b${t}\\b`).test(line))) bad.push(`${at}: ${name} is not a tool`);
+        }
+        for (const m of line.matchAll(/\b(view|action|kind)\b[^a-z\n]{1,4}([a-z][a-z0-9_]*)/g)) {
+          const before = line.slice(Math.max(0, m.index - 30), m.index);
+          const near = [...before.matchAll(toolRe)].at(-1)?.[1];
+          if (!near || (m[1] === 'kind') !== (near === DELETE_TOOL)) continue;
+          if (!ENTRIES[near].includes(m[2])) bad.push(`${at}: ${near} has no ${m[1]} ${m[2]}`);
+        }
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+});

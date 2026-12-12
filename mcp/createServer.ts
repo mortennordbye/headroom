@@ -9,24 +9,24 @@ import { registerWriteTools } from './tools/write';
 import { registerMarketTools, syncMarketTools } from './tools/market';
 import { registerBankTools } from './tools/bank';
 import { registerHoldingsTools } from './tools/holdings';
-import { registerCompaniesTools } from './tools/companies';
 import { registerSkatteetatenTools } from './tools/skatteetaten';
 import { registerRestTools } from './tools/rest';
+import { INSTRUCTIONS, registerAreas } from './areas';
 
 /**
  * The server plus a `syncOptIn` that shows or hides the opt-in tool groups
  * (market data) to match the app's settings. They start hidden.
  */
 export function createServer(): { server: McpServer; syncOptIn: () => Promise<void> } {
-  const server = new McpServer({ name: 'headroom', version: '1.0.0' });
+  const server = new McpServer({ name: 'headroom', version: '1.0.0' }, { instructions: INSTRUCTIONS });
   registerReadTools(server);
   registerReadExtraTools(server);
   registerWriteTools(server);
   registerBankTools(server);
   registerHoldingsTools(server);
-  registerCompaniesTools(server);
   registerSkatteetatenTools(server);
   registerRestTools(server);
+  registerAreas(server);
   const marketTools = registerMarketTools(server);
   for (const t of marketTools) t.disable();
   return { server, syncOptIn: async () => { await syncMarketTools(marketTools); } };
