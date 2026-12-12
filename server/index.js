@@ -114,12 +114,16 @@ const hostServedWithoutPassword = (host) =>
   !host || isLoopbackOrIp(host) || ALLOWED_HOSTS.includes(host) || (ALLOWED_HOSTS.length === 0 && DEMO_MODE);
 // Any other host name costs a read of the auth config on every request (page
 // assets too), so those requests are rate-limited per client IP. The limit is
-// generous: it is a cap on hammering, not on normal use behind a proxy.
+// generous: it is a cap on hammering, not on normal use behind a proxy. A
+// request with a valid session is never counted: behind a proxy without
+// TRUST_PROXY every client shares the proxy's IP, and a stranger filling that
+// bucket must not lock out the signed-in owner. (sessions and sessionToken are
+// set further down; skip only runs per request, after they exist.)
 const hostCheckLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 3000,
   keyGenerator: (req) => ipKeyGenerator(req.ip || ''),
-  skip: (req) => hostServedWithoutPassword(requestHost(req)),
+  skip: (req) => hostServedWithoutPassword(requestHost(req)) || sessions.isValid(sessionToken(req)),
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   validate: false,
