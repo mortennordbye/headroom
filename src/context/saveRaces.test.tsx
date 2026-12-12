@@ -807,4 +807,21 @@ describe('merge on 409', () => {
     expect(latest!.dataMerged).toBeNull();
     expect(latest!.dataReloaded).toBe(true);
   });
+
+  it('a copy without the fields the app fills in is no change: the real edit here survives', async () => {
+    act(() => latest!.setFixedExpenses(latest!.fixedExpenses.map((e) => (e.id === 'f2' ? { ...e, amount: 999 } : e))));
+    // Another writer saves a copy without fields the app fills with defaults
+    // on load, and adds a goal.
+    const pension = { ...(server.blob.pension as Record<string, unknown>) };
+    expect(pension.pkbBalance).toBe(0); // the default
+    delete pension.pkbBalance;
+    server = { blob: { ...server.blob, pension, goals: [...((server.blob.goals as Goal[] | undefined) ?? []), goal('phone')] }, rev: server.rev + 1 };
+    lastAppSave = null;
+    await settle();
+    await settle();
+    expect(posts[0].status).toBe(409);
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+    expect((server.blob.fixedExpenses as { id: string; amount: number }[]).find((e) => e.id === 'f2')!.amount).toBe(999);
+    expect(goalIds(server.blob.goals)).toContain('phone');
+  });
 });

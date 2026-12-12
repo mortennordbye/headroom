@@ -75,7 +75,7 @@ import {
 import { makeId } from '../lib/savingsMigration';
 import {
   DEFAULT_ASSETS, DEFAULT_LOAN, DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_FIXED_EXPENSES,
-  DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES, PAYLOAD_REGISTRY, SANITIZE_SCHEMAS, prepareLoadedPayload,
+  DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES, PAYLOAD_REGISTRY, SANITIZE_SCHEMAS, prepareLoadedPayload, loadedState,
 } from '../lib/appDefaults';
 import {
   applyPersistedFields,
@@ -2095,7 +2095,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           try { base = lastSyncedRef.current ? JSON.parse(lastSyncedRef.current) : null; } catch { /* no base: adopt */ }
           const hasBase = !!base && typeof base === 'object' && !Array.isArray(base);
           const mine = payloadRef.current ?? payload;
-          const unchanged = hasBase && stableStringify(mine) === stableStringify(base);
+          // Compare like with like: each copy as this tab would hold it after
+          // loading it (sanitized, defaults filled; a field a copy leaves out as
+          // this tab holds it), so a filled default never counts as an edit.
+          const month = currentMonthKey();
+          const normalize = (raw: Partial<ExportPayload>) => ({ ...mine, ...loadedState(raw, month) });
+          const baseN = hasBase ? normalize(base as Partial<ExportPayload>) : null;
+          const mineN = normalize(mine);
+          const unchanged = !!baseN && stableStringify(mineN) === stableStringify(baseN);
           const server = conflict.current;
           revRef.current = Number(conflict.currentRev ?? revRef.current);
           lastSyncedRef.current = stableStringify(server);
@@ -2105,11 +2112,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           // (appReload.ts) or elsewhere (the server names it in currentSource).
           const importing = source === 'import' || saveSourceRef.current === 'import' || isServerReplacing()
             || ['import', 'restore', 'undo'].includes(conflict.currentSource ?? '');
-          if (hasBase && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
+          if (baseN && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
             mergesInRow.current += 1;
-            const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server, currentMonthKey());
+            const { merged, conflicts } = mergeBlob(baseN, mineN, normalize(server), month);
             applyPayload(merged, true);
-            payloadRef.current = merged as ExportPayload;
+            payloadRef.current = merged;
             // A notice about edits that were lost stays until the user closes it:
             // conflicts add to the ones shown, and the reload notice is kept.
             setDataMerged((prev) => ({ conflicts: [...new Set([...(prev?.conflicts ?? []), ...conflicts])] }));
