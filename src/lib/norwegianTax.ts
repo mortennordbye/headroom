@@ -113,7 +113,21 @@ export function taxYearNow(): number {
 
 const taxParams = (year: number): TaxParams => TAX_PARAMS[knownYear(TAX_PARAMS, year)];
 
-export const IPS_MAX_DEDUCTION = 15_000;
+/**
+ * The most an IPS contribution lowers alminnelig inntekt by, per income year.
+ * Raised from 15 000 to 25 000 kr from income year 2026 (regjeringen.no,
+ * "Endringer i lover og regler fra 1. januar 2026"; "Skattesatser 2027" lists
+ * 25 000 for 2026 and 2027).
+ */
+export const IPS_MAX_DEDUCTION: Record<number, number> = {
+  2025: 15_000,
+  2026: 25_000,
+};
+
+/** The IPS deduction cap for an income year: the newest known year at or before it. */
+export function ipsMaxDeduction(year: number = taxYearNow()): number {
+  return IPS_MAX_DEDUCTION[knownYear(IPS_MAX_DEDUCTION, year)];
+}
 
 // Mortgage-interest tax deduction (rentefradrag) rate. This is not a per-loan
 // choice — interest lowers alminnelig inntekt, taxed back at the flat 22% rate —
@@ -174,7 +188,7 @@ export function calcTaxByRegion(
   const gross = Math.max(0, grossAnnual);
   const rate = Math.min(100, Math.max(0, customRatePct)) / 100;
   // Approximate: IPS + interest deductions also lower taxable income in generic mode at the flat rate.
-  const ipsDeduction = Math.min(Math.max(0, ipsContribution), IPS_MAX_DEDUCTION);
+  const ipsDeduction = Math.min(Math.max(0, ipsContribution), ipsMaxDeduction(year));
   const interest = Math.max(0, interestDeduction);
   const taxable = Math.max(0, gross - ipsDeduction - interest);
   const rawTax = taxable * rate;
@@ -223,7 +237,7 @@ export function calcNorwegianTax(
 ): NorwegianTaxBreakdown {
   const P = taxParams(year);
   const gross = Math.max(0, grossAnnual);
-  const ipsDeduction = Math.min(Math.max(0, ipsContribution), IPS_MAX_DEDUCTION);
+  const ipsDeduction = Math.min(Math.max(0, ipsContribution), ipsMaxDeduction(year));
   // Mortgage/loan interest (rentefradrag) reduces alminnelig inntekt, taxed back
   // at the 22% rate. Uncapped, unlike the IPS deduction.
   const interest = Math.max(0, interestDeduction);

@@ -143,7 +143,7 @@ import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
-import { IPS_MAX_DEDUCTION, taxYearNow } from '../src/lib/norwegianTax';
+import { ipsMaxDeduction, taxYearNow } from '../src/lib/norwegianTax';
 import { activeJobBreakdown, splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
@@ -2492,7 +2492,7 @@ export const PENSION_NUMBER_RANGES = {
   otpEmployeePct: [0, 5],
   otpGrowthRate: [0, 12],
   ipsBalance: [-Infinity, Infinity],
-  ipsAnnualContribution: [0, IPS_MAX_DEDUCTION],
+  ipsAnnualContribution: [0, ipsMaxDeduction()],
   ipsGrowthRate: [0, 12],
   folketrygdBeholdning: [0, Infinity],
   pensionPayoutYears: [5, 30],
@@ -2593,7 +2593,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   }
   if (args.ipsAutoPost !== undefined && args.ipsAutoPost !== p.ipsAutoPost) {
     if (args.ipsAutoPost) {
-      if (!(Math.min(p.ipsAnnualContribution, IPS_MAX_DEDUCTION) > 0)) throw new Error('IPS auto-post needs a yearly IPS contribution above 0');
+      if (!(Math.min(p.ipsAnnualContribution, ipsMaxDeduction()) > 0)) throw new Error('IPS auto-post needs a yearly IPS contribution above 0');
       p = { ...p, ipsAutoPost: true, ipsLastPostedMonth: switchAutoPostOn(p, 'ips', fixedGross, bonuses, monthKey).ipsLastPostedMonth };
     } else {
       p = { ...p, ipsAutoPost: false };

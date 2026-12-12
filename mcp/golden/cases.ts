@@ -461,7 +461,7 @@ export const CASES: GoldenCase[] = [
 
   // Pension
   c('update_pension', 'update_pension', { otpBalance: 260000, ipsAnnualContribution: 12000, pkbBalance: 12000 }),
-  c('update_pension-ips-over-limit', 'update_pension', { ipsAnnualContribution: 25000 }),
+  c('update_pension-ips-over-limit', 'update_pension', { ipsAnnualContribution: 25001 }),
   c('update_pension-defaults', 'update_pension', { restoreAssumptionDefaults: true }),
   c('update_pension-auto-post', 'update_pension', { otpAutoPost: true, otpJobId: 'j1' }),
 

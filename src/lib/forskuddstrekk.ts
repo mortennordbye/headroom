@@ -13,7 +13,7 @@
 // Verified row-for-row against Skatteetaten's "trekktabeller i tekstformat"
 // file in forskuddstrekk.file.test.ts.
 
-import { taxYearNow, knownYear, IPS_MAX_DEDUCTION } from './norwegianTax';
+import { taxYearNow, knownYear, ipsMaxDeduction } from './norwegianTax';
 import type { HolidayExitPayout, HolidayPayYear } from './feriepenger';
 
 export type PayPeriod = 'month' | '14d' | 'week';
@@ -407,7 +407,7 @@ export function cardNetForMonth(
   const month = Number(monthKey.slice(5, 7));
   const monthlyGross = Number.isFinite(grossAnnual) ? Math.max(0, grossAnnual) / 12 : 0;
   const extra = Number.isFinite(extraGross) ? Math.max(0, extraGross) : 0;
-  const ips = Number.isFinite(ipsAnnualContribution) ? Math.min(Math.max(0, ipsAnnualContribution), IPS_MAX_DEDUCTION) / 12 : 0;
+  const ips = Number.isFinite(ipsAnnualContribution) ? Math.min(Math.max(0, ipsAnnualContribution), ipsMaxDeduction(card.year)) / 12 : 0;
   const juneAmount = holiday ? holiday.junePay - holiday.juneDeduction : 0;
   const paid = holidayPayInMonth(card, monthKey, juneAmount, holiday?.exitPayouts ?? [], juneSalary);
   // As in taxCardYearMonths: a negative withheld part (the fratrekk is larger)

@@ -13,7 +13,7 @@ import {
   type AutomationRule, type AutomationState, type AutomationTargetKind, type HousingMode, type ResolvedPosting,
 } from './automation';
 import type { CurrentMortgage } from './existingMortgage';
-import { addMonthsKey } from './date';
+import { addMonthsKey, yearOf } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
 import { isPlanPaydown, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
 import {
@@ -21,7 +21,7 @@ import {
   type PensionAccrualLabels,
 } from './pensionAccrual';
 import { otpSchemeFor } from './pension';
-import { IPS_MAX_DEDUCTION } from './norwegianTax';
+import { ipsMaxDeduction } from './norwegianTax';
 import { markGainReview } from './gainReview';
 import { bsuDepositedAfterPosting } from './bsu';
 import { computeEquityBreakdown } from './equity';
@@ -146,7 +146,7 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       otpEmployeePct: p.otpEmployeePct,
       // Same cap the Pension page applies, so the posted amount always matches
       // the "contribution per year" figure shown there.
-      ipsAnnualContribution: Math.min(p.ipsAnnualContribution, IPS_MAX_DEDUCTION),
+      ipsAnnualContribution: Math.min(p.ipsAnnualContribution, ipsMaxDeduction(yearOf(nowKey))),
       otpLastPostedMonth: p.otpLastPostedMonth,
       ipsLastPostedMonth: p.ipsLastPostedMonth,
       pensionableIncome: i.pensionableIncome,

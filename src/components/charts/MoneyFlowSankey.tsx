@@ -4,7 +4,7 @@ import { ResponsiveContainer } from './ResponsiveContainer';
 import { SankeyNodeShape } from './SankeyNodeShape';
 import { useFinance, calcActiveGrossAnnual } from '../../context/FinanceContext';
 import { monthKeyFromDate } from '../../lib/date';
-import { calcTaxByRegion } from '../../lib/norwegianTax';
+import { budgetTax } from '../../lib/netIncome';
 import ChartTooltip from '../ChartTooltip';
 import { CHART } from '../../lib/chartColors';
 
@@ -42,7 +42,7 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
  */
 export default function MoneyFlowSankey() {
   const {
-    t, region, grossAnnualIncome, customTaxRatePct, pension, annualMortgageInterest,
+    t, region, grossAnnualIncome, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
     totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, formatCurrency,
     salaries, jobs, currentMonth, holidaySurplusFor,
   } = useFinance();
@@ -57,8 +57,11 @@ export default function MoneyFlowSankey() {
 
   const data = useMemo(() => {
     const grossAnnual = grossAnnualIncome + holidaySurplus;
-    // The month's own tax year, as the budget's net for the month.
-    const b = calcTaxByRegion(grossAnnual, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, 0, year);
+    // The month's own tax year and every deduction the budget uses, as the budget's net for the month.
+    const b = budgetTax(
+      { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+      grossAnnual, year,
+    );
     const grossM = grossAnnual / 12;
     const taxM = b.totalTax / 12;
     const netM = b.netMonthly;
@@ -105,7 +108,7 @@ export default function MoneyFlowSankey() {
     const nodes = usedIdx.map(i => allNodes[i]);
     const links = rawLinks.map(l => ({ ...l, source: remap.get(l.source)!, target: remap.get(l.target)! }));
     return { nodes, links, grossM };
-  }, [region, grossAnnualIncome, holidaySurplus, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, t, year]);
+  }, [region, grossAnnualIncome, holidaySurplus, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, t, year]);
 
   if (!(data.grossM > 0)) {
     return (

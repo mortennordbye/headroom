@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, type NetIncomeInput } from './netIncome';
+import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from './netIncome';
+import { calcNorwegianTax, calcTaxByRegion } from './norwegianTax';
 import { taxCardYearMonths } from './taxCardYear';
 import { feriepengerMonthlyNet, holidayPayYear } from './feriepenger';
 import { jobGrossFor } from './salary';
@@ -151,7 +152,7 @@ describe('cardYearMeanNet', () => {
 
 describe('estimatedMonthIncome', () => {
   const netFor = (m: string) => (m.startsWith('2026-') ? 40000 + Number(m.slice(5, 7)) : 30000);
-  const seasonal = { grossAnnual: 600000, feriepengesatsPct: 12 };
+  const seasonal = { grossAnnual: 600000, feriepengesatsPct: 12, taxAnnual: 120000 };
   const card: TaxCard = { kind: 'table', table: '8130', year: 2026 };
 
   it('takes a month on the card as is, with no second June and December shape', () => {
@@ -186,12 +187,67 @@ describe('netMonthlyIncome with a planned dividend', () => {
 
 describe('estimatedMonthIncome with a planned dividend', () => {
   it('shapes the month without the dividend, then adds it back', () => {
-    const seasonal = { grossAnnual: 600_000, feriepengesatsPct: 12 };
+    const seasonal = { grossAnnual: 600_000, feriepengesatsPct: 12, taxAnnual: 120_000 };
     const flat = (_: string) => 40_000;
     const withDividend = (m: string) => 40_000 + (m === '2026-12' ? 250_000 : 0);
     const plain = estimatedMonthIncome(flat, undefined, 'no', seasonal);
     const est = estimatedMonthIncome(withDividend, undefined, 'no', seasonal, { '2026-12': 250_000 });
     expect(est('2026-12')).toBe(plain('2026-12') + 250_000);
     expect(est('2026-05')).toBe(plain('2026-05'));
+  });
+});
+
+// A 750 000 kr salary through 2026, no skattekort, 12% holiday pay.
+const salary750: SalaryEntry[] = [{ ...oneSalary[0], grossAnnual: 750_000 }];
+const noCard = (over: Partial<NetIncomeInput> = {}): NetIncomeInput =>
+  ({ ...input(salary750, oneJob, null as unknown as TaxCard), taxCard: null, ...over });
+const surplus2026 = holidayPayYear(2026, jobGrossFor(salary750, oneJob), 12).surplus;
+
+describe('budgetTax', () => {
+  const i = noCard({ annualMortgageInterest: 100_000, bsuCredit: 2_750, ipsAnnualContribution: 10_000 });
+
+  it('applies every deduction the budget uses', () => {
+    const full = budgetTax(i, 750_000, 2026);
+    expect(full.totalTax).toBeCloseTo(calcTaxByRegion(750_000, 'no', 0, 10_000, 100_000, 2_750, 2026).totalTax, 6);
+    // The BSU credit and the rentefradrag each lower the tax.
+    expect(calcTaxByRegion(750_000, 'no', 0, 10_000, 100_000, 0, 2026).netAnnual - full.netAnnual).toBeCloseTo(-2_750, 6);
+    expect(calcTaxByRegion(750_000, 'no', 0, 10_000, 0, 2_750, 2026).netAnnual - full.netAnnual).toBeCloseTo(-22_000, 6);
+  });
+
+  it('gives the budget\'s net for a month (holiday pay above salary included)', () => {
+    expect(Math.round(budgetTax(i, 750_000 + surplus2026, 2026).netAnnual / 12)).toBe(netMonthlyIncome(i, '2026-03'));
+  });
+});
+
+describe('the December half trekk (seasonalShape)', () => {
+  const months2026 = months;
+
+  it('lifts December by half a month of the year\'s real tax', () => {
+    const i = noCard();
+    const shape = seasonalShape(i, 750_000, surplus2026, 2026)!;
+    const est = estimatedMonthIncome((m) => netMonthlyIncome(i, m), null, 'no', shape);
+    const flat = netMonthlyIncome(i, '2026-12');
+    const realTax = calcNorwegianTax(750_000 + surplus2026, 0, 2026).totalTax;
+    expect(est('2026-12') - flat).toBeCloseTo(realTax / 24, 6);
+    // About 8 531 kr; backing the tax out of the flat net gave about 7 786.
+    expect(Math.round(est('2026-12') - flat)).toBe(8_531);
+  });
+
+  it('is not shrunk by the holiday-pay surplus or grown by IPS in the flat net', () => {
+    const i = noCard({ ipsAnnualContribution: 25_000 });
+    const shape = seasonalShape(i, 750_000, surplus2026, 2026)!;
+    expect(shape.taxAnnual).toBeCloseTo(calcNorwegianTax(750_000 + surplus2026, 25_000, 2026).totalTax, 6);
+  });
+
+  it('keeps the year\'s total: only the shape changes', () => {
+    const i = noCard({ annualMortgageInterest: 60_000, bsuCredit: 2_750, ipsAnnualContribution: 25_000 });
+    const est = estimatedMonthIncome((m) => netMonthlyIncome(i, m), null, 'no', seasonalShape(i, 750_000, surplus2026, 2026));
+    const shaped = months2026.reduce((s, m) => s + est(m), 0);
+    const flat = months2026.reduce((s, m) => s + netMonthlyIncome(i, m), 0);
+    expect(shaped).toBeCloseTo(flat, 6);
+  });
+
+  it('is null outside Norway', () => {
+    expect(seasonalShape(noCard({ region: 'generic' }), 750_000, 0, 2026)).toBeNull();
   });
 });

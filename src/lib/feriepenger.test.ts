@@ -8,11 +8,12 @@ import { parseTableNumber, withholdingByMonth } from './forskuddstrekk';
 const cfg = (over: Partial<FeriepengerConfig> = {}): FeriepengerConfig => ({
   grossAnnual: 600000,
   feriepengesatsPct: 12,
+  taxAnnual: 120000,
   ...over,
 });
 
 describe('feriepengerMonthlyNet', () => {
-  const flatNet = 40000; // implied taxAnnual = 600000 - 480000 = 120000
+  const flatNet = 40000; // taxAnnual 120000 = 600000 - 480000
 
   it('spikes June by the feriepenger lump (no tax that month)', () => {
     const june = feriepengerMonthlyNet('2026-06', flatNet, cfg());

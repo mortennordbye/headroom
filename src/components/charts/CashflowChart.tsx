@@ -33,7 +33,7 @@ export default function CashflowChart() {
   const {
     t, lang, currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends,
     balanceSnapshots, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode,
-    region, grossAnnualIncome, employerCostConfig, assets, taxCard,
+    region, seasonalIncomeShape, assets, taxCard,
     // Whole-finance cashflow: net out internal transfers, but not per-account (income
     // isn't account-scoped), so use nonTransferTransactions.
     nonTransferTransactions: dailyTransactions,
@@ -44,9 +44,6 @@ export default function CashflowChart() {
 
   const data = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, 12);
-    const seasonal = region === 'no'
-      ? { grossAnnual: grossAnnualIncome, feriepengesatsPct: employerCostConfig.feriepengesatsPct }
-      : null;
     // Savings transfers are their own series, not spending. Reconcile so a
     // budgeted bill isn't counted twice once its real payment is imported. Each
     // month is reconciled against its own fixed expenses and savings, not the
@@ -62,13 +59,13 @@ export default function CashflowChart() {
     };
     // A month with no payslip or set income: its own estimate (the tax card's
     // month, or the June/December shape on that month's net).
-    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal, plannedDividends);
+    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonalIncomeShape, plannedDividends);
     return monthlyCashflow(months, dailyTransactions, monthlyIncomes, estimate, totalFor, fixedFor, cashflowSavings)
       .map(({ month, income, expenses, saved, net }) => ({
         label: format(new Date(`${month}-01T00:00:00`), 'MMM', { locale: dateLocale }),
         income, expenses, saved, net,
       }));
-  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, balanceSnapshots, fixedExpenses, dailyTransactions, allTransactions, internalTransferIds, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, balanceSnapshots, fixedExpenses, dailyTransactions, allTransactions, internalTransferIds, dateLocale, region, seasonalIncomeShape]);
 
   return (
     <div role="img" aria-label={t.charts.aria.cashflow} className="w-full h-full">
