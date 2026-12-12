@@ -454,3 +454,77 @@ describe('third review', () => {
     expect(saved.find((t) => t.id === 't2')!.description).toBe('Edited');
   });
 });
+
+describe('fourth review', () => {
+  it('"Sync now" keeps a row edited before the sync answered, and takes the synced version of unchanged rows', async () => {
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions
+      .map((t) => (t.id === 't2' ? { ...t, description: 'Edited' } : t))));
+    // The sync ran on the server copy, which has the old t2 and a stamped t3.
+    const prevRev = server.rev;
+    const txs = (server.blob.dailyTransactions as DailyTransaction[])
+      .map((t) => (t.id === 't3' ? { ...t, accountType: 'loan' } : t))
+      .concat(row(11));
+    remoteWrite({ dailyTransactions: txs });
+    await act(async () => { await latest!.applyBankSync(txs, server.rev, prevRev); });
+    await settle();
+    const byId = new Map(latest!.dailyTransactions.map((t) => [t.id, t]));
+    expect(byId.get('t2')!.description).toBe('Edited');
+    expect(byId.get('t3')!.accountType).toBe('loan');
+    expect(byId.has('eb-11')).toBe(true);
+    expect((server.blob.dailyTransactions as DailyTransaction[]).find((t) => t.id === 't2')!.description).toBe('Edited');
+  });
+
+  // A save is out, and the sync is written on top of it: the tab waits for it.
+  const syncOnTopOfHeldSave = async () => {
+    hold = true;
+    act(() => latest!.setPayday(90));
+    await settle();
+    const prevRev = server.rev;
+    const txs = [...(server.blob.dailyTransactions as DailyTransaction[]), row(12)];
+    remoteWrite({ dailyTransactions: txs });
+    void latest!.applyBankSync(txs, server.rev, prevRev);
+  };
+
+  it('an app reload during that wait saves the newest edit on the synced rev first', async () => {
+    await syncOnTopOfHeldSave();
+    act(() => latest!.setPayday(91));
+    let paydayAtReload: unknown = null;
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => { paydayAtReload = server.blob.payday; });
+    let reloaded = false;
+    void reloadApp().then(() => { reloaded = true; });
+    await tick();
+    hold = false;
+    release();
+    await settle();
+    expect(reloaded).toBe(true);
+    expect(paydayAtReload).toBe(91);
+    expect(posts.map((p) => p.status)).not.toContain(409);
+    reload.mockRestore();
+  });
+
+  it('hiding the tab during that wait does not send the edit on the old rev', async () => {
+    await syncOnTopOfHeldSave();
+    act(() => latest!.setPayday(92));
+    setVisibility('hidden');
+    await tick();
+    setVisibility('visible');
+    hold = false;
+    release();
+    await settle();
+    await settle();
+    expect(posts.map((p) => p.status)).not.toContain(409);
+    expect(server.blob.payday).toBe(92);
+    expect(latest!.payday).toBe(92);
+  });
+
+  it('gives a big body more time before a save counts as failed', async () => {
+    hold = true;
+    const big = Array.from({ length: 2000 }, (_, i) => ({ ...row(1000 + i), description: 'x'.repeat(1500) }));
+    act(() => latest!.setDailyTransactions(big));
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(latest!.saveFailed).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(70_000); });
+    expect(latest!.saveFailed).toBe(true);
+  });
+});

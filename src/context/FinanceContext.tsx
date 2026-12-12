@@ -84,6 +84,7 @@ import {
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
+import { IS_DESKTOP } from '../lib/platform';
 import { registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
 
 // --- Types ---
@@ -1398,8 +1399,10 @@ const REV_CHECK_MS = 5 * 60_000;
 // The browser's cap on a keepalive request body (fetch spec: 64 KiB in flight).
 const KEEPALIVE_MAX_BYTES = 64 * 1024;
 // A save with no answer by then counts as failed (banner + retry), so a request
-// stalled by sleep or a network change can't hold up every later save.
+// stalled by sleep or a network change can't hold up every later save. A big
+// body gets more time per MiB, so a slow upload is not cut off.
 const SAVE_TIMEOUT_MS = 30_000;
+const SAVE_TIMEOUT_PER_MIB_MS = 20_000;
 // Most unanswered save ids a save names in X-After-Save (the server takes as many).
 const MAX_UNANSWERED = 20;
 
@@ -1994,7 +1997,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const pumpSaveRef = useRef<() => void>(() => {});
   // Set while applyBankSync waits to apply a sync result: no save goes out until
   // the rows and rev are in, or it would be a 409 on the rev the sync wrote.
-  const holdSaves = useRef(false);
+  // flushSave skips (the apply sends right after) and settleSaves waits for it.
+  const syncWait = useRef<Promise<void> | null>(null);
 
   const failSave = useCallback(() => {
     setSaveFailed(true);
@@ -2019,7 +2023,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const after = unanswered.current;
     const done = (async () => {
       const timeout = new AbortController();
-      const timer = setTimeout(() => timeout.abort(), SAVE_TIMEOUT_MS);
+      const timer = setTimeout(() => timeout.abort(), SAVE_TIMEOUT_MS + (bytes / 1_048_576) * SAVE_TIMEOUT_PER_MIB_MS);
       if (keepalive) keepaliveBytes.current += bytes;
       let res: Response | null;
       let conflict: { current?: Partial<ExportPayload>; currentRev?: number } | null = null;
@@ -2098,7 +2102,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     // A save in flight calls pumpSave again when it succeeds; a sync result
     // being applied does when it is in.
-    if (inFlight.current || holdSaves.current) return;
+    if (inFlight.current || syncWait.current) return;
     const payload = payloadRef.current;
     if (!payload) return;
     // No-op save: state churn (load, adopt, snapshot effects) re-triggers the
@@ -2116,7 +2120,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Send the newest payload now, even with a save in flight (see above).
   const flushSave = useCallback(() => {
-    if (!loaded.current || demoModeRef.current) return;
+    if (!loaded.current || demoModeRef.current || syncWait.current) return;
     const payload = payloadRef.current;
     if (!payload || inFlight.current?.payload === payload) return;
     const stable = stableStringify(payload);
@@ -2127,6 +2131,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Save what is pending now and wait until no save is out (or one failed).
   const settleSaves = useCallback(async () => {
+    while (syncWait.current) await syncWait.current;
     pumpSave();
     while (inFlight.current) await inFlight.current.done;
   }, [pumpSave]);
@@ -2222,7 +2227,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // failed, or the save out is too big for keepalive.
       if (!hasUnsavedEdits()) return;
       const sent = inFlight.current;
-      if (!saveFailed && sent?.payload === payloadRef.current && sent.keepalive) return;
+      // In the desktop app the server stops with the window, so keepalive can't help.
+      if (!saveFailed && !IS_DESKTOP && sent?.payload === payloadRef.current && sent.keepalive) return;
       e.preventDefault();
       e.returnValue = '';
     };
@@ -3382,38 +3388,39 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // sync was written on top of the rev this tab holds (prevRev): else another
   // writer saved in between, and adopting the new rev without that write would
   // let the next autosave revert it. Then the whole blob is reloaded instead.
-  // The rows are merged into the list as it is after any wait, read from a ref:
-  // a row deleted or edited meanwhile stays so, and a row deleted here but not
-  // yet saved does not come back from the sync result.
+  // The rows are merged into the list as it is after any wait, read from a ref.
+  // A row this tab has not changed since the server's copy it last saw takes the
+  // synced version; a row changed here (even an edit not saved yet) keeps the
+  // change; a row the server had but this tab no longer has stays deleted.
   const bankSyncLatest = useRef({ dailyTransactions, deletedBankIds, setDailyTransactionsTracked });
   useEffect(() => { bankSyncLatest.current = { dailyTransactions, deletedBankIds, setDailyTransactionsTracked }; });
   const applyBankSync = useCallback(async (txs: DailyTransaction[], rev?: number, prevRev?: number) => {
     // Demo data is on screen: leave it. Demo exit picks up the synced rows.
     if (demoModeRef.current) return;
-    const before = new Map(bankSyncLatest.current.dailyTransactions.map((t) => [t.id, t]));
-    holdSaves.current = true;
     let applied = false;
-    try {
+    const apply = (async () => {
       // A save in flight may be the write the sync went on top of: get its rev first.
       while (inFlight.current) await inFlight.current.done;
-      if (typeof rev === 'number' && Number.isFinite(rev) && prevRev === revRef.current) {
-        // No save of ours landed after this rev, so none is unanswered any more.
-        unanswered.current = [];
-        revRef.current = rev;
-        const { dailyTransactions: current, deletedBankIds: deletedIds, setDailyTransactionsTracked: setTracked } = bankSyncLatest.current;
-        const deleted = new Set(deletedIds);
-        const synced = new Map(txs.map((t) => [t.id, t]));
-        const have = new Set(current.map((t) => t.id));
-        // A row unchanged since the sync started takes the synced version; one
-        // edited meanwhile keeps the edit. New rows are those this tab never had.
-        const kept = current.map((t) => (before.get(t.id) === t ? synced.get(t.id) ?? t : t));
-        const added = txs.filter((t) => !have.has(t.id) && !before.has(t.id) && !deleted.has(t.id));
-        setTracked(evictSupersededPending(dedupeBankTransactions([...kept, ...added])));
-        applied = true;
-      }
-    } finally {
-      holdSaves.current = false;
-    }
+      if (typeof rev !== 'number' || !Number.isFinite(rev) || prevRev !== revRef.current) return;
+      // No save of ours landed after this rev, so none is unanswered any more.
+      unanswered.current = [];
+      revRef.current = rev;
+      const { dailyTransactions: current, deletedBankIds: deletedIds, setDailyTransactionsTracked: setTracked } = bankSyncLatest.current;
+      const known = new Map<string, string>();
+      try {
+        const last = lastSyncedRef.current ? JSON.parse(lastSyncedRef.current) as Partial<ExportPayload> : null;
+        for (const t of last?.dailyTransactions ?? []) known.set(t.id, stableStringify(t));
+      } catch { /* no server copy to compare with: keep every local row */ }
+      const deleted = new Set(deletedIds);
+      const synced = new Map(txs.map((t) => [t.id, t]));
+      const have = new Set(current.map((t) => t.id));
+      const kept = current.map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+      const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
+      setTracked(evictSupersededPending(dedupeBankTransactions([...kept, ...added])));
+      applied = true;
+    })();
+    syncWait.current = apply;
+    try { await apply; } finally { if (syncWait.current === apply) syncWait.current = null; }
     if (applied) {
       // Edits held during the wait go out on the new rev, after the merged rows render.
       if (saveTimer.current) clearTimeout(saveTimer.current);

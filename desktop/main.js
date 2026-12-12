@@ -14,6 +14,7 @@ const {
   findUpdate, homebrewPrefix, LATEST_PAGE, BREW_UPGRADE, BREW_REINSTALL, ARM_BREW_PREFIX,
 } = require('./update');
 const { SCHEME, callbackPath, findDeepLink } = require('./deepLink');
+const { settlePage, createCloseGuard } = require('./closeGuard');
 
 const SERVER_ENTRY = path.join(__dirname, 'server', 'index.js');
 const DATA_DIR = path.join(app.getPath('userData'), 'data');
@@ -38,8 +39,13 @@ let serverProcess = null;
 let mainWindow = null;
 let origin = null;
 let serverReady = false;
-let quitting = false;
 let failed = false;
+// Holds the first window close (and so a quit) until the page has saved.
+const closeGuard = createCloseGuard({
+  settle: () => (mainWindow && !mainWindow.isDestroyed() && serverReady ? settlePage(mainWindow.webContents) : Promise.resolve()),
+  closeWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close(); },
+  quitApp: () => app.quit(),
+});
 // A bank return that arrived before the server was up (it can start the app).
 let pendingCallback = null;
 
@@ -48,7 +54,7 @@ let pendingCallback = null;
 function fatal(message) {
   // The window is up during startup, so quitting then is ordinary. It kills the
   // server, which the readiness wait must not report as a failure to start.
-  if (failed || quitting) return;
+  if (failed || closeGuard.quitting) return;
   failed = true;
   if (serverProcess) serverProcess.kill();
   dialog.showErrorBox('Headroom could not start', message);
@@ -94,7 +100,7 @@ function startServer(port) {
   serverProcess.stderr.on('data', (chunk) => process.stderr.write(`[server] ${chunk}`));
   serverProcess.on('exit', (code) => {
     serverProcess = null;
-    if (!quitting) fatal(`The Headroom server stopped unexpectedly (exit code ${code}).`);
+    if (!closeGuard.quitting) fatal(`The Headroom server stopped unexpectedly (exit code ${code}).`);
   });
 }
 
@@ -149,7 +155,11 @@ function createWindow() {
       cancelId: 1,
     });
     if (choice === 0) event.preventDefault();
+    // Stay: the close or quit is off, so a later server crash must report again.
+    else closeGuard.stay();
   });
+  closeGuard.reset();
+  mainWindow.on('close', (event) => closeGuard.onClose(event));
   mainWindow.on('closed', () => { mainWindow = null; });
   // At launch the window is up before the server is, and start() moves it on.
   mainWindow.loadURL(serverReady ? origin : SPLASH);
@@ -327,7 +337,7 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   if (!mainWindow && origin) createWindow();
 });
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', () => closeGuard.beforeQuit());
 app.on('will-quit', () => {
   if (serverProcess) serverProcess.kill();
 });
