@@ -58,11 +58,15 @@ test('a notified rate shows as upcoming until its month, then is the rate', asyn
   const upcoming = seedBlob();
   upcoming.homeowner = { ...upcoming.homeowner, rente: 4.11, notifiedRate: 6.37, notifiedRateFrom: '2099-01' };
   await putBlob(request, upcoming);
+  const before = (await getBlob(request)).rev;
   await page.goto('/bolig');
   const card = currentLoanCard(page);
   await expect(card).toContainText('Varslet nominell rente');
   await expect(card).toContainText('4.11%');
   await expect(card).toContainText('6.37%');
+  // Let the page's own load-time save land before writing behind it, or its
+  // flush on reload goes out on the old rev and gets a (logged) 409.
+  await expect.poll(async () => (await getBlob(request)).rev).toBeGreaterThan(before);
 
   const due = seedBlob();
   due.homeowner = { ...due.homeowner, rente: 4.11, notifiedRate: 6.37, notifiedRateFrom: '2020-01' };

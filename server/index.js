@@ -693,8 +693,9 @@ app.post('/api/data', (req, res) => {
   if (!isValidFinancePayload(req.body)) {
     return res.status(400).json({ error: 'invalid finance payload' });
   }
-  // The pagehide beacon flush can't set headers, so it carries the rev it last
-  // saw as `_rev` in the body. Pull it out (and strip it, so it never persists
+  // The pagehide beacon flush of older client builds (a PWA can still run one
+  // from its cache) can't set headers, so it carries the rev it last saw as
+  // `_rev` in the body. Pull it out (and strip it, so it never persists
   // into the stored blob) before the concurrency check below.
   const bodyRev = req.body._rev;
   delete req.body._rev;
@@ -1438,8 +1439,10 @@ async function runBankSyncUnlocked() {
       merged, new Set(merged.filter((tx) => !existingIds.has(tx.id)).map((tx) => tx.id)), blob.outlayRules, blob.transferRules,
     );
     // Bump rev so *other* open tabs see the change and refetch the freshly-synced
-    // rows. The caller returns the new rev so the tab that triggered the sync can
-    // adopt it and not treat its own sync as a conflicting external change.
+    // rows. The caller returns the new rev and the rev it was written on top of
+    // (prevRev): the tab that triggered the sync adopts the new rev only when it
+    // already holds prevRev, else it reloads the whole blob, so it can't save its
+    // stale copy over a write it never saw.
     // Nothing new: keep the rev and skip the write, so idle syncs don't fill the
     // revision history and push real restore points out.
     const nextJson = JSON.stringify(blob);
@@ -1452,7 +1455,7 @@ async function runBankSyncUnlocked() {
     // Settings sync-history can list *what* was pulled in, not just how many.
     const items = blob.dailyTransactions.filter((tx) => !existingIds.has(tx.id));
     bank.recordSync({ ok: true, added, fetched: mapped.length, total, items, synced });
-    return { added, fetched: mapped.length, total, dailyTransactions: blob.dailyTransactions, rev };
+    return { added, fetched: mapped.length, total, dailyTransactions: blob.dailyTransactions, rev, prevRev: stored.rev };
   } catch (err) {
     // Log the failed attempt too, so a silent (cron or manual) failure is visible
     // in-app — except a missing blob, which just means the app isn't set up yet.
@@ -1480,7 +1483,7 @@ app.post('/api/bank/sync', requireAppHeader, async (_req, res) => {
   try {
     const r = await runBankSync();
     res.set('X-Data-Rev', String(r.rev));
-    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, dailyTransactions: r.dailyTransactions, rev: r.rev });
+    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, dailyTransactions: r.dailyTransactions, rev: r.rev, prevRev: r.prevRev });
   } catch (err) {
     if (err.noBlob) return res.status(409).json({ error: err.message });
     if (err.needsRelink) return res.status(409).json({ error: err.message, needsRelink: true });
