@@ -37,7 +37,8 @@ export function AuthSettings() {
     const r = await setAuthConfig(false);
     setBusy(false);
     if (r.ok) reset();
-    else setError(t.auth.saveError);
+    // Server text from POST /api/auth/config (server/index.js, AUTH_OFF_HOST_ERROR).
+    else setError(r.error === 'cannot turn the password off from a host name that is not in ALLOWED_HOSTS' ? t.auth.offNeedsAllowedHost : t.auth.saveError);
   };
 
   return (

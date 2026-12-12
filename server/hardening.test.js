@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,6 +84,19 @@ describe('sessions', () => {
     expect((await asUser()).status).toBe(401);
   });
 
+  it('keeps only an HMAC of AUTH_PASSWORD in the database, keyed by a file outside it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await boot({ AUTH_PASSWORD: 'one' });
+    const keyPath = path.join(dataDir, 'auth-fingerprint.key');
+    expect(fs.statSync(keyPath).mode & 0o777).toBe(0o600);
+    const Database = require('better-sqlite3');
+    const db = new Database(path.join(dataDir, 'database.sqlite'), { readonly: true });
+    const row = db.prepare("SELECT salt, hash FROM auth_config WHERE id = 'env'").get();
+    db.close();
+    expect(row.salt).toBeNull();
+    expect(row.hash).toBe(crypto.createHmac('sha256', fs.readFileSync(keyPath, 'utf8')).update('one').digest('hex'));
+  });
+
   it('a cookie with a bad escape next to a valid session does not fail the request', async () => {
     await boot({ AUTH_PASSWORD: 'pw' });
     const cookie = cookieOf(await postJson('/api/auth/login', { password: 'pw' }));
@@ -119,9 +133,9 @@ describe('Host check (DNS rebinding)', () => {
     for (const host of ['localhost:8080', '127.0.0.1:3001', '[::1]:3001', '192.168.1.5', '[fd00::1]:8080']) {
       expect(await status(host), host).toBe(200);
     }
-    const res = await request('GET', '/api/config', { headers: { Host: 'evil.test' } });
+    const res = await request('GET', '/api/config', { headers: { Host: 'evil.test:8080' } });
     expect(res.status).toBe(421);
-    expect(res.text).toContain('ALLOWED_HOSTS');
+    expect(JSON.parse(res.text).error).toContain('the password is off and ALLOWED_HOSTS is unset: set ALLOWED_HOSTS=evil.test on the server');
     expect(await status('localhost.evil.test')).toBe(421);
   });
 
@@ -135,6 +149,27 @@ describe('Host check (DNS rebinding)', () => {
   it('with the password on and ALLOWED_HOSTS unset, any name still reaches the app', async () => {
     await boot({ AUTH_PASSWORD: 'pw' });
     expect(await status('finance.example.com')).toBe(200); // /api/config is public
+  });
+
+  it('refuses to turn the password off from a host name that would then get 421', async () => {
+    await boot();
+    const cookie = cookieOf(await postJson('/api/auth/config', { enabled: true, password: 'pw-1234' }));
+    const asUser = { Cookie: `hr_session=${cookie}` };
+    const off = await postJson('/api/auth/config', { enabled: false }, { ...asUser, Host: 'finance.example.com' });
+    expect(off.status).toBe(409);
+    expect(JSON.parse(off.text).error).toBe('cannot turn the password off from a host name that is not in ALLOWED_HOSTS');
+    // Still on, so the host name still reaches the app.
+    expect(await status('finance.example.com')).toBe(200);
+    expect((await request('GET', '/api/auth/status', { headers: asUser })).text).toContain('"authEnabled":true');
+    // From a loopback name it is allowed.
+    expect((await postJson('/api/auth/config', { enabled: false }, asUser)).status).toBe(200);
+  });
+
+  it('allows turning the password off from a host name in ALLOWED_HOSTS', async () => {
+    await boot({ ALLOWED_HOSTS: 'finance.example.com' });
+    const cookie = cookieOf(await postJson('/api/auth/config', { enabled: true, password: 'pw-1234' }));
+    const off = await postJson('/api/auth/config', { enabled: false }, { Cookie: `hr_session=${cookie}`, Host: 'finance.example.com' });
+    expect(off.status).toBe(200);
   });
 
   it('a demo instance without ALLOWED_HOSTS serves any name', async () => {
@@ -160,5 +195,29 @@ describe('login rate limit', () => {
     for (let i = 0; i < 30; i++) expect((await login('203.0.113.1')).status).toBe(401);
     expect((await login('203.0.113.1')).status).toBe(429);
     expect((await login('203.0.113.2')).status).toBe(401);
+  });
+
+  it('logins refused per IP do not count against the global backstop', async () => {
+    await boot({ AUTH_PASSWORD: 'pw', TRUST_PROXY: 'loopback' });
+    const login = (ip) => postJson('/api/auth/login', { password: 'wrong' }, { 'X-Forwarded-For': ip });
+    for (let i = 0; i < 301; i++) await login('203.0.113.1');
+    expect((await login('203.0.113.1')).status).toBe(429);
+    expect((await login('203.0.113.2')).status).toBe(401);
+  });
+});
+
+describe('TRUST_PROXY', () => {
+  it('a bad value outside demo mode logs a warning and does not stop the start', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const value of ['true', '0', '11']) {
+      await boot({ TRUST_PROXY: value });
+      expect((await request('GET', '/api/config')).status).toBe(200);
+    }
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('[proxy] TRUST_PROXY ignored'))).toHaveLength(3);
+  });
+
+  it('a bad value still stops a demo instance', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await expect(boot({ DEMO_MODE: '1', TRUST_PROXY: '0' })).rejects.toThrow(/1-10/);
   });
 });

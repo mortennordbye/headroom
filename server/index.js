@@ -4,6 +4,7 @@ const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const Database = require('better-sqlite3');
 const path = require('path');
 const net = require('net');
+const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const { fetchCpi, withYoy } = require('./ssb');
@@ -17,7 +18,7 @@ const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
 const { createBankSyncController, singleFlight } = require('./bankSync');
-const { resolveAuth, hashPassword, verifyPassword, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
+const { resolveAuth, hashPassword, safeEqual, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
 const { isDemoMode, makeDemoGate, parseTrustProxy } = require('./demo');
 const { isWindowComplete, osloMonthKey } = require('./cpiWindow');
 const { changedKeys, revertChange } = require('./revert');
@@ -43,8 +44,16 @@ const app = express();
 // the hops/addresses to trust for X-Forwarded-For, so the per-IP rate limits see
 // the real client. Unset, forwarded headers are ignored.
 // Never `true`: that would let any client pick its own rate-limit key.
-const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY);
-if (TRUST_PROXY !== undefined) app.set('trust proxy', TRUST_PROXY);
+// A bad value stops a demo instance (as before). Elsewhere TRUST_PROXY used to
+// be ignored, so a bad value there only logs a warning and the app runs without
+// trusting any proxy, instead of failing every start after an upgrade.
+try {
+  const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY);
+  if (TRUST_PROXY !== undefined) app.set('trust proxy', TRUST_PROXY);
+} catch (err) {
+  if (DEMO_MODE) throw err;
+  console.warn('[proxy] TRUST_PROXY ignored (%s): forwarded headers are not trusted', err.message);
+}
 
 // Security headers. CSP is tailored to what the app actually loads: same-origin
 // scripts/assets, inline styles (Tailwind v4 + Recharts inject them), and Google
@@ -86,16 +95,26 @@ const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
   .split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
 const isLoopbackOrIp = (host) =>
   host === 'localhost' || net.isIP(host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host) !== 0;
-app.use((req, res, next) => {
-  // The raw Host header, not req.hostname: with `trust proxy` set req.hostname
-  // comes from X-Forwarded-Host, which a client can spoof past this guard.
-  // Port stripped the way Express does it, IPv6-literal safe.
+// The raw Host header, not req.hostname: with `trust proxy` set req.hostname
+// comes from X-Forwarded-Host, which a client can spoof past this guard.
+// Port stripped the way Express does it, IPv6-literal safe.
+function requestHost(req) {
   const raw = req.headers.host || '';
   const portAt = raw.indexOf(':', raw[0] === '[' ? raw.indexOf(']') + 1 : 0);
-  const host = (portAt === -1 ? raw : raw.slice(0, portAt)).toLowerCase();
-  if (!host || isLoopbackOrIp(host) || ALLOWED_HOSTS.includes(host)) return next();
-  if (ALLOWED_HOSTS.length === 0 && (DEMO_MODE || currentAuth().enabled)) return next();
-  res.status(421).json({ error: 'host not allowed: add this host name to ALLOWED_HOSTS' });
+  return (portAt === -1 ? raw : raw.slice(0, portAt)).toLowerCase();
+}
+// Whether this host is served with the password off.
+const hostServedWithoutPassword = (host) =>
+  !host || isLoopbackOrIp(host) || ALLOWED_HOSTS.includes(host) || (ALLOWED_HOSTS.length === 0 && DEMO_MODE);
+app.use((req, res, next) => {
+  const host = requestHost(req);
+  if (hostServedWithoutPassword(host)) return next();
+  if (ALLOWED_HOSTS.length === 0 && currentAuth().enabled) return next();
+  res.status(421).json({
+    error: ALLOWED_HOSTS.length === 0
+      ? `host name "${host}" is not served while the password is off and ALLOWED_HOSTS is unset: set ALLOWED_HOSTS=${host} on the server and restart it`
+      : `host name "${host}" is not in ALLOWED_HOSTS: add it on the server and restart it`,
+  });
 });
 
 // The whole dataset is a single JSON blob that grows as transactions/snapshots
@@ -246,16 +265,24 @@ const sessClearStmt = db.prepare('DELETE FROM auth_sessions');
 const sessPruneStmt = db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?');
 sessPruneStmt.run(Date.now()); // drop anything already expired on boot
 
-// Sessions made under one AUTH_PASSWORD must not outlive it. A scrypt hash of the
-// env password in effect is kept in auth_config (row 'env'); when the env
-// password is new, changed or removed since the last start, every session ends.
+// Sessions made under one AUTH_PASSWORD must not outlive it. auth_config row
+// 'env' keeps HMAC-SHA256(env password) under a random key in its own file in
+// DATA_DIR. The backups copy only the database, so a backup alone gives nothing
+// to guess the password against offline. When the env password is new, changed
+// or removed since the last start (or the key file is gone), every session ends.
 {
   const envPw = process.env.AUTH_PASSWORD;
   const seen = authGetStmt.get('env');
-  const same = envPw ? !!seen && verifyPassword(envPw, seen.salt, seen.hash) : !seen;
+  let fingerprint = null;
+  if (envPw) {
+    const keyPath = path.join(DATA_DIR, 'auth-fingerprint.key');
+    if (!fs.existsSync(keyPath)) fs.writeFileSync(keyPath, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+    fingerprint = crypto.createHmac('sha256', fs.readFileSync(keyPath, 'utf8')).update(envPw).digest('hex');
+  }
+  const same = fingerprint ? !!seen && safeEqual(seen.hash || '', fingerprint) : !seen;
   if (!same) {
     sessClearStmt.run();
-    if (envPw) authWriteStmt.run({ id: 'env', enabled: 1, ...hashPassword(envPw) });
+    if (fingerprint) authWriteStmt.run({ id: 'env', enabled: 1, salt: null, hash: fingerprint });
     else db.prepare('DELETE FROM auth_config WHERE id = ?').run('env');
     console.log('[auth] AUTH_PASSWORD is new, changed or removed since the last start: all sessions ended');
   }
@@ -284,7 +311,9 @@ const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 2000, keyGenerat
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, keyGenerator: ipKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
 const authBackstopLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, keyGenerator: globalKey, standardHeaders: false, legacyHeaders: false, validate: false });
 app.use('/api/', apiLimiter);
-app.use(['/api/auth/login', '/api/auth/config'], authBackstopLimiter, authLimiter);
+// Per IP first: a request refused there never counts against the backstop, so
+// one address cannot use up the backstop for everyone.
+app.use(['/api/auth/login', '/api/auth/config'], authLimiter, authBackstopLimiter);
 
 const sessionToken = (req) => parseCookies(req.headers.cookie)[SESSION_COOKIE];
 // Set Secure only when the request actually arrived over TLS (the app itself is
@@ -340,6 +369,8 @@ app.post('/api/auth/logout', (req, res) => {
 // Enable/disable + set the app-level password. Refused when env-forced. Reachable
 // unauthenticated only while auth is off (the gate lets it through to bootstrap);
 // once on, it needs a valid session like any other protected route.
+// Fixed text: the Access card matches it to show its own translated message.
+const AUTH_OFF_HOST_ERROR = 'cannot turn the password off from a host name that is not in ALLOWED_HOSTS';
 app.post('/api/auth/config', (req, res) => {
   if (process.env.AUTH_PASSWORD) return res.status(409).json({ error: 'auth is managed by server environment' });
   const { enabled, password } = req.body || {};
@@ -353,6 +384,11 @@ app.post('/api/auth/config', (req, res) => {
     const token = sessions.create();
     res.setHeader('Set-Cookie', serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_MS / 1000, secure: cookieSecure(req) }));
   } else {
+    // With the password off, this host name would get 421 from then on, and the
+    // app could not be reached here to turn it back on.
+    if (!hostServedWithoutPassword(requestHost(req))) {
+      return res.status(409).json({ error: AUTH_OFF_HOST_ERROR });
+    }
     authWriteStmt.run({ id: 'auth', enabled: 0, salt: null, hash: null });
     sessions.clear(); // disabling logs everyone out
     res.setHeader('Set-Cookie', serializeCookie(SESSION_COOKIE, '', { maxAge: 0, secure: cookieSecure(req) }));

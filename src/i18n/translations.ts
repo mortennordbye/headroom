@@ -1352,6 +1352,7 @@ export const translations = {
       enabledNote: 'Passordbeskyttelse er på.',
       logout: 'Logg ut',
       saveError: 'Kunne ikke lagre. Prøv igjen.',
+      offNeedsAllowedHost: 'Passordet kan ikke slås av fra denne adressen. Uten passord svarer serveren bare på localhost, IP-adresser og navnene i ALLOWED_HOSTS. Legg til dette vertsnavnet i ALLOWED_HOSTS på serveren, start den på nytt og prøv igjen.',
     },
     ownership: {
       cardTitle: 'Eierskap og lån',
@@ -4699,6 +4700,7 @@ export const translations = {
       enabledNote: 'Password protection is on.',
       logout: 'Log out',
       saveError: 'Could not save. Try again.',
+      offNeedsAllowedHost: 'The password cannot be turned off from this address. Without a password the server answers only on localhost, IP addresses and the names in ALLOWED_HOSTS. Add this host name to ALLOWED_HOSTS on the server, restart it and try again.',
     },
     ownership: {
       cardTitle: 'Ownership and loan',

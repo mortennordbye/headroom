@@ -295,7 +295,8 @@ Only change the port binding to `0.0.0.0` (all interfaces) if you understand tha
 
 - `localhost`, `127.0.0.1`, `[::1]` and any IP address are always served, on any port.
 - Any other host name is refused with status `421` while the password is off. To use one, add it to `ALLOWED_HOSTS` (see [Configuration](#configuration)), for example `ALLOWED_HOSTS=finance.example.com`.
-- While the [password](#optional-password) is on and `ALLOWED_HOSTS` is not set, every host name is served, so an instance behind a reverse proxy with a password keeps working with no new settings.
+- While the [password](#optional-password) is on and `ALLOWED_HOSTS` is not set, every host name is served, so an instance behind a reverse proxy with a password keeps working with no new settings. Turning the password off from such a host name is refused until that name is in `ALLOWED_HOSTS`, so you can't lock yourself out.
+- **Upgrade note:** an instance reached by a host name with the password off and no `ALLOWED_HOSTS` now gets `421` until you set `ALLOWED_HOSTS` to that name and restart. The `421` answer says which name to add.
 - When `ALLOWED_HOSTS` is set, only the loopback names, IP addresses and the names in the list are served, with or without the password. The desktop app sets it to `127.0.0.1`.
 
 ### Optional password
@@ -311,7 +312,7 @@ Sessions last 90 days (an httpOnly cookie). The database keeps only a hash of ea
 
 Headroom has a full mobile layout and is a **PWA (installable web app)** — you can add it to your phone's home screen and it opens fullscreen with its own icon, just like a native app. There's nothing to install from an app store.
 
-**This only works if your phone can reach the server.** That rules out the laptop-only setup (`localhost` is just the laptop) — you need the **homelab + private tunnel** option from [Security](#security): host it on a home server and connect your phone over **WireGuard** or **Tailscale** first. Then open the app's address (e.g. `http://headroom.local` or the server's IP) on the phone. A host name such as `headroom.local` needs `ALLOWED_HOSTS=headroom.local` (or the password on); the server's IP works as is.
+**This only works if your phone can reach the server.** That rules out the laptop-only setup (`localhost` is just the laptop) — you need the **homelab + private tunnel** option from [Security](#security): host it on a home server and connect your phone over **WireGuard** or **Tailscale** first. Then open the app's address (e.g. `http://headroom.local` or the server's IP) on the phone. A host name such as `headroom.local` needs `ALLOWED_HOSTS=headroom.local` on the server; the server's IP works as is.
 
 **iPhone / iPad (Safari)** — iOS only installs web apps from Safari, not Chrome:
 
