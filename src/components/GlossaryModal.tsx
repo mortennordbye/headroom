@@ -40,6 +40,7 @@ export default function GlossaryModal({ onClose }: { onClose: () => void }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.glossary.searchPlaceholder}
+          aria-label={t.glossary.searchLabel}
           className="w-full pl-9 pr-3 py-2 rounded-[8px] text-[14px] border bg-[var(--bg-2)]"
           style={{ borderColor: 'var(--border)', color: 'var(--text-1)' }}
         />

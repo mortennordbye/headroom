@@ -91,6 +91,8 @@ function App() {
                 <Route path="employer-cost" element={<EmployerCostPage />} />
                 <Route path="year" element={<YearReviewPage />} />
                 <Route path="settings" element={<SettingsPage />} />
+                {/* An unknown path goes to the dashboard instead of a blank page. */}
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
             </Routes>
           </BrowserRouter>

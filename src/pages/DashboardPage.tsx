@@ -1056,7 +1056,7 @@ const DashboardPage: React.FC = () => {
                     <div className="min-w-0">
                       <div className="text-[14px] font-medium truncate">{txDisplayName(tx, labelRules)}</div>
                       <div className="text-[11px] flex items-center gap-2" style={{ color: 'var(--text-3)' }}>
-                        {format(date, 'EEEE, dd MMM')}
+                        {format(date, 'EEEE, dd MMM', { locale: dateLocale })}
                         <AccountBadge tx={tx} size="xs" />
                       </div>
                     </div>

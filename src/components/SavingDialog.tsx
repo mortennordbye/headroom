@@ -196,8 +196,8 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       <p className="text-[12px] text-[var(--text-3)] mt-1 mb-1">{t.savingDialog.subtitle}</p>
       <div className="space-y-4 max-h-[64vh] overflow-y-auto -mx-1 px-1 pt-3">
         <div>
-          <label className={lbl}>{t.savingDialog.nameLabel}</label>
-          <input className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.savingDialog.namePlaceholder} />
+          <label htmlFor="saving-name" className={lbl}>{t.savingDialog.nameLabel}</label>
+          <input id="saving-name" className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.savingDialog.namePlaceholder} />
         </div>
 
         <div>
@@ -246,9 +246,10 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
         </div>
 
         <div>
-          <label className={lbl}>{t.savingDialog.destinationLabel}</label>
+          <label htmlFor="saving-destination" className={lbl}>{t.savingDialog.destinationLabel}</label>
           <div className="relative">
             <select
+              id="saving-destination"
               className={`${input} appearance-none cursor-pointer pr-9`}
               value={target}
               onChange={e => chooseTarget(e.target.value)}

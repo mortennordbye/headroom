@@ -89,7 +89,7 @@ function useResidenceEditor() {
 
   const openEditor = (existing?: Residence) => {
     const fields: ModalField[] = [
-      { key: 'address', label: lp.propertyAddress, type: 'text', value: existing?.address ?? '', placeholder: 'Storgata 1, Oslo', hint: lp.propertyAddressHint },
+      { key: 'address', label: lp.propertyAddress, type: 'text', value: existing?.address ?? '', placeholder: lp.propertyAddressPlaceholder, hint: lp.propertyAddressHint },
       { key: 'dwellingType', label: lp.propertyDwellingType, type: 'select', value: existing?.dwellingType ?? 'leilighet', options: dwellingOptions },
       { key: 'propertyType', label: lp.propertyType, type: 'select', value: existing?.propertyType ?? 'selveier', options: typeOptions },
       { key: 'rooms', label: lp.propertyRooms, type: 'number', value: existing?.rooms?.toString() ?? '', placeholder: '3' },

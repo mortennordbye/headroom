@@ -53,7 +53,7 @@ export function CategoryBudgets() {
             const Icon = CATEGORY_ICONS[c.key];
             return (
               <label key={c.key} className="flex items-center gap-3 text-[13px]">
-                <span className="w-5 h-5 rounded-[5px] grid place-items-center shrink-0" style={{ background: c.color, color: '#fff' }}>
+                <span className="w-5 h-5 rounded-[5px] grid place-items-center shrink-0" style={{ background: c.color, color: 'var(--on-fill)' }}>
                   <Icon size={12} />
                 </span>
                 <span className="flex-1 text-[var(--text-1)]">{label(c.key)}</span>
@@ -86,7 +86,7 @@ export function CategoryBudgets() {
               <div key={p.category} className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[12.5px] gap-2">
                   <span className="flex items-center gap-2 text-[var(--text-1)] min-w-0">
-                    <span className="w-5 h-5 rounded-[5px] grid place-items-center shrink-0" style={{ background: meta.color, color: '#fff' }}>
+                    <span className="w-5 h-5 rounded-[5px] grid place-items-center shrink-0" style={{ background: meta.color, color: 'var(--on-fill)' }}>
                       <Icon size={12} />
                     </span>
                     <span className="truncate">{label(p.category)}</span>

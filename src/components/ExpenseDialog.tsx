@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown, Minus, ArrowLeft, Info } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { useFinance, type FixedExpense, type ExpenseType, type ExpenseDestinationKind } from '../context/FinanceContext';
@@ -37,6 +37,7 @@ const input = 'w-full bg-[var(--bg-raised)] border border-[var(--border)] rounde
 
 export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const { t, debts, housingMode, assets, formatCurrency, fixedExpenses } = useFinance();
+  const uid = useId();
   // With a joint mortgage the amount may be the whole instalment (paid from a
   // joint account) or only the user's share of it; the rule engine grosses a
   // share up by the debt share so the loan is paid down by the whole instalment.
@@ -118,7 +119,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
           : 'border-[var(--border)] bg-[var(--bg-raised)] hover:border-[var(--border-strong)]'}`}
       >
         <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--forest)]' : 'text-[var(--text-2)]'}`}
-          style={{ background: on ? 'color-mix(in srgb, var(--forest) 22%, transparent)' : 'rgba(255,255,255,.05)' }}>
+          style={{ background: on ? 'color-mix(in srgb, var(--forest) 22%, transparent)' : 'var(--surface-4)' }}>
           <Icon size={16} />
         </span>
         <span className="block text-[12.5px] font-semibold text-[var(--text-1)]">{title}</span>
@@ -147,8 +148,8 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
       <div className="space-y-4 max-h-[64vh] overflow-y-auto -mx-1 px-1 pt-3">
         {/* essentials */}
         <div>
-          <label className={lbl}>{t.newExpenseName.replace(':', '')}</label>
-          <input className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.budgetPage.expenseNamePlaceholder} />
+          <label htmlFor={`${uid}-name`} className={lbl}>{t.newExpenseName.replace(':', '')}</label>
+          <input id={`${uid}-name`} className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.budgetPage.expenseNamePlaceholder} />
         </div>
         <div>
           <label className={lbl}>{t.expenseDialog.amountLabel}</label>
@@ -278,9 +279,9 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
           {advOpen && (
             <div className="space-y-4 pb-1">
               <div>
-                <label className={lbl}>{t.trackCategoryLabel.replace(':', '')}</label>
+                <label htmlFor={`${uid}-category`} className={lbl}>{t.trackCategoryLabel.replace(':', '')}</label>
                 <div className="relative">
-                  <select className={selectCls} value={category} onChange={e => setCategory(e.target.value)}>
+                  <select id={`${uid}-category`} className={selectCls} value={category} onChange={e => setCategory(e.target.value)}>
                     {catOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                   <ChevronDown size={15} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
@@ -288,8 +289,8 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                 <p className="text-[11px] text-[var(--text-3)] mt-1.5 leading-snug">{t.trackCategoryHint}</p>
               </div>
               <div>
-                <label className={lbl}>{t.budgetPage.matchPatternLabel}</label>
-                <input className={input} value={match} onChange={e => setMatch(e.target.value)} placeholder={t.budgetPage.matchPatternPlaceholder} />
+                <label htmlFor={`${uid}-match`} className={lbl}>{t.budgetPage.matchPatternLabel}</label>
+                <input id={`${uid}-match`} className={input} value={match} onChange={e => setMatch(e.target.value)} placeholder={t.budgetPage.matchPatternPlaceholder} />
                 <p className="text-[11px] text-[var(--text-3)] mt-1.5 leading-snug">{t.budgetPage.matchPatternHint}</p>
               </div>
               {isEnvelope && (
