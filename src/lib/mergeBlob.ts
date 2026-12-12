@@ -206,5 +206,25 @@ export function mergeBlob<T extends object>(base: T, mine: T, server: T): { merg
       ?? mergeValue(vb, vm, vs, conflict);
     if (v !== ABSENT) merged[key] = v;
   }
+  dropKeptRowTombstones(merged, s);
   return { merged: merged as T, conflicts };
+}
+
+/**
+ * A bank row deleted here and changed on the server is kept (the server wins),
+ * so my tombstone for it must go too: a row and its tombstone together would
+ * hide it or drop it at the next sync. Tombstones the server has stay.
+ */
+function dropKeptRowTombstones(merged: Record<string, unknown>, server: Record<string, unknown>) {
+  const rows = byId(merged.dailyTransactions);
+  if (!rows) return;
+  const serverIds = new Set(Array.isArray(server.deletedBankIds) ? server.deletedBankIds : []);
+  const serverTombs = byId(server.deletedBankTombstones) ?? new Map();
+  const mineOnly = (id: unknown) => rows.has(id as Id) && !serverIds.has(id) && !serverTombs.has(id);
+  if (Array.isArray(merged.deletedBankIds) && merged.deletedBankIds.some(mineOnly)) {
+    merged.deletedBankIds = merged.deletedBankIds.filter((id) => !mineOnly(id));
+  }
+  if (Array.isArray(merged.deletedBankTombstones) && merged.deletedBankTombstones.some((t) => mineOnly((t as { id?: unknown })?.id))) {
+    merged.deletedBankTombstones = merged.deletedBankTombstones.filter((t) => !mineOnly((t as { id?: unknown })?.id));
+  }
 }

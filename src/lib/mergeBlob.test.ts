@@ -278,6 +278,28 @@ describe('mergeBlob: linked keys across pages', () => {
   });
 });
 
+describe('mergeBlob: bank rows and their tombstones', () => {
+  const tx = (id: string, category = 'food') => ({ id, amount: -100, category });
+  const tomb = (id: string) => ({ id, date: '2026-12-01', amount: -100, description: 'x' });
+
+  it('a row deleted here and changed on the server is kept, without my tombstone', () => {
+    const base = { dailyTransactions: [tx('eb-1'), tx('eb-2')], deletedBankIds: ['eb-0'], deletedBankTombstones: [tomb('eb-0')] };
+    const mine = { dailyTransactions: [tx('eb-2')], deletedBankIds: ['eb-0', 'eb-1'], deletedBankTombstones: [tomb('eb-0'), tomb('eb-1')] };
+    const server = { dailyTransactions: [tx('eb-1', 'travel'), tx('eb-2')], deletedBankIds: ['eb-0', 'eb-9'], deletedBankTombstones: [tomb('eb-0')] };
+    expect(merge(base, mine, server)).toEqual({
+      merged: { dailyTransactions: [tx('eb-1', 'travel'), tx('eb-2')], deletedBankIds: ['eb-0', 'eb-9'], deletedBankTombstones: [tomb('eb-0')] },
+      conflicts: ['dailyTransactions'],
+    });
+  });
+
+  it('keeps a tombstone the server has for a row that is there', () => {
+    const base = { dailyTransactions: [tx('eb-1')], deletedBankIds: [] as string[] };
+    const mine = { dailyTransactions: [tx('eb-1'), tx('m')], deletedBankIds: [] };
+    const server = { dailyTransactions: [tx('eb-1')], deletedBankIds: ['eb-1'] };
+    expect(merge(base, mine, server).merged.deletedBankIds).toEqual(['eb-1']);
+  });
+});
+
 describe('mergeBlob: safety', () => {
   it('does not change its inputs', () => {
     const base = { a: 1, o: { x: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] };
