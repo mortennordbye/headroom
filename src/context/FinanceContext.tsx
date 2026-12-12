@@ -84,6 +84,7 @@ import {
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
+import { isAppReload, reloadApp } from '../lib/appReload';
 
 // --- Types ---
 
@@ -1396,6 +1397,14 @@ const FinanceDerivedContext = createContext<FinanceDerivedContextType | undefine
 const REV_CHECK_MS = 5 * 60_000;
 // The browser's cap on a keepalive request body (fetch spec: 64 KiB in flight).
 const KEEPALIVE_MAX_BYTES = 64 * 1024;
+// A save with no answer by then counts as failed (banner + retry), so a request
+// stalled by sleep or a network change can't hold up every later save.
+const SAVE_TIMEOUT_MS = 30_000;
+
+/** A random id for X-Save-Id. getRandomValues also works over plain http on a LAN. */
+function newSaveId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Language>('nb');
@@ -1797,14 +1806,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const r = await fetch('/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
       });
-      if (r.ok) { window.location.reload(); return true; }
+      if (r.ok) { reloadApp(); return true; }
       return false;
     } catch { return false; }
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
-    window.location.reload();
+    reloadApp();
   }, []);
 
   const setAuthConfig = useCallback(async (enabled: boolean, password?: string): Promise<{ ok: boolean; error?: string }> => {
@@ -1949,9 +1958,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // picker would otherwise fire dozens of full-state POSTs), and at most one save
   // is in flight: an edit made meanwhile waits for it and then goes out on top of
   // the rev it returned (an aborted save may still commit on the server, and the
-  // tab would then reject its own write as stale). Failures surface a banner +
-  // retry with backoff, and pending changes are flushed on tab hide/close so
-  // nothing is silently lost.
+  // tab would then reject its own write as stale). Each save times out, so a
+  // stalled request can't stop autosave. Failures surface a banner + retry with
+  // backoff, and pending changes are flushed on tab hide/close so nothing is
+  // silently lost.
   const payloadRef = useRef<ExportPayload | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveInFlight = useRef<Promise<void> | null>(null);
@@ -1959,6 +1969,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Set while the page is hidden or closing: the save then asks for keepalive
   // (when the body allows it) so it can outlive the page.
   const pageLeaving = useRef(false);
+  // Bytes of keepalive bodies in flight: the browser allows 64 KiB in all.
+  const keepaliveBytes = useRef(0);
+  // Each save carries an id (X-Save-Id). The newest save sent whose answer has
+  // not come back (in flight, timed out, or the network dropped) may still have
+  // committed, so the next save names it (X-After-Save): the server also accepts
+  // that save when this one is the only write since the rev it is based on.
+  const unconfirmedSave = useRef<string | null>(null);
+  // The newest save sent: its id, payload, and whether it can outlive the page.
+  const lastSentSave = useRef<{ id: string; payload: ExportPayload; keepalive: boolean } | null>(null);
   const saveDirty = useRef(false);
   const saveRetries = useRef(0);
   // Lets the backoff retry re-invoke the latest doSave without the callback
@@ -1979,17 +1998,35 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       saveSourceRef.current = 'ui'; // nothing to attribute: don't tag the next edit
       return true;
     }
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json).length;
+    // keepalive lets the request outlive the page, but the browser refuses it
+    // past 64 KiB of keepalive bodies in flight.
+    const keepalive = pageLeaving.current && keepaliveBytes.current + bytes <= KEEPALIVE_MAX_BYTES;
+    const id = newSaveId();
+    const afterSave = unconfirmedSave.current;
+    unconfirmedSave.current = id;
+    lastSentSave.current = { id, payload, keepalive };
+    if (keepalive) keepaliveBytes.current += bytes;
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), SAVE_TIMEOUT_MS);
     try {
-      const json = JSON.stringify(payload);
       const res = await fetch('/api/data', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Data-Rev': String(revRef.current), 'X-Headroom-Source': saveSourceRef.current },
+        headers: {
+          'Content-Type': 'application/json', 'X-Data-Rev': String(revRef.current), 'X-Headroom-Source': saveSourceRef.current,
+          'X-Save-Id': id, ...(afterSave ? { 'X-After-Save': afterSave } : {}),
+        },
         body: json,
-        // keepalive lets the request outlive the page, but the browser refuses
-        // a keepalive body over 64 KiB.
-        keepalive: pageLeaving.current && new TextEncoder().encode(json).length < KEEPALIVE_MAX_BYTES,
+        keepalive,
+        signal: timeout.signal,
       });
+      // An answer: this save's outcome is known.
+      if (unconfirmedSave.current === id) unconfirmedSave.current = null;
       if (res.status === 409) {
+        // A newer save went out after this one (the tab was hidden mid-save)
+        // and already holds this content: its answer decides.
+        if (lastSentSave.current.id !== id) return false;
         // A newer write landed (another tab/device or the bank cron). Adopt the
         // server's version rather than clobber it, and warn the user. Not while
         // demo data is on screen: that would replace it, and the rev adopted here
@@ -2016,10 +2053,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      revRef.current = Number(res.headers.get('X-Data-Rev') ?? revRef.current + 1);
+      const rev = Number(res.headers.get('X-Data-Rev') ?? revRef.current + 1);
+      // Two saves overlap only when the tab is hidden mid-save; keep the newer.
+      if (rev > revRef.current) {
+        revRef.current = rev;
+        lastSyncedRef.current = stable;
+      }
       saveSourceRef.current = 'ui';
-      lastSyncedRef.current = stable;
-      saveDirty.current = false;
+      // Still dirty when an edit came in while this save was out.
+      saveDirty.current = payloadRef.current !== payload;
       saveRetries.current = 0;
       setSaveFailed(false);
       // A real change persisted — flash the "saved" tick briefly.
@@ -2028,6 +2070,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       savedFlashTimer.current = setTimeout(() => setJustSaved(false), 1800);
       return true;
     } catch {
+      // No answer (timeout, network): the save may still have committed, so
+      // unconfirmedSave keeps its id for the retry to name. A newer save is out
+      // when the tab was hidden mid-save: its answer decides.
+      if (lastSentSave.current.id !== id) return false;
       setSaveFailed(true);
       // Exponential backoff, capped at 30s. saveDirty stays true.
       saveRetries.current += 1;
@@ -2035,6 +2081,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => { doSaveRef.current(); }, delay);
       return false;
+    } finally {
+      clearTimeout(timer);
+      if (keepalive) keepaliveBytes.current -= bytes;
     }
   }, [applyPayload]);
 
@@ -2139,6 +2188,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const flush = () => {
       if (!loaded.current || demoMode || !saveDirty.current) return;
       pageLeaving.current = true;
+      const sent = lastSentSave.current;
+      if (saveInFlight.current && !(sent && sent.payload === payloadRef.current && sent.keepalive)) {
+        // The save in flight holds an older payload, or can't outlive the page.
+        // Waiting for it would lose the newest edit at teardown (phones fire no
+        // beforeunload), so send the newest now as well. It names the save in
+        // flight (X-After-Save), so the server takes it whether that one lands
+        // first or not at all, and it still can't overwrite another writer.
+        if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+        saveAgain.current = false;
+        void saveOnce();
+        return;
+      }
       void doSave();
     };
     const onVisibility = () => {
@@ -2146,10 +2207,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       else pageLeaving.current = false;
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      // Warn while any edit is not confirmed saved: the flush may not finish
-      // before the page goes. Start it now, so staying gives it time to land.
-      if (!loaded.current || demoMode || !hasUnsavedEdits()) return;
+      if (!loaded.current || demoMode) return;
       flush();
+      // Ask to stay only when the newest edit can't leave with the page: the
+      // last save failed, or the flush could not go out as keepalive (a body
+      // over 64 KiB). Not for a reload the app starts itself.
+      if (isAppReload() || !hasUnsavedEdits()) return;
+      const sent = lastSentSave.current;
+      if (!saveFailed && sent && sent.payload === payloadRef.current && sent.keepalive) return;
       e.preventDefault();
       e.returnValue = '';
     };
@@ -2161,7 +2226,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [demoMode, doSave, hasUnsavedEdits]);
+  }, [demoMode, doSave, saveOnce, saveFailed, hasUnsavedEdits]);
 
   // Auto-categorize the single ingest chokepoint for bank-synced rows, imports,
   // and legacy backfill (`autoCategorizeRows`: manual labels are never touched).

@@ -1,5 +1,6 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useFinance } from '../context/FinanceContext';
+import { markAppReload, reloadApp } from '../lib/appReload';
 
 /**
  * Surfaces a waiting service worker (registerType: 'prompt'). Clicking Update
@@ -36,8 +37,9 @@ export default function UpdatePrompt() {
   // fire and the built-in reload would hang. Either way the user gets a reload.
   const handleUpdate = () => {
     let done = false;
-    const reload = () => { if (!done) { done = true; window.location.reload(); } };
+    const reload = () => { if (!done) { done = true; reloadApp(); } };
     navigator.serviceWorker?.addEventListener('controllerchange', reload, { once: true });
+    markAppReload(); // updateServiceWorker reloads the page itself
     void updateServiceWorker(true);
     window.setTimeout(reload, 2500);
   };

@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { History, RotateCcw, Undo2 } from 'lucide-react';
 import { useFinanceSettings } from '../context/FinanceContext';
 import { formatBytes } from '../lib/format';
+import { reloadApp } from '../lib/appReload';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -93,7 +94,7 @@ export function RestorePointsCard() {
         throw new Error(rp.undoConflict.replace('{fields}', () => (body.conflicts ?? []).join(', ')));
       }
       if (!res.ok) throw new Error(action === 'undo' ? rp.undoError : rp.restoreError);
-      window.location.reload(); // re-run the initial data-load with the new blob
+      reloadApp(); // re-run the initial data-load with the new blob
     } catch (e) {
       setFailure((e as Error).message);
       setBusyRev(null);

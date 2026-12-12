@@ -135,6 +135,21 @@ function createWindow() {
       shell.openExternal(url);
     }
   });
+  // The page asks to stay (beforeunload) when its newest edit can't be saved
+  // before it goes. Electron would then cancel the close or quit without a word,
+  // so ask here, as a browser does. preventDefault() means: leave anyway.
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      title: 'Unsaved changes',
+      message: 'Your latest changes are not saved yet',
+      detail: 'If you leave now, they may be lost.',
+      buttons: ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (choice === 0) event.preventDefault();
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
   // At launch the window is up before the server is, and start() moves it on.
   mainWindow.loadURL(serverReady ? origin : SPLASH);

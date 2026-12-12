@@ -494,10 +494,21 @@ function appendHistory(rev, content, prevContent, prevRev, meta) {
   }
 }
 
+// The newest write, when it was an app save that sent an X-Save-Id: its id, the
+// rev it wrote and the rev it was based on. Any other write clears it (in
+// writeBlob). Memory only: after a restart a save falls back to the plain rev check.
+let lastAppSave = null;
+const SAVE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const saveIdHeader = (req, name) => {
+  const v = req.get(name);
+  return typeof v === 'string' && SAVE_ID_RE.test(v) ? v : null;
+};
+
 // Persist `content` for `id`, bumping rev from `prevRev`. Returns the new rev.
 // Writes to the primary 'headroom' blob are snapshotted into finance_history,
 // attributed to `meta.source` (ui | mcp | import | bank-sync | auto | restore | undo).
 function writeBlob(id, content, prevRev, meta = { source: 'ui' }) {
+  if (id === 'headroom') lastAppSave = null;
   const prior = id === 'headroom' ? getStmt.get(id) : null;
   const rev = (prevRev ?? 0) + 1;
   writeStmt.run({ id, content, rev });
@@ -725,7 +736,14 @@ app.post('/api/data', (req, res) => {
   // A request carrying neither (a genuinely old client build), or a corrupt
   // stored blob, keeps the last-write-wins path.
   const clientRev = req.get('X-Data-Rev') ?? (typeof bodyRev === 'number' ? String(bodyRev) : null);
-  if (stored && !storedCorrupt && clientRev != null && Number(clientRev) !== stored.rev) {
+  // A save may name an earlier save of its own whose answer it never got
+  // (X-After-Save: timed out, or still in flight when the tab was hidden). When
+  // that save is the only write since the rev this one is based on, its content
+  // is already in this payload, so this is no conflict.
+  const afterSave = saveIdHeader(req, 'X-After-Save');
+  const afterOwnSave = afterSave != null && lastAppSave != null && stored != null
+    && lastAppSave.id === afterSave && lastAppSave.rev === stored.rev && lastAppSave.baseRev === Number(clientRev);
+  if (stored && !storedCorrupt && clientRev != null && Number(clientRev) !== stored.rev && !afterOwnSave) {
     return res.status(409).json({
       error: 'stale revision — data changed elsewhere',
       currentRev: stored.rev,
@@ -751,6 +769,8 @@ app.post('/api/data', (req, res) => {
   }
   const source = CLIENT_SOURCES.has(req.get('X-Headroom-Source')) ? req.get('X-Headroom-Source') : 'ui';
   const rev = writeBlob('headroom', content, stored ? stored.rev : 0, { source, label: cleanLabel(req.get('X-Headroom-Label')) });
+  const saveId = saveIdHeader(req, 'X-Save-Id');
+  if (saveId) lastAppSave = { id: saveId, rev, baseRev: clientRev != null ? Number(clientRev) : null };
   res.set('X-Data-Rev', String(rev));
   res.json({ ok: true, rev });
 });
