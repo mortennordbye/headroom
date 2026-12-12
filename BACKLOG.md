@@ -192,14 +192,12 @@ in git and the CHANGELOG, not here.
 
 - **`typescript` 7 is blocked upstream.** `typescript-eslint` peers `typescript <6.1.0`.
   **Unblock**: a release widening it. **Where**: `package.json`.
-- **Dev-only audit alerts with no usable fix.** minimatch GHSA-g3hv-75wg-m249 is fixed only in
-  11.x, which removes `makeRe` and RegExp entries in `Minimatch.set`; every parent (eslint,
-  typescript-eslint, glob 11 via workbox-build, filelist, app-builder-lib, @electron/asar,
-  dir-compare) still pins 3.x to 10.x, so an override would break lint and the build. glob
-  GHSA-3g3m-2fjr-6pw4 needs glob 14 and workbox-build pins ^11. deepmerge GHSA-gcqx-w48m-w2h4 has no
-  patched release (via @rollup/plugin-node-resolve). All are build or lint tooling, never shipped.
-  **Unblock**: parent releases that accept minimatch 11 / glob 14, or a deepmerge fix. **Where**:
-  `package-lock.json`, `desktop/package-lock.json`.
+- **Desktop build tooling still pulls glob 7.2.3.** GHSA-c6wh-w8c3-cv3g via `@electron/asar` 3.x
+  and `electron-winstaller` → `temp` → `rimraf` 2, all under electron-builder 26. glob 7 has no
+  patched release and those callers use its callback API, so an override would break packaging.
+  Build tooling only, never shipped. The root is clean since workbox-build's glob is overridden to
+  14. **Unblock**: electron-builder 27 leaves alpha; take it and re-run `npm audit --prefix desktop`.
+  **Where**: `desktop/package.json` (`overrides`), `desktop/package-lock.json`.
 - **MCP generic `set_field` / `describe_field`.** Needs the default `assets`/`loan`/`pension`/
   `homeowner`/`transition`/`fixedExpenses` constants moved into `src/lib`, and a type check for the
   ~20 weakly guarded registry keys. **Where**: `src/lib/payloadRegistry.ts`,
