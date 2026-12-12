@@ -3,6 +3,8 @@
  * Each returns true when the input is valid.
  */
 
+import type { Language } from '../i18n/translations';
+
 /** 'YYYY-MM' with month in 01–12. */
 export function isValidYearMonth(s: string): boolean {
   const m = /^(\d{4})-(\d{2})$/.exec(s);
@@ -39,10 +41,15 @@ export function isOptionalYearMonth(s: string): boolean {
  * different number. A '.' is always the decimal point, never a group mark.
  * Still STRICTER than `coerceNumber` in sanitizePayload.ts, which drops every
  * space when it salvages already-stored / imported blobs.
+ *
+ * `lang` 'en' reads English input instead: ',' groups thousands and '.' is
+ * the decimal point ("700,000" → 700000, "1,234.5" → 1234.5). A comma that
+ * is not an exact group ("700,5") is NaN there, not a decimal comma.
  */
-export function parseLocaleNumber(s: string): number {
-  let cleaned = s.trim().replace(',', '.');
-  if (/^[+-]?\d{1,3}([ \u00a0\u202f]\d{3})+(\.\d*)?$/.test(cleaned)) cleaned = cleaned.replace(/[ \u00a0\u202f]/g, '');
+export function parseLocaleNumber(s: string, lang: Language = 'nb'): number {
+  let cleaned = lang === 'en' ? s.trim() : s.trim().replace(',', '.');
+  const groups = lang === 'en' ? /^[+-]?\d{1,3}([, \u00a0\u202f]\d{3})+(\.\d*)?$/ : /^[+-]?\d{1,3}([ \u00a0\u202f]\d{3})+(\.\d*)?$/;
+  if (groups.test(cleaned)) cleaned = cleaned.replace(/[, \u00a0\u202f]/g, '');
   // Only an optional sign, digits and at most one decimal point — nothing else.
   if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(cleaned)) return NaN;
   return parseFloat(cleaned);

@@ -13,6 +13,7 @@ import { translations } from '../i18n/translations';
 const t = translations.nb;
 const ctx = {
   t,
+  lang: 'nb' as const,
   currentMonth: new Date(),
   visibleBudgetTransactions: [],
   categoryBudgets: { groceries: 4_000 } as Record<string, number>,

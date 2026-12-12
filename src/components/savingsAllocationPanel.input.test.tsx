@@ -55,6 +55,8 @@ const type = (el: HTMLInputElement, value: string) => act(() => {
 const blur = (el: HTMLInputElement) => act(() => { el.focus(); el.blur(); });
 
 beforeEach(() => {
+  ctx.savingsAllocations = [{ id: 'r-1', percent: 40, destinationKind: 'bufferAccount' }];
+  ctx.viewSavings = [LIVE];
   ctx.updateSavingsAllocation.mockReset();
   ctx.setSavings.mockReset();
   host = document.createElement('div');
@@ -98,5 +100,30 @@ describe('SavingsAllocationPanel: number fields', () => {
     type(kr, '2 500');
     blur(kr);
     expect(ctx.setSavings).toHaveBeenCalledWith([{ ...LIVE, amount: 2_500 }]);
+  });
+
+  // The fields show this month's resolved figure but edit the stored one, so
+  // typing the shown figure must make it the stored one.
+  it('saves a running saving\'s shown amount when it differs from the stored one', () => {
+    ctx.viewSavings = [{ ...LIVE, amount: 1_500 }];
+    act(() => root.render(<SavingsAllocationPanel />));
+    const [kr] = fields(sa.amountLabel);
+    expect(kr.value).toBe('1500');
+    type(kr, '150');
+    type(kr, '1500');
+    blur(kr);
+    expect(ctx.setSavings).toHaveBeenCalledWith([{ ...LIVE, amount: 1_500 }]);
+  });
+
+  it('saves a plan row\'s shown amount when it differs from the stored one', () => {
+    // The plan sizes a kr row in whole kroner.
+    ctx.savingsAllocations = [{ id: 'r-2', percent: 0, mode: 'amount', amount: 1_500.4, destinationKind: 'bufferAccount' }];
+    act(() => root.render(<SavingsAllocationPanel />));
+    const kr = fields(sa.amountLabel).find(el => el.value !== '2000')!;
+    expect(kr.value).toBe('1500');
+    type(kr, '150');
+    type(kr, '1500');
+    blur(kr);
+    expect(ctx.updateSavingsAllocation).toHaveBeenCalledWith('r-2', { amount: 1_500 });
   });
 });

@@ -11,6 +11,9 @@ import { DraftNumberInput } from './DraftNumberInput';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const ctx = { lang: 'nb' as 'nb' | 'en' };
+vi.mock('../../context/FinanceContext', () => ({ useFinance: () => ctx }));
+
 let host: HTMLDivElement;
 let root: Root;
 const input = () => host.querySelector('input') as HTMLInputElement;
@@ -96,8 +99,8 @@ describe('NumberRow', () => {
 describe('DraftNumberInput', () => {
   const onCommit = vi.fn();
   const onBlank = vi.fn();
-  beforeEach(() => { onCommit.mockReset(); onBlank.mockReset(); });
-  const render = (value: number | null, extra: { onBlank?: () => void; allow?: (v: number) => boolean } = {}) =>
+  beforeEach(() => { onCommit.mockReset(); onBlank.mockReset(); ctx.lang = 'nb'; });
+  const render = (value: number | null, extra: { onBlank?: () => void; allow?: (v: number) => boolean; baseline?: number | null } = {}) =>
     act(() => root.render(<DraftNumberInput aria-label="Beløp" value={value} onCommit={onCommit} {...extra} />));
 
   it('saves nothing while typing, then the parsed value on blur', () => {
@@ -158,6 +161,44 @@ describe('DraftNumberInput', () => {
     render(5000);
     blur();
     expect(onCommit).toHaveBeenCalledWith(4500);
+  });
+
+  it('reads the number in the UI language', () => {
+    ctx.lang = 'en';
+    render(1000);
+    type('700,000');
+    blur();
+    expect(onCommit).toHaveBeenLastCalledWith(700_000);
+    type('1,234.5');
+    blur();
+    expect(onCommit).toHaveBeenLastCalledWith(1234.5);
+    ctx.lang = 'nb';
+    render(1000);
+    type('700,000');
+    blur();
+    expect(onCommit).toHaveBeenLastCalledWith(700);
+  });
+
+  it('puts the value back on an English comma that is not a thousands group', () => {
+    ctx.lang = 'en';
+    render(1000);
+    type('700,5');
+    blur();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input().value).toBe('1000');
+  });
+
+  it('compares a typed value with the baseline, not the shown value', () => {
+    render(1500, { baseline: 2000 });
+    type('150');
+    type('1500');
+    blur();
+    expect(onCommit).toHaveBeenCalledWith(1500);
+    onCommit.mockReset();
+    render(1500, { baseline: 1500 });
+    type('1 500');
+    blur();
+    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it('follows an outside change while not focused', () => {

@@ -108,6 +108,11 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   );
   const isEmpty = savingsAllocations.length === 0 && liveOnly.length === 0;
 
+  // The kr and % fields show this month's resolved figures but edit the stored
+  // ones, so a typed value is compared with what is stored, not what is shown.
+  const storedSaving = (id: string) => savings.find(x => x.id === id);
+  const storedRow = (id: string) => savingsAllocations.find(a => a.id === id);
+
   const patchSaving = (id: string, patch: Partial<Saving>) =>
     setSavings(savings.map(sv => (sv.id === id ? { ...sv, ...patch } : sv)));
 
@@ -247,6 +252,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 <DraftNumberInput
                   className={pctInputCls}
                   value={sv.percent ?? null}
+                  baseline={storedSaving(sv.id)?.percent ?? null}
                   allow={nonNegative}
                   aria-label={sa.percentLabel}
                   onCommit={v => patchSaving(sv.id, { percent: v })}
@@ -255,6 +261,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 <DraftNumberInput
                   className={pctInputCls}
                   value={sv.amount}
+                  baseline={storedSaving(sv.id)?.amount ?? null}
                   allow={nonNegative}
                   aria-label={sa.amountLabel}
                   onCommit={v => patchSaving(sv.id, { amount: v })}
@@ -320,7 +327,8 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
               ) : row.mode === 'amount' ? (
                 <DraftNumberInput
                   className={pctInputCls}
-                  value={(row.excluded ? savingsAllocations.find(a => a.id === row.id)?.amount : row.amount) ?? 0}
+                  value={(row.excluded ? storedRow(row.id)?.amount : row.amount) ?? 0}
+                  baseline={storedRow(row.id)?.amount ?? null}
                   allow={nonNegative}
                   aria-label={sa.amountLabel}
                   onCommit={v => updateSavingsAllocation(row.id, { amount: v })}
@@ -329,6 +337,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 <DraftNumberInput
                   className={pctInputCls}
                   value={row.percent}
+                  baseline={storedRow(row.id)?.percent ?? null}
                   allow={nonNegative}
                   aria-label={sa.percentLabel}
                   onCommit={v => updateSavingsAllocation(row.id, { percent: v })}

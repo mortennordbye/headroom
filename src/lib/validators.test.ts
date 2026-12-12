@@ -52,6 +52,31 @@ describe('parseLocaleNumber', () => {
   });
 });
 
+describe('parseLocaleNumber in English', () => {
+  it('reads , as the thousands mark and . as the decimal point', () => {
+    expect(parseLocaleNumber('700,000', 'en')).toBe(700000);
+    expect(parseLocaleNumber('1,234.5', 'en')).toBe(1234.5);
+    expect(parseLocaleNumber('1,250,000', 'en')).toBe(1250000);
+    expect(parseLocaleNumber('4.5', 'en')).toBe(4.5);
+    expect(parseLocaleNumber('-2,500', 'en')).toBe(-2500);
+    expect(parseLocaleNumber((1250000.5).toLocaleString('en-US'), 'en')).toBe(1250000.5);
+  });
+
+  it('rejects a comma that is not an exact group instead of reading it as a decimal', () => {
+    expect(parseLocaleNumber('700,5', 'en')).toBeNaN();
+    expect(parseLocaleNumber('1,23', 'en')).toBeNaN();
+    expect(parseLocaleNumber('1,234,5', 'en')).toBeNaN();
+    expect(parseLocaleNumber('1.234,5', 'en')).toBeNaN();
+  });
+
+  it('keeps the Norwegian rules as the default', () => {
+    expect(parseLocaleNumber('700,000')).toBe(700);
+    expect(parseLocaleNumber('700,000', 'nb')).toBe(700);
+    expect(parseLocaleNumber('1 500,5', 'nb')).toBe(1500.5);
+    expect(parseLocaleNumber('1,234.5', 'nb')).toBeNaN();
+  });
+});
+
 describe('isNonNegativeNumber / isFiniteNumber', () => {
   it('accepts comma decimals', () => {
     expect(isNonNegativeNumber('4,5')).toBe(true);

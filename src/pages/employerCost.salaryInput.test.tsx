@@ -14,7 +14,7 @@ import { translations } from '../i18n/translations';
 
 const ctx = {
   t: translations.nb,
-  lang: 'nb' as const,
+  lang: 'nb' as 'nb' | 'en',
   region: 'no' as const,
   formatCurrency: (n: number) => `${Math.round(n)} kr`,
   salaries: [],
@@ -50,6 +50,7 @@ const type = (value: string) => act(() => {
 const blur = () => act(() => { gross().focus(); gross().blur(); });
 
 beforeEach(() => {
+  ctx.lang = 'nb';
   ctx.employerSalaryOverride = null;
   ctx.setEmployerSalaryOverride.mockReset();
   host = document.createElement('div');
@@ -57,6 +58,7 @@ beforeEach(() => {
   root = createRoot(host);
   act(() => root.render(<EmployerCostPage />));
 });
+const rerender = () => act(() => root.render(<EmployerCostPage />));
 
 afterEach(() => {
   act(() => root.unmount());
@@ -80,6 +82,14 @@ describe('EmployerCostPage: gross salary field', () => {
     type('7');
     type('700 000');
     expect(ctx.setEmployerSalaryOverride).not.toHaveBeenCalled();
+    blur();
+    expect(ctx.setEmployerSalaryOverride).toHaveBeenCalledWith(700_000);
+  });
+
+  it('reads "700,000" as 700000 when the app is in English', () => {
+    ctx.lang = 'en';
+    rerender();
+    type('700,000');
     blur();
     expect(ctx.setEmployerSalaryOverride).toHaveBeenCalledWith(700_000);
   });
