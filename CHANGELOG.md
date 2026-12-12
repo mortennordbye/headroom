@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.51.0](https://github.com/mortennordbye/headroom/compare/v3.50.2...v3.51.0) (2026-12-12)
+
+
+### Features
+
+* merge the company, company model and what-if MCP tools into seven area tools ([#588](https://github.com/mortennordbye/headroom/issues/588)) ([ea5b372](https://github.com/mortennordbye/headroom/commit/ea5b372b5448e363eed473d0a50dbb9a54582e9d))
+
 ## [3.50.2](https://github.com/mortennordbye/headroom/compare/v3.50.1...v3.50.2) (2026-12-12)
 
 
