@@ -28,14 +28,14 @@ describe('projectForecast — holiday pay above salary', () => {
   const no: ForecastInputs = { ...inputs, region: 'no', mortgage: NO_MORTGAGE };
   it('taxes year 0 on salary plus the given surplus', () => {
     const rows = projectForecast({ ...no, startHolidaySurplus: 12_000, feriepengesatsPct: 12 }, scenario({ years: 1 }));
-    expect(rows[0].net).toBe(Math.round(calcTaxByRegion(600_000 + 12_000, 'no', 30, 0, 0).netAnnual));
+    expect(rows[0].net).toBe(Math.round(calcTaxByRegion(600_000 + 12_000, 'no', 30, 0, 0, 0, inputs.startYear).netAnnual));
     expect(rows[0].gross).toBe(600_000);
   });
   it('derives later years from this and last year\'s projected salary', () => {
     const rows = projectForecast({ ...no, feriepengesatsPct: 12 }, scenario({ years: 1, raisePct: 0 }));
     // Flat salary on the 12% rate: 12% of it minus five weeks' fratrekk.
     const surplus = 600_000 * 0.12 - (600_000 * 5) / 52;
-    expect(rows[1].net).toBe(Math.round(calcTaxByRegion(600_000 + surplus, 'no', 30, 0, 0).netAnnual));
+    expect(rows[1].net).toBe(Math.round(calcTaxByRegion(600_000 + surplus, 'no', 30, 0, 0, 0, inputs.startYear).netAnnual));
   });
   it('splits later years per job after a job change', () => {
     // Old job at 500 000 until March 2026, new job at 600 000 from April.
@@ -45,9 +45,9 @@ describe('projectForecast — holiday pay above salary', () => {
     const rows = projectForecast({ ...no, feriepengesatsPct: 12, jobsFor }, scenario({ years: 2, raisePct: 0 }));
     // 2027: the new employer pays on its 9 months in 2026, not a full year.
     const y1 = 0.12 * 600_000 * (9 / 12) - (600_000 * 5) / 52;
-    expect(rows[1].net).toBe(Math.round(calcTaxByRegion(600_000 + y1, 'no', 30, 0, 0).netAnnual));
+    expect(rows[1].net).toBe(Math.round(calcTaxByRegion(600_000 + y1, 'no', 30, 0, 0, 0, inputs.startYear).netAnnual));
     const y2 = 0.12 * 600_000 - (600_000 * 5) / 52;
-    expect(rows[2].net).toBe(Math.round(calcTaxByRegion(600_000 + y2, 'no', 30, 0, 0).netAnnual));
+    expect(rows[2].net).toBe(Math.round(calcTaxByRegion(600_000 + y2, 'no', 30, 0, 0, 0, inputs.startYear).netAnnual));
   });
   it('grows the per-job pay with the raise after the start year', () => {
     const jobsFor = () => [{ jobId: 'a', gross: 600_000, endDate: null }];
@@ -57,7 +57,7 @@ describe('projectForecast — holiday pay above salary', () => {
   });
   it('adds nothing outside Norway or without a rate', () => {
     const plain = projectForecast(no, scenario({ years: 1 }));
-    expect(plain[1].net).toBe(Math.round(calcTaxByRegion(plain[1].gross, 'no', 30, 0, 0).netAnnual));
+    expect(plain[1].net).toBe(Math.round(calcTaxByRegion(plain[1].gross, 'no', 30, 0, 0, 0, inputs.startYear).netAnnual));
     const generic = projectForecast({ ...inputs, mortgage: NO_MORTGAGE, feriepengesatsPct: 12 }, scenario({ years: 1 }));
     expect(generic[1].net).toBe(Math.round(generic[1].gross * 0.7));
   });
@@ -115,7 +115,7 @@ describe('projectForecast', () => {
       nedbetalingstidAsOf: '2026-01', currentMortgageBalanceAsOf: '2026-01',
     }, undefined, '2026-10');
     const rows = projectForecast({ ...inputs, region: 'no', mortgage: forecastMortgage(m) }, scenario());
-    const appNet = calcTaxByRegion(600000, 'no', 30, 0, annualMortgageInterest(m)).netAnnual;
+    const appNet = calcTaxByRegion(600000, 'no', 30, 0, annualMortgageInterest(m), 0, inputs.startYear).netAnnual;
     expect(rows[0].net).toBe(Math.round(appNet));
     // Later years deduct less as the loan amortises.
     const y2 = projectForecast({ ...inputs, region: 'no', mortgage: forecastMortgage(m) }, scenario({ raisePct: 0 }));

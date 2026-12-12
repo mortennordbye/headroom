@@ -49,7 +49,7 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../l
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
-import { calcWealthTax, TAX_YEAR, WEALTH_PARAMS } from '../lib/norwegianTax';
+import { calcWealthTax, taxYearNow, wealthTaxParams } from '../lib/norwegianTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
 import { parseLocaleNumber, parsePositiveNumber, isValidYearMonth } from '../lib/validators';
@@ -844,7 +844,7 @@ const AssetPage: React.FC = () => {
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="flex items-baseline justify-between gap-3 flex-wrap pb-4 border-b border-[var(--border)]">
             <SectionLabel>{t.wealthTax.title}</SectionLabel>
-            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-3)' }}>{TAX_YEAR}</span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-3)' }}>{taxYearNow()}</span>
           </div>
           <div className="mt-5 flex items-end justify-between gap-4 flex-wrap">
             <div>
@@ -879,7 +879,7 @@ const AssetPage: React.FC = () => {
               <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.taxableBase))}</span>
             </div>
           </div>
-          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>{t.wealthTax.note.replace('{threshold}', String(WEALTH_PARAMS.primaryHomeHighThreshold / 1_000_000))}</p>
+          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>{t.wealthTax.note.replace('{threshold}', String(wealthTaxParams().primaryHomeHighThreshold / 1_000_000))}</p>
         </Card>
         )}
       </div>

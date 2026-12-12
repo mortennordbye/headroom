@@ -12,7 +12,7 @@ import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import { AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { calcTaxByRegion, calcPensionIncomeTax, IPS_MAX_DEDUCTION, TAX_YEAR } from '../lib/norwegianTax';
+import { calcTaxByRegion, calcPensionIncomeTax, IPS_MAX_DEDUCTION, taxYearNow } from '../lib/norwegianTax';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { prepayVsInvestFor } from '../lib/prepayVsInvest';
@@ -69,7 +69,7 @@ const ForecastPage: React.FC = () => {
       : 0;
     // Long-run OTP base: fixed pay plus the recurring bonus and overtime estimate the scheme counts.
     const otpBase = otpProjectedPensionableIncome(currentGross, otpCountedPay(bonuses, overtime, otpSchemeFor(pension, jobs)), currentYear);
-    const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, TAX_YEAR);
+    const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, taxYearNow());
     const ipsAnnual = Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION);
     const otpAtRetire = pensionFutureValue(otpPotBalance(pension), otpAnnual, pension.otpGrowthRate, yearsToRetire);
     const ipsAtRetire = pensionFutureValue(pension.ipsBalance, ipsAnnual, pension.ipsGrowthRate, yearsToRetire);
@@ -78,18 +78,18 @@ const ForecastPage: React.FC = () => {
     const currentBeholdning = pension.folketrygdBeholdning > 0
       ? pension.folketrygdBeholdning
       : estimateBeholdning({ birthYear: pension.birthYear, currentYear, annualIncome: currentGross });
-    const beholdningAtRetire = projectBeholdning(currentBeholdning, currentGross, yearsToRetire, TAX_YEAR);
+    const beholdningAtRetire = projectBeholdning(currentBeholdning, currentGross, yearsToRetire, taxYearNow());
     const ft = annualFolketrygdPension({
       beholdning: beholdningAtRetire,
       birthYear: pension.birthYear,
       retirementAge: pension.retirementAge,
       single: pension.folketrygdSingle ?? true,
-      year: TAX_YEAR,
+      year: taxYearNow(),
     });
     const payoutYears = Math.max(1, pension.pensionPayoutYears || 10);
     const afpAnnual = pension.afpEligible
       ? annualAfp({
-          grunnlag: estimateAfpGrunnlag({ birthYear: pension.birthYear, annualIncome: currentGross, year: TAX_YEAR }),
+          grunnlag: estimateAfpGrunnlag({ birthYear: pension.birthYear, annualIncome: currentGross, year: taxYearNow() }),
           birthYear: pension.birthYear,
           retirementAge: pension.retirementAge,
         })
@@ -105,7 +105,7 @@ const ForecastPage: React.FC = () => {
       inflationPct: latestInflationPct(inflation),
     }).gross;
     const netPensionAnnual = region === 'no'
-      ? calcPensionIncomeTax(grossPensionAnnual, TAX_YEAR).netAnnual
+      ? calcPensionIncomeTax(grossPensionAnnual, taxYearNow()).netAnnual
       : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct).netAnnual;
 
     return {

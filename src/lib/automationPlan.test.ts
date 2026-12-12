@@ -71,7 +71,9 @@ function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
   if (totalAnnual === 0) return income;
   const bsuCredit = i.bsuCredit;
   const surplus = holidaySurplusFor(Number(mKey.slice(0, 4)));
-  const baseNetAnnual = calcTaxByRegion(totalAnnual + surplus, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit).netAnnual;
+  // Each month is taxed with its own year's figures since the 2027 figures came in.
+  const year = Number(mKey.slice(0, 4));
+  const baseNetAnnual = calcTaxByRegion(totalAnnual + surplus, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit, year).netAnnual;
   const extraGross =
     bonuses.reduce((s, b) => (b.includeInBudget && b.date.startsWith(mKey) ? s + b.amount : s), 0) +
     overtime.reduce((s, o) => (o.includeInBudget && o.date.startsWith(mKey) ? s + o.amount : s), 0);
@@ -81,7 +83,7 @@ function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
     region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(salaries, jobs), i.feriepengesatsPct) : null);
   if (onCard != null) return onCard;
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
-  const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit).netAnnual;
+  const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit, year).netAnnual;
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
 }
 

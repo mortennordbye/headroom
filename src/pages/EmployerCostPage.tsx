@@ -17,7 +17,7 @@ import { SliderRow } from '../components/ui/SliderRow';
 import { provenanceOf } from '../lib/provenance';
 import { currentMonthKey } from '../lib/date';
 import { otpContributionCap } from '../lib/pension';
-import { TAX_YEAR } from '../lib/norwegianTax';
+import { taxYearNow } from '../lib/norwegianTax';
 import { parseLocaleNumber } from '../lib/validators';
 import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/companyCost';
 import { CompanyModelPanel } from '../components/CompanyModelPanel';
@@ -59,7 +59,7 @@ const EmployerCostPage: React.FC = () => {
   // Avansert: the company model. Your salary always comes from the salary page
   // (or its override here); hours from the calendar; no flat overhead.
   const companyCtx = useMemo<CompanyContext>(() => ({
-    year: TAX_YEAR,
+    year: taxYearNow(),
     hoursPerDay: billingConfig.hoursPerDay,
     ownGross: storedGross,
     otpPct,
@@ -76,9 +76,9 @@ const EmployerCostPage: React.FC = () => {
 
   const hours = calcBillableHours(calcBilling);
   const gross = solveFor === 'salary'
-    ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, TAX_YEAR, isNo)
+    ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYearNow(), isNo)
     : storedGross;
-  const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, TAX_YEAR, isNo);
+  const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, taxYearNow(), isNo);
   const billing = calcBillingRate(cost.totalEmployerCost, calcBilling);
   const rate = solveFor === 'rate' ? billing.targetHourly : storedRate;
   const result = calcBilledRate(rate, hours, cost.totalEmployerCost);
@@ -87,7 +87,7 @@ const EmployerCostPage: React.FC = () => {
   const markupPct = billing.breakEvenHourly > 0 ? (rate / billing.breakEvenHourly - 1) * 100 : 0;
   // From the margin angle, also say what a fair salary would be at the target margin.
   const fairGross = solveFor === 'margin'
-    ? calcFairGross(rate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, TAX_YEAR, isNo)
+    ? calcFairGross(rate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYearNow(), isNo)
     : null;
 
   // Freeze the value that was being solved for into stored state, so switching
@@ -107,7 +107,7 @@ const EmployerCostPage: React.FC = () => {
   const pensionLabel = isNo ? ec.employerPension : ec.employerPensionGeneric;
   const payrollLabel = isNo ? ec.payrollTax : ec.payrollTaxGeneric;
   // Above 12G the OTP % no longer applies to the whole salary, so say so next to the amount.
-  const pensionSub = isNo && cost.gross > otpContributionCap(TAX_YEAR)
+  const pensionSub = isNo && cost.gross > otpContributionCap(taxYearNow())
     ? ec.employerPensionCapped.replace('{pct}', String(otpPct))
     : `${otpPct}%`;
 

@@ -63,8 +63,8 @@ import {
   calcPensionIncomeTax,
   calcWealthTax,
   IPS_MAX_DEDUCTION,
-  RENTEFRADRAG_RATE_PCT,
-  TAX_YEAR,
+  rentefradragRatePct,
+  taxYearNow,
 } from '../src/lib/norwegianTax';
 import { restskattEstimate } from '../src/lib/restskatt';
 import { taxCardYearMonths } from '../src/lib/taxCardYear';
@@ -169,6 +169,7 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
     blob.pension?.ipsAnnualContribution ?? 0,
     annualMortgageInterest(blob),
     bsuCredit(blob),
+    yearOf(monthKey),
   );
 }
 
@@ -202,7 +203,7 @@ function bsuCredit(blob: ExportPayload): number {
 /** The flat rate for region 'generic'. Mirrors DEFAULT_TAX_RATES.customTaxRatePct. */
 const customTaxRate = (blob: ExportPayload): number => blob.customTaxRatePct ?? 30;
 
-export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit = true) {
+export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit = true, year = taxYearNow()) {
   return calcTaxByRegion(
     grossAnnual,
     blob.region ?? 'no',
@@ -210,6 +211,7 @@ export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit =
     blob.pension?.ipsAnnualContribution ?? 0,
     annualMortgageInterest(blob),
     withBsuCredit ? bsuCredit(blob) : 0,
+    year,
   );
 }
 
@@ -458,7 +460,7 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
         blob.homeowner?.originalLoanAmount ?? m.fullBalance,
         m.ratePct,
         m.paymentTermMonths / 12,
-        RENTEFRADRAG_RATE_PCT,
+        rentefradragRatePct(),
       )
     : null;
   const mortgage = mortgageStatus
@@ -977,7 +979,7 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
   // The year's holiday pay above salary is taxed with it, as the budget does.
   const hp = gross > 0 ? holidayPay(blob, year) : null;
   const surplus = hp?.surplus ?? 0;
-  const tax = gross > 0 ? taxFor(blob, gross + surplus) : null;
+  const tax = gross > 0 ? taxFor(blob, gross + surplus, true, year) : null;
   const ips = blob.pension?.ipsAnnualContribution ?? 0;
   const payslips = blob.payslips ?? {};
   return {
@@ -1018,7 +1020,7 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginalTaxRatePct: gross <= 0
       ? null
       : region === 'no'
-        ? calcMarginalTaxRate(gross, ips, TAX_YEAR, annualMortgageInterest(blob))
+        ? calcMarginalTaxRate(gross, ips, year, annualMortgageInterest(blob))
         : customTaxRate(blob),
     annualMortgageInterestDeduction: Math.round(annualMortgageInterest(blob)),
     netMonthlyDerived: netMonthlyFor(blob, monthKey),
@@ -1026,7 +1028,7 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     netMonthlyOverridden: blob.monthlyIncomes?.[monthKey] !== undefined,
     payslip: payslips[monthKey] ?? null,
     restskatt: region === 'no'
-      ? restskattEstimate(payslips, year, (g) => taxFor(blob, g).totalTax, cardMonthsFor(blob, year), ameldingThrough(blob))
+      ? restskattEstimate(payslips, year, (g) => taxFor(blob, g, true, year).totalTax, cardMonthsFor(blob, year), ameldingThrough(blob))
       : null,
     // Skatteetaten's forecast behind the tax card, and when it was imported (both null without an import).
     ...skatteetatenSalaryFields(blob),
@@ -1145,8 +1147,8 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const otpCounted = otpCountedPay(blob.bonuses ?? [], blob.overtime ?? [], otpScheme);
   const otpBase = otpPensionableIncome(pensionableIncome, otpCounted, currentYear);
   const otpProjectionBase = otpProjectedPensionableIncome(pensionableIncome, otpCounted, currentYear);
-  const otpAnnualContribution = otpContribution(otpBase, p.otpEmployerPct + p.otpEmployeePct, TAX_YEAR);
-  const otpProjectedContribution = otpContribution(otpProjectionBase, p.otpEmployerPct + p.otpEmployeePct, TAX_YEAR);
+  const otpAnnualContribution = otpContribution(otpBase, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
+  const otpProjectedContribution = otpContribution(otpProjectionBase, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
   const ipsAnnualContribution = Math.min(p.ipsAnnualContribution, IPS_MAX_DEDUCTION);
   const ipsDeductionRate = region === 'generic' ? customRate / 100 : 0.22;
   const projection = projectPensionWealth({
@@ -1163,20 +1165,20 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const currentBeholdning = p.folketrygdBeholdning > 0
     ? p.folketrygdBeholdning
     : estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
-  const beholdningAtRetire = projectBeholdning(currentBeholdning, pensionableIncome, yearsToRetire, TAX_YEAR);
+  const beholdningAtRetire = projectBeholdning(currentBeholdning, pensionableIncome, yearsToRetire, taxYearNow());
   const folketrygd = annualFolketrygdPension({
     beholdning: beholdningAtRetire,
     birthYear: p.birthYear,
     retirementAge: p.retirementAge,
     single: p.folketrygdSingle ?? true,
-    year: TAX_YEAR,
+    year: taxYearNow(),
   });
   const payoutYears = Math.max(1, p.pensionPayoutYears || 10);
   const otpAnnualPayout = (atRetirement?.otp ?? otpPotBalance(p)) / payoutYears;
   const ipsAnnualPayout = (atRetirement?.ips ?? p.ipsBalance) / payoutYears;
   const afpAnnualAmount = p.afpEligible
     ? annualAfp({
-        grunnlag: estimateAfpGrunnlag({ birthYear: p.birthYear, annualIncome: pensionableIncome, year: TAX_YEAR }),
+        grunnlag: estimateAfpGrunnlag({ birthYear: p.birthYear, annualIncome: pensionableIncome, year: taxYearNow() }),
         birthYear: p.birthYear,
         retirementAge: p.retirementAge,
       })
@@ -1192,14 +1194,14 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     inflationPct,
   });
   const pensionTax = region === 'no'
-    ? calcPensionIncomeTax(income.gross, TAX_YEAR)
+    ? calcPensionIncomeTax(income.gross, taxYearNow())
     : calcTaxByRegion(income.gross, region, customRate);
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
   const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidayPay, region, customRate, ipsAnnualContribution, 0).netAnnual;
   const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.netAnnual / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
-  const otpMonthly = otpContribution(pensionableIncome, p.otpEmployerPct + p.otpEmployeePct, TAX_YEAR) / 12;
+  const otpMonthly = otpContribution(pensionableIncome, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
   return {
     configured: true as const,
     settings: p,
@@ -1469,7 +1471,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
         h.originalLoanAmount,
         h.rente,
         paymentTermMonths(h) / 12,
-        RENTEFRADRAG_RATE_PCT,
+        rentefradragRatePct(),
       )
     : null;
   return {
@@ -1589,9 +1591,9 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
   const isNo = (blob.region ?? 'no') === 'no';
   const hours = calcBillableHours(billing);
   const gross = billing.solveFor === 'salary'
-    ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, TAX_YEAR, isNo)
+    ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo)
     : storedGross;
-  const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, TAX_YEAR, isNo);
+  const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, taxYearNow(), isNo);
   const breakEven = calcBillingRate(cost.totalEmployerCost, billing);
   const rate = billing.solveFor === 'rate' ? breakEven.targetHourly : storedRate;
   const result = calcBilledRate(rate, hours, cost.totalEmployerCost);
@@ -1606,7 +1608,7 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginPct: billing.solveFor === 'margin' ? result.marginPct : billing.targetMarginPct,
     markupOverBreakEvenPct: breakEven.breakEvenHourly > 0 ? (rate / breakEven.breakEvenHourly - 1) * 100 : 0,
     fairGrossAtTargetMargin: billing.solveFor === 'margin'
-      ? Math.round(calcFairGross(rate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, TAX_YEAR, isNo))
+      ? Math.round(calcFairGross(rate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo))
       : null,
     employerCost: cost,
     billing: breakEven,
@@ -1773,7 +1775,7 @@ export function queryTransactions(blob: ExportPayload, q: TransactionQuery) {
 export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): CompanyContext {
   const isNo = (blob.region ?? 'no') === 'no';
   return {
-    year: TAX_YEAR,
+    year: taxYearNow(),
     hoursPerDay: { ...DEFAULT_BILLING_CONFIG, ...blob.billingConfig }.hoursPerDay,
     ownGross: blob.employerSalaryOverride ?? activeGrossAnnual(blob, monthKey),
     otpPct: blob.pension?.otpEmployerPct ?? 5,

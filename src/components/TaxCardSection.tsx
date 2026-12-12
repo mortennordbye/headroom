@@ -181,7 +181,7 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-3 h-3 rounded-[3px] border border-dashed" style={{ borderColor: 'var(--warning)' }} />{sp.taxCardLegendCard}</span>
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-            {sp.taxCardPayslipNote} {evenSpread ? sp.taxCardNoteEven : sp.taxCardNoteSplit.replace('{year}', String(trekkYear()))} {sp.taxCardBudgetNote}
+            {sp.taxCardPayslipNote} {evenSpread ? sp.taxCardNoteEven : sp.taxCardNoteSplit.replace('{year}', String(trekkYear(taxCard?.year)))} {sp.taxCardBudgetNote}
           </p>
         </>
       )}

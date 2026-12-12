@@ -216,7 +216,7 @@ const SalaryPage: React.FC = () => {
   const current = series.length > 0 ? series[series.length - 1] : null;
   // Net per month includes the year's holiday pay above salary, as the budget does.
   const currentNetMonthly = current
-    ? calcTaxByRegion(current.totalAnnual + holidaySurplusFor(yearOf(current.month)), region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest).netMonthly
+    ? calcTaxByRegion(current.totalAnnual + holidaySurplusFor(yearOf(current.month)), region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, 0, yearOf(current.month)).netMonthly
     : 0;
   const first = series.length > 0 ? series[0] : null;
 
@@ -523,7 +523,8 @@ const SalaryPage: React.FC = () => {
     return restskattEstimate(
       payslips,
       year,
-      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit).totalTax,
+      // The year's own tax figures, as the card's withholding uses that year's tables.
+      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, year).totalTax,
       cardMonths,
       ameldingThrough,
     );

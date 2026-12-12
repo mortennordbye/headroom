@@ -7,18 +7,18 @@ import {
   calcPensionIncomeTax,
   WEALTH_TAX_PARAMS,
   TAX_PARAMS,
-  TAX_YEAR,
+  taxYearNow,
   IPS_MAX_DEDUCTION,
 } from './norwegianTax';
 
-describe('TAX_PARAMS / TAX_YEAR', () => {
+describe('TAX_PARAMS / taxYearNow()', () => {
   it('has a params entry for the active tax year', () => {
-    expect(TAX_PARAMS[TAX_YEAR]).toBeDefined();
+    expect(TAX_PARAMS[taxYearNow()]).toBeDefined();
   });
 
   it('resolves the active year from the clock (2026 or later)', () => {
     // IMPROVEMENTS 1.2 — the year was a hardcoded 2025 well into 2026.
-    expect(TAX_YEAR).toBeGreaterThanOrEqual(2026);
+    expect(taxYearNow()).toBeGreaterThanOrEqual(2026);
   });
 
   it('uses the 2025 personfradrag (108 550), not the stale 2024 value', () => {
@@ -58,13 +58,13 @@ describe('calcNorwegianTax', () => {
   });
 
   it('charges no trygdeavgift at or below the lower limit', () => {
-    const limit = TAX_PARAMS[TAX_YEAR].trygdeavgiftLowerLimit;
+    const limit = TAX_PARAMS[taxYearNow()].trygdeavgiftLowerLimit;
     expect(calcNorwegianTax(limit).trygdeavgift).toBe(0);
     expect(calcNorwegianTax(limit + 1).trygdeavgift).toBeGreaterThan(0);
   });
 
   it('caps trygdeavgift at 25% of income above the limit in the opptrapping band', () => {
-    const { trygdeavgiftLowerLimit: limit, trygdeavgiftRate: rate } = TAX_PARAMS[TAX_YEAR];
+    const { trygdeavgiftLowerLimit: limit, trygdeavgiftRate: rate } = TAX_PARAMS[taxYearNow()];
     // Just above the limit the phased-in cap (25% of the excess) binds, not the
     // full rate — so no hard cliff at the threshold.
     const gross = limit + 20_000;
@@ -73,13 +73,13 @@ describe('calcNorwegianTax', () => {
   });
 
   it('applies the full trygdeavgift rate once past the opptrapping crossover', () => {
-    const { trygdeavgiftRate: rate } = TAX_PARAMS[TAX_YEAR];
+    const { trygdeavgiftRate: rate } = TAX_PARAMS[taxYearNow()];
     const gross = 250_000; // well above the ~144.8k crossover
     expect(calcNorwegianTax(gross).trygdeavgift).toBeCloseTo(gross * rate, 6);
   });
 
   it('applies minstefradrag up to its ceiling', () => {
-    const { minstefradragMax, minstefradragRate } = TAX_PARAMS[TAX_YEAR];
+    const { minstefradragMax, minstefradragRate } = TAX_PARAMS[taxYearNow()];
     // Well above the ceiling: minstefradrag is capped at the max.
     const highGross = minstefradragMax / minstefradragRate + 500_000;
     const r = calcNorwegianTax(highGross);
@@ -173,7 +173,7 @@ describe('calcMarginalTaxRate', () => {
   });
 
   it('rises across a trinnskatt bracket boundary', () => {
-    const P = TAX_PARAMS[TAX_YEAR];
+    const P = TAX_PARAMS[taxYearNow()];
     const boundary = P.trinnskatt[3].from; // the big jump (~13.7%)
     expect(calcMarginalTaxRate(boundary + 5_000)).toBeGreaterThan(
       calcMarginalTaxRate(boundary - 5_000),
@@ -202,7 +202,7 @@ describe('calcTaxByRegion — generic mode', () => {
 
 describe('calcWealthTax (formuesskatt)', () => {
   it('has params for the active tax year', () => {
-    expect(WEALTH_TAX_PARAMS[TAX_YEAR]).toBeDefined();
+    expect(WEALTH_TAX_PARAMS[taxYearNow()]).toBeDefined();
   });
 
   it('uses the 2026 Skatteetaten figures', () => {

@@ -10,7 +10,7 @@ import { excludedTransferIds } from '../src/lib/transferRules';
 import { calcAmortizationSchedule, calcMortgageBalanceByYear, calcTransitionNewLoan } from '../src/lib/calculations';
 import { currentMortgage } from '../src/lib/existingMortgage';
 import { myHouseDebt, ownershipShares } from '../src/lib/ownership';
-import { calcPensionIncomeTax, calcTaxByRegion, TAX_YEAR } from '../src/lib/norwegianTax';
+import { calcPensionIncomeTax, calcTaxByRegion, taxYearNow } from '../src/lib/norwegianTax';
 import { fullFixture } from './fixture';
 import { assetProjection, budgetMonth } from './deriveExtra';
 import { prepayVsInvestFor } from '../src/lib/prepayVsInvest';
@@ -101,7 +101,7 @@ describe('derive (pure, no server)', () => {
     const b = { ...fixture(), salaries: [], jobs: [], income: 40000 };
     const gross = derive.grossAnnualIncome(b, MONTH);
     expect(gross).toBeGreaterThan(480000);
-    expect(derive.taxFor(b, gross).netAnnual).toBeCloseTo(480000, -1);
+    expect(derive.taxFor(b, gross, true, Number(MONTH.slice(0, 4))).netAnnual).toBeCloseTo(480000, -1);
   });
 
   it('overview: surfaces the profile and a compact goals summary with live progress', () => {
@@ -578,7 +578,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(s.annualMortgageInterestDeduction).toBe(Math.round(interest));
     // The tax is on salary plus the year's holiday pay above it, as the budget's.
     expect(s.holidaySurplusAnnual).toBe(Math.round(derive.holidaySurplus(blob, 2026)));
-    const noDeduction = calcTaxByRegion(720000 + derive.holidaySurplus(blob, 2026), 'no', 37.84, 15000, 0, 0);
+    const noDeduction = calcTaxByRegion(720000 + derive.holidaySurplus(blob, 2026), 'no', 37.84, 15000, 0, 0, 2026);
     expect(noDeduction.totalTax - s.tax!.totalTax).toBeCloseTo(interest * 0.22, 0);
     expect(s.netMonthlyOverridden).toBe(false);
     expect(s.payslip).toBeNull();
@@ -790,7 +790,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       yearsToRetire: p.yearsToRetire,
       inflationPct,
     });
-    const net = calcPensionIncomeTax(income.gross, TAX_YEAR).netAnnual;
+    const net = calcPensionIncomeTax(income.gross, taxYearNow()).netAnnual;
     // Today's net pay includes the year's holiday pay above salary, as the page's.
     const currentNet = calcTaxByRegion(p.pensionableIncome + derive.holidaySurplus(b, Number(MONTH.slice(0, 4))), 'no', 30, p.ipsAnnualContribution, 0).netAnnual;
     expect(Math.abs(p.retirementIncomeAnnual.otp - income.otp)).toBeLessThanOrEqual(1);
@@ -805,7 +805,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(p.yearsToRetire).toBe(67 - (2026 - 1990));
     expect(p.projection).toHaveLength(p.yearsToRetire + 1);
     // Within a krone: the reported gross is itself rounded.
-    const expectedNet = calcPensionIncomeTax(p.retirementIncomeAnnual.gross, TAX_YEAR).netAnnual;
+    const expectedNet = calcPensionIncomeTax(p.retirementIncomeAnnual.gross, taxYearNow()).netAnnual;
     expect(Math.abs(p.retirementIncomeAnnual.net - expectedNet)).toBeLessThanOrEqual(1);
     expect(derive.pensionSummary(empty, MONTH).configured).toBe(false);
   });
@@ -1242,7 +1242,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
 
   describe('company model', () => {
     const ctx: CompanyContext = {
-      year: TAX_YEAR, hoursPerDay: 7.5, ownGross: 720000, otpPct: 5,
+      year: taxYearNow(), hoursPerDay: 7.5, ownGross: 720000, otpPct: 5,
       costConfig: { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig },
       holidayPayInSalary: true, otpCap: true,
     };

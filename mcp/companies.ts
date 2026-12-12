@@ -10,7 +10,7 @@ import {
   setOwnership, removeOwnership, updateCompany, removeBox, withCompaniesSummary,
   type CompaniesState, type Company, type CompanyForm, type CompanyRole,
 } from '../src/lib/companies';
-import { WEALTH_PARAMS } from '../src/lib/norwegianTax';
+import { wealthTaxParams } from '../src/lib/norwegianTax';
 import { planState, setPlanState, addPlanFromNow, renamePlan, removePlan, structureFigures } from '../src/lib/companyPlans';
 import { dividendPlan, THREE_PCT_RULE, GROUP_OWNERSHIP_PCT } from '../src/lib/companyDividends';
 import { corporateTaxPct, personalDividendTaxPct } from '../src/lib/norwegianCalendar';
@@ -86,8 +86,8 @@ export function ownedCompaniesView(blob: ExportPayload, planId?: string) {
     otherOwners: s.others.map((o) => ({ id: o.id, name: o.name })),
     summary: {
       ...summary,
-      wealthTaxBase: Math.round(summary.wealthShares * WEALTH_PARAMS.sharesRate + summary.wealthOther),
-      sharesRate: WEALTH_PARAMS.sharesRate,
+      wealthTaxBase: Math.round(summary.wealthShares * wealthTaxParams().sharesRate + summary.wealthOther),
+      sharesRate: wealthTaxParams().sharesRate,
     },
   };
 }

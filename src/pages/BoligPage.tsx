@@ -55,7 +55,7 @@ import {
 } from '../lib/calculations';
 import { parseLocaleNumber } from '../lib/validators';
 import type { CapacityOverrides } from '../lib/capacityOverrides';
-import { RENTEFRADRAG_RATE_PCT } from '../lib/norwegianTax';
+import { rentefradragRatePct } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
 import { loanTimeline, currentResidence, residenceMetrics } from '../lib/property';
 import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners } from '../lib/ownership';
@@ -409,7 +409,7 @@ const BoligPage: React.FC = () => {
     const yearOneInterest = amortizationSchedule[0]?.interestPaid ?? 0;
     const totalInterest = amortizationSchedule.reduce((s, y) => s + y.interestPaid, 0);
     const totalCost = loan.laanebelop + totalInterest + loan.etableringsgebyr + loan.termingebyr * n;
-    const taxDeduction = yearOneInterest * (RENTEFRADRAG_RATE_PCT / 100);
+    const taxDeduction = yearOneInterest * (rentefradragRatePct() / 100);
     // Real Norwegian lending limits: the affordable price is the lower of the
     // 5× income cap and the 15%-equity (85% LTV) cap, plus a +3pp stress test.
     const capacity = calcBorrowingCapacity(
@@ -429,7 +429,7 @@ const BoligPage: React.FC = () => {
       homeowner.originalLoanAmount,
       homeowner.rente,
       paymentTermYears,
-      RENTEFRADRAG_RATE_PCT,
+      rentefradragRatePct(),
     ),
     [mortgageBalance, homeowner, paymentTermYears]
   );
@@ -671,7 +671,7 @@ const BoligPage: React.FC = () => {
                 <LoanRow label={lp.yearOneInterest} notes={lp.yearOneInterestNote}
                   value={fmtNum(calc.yearOneInterest)} />
                 <LoanRow label={lp.deductionRate} notes={lp.deductionRateNote}
-                  value={fmtPct(RENTEFRADRAG_RATE_PCT)} />
+                  value={fmtPct(rentefradragRatePct())} />
                 <LoanRow label={lp.annualRelief} notes={lp.annualReliefNote}
                   value={fmtNum(calc.taxDeduction)} highlight highlightColor="green" />
               </div>
@@ -871,7 +871,7 @@ const BoligPage: React.FC = () => {
                     value={fmtNum(homeownerStatus.monthlyInterest * shares.debt)} />
                 )}
                 <LoanRow label={lp.deductionRate}
-                  value={fmtPct(RENTEFRADRAG_RATE_PCT)} />
+                  value={fmtPct(rentefradragRatePct())} />
                 {/* Rentefradrag follows the user's share of the joint loan. */}
                 <LoanRow label={t.annualTaxBenefit}
                   value={fmtNum(homeownerStatus.annualTaxDeduction * shares.debt)}

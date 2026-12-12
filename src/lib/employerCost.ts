@@ -22,7 +22,7 @@
 
 import { feriepengerSurplus } from './feriepenger';
 import { otpAnnualContribution, otpContributionCap } from './pension';
-import { TAX_YEAR } from './norwegianTax';
+import { taxYearNow } from './norwegianTax';
 
 // Norwegian defaults (2026, zone I).
 export const FERIEPENGER_DEFAULT_PCT = 12; // 5-week (avtalefestet); 10.2% is the 4-week minimum
@@ -81,7 +81,7 @@ export function calcEmployerCost(
   employerPensionPct: number,
   config: EmployerCostConfig,
   holidayPayInSalary = false,
-  year = TAX_YEAR,
+  year = taxYearNow(),
   otpCap = true,
 ): EmployerCostBreakdown {
   const gross = Math.max(0, grossAnnual);
@@ -211,7 +211,7 @@ export function calcFairGross(
   costConfig: EmployerCostConfig,
   targetMarginPct: number,
   holidayPayInSalary = false,
-  year = TAX_YEAR,
+  year = taxYearNow(),
   otpCap = true,
 ): number {
   const revenue = Math.max(0, billedHourly) * Math.max(0, billableHoursPerYear);

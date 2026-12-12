@@ -6,7 +6,7 @@ import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { Briefcase, TrendingUp, Lock, Calculator, Landmark } from 'lucide-react';
 import { useFinance, calcActiveGrossAnnual, DEFAULT_PENSION, type Pension } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { IPS_MAX_DEDUCTION, calcPensionIncomeTax, calcTaxByRegion, TAX_YEAR } from '../lib/norwegianTax';
+import { IPS_MAX_DEDUCTION, calcPensionIncomeTax, calcTaxByRegion, taxYearNow } from '../lib/norwegianTax';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { Card } from '../components/ui/Card';
@@ -116,10 +116,10 @@ const PensionPage: React.FC = () => {
     for (const key of OTP_RECORD_KEYS) if (next[key] !== livePension[key]) updatePension(key, next[key]);
   };
   const otpAnnualContribution = otpContribution(
-    otpPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, TAX_YEAR);
+    otpPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
   const otpProjectedContribution = otpContribution(
-    otpProjectedPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, TAX_YEAR);
-  const otpFixedMonthly = otpContribution(pensionableIncome, otpPct, TAX_YEAR) / 12;
+    otpProjectedPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
+  const otpFixedMonthly = otpContribution(pensionableIncome, otpPct, taxYearNow()) / 12;
   const ipsAnnualContribution = Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION);
   // IPS lowers alminnelig inntekt, taxed at 22% in Norway. Under the generic
   // region there's no fixed rate, so the saving is the user's own marginal rate.
@@ -147,13 +147,13 @@ const PensionPage: React.FC = () => {
   const currentBeholdning = pension.folketrygdBeholdning > 0
     ? pension.folketrygdBeholdning
     : estimateBeholdning({ birthYear: pension.birthYear, currentYear, annualIncome: pensionableIncome });
-  const beholdningAtRetire = projectBeholdning(currentBeholdning, pensionableIncome, yearsToRetire, TAX_YEAR);
+  const beholdningAtRetire = projectBeholdning(currentBeholdning, pensionableIncome, yearsToRetire, taxYearNow());
   const folketrygd = annualFolketrygdPension({
     beholdning: beholdningAtRetire,
     birthYear: pension.birthYear,
     retirementAge: pension.retirementAge,
     single: pension.folketrygdSingle ?? true,
-    year: TAX_YEAR,
+    year: taxYearNow(),
   });
 
   // OTP/IPS balances at retirement, annuitized over the payout years; folketrygd
@@ -162,7 +162,7 @@ const PensionPage: React.FC = () => {
   // AFP (ny privat) — lifelong, only when the user certifies eligibility.
   const afpAnnual = pension.afpEligible
     ? annualAfp({
-        grunnlag: estimateAfpGrunnlag({ birthYear: pension.birthYear, annualIncome: pensionableIncome, year: TAX_YEAR }),
+        grunnlag: estimateAfpGrunnlag({ birthYear: pension.birthYear, annualIncome: pensionableIncome, year: taxYearNow() }),
         birthYear: pension.birthYear,
         retirementAge: pension.retirementAge,
       })
@@ -182,7 +182,7 @@ const PensionPage: React.FC = () => {
   });
   const grossPensionAnnual = income.gross;
   const pensionTax = region === 'no'
-    ? calcPensionIncomeTax(grossPensionAnnual, TAX_YEAR)
+    ? calcPensionIncomeTax(grossPensionAnnual, taxYearNow())
     : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct);
   const netPensionAnnual = pensionTax.netAnnual;
   const netPensionMonthly = netPensionAnnual / 12;

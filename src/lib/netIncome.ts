@@ -46,10 +46,12 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   const totalAnnual = gross(mKey);
   if (totalAnnual === 0) return i.income;
   // The year's holiday pay above salary is income too, taxed with the salary.
-  const hp = i.region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct) : null;
+  const year = Number(mKey.slice(0, 4));
+  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct) : null;
   const surplus = hp?.surplus ?? 0;
+  // Taxed with the month's own year, so a past month keeps its year's figures.
   const tax = (annual: number) =>
-    calcTaxByRegion(annual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, i.bsuCredit).netAnnual;
+    calcTaxByRegion(annual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, i.bsuCredit, year).netAnnual;
   const baseNetAnnual = tax(totalAnnual + surplus);
   // Bonus/overtime entries opted into the budget: fold this month's opted-in
   // gross into the annual gross (so it's taxed at the marginal rate) and deliver
