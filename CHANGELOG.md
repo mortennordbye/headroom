@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.2](https://github.com/mortennordbye/headroom/compare/v3.55.1...v3.55.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docker:** update the base image and drop npm, clear tooling advisories, scope CI permissions ([#605](https://github.com/mortennordbye/headroom/issues/605)) ([d332455](https://github.com/mortennordbye/headroom/commit/d332455a1ebbe921eb5289a0416c6b37aa687e27))
+
 ## [3.55.1](https://github.com/mortennordbye/headroom/compare/v3.55.0...v3.55.1) (2026-12-12)
 
 
