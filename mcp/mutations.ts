@@ -2901,12 +2901,12 @@ export function setupCompanyQuick(blob: ExportPayload, args: CompanyQuickSetupAr
   return changes;
 }
 
-/** Why calibrate_company_from_accounts refused, in words for the reader. */
+/** Why edit_company_model action calibrate refused, in words for the reader. */
 const CALIBRATE_REFUSALS: Record<CalibrateFailure | 'noAccounts', string> = {
   noAccounts: 'no accounts are stored: pass orgnr to fetch them',
-  noQuickSetup: 'there is no quick setup to adjust: run setup_company_quick first',
+  noQuickSetup: 'there is no quick setup to adjust: run edit_company_model action quick_setup first',
   handEdited: 'the groups or cost lines were changed by hand after the quick setup, so its answers no longer describe the model; '
-    + 'run setup_company_quick again (confirmReplace: true) first',
+    + 'run edit_company_model action quick_setup again (confirmReplace: true) first',
   currency: 'the accounts are not in NOK, so they cannot be compared with the model',
   // Not reached: the fit marks salary and typicalBillablePct as guesses itself.
   nothingToMove: 'nothing is marked as a guess',

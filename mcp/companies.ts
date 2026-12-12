@@ -45,7 +45,7 @@ function commit(blob: ExportPayload, next: CompaniesState, changes: FieldChange[
 
 const label = (s: CompaniesState, id: string) => (id === ME_ID ? 'me' : s.companies.find((c) => c.id === id)?.name || s.others.find((o) => o.id === id)?.name || id);
 
-/** What get_company_dividends returns: the planned dividends paid in `year`, step by step, with the tax at each step. */
+/** What get_companies view dividends returns: the planned dividends paid in `year`, step by step, with the tax at each step. */
 export function companyDividendsView(blob: ExportPayload, year: number, planId?: string) {
   const s = stateOf(blob, planId);
   const p = dividendPlan(s, year);
@@ -64,7 +64,7 @@ export function companyDividendsView(blob: ExportPayload, year: number, planId?:
   };
 }
 
-/** What get_owned_companies returns. */
+/** What get_companies view structure returns. */
 export function ownedCompaniesView(blob: ExportPayload, planId?: string) {
   const s = stateOf(blob, planId);
   const summary = summarizeCompanies(s);
@@ -211,7 +211,7 @@ export function removeCompanyOwnership(blob: ExportPayload, args: { owner: strin
   return commit(blob, removeOwnership(s, args.owner, args.company), [diff(`companies.links[${args.owner}>${args.company}].pct`, existing.pct, undefined)], args.planId);
 }
 
-/** What get_company_plans returns: each plan with its figures beside today's, for `year`'s dividends. */
+/** What get_companies view plans returns: each plan with its figures beside today's, for `year`'s dividends. */
 export function companyPlansView(blob: ExportPayload, year: number) {
   const all = stateOf(blob);
   const r = (f: ReturnType<typeof structureFigures>) => ({
@@ -220,7 +220,7 @@ export function companyPlansView(blob: ExportPayload, year: number) {
   });
   return {
     year,
-    note: 'Plans change nothing in net worth; only today\'s structure counts. Read a plan\'s structure with get_owned_companies { planId }.',
+    note: 'Plans change nothing in net worth; only today\'s structure counts. Read a plan\'s structure with get_companies view structure { planId }.',
     now: r(structureFigures(all, year)),
     plans: (all.plans ?? []).map((p) => ({
       id: p.id, name: p.name,

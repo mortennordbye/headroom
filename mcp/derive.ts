@@ -1618,7 +1618,7 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
 /**
  * The settings that change a number, as the app holds them (the app's default
  * where the blob has none). What update_settings, update_assumptions,
- * update_employer_cost and update_forecast_scenarios write.
+ * edit_company_model action update_employer_cost and update_forecast_scenarios write.
  */
 export function settings(blob: ExportPayload) {
   return {
@@ -1828,9 +1828,9 @@ function companyDelta(from: CompanyNumbers, to: CompanyNumbers) {
 /** Why ranges is null, in words for the reader; null when there are ranges. */
 function rangesWhy(model: CompanyModel): string | null {
   const why = rangesUnavailable(model);
-  if (why === 'noQuickSetup') return 'no quick setup: use setup_company_quick';
+  if (why === 'noQuickSetup') return 'no quick setup: use edit_company_model action quick_setup';
   if (why === 'handEdited') return 'groups, cost lines, your own share, the bonus pool or parental leave were changed by hand after the quick setup, '
-    + 'so its guesses no longer describe the model; run setup_company_quick again (confirmReplace: true) to get ranges back';
+    + 'so its guesses no longer describe the model; run edit_company_model action quick_setup again (confirmReplace: true) to get ranges back';
   return null;
 }
 

@@ -483,12 +483,12 @@ describe('derive (pure, no server)', () => {
     expect(derive.recommendations(odd, MONTH).bufferTarget).toMatchObject({ riskProfile: null, incomeStability: null, minMonths: 3 });
   });
 
-  it('what_if prepay_vs_invest returns a winner', () => {
+  it('simulate view what_if prepay_vs_invest returns a winner', () => {
     const r = derive.whatIfPrepayVsInvest(blob, 5000, 15, 7);
     expect(['invest', 'prepay', 'tie']).toContain(r.winner);
   });
 
-  it('what_if prepay_vs_invest defaults to the saved Forecast scenario', () => {
+  it('simulate view what_if prepay_vs_invest defaults to the saved Forecast scenario', () => {
     const b: ExportPayload = {
       ...blob,
       growthReturnRate: 7,
@@ -498,7 +498,7 @@ describe('derive (pure, no server)', () => {
     expect(derive.whatIfPrepayVsInvest(b, 5000)).not.toEqual(derive.whatIfPrepayVsInvest(b, 5000, 15, 7));
   });
 
-  it('what_if prepay_vs_invest gives the Forecast page answer', () => {
+  it('simulate view what_if prepay_vs_invest gives the Forecast page answer', () => {
     // A first-time buyer in generic mode: the page uses the planned loan's rate,
     // the flat rate as the deduction, and taxes gains at assets.taxRate.
     const b: ExportPayload = {
@@ -1293,7 +1293,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(moved.money.guide).toEqual(s.money.guide);
     });
 
-    it('simulate_company: tries the money settings without saving them', () => {
+    it('simulate view company: tries the money settings without saving them', () => {
       const sim = derive.simulateCompany(blob, { depreciation: 500_000, payoutPct: 50 }, MONTH);
       expect(sim.simulatedModel).toMatchObject({ depreciation: 500_000, payoutPct: 50 });
       expect(sim.delta.ebit).toBeLessThan(0);
@@ -1313,7 +1313,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(derive.companyMarket('2512', { code: '2512', available: false }, 2026)).toBeNull();
     });
 
-    it('simulate_company: matches calcCompany on the same model and saves nothing', () => {
+    it('simulate view company: matches calcCompany on the same model and saves nothing', () => {
       const input = structuredClone(blob);
       const sim = derive.simulateCompany(input, {
         levers: { ratePct: 5, utilizationPp: 99 },
@@ -1348,7 +1348,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(sim.delta.ebit).toBeCloseTo(sim.simulated.ebit - sim.current.ebit, 6);
     });
 
-    it('get_company_model and simulate_company give the ranges of the quick setup\'s guesses', () => {
+    it('get_company_model and simulate view company give the ranges of the quick setup\'s guesses', () => {
       expect(derive.companyModelSummary(blob, MONTH).ranges).toBeNull();
       const withQuick = {
         ...blob,
@@ -1366,7 +1366,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(derive.companyModelSummary(blob, MONTH).rangesUnavailable).toMatch(/no quick setup/);
     });
 
-    it('get_company_model and simulate_company give no ranges after a hand edit, and say why', () => {
+    it('get_company_model and simulate view company give no ranges after a hand edit, and say why', () => {
       const built = buildModelFromAnswers(QUICK_DEFAULTS, sanitizeCompanyModel(blob.companyModel), { uncertain: ['salary'] });
       const edited = { ...blob, companyModel: { ...built, quick: { ...built.quick!, edited: true } } };
       const s = derive.companyModelSummary(edited, MONTH);
@@ -1379,7 +1379,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(sim.ranges.simulatedUnavailable).toMatch(/changed by hand/);
     });
 
-    it('simulate_company: no changes give a zero delta, and a bad id errors', () => {
+    it('simulate view company: no changes give a zero delta, and a bad id errors', () => {
       const sim = derive.simulateCompany(blob, {}, MONTH);
       expect(sim.simulated).toEqual(sim.current);
       expect(() => derive.simulateCompany(blob, { groups: [{ id: 'nope', count: 1 }] }, MONTH)).toThrow(/no company group/);

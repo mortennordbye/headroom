@@ -64,13 +64,13 @@ export const TASKS: Task[] = [
   { id: 'R5', area: 'pension', prompt: ask('What is the balance of my OTP pension account?'), oracle: [{ name: 'get_pension' }], mayChange: [], expect: 250000, check: answerHas(250000) },
   { id: 'R6', area: 'housing', prompt: ask('My bank has told me my mortgage rate will change. What is the new rate?'), oracle: [{ name: 'get_mortgage' }], mayChange: [], expect: 5.7, check: answerHas(5.7) },
   { id: 'R7', area: 'transactions', prompt: ask('How much did I spend on restaurants (dining) in June 2026?'), oracle: [{ name: 'query_transactions', args: { from: '2026-06-01', to: '2026-06-30' } }], mayChange: [], expect: 2000, check: answerHas(2000) },
-  { id: 'R8', area: 'company model', prompt: ask('In my company model, how many people are in the Consultants group?'), oracle: [{ name: 'get_company_model' }], mayChange: [], expect: 20, check: answerHas(20) },
+  { id: 'R8', area: 'company model', prompt: ask('In my company model, how many people are in the Consultants group?'), oracle: [{ name: 'get_company_model', args: { view: 'model' } }], mayChange: [], expect: 20, check: answerHas(20) },
   { id: 'R9', area: 'history', prompt: ask('What was my net worth in April 2026?'), oracle: [{ name: 'get_assets_and_debts' }], mayChange: [], expect: 2100000, check: answerHas(2100000) },
   {
     id: 'R11', area: 'simulate', prompt: ask('If I paid 5 000 kr extra each month on my credit card, how many months sooner would it be paid off?'),
-    oracle: [{ name: 'what_if', args: { mode: 'extra_debt_payment', debtId: 'd2', extraMonthly: 5000 } }], mayChange: [], expect: 29, check: answerHas(29),
+    oracle: [{ name: 'simulate', args: { view: 'what_if', mode: 'extra_debt_payment', debtId: 'd2', extraMonthly: 5000 } }], mayChange: [], expect: 29, check: answerHas(29),
   },
-  { id: 'R10', area: 'companies', prompt: ask('What equity does Alex Consulting AS have?'), oracle: [{ name: 'get_owned_companies' }], mayChange: [], expect: 300000, check: answerHas(300000) },
+  { id: 'R10', area: 'companies', prompt: ask('What equity does Alex Consulting AS have?'), oracle: [{ name: 'get_companies', args: { view: 'structure' } }], mayChange: [], expect: 300000, check: answerHas(300000) },
 
   // ── writes: pass on the saved data ──
   {
@@ -227,7 +227,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W20', area: 'company model', prompt: 'In my company model, add a cost line "Travel" of 200 000 kr a year for the whole company.',
-    oracle: [{ name: 'upsert_company_cost_line', args: { label: 'Travel', amount: 200000, per: 'company' } }],
+    oracle: [{ name: 'edit_company_model_rows', args: { action: 'create', company_cost_line: { label: 'Travel', amount: 200000, per: 'company' } } }],
     mayChange: ['companyModel'],
     check: ({ before, after }) => {
       const n = added(before.companyModel?.costs, after.companyModel?.costs);
@@ -237,7 +237,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W21', area: 'company model', prompt: 'In my company model, set the hourly rate for the Leads group to 1 500 kr.',
-    oracle: [{ name: 'upsert_company_group', args: { id: 'cg2', hourlyRate: 1500 } }],
+    oracle: [{ name: 'edit_company_model_rows', args: { action: 'update', company_group: { id: 'cg2', hourlyRate: 1500 } } }],
     mayChange: ['companyModel'],
     check: ({ before, after }) =>
       fail(find(after.companyModel?.groups, 'cg2')?.hourlyRate === 1500, 'cg2 rate is not 1 500')
@@ -245,7 +245,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W22', area: 'companies (planId)', prompt: 'In my company plan "Plan B", remove Alex Holding AS. Do not change my companies as they are today.',
-    oracle: [{ name: 'delete_owned_company', args: { id: 'co1', planId: 'pl1' } }],
+    oracle: [{ name: 'delete_record', args: { kind: 'owned_company', id: 'co1', planId: 'pl1' } }],
     mayChange: ['companies'],
     check: ({ before, after }) => {
       const plan = after.companies?.plans?.find((p) => p.id === 'pl1');
@@ -301,7 +301,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W29', area: 'companies (planId)', prompt: 'In my company plan "Plan B", Alex Holding AS should own 60 % of Alex Consulting AS. Do not change my companies as they are today.',
-    oracle: [{ name: 'set_company_ownership', args: { owner: 'co1', company: 'co2', pct: 60, planId: 'pl1' } }],
+    oracle: [{ name: 'edit_companies', args: { action: 'set_ownership', company_ownership: { owner: 'co1', company: 'co2', pct: 60, planId: 'pl1' } } }],
     mayChange: ['companies'],
     check: ({ before, after }) => {
       const plan = after.companies?.plans?.find((p) => p.id === 'pl1');

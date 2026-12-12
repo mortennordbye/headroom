@@ -1,0 +1,130 @@
+// The area format: each area file lists its tools, views, actions and record
+// kinds as data. build.ts turns them into MCP tools, the delete_record kinds
+// and the server instructions. A new feature changes one area file.
+
+import { z } from 'zod';
+import type { ExportPayload } from '../../src/context/FinanceContext';
+import type { FieldChange } from '../util';
+
+export type Shape = Record<string, z.ZodType>;
+type Out<S extends Shape> = z.output<z.ZodObject<S>>;
+type Args = Record<string, unknown>;
+export type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
+export type Build = (blob: ExportPayload) => FieldChange[];
+/** A write guard: wraps the build, and throws (nothing saved) when the write must wait. */
+export type Guard = (build: Build) => Build;
+
+/** Set by hand on every tool (rule 9): the most careful hint of the old tools it replaces. */
+export interface Hints {
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+}
+
+/** One view of a read tool: its flat arguments (required = not optional) and the read. */
+export interface View {
+  name: string;
+  /** One line in the tool's description. */
+  line: string;
+  args: Shape;
+  run(args: Args): Promise<ToolResult>;
+  /** Arguments of a working call, without `view`. */
+  example: Args;
+}
+
+/** A record kind of a write tool, made with action create and changed with action update. */
+export interface RecordKind {
+  /** The nested object's name, and the kind in delete_record. */
+  name: string;
+  line: string;
+  /** Today's add_ shape: no id. */
+  create: Shape;
+  /** Today's update_ shape: id required. */
+  update: Shape;
+  newId: () => string;
+  build(blob: ExportPayload, input: Args & { id: string; create: boolean }): FieldChange[];
+  example: { create: Args; update: Args };
+}
+
+/** Any other write action: one nested object (or none) and the write. */
+export interface Action {
+  name: string;
+  line: string;
+  /** The nested object's name; omitted when the action takes no fields. */
+  object?: string;
+  shape?: Shape;
+  guard?: Guard;
+  /** One revision-checked write. */
+  build?(blob: ExportPayload, input: Args): FieldChange[];
+  /** For an action that does more than build (a lookup before the write). */
+  call?(input: Args): Promise<ToolResult>;
+  /** The nested object of a working call. */
+  example?: Args;
+}
+
+/** A kind of delete_record: the keys it takes (required = not optional) and the write. */
+export interface DeleteKind {
+  name: string;
+  line: string;
+  keys: Shape;
+  build(blob: ExportPayload, keys: Args): FieldChange[];
+  example: Args;
+}
+
+interface ToolBase {
+  name: string;
+  title: string;
+  /** The first sentence: the words a search needs. */
+  about: string;
+  /** For the server instructions: what the tool covers, in a few words. */
+  purpose: string;
+  /** Rules that hold for the whole tool, after the per-action lines. */
+  notes?: string;
+  hints: Hints;
+}
+export interface ReadTool extends ToolBase {
+  kind: 'read';
+  /** The view of the old tool with the same name; none when no old tool had it. */
+  defaultView?: string;
+  views: View[];
+}
+export interface WriteTool extends ToolBase {
+  kind: 'write';
+  kinds?: RecordKind[];
+  actions?: Action[];
+}
+export type AreaTool = ReadTool | WriteTool;
+
+export interface Area {
+  name: string;
+  tools: AreaTool[];
+  deletes?: DeleteKind[];
+}
+
+/** The id key of delete_record: one schema, shared by every kind that takes an id. */
+export const recordId = z.string().min(1).describe('The record\'s id, from the area\'s read tool.');
+
+// Typed constructors: the build gets the parsed object of its own shape.
+
+export const view = <S extends Shape>(v: Omit<View, 'args' | 'run'> & { args: S; run(args: Out<S>): Promise<ToolResult> }): View => v;
+
+export const recordKind = <C extends Shape, U extends Shape>(
+  k: Omit<RecordKind, 'create' | 'update' | 'build'> & {
+    create: C;
+    update: U;
+    build(blob: ExportPayload, input: (Out<C> & { id: string; create: true }) | (Out<U> & { id: string; create: false })): FieldChange[];
+  },
+): RecordKind => k;
+
+export const action = <S extends Shape>(
+  a: Omit<Action, 'shape' | 'build' | 'call'> & {
+    shape: S;
+    build?(blob: ExportPayload, input: Out<S>): FieldChange[];
+    call?(input: Out<S>): Promise<ToolResult>;
+  },
+): Action => a;
+
+export const deleteKind = <S extends Shape>(
+  d: Omit<DeleteKind, 'keys' | 'build'> & { keys: S; build(blob: ExportPayload, keys: Out<S>): FieldChange[] },
+): DeleteKind => d;
