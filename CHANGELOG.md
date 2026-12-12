@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.0](https://github.com/mortennordbye/headroom/compare/v3.54.0...v3.55.0) (2026-12-12)
+
+
+### Features
+
+* merge edit_payslips into edit_income ([#598](https://github.com/mortennordbye/headroom/issues/598)) ([b0ceec7](https://github.com/mortennordbye/headroom/commit/b0ceec7b1f0b35e85e2df5e96e831170aba069ee))
+
 ## [3.54.0](https://github.com/mortennordbye/headroom/compare/v3.53.0...v3.54.0) (2026-12-12)
 
 
