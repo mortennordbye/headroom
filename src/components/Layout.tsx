@@ -459,11 +459,11 @@ const Layout: React.FC = () => {
 
       {/* ─── Mobile "Mer" sheet ──────────────── */}
       {moreOpen && (
-        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
           <div
             role="presentation"
             className="absolute inset-0 animate-fade-in"
-            style={{ background: 'rgba(0,0,0,0.55)' }}
+            style={{ background: 'var(--overlay)' }}
             onClick={() => setMoreOpen(false)}
           />
           <div
@@ -479,7 +479,7 @@ const Layout: React.FC = () => {
               />
             </div>
             <div className="flex items-center justify-between px-2 pt-1 pb-2">
-              <span className="text-[13px] font-semibold" style={{ color: 'var(--text-2)' }}>
+              <span id="more-sheet-title" className="text-[13px] font-semibold" style={{ color: 'var(--text-2)' }}>
                 {t.nav.more}
               </span>
               <button

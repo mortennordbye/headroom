@@ -327,7 +327,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
             aria-label={im.clickToEnlarge}
           >
             <img src={singleThumb} alt={im.preview} className="w-full max-h-40 object-cover object-top" />
-            <span className="absolute inset-0 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-white opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'rgba(0,0,0,0.45)' }}>
+            <span className="absolute inset-0 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-white opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'var(--overlay-soft)' }}>
               <Maximize2 size={14} /> {im.clickToEnlarge}
             </span>
           </button>
@@ -340,6 +340,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
               inputMode="decimal"
               value={r.net}
               onChange={e => updateRow(0, { net: e.target.value })}
+              aria-label={im.extraNet}
               className="flex-1 min-w-0 h-10 px-2 rounded-[6px] text-[15px] font-semibold font-mono tabular-nums bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)]"
             />
             <span className="text-[13px] text-[var(--text-2)] shrink-0">kr</span>
@@ -415,6 +416,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
                     value={r.net}
                     onChange={e => updateRow(i, { net: e.target.value })}
                     disabled={!r.include}
+                    aria-label={im.extraNet}
                     className="w-[92px] h-8 px-2 rounded-[6px] text-[12px] text-right font-mono tabular-nums bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] disabled:opacity-40"
                   />
                   <span className="text-[11px] text-[var(--text-3)]">kr</span>

@@ -77,6 +77,14 @@
   --surface-4: rgba(255,255,255,0.05);
   --surface-5: rgba(255,255,255,0.06);
 
+  /* Black scrims (behind sheets, over images), the sheet drop shadow, and text
+     on a solid category-colour fill. */
+  --overlay-soft: rgba(0,0,0,0.45);
+  --overlay: rgba(0,0,0,0.55);
+  --overlay-strong: rgba(0,0,0,0.66);
+  --shadow-sheet: 0 -8px 40px rgba(0,0,0,0.5);
+  --on-fill: #ffffff;
+
   /* Chart roles — max ~4 hues + neutral "Annet"; group the rest, never add a 5th color. */
   --chart-1: var(--forest);
   --chart-2: var(--teal);

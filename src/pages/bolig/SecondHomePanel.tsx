@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Plus, Trash2, Home, Hammer, ArrowRight, Info, Layers, AlertTriangle, LineChart } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -45,6 +45,7 @@ const SecondHomePanel: React.FC = () => {
     kvmpris, loadKvmpris,
   } = useFinance();
   const bp = t.boligPage;
+  const nameId = useId();
 
   const [selectedId, setSelectedId] = useState<string | null>(secondHomeScenarios[0]?.id ?? null);
   const scenario = secondHomeScenarios.find((s) => s.id === selectedId) ?? secondHomeScenarios[0] ?? null;
@@ -245,8 +246,9 @@ const SecondHomePanel: React.FC = () => {
           {/* Name + strategy + delete */}
           <div className="flex flex-wrap items-end gap-4">
             <div className="flex-1 min-w-[200px]">
-              <label className="text-[11px] font-semibold uppercase tracking-[0.12em] block mb-2" style={{ color: 'var(--text-3)' }}>{bp.nameLabel}</label>
+              <label htmlFor={nameId} className="text-[11px] font-semibold uppercase tracking-[0.12em] block mb-2" style={{ color: 'var(--text-3)' }}>{bp.nameLabel}</label>
               <input
+                id={nameId}
                 value={scenario.name}
                 onChange={(e) => set({ name: e.target.value })}
                 className="w-full h-10 px-3 rounded-[8px] text-[14px] outline-none border"
@@ -396,14 +398,14 @@ const SecondHomePanel: React.FC = () => {
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <NumberRow label={bp.inMonthlyRent} value={scenario.monthlyRent} onCommit={(v) => set({ monthlyRent: v })} suffix="kr" />
               <NumberRow label={bp.inVacancy} value={scenario.vacancyPct} onCommit={(v) => set({ vacancyPct: v })} suffix="%" />
-              <NumberRow label={bp.inOperatingCosts} value={scenario.monthlyOperatingCosts} onCommit={(v) => set({ monthlyOperatingCosts: v })} suffix="kr/mnd" />
-              <NumberRow label={bp.inDeductibleCosts} value={scenario.deductibleCostsAnnual} onCommit={(v) => set({ deductibleCostsAnnual: v })} suffix="kr/år" />
+              <NumberRow label={bp.inOperatingCosts} value={scenario.monthlyOperatingCosts} onCommit={(v) => set({ monthlyOperatingCosts: v })} suffix={t.common.krPerMonth} />
+              <NumberRow label={bp.inDeductibleCosts} value={scenario.deductibleCostsAnnual} onCommit={(v) => set({ deductibleCostsAnnual: v })} suffix={t.common.krPerYear} />
             </div>
 
             <SectionLabel className="pt-2">{bp.secSale}</SectionLabel>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <NumberRow label={bp.inHoldYears} value={scenario.holdYears} onCommit={(v) => set({ holdYears: v })} suffix={bp.years} />
-              <NumberRow label={bp.inAppreciation} value={scenario.annualAppreciationPct} onCommit={(v) => set({ annualAppreciationPct: v })} suffix="%/år" />
+              <NumberRow label={bp.inAppreciation} value={scenario.annualAppreciationPct} onCommit={(v) => set({ annualAppreciationPct: v })} suffix={t.common.pctPerYear} />
               <NumberRow label={bp.inAgentFee} value={scenario.saleAgentFeePct} onCommit={(v) => set({ saleAgentFeePct: v })} suffix="%" />
               <NumberRow label={bp.inImprovements} value={scenario.documentedImprovements} onCommit={(v) => set({ documentedImprovements: v })} suffix="kr" />
               <NumberRow label={bp.inWealthTaxRate} value={scenario.marginalWealthTaxPct} onCommit={(v) => set({ marginalWealthTaxPct: v })} suffix="%" />

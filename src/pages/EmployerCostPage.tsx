@@ -180,7 +180,7 @@ const EmployerCostPage: React.FC = () => {
             )}
 
             {solveFor === 'rate' ? (
-              <SolvedField label={ec.billedHourly} value={`${formatCurrency(rate)}/t`} badge={ec.calculated} />
+              <SolvedField label={ec.billedHourly} value={`${formatCurrency(rate)}/${t.common.hourUnit}`} badge={ec.calculated} />
             ) : (
               <div>
                 <div className="flex items-baseline justify-between mb-2">
@@ -226,7 +226,7 @@ const EmployerCostPage: React.FC = () => {
             />
             <StatBlock label={ec.dailyRate} value={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`} />
             <StatBlock label={ec.billableHours} value={`${Math.round(hours).toLocaleString(intlLocale(lang))} t`} />
-            <StatBlock label={ec.breakEven} value={`${formatCurrency(billing.breakEvenHourly)}/t`} />
+            <StatBlock label={ec.breakEven} value={`${formatCurrency(billing.breakEvenHourly)}/${t.common.hourUnit}`} />
             <StatBlock label={ec.markupOnCost} value={`${markupPct >= 0 ? '+' : ''}${markupPct.toFixed(0)}%`} />
           </div>
 
@@ -301,7 +301,7 @@ const EmployerCostPage: React.FC = () => {
         />
         <SummaryTile
           label={ec.billedHourly}
-          value={`${formatCurrency(rate)}/t`}
+          value={`${formatCurrency(rate)}/${t.common.hourUnit}`}
           sub={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`}
           color="var(--positive)"
         />
@@ -342,13 +342,14 @@ const EmployerCostPage: React.FC = () => {
               <SliderRow label={ec.utilization} value={billingConfig.utilizationPct} onChange={(v) => updateBillingConfig('utilizationPct', v)} min={0} max={100} step={1} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(billingConfig.utilizationPct, DEFAULT_BILLING_CONFIG.utilizationPct, 'billingConfig.utilizationPct' in touched)} />} />
               <div>
                 <div className="flex items-baseline justify-between mb-2">
-                  <label className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{ec.billableOverride}</label>
+                  <label htmlFor="billable-override" className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{ec.billableOverride}</label>
                   <span className="text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>{t.common.hoursPerYearUnit}</span>
                 </div>
                 <input
+                  id="billable-override"
                   type="number"
                   value={billingConfig.billableHoursOverride ?? ''}
-                  placeholder={hours ? Math.round(hours).toString() : 'auto'}
+                  placeholder={hours ? Math.round(hours).toString() : ec.billableOverridePlaceholder}
                   onChange={(e) => {
                     const raw = e.target.value.trim();
                     if (raw === '') { updateBillingConfig('billableHoursOverride', null); return; }

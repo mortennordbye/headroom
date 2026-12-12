@@ -1753,6 +1753,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, formatCurrency 
               value={draft}
               onChange={e => setDraft(e.target.value)}
               placeholder={t.salary.proposedSalaryHint}
+              aria-label={t.salary.proposedSalaryLabel}
               className="flex-1 min-w-0 h-10 px-3 rounded-l-lg bg-[var(--bg-elev)] border border-r-0 border-[var(--border)] text-[14px] font-mono tabular-nums text-[var(--text-1)] placeholder:text-[var(--text-3)] focus:outline-none focus:border-[var(--accent)]"
             />
             <span className="flex items-center px-4 rounded-r-lg border border-l-0 border-[var(--border)] bg-[var(--bg-raised)] font-mono text-[13px]" style={{ color: 'var(--text-3)' }}>
