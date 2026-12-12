@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { run } from '../tools/write';
 import { errorResult } from '../util';
-import type { Area, AreaTool, DeleteKind, Hints, ReadTool, Shape, ToolResult, WriteTool } from './types';
+import type { Area, AreaTool, DeleteKind, Hints, ReadTool, Shape, SingleWriteTool, ToolResult, WriteTool } from './types';
 
 type Args = Record<string, unknown>;
 type Ctx = z.RefinementCtx;
@@ -145,17 +145,30 @@ function writeHandler(t: WriteTool) {
       const kind = (t.kinds ?? []).find((k) => args[k.name] !== undefined)!;
       if (args.action === CREATE) {
         const input = { id: kind.newId(), create: true, ...z.strictObject(kind.create).parse(args[kind.name]) };
-        return run((blob) => kind.build(blob, input));
+        const prepared = await kind.prepare?.(input);
+        return run((blob) => kind.build(blob, input, prepared));
       }
       const { id, ...rest } = z.strictObject(kind.update).parse(args[kind.name]) as Args & { id: string };
       const input = { id, create: false, ...rest };
-      return run((blob) => kind.build(blob, input));
+      const prepared = await kind.prepare?.(input);
+      return run((blob) => kind.build(blob, input, prepared));
     }
     const a = (t.actions ?? []).find((x) => x.name === args.action)!;
     const input = a.object ? z.strictObject(a.shape ?? {}).parse(args[a.object] ?? {}) : {};
     if (a.call) return guarded(() => a.call!(input));
     const build = (blob: Parameters<NonNullable<typeof a.build>>[0]) => a.build!(blob, input);
     return run(a.guard ? a.guard(build) : build);
+  };
+}
+
+// ── Write tools with one action (fields at the top) ─────────────────────────
+
+const singleSchema = (t: SingleWriteTool) => z.strictObject(t.shape);
+
+function singleHandler(t: SingleWriteTool) {
+  return (args: Args): Promise<ToolResult> => {
+    const input = singleSchema(t).parse(args);
+    return run((blob) => t.build(blob, input));
   };
 }
 
@@ -192,6 +205,11 @@ const UNDO_LINE = 'Every write returns rev; undo_change with that rev reverts it
 
 export function describeTool(t: AreaTool, deletes: DeleteKind[] = []): string {
   const lines = [t.about];
+  if (t.kind === 'single') {
+    if (t.notes) lines.push(t.notes);
+    lines.push(UNDO_LINE, `Example: ${JSON.stringify(t.example)}`);
+    return lines.join('\n');
+  }
   if (t.kind === 'read') {
     lines.push(t.defaultView ? `view (default ${t.defaultView}):` : 'view:');
     for (const v of t.views) lines.push(`- ${v.name}: ${v.line}`);
@@ -242,10 +260,10 @@ export function areaTools(areas: Area[]) {
       config: {
         title: t.title,
         description: describeTool(t, area.deletes),
-        inputSchema: t.kind === 'read' ? readSchema(t) : writeSchema(t),
+        inputSchema: t.kind === 'read' ? readSchema(t) : t.kind === 'single' ? singleSchema(t) : writeSchema(t),
         annotations: { title: t.title, ...t.hints },
       },
-      handler: t.kind === 'read' ? readHandler(t) : writeHandler(t),
+      handler: t.kind === 'read' ? readHandler(t) : t.kind === 'single' ? singleHandler(t) : writeHandler(t),
     };
   }));
   if (deletes.length) {

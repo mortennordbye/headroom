@@ -293,7 +293,7 @@ describe('savings plan buttons', () => {
   });
 });
 
-describe('assertPensionPostingsSettled (update_pension)', () => {
+describe('assertPensionPostingsSettled (edit_pension)', () => {
   it('refuses the posting fields while a posting is due, allows plain fields, and allows both after the run', () => {
     const b = due(1);
     for (const field of ['otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId', 'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults']) {
