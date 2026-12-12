@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.54.0](https://github.com/mortennordbye/headroom/compare/v3.53.0...v3.54.0) (2026-12-12)
+
+
+### Features
+
+* merge the MCP read, settings, bank, import and undo tools into area tools ([#594](https://github.com/mortennordbye/headroom/issues/594)) ([a2909da](https://github.com/mortennordbye/headroom/commit/a2909da13382e626f24de354df7edfd7feb27c7b))
+
 ## [3.53.0](https://github.com/mortennordbye/headroom/compare/v3.52.0...v3.53.0) (2026-12-12)
 
 
