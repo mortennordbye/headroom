@@ -838,22 +838,22 @@ describe('salary tools through the MCP protocol', () => {
   });
 
   it('tax card, payday and payslips are written and read back', async () => {
-    await call('edit_payslips', { action: 'set_tax_card', tax_card: { kind: 'table', table: '8000', period: 'week', year: 2026 } });
-    await call('edit_payslips', { action: 'set_payday', payday: { day: 20 } });
+    await call('edit_income', { action: 'set_tax_card', tax_card: { kind: 'table', table: '8000', period: 'week', year: 2026 } });
+    await call('edit_income', { action: 'set_payday', payday: { day: 20 } });
     let read = await call<SalaryRead>('get_income', { view: 'summary' });
     expect(read.taxCard).toEqual({ kind: 'table', table: '8000', period: 'week', year: 2026 });
     expect(read.payday).toBe(20);
-    await call('edit_payslips', { action: 'set_tax_card', tax_card: { kind: 'none' } });
+    await call('edit_income', { action: 'set_tax_card', tax_card: { kind: 'none' } });
     read = await call<SalaryRead>('get_income', { view: 'summary' });
     expect(read.taxCard).toBeNull();
 
-    await expect(call('edit_payslips', { action: 'set_payslip', payslip: { month: '2099-13', net: 1 } })).rejects.toThrow();
-    await call('edit_payslips', { action: 'set_payslip', payslip: { month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000 } });
+    await expect(call('edit_income', { action: 'set_payslip', payslip: { month: '2099-13', net: 1 } })).rejects.toThrow();
+    await call('edit_income', { action: 'set_payslip', payslip: { month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000 } });
     const slips = await call<{ month: string; net: number; incomeOverride: number | null }[]>('get_income', { view: 'payslips' });
     expect(slips[0]).toEqual({ month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000, incomeOverride: 1500 });
     expect(slips.map((s) => s.month)).toEqual(['2099-01', '2026-06']);
     const res = await call<{ refunds: { matched: unknown[]; unmatched: { ref: string; amount: number }[] } }>(
-      'edit_payslips', { action: 'set_payslip', payslip: { month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000, reimbursements: [{ ref: '1-2099', amount: 77.7 }] } },
+      'edit_income', { action: 'set_payslip', payslip: { month: '2099-01', gross: 2000, net: 1500, tax: 500, base: 2000, reimbursements: [{ ref: '1-2099', amount: 77.7 }] } },
     );
     expect(res.refunds).toEqual({ matched: [], unmatched: [{ ref: '1-2099', amount: 77.7 }] });
     const withLines = await call<{ month: string; reimbursements?: unknown }[]>('get_income', { view: 'payslips' });
