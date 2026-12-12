@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.3](https://github.com/mortennordbye/headroom/compare/v3.55.2...v3.55.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* harden server sessions, errors, host check, CSRF and login limit ([#600](https://github.com/mortennordbye/headroom/issues/600)) ([5d037c2](https://github.com/mortennordbye/headroom/commit/5d037c2903b38ee198d65f25f0379ca7380bc92d))
+
 ## [3.55.2](https://github.com/mortennordbye/headroom/compare/v3.55.1...v3.55.2) (2026-12-12)
 
 
