@@ -43,7 +43,9 @@ export interface RecordKind {
   /** Today's update_ shape: id required. */
   update: Shape;
   newId: () => string;
-  build(blob: ExportPayload, input: Args & { id: string; create: boolean }): FieldChange[];
+  /** A lookup outside the data before the write (for example the policy rate); its result is the build's third argument. */
+  prepare?(input: Args & { id: string; create: boolean }): Promise<unknown>;
+  build(blob: ExportPayload, input: Args & { id: string; create: boolean }, prepared?: unknown): FieldChange[];
   example: { create: Args; update: Args };
 }
 
@@ -99,7 +101,16 @@ export interface WriteTool extends ToolBase {
   kinds?: RecordKind[];
   actions?: Action[];
 }
-export type AreaTool = ReadTool | WriteTool;
+/** A write tool with one action (rule 1): no action field, its fields sit at the top. */
+export interface SingleWriteTool extends ToolBase {
+  kind: 'single';
+  shape: Shape;
+  /** One revision-checked write. */
+  build(blob: ExportPayload, input: Args): FieldChange[];
+  /** The arguments of a working call. */
+  example: Args;
+}
+export type AreaTool = ReadTool | WriteTool | SingleWriteTool;
 
 export interface Area {
   name: string;
@@ -109,6 +120,9 @@ export interface Area {
 
 /** The id key of delete_record: one schema, shared by every kind that takes an id. */
 export const recordId = z.string().min(1).describe('The record\'s id, from the area\'s read tool.');
+
+/** The month key of delete_record: one schema, shared by every kind that takes a month. */
+export const recordMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("The month 'YYYY-MM', from the area's read tool.");
 
 /** The confirm key of delete_record: one schema, shared by every kind that deletes more than one record. */
 export const confirmKey = z.literal(true).describe('true once the user has agreed to a delete of many records (see the kind).');
@@ -121,10 +135,11 @@ export const fieldsOf = <T extends { create: boolean }>({ create: _create, ...re
 export const view = <S extends Shape>(v: Omit<View, 'args' | 'run'> & { args: S; run(args: Out<S>): Promise<ToolResult> }): View => v;
 
 export const recordKind = <C extends Shape, U extends Shape>(
-  k: Omit<RecordKind, 'create' | 'update' | 'build'> & {
+  k: Omit<RecordKind, 'create' | 'update' | 'prepare' | 'build'> & {
     create: C;
     update: U;
-    build(blob: ExportPayload, input: (Out<C> & { id: string; create: true }) | (Out<U> & { id: string; create: false })): FieldChange[];
+    prepare?(input: (Out<C> & { id: string; create: true }) | (Out<U> & { id: string; create: false })): Promise<unknown>;
+    build(blob: ExportPayload, input: (Out<C> & { id: string; create: true }) | (Out<U> & { id: string; create: false }), prepared?: unknown): FieldChange[];
   },
 ): RecordKind => k;
 
@@ -135,6 +150,10 @@ export const action = <S extends Shape>(
     call?(input: Out<S>): Promise<ToolResult>;
   },
 ): Action => a;
+
+export const singleTool = <S extends Shape>(
+  t: Omit<SingleWriteTool, 'shape' | 'build'> & { shape: S; build(blob: ExportPayload, input: Out<S>): FieldChange[] },
+): SingleWriteTool => t;
 
 export const deleteKind = <S extends Shape>(
   d: Omit<DeleteKind, 'keys' | 'build'> & { keys: S; build(blob: ExportPayload, keys: Out<S>): FieldChange[] },

@@ -1440,7 +1440,7 @@ export function deleteRule(blob: ExportPayload, args: { type: RuleType; id: stri
 
 // ── Balances: assets, savings accounts, debts, loan ─────────────────────────
 
-/** The numeric scalar fields of `assets` update_asset may touch. */
+/** The numeric scalar fields of `assets` edit_assets action update_balances may touch. */
 export const ASSET_KEYS = [
   'portfolio', 'unrealizedGain', 'shieldingDeduction', 'taxRate', 'bsu', 'bsuAnnualContribution', 'bsuTotalDeposited',
   'houseValue', 'houseDebt', 'crypto', 'cryptoUnrealizedGain', 'cryptoTaxRate', 'bufferAccount',
@@ -1607,7 +1607,7 @@ export function deleteDebt(blob: ExportPayload, args: { id: string }): FieldChan
   return changes;
 }
 
-/** The numeric scalar fields of `loan` update_loan may touch (gyldigTil is the one string). */
+/** The numeric scalar fields of `loan` edit_mortgage action update_loan_check may touch (gyldigTil is the one string). */
 export const LOAN_NUMBER_KEYS = [
   'arslonn', 'eksisterendeGjeld', 'egenkapital', 'laanebelop', 'rente', 'nedbetalingstid',
   'termingebyr', 'etableringsgebyr', 'betingetLaan', 'kjoepesum',
@@ -1776,7 +1776,7 @@ export type TransitionKey = (typeof TRANSITION_KEYS)[number];
 /**
  * Change the sale and bridge-loan inputs as the page's editors do: each is 0 or
  * more, the share of the next home at most 100. The house value is
- * update_asset's houseValue (mirrored here by the app). Touches only `transition`.
+ * the houseValue of edit_assets action update_balances (mirrored here by the app). Touches only `transition`.
  */
 export function updateTransition(blob: ExportPayload, fields: Partial<Record<TransitionKey, number>>): FieldChange[] {
   const cur: TransitionData = { ...DEFAULT_TRANSITION, ...blob.transition };
@@ -1950,7 +1950,7 @@ export function deleteHistoryMonth(blob: ExportPayload, args: { month: string },
   const snap = blob.balanceSnapshots?.[args.month];
   if (!snap) throw new Error(`no stored month ${args.month}`);
   if (snap.source !== 'manual') {
-    throw new Error(`${args.month} was recorded by the app, not entered by hand; only a month entered by hand can be deleted (correct it with set_history_month)`);
+    throw new Error(`${args.month} was recorded by the app, not entered by hand; only a month entered by hand can be deleted (correct it with edit_assets action set_history_month)`);
   }
   const { [args.month]: _gone, ...rest } = blob.balanceSnapshots!;
   blob.balanceSnapshots = rest;

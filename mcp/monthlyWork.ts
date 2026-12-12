@@ -351,7 +351,7 @@ export function answerCatchUp(
   return { changes: changedKeys(before, blob), answered };
 }
 
-/** The update_pension fields that change what the pension auto-post posts. */
+/** The edit_pension fields that change what the pension auto-post posts. */
 export const PENSION_POSTING_FIELDS = [
   'otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId',
   'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults',
@@ -385,10 +385,10 @@ export const SETTINGS_POSTING_FIELDS = [
  * posting is due for `month`: any rule due for one month, or a catch-up
  * question waiting on one of `waitingKinds` ('any' = every kind). The app posts
  * those when it opens, before a page can be touched, so they post with the
- * data in force before the change. Shared by update_pension (pension rules),
+ * data in force before the change. Shared by edit_pension (pension rules),
  * the mortgage writes (a balance, its date or the rate the paydown is priced
- * at), set_housing_mode (the mode decides whether the mortgage posts and sizes
- * a "rest" transfer), set_bsu_used (a used BSU posts nothing) and the settings
+ * at), edit_mortgage action set_mode (the mode decides whether the mortgage posts and sizes
+ * a "rest" transfer), edit_mortgage action set_bsu_used (a used BSU posts nothing) and the settings
  * tools (SETTINGS_POSTING_FIELDS).
  */
 export function assertPostingsSettled(

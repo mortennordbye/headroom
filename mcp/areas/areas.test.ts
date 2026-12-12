@@ -45,7 +45,7 @@ const AREA_NAMES = [...AREA_TOOLS.map((t) => t.name), DELETE_TOOL];
 const NOT_MOVED = MAPPING.flatMap((t) => t.old.filter((o) => (o.step ?? t.step) > MOVED_THROUGH_STEP).map((o) => o.name));
 /** The views or actions of each area tool, and the delete kinds. */
 const ENTRIES: Record<string, string[]> = Object.fromEntries([
-  ...AREA_TOOLS.map((t) => [t.name, t.kind === 'read' ? t.views.map((v) => v.name) : [...(t.kinds?.length ? ['create', 'update'] : []), ...(t.actions ?? []).map((a) => a.name)]]),
+  ...AREA_TOOLS.map((t) => [t.name, t.kind === 'read' ? t.views.map((v) => v.name) : t.kind === 'single' ? [] : [...(t.kinds?.length ? ['create', 'update'] : []), ...(t.actions ?? []).map((a) => a.name)]]),
   [DELETE_TOOL, allDeletes(AREAS).map((d) => d.name)],
 ]);
 
@@ -54,6 +54,7 @@ function allExamples(): [string, Record<string, unknown>][] {
   const examples: [string, Record<string, unknown>][] = [];
   for (const t of AREA_TOOLS) {
     if (t.kind === 'read') for (const v of t.views) examples.push([t.name, { view: v.name, ...v.example }]);
+    else if (t.kind === 'single') examples.push([t.name, t.example]);
     else {
       for (const k of t.kinds ?? []) examples.push([t.name, { action: 'create', [k.name]: k.example.create }], [t.name, { action: 'update', [k.name]: k.example.update }]);
       for (const a of t.actions ?? []) examples.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
@@ -232,6 +233,48 @@ describe('the superRefine on the top object', () => {
     await refused(DELETE_TOOL, { kind: 'goal', id: 'g1', ids: ['g1'] }, /kind goal does not take ids/);
   });
 
+  it('life areas: a flat old-style call, a wrong or missing object, a create-only field on update, a loose inner key and fields beside a one-action tool are refused', async () => {
+    await refused('edit_mortgage', { action: 'set_mode', mode: 'homeowner' }, /Unrecognized key/);
+    await refused('edit_payslips', { action: 'set_payslip' }, /takes the object payslip/);
+    await refused('edit_payslips', { action: 'set_payday', payslip: { month: '2026-10', net: 1 } }, /does not take payslip/);
+    await refused('edit_income', { action: 'create', job: { id: 'j9', employer: 'X', startDate: '2027-01' } }, /create takes no id/);
+    await refused('edit_income', { action: 'update', job: { id: 'j1', initialSalary: 500000 } }, /Unrecognized key/);
+    await refused('edit_income', { action: 'create', job: { employer: 'X', startDate: '2027-01', endDate: null } }, /job\.endDate/);
+    await refused('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: [{ name: 'A', ownershipPct: 10, share: 1 }] } }, /Unrecognized key/);
+    await refused('edit_assets', { action: 'set_history_month', history_month: { month: '2026-03', assumptions: { typo: 1 } } }, /Unrecognized key/);
+    const withActionField = { action: 'update', retirementAge: 70 };
+    await refused('edit_pension', withActionField, /Unrecognized key/);
+    await refused('edit_pension', { pension: { retirementAge: 70 } }, /Unrecognized key/);
+    await refused(DELETE_TOOL, { kind: 'all_history' }, /kind all_history needs confirm/);
+    await refused(DELETE_TOOL, { kind: 'history_month', id: '2026-06' }, /kind history_month does not take id/);
+    await refused(DELETE_TOOL, { kind: 'payslip', month: '2026-13' }, /month/);
+  });
+
+  it('create takes every value its own shape takes, and update every value its shape takes, for every key in both shapes', async () => {
+    // Probe values: strings of many forms and lengths, dates, numbers, booleans, null, empty lists and objects.
+    const PROBES: unknown[] = [
+      '', 'x', 'x'.repeat(250), 'x'.repeat(1500), '2027-01', '2027-01-15', '0570', '8100',
+      -1, 0, 0.5, 1, 99, 101, 1_000_000, true, false, null, [], {},
+    ];
+    const bad: string[] = [];
+    for (const t of AREA_TOOLS) {
+      if (t.kind !== 'write') continue;
+      for (const k of t.kinds ?? []) {
+        for (const key of Object.keys(k.create).filter((x) => x in k.update)) {
+          for (const [action, shape, example] of [['create', k.create, k.example.create], ['update', k.update, k.example.update]] as const) {
+            for (const v of [...PROBES, (example as Record<string, unknown>)[key]]) {
+              if (v === undefined || !shape[key].safeParse(v).success) continue;
+              blob = startData();
+              const r = await call(t.name, { action, [k.name]: { ...example, [key]: v } });
+              if (/Input validation error/.test(r.text)) bad.push(`${t.name} ${action} ${k.name}.${key} = ${JSON.stringify(v).slice(0, 20)}`);
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('delete_record kind transaction: one id, or ids with confirm above 20', async () => {
     blob = startData();
     for (let i = 1; i <= 21; i++) blob.dailyTransactions.push({ id: `x${i}`, date: '2026-11-15', description: `Row ${i}`, amount: 10 * i, category: 'other', kind: 'expense' });
@@ -324,15 +367,54 @@ describe('rows a read returns are taken back by the write', () => {
   });
 });
 
+describe('rows the life-area reads return are taken back by the write', () => {
+  it('get_mortgage ownership.coOwners back into edit_mortgage action set_co_owners', async () => {
+    blob = startData();
+    const stored = [{ id: 'coo-1', name: 'Partner', ownershipPct: 30, debtSharePct: 20, since: '2020-01' }];
+    blob.assets.coOwners = structuredClone(stored);
+    const read = JSON.parse((await call('get_mortgage', {})).text) as { ownership: { coOwners: unknown[] } };
+    const r = await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: read.ownership.coOwners } });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.assets.coOwners).toEqual(stored);
+  });
+
+  it('get_assets_and_debts history savingsAccounts and debts (with name) back into edit_assets action set_history_month', async () => {
+    blob = startData();
+    blob.balanceSnapshots!['2026-06'].debts = structuredClone(blob.debts);
+    const read = JSON.parse((await call('get_assets_and_debts', {})).text) as {
+      history: { month: string; snapshot: { savingsAccounts: { name?: string }[]; debts: { name?: string }[] } | null }[];
+    };
+    const june = read.history.find((h) => h.month === '2026-06')!.snapshot!;
+    expect(june.debts.length).toBeGreaterThan(0);
+    expect(june.savingsAccounts.length).toBeGreaterThan(0);
+    expect([...june.debts, ...june.savingsAccounts].every((d) => typeof d.name === 'string')).toBe(true);
+    const before = structuredClone(blob.balanceSnapshots!['2026-06']);
+    const r = await call('edit_assets', { action: 'set_history_month', history_month: { month: '2026-06', savingsAccounts: june.savingsAccounts, debts: june.debts } });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.balanceSnapshots!['2026-06'].debts).toEqual(before.debts);
+    expect(blob.balanceSnapshots!['2026-06'].assets.savingsAccounts).toEqual(before.assets.savingsAccounts);
+  });
+
+  it('list_payslips reimbursements back into edit_payslips action set_payslip', async () => {
+    blob = startData();
+    blob.payslips!['2026-06'] = { ...blob.payslips!['2026-06'], reimbursements: [{ ref: '12-2026', amount: 450 }] };
+    const read = JSON.parse((await call('list_payslips', {})).text) as { month: string; net: number; reimbursements?: unknown[] }[];
+    const june = read.find((p) => p.month === '2026-06')!;
+    const r = await call('edit_payslips', { action: 'set_payslip', payslip: { month: june.month, net: june.net, reimbursements: june.reimbursements } });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.payslips!['2026-06'].reimbursements).toEqual([{ ref: '12-2026', amount: 450 }]);
+  });
+});
+
 describe('examples give away no eval answer', () => {
   const oracleCalls = TASKS.flatMap((t) => t.oracle.filter((o): o is Call => typeof o !== 'function'));
   const prompts = TASKS.flatMap((t) => (Array.isArray(t.prompt) ? t.prompt : [t.prompt]));
-  /** Names, labels and texts an example writes. */
+  /** Names, labels and other free text an example writes. */
   const names = (v: unknown, out: string[] = []): string[] => {
     if (Array.isArray(v)) v.forEach((x) => names(x, out));
     else if (v && typeof v === 'object') {
       for (const [k, x] of Object.entries(v)) {
-        if (['name', 'label', 'description', 'match'].includes(k) && typeof x === 'string') out.push(x);
+        if (['name', 'label', 'description', 'match', 'employer', 'role', 'address', 'ref', 'notes', 'accountLabel', 'text'].includes(k) && typeof x === 'string') out.push(x);
         else names(x, out);
       }
     }
@@ -348,7 +430,9 @@ describe('examples give away no eval answer', () => {
       // A read view called with no argument has one possible call, so it tells nothing.
       const bareRead = AREA_TOOLS.some((t) => t.name === tool && t.kind === 'read') && Object.keys(args).every((k) => k === 'view');
       if (!bareRead && oracleCalls.some((o) => o.name === tool && isDeepStrictEqual(o.args ?? {}, args))) bad.push(`${at}: an oracle call`);
-      if (tool === DELETE_TOOL && oracleCalls.some((o) => o.name === DELETE_TOOL && o.args?.kind === args.kind && o.args?.id === args.id)) bad.push(`${at}: an oracle delete`);
+      // The same record: the same kind and the same keys that name it (id, month, ...).
+      const sameRecord = (o: Record<string, unknown>) => o.kind === args.kind && ['id', 'ids', 'month', 'type', 'owner', 'company', 'key'].every((k) => isDeepStrictEqual(o[k], args[k]));
+      if (tool === DELETE_TOOL && oracleCalls.some((o) => o.name === DELETE_TOOL && sameRecord(o.args ?? {}))) bad.push(`${at}: an oracle delete`);
       for (const n of names(args)) {
         const re = new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
         if (prompts.some((p) => re.test(p))) bad.push(`${at}: "${n}" is in an eval prompt`);
@@ -358,37 +442,81 @@ describe('examples give away no eval answer', () => {
   });
 });
 
+/** A manual 2026-05 month next to the start data's 2026-06, so a history_month delete has one that is no eval answer. */
+function withManualMay(b: ExportPayload): ExportPayload {
+  b.balanceSnapshots!['2026-05'] = structuredClone(b.balanceSnapshots!['2026-06']);
+  return b;
+}
+
+/** A savings transfer last posted three months ago: a catch-up question waits. */
+function waiting(prepare: (b: ExportPayload) => ExportPayload = (b) => b): ExportPayload {
+  const b = prepare(startData());
+  b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -3);
+  return b;
+}
+
+/** A savings transfer last posted last month: a posting is due now. */
+function due(): ExportPayload {
+  const b = startData();
+  b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -1);
+  return b;
+}
+
+/** The view, action or kind of a call, as `<tool> action <name>` (or kind). */
+const entryOf = (tool: string, args: Record<string, unknown>) => (tool === DELETE_TOOL ? `${tool} kind ${String(args.kind)}` : `${tool} action ${String(args.action)}`);
+
 describe('guards stay per action', () => {
-  it('only the holiday-pay change waits for the catch-up; every other action runs', async () => {
-    // The golden start data has the records the examples name (companies, owners, plan, f2, t2, g2, s1, a1, d2, ...).
-    const waiting = (prepare: (b: ExportPayload) => ExportPayload = (b) => b) => {
-      const b = prepare(startData());
-      b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -3);
-      return b;
-    };
-    // What some actions need to run: an untouched model; a quick setup with accounts; a gain review; plan-made transfers.
+  it('only the actions that change what posts wait for the catch-up; every other action runs', async () => {
+    // The golden start data has the records the examples name (companies, owners, plan, f2, t2, g2, s1, a1, d2, j1, r1, sh1, ...).
+    // What some actions need to run: an untouched model; a quick setup with accounts; a gain review; plan-made transfers; a manual month.
     const PREPARE: Record<string, (b: ExportPayload) => ExportPayload> = {
       'edit_company_model action quick_setup': withoutModel,
       'edit_company_model action calibrate': withAccounts,
       'monthly_work action resolve_gain_review': withGainReview,
       'monthly_work action sync_plan_amounts': withPlanTransfers,
+      'delete_record kind history_month': withManualMay,
     };
-    const calls: [string, Record<string, unknown>][] = [];
-    for (const t of AREA_TOOLS) {
-      if (t.kind !== 'write') continue;
-      for (const k of t.kinds ?? []) calls.push([t.name, { action: 'create', [k.name]: k.example.create }], [t.name, { action: 'update', [k.name]: k.example.update }]);
-      for (const a of t.actions ?? []) calls.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
-    }
-    for (const d of allDeletes(AREAS)) calls.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
+    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark): refused while it waits, saved once nothing waits.
+    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used']);
+    const calls = allExamples().filter(([tool]) => tool === DELETE_TOOL || AREA_TOOLS.some((t) => t.name === tool && t.kind !== 'read'));
     for (const [tool, args] of calls) {
-      blob = waiting(PREPARE[`${tool} action ${String(args.action)}`]);
+      const entry = entryOf(tool, args);
+      blob = waiting(PREPARE[entry]);
       const r = await call(tool, args);
-      expect(r.isError, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(false);
+      if (WAITS.has(entry)) {
+        expect(r.isError, `${entry} runs while a catch-up waits`).toBe(true);
+        expect(r.text).toMatch(/monthly_work action run/);
+        blob = (PREPARE[entry] ?? ((b: ExportPayload) => b))(startData());
+        const settled = await call(tool, args);
+        expect(settled.isError, `${tool} ${JSON.stringify(args)}: ${settled.text}`).toBe(false);
+      } else {
+        expect(r.isError, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(false);
+      }
     }
     blob = waiting();
     const r = await call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/monthly_work action run/);
+  });
+
+  it('a due posting refuses only the fields that change what posts; the other fields of the same action save', async () => {
+    const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+      ['edit_mortgage', { action: 'update_mortgage', current_mortgage: { rente: 5.1 } }, { action: 'update_mortgage', current_mortgage: { accountLabel: 'Boliglån' } }],
+      ['edit_assets', { action: 'update_balances', balances: { houseDebt: 2400000 } }, { action: 'update_balances', balances: { bufferAccount: 90000 } }],
+      ['edit_mortgage', { action: 'set_mode', housing_mode: { mode: 'first_buyer' } }, { action: 'set_mode', housing_mode: { mode: 'homeowner' } }],
+      ['edit_mortgage', { action: 'set_bsu_used', bsu_used: { used: true } }, { action: 'set_bsu_used', bsu_used: { used: false } }],
+      ['edit_pension', { otpEmployerPct: 6 }, { otpBalance: 260000, retirementAge: 68 }],
+    ];
+    for (const [tool, refusedArgs, savedArgs] of cases) {
+      blob = due();
+      const before = structuredClone(blob);
+      const refused = await call(tool, refusedArgs);
+      expect(refused.isError, `${tool} ${JSON.stringify(refusedArgs)}`).toBe(true);
+      expect(refused.text).toMatch(/monthly_work action run/);
+      expect(blob).toEqual(before);
+      const saved = await call(tool, savedArgs);
+      expect(saved.isError, `${tool} ${JSON.stringify(savedArgs)}: ${saved.text}`).toBe(false);
+    }
   });
 });
 

@@ -1,0 +1,279 @@
+// Bolig: the mortgage the user has, the planned loan, the borrowing checks, the
+// housing mode, the sale, the co-owners and the BSU mark; the residence history
+// and the second-home scenarios. Thin wrappers over mcp/mutations.ts and
+// mcp/restMutations.ts.
+
+import { z } from 'zod';
+import type { HousingMode, PropertyType, DwellingType } from '../../src/context/FinanceContext';
+import type { SecondHomeStrategy } from '../../src/lib/secondHome';
+import { osloMonthKey } from '../../src/lib/date';
+import { makeId } from '../../src/lib/savingsMigration';
+import { getData, getPolicyRate } from '../client';
+import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
+import {
+  HOUSING_MODES, updateCurrentMortgage, updateLoan, setCapacityOverrides, setHousingMode, updateTransition, setCoOwners, setBsuUsed,
+} from '../mutations';
+import {
+  PROPERTY_TYPES, DWELLING_TYPES, SECOND_HOME_STRATEGIES,
+  addResidence, updateResidence, deleteResidence, addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario, updateBorrowingCheck,
+} from '../restMutations';
+import { action, deleteKind, fieldsOf, recordId, recordKind, type Area } from './types';
+
+const kr = z.number().min(0);
+const yearMonth = z.string().regex(/^\d{4}-\d{2}$/);
+const month12 = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const propertyTypeEnum = z.enum(PROPERTY_TYPES as unknown as [PropertyType, ...PropertyType[]]);
+const dwellingTypeEnum = z.enum(DWELLING_TYPES as unknown as [DwellingType, ...DwellingType[]]);
+const strategyEnum = z.enum(SECOND_HOME_STRATEGIES as unknown as [SecondHomeStrategy, ...SecondHomeStrategy[]]);
+
+/** Refused while a posting waits, so the refusal can say what to do; never a reason to run the monthly work first. */
+const waitsHelp = 'refused only while a monthly posting is due or a catch-up question waits (the refusal says so); otherwise it saves at once';
+
+const residenceFields = {
+  address: z.string().max(300).optional().describe('Street address. Required on create.'),
+  propertyType: propertyTypeEnum.optional().describe('Eierform. Default "selveier" on create.'),
+  dwellingType: dwellingTypeEnum.optional().describe('Boligtype. Default "leilighet" on create.'),
+  rooms: kr.nullable().optional(),
+  sizeSqm: kr.nullable().optional().describe('m² (BRA or primærrom).'),
+  postalCode: z.string().max(20).nullable().optional().describe('Postnummer; gives the SSB value estimate its kommune.'),
+  purchasePrice: kr.nullable().optional().describe('Kjøpesum, kr.'),
+  purchaseCosts: kr.nullable().optional().describe('Omkostninger (dokumentavgift, tinglysing), kr.'),
+  jointDebtShare: kr.nullable().optional().describe('Fellesgjeld at purchase, kr (borettslag, aksjeleilighet).'),
+  moveInDate: z.string().max(20).nullable().optional().describe('Move-in, YYYY-MM or YYYY-MM-DD.'),
+  moveOutDate: z.string().max(20).nullable().optional().describe('Move-out, YYYY-MM or YYYY-MM-DD; null or "" = the current home. Cleared on update, it also drops the sale price.'),
+  salePrice: kr.nullable().optional().describe('Kr; needs a move-out date, given here or already stored.'),
+  notes: z.string().max(1000).nullable().optional(),
+};
+
+const pctHelp = (what: string) => `${what}, %.`;
+const scenarioFields = {
+  name: z.string().max(200).optional().describe('Default «Scenario n» on create.'),
+  strategy: strategyEnum.optional().describe('"rent" = buy to let; "brrr" = buy, renovate, refinance, rent.'),
+  committed: z.boolean().optional().describe('true = counted as owned, so its loan stacks into the next scenario\'s borrowing room.'),
+  purchasePrice: kr.optional(),
+  dokumentavgiftPct: kr.optional().describe(pctHelp('Dokumentavgift')),
+  tinglysingsgebyr: kr.optional(),
+  otherPurchaseCosts: kr.optional(),
+  equityShare: z.number().optional().describe('Equity as a share of the price, 0-1 (0.25 = 25 %); clamped.'),
+  mortgageRatePct: kr.optional().describe('Default on create: the policy rate + 2 points (when known).'),
+  termYears: kr.optional(),
+  monthlyRent: kr.optional(),
+  vacancyPct: kr.optional(),
+  monthlyOperatingCosts: kr.optional(),
+  deductibleCostsAnnual: kr.optional().describe('Tax-deductible running costs, kr per year.'),
+  renovationCost: kr.optional().describe('BRRR.'),
+  afterRepairValue: kr.optional().describe('BRRR: value after the renovation.'),
+  refinanceLtvPct: kr.optional().describe('BRRR: loan-to-value at the refinance, %.'),
+  arvPostalCode: z.string().max(20).optional().describe('BRRR value estimate: postnummer (digits kept, 4 at most).'),
+  arvSizeSqm: kr.optional().describe('BRRR value estimate: m².'),
+  holdYears: kr.optional(),
+  annualAppreciationPct: z.number().optional().describe('Yearly price change, % (may be negative). Default on create: the house growth assumption.'),
+  saleAgentFeePct: kr.optional(),
+  documentedImprovements: kr.optional(),
+  marginalWealthTaxPct: kr.optional(),
+};
+
+export const housingArea: Area = {
+  name: 'Bolig',
+  tools: [
+    {
+      kind: 'write',
+      name: 'edit_mortgage',
+      title: 'Change the mortgage, loan checks, housing mode, sale, co-owners and BSU mark',
+      about: 'Change housing and the mortgage (Bolig): the current mortgage (rate, balance, term), the planned purchase loan, the borrowing checks, the housing mode, the sale and bridge-loan costs, the co-owners of the home, and the BSU used mark.',
+      purpose: 'the current mortgage, the planned loan, borrowing checks, the housing mode, the sale, co-owners, the BSU used mark.',
+      actions: [
+        action({
+          name: 'update_mortgage',
+          object: 'current_mortgage',
+          line: 'change the mortgage the user already has (the homeowner slice; while transitioning, the current home\'s loan until the sale). Only given fields change. '
+            + `rente, balance and balanceAsOf are ${waitsHelp}. The planned purchase loan is action update_loan_check.`,
+          shape: {
+            rente: z.number().min(0).optional().describe('Nominal interest rate %.'),
+            termingebyr: kr.optional().describe('Fee per instalment in kr.'),
+            startDate: month12.optional().describe("Loan start month 'YYYY-MM'."),
+            balance: kr.optional().describe('Remaining balance (restgjeld) in kr. Written to assets.houseDebt, the one stored mortgage balance, and dated to this month.'),
+            balanceAsOf: month12.optional().describe("The month the balance is from 'YYYY-MM' (the page's \"balance as of\"); it wins over the date balance sets."),
+            termYears: z.number().int().min(0).max(50).optional().describe('Remaining term, whole years, counted from this month. Requires termMonths.'),
+            termMonths: z.number().int().min(0).max(11).optional().describe('Remaining term, extra months 0-11. Requires termYears.'),
+            originalLoanAmount: kr.optional().describe('The amount first borrowed, kr (the page\'s "original loan amount").'),
+            accountLabel: z.string().max(200).optional().describe('The bank account name of the loan, e.g. "Boliglån ung". "" removes it.'),
+          },
+          build: (blob, input) => {
+            const month = osloMonthKey();
+            assertPostingsSettled(blob, input, MORTGAGE_POSTING_FIELDS, 'any', month);
+            return updateCurrentMortgage(blob, input, month);
+          },
+          example: { termingebyr: 65 },
+        }),
+        action({
+          name: 'update_loan_check',
+          object: 'loan_check',
+          line: 'change the planned-loan calculator inputs used in the first-buyer and buy-and-sell modes (the loan slice). Only given fields change. Not the mortgage the user has (action update_mortgage).',
+          shape: {
+            arslonn: kr.optional().describe('Annual gross income in kr.'),
+            eksisterendeGjeld: kr.optional().describe('Existing debt in kr.'),
+            egenkapital: kr.optional().describe('Equity (down payment) in kr.'),
+            laanebelop: kr.optional().describe('Loan amount in kr.'),
+            rente: z.number().min(0).optional().describe('Nominal interest rate %.'),
+            nedbetalingstid: z.number().min(0).optional().describe('Repayment period in years.'),
+            termingebyr: kr.optional().describe('Fee per instalment in kr.'),
+            etableringsgebyr: kr.optional().describe('Set-up fee in kr.'),
+            betingetLaan: kr.optional().describe('Conditional loan amount in kr.'),
+            kjoepesum: kr.optional().describe('Purchase price in kr.'),
+            gyldigTil: yearMonth.optional().describe("Financing certificate valid until 'YYYY-MM'."),
+          },
+          build: (blob, input) => updateLoan(blob, input),
+          example: { egenkapital: 650000, nedbetalingstid: 25 },
+        }),
+        action({
+          name: 'update_borrowing_check',
+          object: 'borrowing_check',
+          line: 'change the second-home panel\'s borrowing check («Reell låneevne»), shared by every scenario. Only given fields change; null on an override follows the app\'s own figure again (gross income, the debts\' credit limits, liquid savings).',
+          shape: {
+            baseSalaryOverride: kr.nullable().optional().describe('Gross base salary, kr per year. null = the app\'s own figure.'),
+            bonusAnnual: kr.optional().describe('Bonus, kr per year.'),
+            includeBonus: z.boolean().optional().describe('Count the bonus as income.'),
+            rentFactorPct: z.number().min(0).max(100).optional().describe('Share of the gross rent the bank counts as income, %.'),
+            creditFramesOverride: kr.nullable().optional().describe('Granted credit frames, kr (counted in full). null = the app\'s own figure.'),
+            liquidOverride: kr.nullable().optional().describe('Liquid assets for the cash need, kr. null = the app\'s own figure.'),
+          },
+          build: (blob, input) => updateBorrowingCheck(blob, input),
+          example: { rentFactorPct: 75 },
+        }),
+        action({
+          name: 'set_capacity_overrides',
+          object: 'capacity_overrides',
+          line: 'set your own figures for the Bolig page\'s borrowing capacity (Låneevne) in place of the derived ones: a number overrides, null follows the data again. Only given fields change. The values in use: get_housing borrowingCapacity.inputs.',
+          shape: {
+            arslonn: kr.nullable().optional().describe('Gross yearly income, kr. null = from the salary data.'),
+            gjeld: kr.nullable().optional().describe('Existing debt as the bank counts it, kr. null = the debts\' full credit frames.'),
+            egenkapital: kr.nullable().optional().describe('Equity, kr. null = BSU + savings + buffer + net portfolio.'),
+          },
+          build: (blob, input) => setCapacityOverrides(blob, input),
+          example: { egenkapital: 750000 },
+        }),
+        action({
+          name: 'set_mode',
+          object: 'housing_mode',
+          line: 'switch the Bolig page\'s mode. An owner mode dates an undated mortgage balance to this month; the balance and every other field stay. In first_buyer no mortgage paydown posts. '
+            + `A mode change is ${waitsHelp}. The current mode: get_housing housingMode.`,
+          shape: {
+            mode: z.enum(HOUSING_MODES as unknown as [HousingMode, ...HousingMode[]])
+              .describe('"first_buyer" (no home yet; plan a purchase), "homeowner" (owns a home with a mortgage), "transitioning" (selling the current home and buying the next).'),
+          },
+          build: (blob, input) => {
+            const month = osloMonthKey();
+            if ((blob.housingMode ?? 'first_buyer') !== input.mode) assertPostingsSettled(blob, { housingMode: input.mode }, ['housingMode'], 'any', month);
+            return setHousingMode(blob, input, month);
+          },
+          example: { mode: 'transitioning' },
+        }),
+        action({
+          name: 'update_transition',
+          object: 'transition',
+          line: 'change the transitioning mode\'s inputs: the costs of selling the current home, the bridge loan between buying and selling, and your share of the next home. Only given fields change. '
+            + 'The current home\'s value is edit_assets action update_balances houseValue, its loan action update_mortgage, the next home\'s price and loan action update_loan_check. Results: get_mortgage sale.',
+          shape: {
+            agentFeePercent: z.number().min(0).optional().describe('Estate agent fee, % of the sale price.'),
+            documentFee: kr.optional().describe('Fixed sale costs (takst, marketing and the like), kr.'),
+            otherSaleCosts: kr.optional().describe('Other sale costs, kr.'),
+            bridgeMonths: z.number().int().min(0).optional().describe('Months the bridge loan runs (both homes owned).'),
+            bridgeLoanRate: z.number().min(0).optional().describe('Bridge loan interest rate %.'),
+            nextHomeOwnershipPct: z.number().min(0).max(100).optional().describe('Your share of the next home, % (0-100). Default 100.'),
+          },
+          build: (blob, input) => updateTransition(blob, input),
+          example: { documentFee: 25000 },
+        }),
+        action({
+          name: 'set_co_owners',
+          object: 'co_owners',
+          line: 'replace the whole list of other owners of the current home ([] removes them all). Read get_mortgage ownership.coOwners (not activeCoOwners) and pass every row back with its id: a row left out is deleted from the stored history too. '
+            + 'houseValue and houseDebt stay the whole property and loan; your share is 100 % minus the co-owners active that month.',
+          shape: {
+            coOwners: z.array(z.strictObject({
+              id: z.string().min(1).optional().describe('Keep the existing id when editing a row; leave out for a new one.'),
+              name: z.string().describe("Free text, e.g. 'Samboer'."),
+              ownershipPct: z.number().min(0).max(100).describe('Their share of the property, %.'),
+              debtSharePct: z.number().min(0).max(100).optional().describe('Their share of the joint loan as in the tax return, %. Leave out = same as ownershipPct.'),
+              since: yearMonth.optional().describe("First month as co-owner 'YYYY-MM'. Leave out on a new row = the current home's move-in month."),
+              until: yearMonth.optional().describe("Last month as co-owner 'YYYY-MM' (for example after selling their share)."),
+            })).describe('The whole list.'),
+          },
+          build: (blob, input) => setCoOwners(blob, input),
+          example: { coOwners: [{ name: 'Sibling', ownershipPct: 25, since: '2021-01' }] },
+        }),
+        action({
+          name: 'set_bsu_used',
+          object: 'bsu_used',
+          line: 'used true marks the BSU used (withdrawn for a home purchase), as the asset page does: the balance is set to 0, the account closed, and no BSU tax deduction, transfer or goal uses it. used false undoes the mark; the balance stays 0 (edit_assets action update_balances bsu). '
+            + `A change is ${waitsHelp}.`,
+          shape: { used: z.boolean().describe('true = the BSU is used.') },
+          build: (blob, input) => {
+            if (Boolean(blob.assets.bsuUsed) !== input.used) assertPostingsSettled(blob, { bsuUsed: input.used }, ['bsuUsed'], 'any', osloMonthKey());
+            return setBsuUsed(blob, input);
+          },
+          example: { used: true },
+        }),
+      ],
+      hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    {
+      kind: 'write',
+      name: 'edit_residences',
+      title: 'Change residences and second-home scenarios',
+      about: 'Change homes (Bolig): the residence history (address, purchase, move-in and move-out, sale) and second-home (rental) scenarios.',
+      purpose: 'the residence history, second-home (rental) scenarios.',
+      kinds: [
+        recordKind({
+          name: 'residence',
+          line: 'a home in the residence history, as the Bolig page\'s residence editor (ids in get_residences_and_scenarios). On create: address. The home with no move-out date is the current home (its purchase price and date drive the value-vs-purchase figures). '
+            + 'null clears an optional field.',
+          create: { ...residenceFields, address: z.string().min(1).max(300).describe('Street address. Required on create.') },
+          update: { id: z.string().min(1).describe('For update only: the residence\'s id (from get_residences_and_scenarios).'), ...residenceFields },
+          newId: () => makeId('res'),
+          build: (blob, input) => {
+            if (!input.create) return updateResidence(blob, fieldsOf(input));
+            const { id, ...fields } = fieldsOf(input);
+            return addResidence(blob, fields, id);
+          },
+          example: { create: { address: 'Parkveien 12', moveInDate: '2014-08', moveOutDate: '2019-12' }, update: { id: 'r1', rooms: 3 } },
+        }),
+        recordKind({
+          name: 'second_home_scenario',
+          line: 'a second-home (rental) scenario (ids in get_residences_and_scenarios; results in get_housing). Create works as «Nytt scenario»: the default inputs, and the given fields override them.',
+          create: scenarioFields,
+          update: { id: z.string().min(1).describe('For update only: the scenario\'s id (from get_residences_and_scenarios).'), ...scenarioFields },
+          newId: () => makeId('sh'),
+          // Only the create's default rate needs it, and the app loads it only in Norway.
+          prepare: (input) => (input.create && input.mortgageRatePct === undefined
+            ? getData().then((d) => ((d.blob.region ?? 'no') === 'no' ? getPolicyRate() : null), () => null)
+            : Promise.resolve(null)),
+          build: (blob, input, policyRate) => {
+            if (!input.create) return updateSecondHomeScenario(blob, fieldsOf(input));
+            const { id, ...fields } = fieldsOf(input);
+            return addSecondHomeScenario(blob, fields, (policyRate as number | null | undefined) ?? null, id);
+          },
+          example: { create: { name: 'Cabin let', purchasePrice: 2400000, monthlyRent: 11000 }, update: { id: 'sh1', vacancyPct: 8 } },
+        }),
+      ],
+      hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    },
+  ],
+  deletes: [
+    deleteKind({
+      name: 'residence',
+      line: 'a home in the residence history.',
+      keys: { id: recordId },
+      build: (blob, keys) => deleteResidence(blob, keys),
+      example: { id: 'r1' },
+    }),
+    deleteKind({
+      name: 'second_home_scenario',
+      line: 'a second-home scenario.',
+      keys: { id: recordId },
+      build: (blob, keys) => deleteSecondHomeScenario(blob, keys),
+      example: { id: 'sh1' },
+    }),
+  ],
+};

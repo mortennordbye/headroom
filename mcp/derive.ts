@@ -1410,7 +1410,7 @@ function transitionLoans(blob: ExportPayload, monthKey: string) {
   const p = activeMortgage(blob, monthKey);
   const plan = transitionPlan(blob, monthKey);
   return {
-    // The sale and bridge-loan inputs (update_transition) and what the page computes from them.
+    // The sale and bridge-loan inputs (edit_mortgage action update_transition) and what the page computes from them.
     sale: {
       settings: { ...DEFAULT_TRANSITION, ...blob.transition },
       agentCost: Math.round(plan.saleProceeds.agentCost),
@@ -1503,7 +1503,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     ownership: {
       ownershipPct: Math.round(shares.own * 1000) / 10,
       debtSharePct: Math.round(shares.debt * 1000) / 10,
-      // The full stored list (pass it back whole to set_co_owners); `active`
+      // The full stored list (pass it back whole to edit_mortgage action set_co_owners); `active`
       // is the subset in force at monthKey.
       coOwners: blob.assets.coOwners ?? [],
       activeCoOwners: activeCoOwners(blob.assets.coOwners, monthKey),
@@ -1515,7 +1515,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     notifiedRate: h?.notifiedRate != null
       ? { ratePct: h.notifiedRate, from: h.notifiedRateFrom ?? null }
       : null,
-    // The stored current-loan fields (update_current_mortgage), in every mode.
+    // The stored current-loan fields (edit_mortgage action update_mortgage), in every mode.
     currentLoan: blob.homeowner
       ? {
           accountLabel: blob.homeowner.accountLabel || null,
@@ -1566,7 +1566,7 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     housingMode: blob.housingMode ?? 'first_buyer',
     borrowingCapacity: {
       inputs,
-      // The stored overrides (set_capacity_overrides); null = derived from the data.
+      // The stored overrides (edit_mortgage action set_capacity_overrides); null = derived from the data.
       overrides: { ...DEFAULT_CAPACITY_OVERRIDES, ...o },
       result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears),
     },
@@ -1647,7 +1647,7 @@ export function settings(blob: ExportPayload) {
 
 /**
  * Every recorded month, newest first, as the history manager lists it: the
- * stored snapshot's source, net worth and balances (what set_history_month
+ * stored snapshot's source, net worth and balances (what edit_assets action set_history_month
  * edits), and the net-worth figure the app recorded that month. A month with
  * only a net-worth figure has `snapshot: null`.
  */

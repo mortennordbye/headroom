@@ -361,7 +361,7 @@ const cases: {
     assertChange: (b) => expect(b.labelRules).toEqual([]),
   },
   {
-    name: 'update_asset (portfolio only)',
+    name: 'edit_assets action update_balances (portfolio only)',
     touched: ['assets'],
     mutate: (b) => updateAsset(b, { portfolio: 550000, unrealizedGain: -5000 }),
     assertChange: (b) => {
@@ -371,7 +371,7 @@ const cases: {
     },
   },
   {
-    name: 'update_asset (houseDebt stamps the homeowner date, houseValue mirrors into transition)',
+    name: 'edit_assets action update_balances (houseDebt stamps the homeowner date, houseValue mirrors into transition)',
     touched: ['assets', 'homeowner', 'transition'],
     mutate: (b) => updateAsset(b, { houseDebt: 2400000, houseValue: 4200000 }, '2026-07'),
     assertChange: (b) => {
@@ -382,7 +382,7 @@ const cases: {
     },
   },
   {
-    name: 'update_asset (BSU total deposited)',
+    name: 'edit_assets action update_balances (BSU total deposited)',
     touched: ['assets'],
     mutate: (b) => updateAsset(b, { bsuTotalDeposited: 25000 }),
     assertChange: (b) => {
@@ -486,13 +486,13 @@ const cases: {
     assertChange: (b) => expect(b.debts?.map((d) => d.id)).toEqual(['d1']),
   },
   {
-    name: 'update_loan',
+    name: 'edit_mortgage action update_loan_check',
     touched: ['loan'],
     mutate: (b) => updateLoan(b, { rente: 5.1, gyldigTil: '2027-03' }),
     assertChange: (b) => expect(b.loan).toMatchObject({ rente: 5.1, gyldigTil: '2027-03', laanebelop: 2500000 }),
   },
   {
-    name: 'update_current_mortgage (term stamps its month, rate only touches homeowner)',
+    name: 'edit_mortgage action update_mortgage (term stamps its month, rate only touches homeowner)',
     touched: ['homeowner'],
     mutate: (b) => updateCurrentMortgage(b, { rente: 5.2, termYears: 24, termMonths: 3 }, '2026-07'),
     assertChange: (b) => expect(b.homeowner).toMatchObject({
@@ -501,7 +501,7 @@ const cases: {
     }),
   },
   {
-    name: 'update_current_mortgage (balance goes to assets.houseDebt and stamps its month)',
+    name: 'edit_mortgage action update_mortgage (balance goes to assets.houseDebt and stamps its month)',
     touched: ['homeowner', 'assets'],
     mutate: (b) => updateCurrentMortgage(b, { balance: 2450000 }, '2026-07'),
     assertChange: (b) => {
@@ -510,13 +510,13 @@ const cases: {
     },
   },
   {
-    name: 'update_current_mortgage (original amount, account name and balance date)',
+    name: 'edit_mortgage action update_mortgage (original amount, account name and balance date)',
     touched: ['homeowner'],
     mutate: (b) => updateCurrentMortgage(b, { originalLoanAmount: 3200000, accountLabel: '  Boliglån ung ', balanceAsOf: '2026-05' }, '2026-07'),
     assertChange: (b) => expect(b.homeowner).toMatchObject({ originalLoanAmount: 3200000, accountLabel: 'Boliglån ung', currentMortgageBalanceAsOf: '2026-05' }),
   },
   {
-    name: 'set_housing_mode',
+    name: 'edit_mortgage action set_mode',
     touched: ['housingMode'],
     mutate: (b) => setHousingMode(b, { mode: 'transitioning' }, '2026-07'),
     assertChange: (b) => {
@@ -526,25 +526,25 @@ const cases: {
     },
   },
   {
-    name: 'update_transition',
+    name: 'edit_mortgage action update_transition',
     touched: ['transition'],
     mutate: (b) => updateTransition(b, { agentFeePercent: 2, bridgeMonths: 4, nextHomeOwnershipPct: 50 }),
     assertChange: (b) => expect(b.transition).toEqual({ ...fullFixture().transition, agentFeePercent: 2, bridgeMonths: 4, nextHomeOwnershipPct: 50 }),
   },
   {
-    name: 'set_capacity_overrides',
+    name: 'edit_mortgage action set_capacity_overrides',
     touched: ['capacityOverrides'],
     mutate: (b) => setCapacityOverrides(b, { arslonn: 800000 }),
     assertChange: (b) => expect(b.capacityOverrides).toEqual({ arslonn: 800000, gjeld: null, egenkapital: null }),
   },
   {
-    name: 'set_bsu_used',
+    name: 'edit_mortgage action set_bsu_used',
     touched: ['assets'],
     mutate: (b) => setBsuUsed(b, { used: true }),
     assertChange: (b) => expect(b.assets).toEqual({ ...fullFixture().assets, bsu: 0, bsuUsed: true }),
   },
   {
-    name: 'set_history_month (backfill a missing month)',
+    name: 'edit_assets action set_history_month (backfill a missing month)',
     touched: ['balanceSnapshots'],
     mutate: (b) => setHistoryMonth(b, { month: '2026-05', portfolio: 480000 }, '2026-07'),
     assertChange: (b) => {
@@ -553,13 +553,13 @@ const cases: {
     },
   },
   {
-    name: 'delete_history_month',
+    name: 'delete_record kind history_month',
     touched: ['balanceSnapshots'],
     mutate: (b) => deleteHistoryMonth(b, { month: '2026-06' }, '2026-07'),
     assertChange: (b) => expect(b.balanceSnapshots).toEqual({}),
   },
   {
-    name: 'clear_history',
+    name: 'delete_record kind all_history',
     touched: ['netWorthHistory', 'balanceSnapshots'],
     mutate: (b) => clearHistory(b, '2026-06'),
     assertChange: (b) => {
@@ -568,7 +568,7 @@ const cases: {
     },
   },
   {
-    name: 'set_co_owners (writes the list and the stored history)',
+    name: 'edit_mortgage action set_co_owners (writes the list and the stored history)',
     touched: ['assets', 'balanceSnapshots'],
     mutate: (b) => setCoOwners(b, { coOwners: [{ id: 'coo-1', name: 'Samboer', ownershipPct: 50, since: '2026-01' }] }),
     assertChange: (b) => {
@@ -578,7 +578,7 @@ const cases: {
     },
   },
   {
-    name: 'set_co_owners (a new row without since owns from the current move-in)',
+    name: 'edit_mortgage action set_co_owners (a new row without since owns from the current move-in)',
     touched: ['assets', 'balanceSnapshots'],
     mutate: (b) => setCoOwners(b, { coOwners: [{ name: 'Samboer', ownershipPct: 50 }] }),
     assertChange: (b) => expect(b.assets.coOwners?.[0]).toMatchObject({ name: 'Samboer', since: '2020-01' }),
@@ -596,7 +596,7 @@ const cases: {
     assertChange: (b) => expect(b.monthlyIncomes).toEqual({ '2026-06': 60000 }),
   },
   {
-    name: 'add_salary',
+    name: 'edit_income create salary',
     touched: ['salaries'],
     mutate: (b) => addSalary(b, { id: 'sal-new', jobId: 'j1', effectiveDate: '2026-07', grossAnnual: 760000, changeType: 'raise' }),
     assertChange: (b) => expect(b.salaries?.at(-1)).toEqual({
@@ -604,7 +604,7 @@ const cases: {
     }),
   },
   {
-    name: 'add_bonus',
+    name: 'edit_income create bonus',
     touched: ['bonuses'],
     mutate: (b) => addBonus(b, { id: 'b-new', date: '2026-06-15', amount: 20000, type: 'performance', jobId: 'j1', includeInBudget: true }),
     assertChange: (b) => expect(b.bonuses?.at(-1)).toEqual({
@@ -1005,7 +1005,7 @@ const cases: {
     assertChange: (b) => expect(b.savingsAllocations?.map((a) => a.id)).toEqual(['a2']),
   },
   {
-    name: 'add_job (ends the earlier current job the month before)',
+    name: 'edit_income create job (ends the earlier current job the month before)',
     touched: ['jobs'],
     mutate: (b) => addJob(b, { id: 'j2', employer: ' Beta ', role: 'Lead', startDate: '2026-09' }),
     assertChange: (b) => expect(b.jobs).toEqual([
@@ -1014,7 +1014,7 @@ const cases: {
     ]),
   },
   {
-    name: 'add_job (concurrent, with an initial salary)',
+    name: 'edit_income create job (concurrent, with an initial salary)',
     touched: ['jobs', 'salaries'],
     mutate: (b) => addJob(b, {
       id: 'j2', employer: 'Beta', startDate: '2026-09', contractedHoursPerWeek: 20, onCallAnnual: 12000,
@@ -1027,7 +1027,7 @@ const cases: {
     },
   },
   {
-    name: 'update_job (end it)',
+    name: 'edit_income update job (end it)',
     touched: ['jobs'],
     mutate: (b) => updateJob(b, { id: 'j1', endDate: '2026-11', onCallAnnual: null }),
     assertChange: (b, changes) => {
@@ -1036,7 +1036,7 @@ const cases: {
     },
   },
   {
-    name: 'delete_job (its salaries, bonuses, overtime and hours go too)',
+    name: 'delete_record kind job (its salaries, bonuses, overtime and hours go too)',
     touched: ['jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots'],
     mutate: (b) => deleteJob(b, { id: 'j1' }, JUNE),
     assertChange: (b, changes) => {
@@ -1051,7 +1051,7 @@ const cases: {
     },
   },
   {
-    name: 'update_salary',
+    name: 'edit_income update salary',
     touched: ['salaries'],
     mutate: (b) => updateSalary(b, { id: 'sal1', grossAnnual: 730000, changeType: 'adjustment', notes: ' fixed ' }),
     assertChange: (b) => expect(b.salaries?.[0]).toEqual({
@@ -1059,79 +1059,79 @@ const cases: {
     }),
   },
   {
-    name: 'delete_salary',
+    name: 'delete_record kind salary',
     touched: ['salaries'],
     mutate: (b) => deleteSalary(b, { id: 'sal1' }),
     assertChange: (b) => expect(b.salaries).toEqual([]),
   },
   {
-    name: 'update_bonus (unassign, count in budget)',
+    name: 'edit_income update bonus (unassign, count in budget)',
     touched: ['bonuses'],
     mutate: (b) => updateBonus(b, { id: 'b1', jobId: null, includeInBudget: true, amount: 31000 }),
     assertChange: (b) => expect(b.bonuses?.[0]).toEqual({ id: 'b1', date: '2026-03-15', amount: 31000, type: 'annual', includeInBudget: true }),
   },
   {
-    name: 'delete_bonus',
+    name: 'delete_record kind bonus',
     touched: ['bonuses'],
     mutate: (b) => deleteBonus(b, { id: 'b1' }),
     assertChange: (b) => expect(b.bonuses).toEqual([]),
   },
   {
-    name: 'add_overtime',
+    name: 'edit_income create overtime',
     touched: ['overtime'],
     mutate: (b) => addOvertime(b, { id: 'ot-new', date: '2026-07-31', hours: 5, amount: 2500, includeInBudget: true, notes: '  ' }),
     assertChange: (b) => expect(b.overtime?.at(-1)).toEqual({ id: 'ot-new', date: '2026-07-31', hours: 5, amount: 2500, includeInBudget: true }),
   },
   {
-    name: 'update_overtime (includeInBudget false is stored as absent)',
+    name: 'edit_income update overtime (includeInBudget false is stored as absent)',
     touched: ['overtime'],
     mutate: (b) => updateOvertime(b, { id: 'ot1', hours: 12, includeInBudget: false }),
     assertChange: (b) => expect(b.overtime?.[0]).toEqual({ id: 'ot1', date: '2026-06-01', hours: 12, amount: 5000, jobId: 'j1' }),
   },
   {
-    name: 'delete_overtime',
+    name: 'delete_record kind overtime',
     touched: ['overtime'],
     mutate: (b) => deleteOvertime(b, { id: 'ot1' }),
     assertChange: (b) => expect(b.overtime).toEqual([]),
   },
   {
-    name: 'add_hours_snapshot',
+    name: 'edit_income create hours_snapshot',
     touched: ['hoursSnapshots'],
     mutate: (b) => addHoursSnapshot(b, { id: 'hs-new', periodMonth: '2026-08', actualHoursPerWeek: 42.5, jobId: 'j1', notes: 'busy' }),
     assertChange: (b) => expect(b.hoursSnapshots?.at(-1)).toEqual({ id: 'hs-new', periodMonth: '2026-08', actualHoursPerWeek: 42.5, jobId: 'j1', notes: 'busy' }),
   },
   {
-    name: 'update_hours_snapshot',
+    name: 'edit_income update hours_snapshot',
     touched: ['hoursSnapshots'],
     mutate: (b) => updateHoursSnapshot(b, { id: 'hs1', actualHoursPerWeek: 38, periodMonth: '2026-07' }),
     assertChange: (b) => expect(b.hoursSnapshots?.[0]).toEqual({ id: 'hs1', periodMonth: '2026-07', actualHoursPerWeek: 38, jobId: 'j1' }),
   },
   {
-    name: 'delete_hours_snapshot',
+    name: 'delete_record kind hours_snapshot',
     touched: ['hoursSnapshots'],
     mutate: (b) => deleteHoursSnapshot(b, { id: 'hs1' }),
     assertChange: (b) => expect(b.hoursSnapshots).toEqual([]),
   },
   {
-    name: 'set_tax_card (table, monthly pay by default)',
+    name: 'edit_payslips action set_tax_card (table, monthly pay by default)',
     touched: ['taxCard'],
     mutate: (b) => setTaxCard(b, { kind: 'table', table: '8000' }, 2026),
     assertChange: (b) => expect(b.taxCard).toEqual({ kind: 'table', table: '8000', period: 'month', year: 2026 }),
   },
   {
-    name: 'set_tax_card (percent)',
+    name: 'edit_payslips action set_tax_card (percent)',
     touched: ['taxCard'],
     mutate: (b) => setTaxCard(b, { kind: 'percent', pct: 32.5, year: 2027 }, 2026),
     assertChange: (b) => expect(b.taxCard).toEqual({ kind: 'percent', pct: 32.5, year: 2027 }),
   },
   {
-    name: 'set_payday',
+    name: 'edit_payslips action set_payday',
     touched: ['payday'],
     mutate: (b) => setPayday(b, { day: 12 }),
     assertChange: (b) => expect(b.payday).toBe(12),
   },
   {
-    name: 'set_payslip (also sets the month income to the net pay)',
+    name: 'edit_payslips action set_payslip (also sets the month income to the net pay)',
     touched: ['payslips', 'monthlyIncomes'],
     mutate: (b) => setPayslip(b, { month: '2026-07', gross: 80000, net: 53000, tax: 27000, base: 78000 }).changes,
     assertChange: (b) => {
@@ -1141,13 +1141,13 @@ const cases: {
     },
   },
   {
-    name: 'delete_payslip (the income override stays)',
+    name: 'delete_record kind payslip (the income override stays)',
     touched: ['payslips'],
     mutate: (b) => deletePayslip(b, { month: '2026-06' }),
     assertChange: (b) => expect(b.payslips).toEqual({}),
   },
   {
-    name: 'update_pension (plain fields)',
+    name: 'edit_pension (plain fields)',
     touched: ['pension'],
     mutate: (b) => updatePension(b, { otpBalance: 260000, otpEmployerPct: 6, ipsAnnualContribution: 10000, retirementAge: 70, afpEligible: true, folketrygdSingle: false }, JUNE),
     assertChange: (b, changes) => {
@@ -1159,7 +1159,7 @@ const cases: {
     },
   },
   {
-    name: 'update_pension (auto-post on stamps the month)',
+    name: 'edit_pension (auto-post on stamps the month)',
     touched: ['pension'],
     mutate: (b) => updatePension(b, { otpAutoPost: true, ipsAutoPost: true }, JUNE),
     assertChange: (b) => expect(b.pension).toMatchObject({ otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: JUNE, ipsLastPostedMonth: JUNE }),
@@ -1287,7 +1287,7 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_transactions action add_rule (label without label)', () => addRule(fresh(), { id: 'x', type: 'label', match: 'A' }), /label is required/],
     ['edit_transactions action add_rule (blank match)', () => addRule(fresh(), { id: 'x', type: 'transfer', match: '  ' }), /blank/],
     ['delete_record kind rule (id of another rule type)', () => deleteRule(fresh(), { type: 'category', id: 'lr1' }), /no category rule/],
-    ['update_asset (no fields)', () => updateAsset(fresh(), {}), /no asset fields/],
+    ['edit_assets action update_balances (no fields)', () => updateAsset(fresh(), {}), /no asset fields/],
     ['edit_savings savings_account (create without name)', () => upsertSavingsAccount(fresh(), { id: 'x', create: true }), /name is required/],
     ['edit_savings savings_account (unknown id)', () => upsertSavingsAccount(fresh(), { id: 'nope', create: false, balance: 1 }), /no savings account/],
     ['delete_record kind savings_account', () => deleteSavingsAccount(fresh(), { id: 'nope' }), /no savings account/],
@@ -1295,17 +1295,17 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_debts debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate \(or rateUnknown: true\) and minPayment/],
     ['edit_debts debt (unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, balance: 1 }), /no debt/],
     ['delete_record kind debt', () => deleteDebt(fresh(), { id: 'nope' }), /no debt/],
-    ['update_loan (no fields)', () => updateLoan(fresh(), {}), /no loan fields/],
-    ['update_current_mortgage (no fields)', () => updateCurrentMortgage(fresh(), {}), /no mortgage fields/],
-    ['update_current_mortgage (years without months)', () => updateCurrentMortgage(fresh(), { termYears: 20 }), /together/],
-    ['update_current_mortgage (zero term)', () => updateCurrentMortgage(fresh(), { termYears: 0, termMonths: 0 }), /at least one month/],
-    ['set_co_owners (since after until)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, since: '2026-05', until: '2026-01' }] }), /since <= until/],
-    ['set_co_owners (over 100 %)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 60 }, { name: 'B', ownershipPct: 50 }] }), /more than 100%/],
+    ['edit_mortgage action update_loan_check (no fields)', () => updateLoan(fresh(), {}), /no loan fields/],
+    ['edit_mortgage action update_mortgage (no fields)', () => updateCurrentMortgage(fresh(), {}), /no mortgage fields/],
+    ['edit_mortgage action update_mortgage (years without months)', () => updateCurrentMortgage(fresh(), { termYears: 20 }), /together/],
+    ['edit_mortgage action update_mortgage (zero term)', () => updateCurrentMortgage(fresh(), { termYears: 0, termMonths: 0 }), /at least one month/],
+    ['edit_mortgage action set_co_owners (since after until)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, since: '2026-05', until: '2026-01' }] }), /since <= until/],
+    ['edit_mortgage action set_co_owners (over 100 %)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 60 }, { name: 'B', ownershipPct: 50 }] }), /more than 100%/],
     ['edit_budget action set_month_income (neither)', () => setMonthlyIncome(fresh(), { month: '2026-07' }), /exactly one/],
     ['edit_budget action set_month_income (both)', () => setMonthlyIncome(fresh(), { month: '2026-07', amount: 1, clear: true }), /exactly one/],
     ['edit_budget action set_month_income (clear missing)', () => setMonthlyIncome(fresh(), { month: '2020-01', clear: true }), /no income override/],
-    ['add_salary (unknown job)', () => addSalary(fresh(), { id: 'x', jobId: 'nope', effectiveDate: '2026-07', grossAnnual: 1, changeType: 'raise' }), /no job/],
-    ['add_bonus (unknown job)', () => addBonus(fresh(), { id: 'x', date: '2026-07-01', amount: 1, type: 'other', jobId: 'nope' }), /no job/],
+    ['edit_income create salary (unknown job)', () => addSalary(fresh(), { id: 'x', jobId: 'nope', effectiveDate: '2026-07', grossAnnual: 1, changeType: 'raise' }), /no job/],
+    ['edit_income create bonus (unknown job)', () => addBonus(fresh(), { id: 'x', date: '2026-07-01', amount: 1, type: 'other', jobId: 'nope' }), /no job/],
     ['edit_company_model_rows company_group (unknown id)', () => upsertCompanyGroup(fresh(), { id: 'nope', create: false, count: 1 }), /no company group/],
     ['edit_company_model_rows company_group (no fields)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: false }), /no company group fields/],
     ['edit_company_model_rows company_group (create with a taken id)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: true, name: 'A', kind: 'support', count: 1, avgGross: 1 }), /already exists/],
@@ -1425,7 +1425,7 @@ describe('edit_debts debt and the unknown-rate mark', () => {
   });
 });
 
-describe('update_current_mortgage and a notified rate', () => {
+describe('edit_mortgage action update_mortgage and a notified rate', () => {
   const fixture = () => {
     const b = structuredClone(fullFixture());
     b.homeowner = { ...b.homeowner!, rente: 5.5, notifiedRate: 5.7, notifiedRateFrom: '2026-08' };
@@ -2169,7 +2169,7 @@ describe('renameBankAccount', () => {
 describe('salary page writes mirror the app', () => {
   const fresh = () => structuredClone(fullFixture());
 
-  it('add_job only ends current jobs that started before the new one', () => {
+  it('edit_income create job only ends current jobs that started before the new one', () => {
     const b = fresh();
     b.jobs!.push({ id: 'jp', startDate: '2018-01', endDate: '2019-12', employer: 'Old', role: '', contractedHoursPerWeek: 37.5 });
     b.jobs!.push({ id: 'jl', startDate: '2027-01', endDate: null, employer: 'Later', role: '', contractedHoursPerWeek: 37.5 });
@@ -2177,13 +2177,13 @@ describe('salary page writes mirror the app', () => {
     expect(b.jobs!.map((j) => [j.id, j.endDate])).toEqual([['j1', '2026-08'], ['jp', '2019-12'], ['jl', null], ['j2', null]]);
   });
 
-  it('add_job with an end date ends no other job', () => {
+  it('edit_income create job with an end date ends no other job', () => {
     const b = fresh();
     addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });
     expect(b.jobs![0].endDate).toBeNull();
   });
 
-  it('delete_job clears an OTP scheme linked to the job, as removeJob does', () => {
+  it('delete_record kind job clears an OTP scheme linked to the job, as removeJob does', () => {
     const b = fresh();
     b.pension = { ...b.pension!, otpJobId: 'j1' };
     const changes = deleteJob(b, { id: 'j1' }, JUNE);
@@ -2205,11 +2205,11 @@ describe('salary page writes mirror the app', () => {
     };
     const fields = ['pension.otpBonusPosted', 'pension.otpBonusPostedByYear'];
     for (const [name, mutate, field] of [
-      ['delete_bonus', (b: ExportPayload) => deleteBonus(b, { id: 'b1' }, JUNE), 'bonuses[b1]'],
-      ['delete_overtime', (b: ExportPayload) => deleteOvertime(b, { id: 'ot1' }, JUNE), 'overtime[ot1]'],
-      ['update_bonus', (b: ExportPayload) => updateBonus(b, { id: 'b1', amount: 10_000 }, JUNE), 'bonuses[b1].amount'],
-      ['update_overtime', (b: ExportPayload) => updateOvertime(b, { id: 'ot1', amount: 1_000 }, JUNE), 'overtime[ot1].amount'],
-      ['delete_job', (b: ExportPayload) => deleteJob(b, { id: 'j1' }, JUNE), 'jobs[j1]'],
+      ['delete_record kind bonus', (b: ExportPayload) => deleteBonus(b, { id: 'b1' }, JUNE), 'bonuses[b1]'],
+      ['delete_record kind overtime', (b: ExportPayload) => deleteOvertime(b, { id: 'ot1' }, JUNE), 'overtime[ot1]'],
+      ['edit_income update bonus', (b: ExportPayload) => updateBonus(b, { id: 'b1', amount: 10_000 }, JUNE), 'bonuses[b1].amount'],
+      ['edit_income update overtime', (b: ExportPayload) => updateOvertime(b, { id: 'ot1', amount: 1_000 }, JUNE), 'overtime[ot1].amount'],
+      ['delete_record kind job', (b: ExportPayload) => deleteJob(b, { id: 'j1' }, JUNE), 'jobs[j1]'],
     ] as const) {
       const b = fresh();
       stamped(b);
@@ -2226,7 +2226,7 @@ describe('salary page writes mirror the app', () => {
     expect(deleteBonus(fresh(), { id: 'b1' }, JUNE).map((c) => c.field)).toEqual(['bonuses[b1]']);
   });
 
-  it("delete_job keeps another job's rows and unassigned rows", () => {
+  it("delete_record kind job keeps another job's rows and unassigned rows", () => {
     const b = fresh();
     addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });
     b.salaries!.push({ id: 'sal2', jobId: 'j2', effectiveDate: '2024-01', grossAnnual: 600000, changeType: 'initial' });
@@ -2241,14 +2241,14 @@ describe('salary page writes mirror the app', () => {
     expect(b.hoursSnapshots!.map((r) => r.id)).toEqual(['hs2', 'hs3']);
   });
 
-  it('update_bonus with notes "" removes the notes', () => {
+  it('edit_income update bonus with notes "" removes the notes', () => {
     const b = fresh();
     updateBonus(b, { id: 'b1', notes: 'kept' });
     updateBonus(b, { id: 'b1', notes: '' });
     expect('notes' in b.bonuses![0]).toBe(false);
   });
 
-  it('update_job edits an imported current job stored without null', () => {
+  it('edit_income update job edits an imported current job stored without null', () => {
     const b = fresh();
     for (const end of [undefined, ''] as const) {
       (b.jobs![0] as { endDate?: string | null }).endDate = end;
@@ -2257,7 +2257,7 @@ describe('salary page writes mirror the app', () => {
     }
   });
 
-  it('update_job can make an ended job current again', () => {
+  it('edit_income update job can make an ended job current again', () => {
     const b = fresh();
     updateJob(b, { id: 'j1', endDate: '2025-12' });
     updateJob(b, { id: 'j1', endDate: null });
@@ -2272,7 +2272,7 @@ describe('salary page writes mirror the app', () => {
     expect(b.hoursSnapshots![0].jobId).toBe('j1');
   });
 
-  it('set_tax_card keeps the stored pay period when a table changes, and none removes the card', () => {
+  it('edit_payslips action set_tax_card keeps the stored pay period when a table changes, and none removes the card', () => {
     const b = fresh();
     setTaxCard(b, { kind: 'table', table: '8000', period: '14d' }, 2026);
     setTaxCard(b, { kind: 'table', table: '8130' }, 2026);
@@ -2281,14 +2281,14 @@ describe('salary page writes mirror the app', () => {
     expect(b.taxCard).toBeNull();
   });
 
-  it('set_payslip keeps holidayPay when given and replaces the month', () => {
+  it('edit_payslips action set_payslip keeps holidayPay when given and replaces the month', () => {
     const b = fresh();
     setPayslip(b, { month: '2026-06', net: 50000, holidayPay: 1200 });
     expect(b.payslips!['2026-06']).toEqual({ gross: 0, net: 50000, tax: 0, base: 0, holidayPay: 1200 });
     expect(b.monthlyIncomes!['2026-06']).toBe(50000);
   });
 
-  it('set_payslip stores reimbursement lines and marks the matched outlays refunded', () => {
+  it('edit_payslips action set_payslip stores reimbursement lines and marks the matched outlays refunded', () => {
     const b = fresh();
     b.payday = 20;
     b.dailyTransactions = [
@@ -2327,7 +2327,7 @@ describe('salary page writes mirror the app', () => {
     expect('reimbursements' in b.payslips!['2026-06']).toBe(false);
   });
 
-  it('set_payslip matches up to the payday, clamped to the month like the app shows it', () => {
+  it('edit_payslips action set_payslip matches up to the payday, clamped to the month like the app shows it', () => {
     const b = fresh();
     b.payday = 31;
     b.dailyTransactions = [{ id: 'o1', date: '2026-06-30', description: 'Taxi', amount: 100, kind: 'expense', segment: 'outlay' }];
@@ -2338,7 +2338,7 @@ describe('salary page writes mirror the app', () => {
     expect(setPayslip(c, { month: '2026-06', net: 1, reimbursements: [{ ref: 'a', amount: 100 }] }).report.refunds!.matched).toHaveLength(1);
   });
 
-  it('set_payslip without reimbursement lines leaves the ledger alone', () => {
+  it('edit_payslips action set_payslip without reimbursement lines leaves the ledger alone', () => {
     const b = fresh();
     const txs = b.dailyTransactions;
     expect(setPayslip(b, { month: '2026-06', net: 50000 }).report).toEqual({ refunds: null, reopened: [] });
@@ -2347,41 +2347,41 @@ describe('salary page writes mirror the app', () => {
   });
 
   it.each([
-    ['add_job (blank employer)', () => addJob(fresh(), { id: 'x', employer: '  ', startDate: '2026-01' }), /employer/],
-    ['add_job (month 13)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-13' }), /01-12/],
-    ['add_job (end before start)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-05', endDate: '2026-04' }), /before startDate/],
-    ['add_job (initial salary 0)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-05', initialSalary: { id: 's', grossAnnual: 0 } }), /above 0/],
-    ['update_job (unknown id)', () => updateJob(fresh(), { id: 'nope', role: 'A' }), /no job/],
-    ['update_job (no fields)', () => updateJob(fresh(), { id: 'j1' }), /no job fields/],
-    ['update_job (end before start)', () => updateJob(fresh(), { id: 'j1', endDate: '2019-12' }), /before startDate/],
-    ['delete_job (unknown id)', () => deleteJob(fresh(), { id: 'nope' }, JUNE), /no job/],
-    ['add_salary (month 00)', () => addSalary(fresh(), { id: 'x', jobId: 'j1', effectiveDate: '2026-00', grossAnnual: 1, changeType: 'raise' }), /01-12/],
-    ['update_salary (unknown job)', () => updateSalary(fresh(), { id: 'sal1', jobId: 'nope' }), /no job/],
-    ['update_salary (unknown id)', () => updateSalary(fresh(), { id: 'nope', grossAnnual: 1 }), /no salary entry/],
-    ['update_salary (no fields)', () => updateSalary(fresh(), { id: 'sal1' }), /no salary fields/],
-    ['delete_salary', () => deleteSalary(fresh(), { id: 'nope' }), /no salary entry/],
-    ['add_bonus (31 February)', () => addBonus(fresh(), { id: 'x', date: '2026-02-31', amount: 1, type: 'other' }), /real date/],
-    ['update_bonus (unknown job)', () => updateBonus(fresh(), { id: 'b1', jobId: 'nope' }), /no job/],
-    ['update_bonus (unknown id)', () => updateBonus(fresh(), { id: 'nope', amount: 1 }), /no bonus/],
-    ['delete_bonus', () => deleteBonus(fresh(), { id: 'nope' }), /no bonus/],
-    ['add_overtime (bad date)', () => addOvertime(fresh(), { id: 'x', date: '2026-13-01', hours: 1, amount: 1 }), /real date/],
-    ['add_overtime (unknown job)', () => addOvertime(fresh(), { id: 'x', date: '2026-07-01', hours: 1, amount: 1, jobId: 'nope' }), /no job/],
-    ['update_overtime (no fields)', () => updateOvertime(fresh(), { id: 'ot1' }), /no overtime fields/],
-    ['delete_overtime', () => deleteOvertime(fresh(), { id: 'nope' }), /no overtime row/],
-    ['add_hours_snapshot (month 13)', () => addHoursSnapshot(fresh(), { id: 'x', periodMonth: '2026-13', actualHoursPerWeek: 1 }), /01-12/],
-    ['update_hours_snapshot (unknown id)', () => updateHoursSnapshot(fresh(), { id: 'nope', actualHoursPerWeek: 1 }), /no hours row/],
-    ['delete_hours_snapshot', () => deleteHoursSnapshot(fresh(), { id: 'nope' }), /no hours row/],
-    ['set_tax_card (table without number)', () => setTaxCard(fresh(), { kind: 'table' }, 2026), /tax table number/],
-    ['set_tax_card (table not published)', () => setTaxCard(fresh(), { kind: 'table', table: '7100' }, 2026), /tax table number/],
-    ['set_tax_card (table with pct)', () => setTaxCard(fresh(), { kind: 'table', table: '8000', pct: 30 }, 2026), /only for kind "percent"/],
-    ['set_tax_card (percent without pct)', () => setTaxCard(fresh(), { kind: 'percent' }, 2026), /pct is required/],
-    ['set_tax_card (percent with period)', () => setTaxCard(fresh(), { kind: 'percent', pct: 30, period: 'week' }, 2026), /only for kind "table"/],
-    ['set_tax_card (percent over 100)', () => setTaxCard(fresh(), { kind: 'percent', pct: 101 }, 2026), /not a valid tax card/],
-    ['set_tax_card (none with fields)', () => setTaxCard(fresh(), { kind: 'none', pct: 1 }, 2026), /no other fields/],
-    ['set_payday (32)', () => setPayday(fresh(), { day: 32 }), /0-31/],
-    ['set_payday (fraction)', () => setPayday(fresh(), { day: 1.5 }), /0-31/],
-    ['set_payslip (month 13)', () => setPayslip(fresh(), { month: '2026-13', net: 1 }), /01-12/],
-    ['delete_payslip (none stored)', () => deletePayslip(fresh(), { month: '2020-01' }), /no payslip/],
+    ['edit_income create job (blank employer)', () => addJob(fresh(), { id: 'x', employer: '  ', startDate: '2026-01' }), /employer/],
+    ['edit_income create job (month 13)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-13' }), /01-12/],
+    ['edit_income create job (end before start)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-05', endDate: '2026-04' }), /before startDate/],
+    ['edit_income create job (initial salary 0)', () => addJob(fresh(), { id: 'x', employer: 'A', startDate: '2026-05', initialSalary: { id: 's', grossAnnual: 0 } }), /above 0/],
+    ['edit_income update job (unknown id)', () => updateJob(fresh(), { id: 'nope', role: 'A' }), /no job/],
+    ['edit_income update job (no fields)', () => updateJob(fresh(), { id: 'j1' }), /no job fields/],
+    ['edit_income update job (end before start)', () => updateJob(fresh(), { id: 'j1', endDate: '2019-12' }), /before startDate/],
+    ['delete_record kind job (unknown id)', () => deleteJob(fresh(), { id: 'nope' }, JUNE), /no job/],
+    ['edit_income create salary (month 00)', () => addSalary(fresh(), { id: 'x', jobId: 'j1', effectiveDate: '2026-00', grossAnnual: 1, changeType: 'raise' }), /01-12/],
+    ['edit_income update salary (unknown job)', () => updateSalary(fresh(), { id: 'sal1', jobId: 'nope' }), /no job/],
+    ['edit_income update salary (unknown id)', () => updateSalary(fresh(), { id: 'nope', grossAnnual: 1 }), /no salary entry/],
+    ['edit_income update salary (no fields)', () => updateSalary(fresh(), { id: 'sal1' }), /no salary fields/],
+    ['delete_record kind salary', () => deleteSalary(fresh(), { id: 'nope' }), /no salary entry/],
+    ['edit_income create bonus (31 February)', () => addBonus(fresh(), { id: 'x', date: '2026-02-31', amount: 1, type: 'other' }), /real date/],
+    ['edit_income update bonus (unknown job)', () => updateBonus(fresh(), { id: 'b1', jobId: 'nope' }), /no job/],
+    ['edit_income update bonus (unknown id)', () => updateBonus(fresh(), { id: 'nope', amount: 1 }), /no bonus/],
+    ['delete_record kind bonus', () => deleteBonus(fresh(), { id: 'nope' }), /no bonus/],
+    ['edit_income create overtime (bad date)', () => addOvertime(fresh(), { id: 'x', date: '2026-13-01', hours: 1, amount: 1 }), /real date/],
+    ['edit_income create overtime (unknown job)', () => addOvertime(fresh(), { id: 'x', date: '2026-07-01', hours: 1, amount: 1, jobId: 'nope' }), /no job/],
+    ['edit_income update overtime (no fields)', () => updateOvertime(fresh(), { id: 'ot1' }), /no overtime fields/],
+    ['delete_record kind overtime', () => deleteOvertime(fresh(), { id: 'nope' }), /no overtime row/],
+    ['edit_income create hours_snapshot (month 13)', () => addHoursSnapshot(fresh(), { id: 'x', periodMonth: '2026-13', actualHoursPerWeek: 1 }), /01-12/],
+    ['edit_income update hours_snapshot (unknown id)', () => updateHoursSnapshot(fresh(), { id: 'nope', actualHoursPerWeek: 1 }), /no hours row/],
+    ['delete_record kind hours_snapshot', () => deleteHoursSnapshot(fresh(), { id: 'nope' }), /no hours row/],
+    ['edit_payslips action set_tax_card (table without number)', () => setTaxCard(fresh(), { kind: 'table' }, 2026), /tax table number/],
+    ['edit_payslips action set_tax_card (table not published)', () => setTaxCard(fresh(), { kind: 'table', table: '7100' }, 2026), /tax table number/],
+    ['edit_payslips action set_tax_card (table with pct)', () => setTaxCard(fresh(), { kind: 'table', table: '8000', pct: 30 }, 2026), /only for kind "percent"/],
+    ['edit_payslips action set_tax_card (percent without pct)', () => setTaxCard(fresh(), { kind: 'percent' }, 2026), /pct is required/],
+    ['edit_payslips action set_tax_card (percent with period)', () => setTaxCard(fresh(), { kind: 'percent', pct: 30, period: 'week' }, 2026), /only for kind "table"/],
+    ['edit_payslips action set_tax_card (percent over 100)', () => setTaxCard(fresh(), { kind: 'percent', pct: 101 }, 2026), /not a valid tax card/],
+    ['edit_payslips action set_tax_card (none with fields)', () => setTaxCard(fresh(), { kind: 'none', pct: 1 }, 2026), /no other fields/],
+    ['edit_payslips action set_payday (32)', () => setPayday(fresh(), { day: 32 }), /0-31/],
+    ['edit_payslips action set_payday (fraction)', () => setPayday(fresh(), { day: 1.5 }), /0-31/],
+    ['edit_payslips action set_payslip (month 13)', () => setPayslip(fresh(), { month: '2026-13', net: 1 }), /01-12/],
+    ['delete_record kind payslip (none stored)', () => deletePayslip(fresh(), { month: '2020-01' }), /no payslip/],
     ['edit_budget create fixed_expense (amount 0)', () => addFixedExpense(fresh(), { id: 'x', name: 'A', amount: 0 }), /above 0/],
     ['edit_budget update fixed_expense (amount 0)', () => updateFixedExpense(fresh(), { id: 'f1', amount: 0 }), /above 0/],
   ])('%s throws', (_name, fn, re) => {
@@ -2389,7 +2389,7 @@ describe('salary page writes mirror the app', () => {
   });
 });
 
-describe('update_pension mirrors the Pension page', () => {
+describe('edit_pension mirrors the Pension page', () => {
   const fresh = () => structuredClone(fullFixture());
 
   it('switching OTP auto-post on stamps the month and the bonus baseline, as the toggle does', () => {

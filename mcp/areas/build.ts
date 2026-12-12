@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { run } from '../tools/write';
 import { errorResult } from '../util';
-import type { Area, AreaTool, DeleteKind, Hints, ReadTool, Shape, ToolResult, WriteTool } from './types';
+import type { Area, AreaTool, DeleteKind, Hints, ReadTool, Shape, SingleWriteTool, ToolResult, WriteTool } from './types';
 
 type Args = Record<string, unknown>;
 type Ctx = z.RefinementCtx;
@@ -26,19 +26,36 @@ const nested = (shape: Shape) => z.preprocess(fromJson, z.strictObject(shape));
 const isOptional = (s: z.ZodType) => s.safeParse(undefined).success;
 const enumOf = (names: string[]) => z.enum(names as [string, ...string[]]);
 
-/** The fields of both shapes, for the JSON schema; a field is required only when both require it. */
+/** The schema without its optional wrapper: one entry may take a key as optional that another needs. */
+const base = (s: z.ZodType): z.ZodType => (s instanceof z.ZodOptional ? (s.unwrap() as z.ZodType) : s);
+
+/** The rules of a field without its descriptions, to tell whether two schemas take the same values. */
+const rules = (s: z.ZodType) => JSON.stringify(z.toJSONSchema(base(s), { unrepresentable: 'any' }), (k, v: unknown) => (k === 'description' ? undefined : v));
+
+/**
+ * The fields of both shapes, for the outer schema; a field is required only when
+ * both require it. A field whose rules differ between create and update takes
+ * what either takes (the superRefine then checks the action's own shape), so
+ * neither action's rule refuses a value the other's shape allows.
+ */
 function merged(create: Shape, update: Shape): Shape {
   const out: Shape = {};
   for (const key of new Set([...Object.keys(update), ...Object.keys(create)])) {
-    const s = update[key] ?? create[key];
-    const required = key in create && key in update && !isOptional(create[key]) && !isOptional(update[key]);
+    const c = create[key];
+    const u = update[key];
+    let s = u ?? c;
+    // Update often only adds null (it clears the field): then it already takes all that create takes.
+    const nullAdded = !!u && base(u) instanceof z.ZodNullable && !!c && rules((base(u) as z.ZodNullable<z.ZodType>).unwrap()) === rules(c);
+    if (c && u && !nullAdded && rules(c) !== rules(u)) {
+      const description = u.description ?? c.description;
+      s = z.union([base(u), base(c)]);
+      if (description) s = s.describe(description);
+    }
+    const required = !!c && !!u && !isOptional(c) && !isOptional(u);
     out[key] = required || isOptional(s) ? s : s.optional();
   }
   return out;
 }
-
-/** The schema without its optional wrapper: one entry may take a key as optional that another needs. */
-const base = (s: z.ZodType): z.ZodType => (s instanceof z.ZodOptional ? (s.unwrap() as z.ZodType) : s);
 
 /** Flat arguments of several views or delete kinds in one object; a shared name must be the same schema. */
 function flat(owner: string, shapes: Shape[]): Shape {
@@ -145,17 +162,30 @@ function writeHandler(t: WriteTool) {
       const kind = (t.kinds ?? []).find((k) => args[k.name] !== undefined)!;
       if (args.action === CREATE) {
         const input = { id: kind.newId(), create: true, ...z.strictObject(kind.create).parse(args[kind.name]) };
-        return run((blob) => kind.build(blob, input));
+        const prepared = await kind.prepare?.(input);
+        return run((blob) => kind.build(blob, input, prepared));
       }
       const { id, ...rest } = z.strictObject(kind.update).parse(args[kind.name]) as Args & { id: string };
       const input = { id, create: false, ...rest };
-      return run((blob) => kind.build(blob, input));
+      const prepared = await kind.prepare?.(input);
+      return run((blob) => kind.build(blob, input, prepared));
     }
     const a = (t.actions ?? []).find((x) => x.name === args.action)!;
     const input = a.object ? z.strictObject(a.shape ?? {}).parse(args[a.object] ?? {}) : {};
     if (a.call) return guarded(() => a.call!(input));
     const build = (blob: Parameters<NonNullable<typeof a.build>>[0]) => a.build!(blob, input);
     return run(a.guard ? a.guard(build) : build);
+  };
+}
+
+// ── Write tools with one action (fields at the top) ─────────────────────────
+
+const singleSchema = (t: SingleWriteTool) => z.strictObject(t.shape);
+
+function singleHandler(t: SingleWriteTool) {
+  return (args: Args): Promise<ToolResult> => {
+    const input = singleSchema(t).parse(args);
+    return run((blob) => t.build(blob, input));
   };
 }
 
@@ -178,7 +208,7 @@ const keyList = (k: DeleteKind) => Object.entries(k.keys).map(([key, s]) => (isO
 
 function deleteDescription(kinds: DeleteKind[]): string {
   return [
-    `Delete one record: ${kinds.map((k) => k.name.replace(/_/g, ' ')).join(', ')}. One tool for every delete, so one permission rule covers them all.`,
+    `Delete by kind: ${kinds.map((k) => k.name.replace(/_/g, ' ')).join(', ')}. Each kind deletes one record unless its line says more. One tool for every delete, so one permission rule covers them all.`,
     'kind, with the keys it takes (? = optional); a key the kind does not take is refused:',
     ...kinds.map((k) => `- ${k.name} (${keyList(k)}): ${k.line}`),
     'Ids come from the area\'s read tool. Every delete returns rev; undo_change with that rev brings the record back.',
@@ -192,6 +222,11 @@ const UNDO_LINE = 'Every write returns rev; undo_change with that rev reverts it
 
 export function describeTool(t: AreaTool, deletes: DeleteKind[] = []): string {
   const lines = [t.about];
+  if (t.kind === 'single') {
+    if (t.notes) lines.push(t.notes);
+    lines.push(UNDO_LINE, `Example: ${JSON.stringify(t.example)}`);
+    return lines.join('\n');
+  }
   if (t.kind === 'read') {
     lines.push(t.defaultView ? `view (default ${t.defaultView}):` : 'view:');
     for (const v of t.views) lines.push(`- ${v.name}: ${v.line}`);
@@ -242,10 +277,10 @@ export function areaTools(areas: Area[]) {
       config: {
         title: t.title,
         description: describeTool(t, area.deletes),
-        inputSchema: t.kind === 'read' ? readSchema(t) : writeSchema(t),
+        inputSchema: t.kind === 'read' ? readSchema(t) : t.kind === 'single' ? singleSchema(t) : writeSchema(t),
         annotations: { title: t.title, ...t.hints },
       },
-      handler: t.kind === 'read' ? readHandler(t) : writeHandler(t),
+      handler: t.kind === 'read' ? readHandler(t) : t.kind === 'single' ? singleHandler(t) : writeHandler(t),
     };
   }));
   if (deletes.length) {
@@ -280,7 +315,7 @@ export function serverInstructions(areas: Area[], rest: string[]): string {
     'Headroom: one person\'s finances in the Headroom app (Norwegian rules, amounts in kr).',
     'Area tools: read with get_*, change with edit_*; each tool lists its views or actions.',
     ...areas.flatMap((a) => a.tools.map((t) => `- ${t.name}: ${t.purpose}`)),
-    ...(deletes.length ? [`- ${DELETE_TOOL}: deletes one record (${deletes.map((d) => d.name).join(', ')}).`] : []),
+    ...(deletes.length ? [`- ${DELETE_TOOL}: deletes by kind (${deletes.map((d) => d.name).join(', ')}); a kind deletes one record unless it says more.`] : []),
     ...rest,
   ].join('\n');
 }

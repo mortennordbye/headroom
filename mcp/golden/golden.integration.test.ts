@@ -111,6 +111,47 @@ const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }
   delete_savings_allocation: deleteOf('savings_allocation'),
   delete_savings_account: deleteOf('savings_account'),
   delete_debt: deleteOf('debt'),
+  // Step 4: income, payslips, housing, assets and pension.
+  add_job: upsertOf('edit_income', 'job'),
+  update_job: upsertOf('edit_income', 'job'),
+  add_salary: upsertOf('edit_income', 'salary'),
+  update_salary: upsertOf('edit_income', 'salary'),
+  add_bonus: upsertOf('edit_income', 'bonus'),
+  update_bonus: upsertOf('edit_income', 'bonus'),
+  add_overtime: upsertOf('edit_income', 'overtime'),
+  update_overtime: upsertOf('edit_income', 'overtime'),
+  add_hours_snapshot: upsertOf('edit_income', 'hours_snapshot'),
+  update_hours_snapshot: upsertOf('edit_income', 'hours_snapshot'),
+  set_payslip: actionOf('edit_payslips', 'set_payslip', 'payslip'),
+  set_tax_card: actionOf('edit_payslips', 'set_tax_card', 'tax_card'),
+  set_payday: actionOf('edit_payslips', 'set_payday', 'payday'),
+  update_current_mortgage: actionOf('edit_mortgage', 'update_mortgage', 'current_mortgage'),
+  update_loan: actionOf('edit_mortgage', 'update_loan_check', 'loan_check'),
+  update_borrowing_check: actionOf('edit_mortgage', 'update_borrowing_check', 'borrowing_check'),
+  set_capacity_overrides: actionOf('edit_mortgage', 'set_capacity_overrides', 'capacity_overrides'),
+  set_housing_mode: actionOf('edit_mortgage', 'set_mode', 'housing_mode'),
+  update_transition: actionOf('edit_mortgage', 'update_transition', 'transition'),
+  set_co_owners: actionOf('edit_mortgage', 'set_co_owners', 'co_owners'),
+  set_bsu_used: actionOf('edit_mortgage', 'set_bsu_used', 'bsu_used'),
+  add_residence: upsertOf('edit_residences', 'residence'),
+  update_residence: upsertOf('edit_residences', 'residence'),
+  add_second_home_scenario: upsertOf('edit_residences', 'second_home_scenario'),
+  update_second_home_scenario: upsertOf('edit_residences', 'second_home_scenario'),
+  update_asset: actionOf('edit_assets', 'update_balances', 'balances'),
+  set_history_month: actionOf('edit_assets', 'set_history_month', 'history_month'),
+  // One action: its fields sit at the top.
+  update_pension: (args) => ({ tool: 'edit_pension', args }),
+  delete_job: deleteOf('job'),
+  delete_salary: deleteOf('salary'),
+  delete_bonus: deleteOf('bonus'),
+  delete_overtime: deleteOf('overtime'),
+  delete_hours_snapshot: deleteOf('hours_snapshot'),
+  delete_payslip: deleteOf('payslip'),
+  delete_residence: deleteOf('residence'),
+  delete_second_home_scenario: deleteOf('second_home_scenario'),
+  delete_history_month: deleteOf('history_month'),
+  // A delete of many records: the old tool asked nothing, the new kind needs confirm.
+  clear_history: () => ({ tool: 'delete_record', args: { kind: 'all_history', confirm: true } }),
 };
 
 /**
@@ -123,6 +164,7 @@ const TEXT_RENAMES: Record<string, string> = {
   setup_company_quick: 'edit_company_model action quick_setup',
   get_owned_companies: 'get_companies view structure',
   run_monthly_work: 'monthly_work action run',
+  set_history_month: 'edit_assets action set_history_month',
 };
 
 const adapt = (tool: string, args: Args) => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };

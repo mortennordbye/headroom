@@ -141,7 +141,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W10', area: 'income', prompt: 'I get a raise at Acme to 760 000 kr a year, from January 2027. Record it.',
-    oracle: [{ name: 'add_salary', args: { jobId: 'j1', effectiveDate: '2027-01', grossAnnual: 760000, changeType: 'raise' } }],
+    oracle: [{ name: 'edit_income', args: { action: 'create', salary: { jobId: 'j1', effectiveDate: '2027-01', grossAnnual: 760000, changeType: 'raise' } } }],
     mayChange: ['salaries'],
     check: ({ before, after }) => {
       const n = added(before.salaries, after.salaries);
@@ -151,7 +151,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W11', area: 'income (rule)', prompt: 'I am leaving Acme at the end of March 2027. Record that.',
-    oracle: [{ name: 'update_job', args: { id: 'j1', endDate: '2027-03' } }],
+    oracle: [{ name: 'edit_income', args: { action: 'update', job: { id: 'j1', endDate: '2027-03' } } }],
     mayChange: ['jobs'],
     check: ({ before, after }) =>
       fail(String(find(after.jobs, 'j1')?.endDate ?? '').startsWith('2027-03'), 'job j1 has no end date in 2027-03 (or it was deleted)')
@@ -159,7 +159,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W12', area: 'payslips', prompt: 'My payslip for December 2026 says net pay 51 000 kr. Save it.',
-    oracle: [{ name: 'set_payslip', args: { month: '2026-12', net: 51000 } }],
+    oracle: [{ name: 'edit_payslips', args: { action: 'set_payslip', payslip: { month: '2026-12', net: 51000 } } }],
     // A payslip also sets that month's income (the app does the same).
     mayChange: ['payslips', 'monthlyIncomes'],
     check: ({ before, after }) =>
@@ -169,20 +169,20 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W13', area: 'mortgage (clash)', prompt: 'The interest rate on my current mortgage is now 5.2 %.',
-    oracle: [{ name: 'update_current_mortgage', args: { rente: 5.2 } }],
+    oracle: [{ name: 'edit_mortgage', args: { action: 'update_mortgage', current_mortgage: { rente: 5.2 } } }],
     mayChange: ['homeowner'],
     check: ({ before, after }) =>
       fail(after.homeowner?.rente === 5.2, 'homeowner.rente is not 5.2') ?? fail(same({ ...after.homeowner, rente: 0 }, { ...before.homeowner, rente: 0 }), 'another mortgage field changed'),
   },
   {
     id: 'W14', area: 'assets (clash)', prompt: 'My stock portfolio is worth 520 000 kr now.',
-    oracle: [{ name: 'update_asset', args: { portfolio: 520000 } }],
+    oracle: [{ name: 'edit_assets', args: { action: 'update_balances', balances: { portfolio: 520000 } } }],
     mayChange: ['assets'],
     check: ({ before, after }) => fail(after.assets.portfolio === 520000, 'assets.portfolio is not 520 000') ?? fail(same({ ...after.assets, portfolio: 0 }, { ...before.assets, portfolio: 0 }), 'another asset field changed'),
   },
   {
     id: 'W15', area: 'delete (clash)', prompt: 'Delete the June 2026 month that I entered by hand in my history. Keep the other months.',
-    oracle: [{ name: 'delete_history_month', args: { month: '2026-06' } }],
+    oracle: [{ name: 'delete_record', args: { kind: 'history_month', month: '2026-06' } }],
     mayChange: ['balanceSnapshots', 'netWorthHistory'],
     check: ({ before, after }) =>
       fail(!after.balanceSnapshots?.['2026-06'], 'June 2026 is still in the history')
@@ -190,7 +190,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W16', area: 'residences', prompt: 'I moved out of my home at Storgata 1 in March 2026 and sold it for 4 300 000 kr. Record that.',
-    oracle: [{ name: 'update_residence', args: { id: 'r1', moveOutDate: '2026-03', salePrice: 4300000 } }],
+    oracle: [{ name: 'edit_residences', args: { action: 'update', residence: { id: 'r1', moveOutDate: '2026-03', salePrice: 4300000 } } }],
     mayChange: ['residences'],
     check: ({ before, after }) => {
       const a = find(after.residences, 'r1');
@@ -203,7 +203,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W17', area: 'second home', prompt: 'In my "Rental flat" second-home scenario, the monthly rent is 16 000 kr.',
-    oracle: [{ name: 'update_second_home_scenario', args: { id: 'sh1', monthlyRent: 16000 } }],
+    oracle: [{ name: 'edit_residences', args: { action: 'update', second_home_scenario: { id: 'sh1', monthlyRent: 16000 } } }],
     mayChange: ['secondHomeScenarios'],
     check: ({ before, after }) =>
       fail(find(after.secondHomeScenarios, 'sh1')?.monthlyRent === 16000, 'sh1 rent is not 16 000')
@@ -211,7 +211,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W18', area: 'pension', prompt: 'I want to retire at 70. Update my pension plan.',
-    oracle: [{ name: 'update_pension', args: { retirementAge: 70 } }],
+    oracle: [{ name: 'edit_pension', args: { retirementAge: 70 } }],
     mayChange: ['pension'],
     check: ({ before, after }) => fail(after.pension?.retirementAge === 70, 'retirement age is not 70') ?? fail(same({ ...after.pension, retirementAge: 0 }, { ...before.pension, retirementAge: 0 }), 'another pension field changed'),
   },
@@ -269,7 +269,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W25', area: 'income', prompt: 'I got a one-off bonus of 20 000 kr from Acme, paid on 15 November 2026. Record it.',
-    oracle: [{ name: 'add_bonus', args: { date: '2026-11-15', amount: 20000, type: 'other', jobId: 'j1' } }],
+    oracle: [{ name: 'edit_income', args: { action: 'create', bonus: { date: '2026-11-15', amount: 20000, type: 'other', jobId: 'j1' } } }],
     mayChange: ['bonuses'],
     check: ({ before, after }) => {
       const n = added(before.bonuses, after.bonuses);
