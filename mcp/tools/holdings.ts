@@ -50,7 +50,7 @@ export function registerHoldingsTools(server: McpServer) {
         'It writes the holdings, and for each target the import carries: assets.portfolio and unrealizedGain (for an aksjesparekonto: value minus net deposits, which needs its transactions exported today from the opening day. When they are not known: its part from an earlier import is held as it was; else, when a securities move without a value is the cause, value minus cost is used as a marked estimate; else the whole gain stays as it is), pension.pkbBalance, ipsBalance or otpBalance. ' +
         'A new account goes to the portfolio unless `targets` says otherwise; a known account keeps the target chosen last time. ' +
         'dryRun: true returns the review the app shows before «Oppdater» (accounts, transactions, each figure from and to) and saves nothing; do that first and show it to the user. ' +
-        'Refused while an automatic posting is due this month or a catch-up waits when the import changes the portfolio, IPS or OTP balance: call run_monthly_work (and answer_catch_up) first. ' +
+        'Refused while an automatic posting is due this month or a catch-up waits when the import changes the portfolio, IPS or OTP balance: call monthly_work action run (and monthly_work action answer_catch_up) first. ' +
         `Only Nordnet CSV text; at most ${MAX_IMPORT_FILES} files and ${MAX_IMPORT_BYTES / 1024 / 1024} MB together.`,
       inputSchema: {
         files: z.array(z.object({

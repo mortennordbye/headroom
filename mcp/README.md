@@ -106,7 +106,7 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | `get_housing` | Borrowing capacity (with manual overrides and the stored `overrides`), planned purchase, second-home scenarios and portfolio |
 | `get_settings` | The settings that change a number, with the app's defaults: region and flat tax rate, the automation switch, language, display currency (USD rate, custom currency), the growth and savings assumptions, the employer-cost page's cost and billing settings and salary override, and the Forecast page's scenarios |
 | `get_company_model` | View `model` (default): the company model behind the employer-cost page's Avansert mode (groups, cost lines, hours, bonus, levers) and its results: your own and real cost, your overhead share, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax, KPIs, and the change against the levers at 0. `forYou` has what the company keeps on you (kr and % of what you invoice), the fair salary at the target margin and the salary ceiling (keep = 0; null = no solution), your and the company's salary share of revenue (lønnsandel), what +100 000 kr gross costs and the bonus-pool drop, and the target margin (default: the company margin before bonus, 0 when that is 0 or below; `targetClampedToZero` says so). `quick` is the page's quick setup (answers, guess flags, `edited` after a hand edit of groups or costs), or null; `model.self` is your own billable share and rate where they differ from your group. `ranges` (null without a quick setup) has low, mid and high of keep, keep %, fair salary, ceiling and the company margin before bonus, from the setup's `uncertain` and `dontKnow` answers, and `drivers` ("what matters most"): the guesses sorted by how much they move the fair salary. `model.accounts` is the company's newest public annual accounts from Brønnøysund once fetched (year, SELSKAP or KONSERN, revenue, operating result, net finance, result before tax, årsresultat and equity when filed, employees as persons, and `fittedAt`/`fitMoves` after a fit). `accountsMatch` (`match`, `mismatch`, `unknown`) compares the model with them (more than 10 % of revenue apart is a mismatch), and `basis` is `accounts` when the model was fitted and still matches, else `guesses`. `money` is where the revenue goes: the revenue as one line, every krone by recipient (employees, the state, suppliers, depreciation and interest, kept, owners), the dividend per owner, the guess guide (every input with a typical band, a verdict and what a small step does to the operating result) and your pay today and at `model.salaryTarget` against what the client pays for you. View `employer_cost`: employer cost, break-even/target/billed hourly rate, margin, fair salary |
-| `simulate` | Saves nothing. View `what_if`: `prepay_vs_invest` or `extra_debt_payment` scenarios. View `company`: lever values, group and cost-line patches (add, change or remove by id) and the money settings (`resale`, `depreciation`, `financeNet`, `payoutPct`) on the stored company model; returns current, simulated and delta, and `ranges` for the current and the simulated model |
+| `simulate` | Saves nothing. `simulate` view `what_if`: `prepay_vs_invest` or `extra_debt_payment` scenarios. View `company`: lever values, group and cost-line patches (add, change or remove by id) and the money settings (`resale`, `depreciation`, `financeNet`, `payoutPct`) on the stored company model; returns current, simulated and delta, and `ranges` for the current and the simulated model |
 | `get_assets_and_debts` | Every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, `history` (every recorded month: the recorded net worth and the snapshot's source and balances), imported holdings (as of the last import) |
 | `get_asset_projection` | The Assets page's growth projection per year: stocks, crypto, cash, home equity, debt, wealth tax and total with its bear/bull band (`years` optional, default 15) |
 | `query_transactions` | Filter by date, category, text, amount, kind; totals and per-category sums over all matches |
@@ -123,29 +123,26 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 
 | Area | Tools |
 | --- | --- |
-| Budget | `set_category_budget`, `add_fixed_expense`, `update_fixed_expense`, `delete_fixed_expense` |
-| Savings | `add_savings_transfer`, `update_savings_transfer`, `delete_savings_transfer`, `set_savings_month_override`, `add_savings_allocation`, `update_savings_allocation`, `delete_savings_allocation`, `create_plan_transfers` and `sync_plan_amounts` (the savings plan's two buttons) |
-| Monthly work | `run_monthly_work` (`dryRun`), `answer_catch_up` (`ruleId` or `all`, `choice`: `all` / `one`), `resolve_gain_review` (`unrealizedGain` and `portfolio`, or `skip`) |
-| Goals | `add_goal`, `update_goal`, `delete_goal` |
-| Transactions | `add_transaction`, `update_transaction`, `delete_transaction`, `mark_outlays_refunded` (`ids`, `month`, `clear`) |
-| Rules | `add_rule`, `delete_rule` (`type`: `category` / `label` / `transfer` / `outlay`) |
-| Balances | `update_asset`, `upsert_savings_account`, `delete_savings_account`, `upsert_debt`, `delete_debt`, `set_buffer_earmarks`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
+| Budget | `edit_budget`: `create` / `update` of `fixed_expense`; `edit_budget` action `set_category_budget` (`category_budget`); `edit_budget` action `set_month_income` (`month_income`: `month`, `amount` or `clear`) |
+| Savings | `edit_savings`: `create` / `update` of `goal`, `savings_transfer`, `savings_allocation` (the savings plan's rows), `savings_account`; `edit_savings` action `set_month_override` (`month_override`); `edit_savings` action `set_buffer_earmarks` (`buffer_earmarks`) |
+| Monthly work | `monthly_work` action `run` (`run.dryRun`; the object may be left out); `monthly_work` action `answer_catch_up` (`catch_up`: `ruleId` or `all`, `choice`: `all` / `one`); `monthly_work` action `resolve_gain_review` (`gain_review`: `unrealizedGain` and `portfolio`, or `skip`); `monthly_work` action `create_plan_transfers` and `monthly_work` action `sync_plan_amounts` (the savings plan's two buttons; no object) |
+| Transactions | `edit_transactions`: `create` / `update` of `transaction`, `transaction_template` (the add-transaction dialog's templates), and actions `set_category` (`categorize`: `ids`, `category` or null), `mark_refunded` (`refund`: `ids`, `month`, `clear`); `edit_transactions` action `add_rule` (`rule`: `type` `category` / `label` / `transfer` / `outlay`) |
+| Debts | `edit_debts`: `create` / `update` of `debt` |
+| Balances | `update_asset`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
 | Housing | `set_housing_mode`, `update_transition` (sale and bridge-loan costs, share of the next home), `set_capacity_overrides` |
 | History | `set_history_month` (backfill or correct a past month), `delete_history_month`, `clear_history` |
-| Income | `set_monthly_income`, `set_payslip`, `delete_payslip` |
+| Income | `set_payslip`, `delete_payslip` (a month's income override: `edit_budget` action `set_month_income`) |
 | Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
 | Pension | `update_pension` (balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
-| Company model | `edit_company_model_rows` (`create` / `update` of `company_group`, `company_cost_line`), `edit_company_model` (actions `update_model_settings`, `update_employer_cost`, `quick_setup`, `calibrate`) |
+| Company model | `edit_company_model_rows` (`create` / `update` of `company_group`, `company_cost_line`), `edit_company_model` (actions `update_model_settings`, `quick_setup`, `calibrate`, and `edit_company_model` action `update_employer_cost`) |
 | Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `edit_company_model` action `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it), `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable), `remove_account_data` (`key`, `confirm: true`; an old account's rows and name) |
 | Companies | `edit_companies`: `create` / `update` of `owned_company` (`ownedByMePct` for the user's own share; null clears a figure), `company_owner`, `company_plan` (a copy of today's structure; `planId` on the other objects changes a plan), and action `set_ownership` (refused for a loop or an ENK, with the reason) |
-| Deletes | `delete_record` (keys per record kind: `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`; `planId` for the first three) |
+| Deletes | `delete_record` (keys per record kind: `fixed_expense`, `transaction` (`id`, or `ids` with `confirm: true` for more than 20), `rule` (`type` and `id`), `transaction_template`, `goal`, `savings_transfer`, `savings_allocation`, `savings_account`, `debt`, `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`; `planId` for the three company kinds that take it) |
 | Holdings | `import_holdings` (Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
 | Skatteetaten | `import_skatteetaten` (the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
 | Residences | `add_residence`, `update_residence`, `delete_residence` |
 | Second home | `add_second_home_scenario`, `update_second_home_scenario`, `delete_second_home_scenario`, `update_borrowing_check` |
-| Templates | `add_transaction_template`, `update_transaction_template`, `delete_transaction_template` |
-| Bulk | `set_transactions_category` (`ids`, `category` or null), `delete_transactions` (`ids`, at most 1000; `confirm: true` for more than 20) |
 | Undo | `restore_revision` |
 
 Notes on a few of them:
@@ -160,11 +157,11 @@ Notes on a few of them:
   with the rate set to the policy rate + 2 points (when known) and the
   appreciation to the house growth assumption. The equity share is a fraction
   (0-1) and is clamped, as in the panel.
-- `set_transactions_category` and `delete_transactions` are the transaction
+- `edit_transactions` action `set_category` and `delete_record` kind `transaction` with `ids` are the transaction
   log's bulk actions: every id must exist, or nothing changes. The category
   marks the rows as a manual choice; bank rows deleted are remembered as deleted,
   and the reply gives the sizes of the deleted-row lists, not the lists.
-- `delete_transaction` on a bank-imported row (`eb-` id) also adds the id to
+- `delete_record` kind `transaction` on a bank-imported row (`eb-` id) also adds the id to
   `deletedBankIds` and its date, amount, account and description to
   `deletedBankTombstones`, as the app does, so neither the server's bank reconcile
   nor the first sync after a re-link brings the row back.
@@ -182,8 +179,8 @@ Notes on a few of them:
   `houseDebt`, `update_current_mortgage` `balance`, `balanceAsOf`, `rente`),
   `set_housing_mode` and `set_bsu_used` are refused while an automatic posting is
   due this month, or any catch-up question waits (these fields change the net
-  income that sizes the waiting postings). Call `run_monthly_work` (and
-  `answer_catch_up`) first.
+  income that sizes the waiting postings). Call `monthly_work` action `run` (and
+  `monthly_work` action `answer_catch_up`) first.
 - `set_housing_mode` mirrors the mode control: an owner mode dates the mortgage
   balance to this month when it has no date; nothing else changes. In
   first_buyer no mortgage paydown posts; a linked expense keeps its link and its
@@ -205,21 +202,21 @@ Notes on a few of them:
   must validate together). Home value and loan stay the full amounts; the user's
   share is what the co-owners leave. Stored snapshots are rewritten from each
   row's `since`/`until`, as the app does.
-- `set_monthly_income` removes a month's override with `clear: true`; `amount: 0`
+- `edit_budget` action `set_month_income` removes a month's override with `clear: true`; `amount: 0`
   is stored as a real zero-income month.
-- `upsert_savings_account` / `upsert_debt` create when called without `id` and
-  update only the provided fields when called with one. On a debt, `rateUnknown`
+- Every `create` takes no `id` (the server makes it) and every `update` needs one and
+  changes only the provided fields. On a debt (`edit_debts`), `rateUnknown`
   marks the rate as a placeholder and `interestFreeUntil` (any debt type, `null`
   removes it) is the first month interest is charged; `rate` is then the rate
   after the period.
-- `set_buffer_earmarks` replaces the list of parts of the buffer set aside for
+- `edit_savings` action `set_buffer_earmarks` replaces the list of parts of the buffer set aside for
   known costs; the emergency-fund figures count only the free part.
-- `add_rule` replaces an existing rule of the same type with the same match text.
+- `edit_transactions` action `add_rule` replaces an existing rule of the same type with the same match text.
   An `outlay` rule marks new bank rows at sync, and the stored unmarked expense rows
   dated after the last payday (as the app does). A row the user set back from
   outlay (`outlayOptOut`) is never marked again.
 - Outlays: `segment: "outlay"` on an expense is money paid for the employer, open
-  until `mark_outlays_refunded`; on income it is the refund of one. Both leave
+  until `edit_transactions` action `mark_refunded`; on income it is the refund of one. Both leave
   spending, cashflow and the savings rate. `get_spending_analysis` lists the open
   ones (`openOutlays`). A refund counts in its `month` (default: the month of the
   last payday): when that month's income is an imported payslip's net (the stored
@@ -231,7 +228,7 @@ Notes on a few of them:
   or when they resume from a pause, as the app's dialogs do: the first move is
   next month, so no month is posted twice. An expense that leaves a loan keeps its
   stamp in `assets.departedPaydowns`.
-- `set_savings_month_override` takes only the current or a later month. For the
+- `edit_savings` action `set_month_override` takes only the current or a later month. For the
   current month it also corrects the balances of transfers that already posted.
 - `add_salary` requires an existing `jobId`; the bonus, overtime and hours tools
   check it when given. On their update tools `jobId: null` makes a row
@@ -257,8 +254,8 @@ Notes on a few of them:
   ids of earlier matches open again. It no longer has the before/after
   `changed` list that other write tools return.
 - `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
-  year defaults to this year. `add_fixed_expense` / `update_fixed_expense`
-  refuse an amount of 0, as the expense dialog does. Their `rollover` switch
+  year defaults to this year. `edit_budget` `fixed_expense` (create and update)
+  refuses an amount of 0, as the expense dialog does. Its `rollover` switch
   ("Overfør ubrukt") needs a category or match: room left in the envelope at
   month end then adds to next month (from recorded months only; overspending
   does not carry). `get_budget_summary` shows it as the envelope's `carried`.
@@ -272,22 +269,22 @@ Notes on a few of them:
   is accepted as a no-op. In one call the rates apply before the OTP base
   rebase. The auto-post switches, the OTP base and the OTP rates (and
   `restoreAssumptionDefaults`) are refused while an automatic posting is due this
-  month or a pension catch-up question waits: run `run_monthly_work` (and
-  `answer_catch_up`) first. Balances, ages and folketrygd are always allowed. `get_pension`
+  month or a pension catch-up question waits: run `monthly_work` action `run` (and
+  `monthly_work` action `answer_catch_up`) first. Balances, ages and folketrygd are always allowed. `get_pension`
   returns the stored settings, the auto-post state and the folketrygd estimate.
 - The settings tools take the pages' own ranges. `update_settings`
   `customTaxRatePct` is refused unless the region is `generic` (it can be set in
   the same call); `customCurrency` sets the code and rate and switches the display
   to it, as the card's OK button does. Turning `automationEnabled` on posts nothing
-  by itself: `run_monthly_work` then posts the rules due one month and asks a
+  by itself: `monthly_work` action `run` then posts the rules due one month and asks a
   catch-up for the rest, as the app does. `edit_company_model` action `update_employer_cost` with a new
   `solveFor` first stores the value that was solved for (Enkel only), as the
   page does; a value given in the same call wins. In `update_forecast_scenarios`
   null sets a lever back to the page's seed. Settings that change what posts this
   month (`region`, `customTaxRatePct`, `automationEnabled`, `savingsTargetPercent`,
   `feriepengesatsPct`) are refused while an automatic posting is due this month
-  or any catch-up question waits: call `run_monthly_work` (and `answer_catch_up`)
-  first. A value given but unchanged is no change.
+  or any catch-up question waits: call `monthly_work` action `run` (and
+  `monthly_work` action `answer_catch_up`) first. A value given but unchanged is no change.
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes
   support or is deleted, it moves to the first delivery group. Levers are clamped
@@ -355,7 +352,7 @@ the tab empties it.
 Some work only runs while the app is open in a browser: it gives new bank rows a
 category, posts the month's automatic transfers and loan paydowns, asks about
 months that were missed, and saves the month's net-worth and balance snapshots.
-`run_monthly_work` does the same work on the stored data, with the same
+`monthly_work` action `run` does the same work on the stored data, with the same
 `src/lib` functions FinanceContext calls (`src/lib/automationPlan.ts`), in the
 app's order:
 
@@ -384,14 +381,14 @@ nothing. `dryRun: true` returns the same summary and writes nothing.
 Read tools never write. `get_overview`, `get_budget_summary`,
 `get_spending_analysis` and `get_pending_questions` return `monthlyWorkDue: true`
 with a `monthlyWorkReason` when the run would change something (rows to
-categorize, a posting due, a snapshot to save); their descriptions tell the
-assistant to call `run_monthly_work` first. `questionsWaiting: true` means a
+categorize, a posting due, a snapshot to save); their descriptions say that figures
+can lag until `monthly_work` action `run` does it, when the user asks. `questionsWaiting: true` means a
 catch-up or the gain review waits: `get_pending_questions` lists them. The
 snapshots are built from the state the app holds after loading the data, so an
 app open after a run does not rewrite them. If the flags cannot be computed, the
 read still answers without them.
-`answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
-posts one month and skips the rest; it asks for `run_monthly_work` first when a
+`monthly_work` action `answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
+posts one month and skips the rest; it asks for `monthly_work` action `run` first when a
 one-month posting has not run yet.
 
 Write tools are annotated `destructiveHint`/`idempotentHint` so clients can prompt

@@ -353,7 +353,7 @@ function rememberDeletedBankRows(blob: ExportPayload, removed: DailyTransaction[
   return changes;
 }
 
-/** «Slett» on the selected rows, as delete_transaction does for each (bank rows are remembered as deleted). */
+/** «Slett» on the selected rows, as delete_record kind transaction does for one id (bank rows are remembered as deleted). */
 export function deleteTransactions(blob: ExportPayload, args: { ids: string[] }): FieldChange[] {
   checkIds(blob, args.ids);
   const ids = new Set(args.ids);

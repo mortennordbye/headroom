@@ -54,6 +54,11 @@ export interface Action {
   /** The nested object's name; omitted when the action takes no fields. */
   object?: string;
   shape?: Shape;
+  /**
+   * The object may be left out (the action then gets {}). Only for an action that
+   * runs without any field; every key of its shape must then be optional.
+   */
+  mayOmit?: boolean;
   guard?: Guard;
   /** One revision-checked write. */
   build?(blob: ExportPayload, input: Args): FieldChange[];
@@ -104,6 +109,12 @@ export interface Area {
 
 /** The id key of delete_record: one schema, shared by every kind that takes an id. */
 export const recordId = z.string().min(1).describe('The record\'s id, from the area\'s read tool.');
+
+/** The confirm key of delete_record: one schema, shared by every kind that deletes more than one record. */
+export const confirmKey = z.literal(true).describe('true once the user has agreed to a delete of many records (see the kind).');
+
+/** A record's fields without the create flag, for a builder that stores what it gets. */
+export const fieldsOf = <T extends { create: boolean }>({ create: _create, ...rest }: T): Omit<T, 'create'> => rest;
 
 // Typed constructors: the build gets the parsed object of its own shape.
 

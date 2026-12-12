@@ -255,7 +255,7 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
 }
 
 export interface MonthlyWorkStatus {
-  /** run_monthly_work would change the stored data. */
+  /** monthly_work action run would change the stored data. */
   due: boolean;
   reasons: string[];
   /** The questions the app would ask now (catch-ups, the stored gain review). */
@@ -264,7 +264,7 @@ export interface MonthlyWorkStatus {
 }
 
 /**
- * Whether run_monthly_work would change something (and why), and the questions
+ * Whether monthly_work action run would change something (and why), and the questions
  * that wait for the user. One dry run on a copy: nothing is written. A waiting
  * question alone does not make the work due; it is answered with its own tools.
  */
@@ -334,7 +334,7 @@ export function answerCatchUp(
   const first = automationInputs(blob, month);
   const run = planMonthlyRun(first.rules, first.state, month, true);
   // The app posts the one-month rules on open, before any prompt is answered.
-  if (run.immediate.length) throw new Error('this month\'s automatic transfers have not run yet: call run_monthly_work first');
+  if (run.immediate.length) throw new Error('this month\'s automatic transfers have not run yet: call monthly_work action run first');
   const ids = args.all ? run.pending.map((p) => p.expenseId) : [args.ruleId!];
   if (ids.length === 0) throw new Error('no catch-up question waits for an answer');
   for (const id of ids) {
@@ -404,7 +404,7 @@ export function assertPostingsSettled(
   const { pending, immediate } = planMonthlyRun(rules, state, month, blob.automationEnabled ?? true);
   const waits = pending.some((p) => waitingKinds === 'any' || waitingKinds.includes(p.targetKind));
   if (immediate.length > 0 || waits) {
-    throw new Error(`${given.join(', ')} can only change once this month's automatic postings are done: call run_monthly_work${waits ? ' and answer_catch_up' : ''} first`);
+    throw new Error(`${given.join(', ')} can only change once this month's automatic postings are done: call monthly_work action run${waits ? ' and monthly_work action answer_catch_up' : ''} first`);
   }
 }
 
