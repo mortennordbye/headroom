@@ -1961,8 +1961,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Auto-save: one small queue, and every path goes through it.
   // - payloadRef holds the newest payload (the effect below sets it on change).
   // - inFlight is the one request whose answer counts. A request goes out only
-  //   when the newest payload differs from the server's copy (lastSyncedRef) and
-  //   from what is in flight, so the same content is never sent twice.
+  //   when the newest payload differs from what is in flight, else from the
+  //   server's copy (lastSyncedRef), so the same content is never sent twice.
+  //   While a save is unanswered there is always something to send: it may have
+  //   committed, so even a payload equal to lastSyncedRef (an undone edit) goes.
   // - pumpSave sends the newest payload when nothing is in flight. It runs on the
   //   debounce, on the backoff retry, and after each success, so an edit made
   //   during a save goes out next, on the rev that save returned. No abort: an
@@ -1975,9 +1977,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   //   have committed, so each save names them in X-After-Save, and the server
   //   accepts it when one of them is the only write since this tab's rev. A
   //   success or a 409 (the server's verdict on that list) clears it.
+  // - Each request carries the source it was tagged with (an import must stay its
+  //   own restore point). Sending takes the tag; a save that does not land gives
+  //   an import tag back for the retry.
   // Each request times out (SAVE_TIMEOUT_MS) into the failure banner and a backoff
   // retry, and goes as keepalive (it outlives the page) when the body fits.
-  type SentSave = { id: string; payload: ExportPayload; keepalive: boolean; done: Promise<void> };
+  type SentSave = { id: string; payload: ExportPayload; stable: string; source: 'ui' | 'import'; keepalive: boolean; done: Promise<void> };
   const payloadRef = useRef<ExportPayload | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef<SentSave | null>(null);
@@ -1987,6 +1992,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const saveRetries = useRef(0);
   // Lets a save's answer and the backoff timer call the latest pumpSave.
   const pumpSaveRef = useRef<() => void>(() => {});
+  // Set while applyBankSync waits to apply a sync result: no save goes out until
+  // the rows and rev are in, or it would be a 409 on the rev the sync wrote.
+  const holdSaves = useRef(false);
 
   const failSave = useCallback(() => {
     setSaveFailed(true);
@@ -2003,6 +2011,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const bytes = new TextEncoder().encode(json).length;
     const keepalive = keepaliveBytes.current + bytes <= KEEPALIVE_MAX_BYTES;
     const id = newSaveId();
+    // This request takes the pending tag, and keeps an import tag of the save it replaces.
+    const source = inFlight.current?.source === 'import' ? 'import' : saveSourceRef.current;
+    saveSourceRef.current = 'ui';
+    const giveBackSource = () => { if (source === 'import') saveSourceRef.current = 'import'; };
     if (inFlight.current) unanswered.current = [...unanswered.current, inFlight.current.id].slice(-MAX_UNANSWERED);
     const after = unanswered.current;
     const done = (async () => {
@@ -2015,7 +2027,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         res = await fetch('/api/data', {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json', 'X-Data-Rev': String(revRef.current), 'X-Headroom-Source': saveSourceRef.current,
+            'Content-Type': 'application/json', 'X-Data-Rev': String(revRef.current), 'X-Headroom-Source': source,
             'X-Save-Id': id, ...(after.length ? { 'X-After-Save': after.join(',') } : {}),
           },
           body: json,
@@ -2035,12 +2047,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (!res) {
         // No answer (timeout, network): it may still have committed.
         unanswered.current = [...unanswered.current, id].slice(-MAX_UNANSWERED);
+        giveBackSource();
         failSave();
         return;
       }
       if (res.status === 401) {
         // Session expired mid-use. Keep the pending changes and gate the app;
         // a re-login + reload replays them.
+        giveBackSource();
         setAuthRequired(true);
         return;
       }
@@ -2063,11 +2077,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
-      if (!res.ok) { failSave(); return; }
+      if (!res.ok) { giveBackSource(); failSave(); return; }
       unanswered.current = [];
       revRef.current = Number(res.headers.get('X-Data-Rev') ?? revRef.current + 1);
       lastSyncedRef.current = stable;
-      saveSourceRef.current = 'ui';
       saveRetries.current = 0;
       setSaveFailed(false);
       // A real change persisted — flash the "saved" tick briefly.
@@ -2077,19 +2090,22 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // An edit made while this save was out goes now.
       pumpSaveRef.current();
     })();
-    inFlight.current = { id, payload, keepalive, done };
+    inFlight.current = { id, payload, stable, source, keepalive, done };
     return done;
   }, [applyPayload, failSave]);
 
   const pumpSave = useCallback(() => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
-    if (inFlight.current) return; // its success calls pumpSave again
+    // A save in flight calls pumpSave again when it succeeds; a sync result
+    // being applied does when it is in.
+    if (inFlight.current || holdSaves.current) return;
     const payload = payloadRef.current;
     if (!payload) return;
     // No-op save: state churn (load, adopt, snapshot effects) re-triggers the
     // autosave path with content the server already has — skip the network.
+    // Not while a save is unanswered (see above).
     const stable = stableStringify(payload);
-    if (stable === lastSyncedRef.current) {
+    if (stable === lastSyncedRef.current && unanswered.current.length === 0) {
       saveRetries.current = 0;
       saveSourceRef.current = 'ui'; // nothing to attribute: don't tag the next edit
       return;
@@ -2104,7 +2120,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const payload = payloadRef.current;
     if (!payload || inFlight.current?.payload === payload) return;
     const stable = stableStringify(payload);
-    if (stable === lastSyncedRef.current) return;
+    const sent = inFlight.current ? inFlight.current.stable : unanswered.current.length ? null : lastSyncedRef.current;
+    if (stable === sent) return;
     void sendSave(payload, stable);
   }, [sendSave]);
 
@@ -2115,9 +2132,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [pumpSave]);
   useEffect(() => registerSaveSettle(settleSaves), [settleSaves]);
 
-  // True when this tab holds edits the server has not confirmed yet.
+  // True when this tab holds edits the server has not confirmed yet: a save is
+  // out without an answer, or the payload differs from the server's copy.
   const hasUnsavedEdits = useCallback(() => (
-    !!payloadRef.current && stableStringify(payloadRef.current) !== lastSyncedRef.current
+    !!inFlight.current || unanswered.current.length > 0
+    || (!!payloadRef.current && stableStringify(payloadRef.current) !== lastSyncedRef.current)
   ), []);
 
   // Adopt the server's copy when its rev is newer than this tab's. A HEAD request
@@ -3363,26 +3382,49 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // sync was written on top of the rev this tab holds (prevRev): else another
   // writer saved in between, and adopting the new rev without that write would
   // let the next autosave revert it. Then the whole blob is reloaded instead.
-  // A row deleted here but not yet saved can still come back in the sync result;
-  // keep it deleted rather than let the tracked setter read it as restored.
+  // The rows are merged into the list as it is after any wait, read from a ref:
+  // a row deleted or edited meanwhile stays so, and a row deleted here but not
+  // yet saved does not come back from the sync result.
+  const bankSyncLatest = useRef({ dailyTransactions, deletedBankIds, setDailyTransactionsTracked });
+  useEffect(() => { bankSyncLatest.current = { dailyTransactions, deletedBankIds, setDailyTransactionsTracked }; });
   const applyBankSync = useCallback(async (txs: DailyTransaction[], rev?: number, prevRev?: number) => {
     // Demo data is on screen: leave it. Demo exit picks up the synced rows.
     if (demoModeRef.current) return;
-    // A save in flight may be the write the sync went on top of: get its rev first.
-    while (inFlight.current) await inFlight.current.done;
-    if (typeof rev === 'number' && Number.isFinite(rev) && prevRev === revRef.current) {
-      // No save of ours landed after this rev, so none is unanswered any more.
-      unanswered.current = [];
-      revRef.current = rev;
-      const deleted = new Set(deletedBankIds);
-      setDailyTransactionsTracked(evictSupersededPending(dedupeBankTransactions(txs.filter((t) => !deleted.has(t.id)))));
+    const before = new Map(bankSyncLatest.current.dailyTransactions.map((t) => [t.id, t]));
+    holdSaves.current = true;
+    let applied = false;
+    try {
+      // A save in flight may be the write the sync went on top of: get its rev first.
+      while (inFlight.current) await inFlight.current.done;
+      if (typeof rev === 'number' && Number.isFinite(rev) && prevRev === revRef.current) {
+        // No save of ours landed after this rev, so none is unanswered any more.
+        unanswered.current = [];
+        revRef.current = rev;
+        const { dailyTransactions: current, deletedBankIds: deletedIds, setDailyTransactionsTracked: setTracked } = bankSyncLatest.current;
+        const deleted = new Set(deletedIds);
+        const synced = new Map(txs.map((t) => [t.id, t]));
+        const have = new Set(current.map((t) => t.id));
+        // A row unchanged since the sync started takes the synced version; one
+        // edited meanwhile keeps the edit. New rows are those this tab never had.
+        const kept = current.map((t) => (before.get(t.id) === t ? synced.get(t.id) ?? t : t));
+        const added = txs.filter((t) => !have.has(t.id) && !before.has(t.id) && !deleted.has(t.id));
+        setTracked(evictSupersededPending(dedupeBankTransactions([...kept, ...added])));
+        applied = true;
+      }
+    } finally {
+      holdSaves.current = false;
+    }
+    if (applied) {
+      // Edits held during the wait go out on the new rev, after the merged rows render.
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => { pumpSaveRef.current(); }, 500);
       return;
     }
     // Another write came first. A pending edit goes out now: it lands, or its
     // 409 brings the server copy. Then pull whatever is still newer.
     await settleSaves();
     await pullIfNewer(true);
-  }, [setDailyTransactionsTracked, deletedBankIds, pullIfNewer, settleSaves]);
+  }, [pullIfNewer, settleSaves]);
 
   // --- Demo mode: swap real data for a fictional dataset, then restore it ---
   // The real data is held in `demoSnapshot` (memory) and the auto-save effect is

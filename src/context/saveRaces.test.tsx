@@ -22,7 +22,7 @@ function Probe() {
 // POST is committed or rejected (409) when it arrives; with `hold` on, its
 // response waits for release(), and an abort rejects the request the way fetch
 // does, even though the server already committed it.
-type Post = { rev: string | null; after: string | null; keepalive: boolean; status: number };
+type Post = { rev: string | null; after: string | null; source: string | null; keepalive: boolean; status: number };
 let server: { blob: Record<string, unknown>; rev: number };
 let lastAppSave: { id: string; rev: number; baseRev: number } | null;
 let posts: Post[];
@@ -54,7 +54,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     lastAppSave = id ? { id, rev: server.rev, baseRev: Number(rev) } : null;
     res = new Response(JSON.stringify({ ok: true, rev: server.rev }), { headers: headers() });
   }
-  posts.push({ rev, after, keepalive: !!init!.keepalive, status: res.status });
+  posts.push({ rev, after, source: h.get('X-Headroom-Source'), keepalive: !!init!.keepalive, status: res.status });
   if (!hold) return res;
   return new Promise<Response>((resolve, reject) => {
     held.push(() => resolve(res));
@@ -388,5 +388,69 @@ describe('second review', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
     expect(server.blob.payday).toBe(72);
     expect(latest!.saveFailed).toBe(false);
+  });
+});
+
+describe('third review', () => {
+  it('an edit undone after its save committed without an answer is still saved', async () => {
+    hold = true; // 65 commits, the answer never comes
+    act(() => latest!.setPayday(65));
+    await settle();
+    act(() => latest!.setPayday(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    hold = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(server.blob.payday).toBe(1);
+    expect(latest!.saveFailed).toBe(false);
+  });
+
+  it('an edit undone while its save is in flight is sent when the page closes', async () => {
+    hold = true;
+    act(() => latest!.setPayday(65));
+    await settle();
+    act(() => latest!.setPayday(1));
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await tick();
+    expect(server.blob.payday).toBe(1);
+  });
+
+  it('an import made while a save is in flight is still sent as an import', async () => {
+    hold = true;
+    act(() => latest!.setPayday(66));
+    await settle();
+    act(() => latest!.importAll({ savingsTargetPercent: 44 }));
+    hold = false;
+    release();
+    await settle();
+    expect(server.blob.savingsTargetPercent).toBe(44);
+    expect(posts.at(-1)!.source).toBe('import');
+  });
+
+  it('"Sync now" waiting on a save keeps rows deleted or edited meanwhile', async () => {
+    hold = true;
+    act(() => latest!.setPayday(67));
+    await settle(); // committed at the next rev, answer held
+    const prevRev = server.rev;
+    const txs = [...(server.blob.dailyTransactions as DailyTransaction[]), row(9)];
+    remoteWrite({ dailyTransactions: txs }); // the sync, on top of that save
+    let synced = false;
+    void latest!.applyBankSync(txs, server.rev, prevRev).then(() => { synced = true; });
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions
+      .filter((t) => t.id !== 't1')
+      .map((t) => (t.id === 't2' ? { ...t, description: 'Edited' } : t))));
+    await settle();
+    hold = false;
+    release();
+    await settle();
+    await settle();
+    expect(synced).toBe(true);
+    const ids = latest!.dailyTransactions.map((t) => t.id);
+    expect(ids).not.toContain('t1');
+    expect(ids).toContain('eb-9');
+    expect(latest!.dailyTransactions.find((t) => t.id === 't2')!.description).toBe('Edited');
+    expect(posts.map((p) => p.status)).not.toContain(409);
+    const saved = server.blob.dailyTransactions as DailyTransaction[];
+    expect(saved.map((t) => t.id)).not.toContain('t1');
+    expect(saved.find((t) => t.id === 't2')!.description).toBe('Edited');
   });
 });

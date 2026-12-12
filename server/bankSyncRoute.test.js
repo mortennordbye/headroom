@@ -42,7 +42,7 @@ const save = async (blob, rev) => {
   return (await res.json()).rev;
 };
 const sync = async () => {
-  const res = await fetch(`${base}/api/bank/sync`, { method: 'POST' });
+  const res = await fetch(`${base}/api/bank/sync`, { method: 'POST', headers: { 'X-Headroom-Source': 'ui' } });
   expect(res.status).toBe(200);
   return res.json();
 };
