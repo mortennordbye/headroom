@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.50.2](https://github.com/mortennordbye/headroom/compare/v3.50.1...v3.50.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* refuse a residence sale price without a move-out date ([#586](https://github.com/mortennordbye/headroom/issues/586)) ([401570a](https://github.com/mortennordbye/headroom/commit/401570acfc32508ec9e9f1d29e807f26a1d86506))
+
 ## [3.50.1](https://github.com/mortennordbye/headroom/compare/v3.50.0...v3.50.1) (2026-12-12)
 
 
