@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.4](https://github.com/mortennordbye/headroom/compare/v3.55.3...v3.55.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* add the 2027 tax figures and resolve the tax year per call ([#606](https://github.com/mortennordbye/headroom/issues/606)) ([ab99b3a](https://github.com/mortennordbye/headroom/commit/ab99b3aee89d4474e72ec79ea22add698aa506fc))
+
 ## [3.55.3](https://github.com/mortennordbye/headroom/compare/v3.55.2...v3.55.3) (2026-12-12)
 
 
