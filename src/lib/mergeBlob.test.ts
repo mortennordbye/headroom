@@ -172,6 +172,40 @@ describe('mergeBlob: persisted sets', () => {
   });
 });
 
+describe('mergeBlob: rule lists', () => {
+  const rule = (id: string, match: string, category = 'food') => ({ id, match, category });
+
+  it('the same match added on both sides gives one rule, never two', () => {
+    const { merged, conflicts } = merge({ categoryRules: [] }, { categoryRules: [rule('m1', 'Rema')] }, { categoryRules: [rule('s1', 'rema ')] });
+    expect(merged.categoryRules).toEqual([rule('s1', 'rema ')]);
+    expect(conflicts).toEqual([]);
+  });
+
+  it('the same match with different content on both sides is a conflict: the server rule wins', () => {
+    const base = { labelRules: [{ id: 'b', match: 'Kiwi', label: 'Kiwi' }] };
+    const mine = { labelRules: [{ id: 'm', match: 'kiwi', label: 'Butikk' }] };
+    const server = { labelRules: [{ id: 's', match: 'KIWI', label: 'Mat' }] };
+    expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: ['labelRules'] });
+  });
+
+  it('keeps a rule replaced here (new id) when the server did not touch that match', () => {
+    const base = { categoryRules: [rule('b', 'Rema'), rule('x', 'Kiwi')] };
+    const mine = { categoryRules: [rule('x', 'Kiwi'), rule('m', 'rema', 'dining')] };
+    const server = { categoryRules: [rule('b', 'Rema'), rule('x', 'Kiwi'), rule('s', 'Coop')] };
+    expect(merge(base, mine, server)).toEqual({
+      merged: { categoryRules: [rule('m', 'rema', 'dining'), rule('x', 'Kiwi'), rule('s', 'Coop')] },
+      conflicts: [],
+    });
+  });
+
+  it('applies a rule removed on one side', () => {
+    const base = { transferRules: [{ id: 'a', match: 'Sparing' }, { id: 'b', match: 'BSU' }] };
+    const mine = { transferRules: [{ id: 'b', match: 'BSU' }, { id: 'c', match: 'Fond' }] };
+    const server = { transferRules: [{ id: 'a', match: 'Sparing' }, { id: 'b', match: 'BSU' }, { id: 'd', match: 'Aksjer' }] };
+    expect(merge(base, mine, server).merged.transferRules).toEqual([{ id: 'b', match: 'BSU' }, { id: 'd', match: 'Aksjer' }, { id: 'c', match: 'Fond' }]);
+  });
+});
+
 describe('mergeBlob: safety', () => {
   it('does not change its inputs', () => {
     const base = { a: 1, o: { x: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] };

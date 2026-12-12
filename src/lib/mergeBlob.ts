@@ -6,7 +6,8 @@
 // server's value wins and the top-level key is reported as a conflict.
 // Plain objects merge per key. Lists of records with a unique `id` merge per
 // record, and inside a record per field. The persisted lists that are sets
-// (SET_KEYS) merge as sets. Any other value is one whole value.
+// (SET_KEYS) merge as sets, the rule lists (MATCH_KEYS) per match. Any other
+// value is one whole value.
 import { stableStringify } from './stableStringify';
 
 /**
@@ -63,6 +64,47 @@ function mergeRecords(base: Map<Id, Record<string, unknown>>, mine: Map<Id, Reco
   return out;
 }
 
+/**
+ * Rule lists that hold one rule per match: the add*Rule setters replace a rule
+ * with the same match (trimmed, lower case) and give the new one a new id. So
+ * they merge per match, not per id, and the result never has two rules for one match.
+ */
+export const MATCH_KEYS: readonly string[] = ['categoryRules', 'labelRules', 'transferRules', 'outlayRules'];
+
+/** The rules by normalized match, or null when a rule has no match or two share one. */
+function byMatch(v: unknown): Map<string, Record<string, unknown>> | null {
+  if (!Array.isArray(v)) return null;
+  const map = new Map<string, Record<string, unknown>>();
+  for (const item of v) {
+    if (!isPlainObject(item) || typeof item.match !== 'string') return null;
+    const key = item.match.trim().toLowerCase();
+    if (map.has(key)) return null;
+    map.set(key, item);
+  }
+  return map;
+}
+
+/** Per match: the plain-value rule on each rule (id and the match's spelling left out), server order, then my new ones. */
+function mergeByMatch(base: unknown, mine: unknown, server: unknown, conflict: () => void): unknown[] | null {
+  const b = base === ABSENT ? new Map<string, Record<string, unknown>>() : byMatch(base);
+  const m = byMatch(mine);
+  const s = byMatch(server);
+  if (!b || !m || !s) return null;
+  const out: unknown[] = [];
+  const merge = (key: string) => {
+    const [rb, rm, rs] = [b.get(key) ?? ABSENT, m.get(key) ?? ABSENT, s.get(key) ?? ABSENT];
+    const content = (r: unknown) => (r === ABSENT ? r : { ...(r as Record<string, unknown>), id: undefined, match: key });
+    let v: unknown = rs;
+    if (same(content(rm), content(rb))) v = rs;
+    else if (same(content(rs), content(rb))) v = rm;
+    else if (!same(content(rm), content(rs))) conflict();
+    if (v !== ABSENT) out.push(v);
+  };
+  for (const key of s.keys()) merge(key);
+  for (const key of m.keys()) if (!s.has(key)) merge(key);
+  return out;
+}
+
 type Item = string | number;
 const isItemList = (v: unknown): v is Item[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
@@ -106,10 +148,13 @@ export function mergeBlob<T extends object>(base: T, mine: T, server: T): { merg
   const merged: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(s), ...Object.keys(m)])) {
     const [vb, vm, vs] = [read(b, key), read(m, key), read(s, key)];
-    const set = SET_KEYS.includes(key) && !same(vm, vb) && !same(vs, vb) ? mergeSet(vb, vm, vs) : null;
-    const v = set ?? mergeValue(vb, vm, vs, () => {
+    const conflict = () => {
       if (!conflicts.includes(key as keyof T & string)) conflicts.push(key as keyof T & string);
-    });
+    };
+    const bothChanged = !same(vm, vb) && !same(vs, vb);
+    const v = (bothChanged && SET_KEYS.includes(key) ? mergeSet(vb, vm, vs) : null)
+      ?? (bothChanged && MATCH_KEYS.includes(key) ? mergeByMatch(vb, vm, vs, conflict) : null)
+      ?? mergeValue(vb, vm, vs, conflict);
     if (v !== ABSENT) merged[key] = v;
   }
   return { merged: merged as T, conflicts };
