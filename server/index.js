@@ -272,7 +272,7 @@ const sessPruneStmt = db.prepare('DELETE FROM auth_sessions WHERE expires_at <= 
 sessPruneStmt.run(Date.now()); // drop anything already expired on boot
 
 // Sessions made under one AUTH_PASSWORD must not outlive it. auth_config row
-// 'env' keeps HMAC-SHA256(env password) under a random key in its own file in
+// 'env' keeps scrypt(env password) salted with a random key in its own file in
 // DATA_DIR. The backups copy only the database, so a backup alone gives nothing
 // to guess the password against offline. When the env password is new, changed
 // or removed since the last start (or the key file is gone), every session ends.
@@ -292,7 +292,9 @@ sessPruneStmt.run(Date.now()); // drop anything already expired on boot
       fs.writeFileSync(tmp, key, { mode: 0o600 });
       fs.renameSync(tmp, keyPath);
     }
-    fingerprint = crypto.createHmac('sha256', key).update(envPw).digest('hex');
+    // A slow hash salted with the secret key: a copy of the database alone cannot be
+    // used to guess the password (the key file is not in backups).
+    fingerprint = crypto.scryptSync(envPw, Buffer.from(key, 'hex'), 32).toString('hex');
   }
   const same = fingerprint ? !!seen && safeEqual(seen.hash || '', fingerprint) : !seen;
   if (!same) {

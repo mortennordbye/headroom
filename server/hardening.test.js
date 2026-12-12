@@ -84,7 +84,7 @@ describe('sessions', () => {
     expect((await asUser()).status).toBe(401);
   });
 
-  it('keeps only an HMAC of AUTH_PASSWORD in the database, keyed by a file outside it', async () => {
+  it('keeps only a scrypt hash of AUTH_PASSWORD in the database, salted with a key file outside it', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     await boot({ AUTH_PASSWORD: 'one' });
     const keyPath = path.join(dataDir, 'auth-fingerprint.key');
@@ -94,7 +94,7 @@ describe('sessions', () => {
     const row = db.prepare("SELECT salt, hash FROM auth_config WHERE id = 'env'").get();
     db.close();
     expect(row.salt).toBeNull();
-    expect(row.hash).toBe(crypto.createHmac('sha256', fs.readFileSync(keyPath, 'utf8')).update('one').digest('hex'));
+    expect(row.hash).toBe(crypto.scryptSync('one', Buffer.from(fs.readFileSync(keyPath, 'utf8'), 'hex'), 32).toString('hex'));
   });
 
   it('replaces an empty fingerprint key file (sessions end once)', async () => {
