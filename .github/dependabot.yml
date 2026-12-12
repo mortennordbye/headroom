@@ -59,6 +59,10 @@ updates:
       prefix: "fix(deps):"
       prefix-development: "chore(deps-dev):"
     open-pull-requests-limit: 5
+    # The MCP tool consolidation relies on how SDK 1.32.2 sends schemas. Hold the
+    # SDK until the consolidation is merged (see BACKLOG.md), then bump it by hand.
+    ignore:
+      - dependency-name: "@modelcontextprotocol/sdk"
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]

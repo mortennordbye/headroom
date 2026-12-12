@@ -66,3 +66,6 @@ screenshots/*
 # Enable Banking extractor: real financial data + local self-signed cert
 scripts/enable-banking/out/
 scripts/enable-banking/.cert/
+
+# MCP eval: throwaway start data (results/ is kept)
+mcp/eval/.out/
