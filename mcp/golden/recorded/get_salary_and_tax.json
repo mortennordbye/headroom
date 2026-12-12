@@ -1,0 +1,101 @@
+{
+  "id": "get_salary_and_tax",
+  "tool": "get_salary_and_tax",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "region": "no",
+    "activeJobs": [
+      {
+        "jobId": "j1",
+        "employer": "Acme",
+        "role": "Engineer",
+        "baseAnnual": 720000,
+        "onCallAnnual": 0,
+        "grossAnnual": 720000
+      }
+    ],
+    "overlappingJobs": false,
+    "grossAnnual": 720000,
+    "holidaySurplusAnnual": 17169,
+    "holidayPay": {
+      "junePay": 86400,
+      "juneDeduction": 69231,
+      "deductionGap": 0,
+      "exitPayouts": [],
+      "jobChange": false
+    },
+    "tax": {
+      "gross": 737169.2307692308,
+      "inntektsskatt": 82637.5669015493,
+      "trinnskatt": 19497.734615384616,
+      "trygdeavgift": 56024.86153846153,
+      "totalTax": 158160.16305539545,
+      "netAnnual": 564009.0677138353,
+      "netMonthly": 47000.755642819604,
+      "effectiveRatePct": 21.455068450205992
+    },
+    "marginalTaxRatePct": 33.6,
+    "annualMortgageInterestDeduction": 136304,
+    "netMonthlyDerived": 47001,
+    "netMonthlyEffective": 47001,
+    "netMonthlyOverridden": false,
+    "payslip": null,
+    "restskatt": null,
+    "skatteetatenPrognosis": null,
+    "skatteetatenImportedAt": null,
+    "jobs": [
+      {
+        "id": "j1",
+        "startDate": "2020-01",
+        "endDate": null,
+        "employer": "Acme",
+        "role": "Engineer",
+        "contractedHoursPerWeek": 37.5,
+        "onCallAnnual": 0
+      }
+    ],
+    "salaryHistory": [
+      {
+        "id": "sal1",
+        "jobId": "j1",
+        "effectiveDate": "2020-01",
+        "grossAnnual": 720000,
+        "changeType": "initial"
+      }
+    ],
+    "bonusesThisYear": [
+      {
+        "id": "b1",
+        "date": "2026-03-15",
+        "amount": 30000,
+        "type": "annual",
+        "jobId": "j1",
+        "includeInBudget": false
+      }
+    ],
+    "overtimeThisYear": [
+      {
+        "id": "ot1",
+        "date": "2026-06-01",
+        "hours": 10,
+        "amount": 5000,
+        "jobId": "j1",
+        "includeInBudget": false
+      }
+    ],
+    "hoursSnapshots": [
+      {
+        "id": "hs1",
+        "periodMonth": "2026-06",
+        "actualHoursPerWeek": 40,
+        "jobId": "j1"
+      }
+    ],
+    "taxCard": null,
+    "payday": 25
+  },
+  "saved": {},
+  "savedOutside": {}
+}

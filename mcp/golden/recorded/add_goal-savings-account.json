@@ -1,0 +1,73 @@
+{
+  "id": "add_goal-savings-account",
+  "tool": "add_goal",
+  "args": {
+    "name": "Account goal",
+    "target": 100000,
+    "source": "savingsAccount",
+    "savingsAccountId": "s1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "goals[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "name": "Account goal",
+          "target": 100000,
+          "source": "savingsAccount",
+          "savingsAccountId": "s1"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "goals": {
+      "before": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        }
+      ],
+      "after": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        },
+        {
+          "id": "<new-1>",
+          "name": "Account goal",
+          "target": 100000,
+          "source": "savingsAccount",
+          "savingsAccountId": "s1"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

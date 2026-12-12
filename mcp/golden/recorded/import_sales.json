@@ -1,0 +1,141 @@
+{
+  "id": "import_sales",
+  "tool": "import_sales",
+  "args": {
+    "sales": [
+      {
+        "address": "Testveien 3A",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 3800000,
+        "soldOn": "2026-03-01"
+      },
+      {
+        "address": "Testveien 3B",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 4000000,
+        "soldOn": "2026-03-01"
+      },
+      {
+        "address": "Testveien 3C",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 4200000,
+        "soldOn": "2026-03-01"
+      },
+      {
+        "address": "Testveien 3E",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 4400000,
+        "soldOn": "2026-03-01"
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "added": 4,
+    "duplicates": 0
+  },
+  "saved": {},
+  "savedOutside": {
+    "marketSales": {
+      "before": [],
+      "after": [
+        {
+          "id": 1,
+          "address": "Testveien 3A",
+          "address_key": "testveien 3a",
+          "unit": "",
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 40,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": null,
+          "sold_price": 3800000,
+          "fellesgjeld": null,
+          "sold_on": "2026-03-01",
+          "url": null,
+          "source": null,
+          "imported_at": "<ts>"
+        },
+        {
+          "id": 2,
+          "address": "Testveien 3B",
+          "address_key": "testveien 3b",
+          "unit": "",
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 40,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": null,
+          "sold_price": 4000000,
+          "fellesgjeld": null,
+          "sold_on": "2026-03-01",
+          "url": null,
+          "source": null,
+          "imported_at": "<ts>"
+        },
+        {
+          "id": 3,
+          "address": "Testveien 3C",
+          "address_key": "testveien 3c",
+          "unit": "",
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 40,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": null,
+          "sold_price": 4200000,
+          "fellesgjeld": null,
+          "sold_on": "2026-03-01",
+          "url": null,
+          "source": null,
+          "imported_at": "<ts>"
+        },
+        {
+          "id": 4,
+          "address": "Testveien 3E",
+          "address_key": "testveien 3e",
+          "unit": "",
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 40,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": null,
+          "sold_price": 4400000,
+          "fellesgjeld": null,
+          "sold_on": "2026-03-01",
+          "url": null,
+          "source": null,
+          "imported_at": "<ts>"
+        }
+      ]
+    }
+  }
+}

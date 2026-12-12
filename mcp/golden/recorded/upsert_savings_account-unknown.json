@@ -1,0 +1,12 @@
+{
+  "id": "upsert_savings_account-unknown",
+  "tool": "upsert_savings_account",
+  "args": {
+    "id": "nope",
+    "balance": 1
+  },
+  "isError": true,
+  "result": "Error: no savings account with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

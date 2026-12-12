@@ -1,0 +1,97 @@
+{
+  "id": "add_fixed_expense-debt",
+  "tool": "add_fixed_expense",
+  "args": {
+    "name": "Card payoff",
+    "amount": 1000,
+    "destinationKind": "debt",
+    "debtId": "d2"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "fixedExpenses[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "name": "Card payoff",
+          "amount": 1000,
+          "destinationKind": "debt",
+          "debtId": "d2",
+          "lastPostedMonth": "2026-12"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "fixedExpenses": {
+      "before": [
+        {
+          "id": "f1",
+          "name": "Mortgage",
+          "amount": 14000,
+          "type": "fixed"
+        },
+        {
+          "id": "f2",
+          "name": "Streaming",
+          "amount": 150,
+          "type": "subscription"
+        },
+        {
+          "id": "f3",
+          "name": "Insurance",
+          "amount": 1200,
+          "type": "insurance"
+        },
+        {
+          "id": "f4",
+          "name": "Groceries envelope",
+          "amount": 6000,
+          "type": "variable",
+          "category": "groceries"
+        }
+      ],
+      "after": [
+        {
+          "id": "f1",
+          "name": "Mortgage",
+          "amount": 14000,
+          "type": "fixed"
+        },
+        {
+          "id": "f2",
+          "name": "Streaming",
+          "amount": 150,
+          "type": "subscription"
+        },
+        {
+          "id": "f3",
+          "name": "Insurance",
+          "amount": 1200,
+          "type": "insurance"
+        },
+        {
+          "id": "f4",
+          "name": "Groceries envelope",
+          "amount": 6000,
+          "category": "groceries",
+          "type": "variable"
+        },
+        {
+          "id": "<new-1>",
+          "name": "Card payoff",
+          "amount": 1000,
+          "destinationKind": "debt",
+          "debtId": "d2",
+          "lastPostedMonth": "2026-12"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

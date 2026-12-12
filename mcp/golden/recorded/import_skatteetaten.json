@@ -1,0 +1,145 @@
+{
+  "id": "import_skatteetaten",
+  "tool": "import_skatteetaten",
+  "args": {
+    "text": "{\"format\":\"headroom-skatteetaten\",\"version\":1,\"fetchedAt\":\"2026-12-06\",\"months\":[{\"period\":\"2025-12\",\"employer\":\"Firma A\",\"gross\":70000,\"withheld\":12000,\"base\":70000,\"holidayPaid\":0},{\"period\":\"2026-05\",\"employer\":\"Firma A\",\"gross\":78000,\"withheld\":26000,\"base\":78000,\"holidayPaid\":0},{\"period\":\"2026-06\",\"employer\":\"Firma A\",\"gross\":80000,\"withheld\":27000,\"base\":78000,\"holidayPaid\":2000}],\"assessments\":[{\"year\":2025,\"assessedTax\":5000}],\"taxCard\":{\"year\":2026,\"kind\":\"prosent\",\"value\":\"33\"},\"prognosis\":{\"year\":2026,\"income\":900000,\"tax\":300000}}"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "payslips.2025-12",
+        "before": null,
+        "after": {
+          "gross": 70000,
+          "tax": 12000,
+          "net": 58000,
+          "base": 70000
+        }
+      },
+      {
+        "field": "payslips.2026-05",
+        "before": null,
+        "after": {
+          "gross": 78000,
+          "tax": 26000,
+          "net": 52000,
+          "base": 78000
+        }
+      },
+      {
+        "field": "payslips.2026-06",
+        "before": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        },
+        "after": {
+          "gross": 80000,
+          "net": 52000,
+          "tax": 27000,
+          "base": 78000,
+          "holidayPay": 0
+        }
+      },
+      {
+        "field": "taxCard",
+        "before": null,
+        "after": {
+          "kind": "percent",
+          "pct": 33,
+          "year": 2026
+        }
+      },
+      {
+        "field": "skatteetaten",
+        "before": null,
+        "after": {
+          "importedAt": "2026-12-06",
+          "lastMonth": "2026-06",
+          "settlements": [
+            {
+              "year": 2025,
+              "income": 70000,
+              "withheld": 12000,
+              "assessedTax": 5000
+            }
+          ],
+          "prognosis": {
+            "year": 2026,
+            "income": 900000,
+            "tax": 300000
+          }
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "payslips": {
+      "before": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        }
+      },
+      "after": {
+        "2026-06": {
+          "gross": 80000,
+          "net": 52000,
+          "tax": 27000,
+          "base": 78000,
+          "holidayPay": 0
+        },
+        "2025-12": {
+          "gross": 70000,
+          "tax": 12000,
+          "net": 58000,
+          "base": 70000
+        },
+        "2026-05": {
+          "gross": 78000,
+          "tax": 26000,
+          "net": 52000,
+          "base": 78000
+        }
+      }
+    },
+    "skatteetaten": {
+      "before": null,
+      "after": {
+        "importedAt": "2026-12-06",
+        "lastMonth": "2026-06",
+        "settlements": [
+          {
+            "year": 2025,
+            "income": 70000,
+            "withheld": 12000,
+            "assessedTax": 5000
+          }
+        ],
+        "prognosis": {
+          "year": 2026,
+          "income": 900000,
+          "tax": 300000
+        }
+      }
+    },
+    "taxCard": {
+      "before": null,
+      "after": {
+        "kind": "percent",
+        "pct": 33,
+        "year": 2026
+      }
+    }
+  },
+  "savedOutside": {}
+}

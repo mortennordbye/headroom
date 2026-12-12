@@ -1,0 +1,30 @@
+{
+  "id": "undo_change-conflict",
+  "tool": "undo_change",
+  "args": {
+    "rev": 2
+  },
+  "setup": {
+    "note": "transport budget set twice, then the first write undone",
+    "calls": [
+      {
+        "tool": "set_category_budget",
+        "args": {
+          "category": "transport",
+          "amount": 1500
+        }
+      },
+      {
+        "tool": "set_category_budget",
+        "args": {
+          "category": "transport",
+          "amount": 1800
+        }
+      }
+    ]
+  },
+  "isError": true,
+  "result": "Error: cannot undo revision <rev-1>: changed again since (categoryBudgets.transport). Undo the later revisions first, or use restore_revision.",
+  "saved": {},
+  "savedOutside": {}
+}

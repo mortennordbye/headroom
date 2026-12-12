@@ -1,0 +1,122 @@
+{
+  "id": "get_owned_companies-plan",
+  "tool": "get_owned_companies",
+  "args": {
+    "planId": "plan-1"
+  },
+  "isError": false,
+  "result": {
+    "companies": [
+      {
+        "id": "co-hold",
+        "name": "Demo Holding AS",
+        "orgnr": null,
+        "form": "AS",
+        "role": "holding",
+        "equity": 2000000,
+        "annualResult": null,
+        "accountsYear": null,
+        "taxValue": 1800000,
+        "value": null,
+        "dividend": null,
+        "dividendMonth": null,
+        "shielding": null,
+        "yearlyCost": 20000,
+        "ownedBy": [
+          {
+            "owner": "me",
+            "name": "me",
+            "pct": 100
+          }
+        ],
+        "ownersOver100": false,
+        "yourDirectShare": {
+          "pct": 100,
+          "value": 2000000,
+          "taxValue": 1800000,
+          "taxValueEstimated": false
+        }
+      },
+      {
+        "id": "co-hold2",
+        "name": "Demo Holding II AS",
+        "orgnr": null,
+        "form": "AS",
+        "role": "holding",
+        "equity": 30000,
+        "annualResult": null,
+        "accountsYear": null,
+        "taxValue": 30000,
+        "value": null,
+        "dividend": null,
+        "dividendMonth": null,
+        "shielding": null,
+        "yearlyCost": 15000,
+        "ownedBy": [
+          {
+            "owner": "me",
+            "name": "me",
+            "pct": 100
+          }
+        ],
+        "ownersOver100": false,
+        "yourDirectShare": {
+          "pct": 100,
+          "value": 30000,
+          "taxValue": 30000,
+          "taxValueEstimated": false
+        }
+      },
+      {
+        "id": "co-ops",
+        "name": "Demo Drift AS",
+        "orgnr": null,
+        "form": "AS",
+        "role": "operating",
+        "equity": 900000,
+        "annualResult": null,
+        "accountsYear": null,
+        "taxValue": 850000,
+        "value": null,
+        "dividend": 300000,
+        "dividendMonth": "2026-06",
+        "shielding": null,
+        "yearlyCost": null,
+        "ownedBy": [
+          {
+            "owner": "co-hold",
+            "name": "Demo Holding AS",
+            "pct": 35
+          },
+          {
+            "owner": "co-hold2",
+            "name": "Demo Holding II AS",
+            "pct": 35
+          },
+          {
+            "owner": "oo-1",
+            "name": "Partner Invest AS",
+            "pct": 30
+          }
+        ],
+        "ownersOver100": false,
+        "yourDirectShare": null
+      }
+    ],
+    "otherOwners": [
+      {
+        "id": "oo-1",
+        "name": "Partner Invest AS"
+      }
+    ],
+    "summary": {
+      "value": 2030000,
+      "wealthShares": 1830000,
+      "wealthOther": 0,
+      "wealthTaxBase": 1464000,
+      "sharesRate": 0.8
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

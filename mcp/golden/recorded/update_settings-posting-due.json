@@ -1,0 +1,14 @@
+{
+  "id": "update_settings-posting-due",
+  "tool": "update_settings",
+  "args": {
+    "automationEnabled": false
+  },
+  "setup": {
+    "note": "the savings transfer s1 last posted 2026-11, so this month is due"
+  },
+  "isError": true,
+  "result": "Error: automationEnabled can only change once this month's automatic postings are done: call run_monthly_work first",
+  "saved": {},
+  "savedOutside": {}
+}

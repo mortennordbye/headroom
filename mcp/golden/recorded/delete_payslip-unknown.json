@@ -1,0 +1,11 @@
+{
+  "id": "delete_payslip-unknown",
+  "tool": "delete_payslip",
+  "args": {
+    "month": "2020-01"
+  },
+  "isError": true,
+  "result": "Error: no payslip for 2020-01",
+  "saved": {},
+  "savedOutside": {}
+}

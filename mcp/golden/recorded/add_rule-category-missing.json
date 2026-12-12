@@ -1,0 +1,12 @@
+{
+  "id": "add_rule-category-missing",
+  "tool": "add_rule",
+  "args": {
+    "type": "category",
+    "match": "KIWI"
+  },
+  "isError": true,
+  "result": "Error: category is required for a category rule",
+  "saved": {},
+  "savedOutside": {}
+}

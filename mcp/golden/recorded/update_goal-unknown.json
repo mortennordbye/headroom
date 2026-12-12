@@ -1,0 +1,12 @@
+{
+  "id": "update_goal-unknown",
+  "tool": "update_goal",
+  "args": {
+    "id": "nope",
+    "target": 1
+  },
+  "isError": true,
+  "result": "Error: no goal with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

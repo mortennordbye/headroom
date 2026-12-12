@@ -1,0 +1,114 @@
+{
+  "id": "disconnect_bank",
+  "tool": "disconnect_bank",
+  "args": {
+    "id": "a1b2c3d4-demo",
+    "confirm": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "removed": 1,
+    "linked": false,
+    "autoSyncDaily": false,
+    "connections": [],
+    "syncLog": [
+      {
+        "at": "2025-12-30T06:00:00.000Z",
+        "ok": true,
+        "added": 1,
+        "fetched": 3,
+        "total": 9,
+        "error": null
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {
+    "bank": {
+      "before": {
+        "linked": true,
+        "connections": [
+          {
+            "id": "a1b2c3d4-demo",
+            "aspsp": "Demo Bank",
+            "accounts": [
+              {
+                "key": "a1b2c3d4:acc-1",
+                "name": "Brukskonto",
+                "product": "Konto",
+                "currency": "NOK",
+                "iban": "NO0000000000001"
+              }
+            ],
+            "accountsNote": null,
+            "lastSync": "2025-12-30T06:00:00.000Z",
+            "validUntil": "2026-01-01T00:00:00.000Z",
+            "daysLeft": 0,
+            "needsRelink": true
+          }
+        ],
+        "syncLog": [
+          {
+            "at": "2025-12-30T06:00:00.000Z",
+            "ok": true,
+            "added": 1,
+            "fetched": 3,
+            "total": 9,
+            "items": [
+              {
+                "date": "2025-12-29",
+                "description": "Grocery store",
+                "amount": -640
+              }
+            ]
+          }
+        ],
+        "hasRedirect": false,
+        "redirectUrl": "",
+        "redirectFromEnv": false,
+        "hasKey": false,
+        "keyEncrypted": false,
+        "keySecretSource": "managed",
+        "appId": "",
+        "hasAppId": false,
+        "appIdFromEnv": false,
+        "configured": false,
+        "pendingLink": false,
+        "autoSyncDaily": false
+      },
+      "after": {
+        "linked": false,
+        "connections": [],
+        "syncLog": [
+          {
+            "at": "2025-12-30T06:00:00.000Z",
+            "ok": true,
+            "added": 1,
+            "fetched": 3,
+            "total": 9,
+            "items": [
+              {
+                "date": "2025-12-29",
+                "description": "Grocery store",
+                "amount": -640
+              }
+            ]
+          }
+        ],
+        "hasRedirect": false,
+        "redirectUrl": "",
+        "redirectFromEnv": false,
+        "hasKey": false,
+        "keyEncrypted": false,
+        "keySecretSource": "managed",
+        "appId": "",
+        "hasAppId": false,
+        "appIdFromEnv": false,
+        "configured": false,
+        "pendingLink": false,
+        "autoSyncDaily": false
+      }
+    }
+  }
+}

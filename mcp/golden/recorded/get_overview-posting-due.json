@@ -1,0 +1,78 @@
+{
+  "id": "get_overview-posting-due",
+  "tool": "get_overview",
+  "args": {},
+  "setup": {
+    "note": "the savings transfer s1 last posted 2026-11, so this month is due"
+  },
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "profile": {
+      "name": "Alex Doe",
+      "age": 36,
+      "riskProfile": null,
+      "incomeStability": null,
+      "currentJob": "Engineer · Acme"
+    },
+    "notes": "Plan: go independent in ~2 years; keeping a 12-month buffer until then.",
+    "goals": [
+      {
+        "name": "Down payment",
+        "target": 600000,
+        "deadline": null,
+        "progressPct": 20
+      },
+      {
+        "name": "Emergency fund",
+        "target": 200000,
+        "deadline": "2027-06",
+        "progressPct": 60
+      }
+    ],
+    "netWorth": 3998376,
+    "grossAnnualIncome": 720000,
+    "monthlyNetIncome": 47001,
+    "equityBreakdown": {
+      "taxOnGain": 37840.00000000001,
+      "shieldingUsed": 0,
+      "netInvestment": 462160,
+      "houseEquity": 1500000,
+      "cryptoTaxOnGain": 3784.0000000000005,
+      "netCrypto": 46216,
+      "savingsTotal": 80000,
+      "companies": 2000000,
+      "totalEquity": 4238376
+    },
+    "debt": {
+      "nonMortgage": 240000,
+      "mortgage": 2500000,
+      "mortgageFullLoan": 2500000,
+      "studentLoan": 200000,
+      "debtToIncome": {
+        "ratio": 3.8055555555555554,
+        "cap": 5,
+        "status": "moderate",
+        "borrowingHeadroom": 860000
+      },
+      "debtToIncomeFullLoan": {
+        "ratio": 3.8055555555555554,
+        "cap": 5,
+        "status": "moderate",
+        "borrowingHeadroom": 860000
+      }
+    },
+    "mortgage": {
+      "monthlyPaymentCalc": 15352.18730703668,
+      "monthlyInterest": 11458.333333333334,
+      "monthlyPrincipal": 3893.853973703346,
+      "annualTaxDeduction": 29986.86386768146,
+      "originalLoanRepaidPercent": 16.666666666666664
+    },
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "1 automatic transfer(s) due for 2026-12; snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": false
+  },
+  "saved": {},
+  "savedOutside": {}
+}

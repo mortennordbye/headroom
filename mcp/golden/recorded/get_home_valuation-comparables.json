@@ -1,0 +1,155 @@
+{
+  "id": "get_home_valuation-comparables",
+  "tool": "get_home_valuation",
+  "args": {},
+  "setup": {
+    "note": "four sold homes nearby imported first",
+    "calls": [
+      {
+        "tool": "import_sales",
+        "args": {
+          "sales": [
+            {
+              "address": "Testveien 3A",
+              "postnr": "0570",
+              "bra": 40,
+              "soldPrice": 3800000,
+              "soldOn": "2026-03-01"
+            },
+            {
+              "address": "Testveien 3B",
+              "postnr": "0570",
+              "bra": 40,
+              "soldPrice": 4000000,
+              "soldOn": "2026-03-01"
+            },
+            {
+              "address": "Testveien 3C",
+              "postnr": "0570",
+              "bra": 40,
+              "soldPrice": 4200000,
+              "soldOn": "2026-03-01"
+            },
+            {
+              "address": "Testveien 3E",
+              "postnr": "0570",
+              "bra": 40,
+              "soldPrice": 4400000,
+              "soldOn": "2026-03-01"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "method": "comparables",
+    "scope": "postnr",
+    "low": 3900000,
+    "mid": 4100000,
+    "high": 4300000,
+    "perSqm": {
+      "low": 97500,
+      "mid": 102500,
+      "high": 107500
+    },
+    "count": 4,
+    "sameRooms": false,
+    "timeAdjusted": true,
+    "effectiveCount": 4,
+    "newestSoldOn": "2026-03-01",
+    "comps": [
+      {
+        "address": "Testveien 3A",
+        "unit": null,
+        "postnr": "0570",
+        "area": null,
+        "dwellingType": null,
+        "ownership": null,
+        "bra": 40,
+        "bedrooms": null,
+        "floor": null,
+        "yearBuilt": null,
+        "askingPrice": null,
+        "soldPrice": 3800000,
+        "fellesgjeld": null,
+        "soldOn": "2026-03-01",
+        "url": null,
+        "totalPerSqm": 95000,
+        "adjustedPerSqm": 95000,
+        "weight": 1
+      },
+      {
+        "address": "Testveien 3B",
+        "unit": null,
+        "postnr": "0570",
+        "area": null,
+        "dwellingType": null,
+        "ownership": null,
+        "bra": 40,
+        "bedrooms": null,
+        "floor": null,
+        "yearBuilt": null,
+        "askingPrice": null,
+        "soldPrice": 4000000,
+        "fellesgjeld": null,
+        "soldOn": "2026-03-01",
+        "url": null,
+        "totalPerSqm": 100000,
+        "adjustedPerSqm": 100000,
+        "weight": 1
+      },
+      {
+        "address": "Testveien 3C",
+        "unit": null,
+        "postnr": "0570",
+        "area": null,
+        "dwellingType": null,
+        "ownership": null,
+        "bra": 40,
+        "bedrooms": null,
+        "floor": null,
+        "yearBuilt": null,
+        "askingPrice": null,
+        "soldPrice": 4200000,
+        "fellesgjeld": null,
+        "soldOn": "2026-03-01",
+        "url": null,
+        "totalPerSqm": 105000,
+        "adjustedPerSqm": 105000,
+        "weight": 1
+      },
+      {
+        "address": "Testveien 3E",
+        "unit": null,
+        "postnr": "0570",
+        "area": null,
+        "dwellingType": null,
+        "ownership": null,
+        "bra": 40,
+        "bedrooms": null,
+        "floor": null,
+        "yearBuilt": null,
+        "askingPrice": null,
+        "soldPrice": 4400000,
+        "fellesgjeld": null,
+        "soldOn": "2026-03-01",
+        "url": null,
+        "totalPerSqm": 110000,
+        "adjustedPerSqm": 110000,
+        "weight": 1
+      }
+    ],
+    "overAskingPct": null,
+    "confidence": {
+      "level": "medium",
+      "effectiveCount": 4,
+      "newestMonths": 9.4,
+      "spreadPct": 9.8
+    },
+    "currentValueInApp": 4000000
+  },
+  "saved": {},
+  "savedOutside": {}
+}

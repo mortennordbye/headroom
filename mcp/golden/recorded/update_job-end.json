@@ -1,0 +1,48 @@
+{
+  "id": "update_job-end",
+  "tool": "update_job",
+  "args": {
+    "id": "j1",
+    "endDate": "2026-12"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "jobs[j1].endDate",
+        "before": null,
+        "after": "2026-12"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "jobs": {
+      "before": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        }
+      ],
+      "after": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": "2026-12",
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

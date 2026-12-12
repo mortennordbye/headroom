@@ -1,0 +1,32 @@
+{
+  "id": "run_monthly_work-dry-run",
+  "tool": "run_monthly_work",
+  "args": {
+    "dryRun": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "dryRun": true,
+    "wouldChangeFields": [
+      "netWorthHistory",
+      "balanceSnapshots"
+    ],
+    "month": "2026-12",
+    "automationEnabled": true,
+    "departedStampsPruned": false,
+    "rowsCategorized": 0,
+    "postings": [],
+    "bufferBuildersRemoved": [],
+    "snapshotsSaved": [
+      "netWorthHistory.2026-12",
+      "balanceSnapshots.2026-12"
+    ],
+    "pendingQuestions": {
+      "catchUps": [],
+      "gainReview": null
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

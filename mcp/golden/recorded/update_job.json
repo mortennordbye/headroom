@@ -1,0 +1,54 @@
+{
+  "id": "update_job",
+  "tool": "update_job",
+  "args": {
+    "id": "j1",
+    "role": "Lead engineer",
+    "onCallAnnual": 12000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "jobs[j1].role",
+        "before": "Engineer",
+        "after": "Lead engineer"
+      },
+      {
+        "field": "jobs[j1].onCallAnnual",
+        "before": 0,
+        "after": 12000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "jobs": {
+      "before": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        }
+      ],
+      "after": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Lead engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 12000
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

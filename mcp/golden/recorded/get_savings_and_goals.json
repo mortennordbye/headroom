@@ -1,0 +1,82 @@
+{
+  "id": "get_savings_and_goals",
+  "tool": "get_savings_and_goals",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "bufferAccount": 120000,
+    "bufferEarmarks": [],
+    "bufferEarmarked": 0,
+    "bufferFree": 120000,
+    "emergencyFund": {
+      "riskProfile": null,
+      "incomeStability": null,
+      "monthlyTotalFixed": 23350,
+      "monthlyEssential": 21200,
+      "vsTotalFixed": {
+        "monthsCovered": 5.139186295503212,
+        "minMonths": 3,
+        "targetMonths": 6,
+        "status": "adequate",
+        "shortfallToMin": 0,
+        "recommendation": {
+          "action": "maintain",
+          "suggestedMonthly": 0,
+          "horizonMonths": 12
+        }
+      },
+      "vsEssentialRunway": {
+        "monthsCovered": 5.660377358490566,
+        "minMonths": 3,
+        "targetMonths": 6,
+        "status": "adequate",
+        "shortfallToMin": 0
+      }
+    },
+    "goals": [
+      {
+        "id": "g1",
+        "name": "Down payment",
+        "source": "bufferAccount",
+        "target": 600000,
+        "current": 120000,
+        "remaining": 480000,
+        "progressPct": 20,
+        "deadline": null,
+        "savingsAccountId": null,
+        "manualCurrent": null,
+        "notes": null,
+        "pace": {
+          "monthlyPace": 0,
+          "monthsToTarget": null,
+          "monthsAheadOrBehind": null,
+          "onTrack": null,
+          "requiredMonthly": null
+        }
+      },
+      {
+        "id": "g2",
+        "name": "Emergency fund",
+        "source": "manual",
+        "target": 200000,
+        "current": 120000,
+        "remaining": 80000,
+        "progressPct": 60,
+        "deadline": "2027-06",
+        "savingsAccountId": null,
+        "manualCurrent": 120000,
+        "notes": null,
+        "pace": {
+          "monthlyPace": 0,
+          "monthsToTarget": null,
+          "monthsAheadOrBehind": null,
+          "onTrack": null,
+          "requiredMonthly": 13333.333333333334
+        }
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

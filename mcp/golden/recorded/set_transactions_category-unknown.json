@@ -1,0 +1,14 @@
+{
+  "id": "set_transactions_category-unknown",
+  "tool": "set_transactions_category",
+  "args": {
+    "ids": [
+      "nope"
+    ],
+    "category": "dining"
+  },
+  "isError": true,
+  "result": "Error: no transaction with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

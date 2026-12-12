@@ -1,0 +1,47 @@
+{
+  "id": "run_monthly_work-due-dry-run",
+  "tool": "run_monthly_work",
+  "args": {
+    "dryRun": true
+  },
+  "setup": {
+    "note": "the savings transfer s1 last posted 2026-11, so this month is due"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "dryRun": true,
+    "wouldChangeFields": [
+      "savings",
+      "assets",
+      "netWorthHistory",
+      "balanceSnapshots"
+    ],
+    "month": "2026-12",
+    "automationEnabled": true,
+    "departedStampsPruned": false,
+    "rowsCategorized": 0,
+    "postings": [
+      {
+        "ruleId": "s1",
+        "name": "Emergency fund",
+        "targetKind": "bufferAccount",
+        "months": 1,
+        "month": "2026-12",
+        "balanceBefore": 120000,
+        "balanceAfter": 122000
+      }
+    ],
+    "bufferBuildersRemoved": [],
+    "snapshotsSaved": [
+      "netWorthHistory.2026-12",
+      "balanceSnapshots.2026-12"
+    ],
+    "pendingQuestions": {
+      "catchUps": [],
+      "gainReview": null
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

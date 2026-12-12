@@ -1,0 +1,11 @@
+{
+  "id": "delete_history_month-net-worth-only",
+  "tool": "delete_history_month",
+  "args": {
+    "month": "2026-04"
+  },
+  "isError": true,
+  "result": "Error: no stored month 2026-04",
+  "saved": {},
+  "savedOutside": {}
+}

@@ -1,0 +1,11 @@
+{
+  "id": "delete_history_month-unknown",
+  "tool": "delete_history_month",
+  "args": {
+    "month": "2020-01"
+  },
+  "isError": true,
+  "result": "Error: no stored month 2020-01",
+  "saved": {},
+  "savedOutside": {}
+}

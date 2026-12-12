@@ -1,0 +1,39 @@
+{
+  "id": "restore_revision",
+  "tool": "restore_revision",
+  "args": {
+    "rev": 1
+  },
+  "setup": {
+    "note": "one write first (set_category_budget transport 1500)",
+    "calls": [
+      {
+        "tool": "set_category_budget",
+        "args": {
+          "category": "transport",
+          "amount": 1500
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "restoredFrom": "<rev-1>"
+  },
+  "saved": {
+    "categoryBudgets": {
+      "before": {
+        "groceries": 6000,
+        "dining": 2500,
+        "transport": 1500
+      },
+      "after": {
+        "groceries": 6000,
+        "dining": 2500
+      }
+    }
+  },
+  "savedOutside": {}
+}

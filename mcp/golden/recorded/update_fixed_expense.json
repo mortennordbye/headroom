@@ -1,0 +1,87 @@
+{
+  "id": "update_fixed_expense",
+  "tool": "update_fixed_expense",
+  "args": {
+    "id": "f2",
+    "amount": 199,
+    "match": "STREAMCO"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "fixedExpenses[f2].amount",
+        "before": 150,
+        "after": 199
+      },
+      {
+        "field": "fixedExpenses[f2].match",
+        "before": null,
+        "after": "STREAMCO"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "fixedExpenses": {
+      "before": [
+        {
+          "id": "f1",
+          "name": "Mortgage",
+          "amount": 14000,
+          "type": "fixed"
+        },
+        {
+          "id": "f2",
+          "name": "Streaming",
+          "amount": 150,
+          "type": "subscription"
+        },
+        {
+          "id": "f3",
+          "name": "Insurance",
+          "amount": 1200,
+          "type": "insurance"
+        },
+        {
+          "id": "f4",
+          "name": "Groceries envelope",
+          "amount": 6000,
+          "type": "variable",
+          "category": "groceries"
+        }
+      ],
+      "after": [
+        {
+          "id": "f1",
+          "name": "Mortgage",
+          "amount": 14000,
+          "type": "fixed"
+        },
+        {
+          "id": "f2",
+          "name": "Streaming",
+          "amount": 199,
+          "type": "subscription",
+          "match": "STREAMCO"
+        },
+        {
+          "id": "f3",
+          "name": "Insurance",
+          "amount": 1200,
+          "type": "insurance"
+        },
+        {
+          "id": "f4",
+          "name": "Groceries envelope",
+          "amount": 6000,
+          "category": "groceries",
+          "type": "variable"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

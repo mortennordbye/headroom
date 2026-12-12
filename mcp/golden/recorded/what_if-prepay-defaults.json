@@ -1,0 +1,26 @@
+{
+  "id": "what_if-prepay-defaults",
+  "tool": "what_if",
+  "args": {
+    "mode": "prepay_vs_invest",
+    "extraMonthly": 3000
+  },
+  "isError": false,
+  "result": {
+    "extraMonthly": 3000,
+    "months": 240,
+    "contributions": 720000,
+    "interestDeductionRatePct": 22,
+    "afterTaxMortgageRatePct": 4.29,
+    "investReturnPct": 7,
+    "investGainsTax": 318907.94423392764,
+    "prepayFutureValue": 1136923.1103790544,
+    "investFutureValue": 1243872.0352426253,
+    "prepayGain": 416923.11037905444,
+    "investGain": 523872.0352426253,
+    "advantage": 106948.92486357084,
+    "winner": "invest"
+  },
+  "saved": {},
+  "savedOutside": {}
+}

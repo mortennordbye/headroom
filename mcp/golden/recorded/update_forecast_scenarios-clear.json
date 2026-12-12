@@ -1,0 +1,65 @@
+{
+  "id": "update_forecast_scenarios-clear",
+  "tool": "update_forecast_scenarios",
+  "args": {
+    "a": {
+      "raisePct": null
+    }
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "forecastAssumptions.a.raisePct",
+        "before": 3,
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "forecastAssumptions": {
+      "before": {
+        "a": {
+          "raisePct": 3,
+          "savingsPct": 25,
+          "returnPct": 7,
+          "inflationPct": 3,
+          "years": 20,
+          "extraMonthly": 0
+        },
+        "b": {
+          "raisePct": null,
+          "savingsPct": null,
+          "returnPct": null,
+          "inflationPct": null,
+          "years": null,
+          "extraMonthly": null
+        },
+        "compareOn": false
+      },
+      "after": {
+        "a": {
+          "raisePct": null,
+          "savingsPct": 25,
+          "returnPct": 7,
+          "inflationPct": 3,
+          "years": 20,
+          "extraMonthly": 0
+        },
+        "b": {
+          "raisePct": null,
+          "savingsPct": null,
+          "returnPct": null,
+          "inflationPct": null,
+          "years": null,
+          "extraMonthly": null
+        },
+        "compareOn": false
+      }
+    }
+  },
+  "savedOutside": {}
+}

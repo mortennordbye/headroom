@@ -1,0 +1,11 @@
+{
+  "id": "set_tax_card-table-missing",
+  "tool": "set_tax_card",
+  "args": {
+    "kind": "table"
+  },
+  "isError": true,
+  "result": "Error: table must be a tax table number Skatteetaten publishes: 8000-8400 or 9010-9400 in steps of 10, or a special table such as 7300 or 6300",
+  "saved": {},
+  "savedOutside": {}
+}

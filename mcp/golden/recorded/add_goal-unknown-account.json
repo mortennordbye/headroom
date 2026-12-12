@@ -1,0 +1,14 @@
+{
+  "id": "add_goal-unknown-account",
+  "tool": "add_goal",
+  "args": {
+    "name": "Bad goal",
+    "target": 1000,
+    "source": "savingsAccount",
+    "savingsAccountId": "nope"
+  },
+  "isError": true,
+  "result": "Error: no savings account with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

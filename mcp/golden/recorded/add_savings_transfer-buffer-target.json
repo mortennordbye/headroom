@@ -1,0 +1,64 @@
+{
+  "id": "add_savings_transfer-buffer-target",
+  "tool": "add_savings_transfer",
+  "args": {
+    "name": "Buffer builder",
+    "destinationKind": "bufferAccount",
+    "mode": "amount",
+    "amount": 1000,
+    "bufferTargetAmount": 150000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "savings[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "name": "Buffer builder",
+          "amount": 1000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount",
+          "lastPostedMonth": "2026-12",
+          "bufferTargetAmount": 150000
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "savings": {
+      "before": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount"
+        }
+      ],
+      "after": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount"
+        },
+        {
+          "id": "<new-1>",
+          "name": "Buffer builder",
+          "amount": 1000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount",
+          "lastPostedMonth": "2026-12",
+          "bufferTargetAmount": 150000
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

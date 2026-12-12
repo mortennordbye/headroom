@@ -1,0 +1,52 @@
+{
+  "id": "set_payslip-net-only",
+  "tool": "set_payslip",
+  "args": {
+    "month": "2026-06",
+    "net": 52500
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "payslips",
+      "monthlyIncomes"
+    ],
+    "refunds": null,
+    "reopened": [],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "monthlyIncomes": {
+      "before": {
+        "2026-05": 61000,
+        "2026-06": 60000
+      },
+      "after": {
+        "2026-05": 61000,
+        "2026-06": 52500
+      }
+    },
+    "payslips": {
+      "before": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        }
+      },
+      "after": {
+        "2026-06": {
+          "gross": 0,
+          "net": 52500,
+          "tax": 0,
+          "base": 0
+        }
+      }
+    }
+  },
+  "savedOutside": {}
+}

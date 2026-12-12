@@ -1,0 +1,234 @@
+{
+  "id": "get_budget_summary",
+  "tool": "get_budget_summary",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "monthlyNetIncome": 47001,
+    "totalFixedExpenses": 23350,
+    "essentialMonthlyExpenses": 21200,
+    "fixedByType": [
+      {
+        "type": "fixed",
+        "total": 14000
+      },
+      {
+        "type": "variable",
+        "total": 6000
+      },
+      {
+        "type": "subscription",
+        "total": 150
+      },
+      {
+        "type": "insurance",
+        "total": 1200
+      }
+    ],
+    "savingsTargetPercent": 25,
+    "monthlySavings": 2000,
+    "planLoanPaydown": 0,
+    "monthAdjustment": null,
+    "savingsMonthAdjustments": {
+      "2099-01": 1000
+    },
+    "savingsRateTargetOfIncomePct": 13.6,
+    "savingsRate": {
+      "trailingRate": 49,
+      "belowTarget": false,
+      "shortfallPp": 0,
+      "months": 3
+    },
+    "cashflowLast12": [
+      {
+        "month": "2026-01",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-02",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-03",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-04",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-05",
+        "income": 61000,
+        "variable": 4500,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 37650,
+        "rate": 65,
+        "measured": true
+      },
+      {
+        "month": "2026-06",
+        "income": 60000,
+        "variable": 7000,
+        "expenses": 23350,
+        "saved": 2000,
+        "net": 34650,
+        "rate": 61.1,
+        "measured": true
+      },
+      {
+        "month": "2026-07",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-08",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-09",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-10",
+        "income": 37711.05,
+        "variable": 0,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": false
+      },
+      {
+        "month": "2026-11",
+        "income": 37711.05,
+        "variable": 89,
+        "expenses": 21350,
+        "saved": 2000,
+        "net": 14361.050000000003,
+        "rate": 43.4,
+        "measured": true
+      },
+      {
+        "month": "2026-12",
+        "income": 53500.5,
+        "variable": 940,
+        "expenses": 21650,
+        "saved": 2000,
+        "net": 29850.5,
+        "rate": 59.5,
+        "measured": true
+      }
+    ],
+    "fixedExpensesFromSnapshot": false,
+    "canSpend": {
+      "canSpend": 19238,
+      "spentSoFar": 300,
+      "leftToSpend": 18938,
+      "perDayLeft": 947,
+      "daysLeft": 20,
+      "conservativeMode": false,
+      "conservativeReason": null
+    },
+    "fixedExpenseStatus": [
+      {
+        "id": "f1",
+        "name": "Mortgage",
+        "amount": 14000,
+        "type": "fixed",
+        "destination": null,
+        "status": "manual",
+        "startsMonth": null,
+        "lastPostedMonth": null,
+        "envelope": null
+      },
+      {
+        "id": "f2",
+        "name": "Streaming",
+        "amount": 150,
+        "type": "subscription",
+        "destination": null,
+        "status": "manual",
+        "startsMonth": null,
+        "lastPostedMonth": null,
+        "envelope": null
+      },
+      {
+        "id": "f3",
+        "name": "Insurance",
+        "amount": 1200,
+        "type": "insurance",
+        "destination": null,
+        "status": "manual",
+        "startsMonth": null,
+        "lastPostedMonth": null,
+        "envelope": null
+      },
+      {
+        "id": "f4",
+        "name": "Groceries envelope",
+        "amount": 6000,
+        "type": "variable",
+        "destination": null,
+        "status": "manual",
+        "startsMonth": null,
+        "lastPostedMonth": null,
+        "envelope": {
+          "budgeted": 6000,
+          "carried": 0,
+          "spent": 640,
+          "left": 5360,
+          "status": "under",
+          "shared": false
+        }
+      }
+    ],
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": false
+  },
+  "saved": {},
+  "savedOutside": {}
+}

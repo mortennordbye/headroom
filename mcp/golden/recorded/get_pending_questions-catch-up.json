@@ -1,0 +1,27 @@
+{
+  "id": "get_pending_questions-catch-up",
+  "tool": "get_pending_questions",
+  "args": {},
+  "setup": {
+    "note": "the savings transfer s1 last posted 2026-09: three months behind, a catch-up question"
+  },
+  "isError": false,
+  "result": {
+    "catchUps": [
+      {
+        "ruleId": "s1",
+        "name": "Emergency fund",
+        "targetKind": "bufferAccount",
+        "monthsDue": 3,
+        "amountAll": 6000,
+        "monthsShort": 0
+      }
+    ],
+    "gainReview": null,
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": true
+  },
+  "saved": {},
+  "savedOutside": {}
+}

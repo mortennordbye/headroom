@@ -1,0 +1,75 @@
+{
+  "id": "update_employer_cost",
+  "tool": "update_employer_cost",
+  "args": {
+    "overheadAnnual": 60000,
+    "utilizationPct": 75,
+    "solveFor": "margin",
+    "billedHourly": 1300
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "employerCostConfig.overheadAnnual",
+        "before": 50000,
+        "after": 60000
+      },
+      {
+        "field": "billingConfig.utilizationPct",
+        "before": 80,
+        "after": 75
+      },
+      {
+        "field": "billingConfig.billedHourly",
+        "before": null,
+        "after": 1300
+      },
+      {
+        "field": "billingConfig.solveFor",
+        "before": "rate",
+        "after": "margin"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "billingConfig": {
+      "before": {
+        "workHoursPerYear": 1950,
+        "utilizationPct": 80,
+        "billableHoursOverride": null,
+        "targetMarginPct": 20,
+        "hoursPerDay": 7.5,
+        "billedHourly": null,
+        "solveFor": "rate"
+      },
+      "after": {
+        "workHoursPerYear": 1950,
+        "utilizationPct": 75,
+        "billableHoursOverride": null,
+        "targetMarginPct": 20,
+        "hoursPerDay": 7.5,
+        "billedHourly": 1300,
+        "solveFor": "margin"
+      }
+    },
+    "employerCostConfig": {
+      "before": {
+        "feriepengesatsPct": 12,
+        "payrollTaxPct": 14.1,
+        "overheadAnnual": 50000,
+        "overheadPct": 0
+      },
+      "after": {
+        "feriepengesatsPct": 12,
+        "payrollTaxPct": 14.1,
+        "overheadAnnual": 60000,
+        "overheadPct": 0
+      }
+    }
+  },
+  "savedOutside": {}
+}

@@ -1,0 +1,11 @@
+{
+  "id": "calibrate_company_from_accounts-no-quick",
+  "tool": "calibrate_company_from_accounts",
+  "args": {
+    "orgnr": "100000008"
+  },
+  "isError": true,
+  "result": "Error: there is no quick setup to adjust: run setup_company_quick first",
+  "saved": {},
+  "savedOutside": {}
+}

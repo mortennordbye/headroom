@@ -1,0 +1,12 @@
+{
+  "id": "set_history_month-current-month",
+  "tool": "set_history_month",
+  "args": {
+    "month": "2026-12",
+    "portfolio": 1
+  },
+  "isError": true,
+  "result": "Error: only a month before 2026-12 can be edited; this month is recorded from today's balances",
+  "saved": {},
+  "savedOutside": {}
+}

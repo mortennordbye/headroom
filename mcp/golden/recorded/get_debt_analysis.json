@@ -1,0 +1,892 @@
+{
+  "id": "get_debt_analysis",
+  "tool": "get_debt_analysis",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "strategy": "avalanche",
+    "extraMonthly": 0,
+    "totalBalance": 240000,
+    "paidInFullBalance": 40000,
+    "debts": [
+      {
+        "id": "d1",
+        "name": "Student loan",
+        "type": "student",
+        "balance": 200000,
+        "rate": 0,
+        "rateStatus": "interestFree",
+        "rateUnknown": false,
+        "interestFreeUntil": "2027-01",
+        "interestFreeEndsInMonths": 1,
+        "monthlyPayment": 0,
+        "revolving": false,
+        "minPaymentUnknown": false
+      },
+      {
+        "id": "d2",
+        "name": "Credit card",
+        "type": "credit_card",
+        "balance": 40000,
+        "rate": 20,
+        "rateStatus": "known",
+        "rateUnknown": false,
+        "interestFreeUntil": null,
+        "interestFreeEndsInMonths": null,
+        "monthlyPayment": 1500,
+        "revolving": true,
+        "minPaymentUnknown": false
+      }
+    ],
+    "planPartial": false,
+    "baseline": {
+      "months": 101,
+      "totalInterest": 0,
+      "feasible": true,
+      "perDebt": [
+        {
+          "id": "d1",
+          "payoffMonth": 101,
+          "interest": 0
+        }
+      ],
+      "balanceSeries": [
+        {
+          "month": 0,
+          "total": 200000
+        },
+        {
+          "month": 1,
+          "total": 200000
+        },
+        {
+          "month": 2,
+          "total": 198000
+        },
+        {
+          "month": 3,
+          "total": 196000
+        },
+        {
+          "month": 4,
+          "total": 194000
+        },
+        {
+          "month": 5,
+          "total": 192000
+        },
+        {
+          "month": 6,
+          "total": 190000
+        },
+        {
+          "month": 7,
+          "total": 188000
+        },
+        {
+          "month": 8,
+          "total": 186000
+        },
+        {
+          "month": 9,
+          "total": 184000
+        },
+        {
+          "month": 10,
+          "total": 182000
+        },
+        {
+          "month": 11,
+          "total": 180000
+        },
+        {
+          "month": 12,
+          "total": 178000
+        },
+        {
+          "month": 13,
+          "total": 176000
+        },
+        {
+          "month": 14,
+          "total": 174000
+        },
+        {
+          "month": 15,
+          "total": 172000
+        },
+        {
+          "month": 16,
+          "total": 170000
+        },
+        {
+          "month": 17,
+          "total": 168000
+        },
+        {
+          "month": 18,
+          "total": 166000
+        },
+        {
+          "month": 19,
+          "total": 164000
+        },
+        {
+          "month": 20,
+          "total": 162000
+        },
+        {
+          "month": 21,
+          "total": 160000
+        },
+        {
+          "month": 22,
+          "total": 158000
+        },
+        {
+          "month": 23,
+          "total": 156000
+        },
+        {
+          "month": 24,
+          "total": 154000
+        },
+        {
+          "month": 25,
+          "total": 152000
+        },
+        {
+          "month": 26,
+          "total": 150000
+        },
+        {
+          "month": 27,
+          "total": 148000
+        },
+        {
+          "month": 28,
+          "total": 146000
+        },
+        {
+          "month": 29,
+          "total": 144000
+        },
+        {
+          "month": 30,
+          "total": 142000
+        },
+        {
+          "month": 31,
+          "total": 140000
+        },
+        {
+          "month": 32,
+          "total": 138000
+        },
+        {
+          "month": 33,
+          "total": 136000
+        },
+        {
+          "month": 34,
+          "total": 134000
+        },
+        {
+          "month": 35,
+          "total": 132000
+        },
+        {
+          "month": 36,
+          "total": 130000
+        },
+        {
+          "month": 37,
+          "total": 128000
+        },
+        {
+          "month": 38,
+          "total": 126000
+        },
+        {
+          "month": 39,
+          "total": 124000
+        },
+        {
+          "month": 40,
+          "total": 122000
+        },
+        {
+          "month": 41,
+          "total": 120000
+        },
+        {
+          "month": 42,
+          "total": 118000
+        },
+        {
+          "month": 43,
+          "total": 116000
+        },
+        {
+          "month": 44,
+          "total": 114000
+        },
+        {
+          "month": 45,
+          "total": 112000
+        },
+        {
+          "month": 46,
+          "total": 110000
+        },
+        {
+          "month": 47,
+          "total": 108000
+        },
+        {
+          "month": 48,
+          "total": 106000
+        },
+        {
+          "month": 49,
+          "total": 104000
+        },
+        {
+          "month": 50,
+          "total": 102000
+        },
+        {
+          "month": 51,
+          "total": 100000
+        },
+        {
+          "month": 52,
+          "total": 98000
+        },
+        {
+          "month": 53,
+          "total": 96000
+        },
+        {
+          "month": 54,
+          "total": 94000
+        },
+        {
+          "month": 55,
+          "total": 92000
+        },
+        {
+          "month": 56,
+          "total": 90000
+        },
+        {
+          "month": 57,
+          "total": 88000
+        },
+        {
+          "month": 58,
+          "total": 86000
+        },
+        {
+          "month": 59,
+          "total": 84000
+        },
+        {
+          "month": 60,
+          "total": 82000
+        },
+        {
+          "month": 61,
+          "total": 80000
+        },
+        {
+          "month": 62,
+          "total": 78000
+        },
+        {
+          "month": 63,
+          "total": 76000
+        },
+        {
+          "month": 64,
+          "total": 74000
+        },
+        {
+          "month": 65,
+          "total": 72000
+        },
+        {
+          "month": 66,
+          "total": 70000
+        },
+        {
+          "month": 67,
+          "total": 68000
+        },
+        {
+          "month": 68,
+          "total": 66000
+        },
+        {
+          "month": 69,
+          "total": 64000
+        },
+        {
+          "month": 70,
+          "total": 62000
+        },
+        {
+          "month": 71,
+          "total": 60000
+        },
+        {
+          "month": 72,
+          "total": 58000
+        },
+        {
+          "month": 73,
+          "total": 56000
+        },
+        {
+          "month": 74,
+          "total": 54000
+        },
+        {
+          "month": 75,
+          "total": 52000
+        },
+        {
+          "month": 76,
+          "total": 50000
+        },
+        {
+          "month": 77,
+          "total": 48000
+        },
+        {
+          "month": 78,
+          "total": 46000
+        },
+        {
+          "month": 79,
+          "total": 44000
+        },
+        {
+          "month": 80,
+          "total": 42000
+        },
+        {
+          "month": 81,
+          "total": 40000
+        },
+        {
+          "month": 82,
+          "total": 38000
+        },
+        {
+          "month": 83,
+          "total": 36000
+        },
+        {
+          "month": 84,
+          "total": 34000
+        },
+        {
+          "month": 85,
+          "total": 32000
+        },
+        {
+          "month": 86,
+          "total": 30000
+        },
+        {
+          "month": 87,
+          "total": 28000
+        },
+        {
+          "month": 88,
+          "total": 26000
+        },
+        {
+          "month": 89,
+          "total": 24000
+        },
+        {
+          "month": 90,
+          "total": 22000
+        },
+        {
+          "month": 91,
+          "total": 20000
+        },
+        {
+          "month": 92,
+          "total": 18000
+        },
+        {
+          "month": 93,
+          "total": 16000
+        },
+        {
+          "month": 94,
+          "total": 14000
+        },
+        {
+          "month": 95,
+          "total": 12000
+        },
+        {
+          "month": 96,
+          "total": 10000
+        },
+        {
+          "month": 97,
+          "total": 8000
+        },
+        {
+          "month": 98,
+          "total": 6000
+        },
+        {
+          "month": 99,
+          "total": 4000
+        },
+        {
+          "month": 100,
+          "total": 2000
+        },
+        {
+          "month": 101,
+          "total": 0
+        }
+      ]
+    },
+    "withExtra": {
+      "months": 101,
+      "totalInterest": 0,
+      "feasible": true,
+      "perDebt": [
+        {
+          "id": "d1",
+          "payoffMonth": 101,
+          "interest": 0
+        }
+      ],
+      "balanceSeries": [
+        {
+          "month": 0,
+          "total": 200000
+        },
+        {
+          "month": 1,
+          "total": 200000
+        },
+        {
+          "month": 2,
+          "total": 198000
+        },
+        {
+          "month": 3,
+          "total": 196000
+        },
+        {
+          "month": 4,
+          "total": 194000
+        },
+        {
+          "month": 5,
+          "total": 192000
+        },
+        {
+          "month": 6,
+          "total": 190000
+        },
+        {
+          "month": 7,
+          "total": 188000
+        },
+        {
+          "month": 8,
+          "total": 186000
+        },
+        {
+          "month": 9,
+          "total": 184000
+        },
+        {
+          "month": 10,
+          "total": 182000
+        },
+        {
+          "month": 11,
+          "total": 180000
+        },
+        {
+          "month": 12,
+          "total": 178000
+        },
+        {
+          "month": 13,
+          "total": 176000
+        },
+        {
+          "month": 14,
+          "total": 174000
+        },
+        {
+          "month": 15,
+          "total": 172000
+        },
+        {
+          "month": 16,
+          "total": 170000
+        },
+        {
+          "month": 17,
+          "total": 168000
+        },
+        {
+          "month": 18,
+          "total": 166000
+        },
+        {
+          "month": 19,
+          "total": 164000
+        },
+        {
+          "month": 20,
+          "total": 162000
+        },
+        {
+          "month": 21,
+          "total": 160000
+        },
+        {
+          "month": 22,
+          "total": 158000
+        },
+        {
+          "month": 23,
+          "total": 156000
+        },
+        {
+          "month": 24,
+          "total": 154000
+        },
+        {
+          "month": 25,
+          "total": 152000
+        },
+        {
+          "month": 26,
+          "total": 150000
+        },
+        {
+          "month": 27,
+          "total": 148000
+        },
+        {
+          "month": 28,
+          "total": 146000
+        },
+        {
+          "month": 29,
+          "total": 144000
+        },
+        {
+          "month": 30,
+          "total": 142000
+        },
+        {
+          "month": 31,
+          "total": 140000
+        },
+        {
+          "month": 32,
+          "total": 138000
+        },
+        {
+          "month": 33,
+          "total": 136000
+        },
+        {
+          "month": 34,
+          "total": 134000
+        },
+        {
+          "month": 35,
+          "total": 132000
+        },
+        {
+          "month": 36,
+          "total": 130000
+        },
+        {
+          "month": 37,
+          "total": 128000
+        },
+        {
+          "month": 38,
+          "total": 126000
+        },
+        {
+          "month": 39,
+          "total": 124000
+        },
+        {
+          "month": 40,
+          "total": 122000
+        },
+        {
+          "month": 41,
+          "total": 120000
+        },
+        {
+          "month": 42,
+          "total": 118000
+        },
+        {
+          "month": 43,
+          "total": 116000
+        },
+        {
+          "month": 44,
+          "total": 114000
+        },
+        {
+          "month": 45,
+          "total": 112000
+        },
+        {
+          "month": 46,
+          "total": 110000
+        },
+        {
+          "month": 47,
+          "total": 108000
+        },
+        {
+          "month": 48,
+          "total": 106000
+        },
+        {
+          "month": 49,
+          "total": 104000
+        },
+        {
+          "month": 50,
+          "total": 102000
+        },
+        {
+          "month": 51,
+          "total": 100000
+        },
+        {
+          "month": 52,
+          "total": 98000
+        },
+        {
+          "month": 53,
+          "total": 96000
+        },
+        {
+          "month": 54,
+          "total": 94000
+        },
+        {
+          "month": 55,
+          "total": 92000
+        },
+        {
+          "month": 56,
+          "total": 90000
+        },
+        {
+          "month": 57,
+          "total": 88000
+        },
+        {
+          "month": 58,
+          "total": 86000
+        },
+        {
+          "month": 59,
+          "total": 84000
+        },
+        {
+          "month": 60,
+          "total": 82000
+        },
+        {
+          "month": 61,
+          "total": 80000
+        },
+        {
+          "month": 62,
+          "total": 78000
+        },
+        {
+          "month": 63,
+          "total": 76000
+        },
+        {
+          "month": 64,
+          "total": 74000
+        },
+        {
+          "month": 65,
+          "total": 72000
+        },
+        {
+          "month": 66,
+          "total": 70000
+        },
+        {
+          "month": 67,
+          "total": 68000
+        },
+        {
+          "month": 68,
+          "total": 66000
+        },
+        {
+          "month": 69,
+          "total": 64000
+        },
+        {
+          "month": 70,
+          "total": 62000
+        },
+        {
+          "month": 71,
+          "total": 60000
+        },
+        {
+          "month": 72,
+          "total": 58000
+        },
+        {
+          "month": 73,
+          "total": 56000
+        },
+        {
+          "month": 74,
+          "total": 54000
+        },
+        {
+          "month": 75,
+          "total": 52000
+        },
+        {
+          "month": 76,
+          "total": 50000
+        },
+        {
+          "month": 77,
+          "total": 48000
+        },
+        {
+          "month": 78,
+          "total": 46000
+        },
+        {
+          "month": 79,
+          "total": 44000
+        },
+        {
+          "month": 80,
+          "total": 42000
+        },
+        {
+          "month": 81,
+          "total": 40000
+        },
+        {
+          "month": 82,
+          "total": 38000
+        },
+        {
+          "month": 83,
+          "total": 36000
+        },
+        {
+          "month": 84,
+          "total": 34000
+        },
+        {
+          "month": 85,
+          "total": 32000
+        },
+        {
+          "month": 86,
+          "total": 30000
+        },
+        {
+          "month": 87,
+          "total": 28000
+        },
+        {
+          "month": 88,
+          "total": 26000
+        },
+        {
+          "month": 89,
+          "total": 24000
+        },
+        {
+          "month": 90,
+          "total": 22000
+        },
+        {
+          "month": 91,
+          "total": 20000
+        },
+        {
+          "month": 92,
+          "total": 18000
+        },
+        {
+          "month": 93,
+          "total": 16000
+        },
+        {
+          "month": 94,
+          "total": 14000
+        },
+        {
+          "month": 95,
+          "total": 12000
+        },
+        {
+          "month": 96,
+          "total": 10000
+        },
+        {
+          "month": 97,
+          "total": 8000
+        },
+        {
+          "month": 98,
+          "total": 6000
+        },
+        {
+          "month": 99,
+          "total": 4000
+        },
+        {
+          "month": 100,
+          "total": 2000
+        },
+        {
+          "month": 101,
+          "total": 0
+        }
+      ]
+    },
+    "monthsSaved": 0,
+    "interestSaved": 0
+  },
+  "saved": {},
+  "savedOutside": {}
+}

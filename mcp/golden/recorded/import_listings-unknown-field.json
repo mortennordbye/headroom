@@ -1,0 +1,23 @@
+{
+  "id": "import_listings-unknown-field",
+  "tool": "import_listings",
+  "args": {
+    "listings": [
+      {
+        "url": "https://example.com/ad/2",
+        "description": "Lys og fin"
+      }
+    ],
+    "seenOn": "2026-09-28"
+  },
+  "isError": true,
+  "result": {
+    "protocolError": true,
+    "code": -32602,
+    "paths": [
+      "listings[0]"
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

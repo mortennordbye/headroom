@@ -1,0 +1,15 @@
+{
+  "id": "get_pending_questions",
+  "tool": "get_pending_questions",
+  "args": {},
+  "isError": false,
+  "result": {
+    "catchUps": [],
+    "gainReview": null,
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": false
+  },
+  "saved": {},
+  "savedOutside": {}
+}

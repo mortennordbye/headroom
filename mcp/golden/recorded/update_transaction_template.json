@@ -1,0 +1,47 @@
+{
+  "id": "update_transaction_template",
+  "tool": "update_transaction_template",
+  "args": {
+    "id": "rt1",
+    "amount": 50,
+    "category": null
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "recurringTemplates[rt1].amount",
+        "before": 45,
+        "after": 50
+      },
+      {
+        "field": "recurringTemplates[rt1].category",
+        "before": "dining",
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "recurringTemplates": {
+      "before": [
+        {
+          "id": "rt1",
+          "description": "Coffee",
+          "amount": 45,
+          "category": "dining"
+        }
+      ],
+      "after": [
+        {
+          "id": "rt1",
+          "description": "Coffee",
+          "amount": 50
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

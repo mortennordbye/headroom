@@ -1,0 +1,12 @@
+{
+  "id": "update_transaction-unknown",
+  "tool": "update_transaction",
+  "args": {
+    "id": "nope",
+    "amount": 1
+  },
+  "isError": true,
+  "result": "Error: no transaction with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

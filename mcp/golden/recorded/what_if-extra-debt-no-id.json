@@ -1,0 +1,12 @@
+{
+  "id": "what_if-extra-debt-no-id",
+  "tool": "what_if",
+  "args": {
+    "mode": "extra_debt_payment",
+    "extraMonthly": 1000
+  },
+  "isError": true,
+  "result": "Error: extra_debt_payment requires debtId",
+  "saved": {},
+  "savedOutside": {}
+}

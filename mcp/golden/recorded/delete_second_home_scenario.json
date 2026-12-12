@@ -1,0 +1,77 @@
+{
+  "id": "delete_second_home_scenario",
+  "tool": "delete_second_home_scenario",
+  "args": {
+    "id": "sh1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "secondHomeScenarios[sh1]",
+        "before": {
+          "id": "sh1",
+          "name": "Rental flat",
+          "strategy": "rent",
+          "purchasePrice": 3000000,
+          "dokumentavgiftPct": 2.5,
+          "tinglysingsgebyr": 585,
+          "otherPurchaseCosts": 15000,
+          "equityShare": 0.25,
+          "mortgageRatePct": 6,
+          "termYears": 25,
+          "monthlyRent": 15000,
+          "vacancyPct": 5,
+          "monthlyOperatingCosts": 2000,
+          "deductibleCostsAnnual": 12000,
+          "renovationCost": 0,
+          "afterRepairValue": 3000000,
+          "refinanceLtvPct": 75,
+          "holdYears": 10,
+          "annualAppreciationPct": 3,
+          "saleAgentFeePct": 1.5,
+          "documentedImprovements": 0,
+          "marginalWealthTaxPct": 1,
+          "committed": true
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "secondHomeScenarios": {
+      "before": [
+        {
+          "id": "sh1",
+          "name": "Rental flat",
+          "strategy": "rent",
+          "purchasePrice": 3000000,
+          "dokumentavgiftPct": 2.5,
+          "tinglysingsgebyr": 585,
+          "otherPurchaseCosts": 15000,
+          "equityShare": 0.25,
+          "mortgageRatePct": 6,
+          "termYears": 25,
+          "monthlyRent": 15000,
+          "vacancyPct": 5,
+          "monthlyOperatingCosts": 2000,
+          "deductibleCostsAnnual": 12000,
+          "renovationCost": 0,
+          "afterRepairValue": 3000000,
+          "refinanceLtvPct": 75,
+          "holdYears": 10,
+          "annualAppreciationPct": 3,
+          "saleAgentFeePct": 1.5,
+          "documentedImprovements": 0,
+          "marginalWealthTaxPct": 1,
+          "committed": true
+        }
+      ],
+      "after": []
+    }
+  },
+  "savedOutside": {}
+}

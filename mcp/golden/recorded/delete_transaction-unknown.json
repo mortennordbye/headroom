@@ -1,0 +1,11 @@
+{
+  "id": "delete_transaction-unknown",
+  "tool": "delete_transaction",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no transaction with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

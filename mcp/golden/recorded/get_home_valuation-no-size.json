@@ -1,0 +1,16 @@
+{
+  "id": "get_home_valuation-no-size",
+  "tool": "get_home_valuation",
+  "args": {},
+  "setup": {
+    "note": "the current home has no size"
+  },
+  "isError": false,
+  "result": {
+    "method": null,
+    "note": "the current home needs a postnummer and size (m²) on the Bolig page",
+    "currentValueInApp": 4000000
+  },
+  "saved": {},
+  "savedOutside": {}
+}

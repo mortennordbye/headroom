@@ -1,0 +1,27 @@
+{
+  "id": "update_settings-automation-off",
+  "tool": "update_settings",
+  "args": {
+    "automationEnabled": false
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "automationEnabled",
+        "before": null,
+        "after": false
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "automationEnabled": {
+      "before": null,
+      "after": false
+    }
+  },
+  "savedOutside": {}
+}

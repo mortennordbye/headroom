@@ -1,0 +1,111 @@
+{
+  "id": "add_job",
+  "tool": "add_job",
+  "args": {
+    "employer": "Demo Consulting AS",
+    "role": "Senior",
+    "startDate": "2027-01",
+    "initialSalary": 800000,
+    "endPreviousJobs": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "jobs[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "startDate": "2027-01",
+          "endDate": null,
+          "employer": "Demo Consulting AS",
+          "role": "Senior",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": null
+        }
+      },
+      {
+        "field": "jobs[j1].endDate",
+        "before": null,
+        "after": "2026-12"
+      },
+      {
+        "field": "salaries[<new-2>]",
+        "before": null,
+        "after": {
+          "id": "<new-2>",
+          "jobId": "<new-1>",
+          "effectiveDate": "2027-01",
+          "grossAnnual": 800000,
+          "changeType": "initial"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "jobs": {
+      "before": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        }
+      ],
+      "after": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": "2026-12",
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        },
+        {
+          "id": "<new-1>",
+          "startDate": "2027-01",
+          "endDate": null,
+          "employer": "Demo Consulting AS",
+          "role": "Senior",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": null
+        }
+      ]
+    },
+    "salaries": {
+      "before": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        }
+      ],
+      "after": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        },
+        {
+          "id": "<new-2>",
+          "jobId": "<new-1>",
+          "effectiveDate": "2027-01",
+          "grossAnnual": 800000,
+          "changeType": "initial"
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

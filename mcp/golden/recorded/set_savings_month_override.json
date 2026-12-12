@@ -1,0 +1,33 @@
+{
+  "id": "set_savings_month_override",
+  "tool": "set_savings_month_override",
+  "args": {
+    "month": "2027-01",
+    "amount": 500
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "savingsMonthOverrides.2027-01",
+        "before": null,
+        "after": 500
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "savingsMonthOverrides": {
+      "before": {
+        "2099-01": 1000
+      },
+      "after": {
+        "2099-01": 1000,
+        "2027-01": 500
+      }
+    }
+  },
+  "savedOutside": {}
+}

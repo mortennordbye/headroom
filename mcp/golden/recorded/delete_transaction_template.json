@@ -1,0 +1,39 @@
+{
+  "id": "delete_transaction_template",
+  "tool": "delete_transaction_template",
+  "args": {
+    "id": "rt1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "recurringTemplates[rt1]",
+        "before": {
+          "id": "rt1",
+          "description": "Coffee",
+          "amount": 45,
+          "category": "dining"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "recurringTemplates": {
+      "before": [
+        {
+          "id": "rt1",
+          "description": "Coffee",
+          "amount": 45,
+          "category": "dining"
+        }
+      ],
+      "after": []
+    }
+  },
+  "savedOutside": {}
+}
