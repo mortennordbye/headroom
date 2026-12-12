@@ -1,3 +1,4 @@
+import type { PersistedKey } from '../lib/payloadRegistry';
 import {
   LayoutDashboard,
   Banknote,
@@ -80,4 +81,28 @@ export function groupForPath(pathname: string): NavGroup | undefined {
 /** Label lookup for a route path, via NAV_ITEMS. */
 export function navKeyForPath(pathname: string): NavItem['key'] | undefined {
   return NAV_ITEMS.find(i => i.path === pathname)?.key;
+}
+
+/** The page where each persisted field is edited. A field not listed is a setting. */
+const PAGE_OF_FIELD: Partial<Record<PersistedKey, NavItem['key']>> = {
+  income: 'salary', monthlyIncomes: 'salary', payslips: 'salary', jobs: 'salary', salaries: 'salary',
+  bonuses: 'salary', overtime: 'salary', hoursSnapshots: 'salary', taxCard: 'salary', skatteetaten: 'salary', payday: 'salary',
+  fixedExpenses: 'budget', savings: 'budget', savingsMonthOverrides: 'budget', savingsAllocations: 'budget',
+  dailyTransactions: 'budget', deletedBankIds: 'budget', deletedBankTombstones: 'budget', accountLabels: 'budget',
+  categoryRules: 'budget', labelRules: 'budget', transferRules: 'budget', outlayRules: 'budget',
+  categoryBudgets: 'budget', recurringTemplates: 'budget',
+  goals: 'dashboard',
+  assets: 'assets', debts: 'assets', netWorthHistory: 'assets', balanceSnapshots: 'assets', holdings: 'assets',
+  loan: 'loan', housingMode: 'loan', homeowner: 'loan', transition: 'loan', residences: 'loan',
+  secondHomeScenarios: 'loan', boligAssumptions: 'loan', capacityOverrides: 'loan',
+  pension: 'pension',
+  companies: 'companies',
+  forecastAssumptions: 'forecast',
+  employerCostConfig: 'employerCost', billingConfig: 'employerCost', companyModel: 'employerCost', employerSalaryOverride: 'employerCost',
+};
+
+/** The pages (t.nav keys) of some persisted fields, once each, in nav order. */
+export function navKeysForFields(fields: readonly string[]): NavItem['key'][] {
+  const keys = new Set(fields.map(f => PAGE_OF_FIELD[f as PersistedKey] ?? 'settings'));
+  return NAV_ITEMS.map(i => i.key).filter(k => keys.has(k));
 }

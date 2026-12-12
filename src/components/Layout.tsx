@@ -24,7 +24,7 @@ import ReminderBell from './ReminderBell';
 import GlossaryModal from './GlossaryModal';
 import RouteFallback from './RouteFallback';
 
-import { NAV_ITEMS, NAV_GROUPS, MORE_ROUTES, ALWAYS_VISIBLE_NAV, groupForPath, navKeyForPath, navIconForPath } from './navItems';
+import { NAV_ITEMS, NAV_GROUPS, MORE_ROUTES, ALWAYS_VISIBLE_NAV, groupForPath, navKeyForPath, navIconForPath, navKeysForFields } from './navItems';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { dateFnsLocale } from '../i18n/locale';
 import { reloadApp } from '../lib/appReload';
@@ -38,7 +38,7 @@ const BALANCE_SCOPED_ROUTES = ['/assets', '/bolig', '/pension'];
 const HIDE_TIME_MARKER_ROUTES = ['/settings', '/year'];
 
 const Layout: React.FC = () => {
-  const { t, lang, currentMonth, setCurrentMonth, projectionIncludeGrowth, setProjectionIncludeGrowth, dataLoadFailed, saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, hiddenNavItems, demoMode, toggleDemoMode, demoLocked, startOnboarding } = useFinanceSettings();
+  const { t, lang, currentMonth, setCurrentMonth, projectionIncludeGrowth, setProjectionIncludeGrowth, dataLoadFailed, saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataMerged, dismissDataMerged, hiddenNavItems, demoMode, toggleDemoMode, demoLocked, startOnboarding } = useFinanceSettings();
   const hist = useBalanceHistory();
   const dateLocale = dateFnsLocale(lang);
   const location = useLocation();
@@ -445,6 +445,30 @@ const Layout: React.FC = () => {
             </button>
           </div>
         )}
+        {dataMerged && (() => {
+          // Green when every edit was merged; warning when the other version was kept somewhere.
+          const tone = dataMerged.conflicts.length ? 'warning' : 'positive';
+          return (
+            <div
+              className="flex items-center justify-between gap-3 mb-5 px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
+              style={{ background: `var(--${tone}-bg)`, borderColor: `color-mix(in srgb, var(--${tone}) 35%, transparent)`, color: `var(--${tone})` }}
+              role="status"
+            >
+              <span>
+                {dataMerged.conflicts.length
+                  ? t.dataMergedConflictNotice.replace('{parts}', navKeysForFields(dataMerged.conflicts).map(k => t.nav[k]).join(', '))
+                  : t.dataMergedNotice}
+              </span>
+              <button
+                onClick={dismissDataMerged}
+                className="shrink-0 px-3 h-8 rounded-[6px] text-[12px] font-semibold"
+                style={{ background: `var(--${tone})`, color: 'var(--bg-page)' }}
+              >
+                {t.dismiss}
+              </button>
+            </div>
+          );
+        })()}
         {/* Keyed by route so each page gets a fresh boundary. Navigation runs in a
             transition, and a transition never swaps already-shown content for a
             fallback: with one shared boundary, a tap on a page whose code isn't
