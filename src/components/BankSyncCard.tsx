@@ -266,7 +266,7 @@ export function BankSyncCard() {
     setBusy('syncing');
     setMessage('');
     try {
-      const res = await fetch('/api/bank/sync', { method: 'POST' });
+      const res = await fetch('/api/bank/sync', { method: 'POST', headers: { 'X-Headroom-Source': 'ui' } });
       const data = await res.json();
       if (res.status === 409 && data.needsRelink) {
         setMessage(b.needsRelink);

@@ -75,10 +75,11 @@ Losing that secret means re-uploading the key.
 ## Daily automatic sync (cron)
 
 Hit the sync endpoint on a schedule (server holds the session; no BankID needed
-until consent expires):
+until consent expires). The request must send an `X-Headroom-Source` header,
+which stops other web pages from starting a sync:
 
 ```cron
-0 3 * * *  curl -fsS -X POST http://localhost:8080/api/bank/sync >> /var/log/eb-sync.log 2>&1
+0 3 * * *  curl -fsS -X POST -H 'X-Headroom-Source: cron' http://localhost:8080/api/bank/sync >> /var/log/eb-sync.log 2>&1
 ```
 
 ## Notes
