@@ -89,35 +89,23 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 
 | Tool | What it returns |
 | --- | --- |
-| `get_overview` | Net worth, gross income, equity breakdown, debt-to-income, mortgage status, `monthlyWorkDue` |
-| `get_budget_summary` | Net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`: can spend, spent so far, left to spend, days left and left per day), each fixed expense's posting status (manual, paused, not started, posted, uncovered, due; from today's settings) and envelope (with the room a rollover envelope `carried` in), `monthlyWorkDue` (`month` optional) |
-| `get_spending_analysis` | Spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
-| `get_pending_questions` | The questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue` |
-| `get_debt_analysis` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
-| `get_savings_and_goals` | Emergency-fund adequacy (two measures, band set by the risk profile), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
-| `get_recommendations` | Budget plan, savings-rate status, buffer target from the risk profile, buffer before a planned job change, glide path to safer funds for portfolio goals, history-based insights |
-| `get_year_review` | Annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change, the year's tax settlement from the last Skatteetaten import (`year` optional) |
-| `get_salary_and_tax` | Active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, Skatteetaten's forecast and import date, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional) |
-| `get_salary_history` | The Salary page's history for every year: base, on-call, bonus, overtime and total; change against the year before with CPI next to it; hours a week and effective hourly. With `year`: that year's months, salary rows, bonuses, overtime and hours rows |
-| `list_payslips` | Every stored payslip, newest month first, with its expense refund lines (`reimbursements`, when stored) and the month's income override |
+| `get_overview` | View `overview`: net worth, gross income, equity breakdown, debt-to-income, mortgage status, `monthlyWorkDue`. View `questions`: the questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue`. View `recommendations`: budget plan, savings-rate status, buffer target from the risk profile, buffer before a planned job change, glide path to safer funds for portfolio goals, history-based insights |
+| `get_budget` | View `summary`: net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`: can spend, spent so far, left to spend, days left and left per day), each fixed expense's posting status (manual, paused, not started, posted, uncovered, due; from today's settings) and envelope (with the room a rollover envelope `carried` in), `monthlyWorkDue` (`month` optional). View `spending`: spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
+| `query_transactions` | View `transactions` (default): filter by date, category, text, amount, kind; totals and per-category sums over all matches. View `templates`: the add-transaction dialog's saved templates. View `rules`: the category, label, transfer and outlay rules, each with its `type` (the keys `delete_record` kind `rule` takes) |
+| `get_savings` | Emergency-fund adequacy (two measures, band set by the risk profile), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
+| `get_debts` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
+| `get_income` | View `summary`: active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, Skatteetaten's forecast and import date, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional). View `history`: the Salary page's history for every year: base, on-call, bonus, overtime and total; change against the year before with CPI next to it; hours a week and effective hourly. With `year`: that year's months, salary rows, bonuses, overtime and hours rows. View `payslips`: every stored payslip, newest month first, with its expense refund lines (`reimbursements`, when stored) and the month's income override |
+| `get_housing` | View `home`: borrowing capacity (with manual overrides and the stored `overrides`), planned purchase, second-home scenarios and portfolio (the default). View `mortgage`: active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners; `currentLoan` (account name, original amount, balance date, start month, fee) and, when transitioning, `sale` (sale and bridge-loan settings, agent cost, net proceeds, your part, bridge cost). View `residences`: every residence (newest first, `current` marks the current home), every second-home scenario with all its inputs, and the borrowing check (`stored` inputs and the figures `inUse`) |
+| `get_assets` | View `summary`: every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, `history` (every recorded month: the recorded net worth and the snapshot's source and balances), imported holdings (as of the last import). View `projection`: the Assets page's growth projection per year: stocks, crypto, cash, home equity, debt, wealth tax and total with its bear/bull band (`years` optional, default 15). View `holdings`: the imported broker holdings: every account (type, target, positions, totals, the ASK net deposits the provider sent), transaction flows per account (deposits, withdrawals, net deposits, dividends), the holdings card's flow tiles, the import history and the figures the last import wrote |
 | `get_pension` | OTP/IPS/PKB balances (with imported PKB positions), projection to retirement, retirement income (folketrygd, AFP, OTP, IPS) gross and net, replacement rate |
 | `get_forecast` | Year-by-year net-worth projection from the saved forecast assumptions (inflation: the saved one, else the latest CPI change); any lever can be overridden for a what-if. Also the bear/bull `bands`, compare scenario B (`scenarioB`, its unset levers following A) and the FIRE figures (`fire`) |
-| `get_mortgage` | Active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners; `currentLoan` (account name, original amount, balance date, start month, fee) and, when transitioning, `sale` (sale and bridge-loan settings, agent cost, net proceeds, your part, bridge cost) |
-| `get_housing` | Borrowing capacity (with manual overrides and the stored `overrides`), planned purchase, second-home scenarios and portfolio |
-| `get_settings` | The settings that change a number, with the app's defaults: region and flat tax rate, the automation switch, language, display currency (USD rate, custom currency), the growth and savings assumptions, the employer-cost page's cost and billing settings and salary override, and the Forecast page's scenarios |
+| `get_companies` | View `structure`: the companies the user owns (Formue → Selskaper): each company's facts and figures, its owners and the user's direct share; other owners; the summary counted in net worth and the wealth-tax base. View `dividends`: the planned dividends paid in a year through the companies: each step with its tax rule (same tax group, the 3 % rule, personal dividend tax), the user's net, what stays in each company and the tax put off by a holding. View `plans`: planned company structures: each plan's companies and its figures beside today's (companies, the user's share, wealth-tax base, yearly costs, planned dividends and their tax); plans change nothing in net worth |
 | `get_company_model` | View `model` (default): the company model behind the employer-cost page's Avansert mode (groups, cost lines, hours, bonus, levers) and its results: your own and real cost, your overhead share, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax, KPIs, and the change against the levers at 0. `forYou` has what the company keeps on you (kr and % of what you invoice), the fair salary at the target margin and the salary ceiling (keep = 0; null = no solution), your and the company's salary share of revenue (lønnsandel), what +100 000 kr gross costs and the bonus-pool drop, and the target margin (default: the company margin before bonus, 0 when that is 0 or below; `targetClampedToZero` says so). `quick` is the page's quick setup (answers, guess flags, `edited` after a hand edit of groups or costs), or null; `model.self` is your own billable share and rate where they differ from your group. `ranges` (null without a quick setup) has low, mid and high of keep, keep %, fair salary, ceiling and the company margin before bonus, from the setup's `uncertain` and `dontKnow` answers, and `drivers` ("what matters most"): the guesses sorted by how much they move the fair salary. `model.accounts` is the company's newest public annual accounts from Brønnøysund once fetched (year, SELSKAP or KONSERN, revenue, operating result, net finance, result before tax, årsresultat and equity when filed, employees as persons, and `fittedAt`/`fitMoves` after a fit). `accountsMatch` (`match`, `mismatch`, `unknown`) compares the model with them (more than 10 % of revenue apart is a mismatch), and `basis` is `accounts` when the model was fitted and still matches, else `guesses`. `money` is where the revenue goes: the revenue as one line, every krone by recipient (employees, the state, suppliers, depreciation and interest, kept, owners), the dividend per owner, the guess guide (every input with a typical band, a verdict and what a small step does to the operating result) and your pay today and at `model.salaryTarget` against what the client pays for you. View `employer_cost`: employer cost, break-even/target/billed hourly rate, margin, fair salary |
 | `simulate` | Saves nothing. `simulate` view `what_if`: `prepay_vs_invest` or `extra_debt_payment` scenarios. View `company`: lever values, group and cost-line patches (add, change or remove by id) and the money settings (`resale`, `depreciation`, `financeNet`, `payoutPct`) on the stored company model; returns current, simulated and delta, and `ranges` for the current and the simulated model |
-| `get_assets_and_debts` | Every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, `history` (every recorded month: the recorded net worth and the snapshot's source and balances), imported holdings (as of the last import) |
-| `get_asset_projection` | The Assets page's growth projection per year: stocks, crypto, cash, home equity, debt, wealth tax and total with its bear/bull band (`years` optional, default 15) |
-| `query_transactions` | Filter by date, category, text, amount, kind; totals and per-category sums over all matches |
-| `list_history` | Recent saved revisions (newest first) with timestamps and sizes |
-| `get_history_revision` | The full dataset as it was at a past revision |
+| `get_settings` | The settings that change a number, with the app's defaults: region and flat tax rate, the automation switch, language, display currency (USD rate, custom currency), the growth and savings assumptions, the employer-cost page's cost and billing settings and salary override, and the Forecast page's scenarios |
+| `get_bank` | Connected banks (`id`) and accounts (key, name), last sync, consent days left, re-link needed, the whole sync log the server keeps (`syncLog`, up to 20; `includeItems` adds the rows each sync added), and `autoSyncDaily` |
+| `get_history` | View `revisions`: recent saved revisions (newest first) with timestamps and sizes. View `revision` (`rev`): the full dataset as it was at a past revision. View `year_review`: annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change, the year's tax settlement from the last Skatteetaten import (`year` optional) |
 | `get_raw_data` | The full app-state blob (escape hatch) |
-| `get_holdings` | The imported broker holdings: every account (type, target, positions, totals, the ASK net deposits the provider sent), transaction flows per account (deposits, withdrawals, net deposits, dividends), the holdings card's flow tiles, the import history and the figures the last import wrote |
-| `get_companies` | View `structure`: the companies the user owns (Formue → Selskaper): each company's facts and figures, its owners and the user's direct share; other owners; the summary counted in net worth and the wealth-tax base. View `dividends`: the planned dividends paid in a year through the companies: each step with its tax rule (same tax group, the 3 % rule, personal dividend tax), the user's net, what stays in each company and the tax put off by a holding. View `plans`: planned company structures: each plan's companies and its figures beside today's (companies, the user's share, wealth-tax base, yearly costs, planned dividends and their tax); plans change nothing in net worth |
-| `get_bank_status` | Connected banks (`id`) and accounts (key, name), last sync, consent days left, re-link needed, the whole sync log the server keeps (`syncLog`, up to 20; `includeItems` adds the rows each sync added), and `autoSyncDaily` |
-| `get_residences_and_scenarios` | Every residence (newest first, `current` marks the current home), every second-home scenario with all its inputs, and the borrowing check (`stored` inputs and the figures `inUse`) |
-| `list_transaction_templates` | The add-transaction dialog's saved templates |
 
 **Write (guarded; each does a rev-checked read-modify-write and returns a before/after diff):**
 
@@ -134,21 +122,21 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Payslips | `edit_payslips` action `set_payslip` (`payslip`); `edit_payslips` action `set_tax_card` (`tax_card`); `edit_payslips` action `set_payday` (`payday`) (a month's income override: `edit_budget` action `set_month_income`) |
 | Pension | `edit_pension` (its fields sit at the top: balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
 | Company model | `edit_company_model_rows` (`create` / `update` of `company_group`, `company_cost_line`), `edit_company_model` (actions `update_model_settings`, `quick_setup`, `calibrate`, and `edit_company_model` action `update_employer_cost`) |
-| Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `edit_company_model` action `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
-| Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it), `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable), `remove_account_data` (`key`, `confirm: true`; an old account's rows and name) |
+| Settings | `edit_settings` action `update_settings` (`settings`: region, flat tax rate, automation switch, language, display currency); `edit_settings` action `update_assumptions` (`assumptions`: growth rates, savings target, `restoreDefaults`); `edit_settings` action `update_forecast_scenarios` (`forecast_scenarios`: scenario a and b, compare); `edit_settings` action `set_ai_context` (`ai_context`); `edit_settings` action `set_profile` (`profile`); `edit_company_model` action `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`) |
+| Bank | `bank` action `sync` (as «Synkroniser nå»; the server stores the new rows, then they get categories; no object); `bank` action `set_auto_sync` (`auto_sync`: `enabled`); `bank` action `rename_account` (`bank_account`: `key`, `name`; empty name clears it); `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable); `delete_record` kind `bank_account_data` (`key`, `confirm: true`; an old account's rows and name) |
 | Companies | `edit_companies`: `create` / `update` of `owned_company` (`ownedByMePct` for the user's own share; null clears a figure), `company_owner`, `company_plan` (a copy of today's structure; `planId` on the other objects changes a plan), and action `set_ownership` (refused for a loop or an ENK, with the reason) |
-| Deletes | `delete_record` (keys per record kind: `fixed_expense`, `transaction` (`id`, or `ids` with `confirm: true` for more than 20), `rule` (`type` and `id`), `transaction_template`, `goal`, `savings_transfer`, `savings_allocation`, `savings_account`, `debt`, `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` (`month`), `residence`, `second_home_scenario`, `history_month` (`month`), `all_history` (`confirm: true`), `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`; `planId` for the three company kinds that take it) |
-| Holdings | `import_holdings` (Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
-| Skatteetaten | `import_skatteetaten` (the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
+| Deletes | `delete_record` (keys per record kind: `fixed_expense`, `transaction` (`id`, or `ids` with `confirm: true` for more than 20), `rule` (`type` and `id`), `transaction_template`, `goal`, `savings_transfer`, `savings_allocation`, `savings_account`, `debt`, `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` (`month`), `residence`, `second_home_scenario`, `history_month` (`month`), `all_history` (`confirm: true`), `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`, `bank_account_data` (`key`, `confirm: true`); `planId` for the three company kinds that take it) |
+| Holdings | `import_data` action `holdings` (`holdings`: Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
+| Skatteetaten | `import_data` action `skatteetaten` (`skatteetaten`: the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
 | Residences | `edit_residences`: `create` / `update` of `residence`, `second_home_scenario` |
-| Undo | `restore_revision` |
+| Undo | `undo` action `undo` (`revision`: `rev`, reverts one write); `undo` action `restore` (`revision`: `rev`, the whole dataset back to that revision) |
 
 Notes on a few of them:
 
 - `disconnect_bank` is «Koble fra»: the server forgets the connection and the
   stored transactions stay. It is not a change to the finance data, so it is not
-  in the revision history and `undo_change` cannot revert it; a new link needs
-  BankID in the app. `remove_account_data` is «Slett kontoens data»: only for an
+  in the revision history and `undo` action `undo` cannot revert it; a new link needs
+  BankID in the app. `delete_record` kind `bank_account_data` is «Slett kontoens data»: only for an
   account that is not in a current connection; its rows and name go, and its
   bank rows are remembered as deleted (undoable). Both need `confirm: true`.
 - `edit_residences` `create` of a `second_home_scenario` starts from the panel's defaults, named «Scenario n»,
@@ -218,7 +206,7 @@ Notes on a few of them:
   outlay (`outlayOptOut`) is never marked again.
 - Outlays: `segment: "outlay"` on an expense is money paid for the employer, open
   until `edit_transactions` action `mark_refunded`; on income it is the refund of one. Both leave
-  spending, cashflow and the savings rate. `get_spending_analysis` lists the open
+  spending, cashflow and the savings rate. `get_budget` view `spending` lists the open
   ones (`openOutlays`). A refund counts in its `month` (default: the month of the
   last payday): when that month's income is an imported payslip's net (the stored
   income equals the payslip net), the refunded total, less refunds that came as
@@ -259,28 +247,28 @@ Notes on a few of them:
   refuses an amount of 0, as the expense dialog does. Its `rollover` switch
   ("Overfør ubrukt") needs a category or match: room left in the envelope at
   month end then adds to next month (from recorded months only; overspending
-  does not carry). `get_budget_summary` shows it as the envelope's `carried`.
+  does not carry). `get_budget` view `summary` shows it as the envelope's `carried`.
 - `edit_pension` takes the Pension page's ranges (rates in percent, IPS up to
   the yearly cap). A change to which pay the OTP counts applies from the next
   unposted month, so the auto-post record is rebased, as on the page. Switching
   an auto-post on stamps this month: the first contribution posts next month and
   the months it was off are not caught up. It is refused when the page disables
   the switch (no salary or OTP rate, no IPS contribution). The birth year is
-  refused when the profile has a birth date (use `set_profile`); the stored year
+  refused when the profile has a birth date (use `edit_settings` action `set_profile`); the stored year
   is accepted as a no-op. In one call the rates apply before the OTP base
   rebase. The auto-post switches, the OTP base and the OTP rates (and
   `restoreAssumptionDefaults`) are refused while an automatic posting is due this
   month or a pension catch-up question waits: run `monthly_work` action `run` (and
   `monthly_work` action `answer_catch_up`) first. Balances, ages and folketrygd are always allowed. `get_pension`
   returns the stored settings, the auto-post state and the folketrygd estimate.
-- The settings tools take the pages' own ranges. `update_settings`
+- The settings tools take the pages' own ranges. In `edit_settings` action `update_settings`,
   `customTaxRatePct` is refused unless the region is `generic` (it can be set in
   the same call); `customCurrency` sets the code and rate and switches the display
   to it, as the card's OK button does. Turning `automationEnabled` on posts nothing
   by itself: `monthly_work` action `run` then posts the rules due one month and asks a
   catch-up for the rest, as the app does. `edit_company_model` action `update_employer_cost` with a new
   `solveFor` first stores the value that was solved for (Enkel only), as the
-  page does; a value given in the same call wins. In `update_forecast_scenarios`
+  page does; a value given in the same call wins. In `edit_settings` action `update_forecast_scenarios`
   null sets a lever back to the page's seed. Settings that change what posts this
   month (`region`, `customTaxRatePct`, `automationEnabled`, `savingsTargetPercent`,
   `feriepengesatsPct`) are refused while an automatic posting is due this month
@@ -331,8 +319,8 @@ app enforces the same switch: while it is off, `/api/market/*` answers 404.
 
 | Tool | What it does |
 | --- | --- |
-| `import_listings` | Store homes for sale (up to 500 per call), keyed by URL. Re-importing records the asking price for `seenOn`, which builds a price history; returns price changes since the previous snapshot |
-| `import_sales` | Store sold homes (up to 500 per call); an identical sale is skipped |
+| `import_market_data` action `listings` | Store homes for sale (up to 500 per call), keyed by URL. Re-importing records the asking price for `seenOn`, which builds a price history; returns price changes since the previous snapshot |
+| `import_market_data` action `sales` | Store sold homes (up to 500 per call); an identical sale is skipped |
 | `get_home_valuation` | Value of the current home from imported sales of a similar size nearby (low/mid/high), falling back to the SSB kommune average |
 
 The same rows can also be added in the app without an AI client: one sold home
@@ -346,7 +334,7 @@ it is not part of the revision history or export. "Delete all market data" on
 the tab empties it.
 
 `get_overview` includes a `notes` field — the user's free-text plans/goals context
-(editable in Settings → "Context for the AI assistant"); `set_ai_context` writes it.
+(editable in Settings → "Context for the AI assistant"); `edit_settings` action `set_ai_context` writes it.
 
 ### Monthly work
 
@@ -376,15 +364,15 @@ asks. Catch-up questions still wait for the user.
 Nothing posts while `automationEnabled` is false. A pension auto-post that was
 switched on but never stamped waits for the app: the app stamps it with the month
 it next opens (`stampLoadedPension`), and it posts from the month after. It is one rev-checked write, so
-`undo_change` reverts all of it, and a second run in the same month changes
+`undo` action `undo` reverts all of it, and a second run in the same month changes
 nothing. `dryRun: true` returns the same summary and writes nothing.
 
-Read tools never write. `get_overview`, `get_budget_summary`,
-`get_spending_analysis` and `get_pending_questions` return `monthlyWorkDue: true`
+Read tools never write. `get_overview` view `overview`, `get_overview` view `questions`,
+`get_budget` view `summary` and `get_budget` view `spending` return `monthlyWorkDue: true`
 with a `monthlyWorkReason` when the run would change something (rows to
 categorize, a posting due, a snapshot to save); their descriptions say that figures
 can lag until `monthly_work` action `run` does it, when the user asks. `questionsWaiting: true` means a
-catch-up or the gain review waits: `get_pending_questions` lists them. The
+catch-up or the gain review waits: `get_overview` view `questions` lists them. The
 snapshots are built from the state the app holds after loading the data, so an
 app open after a run does not rewrite them. If the flags cannot be computed, the
 read still answers without them.
@@ -414,15 +402,15 @@ leaks into exports. It is a fine-grained undo net on top of the coarse nightly
   10 minutes, sessions up to 30), so an editing session can't push other changes
   out. MCP writes and imports are never folded. A bank sync that brought nothing
   new writes nothing.
-- **Undo one change.** `undo_change(rev)` reverts only what that revision changed
+- **Undo one change.** `undo` action `undo` (`revision.rev`) reverts only what that revision changed
   and keeps everything saved after it. It is a three-way merge: each touched value
   goes back only if it still equals what the revision wrote. Arrays of `{ id }`
   rows and plain objects merge per row and per field, so undoing one transaction
   edit survives a later bank sync. Sets of ids (like `deletedBankIds`) merge per
   element. If something was changed again since, it refuses with the conflicting
-  fields and writes nothing. `list_history` marks each revision `undoable` while
+  fields and writes nothing. `get_history` view `revisions` marks each revision `undoable` while
   the revision before it is still kept.
-- **Restore everything.** `restore_revision(rev)` rolls the whole dataset back,
+- **Restore everything.** `undo` action `restore` (`revision.rev`) rolls the whole dataset back,
   discarding later saves. Revisions recorded before change tracking can only be
   restored.
 

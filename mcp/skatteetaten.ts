@@ -93,7 +93,7 @@ export function ameldingThrough(blob: ExportPayload): string | null {
   return sanitizeSkatteetatenData(blob.skatteetaten)?.lastMonth ?? null;
 }
 
-/** Skatteetaten's forecast behind the tax card and when it was imported, for get_salary_and_tax. */
+/** Skatteetaten's forecast behind the tax card and when it was imported, for get_income view summary. */
 export function skatteetatenSalaryFields(blob: ExportPayload) {
   const data = sanitizeSkatteetatenData(blob.skatteetaten);
   return { skatteetatenPrognosis: data?.prognosis ?? null, skatteetatenImportedAt: data?.importedAt ?? null };

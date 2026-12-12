@@ -1,5 +1,6 @@
-// Lønn: jobs, salary entries, bonuses, overtime and the hours actually worked;
-// payslips, the tax card and the payday. Thin wrappers over mcp/mutations.ts.
+// Lønn: salary and tax, the salary history and the payslips; jobs, salary
+// entries, bonuses, overtime and the hours actually worked; payslips, the tax
+// card and the payday. Thin wrappers over mcp/derive.ts and mcp/mutations.ts.
 
 import { z } from 'zod';
 import type { SalaryChangeType, BonusType } from '../../src/context/FinanceContext';
@@ -12,7 +13,11 @@ import {
   setPayslip, deletePayslip, setTaxCard, setPayday,
 } from '../mutations';
 import { runReport } from '../tools/write';
-import { action, deleteKind, fieldsOf, recordId, recordKind, recordMonth, type Area } from './types';
+import { getData, getInflation } from '../client';
+import { payslipList, salaryAndTax } from '../derive';
+import { salaryHistory } from '../deriveExtra';
+import { jsonResult } from '../util';
+import { action, deleteKind, fieldsOf, recordId, recordKind, recordMonth, view, type Area } from './types';
 
 const kr = z.number().min(0);
 const pct = z.number().min(0).max(100);
@@ -22,7 +27,7 @@ const salaryChangeEnum = z.enum(SALARY_CHANGE_TYPES as unknown as [SalaryChangeT
 const bonusTypeEnum = z.enum(BONUS_TYPES as unknown as [BonusType, ...BonusType[]]);
 const payPeriodEnum = z.enum(PAY_PERIODS as unknown as [PayPeriod, ...PayPeriod[]]);
 
-const jobIdHelp = 'Job id from get_salary_and_tax jobs.';
+const jobIdHelp = 'Job id from get_income view summary jobs.';
 const rowJobIdHelp = `${jobIdHelp} On update null makes the row unassigned (it then shows under "Unassigned" on the Salary page).`;
 const notesHelp = 'Free text; on update "" removes the notes.';
 const inBudgetHelp = "Count this toward that month's budget income.";
@@ -40,15 +45,55 @@ export const incomeArea: Area = {
   name: 'Lønn',
   tools: [
     {
+      kind: 'read',
+      name: 'get_income',
+      title: 'Salary, tax, salary history and payslips',
+      about: 'Income (Lønn): today\'s jobs, salary and income tax, the salary history per year, and the stored payslips. The ids of jobs, salary rows, bonuses, overtime and hours rows feed edit_income.',
+      purpose: 'salary, tax, history, payslips',
+      views: [
+        view({
+          name: 'summary',
+          line: 'active jobs, gross annual, the full income-tax breakdown (with IPS, mortgage-interest and BSU deductions), marginal rate, derived vs effective net monthly income, the month\'s payslip, a restskatt (back-tax) estimate from this year\'s payslips, '
+            + 'Skatteetaten\'s forecast behind the tax card (`skatteetatenPrognosis`: year, income, tax; null when not imported) and `skatteetatenImportedAt`; '
+            + 'every job (`jobs`, past ones included: employer, role, start and end month, hours, on-call), salaryHistory, this year\'s bonuses and overtime, all actual-hours rows (`hoursSnapshots`), the tax card (`taxCard`, null = none) and the payday (`payday`, 0 = unset). Rows without a jobId are unassigned.',
+          args: { month: month12.optional().describe("'YYYY-MM'; defaults to the current month.") },
+          run: async ({ month }) => jsonResult(salaryAndTax((await getData()).blob, month)),
+          example: { month: '2026-10' },
+        }),
+        view({
+          name: 'history',
+          line: 'the Salary page\'s history for every year since the first salary row: gross base, on-call, bonus, overtime and total; salaryChangePct and cpiChangePct (average pay and CPI against the year before, null for the first year; CPI 0 when not available, see cpiAvailable), realGapPct (salary minus CPI), hoursPerWeek and effectiveHourly. '
+            + 'With year: that year\'s months (base and total annual pay, hours, nominal and real hourly pay) and its salary rows, bonuses, overtime and actual-hours rows with their ids.',
+          args: { year: z.number().int().min(1950).max(2100).optional().describe('A year for the detail; leave out for the per-year table only.') },
+          run: async ({ year }) => {
+            const { blob } = await getData();
+            // Twelve years of CPI, as the app loads it; only for Norway.
+            const inflation = (blob.region ?? 'no') === 'no' ? await getInflation(12 * 12) : [];
+            return jsonResult(salaryHistory(blob, inflation, year));
+          },
+          example: { year: 2025 },
+        }),
+        view({
+          name: 'payslips',
+          line: 'every stored payslip, newest month first: month, gross, net, tax withheld, base salary, holiday pay (when stored), expense refund lines (`reimbursements`, when stored: ref and amount, part of net), and the month\'s income override (`incomeOverride`, null = none). '
+            + 'Change one with edit_payslips action set_payslip, remove one with delete_record kind payslip.',
+          args: {},
+          run: async () => jsonResult(payslipList((await getData()).blob)),
+          example: {},
+        }),
+      ],
+      hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
       kind: 'write',
       name: 'edit_income',
       title: 'Change jobs, salary, bonuses, overtime and hours',
       about: 'Change income (Lønn): add or change a job (or end it), a salary entry, a bonus, an overtime payout or the hours actually worked.',
-      purpose: 'jobs, salary entries, bonuses, overtime, the hours actually worked.',
+      purpose: 'jobs, salary, bonus, overtime, hours',
       kinds: [
         recordKind({
           name: 'job',
-          line: 'a job (employment), as the Salary page\'s job dialog (ids in get_salary_and_tax jobs). On create: employer and startDate. '
+          line: 'a job (employment), as the Salary page\'s job dialog (ids in get_income view summary jobs). On create: employer and startDate. '
             + 'To record that you left a job, update its endDate; ending a job does not touch its salary, bonus, overtime or hours rows.',
           create: {
             employer: z.string().trim().min(1).max(200).describe('Required on create.'),
@@ -78,7 +123,7 @@ export const incomeArea: Area = {
         }),
         recordKind({
           name: 'salary',
-          line: 'a salary level of a job from a month on (ids in get_salary_and_tax salaryHistory). On create: jobId (must exist), effectiveDate, grossAnnual and changeType.',
+          line: 'a salary level of a job from a month on (ids in get_income view summary salaryHistory). On create: jobId (must exist), effectiveDate, grossAnnual and changeType.',
           create: {
             jobId: z.string().min(1).describe(`${jobIdHelp} Required on create.`),
             effectiveDate: month12.describe("'YYYY-MM' the salary applies from. Required on create."),
@@ -87,7 +132,7 @@ export const incomeArea: Area = {
             notes: z.string().optional().describe(notesHelp),
           },
           update: {
-            id: z.string().min(1).describe('For update only: the entry\'s id (from get_salary_and_tax salaryHistory).'),
+            id: z.string().min(1).describe('For update only: the entry\'s id (from get_income view summary salaryHistory).'),
             jobId: z.string().min(1).optional().describe(`${jobIdHelp} Required on create.`),
             effectiveDate: month12.optional().describe("'YYYY-MM' the salary applies from. Required on create."),
             grossAnnual: kr.optional().describe('Gross annual salary in kr. Required on create.'),
@@ -100,7 +145,7 @@ export const incomeArea: Area = {
         }),
         recordKind({
           name: 'bonus',
-          line: 'a bonus payment (ids in get_salary_and_tax bonusesThisYear, older years in get_raw_data bonuses). On create: date, amount and type. '
+          line: 'a bonus payment (ids in get_income view summary bonusesThisYear, older years in get_income view history with year). On create: date, amount and type. '
             + 'OTP already posted for it is not taken back when it is edited down; edited up, only the extra pay posts, within the 12G room left for the year.',
           create: {
             date: isoDate.describe("Payout date 'YYYY-MM-DD'. Required on create."),
@@ -111,7 +156,7 @@ export const incomeArea: Area = {
             notes: z.string().optional().describe(notesHelp),
           },
           update: {
-            id: z.string().min(1).describe('For update only: the bonus\'s id (from get_salary_and_tax bonusesThisYear, or get_raw_data bonuses).'),
+            id: z.string().min(1).describe('For update only: the bonus\'s id (from get_income view summary bonusesThisYear, or get_income view history with year).'),
             date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'. Required on create."),
             amount: kr.optional().describe('Gross amount in kr. Required on create.'),
             type: bonusTypeEnum.optional().describe('Required on create.'),
@@ -126,7 +171,7 @@ export const incomeArea: Area = {
         }),
         recordKind({
           name: 'overtime',
-          line: 'an overtime payout, as the Salary page\'s record dialog (ids in get_salary_and_tax overtimeThisYear, older years in get_raw_data overtime). On create: date, hours and amount. OTP as for a bonus.',
+          line: 'an overtime payout, as the Salary page\'s record dialog (ids in get_income view summary overtimeThisYear, older years in get_income view history with year). On create: date, hours and amount. OTP as for a bonus.',
           create: {
             date: isoDate.describe("Payout date 'YYYY-MM-DD'. Required on create."),
             hours: overtimeHours,
@@ -136,7 +181,7 @@ export const incomeArea: Area = {
             jobId: z.string().min(1).optional().describe(`${rowJobIdHelp} Leave out for unassigned.`),
           },
           update: {
-            id: z.string().min(1).describe('For update only: the row\'s id (from get_salary_and_tax overtimeThisYear, or get_raw_data overtime).'),
+            id: z.string().min(1).describe('For update only: the row\'s id (from get_income view summary overtimeThisYear, or get_income view history with year).'),
             date: isoDate.optional().describe("Payout date 'YYYY-MM-DD'. Required on create."),
             hours: overtimeHours.optional(),
             amount: overtimeAmount.optional(),
@@ -151,7 +196,7 @@ export const incomeArea: Area = {
         }),
         recordKind({
           name: 'hours_snapshot',
-          line: 'the hours per week actually worked from a month on (the Salary page\'s "hours change"), for the real hourly pay (ids in get_salary_and_tax hoursSnapshots). On create: periodMonth and actualHoursPerWeek.',
+          line: 'the hours per week actually worked from a month on (the Salary page\'s "hours change"), for the real hourly pay (ids in get_income view summary hoursSnapshots). On create: periodMonth and actualHoursPerWeek.',
           create: {
             periodMonth: month12.describe("'YYYY-MM' the hours apply from. Required on create."),
             actualHoursPerWeek: z.number().min(0).max(168).describe('Hours actually worked per week. Required on create.'),
@@ -159,7 +204,7 @@ export const incomeArea: Area = {
             notes: z.string().max(1000).optional().describe(notesHelp),
           },
           update: {
-            id: z.string().min(1).describe('For update only: the row\'s id (from get_salary_and_tax hoursSnapshots).'),
+            id: z.string().min(1).describe('For update only: the row\'s id (from get_income view summary hoursSnapshots).'),
             periodMonth: month12.optional().describe("'YYYY-MM' the hours apply from. Required on create."),
             actualHoursPerWeek: z.number().min(0).max(168).optional().describe('Hours actually worked per week. Required on create.'),
             jobId: z.string().min(1).nullable().optional().describe(`${rowJobIdHelp} Give the job active in the row's month.`),
@@ -177,12 +222,12 @@ export const incomeArea: Area = {
       name: 'edit_payslips',
       title: 'Change payslips, the tax card and the payday',
       about: 'Change payslips and pay settings (Lønn): store one month\'s payslip (its net pay becomes that month\'s income), set the tax card (skattekort), or set the payday.',
-      purpose: 'payslips, the tax card (skattekort), the payday.',
+      purpose: 'payslips, tax card, payday',
       actions: [
         action({
           name: 'set_payslip',
           object: 'payslip',
-          line: 'store one month\'s payslip figures, as the payslip import does, replacing one already stored for the month; the net pay also becomes that month\'s income override (the real take-home). Figures are for the pay period, in kr. Stored payslips: list_payslips.',
+          line: 'store one month\'s payslip figures, as the payslip import does, replacing one already stored for the month; the net pay also becomes that month\'s income override (the real take-home). Figures are for the pay period, in kr. Stored payslips: get_income view payslips.',
           shape: {
             month: month12.describe("The pay month 'YYYY-MM'."),
             net: kr.describe('Net pay (Netto til utbetaling). Also becomes the month\'s income override.'),
@@ -206,7 +251,7 @@ export const incomeArea: Area = {
         action({
           name: 'set_tax_card',
           object: 'tax_card',
-          line: 'set the skattekort the Salary page uses for this year\'s withholding and budget income: kind "table" with table, kind "percent" with pct, or kind "none" to remove it. The current card is in get_salary_and_tax taxCard.',
+          line: 'set the skattekort the Salary page uses for this year\'s withholding and budget income: kind "table" with table, kind "percent" with pct, or kind "none" to remove it. The current card is in get_income view summary taxCard.',
           shape: {
             kind: z.enum(['table', 'percent', 'none']).describe('"table" = a tabelltrekk card, "percent" = a prosenttrekk card, "none" removes the card.'),
             table: z.string().regex(/^\s*\d{4}\s*$/).optional()
@@ -221,7 +266,7 @@ export const incomeArea: Area = {
         action({
           name: 'set_payday',
           object: 'payday',
-          line: 'set the day of the month salary is paid; it decides when the app asks for the month\'s income. The current value is in get_salary_and_tax payday.',
+          line: 'set the day of the month salary is paid; it decides when the app asks for the month\'s income. The current value is in get_income view summary payday.',
           shape: { day: z.number().int().min(0).max(31).describe('1-31, or 0 to unset it.') },
           build: (blob, input) => setPayday(blob, input),
           example: { day: 15 },

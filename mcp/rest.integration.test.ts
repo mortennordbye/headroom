@@ -84,7 +84,7 @@ async function writeOnlyThenUndo(name: string, args: Record<string, unknown>, ke
   const masked = { ...after };
   for (const k of keys) (masked as Record<string, unknown>)[k] = before[k];
   expect(masked).toEqual(before);
-  await call('undo_change', { rev: out.rev });
+  await call('undo', { action: 'undo', revision: { rev: out.rev } });
   expect(await getBlob()).toEqual(before);
   return after;
 }
@@ -121,7 +121,7 @@ describe('residences and scenarios', () => {
     const after = await writeOnlyThenUndo('edit_residences', { action: 'create', residence: { address: 'Lillegata 2', moveInDate: '2026-02-01' } }, ['residences']);
     expect(after.residences?.at(-1)).toMatchObject({ address: 'Lillegata 2', propertyType: 'selveier', dwellingType: 'leilighet', moveOutDate: null });
     await call('edit_residences', { action: 'create', residence: { address: 'Lillegata 2', moveInDate: '2026-02-01' } });
-    const read = await call<{ residences: { address: string; current: boolean }[] }>('get_residences_and_scenarios');
+    const read = await call<{ residences: { address: string; current: boolean }[] }>('get_housing', { view: 'residences' });
     expect(read.residences.map((r) => [r.address, r.current])).toEqual([['Lillegata 2', true], ['Storgata 1', false]]);
   });
 
@@ -145,11 +145,11 @@ describe('residences and scenarios', () => {
     expect(after.boligAssumptions).toMatchObject({ baseSalaryOverride: 900000, includeBonus: true });
     await call('edit_mortgage', { action: 'update_borrowing_check', borrowing_check: { baseSalaryOverride: 900000 } });
     type Read = { borrowingCheck: { stored: { baseSalaryOverride: number | null }; inUse: { baseSalary: number; creditFrames: number } } };
-    const read = await call<Read>('get_residences_and_scenarios');
+    const read = await call<Read>('get_housing', { view: 'residences' });
     expect(read.borrowingCheck.stored.baseSalaryOverride).toBe(900000);
     expect(read.borrowingCheck.inUse.baseSalary).toBe(900000);
     await call('edit_mortgage', { action: 'update_borrowing_check', borrowing_check: { baseSalaryOverride: null } });
-    expect((await call<Read>('get_residences_and_scenarios')).borrowingCheck.inUse.baseSalary).toBe(720000);
+    expect((await call<Read>('get_housing', { view: 'residences' })).borrowingCheck.inUse.baseSalary).toBe(720000);
   });
 });
 
@@ -159,7 +159,7 @@ describe('templates and bulk transaction actions', () => {
     expect(after.recurringTemplates?.at(-1)).toMatchObject({ description: 'Lunsj', amount: 120, category: 'dining' });
     await writeOnlyThenUndo('edit_transactions', { action: 'update', transaction_template: { id: 'rt1', amount: 50 } }, ['recurringTemplates']);
     await writeOnlyThenUndo('delete_record', { kind: 'transaction_template', id: 'rt1' }, ['recurringTemplates']);
-    expect((await call<{ templates: unknown[] }>('list_transaction_templates')).templates).toEqual(fullFixture().recurringTemplates);
+    expect((await call<{ templates: unknown[] }>('query_transactions', { view: 'templates' })).templates).toEqual(fullFixture().recurringTemplates);
     expect((await callRaw('edit_transactions', { action: 'create', transaction_template: { description: 'Lønn', amount: 1, category: 'income' } })).isError).toBe(true);
   });
 
@@ -174,7 +174,7 @@ describe('templates and bulk transaction actions', () => {
     expect(await rev()).toBe(r0);
   });
 
-  it('delete_record kind transaction (ids) needs confirm for more than 20 ids, and undo_change reverts it', async () => {
+  it('delete_record kind transaction (ids) needs confirm for more than 20 ids, and undo action undo reverts it', async () => {
     const before = await getBlob();
     const many = Array.from({ length: 21 }, (_, i) => ({ id: `bulk-${i}`, date: '2026-06-15', description: 'Kaffe', amount: 40, kind: 'expense' as const }));
     const seeded = { ...before, dailyTransactions: [...before.dailyTransactions, ...many] };
@@ -185,7 +185,7 @@ describe('templates and bulk transaction actions', () => {
     expect(await rev()).toBe(r0);
     const out = await call<{ rev: number }>('delete_record', { kind: 'transaction', ids, confirm: true });
     expect((await getBlob()).dailyTransactions).toEqual(before.dailyTransactions);
-    await call('undo_change', { rev: out.rev });
+    await call('undo', { action: 'undo', revision: { rev: out.rev } });
     expect((await getBlob()).dailyTransactions).toEqual(seeded.dailyTransactions);
   });
 });
@@ -201,15 +201,15 @@ describe('bank: remove an old account and disconnect', () => {
   });
   afterAll(() => rmSync(sessionPath(), { force: true }));
 
-  it('remove_account_data deletes an old account\'s rows and name, refuses a connected one, and undo reverts it', async () => {
-    const after = await writeOnlyThenUndo('remove_account_data', { key: 'old', confirm: true },
+  it('delete_record kind bank_account_data deletes an old account\'s rows and name, refuses a connected one, and undo reverts it', async () => {
+    const after = await writeOnlyThenUndo('delete_record', { kind: 'bank_account_data', key: 'old', confirm: true },
       ['dailyTransactions', 'accountLabels', 'deletedBankIds', 'deletedBankTombstones']);
     expect(after.dailyTransactions.filter((t) => t.account === 'old')).toEqual([]);
     expect(after.accountLabels).toEqual(fullFixture().accountLabels);
     expect(after.deletedBankIds).toContain('eb-cccc3333-old1');
     const r0 = await rev();
-    expect((await callRaw('remove_account_data', { key: 'cccc3333:acc1', confirm: true })).content[0].text).toMatch(/current bank connection/);
-    expect((await callRaw('remove_account_data', { key: 'old', confirm: false })).isError).toBe(true);
+    expect((await callRaw('delete_record', { kind: 'bank_account_data', key: 'cccc3333:acc1', confirm: true })).content[0].text).toMatch(/current bank connection/);
+    expect((await callRaw('delete_record', { kind: 'bank_account_data', key: 'old', confirm: false })).isError).toBe(true);
     expect(await rev()).toBe(r0);
   });
 
@@ -221,7 +221,7 @@ describe('bank: remove an old account and disconnect', () => {
     const out = await call<{ removed: number; connections: unknown[] }>('disconnect_bank', { id: 'cccc3333-test', confirm: true });
     expect(out.removed).toBe(1);
     expect(out.connections).toEqual([]);
-    expect((await call<{ connections: unknown[] }>('get_bank_status')).connections).toEqual([]);
+    expect((await call<{ connections: unknown[] }>('get_bank')).connections).toEqual([]);
     expect(await rev()).toBe(r0);
     expect(await getBlob()).toEqual(before);
     expect(existsSync(sessionPath())).toBe(true);

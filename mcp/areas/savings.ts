@@ -1,10 +1,13 @@
-// Sparing: savings goals, the monthly savings transfers and one month's
-// adjustment, the savings plan's rows, savings accounts and the buffer's
-// earmarks. Thin wrappers over mcp/mutations.ts.
+// Sparing: the emergency fund and goal progress; savings goals, the monthly
+// savings transfers and one month's adjustment, the savings plan's rows,
+// savings accounts and the buffer's earmarks. Thin wrappers over mcp/derive.ts
+// and mcp/mutations.ts.
 
 import { z } from 'zod';
 import type { ExportPayload } from '../../src/context/FinanceContext';
-import { effectiveIncome } from '../derive';
+import { getData } from '../client';
+import { effectiveIncome, savingsAndGoals } from '../derive';
+import { jsonResult } from '../util';
 import {
   GOAL_SOURCES, SAVING_DESTINATIONS, SAVING_MODES, ALLOCATION_DESTINATIONS, ALLOCATION_MODES,
   type GoalSource, type AllocationMode, type SavingsMonth,
@@ -13,7 +16,7 @@ import {
 } from '../mutations';
 import type { SavingDestinationKind, SavingMode, AllocationDestinationKind } from '../../src/context/FinanceContext';
 import { osloMonthKey } from '../../src/lib/date';
-import { action, deleteKind, fieldsOf, recordId, recordKind, type Area } from './types';
+import { action, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
 
 const kr = z.number().min(0);
 const pct = z.number().min(0).max(100);
@@ -30,7 +33,7 @@ const savingsMonth = (blob: ExportPayload): SavingsMonth => {
   return { monthKey, income: effectiveIncome(blob, monthKey) };
 };
 
-const savingsAccountIdHelp = 'from get_assets_and_debts assets.savingsAccounts';
+const savingsAccountIdHelp = 'from get_assets view summary assets.savingsAccounts';
 const savingDestinationHelp =
   `Where the money goes: "bufferAccount" (the buffer/emergency account), "portfolio" (Aksjer og fond, the fund portfolio), "bsu", or "savingsAccount" with savingsAccountId (${savingsAccountIdHelp}).`;
 const savingAccountNumberHelp =
@@ -58,7 +61,7 @@ const allocationFields = {
   destinationKind: allocationDestinationEnum
     .describe(`${savingDestinationHelp} Also "mortgage" (not for a first-time buyer) or "debt" with debtId (not a revolving debt): extra paydown. Required on create; on update a new destination replaces the old account or debt id.`),
   savingsAccountId: z.string().min(1).optional().describe('Only with destinationKind "savingsAccount".'),
-  debtId: z.string().min(1).optional().describe('Only with destinationKind "debt" (id from get_assets_and_debts debts).'),
+  debtId: z.string().min(1).optional().describe('Only with destinationKind "debt" (id from get_assets view summary debts).'),
   mode: allocationModeEnum.optional()
     .describe('"percent" (default) = a share of the savings target, "amount" = fixed kr per month taken off the top, "rest" = what the other rows leave. '
       + 'A mode change on update keeps what the row moves now: to "amount" without amount pins its current kr, to "percent" without percent takes the share that moves the same kr; a given amount or percent wins.'),
@@ -70,15 +73,34 @@ export const savingsArea: Area = {
   name: 'Sparing',
   tools: [
     {
+      kind: 'read',
+      name: 'get_savings',
+      title: 'Emergency fund and savings goals',
+      about: 'Savings (Sparing): is the emergency fund big enough, how the buffer is split, and each savings goal\'s progress and pace. Savings transfers, accounts and the savings plan rows with their ids are in get_assets view summary.',
+      purpose: 'emergency fund, goal progress',
+      views: [
+        view({
+          name: 'savings',
+          line: 'emergency-fund adequacy by two measures (total fixed and essential runway, with the monthly amounts they divide the buffer by: monthlyTotalFixed and monthlyEssential; the minMonths-targetMonths band follows the profile riskProfile and incomeStability, set with edit_settings action set_profile), the buffer recommendation, '
+            + 'the buffer split into bufferEarmarked (parts set aside for known costs, listed in bufferEarmarks with label, amount, until and active; set them with edit_savings action set_buffer_earmarks) and bufferFree, which the emergency-fund figures use, '
+            + 'and per-goal progress with pace and required monthly saving. Each goal also has its id, savingsAccountId (source savingsAccount), manualCurrent (source manual) and notes.',
+          args: {},
+          run: async () => jsonResult(savingsAndGoals((await getData()).blob)),
+          example: {},
+        }),
+      ],
+      hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    {
       kind: 'write',
       name: 'edit_savings',
       title: 'Change savings goals, transfers, the savings plan, accounts and the buffer',
       about: 'Change savings (Sparing): savings goals, the monthly savings transfers (to the buffer, funds, BSU or a savings account) and one month\'s adjustment, the savings plan (allocations), savings accounts and the buffer\'s earmarks.',
-      purpose: 'savings goals, savings transfers, a month\'s saving, the savings plan rows, savings accounts, buffer earmarks.',
+      purpose: 'goals, transfers, savings plan, accounts, buffer earmarks',
       kinds: [
         recordKind({
           name: 'goal',
-          line: 'a savings goal, as the goal dialog (ids in get_savings_and_goals). On create: name and target.',
+          line: 'a savings goal, as the goal dialog (ids in get_savings). On create: name and target.',
           create: {
             name: z.string().min(1).describe('Required on create.'),
             target: kr.describe('Target amount in kr. Required on create.'),
@@ -86,7 +108,7 @@ export const savingsArea: Area = {
             ...goalFields,
           },
           update: {
-            id: z.string().min(1).describe('For update only: the goal\'s id (from get_savings_and_goals).'),
+            id: z.string().min(1).describe('For update only: the goal\'s id (from get_savings).'),
             name: z.string().min(1).optional().describe('Required on create.'),
             target: kr.optional().describe('Target amount in kr. Required on create.'),
             source: sourceEnum.optional().describe(goalSourceHelp),
@@ -98,7 +120,7 @@ export const savingsArea: Area = {
         }),
         recordKind({
           name: 'savings_transfer',
-          line: 'a recurring monthly transfer of money that stays yours, as the Budget page\'s saving dialog (ids in get_assets_and_debts savingsTransfers). The budget counts it as saving, not spending. On create: name and destinationKind. '
+          line: 'a recurring monthly transfer of money that stays yours, as the Budget page\'s saving dialog (ids in get_assets view summary savingsTransfers). The budget counts it as saving, not spending. On create: name and destinationKind. '
             + 'A new transfer, a new destination, or paused true to false starts next month, so no month posts twice. On update a mode change keeps what it moves now.',
           create: {
             name: transferName.describe('Required on create.'),
@@ -113,7 +135,7 @@ export const savingsArea: Area = {
             accountNumber: z.string().max(40).optional().describe(savingAccountNumberHelp),
           },
           update: {
-            id: z.string().min(1).describe('For update only: the transfer\'s id (from get_assets_and_debts savingsTransfers).'),
+            id: z.string().min(1).describe('For update only: the transfer\'s id (from get_assets view summary savingsTransfers).'),
             name: transferName.optional().describe('Required on create.'),
             destinationKind: savingDestinationEnum.optional().describe(`${savingDestinationHelp} Required on create.`),
             savingsAccountId: z.string().min(1).optional().describe('Only with destinationKind "savingsAccount"; alone on update it moves a savings-account transfer to another account.'),
@@ -131,11 +153,11 @@ export const savingsArea: Area = {
         }),
         recordKind({
           name: 'savings_allocation',
-          line: 'a row of the savings plan that splits the monthly savings target across destinations (the Budget page\'s allocation panel; ids in get_assets_and_debts savingsAllocations). '
+          line: 'a row of the savings plan that splits the monthly savings target across destinations (the Budget page\'s allocation panel; ids in get_assets view summary savingsAllocations). '
             + 'A plan only: no money moves until monthly_work action create_plan_transfers. On create: destinationKind. A row that is not counted (paused, revolving debt, no mortgage) only changes its mode.',
           create: allocationFields,
           update: {
-            id: z.string().min(1).describe('For update only: the row\'s id (from get_assets_and_debts savingsAllocations).'),
+            id: z.string().min(1).describe('For update only: the row\'s id (from get_assets view summary savingsAllocations).'),
             ...allocationFields,
             destinationKind: allocationFields.destinationKind.optional(),
           },
@@ -167,7 +189,7 @@ export const savingsArea: Area = {
           name: 'set_month_override',
           object: 'month_override',
           line: 'set what the savings transfers move in one month instead of the plan (for example 0 in a tight month), or clear it with amount null. Only the current or a later month. '
-            + 'The plan\'s loan paydowns are fixed expenses and come on top. When this month\'s transfers already posted, their balances are corrected by the difference. The set months are in get_budget_summary savingsMonthAdjustments.',
+            + 'The plan\'s loan paydowns are fixed expenses and come on top. When this month\'s transfers already posted, their balances are corrected by the difference. The set months are in get_budget view summary savingsMonthAdjustments.',
           shape: {
             month: month12.describe("'YYYY-MM' (month 01-12), the current month or later."),
             amount: z.number().min(0).nullable().describe('kr the transfers move that month (rounded to whole kr); null clears the adjustment.'),
@@ -178,15 +200,15 @@ export const savingsArea: Area = {
         action({
           name: 'set_buffer_earmarks',
           object: 'buffer_earmarks',
-          line: 'replace the list of parts of the buffer account set aside for a known cost (for example holiday pay saved for next year). The money stays in the buffer and in net worth, but the emergency-fund figures in get_savings_and_goals count only the free part (bufferFree). '
-            + 'Give the whole list each time: keep an earmark by its id (get_savings_and_goals bufferEarmarks), leave id out for a new one, leave a row out to remove it; an empty list removes all.',
+          line: 'replace the list of parts of the buffer account set aside for a known cost (for example holiday pay saved for next year). The money stays in the buffer and in net worth, but the emergency-fund figures in get_savings count only the free part (bufferFree). '
+            + 'Give the whole list each time: keep an earmark by its id (get_savings bufferEarmarks), leave id out for a new one, leave a row out to remove it; an empty list removes all.',
           shape: {
             earmarks: z.array(z.strictObject({
               id: z.string().min(1).optional().describe('An existing earmark\'s id, to keep it; leave out for a new one.'),
               label: z.string().min(1).describe('What the money is for.'),
               amount: kr.describe('Amount set aside in kr.'),
               until: month12.optional().describe("'YYYY-MM': the last month it is held. After that it no longer counts."),
-              active: z.boolean().optional().describe('From the read (get_savings_and_goals bufferEarmarks); ignored.'),
+              active: z.boolean().optional().describe('From the read (get_savings bufferEarmarks); ignored.'),
             })).describe('The whole list.'),
           },
           // A row copied from the read keeps its active flag: it is derived, so it is not stored.

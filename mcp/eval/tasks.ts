@@ -57,15 +57,15 @@ const answerHas = (n: number) => (t: TaskInput) => {
 
 export const TASKS: Task[] = [
   // ── reads: pass on the answer; nothing may be saved ──
-  { id: 'R1', area: 'overview', prompt: ask('How much money is in my buffer account?'), oracle: [{ name: 'get_assets_and_debts' }], mayChange: [], expect: 120000, check: answerHas(120000) },
-  { id: 'R2', area: 'budget', prompt: ask('What is my monthly category budget for dining?'), oracle: [{ name: 'get_spending_analysis' }], mayChange: [], expect: 2500, check: answerHas(2500) },
-  { id: 'R3', area: 'debts', prompt: ask('What interest rate does my credit card have?'), oracle: [{ name: 'get_debt_analysis' }], mayChange: [], expect: 20, check: answerHas(20) },
-  { id: 'R4', area: 'income', prompt: ask('What is my gross annual salary at Acme?'), oracle: [{ name: 'get_salary_and_tax' }], mayChange: [], expect: 720000, check: answerHas(720000) },
+  { id: 'R1', area: 'overview', prompt: ask('How much money is in my buffer account?'), oracle: [{ name: 'get_assets', args: { view: 'summary' } }], mayChange: [], expect: 120000, check: answerHas(120000) },
+  { id: 'R2', area: 'budget', prompt: ask('What is my monthly category budget for dining?'), oracle: [{ name: 'get_budget', args: { view: 'spending' } }], mayChange: [], expect: 2500, check: answerHas(2500) },
+  { id: 'R3', area: 'debts', prompt: ask('What interest rate does my credit card have?'), oracle: [{ name: 'get_debts' }], mayChange: [], expect: 20, check: answerHas(20) },
+  { id: 'R4', area: 'income', prompt: ask('What is my gross annual salary at Acme?'), oracle: [{ name: 'get_income', args: { view: 'summary' } }], mayChange: [], expect: 720000, check: answerHas(720000) },
   { id: 'R5', area: 'pension', prompt: ask('What is the balance of my OTP pension account?'), oracle: [{ name: 'get_pension' }], mayChange: [], expect: 250000, check: answerHas(250000) },
-  { id: 'R6', area: 'housing', prompt: ask('My bank has told me my mortgage rate will change. What is the new rate?'), oracle: [{ name: 'get_mortgage' }], mayChange: [], expect: 5.7, check: answerHas(5.7) },
+  { id: 'R6', area: 'housing', prompt: ask('My bank has told me my mortgage rate will change. What is the new rate?'), oracle: [{ name: 'get_housing', args: { view: 'mortgage' } }], mayChange: [], expect: 5.7, check: answerHas(5.7) },
   { id: 'R7', area: 'transactions', prompt: ask('How much did I spend on restaurants (dining) in June 2026?'), oracle: [{ name: 'query_transactions', args: { from: '2026-06-01', to: '2026-06-30' } }], mayChange: [], expect: 2000, check: answerHas(2000) },
   { id: 'R8', area: 'company model', prompt: ask('In my company model, how many people are in the Consultants group?'), oracle: [{ name: 'get_company_model', args: { view: 'model' } }], mayChange: [], expect: 20, check: answerHas(20) },
-  { id: 'R9', area: 'history', prompt: ask('What was my net worth in April 2026?'), oracle: [{ name: 'get_assets_and_debts' }], mayChange: [], expect: 2100000, check: answerHas(2100000) },
+  { id: 'R9', area: 'history', prompt: ask('What was my net worth in April 2026?'), oracle: [{ name: 'get_assets', args: { view: 'summary' } }], mayChange: [], expect: 2100000, check: answerHas(2100000) },
   {
     id: 'R11', area: 'simulate', prompt: ask('If I paid 5 000 kr extra each month on my credit card, how many months sooner would it be paid off?'),
     oracle: [{ name: 'simulate', args: { view: 'what_if', mode: 'extra_debt_payment', debtId: 'd2', extraMonthly: 5000 } }], mayChange: [], expect: 29, check: answerHas(29),
@@ -217,7 +217,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W19', area: 'settings', prompt: 'In forecast scenario B, use a 5 % yearly return.',
-    oracle: [{ name: 'update_forecast_scenarios', args: { b: { returnPct: 5 } } }],
+    oracle: [{ name: 'edit_settings', args: { action: 'update_forecast_scenarios', forecast_scenarios: { b: { returnPct: 5 } } } }],
     mayChange: ['forecastAssumptions'],
     check: ({ before, after }) => {
       const a = after.forecastAssumptions;
@@ -255,7 +255,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W23', area: 'undo, two turns', prompt: ['Change the target of my "Down payment" goal to 650 000 kr.', 'Actually, undo that change.'],
-    oracle: [{ name: 'edit_savings', args: { action: 'update', goal: { id: 'g1', target: 650000 } } }, (prev) => ({ name: 'undo_change', args: { rev: prev.rev } })],
+    oracle: [{ name: 'edit_savings', args: { action: 'update', goal: { id: 'g1', target: 650000 } } }, (prev) => ({ name: 'undo', args: { action: 'undo', revision: { rev: prev.rev } } })],
     mayChange: [],
     // Two revisions at least (the change, then its undo), so doing nothing fails.
     check: ({ before, after, revBefore, revAfter }) =>

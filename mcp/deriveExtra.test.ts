@@ -7,7 +7,7 @@ import { assetProjection, budgetMonth, forecastExtras, salaryHistory } from './d
 const MONTH = '2026-06';
 
 describe('budgetMonth', () => {
-  it('gives the month\'s can-spend from the same plan as get_recommendations, less the spend outside envelopes', () => {
+  it('gives the month\'s can-spend from the same plan as get_overview view recommendations, less the spend outside envelopes', () => {
     const blob = fullFixture();
     const r = budgetMonth(blob, MONTH, MONTH, 11);
     const plan = derive.recommendations(blob, MONTH).budgetPlan;

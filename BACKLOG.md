@@ -144,7 +144,7 @@ in git and the CHANGELOG, not here.
   household formuesskatt, no loss benefit, no botid exemption). **Where**: `src/lib/secondHome.ts`.
 - **Market data, phases 2 and 3.** Listing search/compare tools, more filters, watch status, price
   history, Entur transit distance; then market stats and a wait-or-switch Forecast scenario.
-  **Unblock**: phase 1 accepted. **Where**: `mcp/tools/market.ts`, `server/market.js`,
+  **Unblock**: phase 1 accepted. **Where**: `mcp/areas/market.ts`, `server/market.js`,
   `src/pages/bolig/MarketPanel.tsx`.
 
 ## Pension
@@ -185,8 +185,8 @@ in git and the CHANGELOG, not here.
   the whole bank sync log.
   **Why deferred**: each needs its own small change.
   **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) is a check of
-  each other UI edit dialog against `mcp/tools/write.ts`, with tests. **Where**: `holdingsSummary`
-  in `mcp/derive.ts`, `mcp/tools/read.ts`, `mcp/tools/write.ts`, `src/context/FinanceContext.tsx`.
+  each other UI edit dialog against the area tools in `mcp/areas/`, with tests. **Where**: `holdingsSummary`
+  in `mcp/derive.ts`, `mcp/areas/`, `src/context/FinanceContext.tsx`.
 
 ## Tooling and infrastructure
 
