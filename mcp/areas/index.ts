@@ -20,7 +20,7 @@ const RULES = [
   'Read before you write: take ids from the area\'s read tool, never guess them. Pass each action\'s fields in its own nested object, never at the top.',
   'A write changes only the fields given and returns rev. undo_change with that rev reverts that one write (a delete too); restore_revision rolls the whole data back to a past revision (list_history lists them).',
   'Undo cannot reverse disconnect_bank, set_bank_auto_sync (a server setting) or the market imports (import_listings, import_sales; shown only when market data is on). sync_bank makes two revisions: the bank rows, then their categories.',
-  'When a read says monthlyWorkDue or questionsWaiting, call run_monthly_work and answer its questions before you change settings that decide what posts this month.',
+  'Call run_monthly_work only when the user asks for it, or when a write is refused because a monthly posting is due (the refusal says so). A due posting in a read is not a reason to run it.',
 ];
 
 export const INSTRUCTIONS = serverInstructions(AREAS, RULES);

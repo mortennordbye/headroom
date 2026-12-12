@@ -291,7 +291,7 @@ Notes on a few of them:
 - The company-model tools store `companyModel` sanitized as a whole (the default
   model when none was stored). Your group stays a delivery group: if it becomes
   support or is deleted, it moves to the first delivery group. Levers are clamped
-  to the slider range. `update_model_settings` with `applyLevers: true` is
+  to the slider range. `edit_company_model` action `update_model_settings` with `applyLevers: true` is
   "Lagre som utgangspunkt": the levers go into the groups and are set to 0.
   `targetMarginPct` (0-60, or null for the company margin before bonus) sets the
   target margin for the fair salary.

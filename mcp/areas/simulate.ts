@@ -8,6 +8,15 @@ import { errorResult, jsonResult } from '../util';
 import { companyCostLineFields, companyGroupFields, companyLeversSchema, companyMoneyFields } from './companyModel';
 import { view, type Area } from './types';
 
+/** The money settings, marked as arguments of view company. */
+const viewCompany = <T extends z.ZodType>(s: T) => s.describe(`View company: ${s.description ?? ''}`);
+const forViewCompany = {
+  resale: viewCompany(companyMoneyFields.resale),
+  depreciation: viewCompany(companyMoneyFields.depreciation),
+  financeNet: viewCompany(companyMoneyFields.financeNet),
+  payoutPct: viewCompany(companyMoneyFields.payoutPct),
+};
+
 export const simulateArea: Area = {
   name: 'Beregn',
   tools: [
@@ -22,11 +31,11 @@ export const simulateArea: Area = {
           name: 'what_if',
           line: 'mode "prepay_vs_invest": paying extra on the mortgage against investing it (after tax). mode "extra_debt_payment": months and interest saved by paying extra on one debt (needs debtId).',
           args: {
-            mode: z.enum(['prepay_vs_invest', 'extra_debt_payment']).describe('The scenario.'),
-            extraMonthly: z.number().min(0).describe('Extra kr/month to apply in the scenario.'),
-            years: z.number().min(1).optional().describe('Horizon in years for prepay_vs_invest; defaults to the saved Forecast horizon (else 15).'),
-            investReturnPct: z.number().optional().describe('Expected annual investment return %, for prepay_vs_invest; defaults to the saved Forecast return (else the app growth assumption).'),
-            debtId: z.string().optional().describe('For extra_debt_payment: the id of the debt (see get_debt_analysis).'),
+            mode: z.enum(['prepay_vs_invest', 'extra_debt_payment']).describe('The scenario. simulate view what_if needs it.'),
+            extraMonthly: z.number().min(0).describe('Extra kr/month to apply in the scenario. simulate view what_if needs it.'),
+            years: z.number().min(1).optional().describe('simulate view what_if, prepay_vs_invest: horizon in years; defaults to the saved Forecast horizon (else 15).'),
+            investReturnPct: z.number().optional().describe('simulate view what_if, prepay_vs_invest: expected annual investment return %; defaults to the saved Forecast return (else the app growth assumption).'),
+            debtId: z.string().optional().describe('simulate view what_if, extra_debt_payment: the id of the debt (see get_debt_analysis).'),
           },
           run: async ({ mode, extraMonthly, years, investReturnPct, debtId }) => {
             const { blob } = await getData();
@@ -43,18 +52,18 @@ export const simulateArea: Area = {
             + '(N = the patch\'s place in its list, from 1); they cannot be changed or removed in the same call. resale, depreciation, financeNet and payoutPct are tried as edit_company_model action update_model_settings would set them. '
             + 'Returns current, simulated and delta (simulated minus current) for the main numbers, the simulated model, and ranges for both from the quick setup\'s guesses. Save with edit_company_model and edit_company_model_rows.',
           args: {
-            levers: companyLeversSchema.optional(),
+            levers: companyLeversSchema.optional().describe('View company: lever values that replace the stored ones (clamped).'),
             groups: z.array(z.strictObject({
               id: z.string().min(1).optional().describe('An existing group id to change or remove. Omit to add a group.'),
               remove: z.boolean().optional().describe('true removes the group with this id; pass no other fields.'),
               ...companyGroupFields,
-            })).max(100).optional().describe('Role group patches, for view company.'),
+            })).max(100).optional().describe('View company: role group patches.'),
             costs: z.array(z.strictObject({
               id: z.string().min(1).optional().describe('An existing cost line id to change or remove. Omit to add a cost line.'),
               remove: z.boolean().optional().describe('true removes the cost line with this id; pass no other fields.'),
               ...companyCostLineFields,
-            })).max(100).optional().describe('Cost line patches, for view company.'),
-            ...companyMoneyFields,
+            })).max(100).optional().describe('View company: cost line patches.'),
+            ...forViewCompany,
           },
           run: async (sim) => jsonResult(derive.simulateCompany((await getData()).blob, sim)),
           example: { levers: { utilizationPp: 5, ratePct: 2 } },

@@ -18,7 +18,7 @@ const krOrNull = z.number().nullable().optional();
 const pct = z.number().gt(0).max(100);
 const year = z.number().int().min(2000).max(2100).optional().describe('The year; default this year.');
 const planId = z.string().min(1).optional()
-  .describe('A plan (id from get_companies view plans) instead of today\'s structure. A plan changes nothing in net worth.');
+  .describe('A plan (id from get_companies view plans) instead of today\'s structure. A plan changes nothing in net worth. get_companies view plans refuses it.');
 const id = (from: string) => z.string().min(1).describe(`For update only: the record's id (from ${from}).`);
 const name = z.string().min(1).max(80);
 
@@ -35,7 +35,7 @@ const companyFields = {
   dividend: z.number().min(0).nullable().optional().describe('Planned dividend from the whole company, kr (not for an ENK). Needs dividendMonth to count.'),
   dividendMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional().describe('The month the planned dividend is paid, YYYY-MM. The user\'s part, after tax, is added to that month\'s budget income.'),
   shielding: z.number().min(0).nullable().optional().describe('The user\'s skjermingsfradrag on their own shares in this company for the dividend\'s year, kr.'),
-  ownedByMePct: pct.optional().describe('The user\'s own share, %. Other owners: action set_ownership.'),
+  ownedByMePct: pct.optional().describe('The user\'s own share, %. Other owners: edit_companies action set_ownership.'),
   yearlyCost: z.number().min(0).nullable().optional().describe('What the company costs to run each year (accountant, auditor, fees), kr.'),
   planId,
 };
@@ -99,7 +99,7 @@ export const companiesArea: Area = {
           update: { id: id('get_companies view structure'), ...companyFields },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => upsertOwnedCompany(blob, input),
-          example: { create: { name: 'Demo Eiendom AS', form: 'AS', role: 'property', equity: 600000, ownedByMePct: 100 }, update: { id: 'co-1', dividend: 400000, dividendMonth: '2026-12' } },
+          example: { create: { name: 'Demo Eiendom AS', form: 'AS', role: 'property', equity: 600000, ownedByMePct: 100 }, update: { id: 'co-ops', dividend: 400000, dividendMonth: '2026-12' } },
         }),
         recordKind({
           name: 'company_owner',
@@ -127,7 +127,7 @@ export const companiesArea: Area = {
           line: 'add or change an ownership line: `owner` owns `pct` % of `company`. Refused with a reason for a loop, an ENK owner or an ENK company. Owners above 100 % in total are scaled down to 100 % in the sums.',
           shape: { owner: ownerKey, company: companyKey, pct: pct.describe('The share, % (above 0, at most 100).'), planId },
           build: (blob, input) => setCompanyOwnership(blob, input),
-          example: { owner: 'me', company: 'co-1', pct: 50 },
+          example: { owner: 'me', company: 'co-ops', pct: 50 },
         }),
       ],
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -139,7 +139,7 @@ export const companiesArea: Area = {
       line: 'a company and every ownership line to and from it.',
       keys: { id: recordId, planId },
       build: (blob, keys) => deleteOwnedCompany(blob, keys),
-      example: { id: 'co-1' },
+      example: { id: 'co-enk' },
     }),
     deleteKind({
       name: 'company_owner',
@@ -153,7 +153,7 @@ export const companiesArea: Area = {
       line: 'the ownership line `owner` → `company`.',
       keys: { owner: ownerKey, company: companyKey, planId },
       build: (blob, keys) => removeCompanyOwnership(blob, keys),
-      example: { owner: 'oo-1', company: 'co-1' },
+      example: { owner: 'oo-1', company: 'co-ops' },
     }),
     deleteKind({
       name: 'company_plan',

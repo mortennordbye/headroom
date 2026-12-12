@@ -155,7 +155,7 @@ const quickSetupShape = {
     annualRent: kr.max(1_000_000_000).optional().describe('Office rent, kr per year (officeMode "rent").'),
     tripsPerYear: z.number().min(0).max(52).optional().describe('Company trips per year.'),
     resaleSharePct: z.number().min(0).max(QUICK_RESALE_MAX_PCT).optional()
-      .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in action calibrate and the accounts check, and is ignored once the model holds the resale itself (model_settings resale with a cost); the model is unchanged.`),
+      .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in edit_company_model action calibrate and the accounts check, and is ignored once the model holds the resale itself (edit_company_model action update_model_settings, resale with a cost); the model is unchanged.`),
   }).optional().describe('Every answer is optional: a missing one keeps the stored answer (on a first setup: an industry default, your rate from the billing settings, and the parental leave already in the model).'),
   uncertain: z.array(guessKey).max(QUICK_GUESS_KEYS.length).optional()
     .describe('Answers that are a guess ("usikker"); get_company_model and simulate then give ranges and the "what matters most" list. salary ±10 %, rateAverage ±5 %, ownBillablePct and typicalBillablePct ±5 pp, realizationPct ±3 pp, office ±20 %. Omitted: the stored list.'),
@@ -166,7 +166,7 @@ const quickSetupShape = {
 
 const calibrateShape = {
   orgnr: z.string().regex(/^\d{9}$/).optional()
-    .describe('9-digit organisation number to fetch the newest accounts for (through the app, cached 24 h); stored with the fit. It names the user\'s employer: pass it only when the user gave it. Omitted: the accounts stored on the model (get_company_model model.accounts).'),
+    .describe('9-digit organisation number to fetch the newest accounts for (through the app, cached 24 h); stored with the fit. It names the user\'s employer: pass it only when the user gave it. Omitted, or no calibrate object at all: the accounts stored on the model (get_company_model model.accounts).'),
 };
 
 /** The calibration: the accounts from Brønnøysund when orgnr is given, then one write. */
@@ -202,7 +202,7 @@ export const companyModelArea: Area = {
           line: 'the model behind the page\'s Avansert mode: role groups, cost lines, hours, bonus and levers (ids for edit_company_model_rows), and its results. '
             + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; result has every line. '
             + 'vsBaseline: the change against the levers at 0. forYou: keep and keepPct (what the company keeps on you), fairGross (gross where keepPct = targetMarginPct) and ceilingGross (keep = 0), null with no solution; '
-            + 'salarySharePct, companySalarySharePct (lønnsandel); raise (employer cost of +100 000 kr gross and the bonus-pool drop). Your gross is the salary page\'s (or its override), as in view employer_cost. '
+            + 'salarySharePct, companySalarySharePct (lønnsandel); raise (employer cost of +100 000 kr gross and the bonus-pool drop). Your gross is the salary page\'s (or its override), as in get_company_model view employer_cost. '
             + 'model.self: your own share and rate where they differ from your group. quick: the quick setup (answers, uncertain, dontKnow, edited = changed by hand after it), or null. mode: the mode the page shows. '
             + 'market: SSB table 11418 for model.market.styrk (default 2512): year, median, projected (moved to the model year at 4 % a year); a median for all ages, not your own market pay; null when not loaded yet or the region is not Norway. '
             + 'model.accounts (once fetched): the newest public accounts from Brønnøysund (year, type SELSKAP or KONSERN, revenue, operatingResult, netFinance, resultBeforeTax, annualResult, equity, employees as persons, fittedAt and fitMoves after a fit). '
@@ -224,7 +224,7 @@ export const companyModelArea: Area = {
         view({
           name: 'employer_cost',
           line: 'what the user costs the employer (salary, holiday pay, employer tax, pension, overhead), break-even and target hourly rates, the billed rate\'s margin, and the fair salary at the target margin. '
-            + 'Follows the saved solve-for mode. Always the Enkel (simple) calculation; in "advanced" mode the page uses the real cost and the model\'s billable hours: view model.',
+            + 'Follows the saved solve-for mode. Always the Enkel (simple) calculation; in "advanced" mode the page uses the real cost and the model\'s billable hours: get_company_model view model.',
           args: {},
           run: async () => jsonResult(derive.employerCost((await getData()).blob)),
           example: {},
@@ -269,7 +269,7 @@ export const companyModelArea: Area = {
           name: 'calibrate',
           object: 'calibrate',
           line: 'the accounts card\'s "Gjør modellen lik regnskapet": marks salary and typicalBillablePct as uncertain, then moves those two guesses so the model gives the revenue (less quick.answers.resaleSharePct) and operating result in the public annual accounts (Brønnøysund). '
-            + 'An estimate, not a proof: two unknowns fitted to two numbers always match. Stores model.accounts.fittedAt and fitMoves; a later change of the answers or groups drops them. '
+            + 'A fitted dontKnow answer becomes uncertain. An estimate, not a proof: two unknowns fitted to two numbers always match. Stores model.accounts.fittedAt and fitMoves; a later change of the answers or groups drops them. '
             + 'Refused, nothing saved, with no quick setup, a hand-edited model, accounts not in NOK, or no solution.',
           shape: calibrateShape,
           call: calibrate,

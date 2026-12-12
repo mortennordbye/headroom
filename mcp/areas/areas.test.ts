@@ -11,6 +11,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
+import { startData } from '../golden/cases';
+import { companyContext } from '../derive';
+import { setupCompanyQuick } from '../mutations';
+import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib/companyCost';
+import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/companySetup';
 
 let blob: ExportPayload = structuredClone(fullFixture());
 vi.mock('../client', async (orig) => ({
@@ -123,12 +128,31 @@ describe('the area tools', () => {
     }
     for (const d of allDeletes(AREAS)) examples.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
     for (const [tool, args] of examples) {
-      blob = structuredClone(fullFixture());
+      blob = startData();
       const r = await call(tool, args);
       expect(r.text, `${tool} ${JSON.stringify(args)}`).not.toMatch(/Input validation error/);
     }
   });
 });
+
+/** No stored company model: the quick setup needs no confirmReplace on the untouched example. */
+function withoutModel(b: ExportPayload): ExportPayload {
+  delete b.companyModel;
+  return b;
+}
+
+/** A quick setup, then made-up public accounts the fit can meet (as in mutations.test.ts). */
+function withAccounts(b: ExportPayload): ExportPayload {
+  setupCompanyQuick(b, { uncertain: ['salary'], confirmReplace: true });
+  const truth = buildModelFromAnswers({ ...QUICK_DEFAULTS, typicalBillablePct: 80, salaryLow: 850_000, salaryHigh: 1_150_000 }, sanitizeCompanyModel(b.companyModel));
+  const r = calcCompany(truth, companyContext(b), NEUTRAL_LEVERS);
+  b.companyModel!.accounts = {
+    orgnr: '999900003', name: 'Eksempel Konsulent AS', year: 2025, type: 'SELSKAP', currency: 'NOK',
+    revenue: Math.round(r.revenue), operatingResult: Math.round(r.ebit), employees: 52, formCode: 'AS', naceCode: '62.020',
+    hasParent: false, inGroup: false, fetchedAt: '2026-11-01T10:00:00.000Z',
+  };
+  return b;
+}
 
 describe('the superRefine on the top object', () => {
   const refused = async (tool: string, args: Record<string, unknown>, why: RegExp) => {
@@ -150,7 +174,7 @@ describe('the superRefine on the top object', () => {
     await refused('edit_companies', { action: 'create', company_plan: { name: 'A' }, company_owner: { name: 'B' } }, /exactly one object/);
     await refused('edit_companies', { action: 'set_ownership', company_ownership: { owner: 'me', company: 'co-1', pct: 10 }, company_plan: { name: 'A' } }, /does not take company_plan/);
     await refused('edit_companies', { action: 'set_ownership', company_plan: { name: 'A' } }, /takes the object company_ownership/);
-    await refused('edit_company_model', { action: 'quick_setup' }, /takes the object quick_setup/);
+    await refused('edit_company_model', { action: 'calibrate', quick_setup: {} }, /does not take quick_setup/);
     await refused('edit_companies', { action: 'create' }, /exactly one object/);
   });
 
@@ -184,6 +208,21 @@ describe('the superRefine on the top object', () => {
     expect(JSON.parse(model.text)).toHaveProperty('forYou');
   });
 
+  it('an action whose object has no required field may leave it out', async () => {
+    blob = withoutModel(startData());
+    const quick = await call('edit_company_model', { action: 'quick_setup' });
+    expect(quick.isError, quick.text).toBe(false);
+    expect(blob.companyModel?.quick).toBeTruthy();
+    blob = withAccounts(startData());
+    const fit = await call('edit_company_model', { action: 'calibrate' });
+    expect(fit.isError, fit.text).toBe(false);
+    expect(blob.companyModel?.accounts?.fittedAt).toEqual(expect.any(String));
+    // Every field of model_settings is optional too: the call passes the schema, and the write refuses an empty change, as before.
+    const empty = await call('edit_company_model', { action: 'update_model_settings' });
+    expect(empty.isError).toBe(true);
+    expect(empty.text).toMatch(/^Error: no company settings provided/);
+  });
+
   it('shows the full inner schema of a nested object', () => {
     const t = listed.find((x) => x.name === 'edit_company_model_rows')!;
     const group = (t.inputSchema as { properties: Record<string, { properties?: Record<string, unknown> }> }).properties.company_group;
@@ -193,11 +232,14 @@ describe('the superRefine on the top object', () => {
 
 describe('guards stay per action', () => {
   it('only the holiday-pay change waits for the catch-up; every other company action runs', async () => {
-    const waiting = () => {
-      const b = structuredClone(fullFixture());
+    // The golden start data has the companies, owners and plan the examples name.
+    const waiting = (prepare: (b: ExportPayload) => ExportPayload = (b) => b) => {
+      const b = prepare(startData());
       b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -3);
       return b;
     };
+    // What quick_setup and calibrate need to run: an untouched model; a quick setup with accounts.
+    const PREPARE: Record<string, (b: ExportPayload) => ExportPayload> = { quick_setup: withoutModel, calibrate: withAccounts };
     const calls: [string, Record<string, unknown>][] = [];
     for (const t of AREA_TOOLS) {
       if (t.kind !== 'write') continue;
@@ -206,8 +248,9 @@ describe('guards stay per action', () => {
     }
     for (const d of allDeletes(AREAS)) calls.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
     for (const [tool, args] of calls) {
-      blob = waiting();
-      expect((await call(tool, args)).text, `${tool} ${JSON.stringify(args)}`).not.toMatch(/run_monthly_work/);
+      blob = waiting(PREPARE[String(args.action)]);
+      const r = await call(tool, args);
+      expect(r.isError, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(false);
     }
     blob = waiting();
     const r = await call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } });
@@ -251,7 +294,7 @@ describe('names of tools, views and actions in mcp/', () => {
           if (!known.has(name) || tools.has(name)) continue;
           // An action named like an old tool: fine next to its own tool, or where it is declared.
           const owners = entryOf.get(name) ?? [];
-          const declared = /name: '$/.test(line.slice(0, m.index));
+          const declared = file.startsWith(join(MCP_DIR, 'areas')) && /name: '$/.test(line.slice(0, m.index));
           if (!declared && !owners.some((t) => new RegExp(`\\b${t}\\b`).test(line))) bad.push(`${at}: ${name} is not a tool`);
         }
         for (const m of line.matchAll(/\b(view|action|kind)\b[^a-z\n]{1,4}([a-z][a-z0-9_]*)/g)) {

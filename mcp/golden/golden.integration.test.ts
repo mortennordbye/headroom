@@ -76,8 +76,9 @@ const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }
 
 /**
  * Text in results that names an old tool → what the new tools say instead
- * (e.g. 'undo_change with rev' → the new hint). Applied to the recorded and
- * the actual result before they are compared, as whole words.
+ * (e.g. 'undo_change with rev' → the new hint). Applied as whole words to the
+ * recorded result only (not to the actual one, so a new result that still names
+ * an old tool fails, and not to the case's own old tool and setup calls).
  */
 const TEXT_RENAMES: Record<string, string> = {
   setup_company_quick: 'edit_company_model action quick_setup',
@@ -507,7 +508,8 @@ describe('golden results of the MCP tools', () => {
         writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
         return;
       }
-      expect(renamed(actual)).toEqual(renamed(JSON.parse(readFileSync(file, 'utf8'))));
+      const recorded = JSON.parse(readFileSync(file, 'utf8')) as { result: unknown };
+      expect(actual).toEqual({ ...recorded, result: renamed(recorded.result) });
     }, 30_000);
   }
 });
