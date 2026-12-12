@@ -85,51 +85,96 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 
 ## Tools
 
-**Read (safe, read-only):**
+39 tools; 37 are listed until the user turns on housing market data. Each area (a
+page of the app) has one read tool (`get_<area>`, with a `view` field) and one write
+tool (`edit_<area>`, with an `action` field). Every delete goes to `delete_record`,
+so one permission rule covers all deletes. In a write tool, `create` and `update`
+take one nested object named after the record kind (`create` takes no `id`,
+`update` needs one); any other action takes its own nested object, or none. A
+write tool with one action takes its fields at the top. Each tool's description
+lists its views, actions and fields; the server instructions list the tools by
+area.
 
-| Tool | What it returns |
-| --- | --- |
-| `get_overview` | View `overview`: net worth, gross income, equity breakdown, debt-to-income, mortgage status, `monthlyWorkDue`. View `questions`: the questions the app would ask now: catch-ups (transfers or paydowns two months or more behind) and the portfolio gain review, with `monthlyWorkDue`. View `recommendations`: budget plan, savings-rate status, buffer target from the risk profile, buffer before a planned job change, glide path to safer funds for portfolio goals, history-based insights |
-| `get_budget` | View `summary`: net income vs fixed/variable, per-type fixed totals, the month's savings transfers (and any one-month adjustment), 12-month cashflow, savings-rate status, the Budget page's can-spend (`canSpend`: can spend, spent so far, left to spend, days left and left per day), each fixed expense's posting status (manual, paused, not started, posted, uncovered, due; from today's settings) and envelope (with the room a rollover envelope `carried` in), `monthlyWorkDue` (`month` optional). View `spending`: spend by category (own-account transfers netted out), month-over-month, budget-vs-actual, top insight, untracked recurring, `monthlyWorkDue` |
-| `query_transactions` | View `transactions` (default): filter by date, category, text, amount, kind; totals and per-category sums over all matches. View `templates`: the add-transaction dialog's saved templates. View `rules`: the category, label, transfer and outlay rules, each with its `type` (the keys `delete_record` kind `rule` takes) |
-| `get_savings` | Emergency-fund adequacy (two measures, band set by the risk profile), buffer recommendation, per-goal progress with the goal's account link, manual amount and notes |
-| `get_debts` | Avalanche/snowball payoff, baseline vs extra payment (months + interest saved) |
-| `get_income` | View `summary`: active jobs, gross, full tax breakdown with deductions, marginal rate, derived vs effective net monthly, payslip, restskatt estimate, Skatteetaten's forecast and import date, every job (past ones included), salary/bonus/overtime history, actual-hours rows, tax card and payday (`month` optional). View `history`: the Salary page's history for every year: base, on-call, bonus, overtime and total; change against the year before with CPI next to it; hours a week and effective hourly. With `year`: that year's months, salary rows, bonuses, overtime and hours rows. View `payslips`: every stored payslip, newest month first, with its expense refund lines (`reimbursements`, when stored) and the month's income override |
-| `get_housing` | View `home`: borrowing capacity (with manual overrides and the stored `overrides`), planned purchase, second-home scenarios and portfolio (the default). View `mortgage`: active mortgage: payment, remaining term (years + months), payoff month and timeline, LTV, paydown vs plan, yearly amortization, and the user's ownership and loan share with co-owners; `currentLoan` (account name, original amount, balance date, start month, fee) and, when transitioning, `sale` (sale and bridge-loan settings, agent cost, net proceeds, your part, bridge cost). View `residences`: every residence (newest first, `current` marks the current home), every second-home scenario with all its inputs, and the borrowing check (`stored` inputs and the figures `inUse`) |
-| `get_assets` | View `summary`: every balance with its id, equity breakdown, BSU room, wealth-tax estimate, recent snapshots, `history` (every recorded month: the recorded net worth and the snapshot's source and balances), imported holdings (as of the last import). View `projection`: the Assets page's growth projection per year: stocks, crypto, cash, home equity, debt, wealth tax and total with its bear/bull band (`years` optional, default 15). View `holdings`: the imported broker holdings: every account (type, target, positions, totals, the ASK net deposits the provider sent), transaction flows per account (deposits, withdrawals, net deposits, dividends), the holdings card's flow tiles, the import history and the figures the last import wrote |
-| `get_pension` | OTP/IPS/PKB balances (with imported PKB positions), projection to retirement, retirement income (folketrygd, AFP, OTP, IPS) gross and net, replacement rate |
-| `get_forecast` | Year-by-year net-worth projection from the saved forecast assumptions (inflation: the saved one, else the latest CPI change); any lever can be overridden for a what-if. Also the bear/bull `bands`, compare scenario B (`scenarioB`, its unset levers following A) and the FIRE figures (`fire`) |
-| `get_companies` | View `structure`: the companies the user owns (Formue → Selskaper): each company's facts and figures, its owners and the user's direct share; other owners; the summary counted in net worth and the wealth-tax base. View `dividends`: the planned dividends paid in a year through the companies: each step with its tax rule (same tax group, the 3 % rule, personal dividend tax), the user's net, what stays in each company and the tax put off by a holding. View `plans`: planned company structures: each plan's companies and its figures beside today's (companies, the user's share, wealth-tax base, yearly costs, planned dividends and their tax); plans change nothing in net worth |
-| `get_company_model` | View `model` (default): the company model behind the employer-cost page's Avansert mode (groups, cost lines, hours, bonus, levers) and its results: your own and real cost, your overhead share, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax, KPIs, and the change against the levers at 0. `forYou` has what the company keeps on you (kr and % of what you invoice), the fair salary at the target margin and the salary ceiling (keep = 0; null = no solution), your and the company's salary share of revenue (lønnsandel), what +100 000 kr gross costs and the bonus-pool drop, and the target margin (default: the company margin before bonus, 0 when that is 0 or below; `targetClampedToZero` says so). `quick` is the page's quick setup (answers, guess flags, `edited` after a hand edit of groups or costs), or null; `model.self` is your own billable share and rate where they differ from your group. `ranges` (null without a quick setup) has low, mid and high of keep, keep %, fair salary, ceiling and the company margin before bonus, from the setup's `uncertain` and `dontKnow` answers, and `drivers` ("what matters most"): the guesses sorted by how much they move the fair salary. `model.accounts` is the company's newest public annual accounts from Brønnøysund once fetched (year, SELSKAP or KONSERN, revenue, operating result, net finance, result before tax, årsresultat and equity when filed, employees as persons, and `fittedAt`/`fitMoves` after a fit). `accountsMatch` (`match`, `mismatch`, `unknown`) compares the model with them (more than 10 % of revenue apart is a mismatch), and `basis` is `accounts` when the model was fitted and still matches, else `guesses`. `money` is where the revenue goes: the revenue as one line, every krone by recipient (employees, the state, suppliers, depreciation and interest, kept, owners), the dividend per owner, the guess guide (every input with a typical band, a verdict and what a small step does to the operating result) and your pay today and at `model.salaryTarget` against what the client pays for you. View `employer_cost`: employer cost, break-even/target/billed hourly rate, margin, fair salary |
-| `simulate` | Saves nothing. `simulate` view `what_if`: `prepay_vs_invest` or `extra_debt_payment` scenarios. View `company`: lever values, group and cost-line patches (add, change or remove by id) and the money settings (`resale`, `depreciation`, `financeNet`, `payoutPct`) on the stored company model; returns current, simulated and delta, and `ranges` for the current and the simulated model |
-| `get_settings` | The settings that change a number, with the app's defaults: region and flat tax rate, the automation switch, language, display currency (USD rate, custom currency), the growth and savings assumptions, the employer-cost page's cost and billing settings and salary override, and the Forecast page's scenarios |
-| `get_bank` | Connected banks (`id`) and accounts (key, name), last sync, consent days left, re-link needed, the whole sync log the server keeps (`syncLog`, up to 20; `includeItems` adds the rows each sync added), and `autoSyncDaily` |
-| `get_history` | View `revisions`: recent saved revisions (newest first) with timestamps and sizes. View `revision` (`rev`): the full dataset as it was at a past revision. View `year_review`: annual review for a calendar year: income, tax paid, savings rate, top categories, net-worth change, the year's tax settlement from the last Skatteetaten import (`year` optional) |
-| `get_raw_data` | The full app-state blob (escape hatch) |
+Read tools never write. Each write does a rev-checked read-modify-write, returns
+the new `rev` and what changed, and `undo` action `undo` with that `rev` reverts
+it (the notes below name the few that undo cannot reverse).
 
-**Write (guarded; each does a rev-checked read-modify-write and returns a before/after diff):**
+The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 
-| Area | Tools |
-| --- | --- |
-| Budget | `edit_budget`: `create` / `update` of `fixed_expense`; `edit_budget` action `set_category_budget` (`category_budget`); `edit_budget` action `set_month_income` (`month_income`: `month`, `amount` or `clear`) |
-| Savings | `edit_savings`: `create` / `update` of `goal`, `savings_transfer`, `savings_allocation` (the savings plan's rows), `savings_account`; `edit_savings` action `set_month_override` (`month_override`); `edit_savings` action `set_buffer_earmarks` (`buffer_earmarks`) |
-| Monthly work | `monthly_work` action `run` (`run.dryRun`; the object may be left out); `monthly_work` action `answer_catch_up` (`catch_up`: `ruleId` or `all`, `choice`: `all` / `one`); `monthly_work` action `resolve_gain_review` (`gain_review`: `unrealizedGain` and `portfolio`, or `skip`); `monthly_work` action `create_plan_transfers` and `monthly_work` action `sync_plan_amounts` (the savings plan's two buttons; no object) |
-| Transactions | `edit_transactions`: `create` / `update` of `transaction`, `transaction_template` (the add-transaction dialog's templates), and actions `set_category` (`categorize`: `ids`, `category` or null), `mark_refunded` (`refund`: `ids`, `month`, `clear`); `edit_transactions` action `add_rule` (`rule`: `type` `category` / `label` / `transfer` / `outlay`) |
-| Debts | `edit_debts`: `create` / `update` of `debt` |
-| Balances | `edit_assets` action `update_balances` (`balances`: today's portfolio, gain, BSU, home value, mortgage balance, crypto, buffer); `edit_assets` action `set_history_month` (`history_month`: backfill or correct a past month) |
-| Housing | `edit_mortgage` actions `update_mortgage` (`current_mortgage`), `update_loan_check` (`loan_check`: the planned purchase loan), `set_mode` (`housing_mode`); `edit_mortgage` action `update_borrowing_check` (`borrowing_check`: the second-home panel's check); `edit_mortgage` action `set_capacity_overrides` (`capacity_overrides`); `edit_mortgage` action `update_transition` (`transition`: sale and bridge-loan costs, share of the next home); `edit_mortgage` action `set_co_owners` (`co_owners`); `edit_mortgage` action `set_bsu_used` (`bsu_used`) |
-| Salary | `edit_income`: `create` / `update` of `job` (update `endDate` ends a job), `salary`, `bonus`, `overtime`, `hours_snapshot` |
-| Payslips | `edit_payslips` action `set_payslip` (`payslip`); `edit_payslips` action `set_tax_card` (`tax_card`); `edit_payslips` action `set_payday` (`payday`) (a month's income override: `edit_budget` action `set_month_income`) |
-| Pension | `edit_pension` (its fields sit at the top: balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
-| Company model | `edit_company_model_rows` (`create` / `update` of `company_group`, `company_cost_line`), `edit_company_model` (actions `update_model_settings`, `quick_setup`, `calibrate`, and `edit_company_model` action `update_employer_cost`) |
-| Settings | `edit_settings` action `update_settings` (`settings`: region, flat tax rate, automation switch, language, display currency); `edit_settings` action `update_assumptions` (`assumptions`: growth rates, savings target, `restoreDefaults`); `edit_settings` action `update_forecast_scenarios` (`forecast_scenarios`: scenario a and b, compare); `edit_settings` action `set_ai_context` (`ai_context`); `edit_settings` action `set_profile` (`profile`); `edit_company_model` action `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`) |
-| Bank | `bank` action `sync` (as «Synkroniser nå»; the server stores the new rows, then they get categories; no object; `rev` is a new revision only when `bankRowsStored` is true, and `undo` in the result names the revs to undo); `bank` action `set_auto_sync` (`auto_sync`: `enabled`); `bank` action `rename_account` (`bank_account`: `key`, `name`; empty name clears it); `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable); `delete_record` kind `bank_account_data` (`key`, `confirm: true`; an old account's rows and name) |
-| Companies | `edit_companies`: `create` / `update` of `owned_company` (`ownedByMePct` for the user's own share; null clears a figure), `company_owner`, `company_plan` (a copy of today's structure; `planId` on the other objects changes a plan), and action `set_ownership` (refused for a loop or an ENK, with the reason) |
-| Deletes | `delete_record` (keys per record kind: `fixed_expense`, `transaction` (`id`, or `ids` with `confirm: true` for more than 20), `rule` (`type` and `id`), `transaction_template`, `goal`, `savings_transfer`, `savings_allocation`, `savings_account`, `debt`, `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` (`month`), `residence`, `second_home_scenario`, `history_month` (`month`), `all_history` (`confirm: true`), `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`, `bank_account_data` (`key`, `confirm: true`); `planId` for the three company kinds that take it) |
-| Holdings | `import_data` action `holdings` (`holdings`: Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
-| Skatteetaten | `import_data` action `skatteetaten` (`skatteetaten`: the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
-| Residences | `edit_residences`: `create` / `update` of `residence`, `second_home_scenario` |
-| Undo | `undo` action `undo` (`revision`: `rev`, reverts one write); `undo` action `restore` (`revision`: `rev`, the whole dataset back to that revision) |
+<!-- BEGIN tools: made by npx tsx mcp/areas/readme.ts, do not edit -->
+| Area | Tool | Kind | Covers | Views or actions | Delete kinds |
+| --- | --- | --- | --- | --- | --- |
+| Oversikt | `get_overview` | read | net worth at a glance, open questions, recommendations | `overview` (default), `questions`, `recommendations` |  |
+| Månedlig arbeid | `monthly_work` | write | run the month, answer its questions, savings plan buttons | `run` (`run`); `answer_catch_up` (`catch_up`); `resolve_gain_review` (`gain_review`); `create_plan_transfers`; `sync_plan_amounts` |  |
+| Budsjett | `get_budget` | read | a month's plan, can-spend, cash flow, spending | `summary`, `spending` |  |
+| Budsjett | `edit_budget` | write | fixed expenses, category budgets, a month's income | `create`, `update` of `fixed_expense`; `set_category_budget` (`category_budget`); `set_month_income` (`month_income`) | `fixed_expense` |
+| Transaksjoner | `query_transactions` | read | search transactions, templates, rules | `transactions` (default), `templates`, `rules` |  |
+| Transaksjoner | `edit_transactions` | write | transactions, categories, refunds, rules, templates | `create`, `update` of `transaction`, `transaction_template`; `set_category` (`categorize`); `mark_refunded` (`refund`); `add_rule` (`rule`) | `transaction`, `rule`, `transaction_template` |
+| Sparing | `get_savings` | read | emergency fund, goal progress | one view |  |
+| Sparing | `edit_savings` | write | goals, transfers, savings plan, accounts, buffer earmarks | `create`, `update` of `goal`, `savings_transfer`, `savings_allocation`, `savings_account`; `set_month_override` (`month_override`); `set_buffer_earmarks` (`buffer_earmarks`) | `goal`, `savings_transfer`, `savings_allocation`, `savings_account` |
+| Gjeld | `get_debts` | read | debts, payoff plan | one view |  |
+| Gjeld | `edit_debts` | write | debts other than the mortgage | `create`, `update` of `debt` | `debt` |
+| Lønn | `get_income` | read | salary, tax, history, payslips | `summary`, `history`, `payslips` |  |
+| Lønn | `edit_income` | write | jobs, salary, bonus, overtime, hours | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot` | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot` |
+| Lønn | `edit_payslips` | write | payslips, tax card, payday | `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `payslip` |
+| Bolig | `get_housing` | read | mortgage, borrowing capacity, residences | `mortgage`, `home` (default), `residences` |  |
+| Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
+| Bolig | `edit_residences` | write | residences, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario` | `residence`, `second_home_scenario` |
+| Formue | `get_assets` | read | balances with ids, history, projection, holdings | `summary`, `projection`, `holdings` |  |
+| Formue | `edit_assets` | write | today's balances, past months | `update_balances` (`balances`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
+| Pensjon | `get_pension` | read | pension estimate | one view |  |
+| Pensjon | `edit_pension` | write, one action | pension settings | none: its fields sit at the top |  |
+| Prognose | `get_forecast` | read | net-worth forecast | one view |  |
+| Selskaper | `get_companies` | read | structure, dividends, plans | `structure`, `dividends`, `plans` |  |
+| Selskaper | `edit_companies` | write | companies, owners, ownership, plans | `create`, `update` of `owned_company`, `company_owner`, `company_plan`; `set_ownership` (`company_ownership`) | `owned_company`, `company_owner`, `company_ownership`, `company_plan` |
+| Selskapsmodell | `get_company_model` | read | company model, employer cost | `model` (default), `employer_cost` |  |
+| Selskapsmodell | `edit_company_model` | write | model settings, employer cost, quick setup, calibration | `update_model_settings` (`model_settings`); `update_employer_cost` (`employer_cost`); `quick_setup` (`quick_setup`); `calibrate` (`calibrate`) |  |
+| Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines | `create`, `update` of `company_group`, `company_cost_line` | `company_group`, `company_cost_line` |
+| Beregn | `simulate` | read | what-if for mortgage, debt and company; saves nothing | `what_if`, `company` |  |
+| Innstillinger | `get_settings` | read | settings | one view |  |
+| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`) |  |
+| Bank | `get_bank` | read | banks, accounts, sync log | one view |  |
+| Bank | `bank` | write | sync now, daily sync, account names | `sync`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
+| Bank | `disconnect_bank` | write, one action | forget a bank connection | none: its fields sit at the top |  |
+| Import | `import_data` | write | Nordnet and Skatteetaten files | `holdings` (`holdings`); `skatteetaten` (`skatteetaten`) |  |
+| Historikk | `get_history` | read | revisions, a past revision, year review | `revisions`, `revision`, `year_review` |  |
+| Historikk | `undo` | write | undo a change, restore a revision | `undo` (`revision`); `restore` (`revision`) |  |
+| Rådata | `get_raw_data` | read | all stored data, the escape hatch | one view |  |
+| Markedsdata (if its tools are shown) | `get_home_valuation` | read, off by default | home value | one view |  |
+| Markedsdata (if its tools are shown) | `import_market_data` | write, off by default | homes for sale, sold homes | `listings` (`listings`); `sales` (`sales`) |  |
+| Every area | `delete_record` | write | delete one record of any kind | `kind`, with the keys below | all |
+
+`delete_record` kinds (`?` = optional key):
+
+| Kind | Keys | What it deletes |
+| --- | --- | --- |
+| `fixed_expense` | `id` | a recurring budget line; a loan link's stamp stays in assets.departedPaydowns. |
+| `transaction` | `id?`, `ids?`, `confirm?` | one transaction by id, or many by ids (at most 1000; every id must exist, or nothing changes; more than 20 need confirm: true after the user agreed). A bank-imported row is remembered as deleted, so a sync does not bring it back. |
+| `rule` | `type`, `id` | a category, label, transfer or outlay rule: type and id (from query_transactions view rules). |
+| `transaction_template` | `id` | a saved template of the add-transaction dialog. |
+| `goal` | `id` | a savings goal. |
+| `savings_transfer` | `id` | a savings transfer; balances it already moved stay. |
+| `savings_allocation` | `id` | a savings-plan row; transfers already made from it stay. |
+| `savings_account` | `id` | a savings account. |
+| `debt` | `id` | a debt that is not the mortgage. |
+| `job` | `id` | a job with its salary, bonus, overtime and hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job's pay. To record that you left a job, use edit_income update with its endDate instead. |
+| `salary` | `id` | a salary entry. |
+| `bonus` | `id` | a bonus; OTP already posted for it stays, and the same row typed in again takes over what was posted for it. |
+| `overtime` | `id` | an overtime row; OTP as for a bonus. |
+| `hours_snapshot` | `id` | an hours row. |
+| `payslip` | `month` | one month's stored payslip; the month's income override stays (edit_budget action set_month_income with clear: true removes it). |
+| `residence` | `id` | a home in the residence history. |
+| `second_home_scenario` | `id` | a second-home scenario. |
+| `history_month` | `month` | one past month entered by hand (source "manual"); a month the app recorded is corrected with edit_assets action set_history_month instead. |
+| `all_history` | `confirm` | every recorded month (balances and net-worth figures, auto and by hand) except this month; only when the user asks to start the history over. |
+| `owned_company` | `id`, `planId?` | a company and every ownership line to and from it. |
+| `company_owner` | `id`, `planId?` | an other owner and the shares they hold. |
+| `company_ownership` | `owner`, `company`, `planId?` | the ownership line `owner` → `company`. |
+| `company_plan` | `id` | a plan; today's structure does not change. |
+| `company_group` | `id` | a role group; if it was your group, your group moves to the first delivery group. |
+| `company_cost_line` | `id` | a cost line of the company model. |
+| `bank_account_data` | `key`, `confirm` | Settings › bank, «Slett kontoens data»: every transaction of an account no longer in a bank connection (key = the rows' account; get_bank lists the connected ones, which are refused), and the account's name. Bank rows are remembered as deleted, so a sync does not bring them back. Needs confirm: true after the user agreed. |
+<!-- END tools -->
 
 Notes on a few of them:
 
@@ -420,7 +465,164 @@ endpoints (`/api/history`, `/api/history/:rev`, `/api/history/:rev/restore`,
 routes require an `X-Headroom-Source` header, so a cross-site form can't trigger
 them when auth is off.
 
+## Old tool names
+
+Before the area tools, the server had 140 tools, one for each read, add, update
+and delete. They are gone, with no aliases. If you have prompts, notes or
+permission rules with the old names, this table gives the call that does the
+same now.
+
+<!-- BEGIN old-tools: made by npx tsx mcp/areas/readme.ts, do not edit -->
+| Old tool | Now |
+| --- | --- |
+| `add_bonus` | `edit_income` action `create` (`bonus`) |
+| `add_fixed_expense` | `edit_budget` action `create` (`fixed_expense`) |
+| `add_goal` | `edit_savings` action `create` (`goal`) |
+| `add_hours_snapshot` | `edit_income` action `create` (`hours_snapshot`) |
+| `add_job` | `edit_income` action `create` (`job`) |
+| `add_overtime` | `edit_income` action `create` (`overtime`) |
+| `add_residence` | `edit_residences` action `create` (`residence`) |
+| `add_rule` | `edit_transactions` action `add_rule` (`rule`) |
+| `add_salary` | `edit_income` action `create` (`salary`) |
+| `add_savings_allocation` | `edit_savings` action `create` (`savings_allocation`) |
+| `add_savings_transfer` | `edit_savings` action `create` (`savings_transfer`) |
+| `add_second_home_scenario` | `edit_residences` action `create` (`second_home_scenario`) |
+| `add_transaction` | `edit_transactions` action `create` (`transaction`) |
+| `add_transaction_template` | `edit_transactions` action `create` (`transaction_template`) |
+| `answer_catch_up` | `monthly_work` action `answer_catch_up` (`catch_up`) |
+| `calibrate_company_from_accounts` | `edit_company_model` action `calibrate` (`calibrate`) |
+| `clear_history` | `delete_record` kind `all_history` (`confirm`) |
+| `create_plan_transfers` | `monthly_work` action `create_plan_transfers` |
+| `delete_bonus` | `delete_record` kind `bonus` (`id`) |
+| `delete_company_cost_line` | `delete_record` kind `company_cost_line` (`id`) |
+| `delete_company_group` | `delete_record` kind `company_group` (`id`) |
+| `delete_company_owner` | `delete_record` kind `company_owner` (`id`, `planId`) |
+| `delete_company_plan` | `delete_record` kind `company_plan` (`id`) |
+| `delete_debt` | `delete_record` kind `debt` (`id`) |
+| `delete_fixed_expense` | `delete_record` kind `fixed_expense` (`id`) |
+| `delete_goal` | `delete_record` kind `goal` (`id`) |
+| `delete_history_month` | `delete_record` kind `history_month` (`month`) |
+| `delete_hours_snapshot` | `delete_record` kind `hours_snapshot` (`id`) |
+| `delete_job` | `delete_record` kind `job` (`id`) |
+| `delete_overtime` | `delete_record` kind `overtime` (`id`) |
+| `delete_owned_company` | `delete_record` kind `owned_company` (`id`, `planId`) |
+| `delete_payslip` | `delete_record` kind `payslip` (`month`) |
+| `delete_residence` | `delete_record` kind `residence` (`id`) |
+| `delete_rule` | `delete_record` kind `rule` (`type`, `id`) |
+| `delete_salary` | `delete_record` kind `salary` (`id`) |
+| `delete_savings_account` | `delete_record` kind `savings_account` (`id`) |
+| `delete_savings_allocation` | `delete_record` kind `savings_allocation` (`id`) |
+| `delete_savings_transfer` | `delete_record` kind `savings_transfer` (`id`) |
+| `delete_second_home_scenario` | `delete_record` kind `second_home_scenario` (`id`) |
+| `delete_transaction` | `delete_record` kind `transaction` (`id`) |
+| `delete_transaction_template` | `delete_record` kind `transaction_template` (`id`) |
+| `delete_transactions` | `delete_record` kind `transaction` (`ids`) |
+| `disconnect_bank` | `disconnect_bank` |
+| `get_asset_projection` | `get_assets` view `projection` |
+| `get_assets_and_debts` | `get_assets` view `summary` |
+| `get_bank_status` | `get_bank` |
+| `get_budget_summary` | `get_budget` view `summary` |
+| `get_company_dividends` | `get_companies` view `dividends` |
+| `get_company_model` | `get_company_model` view `model` |
+| `get_company_plans` | `get_companies` view `plans` |
+| `get_debt_analysis` | `get_debts` |
+| `get_employer_cost` | `get_company_model` view `employer_cost` |
+| `get_forecast` | `get_forecast` |
+| `get_history_revision` | `get_history` view `revision` |
+| `get_holdings` | `get_assets` view `holdings` |
+| `get_home_valuation` | `get_home_valuation` |
+| `get_housing` | `get_housing` view `home` |
+| `get_mortgage` | `get_housing` view `mortgage` |
+| `get_overview` | `get_overview` view `overview` |
+| `get_owned_companies` | `get_companies` view `structure` |
+| `get_pending_questions` | `get_overview` view `questions` |
+| `get_pension` | `get_pension` |
+| `get_raw_data` | `get_raw_data` |
+| `get_recommendations` | `get_overview` view `recommendations` |
+| `get_residences_and_scenarios` | `get_housing` view `residences` |
+| `get_salary_and_tax` | `get_income` view `summary` |
+| `get_salary_history` | `get_income` view `history` |
+| `get_savings_and_goals` | `get_savings` |
+| `get_settings` | `get_settings` |
+| `get_spending_analysis` | `get_budget` view `spending` |
+| `get_year_review` | `get_history` view `year_review` |
+| `import_holdings` | `import_data` action `holdings` (`holdings`) |
+| `import_listings` | `import_market_data` action `listings` (`listings`) |
+| `import_sales` | `import_market_data` action `sales` (`sales`) |
+| `import_skatteetaten` | `import_data` action `skatteetaten` (`skatteetaten`) |
+| `list_history` | `get_history` view `revisions` |
+| `list_payslips` | `get_income` view `payslips` |
+| `list_transaction_templates` | `query_transactions` view `templates` |
+| `mark_outlays_refunded` | `edit_transactions` action `mark_refunded` (`refund`) |
+| `query_transactions` | `query_transactions` view `transactions` |
+| `remove_account_data` | `delete_record` kind `bank_account_data` (`key`, `confirm`) |
+| `remove_company_ownership` | `delete_record` kind `company_ownership` (`owner`, `company`, `planId`) |
+| `rename_bank_account` | `bank` action `rename_account` (`bank_account`) |
+| `resolve_gain_review` | `monthly_work` action `resolve_gain_review` (`gain_review`) |
+| `restore_revision` | `undo` action `restore` (`revision`) |
+| `run_monthly_work` | `monthly_work` action `run` (`run`) |
+| `set_ai_context` | `edit_settings` action `set_ai_context` (`ai_context`) |
+| `set_bank_auto_sync` | `bank` action `set_auto_sync` (`auto_sync`) |
+| `set_bsu_used` | `edit_mortgage` action `set_bsu_used` (`bsu_used`) |
+| `set_buffer_earmarks` | `edit_savings` action `set_buffer_earmarks` (`buffer_earmarks`) |
+| `set_capacity_overrides` | `edit_mortgage` action `set_capacity_overrides` (`capacity_overrides`) |
+| `set_category_budget` | `edit_budget` action `set_category_budget` (`category_budget`) |
+| `set_co_owners` | `edit_mortgage` action `set_co_owners` (`co_owners`) |
+| `set_company_ownership` | `edit_companies` action `set_ownership` (`company_ownership`) |
+| `set_history_month` | `edit_assets` action `set_history_month` (`history_month`) |
+| `set_housing_mode` | `edit_mortgage` action `set_mode` (`housing_mode`) |
+| `set_monthly_income` | `edit_budget` action `set_month_income` (`month_income`) |
+| `set_payday` | `edit_payslips` action `set_payday` (`payday`) |
+| `set_payslip` | `edit_payslips` action `set_payslip` (`payslip`) |
+| `set_profile` | `edit_settings` action `set_profile` (`profile`) |
+| `set_savings_month_override` | `edit_savings` action `set_month_override` (`month_override`) |
+| `set_tax_card` | `edit_payslips` action `set_tax_card` (`tax_card`) |
+| `set_transactions_category` | `edit_transactions` action `set_category` (`categorize`) |
+| `setup_company_quick` | `edit_company_model` action `quick_setup` (`quick_setup`) |
+| `simulate_company` | `simulate` view `company` |
+| `sync_bank` | `bank` action `sync` |
+| `sync_plan_amounts` | `monthly_work` action `sync_plan_amounts` |
+| `undo_change` | `undo` action `undo` (`revision`) |
+| `update_asset` | `edit_assets` action `update_balances` (`balances`) |
+| `update_assumptions` | `edit_settings` action `update_assumptions` (`assumptions`) |
+| `update_bonus` | `edit_income` action `update` (`bonus`) |
+| `update_borrowing_check` | `edit_mortgage` action `update_borrowing_check` (`borrowing_check`) |
+| `update_company_settings` | `edit_company_model` action `update_model_settings` (`model_settings`) |
+| `update_current_mortgage` | `edit_mortgage` action `update_mortgage` (`current_mortgage`) |
+| `update_employer_cost` | `edit_company_model` action `update_employer_cost` (`employer_cost`) |
+| `update_fixed_expense` | `edit_budget` action `update` (`fixed_expense`) |
+| `update_forecast_scenarios` | `edit_settings` action `update_forecast_scenarios` (`forecast_scenarios`) |
+| `update_goal` | `edit_savings` action `update` (`goal`) |
+| `update_hours_snapshot` | `edit_income` action `update` (`hours_snapshot`) |
+| `update_job` | `edit_income` action `update` (`job`) |
+| `update_loan` | `edit_mortgage` action `update_loan_check` (`loan_check`) |
+| `update_overtime` | `edit_income` action `update` (`overtime`) |
+| `update_pension` | `edit_pension` |
+| `update_residence` | `edit_residences` action `update` (`residence`) |
+| `update_salary` | `edit_income` action `update` (`salary`) |
+| `update_savings_allocation` | `edit_savings` action `update` (`savings_allocation`) |
+| `update_savings_transfer` | `edit_savings` action `update` (`savings_transfer`) |
+| `update_second_home_scenario` | `edit_residences` action `update` (`second_home_scenario`) |
+| `update_settings` | `edit_settings` action `update_settings` (`settings`) |
+| `update_transaction` | `edit_transactions` action `update` (`transaction`) |
+| `update_transaction_template` | `edit_transactions` action `update` (`transaction_template`) |
+| `update_transition` | `edit_mortgage` action `update_transition` (`transition`) |
+| `upsert_company_cost_line` | `edit_company_model_rows` action `create` or `update` (`company_cost_line`) |
+| `upsert_company_group` | `edit_company_model_rows` action `create` or `update` (`company_group`) |
+| `upsert_company_owner` | `edit_companies` action `create` or `update` (`company_owner`) |
+| `upsert_company_plan` | `edit_companies` action `create` or `update` (`company_plan`) |
+| `upsert_debt` | `edit_debts` action `create` or `update` (`debt`) |
+| `upsert_owned_company` | `edit_companies` action `create` or `update` (`owned_company`) |
+| `upsert_savings_account` | `edit_savings` action `create` or `update` (`savings_account`) |
+| `what_if` | `simulate` view `what_if` |
+<!-- END old-tools -->
+
 ## Tests
 
 `npx vitest run mcp/tools.test.ts` — pure-derivation tests plus a live round-trip
 against a **throwaway** server (`DATA_DIR=$(mktemp -d)`), never your real data.
+
+The tool tables above are made from the area files and `mcp/areas/mapping.json`.
+After a change to an area file, `npx tsx mcp/areas/readme.ts` writes them again;
+`mcp/areas/readme.test.ts` fails while they are out of date. How to add or change a
+tool: `.claude/skills/headroom-mcp-tools/SKILL.md`.

@@ -25,8 +25,13 @@ data/eb-config.json
 # Database backups (make backup) — contain real financial data
 backups/
 
-# Local IDE / Claude Code settings
-.claude/
+# Local IDE / Claude Code settings. Only the MCP tools skill is tracked.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/headroom-mcp-tools/
+# A .claude folder below the root stays ignored as a whole.
+*/**/.claude/
 
 # Environment files
 .env
