@@ -42,6 +42,7 @@ import ChartTooltip from '../components/ChartTooltip';
 import { CHART } from '../lib/chartColors';
 import { netWorthSeriesFrom } from '../lib/netWorth';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
+import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
 import { readCompaniesSummary } from '../lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
@@ -238,6 +239,8 @@ const DashboardPage: React.FC = () => {
   const projectionStart = { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies };
   const myValue = myHouseValue(assets);
   const ownShare = ownershipShares(assets).own;
+  // The wealth-tax year, read at render and kept in the projection's deps.
+  const taxYear = taxYearNow();
   // The home's mortgage amortises from today over its term as of the balance
   // date (a first buyer's Assets debt has term 0: held flat). Same inputs as the
   // Forecast and Assets pages, via `currentMortgage`.
@@ -338,10 +341,10 @@ const DashboardPage: React.FC = () => {
   const projection15y = useMemo(() => {
     const debtByYear = calcDebtBalanceByYear(withLinkedPayments(debts, fixedExpenses, savingsAllocations), 15, currentMonthKey());
     const mortgageByYear = calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra);
-    const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare });
+    const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare, year: taxYear });
     return withTotalBand(run(projectionRates), projectionRates, BAND_DELTA_PP, run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region]);
+  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region, taxYear]);
 
   const projectionEndYear = projection15y[projection15y.length - 1]?.year;
   const projectionEndValue = projection15y[projection15y.length - 1]?.total ?? 0;

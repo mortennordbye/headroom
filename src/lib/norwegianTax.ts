@@ -11,8 +11,8 @@
  * "good-enough" estimate for take-home calculations, not a tax return.
  *
  * All year-specific constants live in the `TAX_PARAMS` table below so a new tax
- * year is a single-place update and staleness is visible. `TAX_YEAR` selects the
- * active set and is exported for display in the UI.
+ * year is a single-place update and staleness is visible. `taxYearNow()` selects
+ * the active set from the clock on each call, and is used for display in the UI.
  */
 
 export interface TaxParams {
@@ -71,18 +71,47 @@ export const TAX_PARAMS: Record<number, TaxParams> = {
     ],
     dividendUpwardFactor: 1.72,
   },
+  // Regjeringen, Skattesatser 2027: the 2027 rates after the budget agreement
+  // (https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/skattesatser-2027/id3173438/).
+  // Stortinget votes on the 2027 tax decisions in mid-December 2026, which may
+  // still change them. The wage figures match Skatteetaten's 2027 trekkrutine
+  // (TREKK_PARAMS[2027] in forskuddstrekk.ts).
+  2027: {
+    skattAlminneligRate: 0.22,
+    trygdeavgiftRate: 0.075,
+    trygdeavgiftLowerLimit: 99_650,
+    minstefradragRate: 0.46,
+    minstefradragMax: 99_550,
+    personfradrag: 121_155,
+    trinnskatt: [
+      { from: 0,          rate: 0      },
+      { from: 235_150,    rate: 0.017  },
+      { from: 331_050,    rate: 0.040  },
+      { from: 754_050,    rate: 0.137  },
+      { from: 1_019_300,  rate: 0.169  },
+      { from: 1_525_900,  rate: 0.179  },
+    ],
+    dividendUpwardFactor: 1.72,
+  },
 };
 
-/**
- * Active tax year: the newest `TAX_PARAMS` year that has started. Derived from
- * the clock so adding next year's entry activates it on Jan 1, and a missed
- * update falls back to the latest known year instead of a missing table.
- */
-export const TAX_YEAR = Math.max(
-  ...Object.keys(TAX_PARAMS).map(Number).filter((y) => y <= new Date().getFullYear()),
-);
+/** The newest year at or before `year` that has an entry in `table`, else the oldest. */
+export function knownYear(table: Record<number, unknown>, year: number): number {
+  const years = Object.keys(table).map(Number).sort((a, b) => a - b);
+  const past = years.filter((y) => y <= year);
+  return past.length > 0 ? past[past.length - 1] : years[0];
+}
 
-const PARAMS = TAX_PARAMS[TAX_YEAR];
+/**
+ * Active tax year: the newest `TAX_PARAMS` year that has started. Read from the
+ * clock on each call, so a tab or a server that runs over New Year moves to the
+ * new year's figures, and a missed update falls back to the latest known year.
+ */
+export function taxYearNow(): number {
+  return knownYear(TAX_PARAMS, new Date().getFullYear());
+}
+
+const taxParams = (year: number): TaxParams => TAX_PARAMS[knownYear(TAX_PARAMS, year)];
 
 export const IPS_MAX_DEDUCTION = 15_000;
 
@@ -90,7 +119,9 @@ export const IPS_MAX_DEDUCTION = 15_000;
 // choice — interest lowers alminnelig inntekt, taxed back at the flat 22% rate —
 // so it is the single source of truth for the Bolig page's "skattefradrag" line
 // (previously an editable copy duplicated on both the loan and homeowner forms).
-export const RENTEFRADRAG_RATE_PCT = PARAMS.skattAlminneligRate * 100;
+export function rentefradragRatePct(year: number = taxYearNow()): number {
+  return taxParams(year).skattAlminneligRate * 100;
+}
 
 // In the opptrapping band just above the lower limit, trygdeavgift is capped at
 // 25% of income exceeding the limit — a statutory rate that phases the avgift in
@@ -136,8 +167,10 @@ export function calcTaxByRegion(
   ipsContribution: number = 0,
   interestDeduction: number = 0,
   bsuTaxCredit: number = 0,
+  /** The tax year; pass the year of the month being computed. */
+  year: number = taxYearNow(),
 ): NorwegianTaxBreakdown {
-  if (region === 'no') return calcNorwegianTax(grossAnnual, ipsContribution, TAX_YEAR, interestDeduction, bsuTaxCredit);
+  if (region === 'no') return calcNorwegianTax(grossAnnual, ipsContribution, year, interestDeduction, bsuTaxCredit);
   const gross = Math.max(0, grossAnnual);
   const rate = Math.min(100, Math.max(0, customRatePct)) / 100;
   // Approximate: IPS + interest deductions also lower taxable income in generic mode at the flat rate.
@@ -171,7 +204,7 @@ export function calcTaxByRegion(
 export function calcMarginalTaxRate(
   grossAnnual: number,
   ipsContribution: number = 0,
-  year: number = TAX_YEAR,
+  year: number = taxYearNow(),
   interestDeduction: number = 0,
 ): number {
   const gross = Math.max(0, grossAnnual);
@@ -184,11 +217,11 @@ export function calcMarginalTaxRate(
 export function calcNorwegianTax(
   grossAnnual: number,
   ipsContribution: number = 0,
-  year: number = TAX_YEAR,
+  year: number = taxYearNow(),
   interestDeduction: number = 0,
   bsuTaxCredit: number = 0,
 ): NorwegianTaxBreakdown {
-  const P = TAX_PARAMS[year] ?? PARAMS;
+  const P = taxParams(year);
   const gross = Math.max(0, grossAnnual);
   const ipsDeduction = Math.min(Math.max(0, ipsContribution), IPS_MAX_DEDUCTION);
   // Mortgage/loan interest (rentefradrag) reduces alminnelig inntekt, taxed back
@@ -276,6 +309,17 @@ export const PENSION_TAX_PARAMS: Record<number, PensionTaxParams> = {
     skattefradragT2From: 437_100,
     skattefradragT2Rate: 0.060,
   },
+  // Regjeringen, Skattesatser 2027 (after the budget agreement; see TAX_PARAMS[2027]).
+  2027: {
+    minstefradragRate: 0.40,
+    minstefradragMax: 77_950,
+    trygdeavgiftRate: 0.051,
+    skattefradragMax: 40_750,
+    skattefradragT1From: 306_250,
+    skattefradragT1Rate: 0.191,
+    skattefradragT2From: 457_550,
+    skattefradragT2Rate: 0.060,
+  },
 };
 
 /** Skattefradrag for pensjonsinntekt: max, reduced in two tiers, floored at 0. */
@@ -297,10 +341,10 @@ function pensionTaxCredit(gross: number, PP: PensionTaxParams): number {
  */
 export function calcPensionIncomeTax(
   grossPensionAnnual: number,
-  year: number = TAX_YEAR,
+  year: number = taxYearNow(),
 ): NorwegianTaxBreakdown {
-  const P = TAX_PARAMS[year] ?? PARAMS;
-  const PP = PENSION_TAX_PARAMS[year] ?? PENSION_TAX_PARAMS[TAX_YEAR] ?? PENSION_TAX_PARAMS[2026];
+  const P = taxParams(year);
+  const PP = PENSION_TAX_PARAMS[knownYear(PENSION_TAX_PARAMS, year)];
   const gross = Math.max(0, grossPensionAnnual);
 
   const minstefradrag = Math.min(gross * PP.minstefradragRate, PP.minstefradragMax);
@@ -386,10 +430,26 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeHighRate: 0.70,
     sharesRate: 0.80,
   },
+  // Regjeringen, Skattesatser 2027 (after the budget agreement; see TAX_PARAMS[2027]):
+  // innslagspunkt 1 990 000 kr (kommune 0.35 % + stat 0.65 %), stat trinn 2 from
+  // 21.5 mill. kr (0.75 %); primary home 25 % up to 14 mill. kr, 70 % above.
+  2027: {
+    bunnfradrag: 1_990_000,
+    brackets: [
+      { from: 1_990_000, rate: 0.010 },
+      { from: 21_500_000, rate: 0.011 },
+    ],
+    primaryHomeRate: 0.25,
+    primaryHomeHighThreshold: 14_000_000,
+    primaryHomeHighRate: 0.70,
+    sharesRate: 0.80,
+  },
 };
 
-/** The active year's wealth-tax figures (falls back to 2025 if the year has none). */
-export const WEALTH_PARAMS = WEALTH_TAX_PARAMS[TAX_YEAR] ?? WEALTH_TAX_PARAMS[2025];
+/** A year's wealth-tax figures: the newest year at or before it (default: the active year). */
+export function wealthTaxParams(year: number = taxYearNow()): WealthTaxParams {
+  return WEALTH_TAX_PARAMS[knownYear(WEALTH_TAX_PARAMS, year)];
+}
 
 export interface WealthTaxComponents {
   /** The owner's market value of the primary residence (valued at 25% / 70%). */
@@ -432,8 +492,8 @@ function valuePrimaryHome(marketValue: number, P: WealthTaxParams): number {
  * Annual Norwegian wealth tax (formuesskatt) on a household's net wealth. See the
  * section header for the valuation rules and simplifications.
  */
-export function calcWealthTax(c: WealthTaxComponents, year: number = TAX_YEAR): WealthTaxBreakdown {
-  const P = WEALTH_TAX_PARAMS[year] ?? WEALTH_PARAMS;
+export function calcWealthTax(c: WealthTaxComponents, year: number = taxYearNow()): WealthTaxBreakdown {
+  const P = wealthTaxParams(year);
   const home = Math.max(0, c.primaryHomeValue);
   const homeShare = Math.min(1, Math.max(0, c.primaryHomeShare ?? 1));
   const shares = Math.max(0, c.shares);

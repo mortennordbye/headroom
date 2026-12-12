@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_SECOND_HOME_SCENARIO,
-  CAPITAL_INCOME_RATE_PCT,
+  capitalIncomeRatePct,
   calcPurchaseCosts,
   calcRealBorrowingCapacity,
   DEFAULT_RENTAL_BANK_FACTOR,
@@ -18,7 +18,7 @@ import {
   calcPortfolio,
   type SecondHomeScenario,
 } from './secondHome';
-import { WEALTH_PARAMS } from './norwegianTax';
+import { wealthTaxParams } from './norwegianTax';
 
 const scenario = (over: Partial<SecondHomeScenario> = {}): SecondHomeScenario => ({
   id: 's1',
@@ -57,7 +57,7 @@ describe('calcRentalIncomeTax', () => {
   });
 
   it('defaults the rate to the tax-year capital-income rate (22)', () => {
-    expect(CAPITAL_INCOME_RATE_PCT).toBe(22);
+    expect(capitalIncomeRatePct()).toBe(22);
     expect(calcRentalIncomeTax(100_000, 0, 0)).toBe(22_000);
   });
 
@@ -285,7 +285,7 @@ describe('calcRealBorrowingCapacity', () => {
 describe('DEFAULT_SECOND_HOME_SCENARIO', () => {
   it('defaults the marginal wealth-tax rate to the statutory rate above the bunnfradrag', () => {
     // Skatteetaten 2026: 0.35 % kommune + 0.65 % stat = 1.00 % above the innslagspunkt.
-    expect(DEFAULT_SECOND_HOME_SCENARIO.marginalWealthTaxPct).toBeCloseTo(WEALTH_PARAMS.brackets[0].rate * 100, 10);
+    expect(DEFAULT_SECOND_HOME_SCENARIO.marginalWealthTaxPct).toBeCloseTo(wealthTaxParams().brackets[0].rate * 100, 10);
     expect(DEFAULT_SECOND_HOME_SCENARIO.marginalWealthTaxPct).toBeCloseTo(1, 10);
   });
 });

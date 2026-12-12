@@ -143,7 +143,7 @@ import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
-import { IPS_MAX_DEDUCTION, TAX_YEAR } from '../src/lib/norwegianTax';
+import { IPS_MAX_DEDUCTION, taxYearNow } from '../src/lib/norwegianTax';
 import { activeJobBreakdown, splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
@@ -2580,7 +2580,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
     if (args.otpAutoPost) {
       const pay = otpCountedPay(bonuses, overtime, otpSchemeFor(p, jobs));
       const yearly = otpAnnualContribution(
-        otpPensionableIncome(fixedGross, pay, Number(monthKey.slice(0, 4))), p.otpEmployerPct + p.otpEmployeePct, TAX_YEAR);
+        otpPensionableIncome(fixedGross, pay, Number(monthKey.slice(0, 4))), p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
       if (!(yearly > 0)) throw new Error('OTP auto-post needs a recorded salary and an OTP rate above 0');
       const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', fixedGross, bonuses, monthKey, overtime);
       p = {

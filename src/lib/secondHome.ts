@@ -19,10 +19,11 @@
  *     botid exemption for a pure rental secondary home.
  */
 import { calcAmortizationSchedule, calcDebtToIncome, MAX_DEBT_TO_INCOME, STRESS_TEST_ADD_PCT } from './calculations';
-import { TAX_PARAMS, TAX_YEAR, WEALTH_PARAMS } from './norwegianTax';
+import { rentefradragRatePct, wealthTaxParams } from './norwegianTax';
 
-/** Capital-income rate (skatt på alminnelig inntekt), as a percent — 22 today. */
-export const CAPITAL_INCOME_RATE_PCT = TAX_PARAMS[TAX_YEAR].skattAlminneligRate * 100;
+/** Capital-income rate (skatt på alminnelig inntekt), as a percent — 22 today. The
+ *  same rate rentefradrag uses; resolved per call so it follows the tax year. */
+export const capitalIncomeRatePct = (year?: number): number => rentefradragRatePct(year);
 
 /** Stress-test floor the lending rule requires: contract rate +3pp, minimum 7%. */
 export const STRESS_TEST_MIN_PCT = 7;
@@ -96,8 +97,8 @@ export const DEFAULT_SECOND_HOME_SCENARIO: Omit<SecondHomeScenario, 'id' | 'name
   annualAppreciationPct: 3,
   saleAgentFeePct: 3,
   documentedImprovements: 0,
-  // The formuesskatt rate just above the bunnfradrag (1.0 % for 2025 and 2026).
-  marginalWealthTaxPct: WEALTH_PARAMS.brackets[0].rate * 100,
+  // The formuesskatt rate just above the bunnfradrag (1.0 % for 2025 to 2027).
+  marginalWealthTaxPct: wealthTaxParams().brackets[0].rate * 100,
   committed: false,
 };
 
@@ -173,7 +174,7 @@ export function calcRentalIncomeTax(
   effectiveAnnualRent: number,
   deductibleCostsAnnual: number,
   annualInterest: number,
-  ratePct: number = CAPITAL_INCOME_RATE_PCT,
+  ratePct: number = capitalIncomeRatePct(),
 ): number {
   const net = effectiveAnnualRent - Math.max(0, deductibleCostsAnnual) - Math.max(0, annualInterest);
   return Math.max(0, net) * (ratePct / 100);
@@ -276,7 +277,7 @@ export function calcPropertyCapitalGains(
   purchaseCosts: number,
   documentedImprovements: number,
   saleAgentFeePct: number,
-  ratePct: number = CAPITAL_INCOME_RATE_PCT,
+  ratePct: number = capitalIncomeRatePct(),
 ): CapitalGains {
   const price = Math.max(0, salePrice);
   const saleCosts = price * (Math.max(0, saleAgentFeePct) / 100);

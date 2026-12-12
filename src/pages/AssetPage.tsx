@@ -49,7 +49,7 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../l
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
-import { calcWealthTax, TAX_YEAR, WEALTH_PARAMS } from '../lib/norwegianTax';
+import { calcWealthTax, taxYearNow, wealthTaxParams } from '../lib/norwegianTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
 import { parseLocaleNumber, parsePositiveNumber, isValidYearMonth } from '../lib/validators';
@@ -180,6 +180,8 @@ const AssetPage: React.FC = () => {
   const netWorth = totalEquity - totalDebt;
   // The user's share of a co-owned home (full amounts with no co-owners).
   const shares = ownershipShares(assets);
+  // Read at render and kept in the memo deps, so an open tab moves on at New Year.
+  const taxYear = taxYearNow();
   const hasCoOwners = activeCoOwners(assets.coOwners).length > 0;
   const myValue = myHouseValue(assets);
   const myDebt = myHouseDebt(assets);
@@ -193,8 +195,8 @@ const AssetPage: React.FC = () => {
       shares: assets.portfolio + readCompaniesSummary(assets.companies).wealthShares,
       otherAssets: assets.crypto + assets.bsu + sumSavings(assets) + assets.bufferAccount + readCompaniesSummary(assets.companies).wealthOther,
       debt: myDebt + totalDebt,
-    }),
-    [assets, myValue, myDebt, totalDebt, shares.own],
+    }, taxYear),
+    [assets, myValue, myDebt, totalDebt, shares.own, taxYear],
   );
   // Summary "liabilities" figure: mortgage + other debt + net latent tax. Latent
   // tax can be negative (an unrealized-loss tax shield), so this can flip sign.
@@ -337,6 +339,8 @@ const AssetPage: React.FC = () => {
   const bsuCredit = calcBsuTaxCredit(assets.bsuAnnualContribution, { age: bsuAge, ownsHome: bsuOwnsHome });
   const bsuHasContribution = assets.bsuAnnualContribution > 0;
   // Stacked buckets plus a bear/bull band around the total (src/lib/assetProjection.ts).
+  // The month in render scope, so the projection (and its wealth-tax year) moves on with it.
+  const projectionMonth = currentMonthKey();
   const growth = useMemo(
     () => assetGrowthProjection({
       start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies },
@@ -348,12 +352,12 @@ const AssetPage: React.FC = () => {
       annualSavings,
       rates: { stocks: projGrowthReturn, crypto: cryptoGrowthRate, cash: cashGrowthRate, house: projHouseGrowth },
       debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
-      monthKey: currentMonthKey(),
+      monthKey: projectionMonth,
       region,
       ownShare: shares.own,
       years: 15,
     }),
-    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own]
+    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, projectionMonth]
   );
   const projectionData = growth.points;
   const mortgageBalances = growth.mortgageByYear;
@@ -844,7 +848,7 @@ const AssetPage: React.FC = () => {
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="flex items-baseline justify-between gap-3 flex-wrap pb-4 border-b border-[var(--border)]">
             <SectionLabel>{t.wealthTax.title}</SectionLabel>
-            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-3)' }}>{TAX_YEAR}</span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-3)' }}>{taxYear}</span>
           </div>
           <div className="mt-5 flex items-end justify-between gap-4 flex-wrap">
             <div>
@@ -879,7 +883,7 @@ const AssetPage: React.FC = () => {
               <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.taxableBase))}</span>
             </div>
           </div>
-          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>{t.wealthTax.note.replace('{threshold}', String(WEALTH_PARAMS.primaryHomeHighThreshold / 1_000_000))}</p>
+          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>{t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}</p>
         </Card>
         )}
       </div>

@@ -8,7 +8,7 @@ import {
   type CompaniesState, type CompanyPlan,
 } from './companies';
 import { dividendPlan } from './companyDividends';
-import { WEALTH_PARAMS } from './norwegianTax';
+import { wealthTaxParams } from './norwegianTax';
 
 /** A plan's structure in the shape the editors and calculations take. */
 export function planState(plan: CompanyPlan): CompaniesState {
@@ -58,7 +58,7 @@ export function structureFigures(state: CompaniesState, year: number): Structure
   return {
     companies: state.companies.length,
     value: sum.value,
-    wealthBase: sum.wealthShares * WEALTH_PARAMS.sharesRate + sum.wealthOther,
+    wealthBase: sum.wealthShares * wealthTaxParams(year).sharesRate + sum.wealthOther,
     yearlyCost: state.companies.reduce((s, c) => s + (c.yearlyCost ?? 0), 0),
     dividendNet: div.toMe.net,
     dividendTax: div.totalTax,

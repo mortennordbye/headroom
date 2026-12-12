@@ -27,8 +27,10 @@ import {
   calcPortfolio,
   summarizeScenario,
   calcRealBorrowingCapacity,
+  capitalIncomeRatePct,
   type SecondHomeScenario,
 } from '../../lib/secondHome';
+import { taxYearNow } from '../../lib/norwegianTax';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { activeCoOwners } from '../../lib/ownership';
@@ -79,6 +81,8 @@ const SecondHomePanel: React.FC = () => {
     if (scenario) updateSecondHomeScenario(scenario.id, patch);
   };
 
+  // The capital-income tax year, read at render and kept in the memo deps.
+  const taxYear = taxYearNow();
   // ── All derived numbers for the selected scenario ──
   const derived = useMemo(() => {
     if (!scenario) return null;
@@ -99,7 +103,7 @@ const SecondHomePanel: React.FC = () => {
     const wealth = calcWealthTaxImpact(marketValue, loanAmount, s.marginalWealthTaxPct);
     const projectedSale = projectValue(marketValue, s.annualAppreciationPct, s.holdYears);
     const improvements = s.documentedImprovements + (isBrrr ? s.renovationCost : 0);
-    const gains = calcPropertyCapitalGains(projectedSale, s.purchasePrice, purchaseCosts.total, improvements, s.saleAgentFeePct);
+    const gains = calcPropertyCapitalGains(projectedSale, s.purchasePrice, purchaseCosts.total, improvements, s.saleAgentFeePct, capitalIncomeRatePct(taxYear));
     const interestDeductionValue = cashflow.annualInterest * 0.22;
 
     // Cash needed up front (equity + purchase costs, plus renovation for BRRR).
@@ -117,7 +121,7 @@ const SecondHomePanel: React.FC = () => {
       }));
 
     return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, wealth, projectedSale, gains, interestDeductionValue, equity, cashNeeded, sensitivity };
-  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt]);
+  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear]);
 
   const liquid = useMemo(() => sumSavings(assets) + assets.bufferAccount + computeEquityBreakdown(assets).netInvestment, [assets]);
   const liquidValue = ba.liquidOverride ?? Math.round(liquid);

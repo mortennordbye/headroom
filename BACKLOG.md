@@ -41,13 +41,20 @@ in git and the CHANGELOG, not here.
   subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
   monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
   `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
-- **2027 tax year figures aren't in yet.** The 2027 withholding tables are in, but `TAX_PARAMS`,
-  `PENSION_TAX_PARAMS` and `WEALTH_TAX_PARAMS` have no 2027 entry, so from 1 January the annual
-  tax model keeps the 2026 figures (`TAX_YEAR` falls back to the latest year). **Why deferred**:
-  blocked. Stortinget votes on the 2027 tax rules on 2026-12-14; on 2026-12-11 Skatteetaten's
-  satser pages still showed 2026, and the oppjusteringsfaktor, pension tax credit and wealth tax
-  figures existed only as proposals (they are not in the trekkrutine). **Unblock**: Skatteetaten
-  publishes the adopted 2027 satser. **Where**: `src/lib/norwegianTax.ts`.
+- **2027 tax figures: check them against the final vote.** `TAX_PARAMS`, `PENSION_TAX_PARAMS`,
+  `WEALTH_TAX_PARAMS` and `CORPORATE_TAX_PCT` have 2027 entries from regjeringen.no "Skattesatser
+  2027" (the rates after the budget agreement). **Why deferred**: Stortinget votes on the 2027 tax
+  decisions on 2026-12-14, and on 2026-12-12 Skatteetaten's satser pages still showed 2026 only.
+  `FOLKETRYGD_PARAMS` has no 2027 entry: G and the garantipensjon change on 1 May 2027, so 2027
+  uses the 2026 figures until then. **Unblock**: Skatteetaten publishes the adopted 2027 satser
+  (compare each figure); NAV publishes G from 1 May 2027. **Where**: `src/lib/norwegianTax.ts`,
+  `src/lib/norwegianCalendar.ts`, `src/lib/folketrygd.ts`.
+- **IPS deduction cap is 15 000 kr, the law says 25 000 kr from 2026.** `IPS_MAX_DEDUCTION` is one
+  constant of 15 000 (the 2025 cap). From income year 2026 the cap is 25 000 kr (regjeringen.no
+  "Skattesatser 2027" lists 25 000 for 2026 and 2027; Skatte-ABC P-4). **Why deferred**: found
+  while adding the 2027 figures; it changes 2026 numbers users see, so it needs its own
+  `tier:review` change. **Unblock**: make the cap year-keyed and update the callers. **Where**:
+  `src/lib/norwegianTax.ts` (`IPS_MAX_DEDUCTION`), its callers in `src/` and `mcp/`.
 
 ## Payslip importer
 

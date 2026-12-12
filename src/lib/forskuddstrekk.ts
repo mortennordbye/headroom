@@ -13,7 +13,7 @@
 // Verified row-for-row against Skatteetaten's "trekktabeller i tekstformat"
 // file in forskuddstrekk.file.test.ts.
 
-import { TAX_YEAR, IPS_MAX_DEDUCTION } from './norwegianTax';
+import { taxYearNow, knownYear, IPS_MAX_DEDUCTION } from './norwegianTax';
 import type { HolidayExitPayout, HolidayPayYear } from './feriepenger';
 
 export type PayPeriod = 'month' | '14d' | 'week';
@@ -115,11 +115,9 @@ export const TREKK_PARAMS: Record<number, TrekkParams> = {
   },
 };
 
-const LATEST_TREKK_YEAR = Math.max(...Object.keys(TREKK_PARAMS).map(Number));
-
-/** The table year actually used for `year`: itself if known, else the latest published. */
-export function trekkYear(year: number = TAX_YEAR): number {
-  return TREKK_PARAMS[year] ? year : LATEST_TREKK_YEAR;
+/** The table year actually used for `year`: the newest published at or before it, else the oldest. */
+export function trekkYear(year: number = taxYearNow()): number {
+  return knownYear(TREKK_PARAMS, year);
 }
 
 function paramsFor(year: number): TrekkParams {
@@ -217,7 +215,7 @@ function trygdeavgift(t: TrekkTable, P: TrekkParams, pi: number): number {
 export function calcTabelltrekk(
   t: TrekkTable,
   grunnlagPerPayout: number,
-  year: number = TAX_YEAR,
+  year: number = taxYearNow(),
   period: PayPeriod = 'month',
 ): number {
   if (!Number.isFinite(grunnlagPerPayout) || grunnlagPerPayout <= 0) return 0;
@@ -283,7 +281,7 @@ export function withholdingForMonth(
   monthlyGross: number,
   month: number,
   extraGross: number = 0,
-  year: number = TAX_YEAR,
+  year: number = taxYearNow(),
 ): number {
   const gross = Number.isFinite(monthlyGross) && monthlyGross > 0 ? monthlyGross : 0;
   const extra = Number.isFinite(extraGross) && extraGross > 0 ? extraGross : 0;
@@ -312,7 +310,7 @@ export function withholdingByMonth(
   card: TaxCard,
   monthlyGrossFor: (month: number) => number,
   extraGrossFor: (month: number) => number = () => 0,
-  year: number = TAX_YEAR,
+  year: number = taxYearNow(),
 ): number[] {
   return Array.from({ length: 12 }, (_, i) =>
     withholdingForMonth(card, monthlyGrossFor(i + 1), i + 1, extraGrossFor(i + 1), year));
