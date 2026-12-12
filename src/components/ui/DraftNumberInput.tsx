@@ -7,8 +7,9 @@ import { useFinance } from '../../context/FinanceContext';
  * blur or Enter, never on each keystroke (so "2," or "1 5" mid-typing is not
  * saved as 0). The draft is read with `parseLocaleNumber` in the UI language
  * ("700,000" is 700000 in English, 700 in Norwegian); an unreadable value,
- * or one `allow` refuses, goes back to the stored value, and an unchanged
- * value is not saved again. An empty field calls `onBlank` when given, else it
+ * or one `allow` refuses, goes back to the stored value. A typed value is
+ * saved even when it equals the shown one (callers may show a fallback or
+ * this month's resolved figure, not the stored one). An empty field calls `onBlank` when given, else it
  * goes back to the stored value. Until the user types, the draft follows
  * `value` when it changes from outside (undo, import, MCP, another client),
  * even while focused, and a blur saves nothing: only typing makes the field
@@ -20,7 +21,6 @@ export function DraftNumberInput({
   onCommit,
   onBlank,
   allow,
-  baseline,
   ...inputProps
 }: {
   /** Null shows an empty field. */
@@ -28,9 +28,6 @@ export function DraftNumberInput({
   onCommit: (v: number) => void;
   onBlank?: () => void;
   allow?: (v: number) => boolean;
-  /** The stored figure a typed value is compared with, when the field shows a
-   *  different one (e.g. this month's resolved amount). Defaults to `value`. */
-  baseline?: number | null;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'type' | 'onChange' | 'onBlur' | 'onKeyDown'>) {
   const { lang } = useFinance();
   const shown = value == null ? '' : String(value);
@@ -49,7 +46,7 @@ export function DraftNumberInput({
     }
     const n = parseLocaleNumber(text, lang);
     if (!Number.isFinite(n) || (allow && !allow(n))) return;
-    if (n !== (baseline === undefined ? value : baseline)) onCommit(n);
+    onCommit(n);
   };
 
   // Clearing `dirty` puts the draft back on the (new) stored value.

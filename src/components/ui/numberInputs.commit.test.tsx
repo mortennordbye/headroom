@@ -77,6 +77,16 @@ describe('NumberRow', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  // Callers pass fallbacks (`stored ?? 0`); typing the shown figure is how the
+  // user makes it theirs, so it must be saved.
+  it('saves a typed figure that equals the shown one', () => {
+    render(0);
+    type('');
+    type('0');
+    blur();
+    expect(onCommit).toHaveBeenCalledWith(0);
+  });
+
   it('saves a changed value', () => {
     render(250_000);
     type('260000');
@@ -100,7 +110,7 @@ describe('DraftNumberInput', () => {
   const onCommit = vi.fn();
   const onBlank = vi.fn();
   beforeEach(() => { onCommit.mockReset(); onBlank.mockReset(); ctx.lang = 'nb'; });
-  const render = (value: number | null, extra: { onBlank?: () => void; allow?: (v: number) => boolean; baseline?: number | null } = {}) =>
+  const render = (value: number | null, extra: { onBlank?: () => void; allow?: (v: number) => boolean} = {}) =>
     act(() => root.render(<DraftNumberInput aria-label="Beløp" value={value} onCommit={onCommit} {...extra} />));
 
   it('saves nothing while typing, then the parsed value on blur', () => {
@@ -137,11 +147,13 @@ describe('DraftNumberInput', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it('does not save an unchanged value', () => {
+  it('saves a typed value even when it equals the shown one, and shows it plainly', () => {
+    // Callers may show a fallback or this month's figure, not the stored one,
+    // so typing the shown figure is how the user makes it the stored one.
     render(1500);
     type('1 500');
     blur();
-    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCommit).toHaveBeenCalledWith(1500);
     expect(input().value).toBe('1500');
   });
 
@@ -186,19 +198,6 @@ describe('DraftNumberInput', () => {
     blur();
     expect(onCommit).not.toHaveBeenCalled();
     expect(input().value).toBe('1000');
-  });
-
-  it('compares a typed value with the baseline, not the shown value', () => {
-    render(1500, { baseline: 2000 });
-    type('150');
-    type('1500');
-    blur();
-    expect(onCommit).toHaveBeenCalledWith(1500);
-    onCommit.mockReset();
-    render(1500, { baseline: 1500 });
-    type('1 500');
-    blur();
-    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it('saves a typed draft when it unmounts without a blur, and only once', () => {

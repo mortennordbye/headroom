@@ -109,8 +109,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   const isEmpty = savingsAllocations.length === 0 && liveOnly.length === 0;
 
   // The kr and % fields show this month's resolved figures but edit the stored
-  // ones, so a typed value is compared with what is stored, not what is shown.
-  const storedSaving = (id: string) => savings.find(x => x.id === id);
+  // ones; a typed value is saved even when it equals the shown figure.
   const storedRow = (id: string) => savingsAllocations.find(a => a.id === id);
 
   // The latest committed lists. A field that unmounts with a typed figure
@@ -271,7 +270,6 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   key="pct"
                   className={pctInputCls}
                   value={sv.percent ?? null}
-                  baseline={storedSaving(sv.id)?.percent ?? null}
                   allow={nonNegative}
                   aria-label={sa.percentLabel}
                   onCommit={v => saveSavingField(sv.id, 'percent', { percent: v })}
@@ -281,7 +279,6 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   key="kr"
                   className={pctInputCls}
                   value={sv.amount}
-                  baseline={storedSaving(sv.id)?.amount ?? null}
                   allow={nonNegative}
                   aria-label={sa.amountLabel}
                   onCommit={v => saveSavingField(sv.id, 'amount', { amount: v })}
@@ -350,7 +347,6 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   key="kr"
                   className={pctInputCls}
                   value={(row.excluded ? storedRow(row.id)?.amount : row.amount) ?? 0}
-                  baseline={storedRow(row.id)?.amount ?? null}
                   allow={nonNegative}
                   aria-label={sa.amountLabel}
                   onCommit={v => saveRowField(row.id, 'amount', { amount: v })}
@@ -360,7 +356,6 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   key="pct"
                   className={pctInputCls}
                   value={row.percent}
-                  baseline={storedRow(row.id)?.percent ?? null}
                   allow={nonNegative}
                   aria-label={sa.percentLabel}
                   onCommit={v => saveRowField(row.id, 'percent', { percent: v })}
