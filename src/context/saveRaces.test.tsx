@@ -586,6 +586,21 @@ describe('merge on 409', () => {
     expect(navKeysForFields(latest!.dataMerged!.conflicts)).toEqual(['salary']);
   });
 
+  it('a warning about a lost edit stays when a later merge is clean', async () => {
+    act(() => latest!.setPayday(20));
+    remoteWrite({ payday: 7 });
+    await settle();
+    await settle();
+    expect(latest!.dataMerged).toEqual({ conflicts: ['payday'] });
+    // Later, a clean merge (different fields on each side).
+    act(() => latest!.setSavingsTargetPercent(25));
+    remoteWrite({ goals: [...((server.blob.goals as Goal[] | undefined) ?? []), goal('later')] });
+    await settle();
+    await settle();
+    expect(server.blob.savingsTargetPercent).toBe(25);
+    expect(latest!.dataMerged).toEqual({ conflicts: ['payday'] });
+  });
+
   it('merges again when a third writer saves during the merged save', async () => {
     act(() => latest!.setPayday(20));
     remoteWrite({ goals: [...((server.blob.goals as Goal[] | undefined) ?? []), goal('phone')] });

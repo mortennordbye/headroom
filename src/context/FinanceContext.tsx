@@ -1575,6 +1575,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [dataReloaded, setDataReloaded] = useState(false);
   // Set after a 409 merged this tab's edits with the newer server copy.
   const [dataMerged, setDataMerged] = useState<{ conflicts: string[] } | null>(null);
+  // A merge notice that names lost edits stays when the data is reloaded; a plain
+  // "merged and saved" notice gives way to the reload notice.
+  const keepConflictNotice = (prev: { conflicts: string[] } | null) => (prev?.conflicts.length ? prev : null);
   const [dataReady, setDataReady] = useState(false);
 
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
@@ -2101,13 +2104,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           // A restore or undo started here (appReload.ts) is not merged either.
           const importing = source === 'import' || saveSourceRef.current === 'import' || isServerReplacing();
           if (hasBase && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
-            const first = mergesInRow.current === 0;
             mergesInRow.current += 1;
             const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server, currentMonthKey());
             applyPayload(merged, true);
             payloadRef.current = merged as ExportPayload;
-            setDataReloaded(false);
-            setDataMerged((prev) => ({ conflicts: [...new Set([...(first ? [] : prev?.conflicts ?? []), ...conflicts])] }));
+            // A notice about edits that were lost stays until the user closes it:
+            // conflicts add to the ones shown, and the reload notice is kept.
+            setDataMerged((prev) => ({ conflicts: [...new Set([...(prev?.conflicts ?? []), ...conflicts])] }));
             // Save the merged copy now, on the new rev, with this request's tag.
             giveBackSource();
             pumpSaveRef.current();
@@ -2119,7 +2122,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           mergesInRow.current = 0;
           saveSourceRef.current = 'ui';
           applyPayload(server, true);
-          setDataMerged(null);
+          setDataMerged(keepConflictNotice);
           setDataReloaded(true);
         }
         return;
@@ -2214,7 +2217,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         lastSyncedRef.current = data === null ? null : stableStringify(data);
         applyPayload(data, true);
         if (notify) {
-          setDataMerged(null);
+          setDataMerged(keepConflictNotice);
           setDataReloaded(true);
         }
       }
