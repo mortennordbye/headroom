@@ -162,9 +162,9 @@ in git and the CHANGELOG, not here.
 
 - **Data the MCP does not return.** Found while helping with a holiday-pay and a self-employment
   question. Each gap made the assistant guess or ask:
-  (1) without a holdings import, `get_assets_and_debts` gives the portfolio value and gain, but not
+  (1) without a holdings import, `get_assets` view `summary` gives the portfolio value and gain, but not
   the account type (ASK or plain depot) or the deposits, so the tax-free ASK withdrawal room is a
-  guess (with an import, `get_holdings` has them, and `import_holdings` takes the Nordnet CSV
+  guess (with an import, `get_assets` view `holdings` has them, and `import_data` action `holdings` takes the Nordnet CSV
   exports);
   (2) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
@@ -175,7 +175,7 @@ in git and the CHANGELOG, not here.
   and notes), the BSU used mark, the history manager (backfill, correct, delete, clear), the
   settings that change a number (region, flat tax rate, automation switch, language, display
   currency, growth and savings assumptions, employer-cost settings and salary override, forecast
-  scenarios), the holdings CSV import (`import_holdings`), residences, second-home scenarios, the
+  scenarios), the holdings CSV import (`import_data` action `holdings`), residences, second-home scenarios, the
   borrowing-check inputs, transaction templates, the transaction log's bulk actions, removing an
   old account's rows and disconnecting a bank have tools now. Left out on purpose: the password on
   or off, wiping all data, restoring a backup and pure screen state. The goal is parity: every edit

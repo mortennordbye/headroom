@@ -39,7 +39,7 @@ const RULES = [
   'Read before you write: ids come from the area\'s read tool (each id field says which view), never guess them. Pass each action\'s fields in its own nested object, never at the top; '
     + `a tool with one action (${AREAS.flatMap((a) => a.tools).filter((t) => t.kind === 'single').map((t) => t.name).join(', ')}) has no action field and takes its fields at the top.`,
   'A write changes only the fields given and returns rev. undo action undo with that rev reverts that one write (a delete too); undo action restore rolls the whole data back to a past revision (get_history view revisions lists them).',
-  'Undo cannot reverse disconnect_bank, bank action set_auto_sync (a server setting) or import_market_data (the server\'s market store). bank action sync makes two revisions, the bank rows and then their categories; its result names both.',
+  'Undo cannot reverse disconnect_bank, bank action set_auto_sync (a server setting) or import_market_data (the server\'s market store). bank action sync makes up to two revisions, the bank rows and then their categories; its result says in undo which revs to undo.',
   'Call monthly_work action run only when the user asks for it, or when a write is refused because a monthly posting is due (the refusal says so). A due posting in a read is not a reason to run it.',
 ];
 

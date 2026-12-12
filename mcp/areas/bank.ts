@@ -48,13 +48,30 @@ const accountLabels = () => getData().then((d) => d.blob.accountLabels ?? {}, ()
 /** The keys of the accounts in a bank connection. */
 const connectedKeys = async () => (await getBankStatus()).connections.flatMap((c) => c.accounts.map((a) => a.key));
 
+/**
+ * What undo can take back after a sync. The server keeps its rev and writes
+ * nothing when a sync brings nothing new, so `rev` names the sync's bank rows
+ * only when it is higher than the rev read just before the sync.
+ */
+function syncUndo(rowsRev: number | null, categorizeRev: number | null, rev: number): string {
+  const rows = rowsRev === null ? `the sync stored no bank rows (rev ${rev} is not a change of this sync)` : null;
+  if (categorizeRev !== null && rowsRev !== null) return `undo action undo with rev ${categorizeRev} reverts the categories, then with rev ${rowsRev} the bank rows`;
+  if (categorizeRev !== null) return `${rows}; undo action undo with rev ${categorizeRev} reverts the categories`;
+  if (rowsRev !== null) return `the categorizer changed nothing; undo action undo with rev ${rowsRev} reverts the bank rows`;
+  return `${rows} and the categorizer changed nothing: nothing to undo`;
+}
+
 async function sync() {
+  // The rev before the sync; null when it cannot be read (then the sync itself fails on no data).
+  const revBefore = await getData().then((d) => d.rev, () => null);
   let r: Awaited<ReturnType<typeof syncBank>>;
   try {
     r = await syncBank();
   } catch (e) {
     return errorResult(String((e as Error).message));
   }
+  const rowsRev = revBefore !== null && r.rev > revBefore ? r.rev : null;
+  const bankRowsStored = rowsRev !== null;
   // The server stores new rows without a category; categorize them as the app does on load.
   try {
     let rowsCategorized = 0;
@@ -62,13 +79,18 @@ async function sync() {
       rowsCategorized = categorizeRows(blob).rowsCategorized;
       return blob;
     }, () => 'dailyTransactions');
+    const categorizeRev = unchanged ? null : rev;
     return jsonResult({
-      ok: true, ...r, rowsCategorized,
-      ...(unchanged ? {} : { categorizeRev: rev, undo: `undo action undo with rev ${rev} reverts the categories, then with rev ${r.rev} the bank rows` }),
+      ok: true, ...r, bankRowsStored, rowsCategorized, categorizeRev,
+      undo: syncUndo(rowsRev, categorizeRev, r.rev),
     });
   } catch (e) {
     const reason = e instanceof RevConflictError ? 'the data changed during the write' : String((e as Error).message);
-    return jsonResult({ ok: true, ...r, rowsCategorized: 0, categorizeError: `${reason}; run monthly_work action run to categorize the new rows` });
+    return jsonResult({
+      ok: true, ...r, bankRowsStored, rowsCategorized: 0, categorizeRev: null,
+      categorizeError: `${reason}; run monthly_work action run to categorize the new rows`,
+      undo: syncUndo(rowsRev, null, r.rev),
+    });
   }
 }
 
@@ -106,7 +128,7 @@ export const bankArea: Area = {
         action({
           name: 'sync',
           line: 'fetch new transactions from every connected bank now, as «Synkroniser nå», then categorize bank rows with the app\'s categorizer across all history (rows without a category, auto «other», auto labels an older ruleset got wrong, rows a category rule matches; rows labelled by hand never change). '
-            + 'Two revisions: rev (the server stores the bank rows) and categorizeRev (the categories); the result names both. Fails with a message when a bank needs a re-link with BankID.',
+            + 'Up to two revisions. rev is a new revision (the bank rows) only when bankRowsStored is true; when the sync brought nothing new, rev is an older revision that is not this sync\'s. categorizeRev is the categories\' revision, or null when the categorizer changed nothing. undo in the result says which revs to undo. Fails with a message when a bank needs a re-link with BankID.',
           shape: {},
           call: sync,
         }),
@@ -139,7 +161,7 @@ export const bankArea: Area = {
           example: { key: 'a1b2c3d4:acc-1', name: 'Daily account' },
         }),
       ],
-      notes: 'Undo reverts a sync (both revisions) and a name; it cannot reverse the daily sync switch.',
+      notes: 'Undo reverts a sync (the revs its result names in undo) and a name; it cannot reverse the daily sync switch.',
       undoLine: '',
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

@@ -3,7 +3,7 @@
 // mapping.json, the tool + view/action names in mcp/ strings, and the guards
 // per action. Writes run against a blob in memory, never a server.
 
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 
 // No call may reach a real server: an address where nothing listens, and every outside call below is mocked.
 vi.hoisted(() => { process.env.HEADROOM_URL = 'http://127.0.0.1:9'; });
@@ -24,6 +24,11 @@ import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/companySetu
 
 let blob: ExportPayload = structuredClone(fullFixture());
 let marketOn = false;
+/** The server's current rev: a write that changes the blob makes a new one, as the server does. */
+let serverRev = 1;
+/** What the server's bank sync does: by default it finds nothing new and keeps the rev. */
+const nothingNew = (): { added: number; fetched: number; total: number; rev: number } => ({ added: 0, fetched: 0, total: 0, rev: serverRev });
+let bankSync = nothingNew;
 /** The bank status the server would give: one connection with one account (the golden start data's). */
 const bankStatus = () => ({
   linked: true, autoSyncDaily: false, syncLog: [],
@@ -34,10 +39,12 @@ vi.mock('../client', async (orig) => ({
   ...(await orig<typeof import('../client')>()),
   // As the real one: the build gets a copy, and a build that throws saves nothing.
   applyMutation: (mutate: (b: ExportPayload) => ExportPayload) => {
-    blob = mutate(structuredClone(blob));
-    return Promise.resolve({ rev: 1 });
+    const next = mutate(structuredClone(blob));
+    if (JSON.stringify(next) === JSON.stringify(blob)) return Promise.resolve({ rev: serverRev, unchanged: true });
+    blob = next;
+    return Promise.resolve({ rev: ++serverRev });
   },
-  getData: () => Promise.resolve({ blob: structuredClone(blob), rev: 1 }),
+  getData: () => Promise.resolve({ blob: structuredClone(blob), rev: serverRev }),
   // Everything else that would reach the server or the internet.
   getInflation: () => Promise.resolve([]),
   getOccupationWage: () => Promise.resolve(null),
@@ -45,7 +52,7 @@ vi.mock('../client', async (orig) => ({
   getBrreg: () => Promise.reject(new Error('no network in this test')),
   getBankStatus: () => Promise.resolve(bankStatus()),
   setBankAutoSync: (enabled: boolean) => Promise.resolve({ ...bankStatus(), autoSyncDaily: enabled }),
-  syncBank: () => Promise.resolve({ added: 0, fetched: 0, total: 0, rev: 1 }),
+  syncBank: () => Promise.resolve(bankSync()),
   disconnectBank: () => Promise.resolve({ removed: 1, status: { ...bankStatus(), connections: [] } }),
   listHistory: () => Promise.resolve(history),
   getHistoryRevision: (rev: number) => Promise.resolve({ rev, ts: '2026-12-01T10:00:00.000Z', content: blob }),
@@ -417,6 +424,7 @@ describe('rows a read returns are taken back by the write', () => {
     const read = JSON.parse((await call('get_company_model', { view: 'model' })).text) as { model: Record<string, unknown> };
     const r = await call('edit_company_model', { action: 'update_model_settings', model_settings: { owners: read.model.owners, salaryTarget: read.model.salaryTarget } });
     expect(r.text).not.toMatch(/Input validation error/);
+    expect(r.isError, r.text).toBe(false);
   });
 
   it('get_company_model model.groups and model.costs back into simulate view company', async () => {
@@ -487,6 +495,7 @@ describe('rows the step 5 reads return are taken back by the write', () => {
     for (const row of templates) {
       const r = await call('edit_transactions', { action: 'update', transaction_template: row });
       expect(r.text, JSON.stringify(row)).not.toMatch(/Input validation error/);
+      expect(r.isError, `${JSON.stringify(row)}: ${r.text}`).toBe(false);
     }
     expect(blob.recurringTemplates).toEqual(before);
   });
@@ -516,6 +525,68 @@ describe('rows the step 5 reads return are taken back by the write', () => {
     const { revisions } = JSON.parse((await call('get_history', { view: 'revisions' })).text) as { revisions: { rev: number }[] };
     const undone = await call('undo', { action: 'undo', revision: { rev: revisions[0].rev } });
     expect(undone.isError, undone.text).toBe(false);
+  });
+});
+
+describe('bank action sync: the result names only the revs this sync made', () => {
+  afterEach(() => { bankSync = nothingNew; });
+  type SyncOut = { rev: number; bankRowsStored: boolean; rowsCategorized: number; categorizeRev: number | null; undo: string };
+  /** A bank row as the server stores it: no category yet. */
+  const bankRow = (id: string) => ({ id, date: '2026-12-01', description: 'REMA 1000 DEMO', amount: 250, kind: 'expense', account: BANK_ACCOUNT_KEY, source: 'bank' });
+  const sync = async () => {
+    const r = await call('bank', { action: 'sync' });
+    expect(r.isError, r.text).toBe(false);
+    return JSON.parse(r.text) as SyncOut;
+  };
+  const storeRows = (ids: string[]) => () => {
+    (blob.dailyTransactions as unknown[]).push(...ids.map(bankRow));
+    return { added: ids.length, fetched: ids.length, total: blob.dailyTransactions.length, rev: ++serverRev };
+  };
+
+  it('(a) new bank rows and their categories: two new revs, both named for undo', async () => {
+    blob = startData();
+    serverRev = 10;
+    bankSync = storeRows(['eb-demo-1']);
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 11, bankRowsStored: true, rowsCategorized: 1, categorizeRev: 12 });
+    expect(out.undo).toBe('undo action undo with rev 12 reverts the categories, then with rev 11 the bank rows');
+    expect(blob.dailyTransactions.find((t) => t.id === 'eb-demo-1')?.category).toBeTruthy();
+  });
+
+  it('(b) nothing new from the bank, but rows an earlier sync stored get categories: only the categories\' rev', async () => {
+    blob = startData();
+    // The nightly sync stored a row as rev 20; this sync finds nothing new and keeps rev 20.
+    (blob.dailyTransactions as unknown[]).push(bankRow('eb-nightly-1'));
+    serverRev = 20;
+    bankSync = () => ({ added: 0, fetched: 3, total: blob.dailyTransactions.length, rev: serverRev });
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 20, bankRowsStored: false, rowsCategorized: 1, categorizeRev: 21 });
+    expect(out.undo).toBe('the sync stored no bank rows (rev 20 is not a change of this sync); undo action undo with rev 21 reverts the categories');
+    expect(out.undo).not.toMatch(/with rev 20/);
+  });
+
+  it('(c) nothing new and nothing to categorize: nothing to undo', async () => {
+    blob = startData();
+    serverRev = 30;
+    bankSync = () => ({ added: 0, fetched: 0, total: blob.dailyTransactions.length, rev: serverRev });
+    const before = structuredClone(blob);
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 30, bankRowsStored: false, rowsCategorized: 0, categorizeRev: null });
+    expect(out.undo).toBe('the sync stored no bank rows (rev 30 is not a change of this sync) and the categorizer changed nothing: nothing to undo');
+    expect(blob).toEqual(before);
+    expect(serverRev).toBe(30);
+  });
+
+  it('(d) new bank rows the categorizer leaves as they are: only the bank rows\' rev', async () => {
+    blob = startData();
+    serverRev = 40;
+    bankSync = () => {
+      (blob.dailyTransactions as unknown[]).push({ ...bankRow('eb-demo-2'), category: 'groceries', categorySource: 'manual' });
+      return { added: 1, fetched: 1, total: blob.dailyTransactions.length, rev: ++serverRev };
+    };
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 41, bankRowsStored: true, rowsCategorized: 0, categorizeRev: null });
+    expect(out.undo).toBe('the categorizer changed nothing; undo action undo with rev 41 reverts the bank rows');
   });
 });
 
