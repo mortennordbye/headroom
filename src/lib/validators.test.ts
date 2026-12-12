@@ -69,6 +69,13 @@ describe('parseLocaleNumber in English', () => {
     expect(parseLocaleNumber('1.234,5', 'en')).toBeNaN();
   });
 
+  it('never reads a group led by 0 as thousands', () => {
+    expect(parseLocaleNumber('0,095', 'en')).toBeNaN();
+    expect(parseLocaleNumber('0.095', 'en')).toBe(0.095);
+    expect(parseLocaleNumber('0 500')).toBeNaN();
+    expect(parseLocaleNumber('0,095')).toBe(0.095);
+  });
+
   it('keeps the Norwegian rules as the default', () => {
     expect(parseLocaleNumber('700,000')).toBe(700);
     expect(parseLocaleNumber('700,000', 'nb')).toBe(700);

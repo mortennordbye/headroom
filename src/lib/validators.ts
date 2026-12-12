@@ -36,19 +36,19 @@ export function isOptionalYearMonth(s: string): boolean {
  * "4,5kr", which `parseFloat` would silently truncate to 4. Use this in every
  * text-input save handler instead of `parseFloat`.
  *
- * The grouping must be exact: one to three digits, then groups of three
- * ("12 000" → 12000, "12 00" → NaN), so a stray space never turns into a
- * different number. A '.' is always the decimal point, never a group mark.
+ * The grouping must be exact: one to three digits (not led by 0), then groups
+ * of three ("12 000" → 12000, "12 00" → NaN, "0 500" → NaN), so a stray
+ * space never turns into a different number. A '.' is always the decimal point, never a group mark.
  * Still STRICTER than `coerceNumber` in sanitizePayload.ts, which drops every
  * space when it salvages already-stored / imported blobs.
  *
  * `lang` 'en' reads English input instead: ',' groups thousands and '.' is
  * the decimal point ("700,000" → 700000, "1,234.5" → 1234.5). A comma that
- * is not an exact group ("700,5") is NaN there, not a decimal comma.
+ * is not an exact group ("700,5", "0,095") is NaN there, not a decimal comma.
  */
 export function parseLocaleNumber(s: string, lang: Language = 'nb'): number {
   let cleaned = lang === 'en' ? s.trim() : s.trim().replace(',', '.');
-  const groups = lang === 'en' ? /^[+-]?\d{1,3}([, \u00a0\u202f]\d{3})+(\.\d*)?$/ : /^[+-]?\d{1,3}([ \u00a0\u202f]\d{3})+(\.\d*)?$/;
+  const groups = lang === 'en' ? /^[+-]?[1-9]\d{0,2}([, \u00a0\u202f]\d{3})+(\.\d*)?$/ : /^[+-]?[1-9]\d{0,2}([ \u00a0\u202f]\d{3})+(\.\d*)?$/;
   if (groups.test(cleaned)) cleaned = cleaned.replace(/[, \u00a0\u202f]/g, '');
   // Only an optional sign, digits and at most one decimal point — nothing else.
   if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(cleaned)) return NaN;
