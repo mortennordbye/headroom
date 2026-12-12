@@ -27,9 +27,9 @@ function only(touched: string[], build: (b: ExportPayload) => unknown): ExportPa
 }
 
 describe('residences', () => {
-  it('add mirrors the editor: defaults, trimmed text, normalized dates, current home, no sale price without move-out', () => {
+  it('add mirrors the editor: defaults, trimmed text, normalized dates, current home', () => {
     const blob = only(['residences'], (b) => addResidence(b, {
-      address: '  Lillegata 2 ', postalCode: ' 0575 ', moveInDate: '1.7.2024', salePrice: 5000000, notes: '  ', purchasePrice: 4100000,
+      address: '  Lillegata 2 ', postalCode: ' 0575 ', moveInDate: '1.7.2024', notes: '  ', purchasePrice: 4100000,
     }, 'res-x'));
     expect(blob.residences?.at(-1)).toEqual({
       id: 'res-x', address: 'Lillegata 2', propertyType: 'selveier', dwellingType: 'leilighet', purchasePrice: 4100000,
@@ -46,6 +46,17 @@ describe('residences', () => {
     updateResidence(blob, { id: 'r1', moveOutDate: '2024-09', salePrice: 4500000 });
     updateResidence(blob, { id: 'r1', moveOutDate: null });
     expect(blob.residences?.[0]).toMatchObject({ moveOutDate: null, salePrice: null });
+  });
+
+  it('refuses a sale price without a move-out date, and accepts one when the move-out is already stored', () => {
+    expect(() => addResidence(fullFixture(), { address: 'Lillegata 2', salePrice: 5000000 })).toThrow(/salePrice needs a moveOutDate/);
+    expect(() => updateResidence(fullFixture(), { id: 'r1', salePrice: 4500000 })).toThrow(/salePrice needs a moveOutDate/);
+    expect(() => updateResidence(fullFixture(), { id: 'r1', moveOutDate: null, salePrice: 4500000 })).toThrow(/salePrice needs a moveOutDate/);
+    expect(() => updateResidence(fullFixture(), { id: 'r1', salePrice: null })).not.toThrow();
+    const blob = fullFixture();
+    updateResidence(blob, { id: 'r1', moveOutDate: '2024-09' });
+    updateResidence(blob, { id: 'r1', salePrice: 4500000 });
+    expect(blob.residences?.[0]).toMatchObject({ moveOutDate: '2024-09', salePrice: 4500000 });
   });
 
   it('refuses a blank address, a bad date, a negative number, an unknown id and an empty update', () => {
