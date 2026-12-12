@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.7](https://github.com/mortennordbye/headroom/compare/v3.55.6...v3.55.7) (2026-12-12)
+
+
+### Bug Fixes
+
+* hold the auth config in memory so the host check costs no database read ([#615](https://github.com/mortennordbye/headroom/issues/615)) ([940bf50](https://github.com/mortennordbye/headroom/commit/940bf5025a81051e3155098f737ab4b00bc951e7))
+
 ## [3.55.6](https://github.com/mortennordbye/headroom/compare/v3.55.5...v3.55.6) (2026-12-12)
 
 
