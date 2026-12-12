@@ -1113,25 +1113,25 @@ const cases: {
     assertChange: (b) => expect(b.hoursSnapshots).toEqual([]),
   },
   {
-    name: 'edit_payslips action set_tax_card (table, monthly pay by default)',
+    name: 'edit_income action set_tax_card (table, monthly pay by default)',
     touched: ['taxCard'],
     mutate: (b) => setTaxCard(b, { kind: 'table', table: '8000' }, 2026),
     assertChange: (b) => expect(b.taxCard).toEqual({ kind: 'table', table: '8000', period: 'month', year: 2026 }),
   },
   {
-    name: 'edit_payslips action set_tax_card (percent)',
+    name: 'edit_income action set_tax_card (percent)',
     touched: ['taxCard'],
     mutate: (b) => setTaxCard(b, { kind: 'percent', pct: 32.5, year: 2027 }, 2026),
     assertChange: (b) => expect(b.taxCard).toEqual({ kind: 'percent', pct: 32.5, year: 2027 }),
   },
   {
-    name: 'edit_payslips action set_payday',
+    name: 'edit_income action set_payday',
     touched: ['payday'],
     mutate: (b) => setPayday(b, { day: 12 }),
     assertChange: (b) => expect(b.payday).toBe(12),
   },
   {
-    name: 'edit_payslips action set_payslip (also sets the month income to the net pay)',
+    name: 'edit_income action set_payslip (also sets the month income to the net pay)',
     touched: ['payslips', 'monthlyIncomes'],
     mutate: (b) => setPayslip(b, { month: '2026-07', gross: 80000, net: 53000, tax: 27000, base: 78000 }).changes,
     assertChange: (b) => {
@@ -2272,7 +2272,7 @@ describe('salary page writes mirror the app', () => {
     expect(b.hoursSnapshots![0].jobId).toBe('j1');
   });
 
-  it('edit_payslips action set_tax_card keeps the stored pay period when a table changes, and none removes the card', () => {
+  it('edit_income action set_tax_card keeps the stored pay period when a table changes, and none removes the card', () => {
     const b = fresh();
     setTaxCard(b, { kind: 'table', table: '8000', period: '14d' }, 2026);
     setTaxCard(b, { kind: 'table', table: '8130' }, 2026);
@@ -2281,14 +2281,14 @@ describe('salary page writes mirror the app', () => {
     expect(b.taxCard).toBeNull();
   });
 
-  it('edit_payslips action set_payslip keeps holidayPay when given and replaces the month', () => {
+  it('edit_income action set_payslip keeps holidayPay when given and replaces the month', () => {
     const b = fresh();
     setPayslip(b, { month: '2026-06', net: 50000, holidayPay: 1200 });
     expect(b.payslips!['2026-06']).toEqual({ gross: 0, net: 50000, tax: 0, base: 0, holidayPay: 1200 });
     expect(b.monthlyIncomes!['2026-06']).toBe(50000);
   });
 
-  it('edit_payslips action set_payslip stores reimbursement lines and marks the matched outlays refunded', () => {
+  it('edit_income action set_payslip stores reimbursement lines and marks the matched outlays refunded', () => {
     const b = fresh();
     b.payday = 20;
     b.dailyTransactions = [
@@ -2327,7 +2327,7 @@ describe('salary page writes mirror the app', () => {
     expect('reimbursements' in b.payslips!['2026-06']).toBe(false);
   });
 
-  it('edit_payslips action set_payslip matches up to the payday, clamped to the month like the app shows it', () => {
+  it('edit_income action set_payslip matches up to the payday, clamped to the month like the app shows it', () => {
     const b = fresh();
     b.payday = 31;
     b.dailyTransactions = [{ id: 'o1', date: '2026-06-30', description: 'Taxi', amount: 100, kind: 'expense', segment: 'outlay' }];
@@ -2338,7 +2338,7 @@ describe('salary page writes mirror the app', () => {
     expect(setPayslip(c, { month: '2026-06', net: 1, reimbursements: [{ ref: 'a', amount: 100 }] }).report.refunds!.matched).toHaveLength(1);
   });
 
-  it('edit_payslips action set_payslip without reimbursement lines leaves the ledger alone', () => {
+  it('edit_income action set_payslip without reimbursement lines leaves the ledger alone', () => {
     const b = fresh();
     const txs = b.dailyTransactions;
     expect(setPayslip(b, { month: '2026-06', net: 50000 }).report).toEqual({ refunds: null, reopened: [] });
@@ -2371,16 +2371,16 @@ describe('salary page writes mirror the app', () => {
     ['edit_income create hours_snapshot (month 13)', () => addHoursSnapshot(fresh(), { id: 'x', periodMonth: '2026-13', actualHoursPerWeek: 1 }), /01-12/],
     ['edit_income update hours_snapshot (unknown id)', () => updateHoursSnapshot(fresh(), { id: 'nope', actualHoursPerWeek: 1 }), /no hours row/],
     ['delete_record kind hours_snapshot', () => deleteHoursSnapshot(fresh(), { id: 'nope' }), /no hours row/],
-    ['edit_payslips action set_tax_card (table without number)', () => setTaxCard(fresh(), { kind: 'table' }, 2026), /tax table number/],
-    ['edit_payslips action set_tax_card (table not published)', () => setTaxCard(fresh(), { kind: 'table', table: '7100' }, 2026), /tax table number/],
-    ['edit_payslips action set_tax_card (table with pct)', () => setTaxCard(fresh(), { kind: 'table', table: '8000', pct: 30 }, 2026), /only for kind "percent"/],
-    ['edit_payslips action set_tax_card (percent without pct)', () => setTaxCard(fresh(), { kind: 'percent' }, 2026), /pct is required/],
-    ['edit_payslips action set_tax_card (percent with period)', () => setTaxCard(fresh(), { kind: 'percent', pct: 30, period: 'week' }, 2026), /only for kind "table"/],
-    ['edit_payslips action set_tax_card (percent over 100)', () => setTaxCard(fresh(), { kind: 'percent', pct: 101 }, 2026), /not a valid tax card/],
-    ['edit_payslips action set_tax_card (none with fields)', () => setTaxCard(fresh(), { kind: 'none', pct: 1 }, 2026), /no other fields/],
-    ['edit_payslips action set_payday (32)', () => setPayday(fresh(), { day: 32 }), /0-31/],
-    ['edit_payslips action set_payday (fraction)', () => setPayday(fresh(), { day: 1.5 }), /0-31/],
-    ['edit_payslips action set_payslip (month 13)', () => setPayslip(fresh(), { month: '2026-13', net: 1 }), /01-12/],
+    ['edit_income action set_tax_card (table without number)', () => setTaxCard(fresh(), { kind: 'table' }, 2026), /tax table number/],
+    ['edit_income action set_tax_card (table not published)', () => setTaxCard(fresh(), { kind: 'table', table: '7100' }, 2026), /tax table number/],
+    ['edit_income action set_tax_card (table with pct)', () => setTaxCard(fresh(), { kind: 'table', table: '8000', pct: 30 }, 2026), /only for kind "percent"/],
+    ['edit_income action set_tax_card (percent without pct)', () => setTaxCard(fresh(), { kind: 'percent' }, 2026), /pct is required/],
+    ['edit_income action set_tax_card (percent with period)', () => setTaxCard(fresh(), { kind: 'percent', pct: 30, period: 'week' }, 2026), /only for kind "table"/],
+    ['edit_income action set_tax_card (percent over 100)', () => setTaxCard(fresh(), { kind: 'percent', pct: 101 }, 2026), /not a valid tax card/],
+    ['edit_income action set_tax_card (none with fields)', () => setTaxCard(fresh(), { kind: 'none', pct: 1 }, 2026), /no other fields/],
+    ['edit_income action set_payday (32)', () => setPayday(fresh(), { day: 32 }), /0-31/],
+    ['edit_income action set_payday (fraction)', () => setPayday(fresh(), { day: 1.5 }), /0-31/],
+    ['edit_income action set_payslip (month 13)', () => setPayslip(fresh(), { month: '2026-13', net: 1 }), /01-12/],
     ['delete_record kind payslip (none stored)', () => deletePayslip(fresh(), { month: '2020-01' }), /no payslip/],
     ['edit_budget create fixed_expense (amount 0)', () => addFixedExpense(fresh(), { id: 'x', name: 'A', amount: 0 }), /above 0/],
     ['edit_budget update fixed_expense (amount 0)', () => updateFixedExpense(fresh(), { id: 'f1', amount: 0 }), /above 0/],

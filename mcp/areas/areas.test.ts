@@ -183,12 +183,12 @@ describe('the area tools', () => {
     expect(oldLeft, 'old tools still registered').toEqual([]);
   });
 
-  it('39 tools are registered; 37 are listed until the user turns market data on', () => {
-    expect(registered).toHaveLength(39);
-    expect(listedByDefault).toHaveLength(37);
+  it('38 tools are registered; 36 are listed until the user turns market data on', () => {
+    expect(registered).toHaveLength(38);
+    expect(listedByDefault).toHaveLength(36);
     expect(OPT_IN.sort()).toEqual(['get_home_valuation', 'import_market_data']);
     expect(listedByDefault.filter((n) => OPT_IN.includes(n))).toEqual([]);
-    expect(listed).toHaveLength(39);
+    expect(listed).toHaveLength(38);
   });
 
   it('_meta: alwaysLoad on the four tools of rule 13 only; disconnect_bank always asks the user', () => {
@@ -303,8 +303,8 @@ describe('the superRefine on the top object', () => {
 
   it('life areas: a flat old-style call, a wrong or missing object, a create-only field on update, a loose inner key and fields beside a one-action tool are refused', async () => {
     await refused('edit_mortgage', { action: 'set_mode', mode: 'homeowner' }, /Unrecognized key/);
-    await refused('edit_payslips', { action: 'set_payslip' }, /takes the object payslip/);
-    await refused('edit_payslips', { action: 'set_payday', payslip: { month: '2026-10', net: 1 } }, /does not take payslip/);
+    await refused('edit_income', { action: 'set_payslip' }, /takes the object payslip/);
+    await refused('edit_income', { action: 'set_payday', payslip: { month: '2026-10', net: 1 } }, /does not take payslip/);
     await refused('edit_income', { action: 'create', job: { id: 'j9', employer: 'X', startDate: '2027-01' } }, /create takes no id/);
     await refused('edit_income', { action: 'update', job: { id: 'j1', initialSalary: 500000 } }, /Unrecognized key/);
     await refused('edit_income', { action: 'create', job: { employer: 'X', startDate: '2027-01', endDate: null } }, /job\.endDate/);
@@ -464,12 +464,12 @@ describe('rows the life-area reads return are taken back by the write', () => {
     expect(blob.balanceSnapshots!['2026-06'].assets.savingsAccounts).toEqual(before.assets.savingsAccounts);
   });
 
-  it('get_income view payslips reimbursements back into edit_payslips action set_payslip', async () => {
+  it('get_income view payslips reimbursements back into edit_income action set_payslip', async () => {
     blob = startData();
     blob.payslips!['2026-06'] = { ...blob.payslips!['2026-06'], reimbursements: [{ ref: '12-2026', amount: 450 }] };
     const read = JSON.parse((await call('get_income', { view: 'payslips' })).text) as { month: string; net: number; reimbursements?: unknown[] }[];
     const june = read.find((p) => p.month === '2026-06')!;
-    const r = await call('edit_payslips', { action: 'set_payslip', payslip: { month: june.month, net: june.net, reimbursements: june.reimbursements } });
+    const r = await call('edit_income', { action: 'set_payslip', payslip: { month: june.month, net: june.net, reimbursements: june.reimbursements } });
     expect(r.isError, r.text).toBe(false);
     expect(blob.payslips!['2026-06'].reimbursements).toEqual([{ ref: '12-2026', amount: 450 }]);
   });

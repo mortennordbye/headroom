@@ -438,7 +438,7 @@
   "name": "edit_income",
   "kind": "write",
   "domain": "Lønn",
-  "purpose": "Jobs, salary, bonus, overtime, hours",
+  "purpose": "Jobs, salary, bonus, overtime, hours, payslips, tax card, payday",
   "old": [
    {
     "name": "add_job",
@@ -479,16 +479,7 @@
    {
     "name": "update_hours_snapshot",
     "how": "update · hours_snapshot"
-   }
-  ]
- },
- {
-  "step": 4,
-  "name": "edit_payslips",
-  "kind": "write",
-  "domain": "Lønn",
-  "purpose": "Payslips, tax card, payday",
-  "old": [
+   },
    {
     "name": "set_payslip",
     "how": "action: set_payslip · payslip"
