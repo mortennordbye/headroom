@@ -494,10 +494,17 @@ function appendHistory(rev, content, prevContent, prevRev, meta) {
   }
 }
 
+// The newest write, when it was an app save that sent an X-Save-Id: its id, the
+// rev it wrote and the rev it was based on. Any other write clears it (in
+// writeBlob). Memory only: after a restart a save falls back to the plain rev check.
+let lastAppSave = null;
+const SAVE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
 // Persist `content` for `id`, bumping rev from `prevRev`. Returns the new rev.
 // Writes to the primary 'headroom' blob are snapshotted into finance_history,
 // attributed to `meta.source` (ui | mcp | import | bank-sync | auto | restore | undo).
 function writeBlob(id, content, prevRev, meta = { source: 'ui' }) {
+  if (id === 'headroom') lastAppSave = null;
   const prior = id === 'headroom' ? getStmt.get(id) : null;
   const rev = (prevRev ?? 0) + 1;
   writeStmt.run({ id, content, rev });
@@ -693,8 +700,9 @@ app.post('/api/data', (req, res) => {
   if (!isValidFinancePayload(req.body)) {
     return res.status(400).json({ error: 'invalid finance payload' });
   }
-  // The pagehide beacon flush can't set headers, so it carries the rev it last
-  // saw as `_rev` in the body. Pull it out (and strip it, so it never persists
+  // The pagehide beacon flush of older client builds (a PWA can still run one
+  // from its cache) can't set headers, so it carries the rev it last saw as
+  // `_rev` in the body. Pull it out (and strip it, so it never persists
   // into the stored blob) before the concurrency check below.
   const bodyRev = req.body._rev;
   delete req.body._rev;
@@ -724,7 +732,14 @@ app.post('/api/data', (req, res) => {
   // A request carrying neither (a genuinely old client build), or a corrupt
   // stored blob, keeps the last-write-wins path.
   const clientRev = req.get('X-Data-Rev') ?? (typeof bodyRev === 'number' ? String(bodyRev) : null);
-  if (stored && !storedCorrupt && clientRev != null && Number(clientRev) !== stored.rev) {
+  // A save may name earlier saves of its own whose answer it never got
+  // (X-After-Save, comma-separated: timed out, failed, or replaced when the tab
+  // was hidden). When one of them is the only write since the rev this one is
+  // based on, its content is already in this payload, so this is no conflict.
+  const afterSaves = String(req.get('X-After-Save') ?? '').split(',', 20).map((v) => v.trim()).filter((v) => SAVE_ID_RE.test(v));
+  const afterOwnSave = lastAppSave != null && stored != null
+    && afterSaves.includes(lastAppSave.id) && lastAppSave.rev === stored.rev && lastAppSave.baseRev === Number(clientRev);
+  if (stored && !storedCorrupt && clientRev != null && Number(clientRev) !== stored.rev && !afterOwnSave) {
     return res.status(409).json({
       error: 'stale revision — data changed elsewhere',
       currentRev: stored.rev,
@@ -750,6 +765,8 @@ app.post('/api/data', (req, res) => {
   }
   const source = CLIENT_SOURCES.has(req.get('X-Headroom-Source')) ? req.get('X-Headroom-Source') : 'ui';
   const rev = writeBlob('headroom', content, stored ? stored.rev : 0, { source, label: cleanLabel(req.get('X-Headroom-Label')) });
+  const saveId = req.get('X-Save-Id');
+  if (saveId && SAVE_ID_RE.test(saveId)) lastAppSave = { id: saveId, rev, baseRev: clientRev != null ? Number(clientRev) : null };
   res.set('X-Data-Rev', String(rev));
   res.json({ ok: true, rev });
 });
@@ -1438,8 +1455,10 @@ async function runBankSyncUnlocked() {
       merged, new Set(merged.filter((tx) => !existingIds.has(tx.id)).map((tx) => tx.id)), blob.outlayRules, blob.transferRules,
     );
     // Bump rev so *other* open tabs see the change and refetch the freshly-synced
-    // rows. The caller returns the new rev so the tab that triggered the sync can
-    // adopt it and not treat its own sync as a conflicting external change.
+    // rows. The caller returns the new rev and the rev it was written on top of
+    // (prevRev): the tab that triggered the sync adopts the new rev only when it
+    // already holds prevRev, else it reloads the whole blob, so it can't save its
+    // stale copy over a write it never saw.
     // Nothing new: keep the rev and skip the write, so idle syncs don't fill the
     // revision history and push real restore points out.
     const nextJson = JSON.stringify(blob);
@@ -1452,7 +1471,7 @@ async function runBankSyncUnlocked() {
     // Settings sync-history can list *what* was pulled in, not just how many.
     const items = blob.dailyTransactions.filter((tx) => !existingIds.has(tx.id));
     bank.recordSync({ ok: true, added, fetched: mapped.length, total, items, synced });
-    return { added, fetched: mapped.length, total, dailyTransactions: blob.dailyTransactions, rev };
+    return { added, fetched: mapped.length, total, dailyTransactions: blob.dailyTransactions, rev, prevRev: stored.rev };
   } catch (err) {
     // Log the failed attempt too, so a silent (cron or manual) failure is visible
     // in-app — except a missing blob, which just means the app isn't set up yet.
@@ -1480,7 +1499,7 @@ app.post('/api/bank/sync', requireAppHeader, async (_req, res) => {
   try {
     const r = await runBankSync();
     res.set('X-Data-Rev', String(r.rev));
-    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, dailyTransactions: r.dailyTransactions, rev: r.rev });
+    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, dailyTransactions: r.dailyTransactions, rev: r.rev, prevRev: r.prevRev });
   } catch (err) {
     if (err.noBlob) return res.status(409).json({ error: err.message });
     if (err.needsRelink) return res.status(409).json({ error: err.message, needsRelink: true });

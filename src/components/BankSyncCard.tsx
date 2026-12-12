@@ -275,8 +275,9 @@ export function BankSyncCard() {
       }
       if (!res.ok) throw new Error(data.error || 'sync failed');
       // Adopt the new rev the sync returned so this tab doesn't flag its own
-      // sync as an external change (the "data changed elsewhere" reload).
-      if (Array.isArray(data.dailyTransactions)) applyBankSync(data.dailyTransactions, data.rev);
+      // sync as an external change (the "data changed elsewhere" reload), or
+      // reload the blob when another write landed before the sync (prevRev).
+      if (Array.isArray(data.dailyTransactions)) await applyBankSync(data.dailyTransactions, data.rev, data.prevRev);
       setMessage(b.synced.replace('{n}', String(data.added ?? 0)));
       await loadStatus();
     } catch {
