@@ -2,7 +2,7 @@ import { useState, createElement } from 'react';
 import { Link } from 'react-router';
 import { format, parse } from 'date-fns';
 import { Home, Plus, Edit2, Trash2, Clock, Building2, Building, Warehouse, TreePine, MapPin, type LucideIcon } from 'lucide-react';
-import { useFinance, type Residence, type PropertyType, type DwellingType } from '../context/FinanceContext';
+import { useFinance, type Residence, type PropertyType, type DwellingType, type Language } from '../context/FinanceContext';
 import EditModal, { type ModalField } from './EditModal';
 import { parseLocaleNumber } from '../lib/validators';
 import { normalizeMonthOrDay } from '../lib/dateInput';
@@ -11,8 +11,8 @@ import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { dateFnsLocale } from '../i18n/locale';
 
-const num = (s: string): number | undefined => {
-  const n = parseLocaleNumber(s);
+const num = (s: string, lang: Language): number | undefined => {
+  const n = parseLocaleNumber(s, lang);
   return isNaN(n) ? undefined : n;
 };
 
@@ -81,7 +81,7 @@ interface ModalConfig {
 /** Shared add/edit modal for a residence. Each caller gets its own instance so
  *  the property card and the history timeline don't share modal state. */
 function useResidenceEditor() {
-  const { t, addResidence, updateResidence } = useFinance();
+  const { t, lang, addResidence, updateResidence } = useFinance();
   const lp = t.loanPage;
   const { options: typeOptions } = useTypeOptions();
   const { options: dwellingOptions } = useDwellingOptions();
@@ -126,15 +126,15 @@ function useResidenceEditor() {
           address,
           propertyType: vals.propertyType as PropertyType,
           dwellingType: vals.dwellingType as DwellingType,
-          rooms: num(vals.rooms),
-          sizeSqm: num(vals.sizeSqm),
+          rooms: num(vals.rooms, lang),
+          sizeSqm: num(vals.sizeSqm, lang),
           postalCode: vals.postalCode.trim() || undefined,
-          purchasePrice: num(vals.purchasePrice),
-          purchaseCosts: num(vals.purchaseCosts),
-          jointDebtShare: num(vals.jointDebtShare),
+          purchasePrice: num(vals.purchasePrice, lang),
+          purchaseCosts: num(vals.purchaseCosts, lang),
+          jointDebtShare: num(vals.jointDebtShare, lang),
           moveInDate: moveIn || undefined,
           moveOutDate: moveOut || null,
-          salePrice: moveOut ? (num(vals.salePrice) ?? null) : null,
+          salePrice: moveOut ? (num(vals.salePrice, lang) ?? null) : null,
           notes: vals.notes.trim() || undefined,
         };
         if (existing) updateResidence(existing.id, patch);

@@ -13,6 +13,7 @@ import { translations } from '../i18n/translations';
 const t = translations.nb;
 const ctx = {
   t,
+  lang: 'nb' as 'nb' | 'en',
   averageIncome: 50_000,
   incomeSeries: [],
   totalFixedExpenses: 20_000,
@@ -56,6 +57,7 @@ const type = (value: string) => act(() => {
 const blur = () => act(() => { input().focus(); input().blur(); });
 
 beforeEach(() => {
+  ctx.lang = 'nb';
   ctx.recommendedSpending = 24_000.4;
   ctx.savingsTargetPercent = 20;
   ctx.setSavingsTargetPercent.mockReset();
@@ -115,5 +117,26 @@ describe('SmartRecommendations: edits save only a change', () => {
     type('25');
     blur();
     expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(25);
+  });
+
+  it('reads a pill and the savings % in the UI language', () => {
+    ctx.lang = 'en';
+    act(() => root.render(<SmartRecommendations />));
+    act(() => { button('24000 kr').click(); });
+    type('7,000');
+    blur();
+    // 50 000 income − 20 000 fixed = 30 000 to split; 7 000 to spend leaves 23 000 saved.
+    expect(ctx.setSavingsMonthOverride).toHaveBeenCalledWith(expect.any(String), 23_000);
+    act(() => { button('20%').click(); });
+    type('22.5');
+    blur();
+    expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(22.5);
+  });
+
+  it('reads a Norwegian decimal comma in the savings %', () => {
+    act(() => { button('20%').click(); });
+    type('2,5');
+    blur();
+    expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(2.5);
   });
 });

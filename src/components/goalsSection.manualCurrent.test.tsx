@@ -13,7 +13,7 @@ import { translations } from '../i18n/translations';
 const t = translations.nb;
 const ctx = {
   t,
-  lang: 'nb' as const,
+  lang: 'nb' as 'nb' | 'en',
   goals: [],
   addGoal: vi.fn(),
   updateGoal: vi.fn(),
@@ -46,6 +46,7 @@ const save = () => act(() => {
 });
 
 beforeEach(() => {
+  ctx.lang = 'nb';
   ctx.addGoal.mockReset();
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -76,5 +77,30 @@ describe('GoalsSection: manual current amount', () => {
     type(field(t.goals.manualCurrent), '50 000');
     save();
     expect(ctx.addGoal).toHaveBeenCalledWith(expect.objectContaining({ source: 'manual', manualCurrent: 50_000 }));
+  });
+
+  it('reads the amounts in the UI language', () => {
+    type(field(t.goals.manualCurrent), '2,5');
+    save();
+    expect(ctx.addGoal).toHaveBeenLastCalledWith(expect.objectContaining({ manualCurrent: 2.5 }));
+  });
+});
+
+describe('GoalsSection in English', () => {
+  it('reads "700,000" as 700000', () => {
+    act(() => root.unmount());
+    document.body.innerHTML = '';
+    ctx.lang = 'en';
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(<GoalsSection />));
+    const add = [...host.querySelectorAll('button')].find(b => b.textContent?.includes(t.goals.addGoal))!;
+    act(() => { add.click(); });
+    type(field(t.goals.name), 'Ferie');
+    type(field(t.goals.target), '1,000,000');
+    type(field(t.goals.manualCurrent), '700,000');
+    save();
+    expect(ctx.addGoal).toHaveBeenLastCalledWith(expect.objectContaining({ target: 1_000_000, manualCurrent: 700_000 }));
   });
 });

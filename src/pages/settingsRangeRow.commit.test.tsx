@@ -5,9 +5,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { RangeRow } from './SettingsPage';
+const { RangeRow } = await import('./SettingsPage');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ctx = { lang: 'nb' as 'nb' | 'en' };
+vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -23,6 +26,7 @@ const render = (value: number) =>
   act(() => root.render(<RangeRow label="Avkastning" value={value} onChange={onChange} min={0} max={15} step={0.5} suffix="%" />));
 
 beforeEach(() => {
+  ctx.lang = 'nb';
   onChange.mockReset();
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -67,5 +71,21 @@ describe('Settings RangeRow', () => {
     type('40');
     blur();
     expect(onChange).toHaveBeenCalledWith(15);
+  });
+
+  it('reads the number in the UI language', () => {
+    ctx.lang = 'en';
+    render(7);
+    type('8.5');
+    blur();
+    expect(onChange).toHaveBeenLastCalledWith(8.5);
+    type('8,5');
+    blur();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    ctx.lang = 'nb';
+    render(7);
+    type('2,5');
+    blur();
+    expect(onChange).toHaveBeenLastCalledWith(2.5);
   });
 });

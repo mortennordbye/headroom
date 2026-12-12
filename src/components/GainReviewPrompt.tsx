@@ -11,14 +11,14 @@ import { parseLocaleNumber } from '../lib/validators';
 // at the account, so it costs nothing to confirm the sum we posted. Mounted at
 // the app root next to CatchupPrompt so it appears regardless of the page.
 const GainReviewPrompt: React.FC = () => {
-  const { t, assets, resolveGainReview, formatCurrency } = useFinance();
+  const { t, lang, assets, resolveGainReview, formatCurrency } = useFinance();
   const [error, setError] = useState('');
   const review = pendingGainReview(assets);
   if (!review) return null;
 
   const save = (values: Record<string, string>) => {
-    const unrealizedGain = parseLocaleNumber(values.unrealizedGain);
-    const portfolio = parseLocaleNumber(values.portfolio);
+    const unrealizedGain = parseLocaleNumber(values.unrealizedGain, lang);
+    const portfolio = parseLocaleNumber(values.portfolio, lang);
     // A gain may be negative (a loss carries a latent tax benefit); a portfolio
     // may not — same rule the Formue page applies to these two fields.
     if (!Number.isFinite(unrealizedGain) || !Number.isFinite(portfolio) || portfolio < 0) {

@@ -40,7 +40,7 @@ afterEach(() => {
 describe('NumberRow', () => {
   const onCommit = vi.fn();
   const onBlank = vi.fn();
-  beforeEach(() => { onCommit.mockReset(); onBlank.mockReset(); });
+  beforeEach(() => { onCommit.mockReset(); onBlank.mockReset(); ctx.lang = 'nb'; });
   const render = (value: number | null, withBlank = false) =>
     act(() => root.render(<NumberRow label="Saldo" value={value} onCommit={onCommit} onBlank={withBlank ? onBlank : undefined} />));
 
@@ -75,6 +75,19 @@ describe('NumberRow', () => {
     expect(input().value).toBe('300000');
     blur();
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('reads the number in the UI language', () => {
+    ctx.lang = 'en';
+    render(1000);
+    type('700,000');
+    blur();
+    expect(onCommit).toHaveBeenLastCalledWith(700_000);
+    ctx.lang = 'nb';
+    render(1000);
+    type('2,5');
+    blur();
+    expect(onCommit).toHaveBeenLastCalledWith(2.5);
   });
 
   // Callers pass fallbacks (`stored ?? 0`); typing the shown figure is how the

@@ -30,6 +30,7 @@ interface EditablePillProps {
 }
 
 function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint, note, readOnly }: EditablePillProps) {
+  const { lang } = useFinance();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   // Set only by typing. Until then the draft follows `value` (a refetch can
@@ -56,7 +57,7 @@ function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint,
   // The draft starts as the rounded value, so leaving it as it was saves
   // nothing (not the rounded figure in place of the real one).
   const commit = () => {
-    const n = parseLocaleNumber(draft);
+    const n = parseLocaleNumber(draft, lang);
     if (dirty && !isNaN(n) && n >= 0 && n !== Math.round(value)) onCommit(n);
     setEditing(false);
   };
@@ -133,6 +134,7 @@ export default function SmartRecommendations() {
     formatCurrency,
     formatCurrencyShort,
     effectiveIncome,
+    lang,
   } = useFinance();
 
   const [editingPct, setEditingPct] = useState(false);
@@ -155,7 +157,7 @@ export default function SmartRecommendations() {
   }, [editingPct, savingsTargetPercent]);
 
   const commitPct = () => {
-    const n = parseLocaleNumber(pctDraft);
+    const n = parseLocaleNumber(pctDraft, lang);
     if (!isNaN(n) && n >= 0 && n <= 100 && n !== savingsTargetPercent) setSavingsTargetPercent(n);
     setEditingPct(false);
   };

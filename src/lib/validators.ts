@@ -56,20 +56,20 @@ export function parseLocaleNumber(s: string, lang: Language = 'nb'): number {
 }
 
 /** A finite number ≥ 0 parsed with `parseLocaleNumber`, or null (accepts 0; rejects negatives, garbage and overflow to Infinity). */
-export function parsePositiveNumber(val: string): number | null {
-  const n = parseLocaleNumber(val);
+export function parsePositiveNumber(val: string, lang: Language = 'nb'): number | null {
+  const n = parseLocaleNumber(val, lang);
   if (isNaN(n) || !isFinite(n) || n < 0) return null;
   return n;
 }
 
 /** A finite number ≥ 0 (accepts 0; rejects negatives and garbage). */
-export function isNonNegativeNumber(s: string): boolean {
-  const n = parseLocaleNumber(s);
+export function isNonNegativeNumber(s: string, lang: Language = 'nb'): boolean {
+  const n = parseLocaleNumber(s, lang);
   return !isNaN(n) && isFinite(n) && n >= 0;
 }
 
-export function isFiniteNumber(s: string): boolean {
-  const n = parseLocaleNumber(s);
+export function isFiniteNumber(s: string, lang: Language = 'nb'): boolean {
+  const n = parseLocaleNumber(s, lang);
   return !isNaN(n) && isFinite(n);
 }
 

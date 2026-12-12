@@ -148,12 +148,12 @@ const GoalsSection: React.FC = () => {
           setModal(prev => prev && { ...prev, error: t.validation.nameRequired });
           return;
         }
-        if (!isNonNegativeNumber(vals.target)) {
+        if (!isNonNegativeNumber(vals.target, lang)) {
           setModal(prev => prev && { ...prev, error: t.validation.targetPositive });
           return;
         }
         const { source, savingsAccountId } = decodeSource(vals.source);
-        if (source === 'manual' && !isNonNegativeNumber(vals.manualCurrent)) {
+        if (source === 'manual' && !isNonNegativeNumber(vals.manualCurrent, lang)) {
           setModal(prev => prev && { ...prev, error: t.goals.manualCurrent + t.validation.positiveAmountSuffix });
           return;
         }
@@ -163,10 +163,10 @@ const GoalsSection: React.FC = () => {
         }
         const payload: Omit<Goal, 'id'> = {
           name: vals.name.trim(),
-          target: parseLocaleNumber(vals.target),
+          target: parseLocaleNumber(vals.target, lang),
           source,
           savingsAccountId,
-          manualCurrent: source === 'manual' ? parseLocaleNumber(vals.manualCurrent) : undefined,
+          manualCurrent: source === 'manual' ? parseLocaleNumber(vals.manualCurrent, lang) : undefined,
           deadline: isValidYearMonth(vals.deadline) ? vals.deadline : undefined,
           notes: vals.notes.trim() || undefined,
         };

@@ -17,7 +17,7 @@ const LAST_YEAR: TaxCard = { kind: 'table', table: '8130', year: year - 1 };
 
 const ctx = {
   t: translations.nb,
-  lang: 'nb' as const,
+  lang: 'nb' as 'nb' | 'en',
   formatCurrency: (n: number) => `${Math.round(n)} kr`,
   taxCard: LAST_YEAR as TaxCard | null,
   setTaxCard: vi.fn(),
@@ -49,6 +49,7 @@ const blur = () => act(() => { field().focus(); field().blur(); });
 const staleText = sp.taxCardStale.replace('{year}', String(year - 1));
 
 beforeEach(() => {
+  ctx.lang = 'nb';
   ctx.taxCard = LAST_YEAR;
   ctx.setTaxCard.mockReset();
   host = document.createElement('div');
@@ -123,5 +124,35 @@ describe('TaxCardSection: last year\'s card', () => {
   it('keeps it for this year on Enter', () => {
     act(() => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
     expect(ctx.setTaxCard).toHaveBeenCalledWith({ kind: 'table', table: '8130', period: 'month', year });
+  });
+
+  it('reads a percent card in the UI language', () => {
+    const pctField = () => {
+      const l = [...host.querySelectorAll('label')].find(el => el.textContent?.trim() === sp.taxCardPercentLabel);
+      return document.getElementById(l!.htmlFor) as HTMLInputElement;
+    };
+    const typePct = (value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(pctField(), value);
+      pctField().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const enter = () => act(() => { pctField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    const pick = (label: string) => act(() => {
+      [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === label)!.click();
+    });
+    pick(sp.taxCardPercent);
+    typePct('30,5');
+    enter();
+    expect(ctx.setTaxCard).toHaveBeenLastCalledWith({ kind: 'percent', pct: 30.5, year });
+    ctx.lang = 'en';
+    act(() => root.render(<TaxCardSection />));
+    pick(sp.taxCardPercent);
+    typePct('31.5');
+    enter();
+    expect(ctx.setTaxCard).toHaveBeenLastCalledWith({ kind: 'percent', pct: 31.5, year });
+    const calls = ctx.setTaxCard.mock.calls.length;
+    typePct('31,5');
+    enter();
+    expect(ctx.setTaxCard).toHaveBeenCalledTimes(calls);
+    expect(host.textContent).toContain(sp.taxCardInvalidPercent);
   });
 });

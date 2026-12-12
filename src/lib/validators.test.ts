@@ -77,6 +77,17 @@ describe('parseLocaleNumber in English', () => {
   });
 });
 
+describe('the validators read the UI language', () => {
+  it('reads English and Norwegian input by their own rules', () => {
+    expect(parsePositiveNumber('700,000', 'en')).toBe(700000);
+    expect(parsePositiveNumber('2,5', 'nb')).toBe(2.5);
+    expect(isNonNegativeNumber('700,000', 'en')).toBe(true);
+    expect(isNonNegativeNumber('700,5', 'en')).toBe(false);
+    expect(isFiniteNumber('-1,234.5', 'en')).toBe(true);
+    expect(isFiniteNumber('2,5', 'nb')).toBe(true);
+  });
+});
+
 describe('isNonNegativeNumber / isFiniteNumber', () => {
   it('accepts comma decimals', () => {
     expect(isNonNegativeNumber('4,5')).toBe(true);

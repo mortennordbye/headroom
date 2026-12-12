@@ -74,7 +74,7 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
       setError(null);
       setTaxCard({ kind: 'table', table: draft.trim(), period, year });
     } else if (mode === 'percent') {
-      const pct = parseLocaleNumber(draft);
+      const pct = parseLocaleNumber(draft, lang);
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) { setError(sp.taxCardInvalidPercent); return; }
       setError(null);
       setTaxCard({ kind: 'percent', pct, year });

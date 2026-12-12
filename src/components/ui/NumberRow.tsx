@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { parseLocaleNumber } from '../../lib/validators';
+import { useFinance } from '../../context/FinanceContext';
 
 /**
  * Labelled numeric input with a locally-buffered draft that re-syncs when the
@@ -25,6 +26,7 @@ export function NumberRow({
   onBlank?: () => void;
   placeholder?: string;
 }) {
+  const { lang } = useFinance();
   const shown = value == null ? '' : value.toString();
   const [draft, setDraft] = useState(shown);
   const id = useId();
@@ -54,7 +56,7 @@ export function NumberRow({
           if (!typed.current) return;
           typed.current = false;
           if (onBlank && draft.trim() === '') { setDraft(shown); if (value != null) onBlank(); return; }
-          const n = parseLocaleNumber(draft);
+          const n = parseLocaleNumber(draft, lang);
           // An empty or unreadable field (a number input hands back '' for text
           // it cannot read) goes back to the stored value instead of saving 0.
           if (!Number.isFinite(n)) { setDraft(shown); return; }
