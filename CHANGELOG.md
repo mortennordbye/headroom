@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.52.0](https://github.com/mortennordbye/headroom/compare/v3.51.0...v3.52.0) (2026-12-12)
+
+
+### Features
+
+* merge the budget, transaction, savings, debt and monthly-work MCP tools into five area tools ([#590](https://github.com/mortennordbye/headroom/issues/590)) ([c32ec8b](https://github.com/mortennordbye/headroom/commit/c32ec8bc449d130d4f7d892c4e7c3319bb20967e))
+
 ## [3.51.0](https://github.com/mortennordbye/headroom/compare/v3.50.2...v3.51.0) (2026-12-12)
 
 
