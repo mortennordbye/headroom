@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: no payslip for 2020-01",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

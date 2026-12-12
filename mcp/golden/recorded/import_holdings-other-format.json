@@ -11,5 +11,6 @@
   },
   "isError": true,
   "result": "Error: export_konto-1.csv is not a Nordnet holdings or transactions CSV export (the header needs Navn and Verdi NOK, or Transaksjonstype, Beløp and a date column)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

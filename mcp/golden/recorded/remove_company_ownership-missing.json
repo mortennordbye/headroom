@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: \"me\" does not own a company with id \"co-ops\"",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

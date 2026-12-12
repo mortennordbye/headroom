@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: no fixed expense with id \"nope\"",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

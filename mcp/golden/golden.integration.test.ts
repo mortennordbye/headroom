@@ -6,9 +6,15 @@
 //   GOLDEN_UPDATE=1 npx vitest run mcp/golden
 //
 // The test process's clock is frozen at GOLDEN_NOW. The server keeps its real
-// clock, so its timestamps are normalized. The server runs with noNetwork.ts:
-// the outside-data caches (CPI, policy rate, SSB m² price, occupation pay,
-// Brønnøysund) are seeded fresh, and a case that still tried the network fails.
+// clock, so the timestamps it makes are normalized. The server runs with
+// noNetwork.ts (no socket leaves the machine): the outside-data caches (CPI,
+// policy rate, SSB m² price, occupation pay, Brønnøysund) are seeded fresh,
+// and a case that still tried the network fails.
+//
+// What a case records: the result, the change to the finance data (/api/data)
+// and the change to the server's own state outside it (bank status, market
+// data). When the tools are renamed, fill CALL_ADAPTERS and TEXT_RENAMES; the
+// recorded files stay as they are.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -30,6 +36,23 @@ const RECORDED = join(import.meta.dirname, 'recorded');
 const NO_NETWORK = join(import.meta.dirname, 'noNetwork.ts');
 const BLOCKED = '[golden] network blocked';
 
+type Args = Record<string, unknown>;
+
+/**
+ * Old tool → the call that does the same after a rename (tool and arguments).
+ * Empty while the old tools exist; every case and setup call goes through it.
+ */
+const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }> = {};
+
+/**
+ * Text in results that names an old tool → what the new tools say instead
+ * (e.g. 'undo_change with rev' → the new hint). Applied to the recorded and
+ * the actual result before they are compared, as whole words. Empty today.
+ */
+const TEXT_RENAMES: Record<string, string> = {};
+
+const adapt = (tool: string, args: Args) => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };
+
 let port: number;
 let BASE: string;
 let template: string;
@@ -48,11 +71,26 @@ let toolNames: string[] = [];
  * start fails.
  */
 async function startServer(dir: string) {
+  // The port can still be held for a moment after the last server stopped:
+  // try the same port again after a short wait, never another one.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await spawnServer(dir);
+    } catch (e) {
+      if (attempt >= 5 || !serverErr.includes('EADDRINUSE')) throw e;
+      await new Promise((r) => setTimeout(r, 250 * attempt));
+    }
+  }
+}
+
+async function spawnServer(dir: string) {
   serverErr = '';
   const child = spawn('node', ['--import', NO_NETWORK, 'server/index.js'], {
     cwd: ROOT,
+    // Only what the server needs: no bank, auth or demo settings of this shell.
     env: {
-      ...process.env, DATA_DIR: dir, PORT: String(port), BIND_HOST: '127.0.0.1',
+      PATH: process.env.PATH, HOME: process.env.HOME,
+      DATA_DIR: dir, PORT: String(port), BIND_HOST: '127.0.0.1',
       BACKUP_INTERVAL_HOURS: '0', BANK_SYNC_INTERVAL_HOURS: '0', MONTHLY_WORK_DAILY: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -61,7 +99,10 @@ async function startServer(dir: string) {
   proc = child;
   await new Promise<void>((resolve, reject) => {
     let out = '';
-    const onExit = (code: number | null) => reject(new Error(`throwaway server exited (${code}): ${serverErr}`));
+    const onExit = (code: number | null) => {
+      proc = undefined;
+      reject(new Error(`throwaway server exited (${code}): ${serverErr}`));
+    };
     child.once('exit', onExit);
     child.stdout?.on('data', (d: Buffer) => {
       out += d.toString();
@@ -84,6 +125,7 @@ async function stopServer() {
   }
   if (dataDir) rmSync(dataDir, { recursive: true, force: true });
   dataDir = undefined;
+  if (serverErr.includes(BLOCKED)) throw new Error(`the throwaway server reached for the network:\n${serverErr}`);
 }
 
 /** A fresh copy of the template data folder, served on the same port. */
@@ -92,6 +134,34 @@ async function freshServer() {
   dataDir = mkdtempSync(join(tmpdir(), 'hr-golden-'));
   cpSync(template, dataDir, { recursive: true });
   await startServer(dataDir);
+}
+
+type Db = {
+  exec(sql: string): void;
+  prepare(sql: string): { run(...params: unknown[]): void; all(): unknown[] };
+  close(): void;
+};
+const openDb = (file: string, readonly = false) => {
+  const req = createRequire(join(ROOT, 'server', 'package.json'));
+  const Database = req('better-sqlite3') as new (file: string, opts?: { readonly?: boolean }) => Db;
+  return new Database(file, { readonly });
+};
+
+/** The server's state outside /api/data that tools change: the bank status and the market store. */
+async function outsideState(): Promise<Record<string, unknown>> {
+  const bank = (await (await fetch(`${BASE}/api/bank/status`)).json()) as unknown;
+  const db = openDb(join(dataDir!, 'database.sqlite'), true);
+  try {
+    return {
+      bank,
+      marketConfig: db.prepare('SELECT * FROM market_config ORDER BY id').all(),
+      marketListings: db.prepare('SELECT * FROM market_listings ORDER BY id').all(),
+      marketListingPrices: db.prepare('SELECT * FROM market_listing_prices ORDER BY listing_id, seen_on').all(),
+      marketSales: db.prepare('SELECT * FROM market_sales ORDER BY id').all(),
+    };
+  } finally {
+    db.close();
+  }
 }
 
 async function getBlob(): Promise<{ blob: ExportPayload; rev: number }> {
@@ -108,14 +178,32 @@ async function store(blob: ExportPayload, rev: number) {
   if (!res.ok) throw new Error(`store failed (${res.status})`);
 }
 
-async function call(name: string, args: Record<string, unknown>) {
+async function call(name: string, args: Args) {
+  const { tool, args: adapted } = adapt(name, args);
   try {
-    const r = (await mcp.callTool({ name, arguments: args })) as { content: { type: string; text?: string }[]; isError?: boolean };
+    const r = (await mcp.callTool({ name: tool, arguments: adapted })) as { content: { type: string; text?: string }[]; isError?: boolean };
     return { isError: !!r.isError, text: r.content.map((x) => x.text ?? '').join('\n') };
   } catch (e) {
     // A protocol error (e.g. arguments the schema refuses) is the behaviour too.
-    return { isError: true, text: `protocol error: ${(e as Error).message}` };
+    return { isError: true, text: (e as Error).message };
   }
+}
+
+/**
+ * An SDK protocol error as a stable shape: its code and, for arguments the
+ * schema refused, the path of each problem. Without the tool name and the
+ * schema library's wording, which a rename or an upgrade changes.
+ */
+function protocolError(text: string): unknown {
+  const m = /^MCP error (-?\d+): ([\s\S]*)$/.exec(text);
+  if (!m) return undefined;
+  const invalid = /^Input validation error: Invalid arguments for tool [^:]+: ([\s\S]*)$/.exec(m[2]);
+  if (!invalid) return { protocolError: true, code: Number(m[1]) };
+  const paths = invalid[1].split('\n').map((issue) => {
+    const at = issue.lastIndexOf(' at ');
+    return at < 0 ? '' : issue.slice(at + 4);
+  });
+  return { protocolError: true, code: Number(m[1]), paths };
 }
 
 // ── The template: caches, a bank connection, market data on, the start data ──
@@ -126,10 +214,7 @@ async function call(name: string, args: Record<string, unknown>) {
  * server creates (CREATE IF NOT EXISTS keeps these rows).
  */
 function seedCaches(file: string, realNow: number) {
-  const req = createRequire(join(ROOT, 'server', 'package.json'));
-  type Db = { exec(sql: string): void; prepare(sql: string): { run(...params: unknown[]): void }; close(): void };
-  const Database = req('better-sqlite3') as new (file: string) => Db;
-  const db = new Database(file);
+  const db = openDb(file);
   const nowIso = new Date(realNow).toISOString();
   db.exec(`
     CREATE TABLE IF NOT EXISTS inflation_cache (month TEXT PRIMARY KEY, cpi_index REAL NOT NULL, fetched_at TEXT NOT NULL);
@@ -172,17 +257,24 @@ function seedCaches(file: string, realNow: number) {
   db.close();
 }
 
+/** The fixed times the bank seed writes; the normalization keeps them as they are. */
+const BANK_TIMES = {
+  validUntil: '2026-01-01T00:00:00.000Z',
+  linkedAt: '2025-07-01T00:00:00.000Z',
+  lastSync: '2025-12-30T06:00:00.000Z',
+};
+
 /** A bank connection whose consent ran out, so a sync stops before any call out. */
 function seedBank(dir: string) {
   writeFileSync(join(dir, 'eb-session.json'), JSON.stringify({
     connections: [{
       id: BANK_CONNECTION_ID, aspsp: 'Demo Bank', idPrefix: 'eb-a1b2c3d4-', session_id: 'demo-session',
-      valid_until: '2026-01-01T00:00:00.000Z', linked_at: '2025-07-01T00:00:00.000Z', last_sync: '2025-12-30T06:00:00.000Z',
+      valid_until: BANK_TIMES.validUntil, linked_at: BANK_TIMES.linkedAt, last_sync: BANK_TIMES.lastSync,
       needs_relink: false, accounts_typed: true,
       accounts: [{ uid: 'acc-1', name: 'Brukskonto', product: 'Konto', currency: 'NOK', iban: 'NO0000000000001', cash_account_type: 'CACC' }],
     }],
     syncLog: [{
-      at: '2025-12-30T06:00:00.000Z', ok: true, added: 1, fetched: 3, total: 9,
+      at: BANK_TIMES.lastSync, ok: true, added: 1, fetched: 3, total: 9,
       items: [{ date: '2025-12-29', description: 'Grocery store', amount: -640 }],
     }],
   }));
@@ -200,7 +292,7 @@ async function buildTemplate(realNow: number) {
     body: JSON.stringify({ enabled: true }),
   });
   if (!res.ok) throw new Error(`market config failed (${res.status})`);
-  await stopServer();
+  await stopServer(); // throws when building the template reached for the network
 }
 
 // ── Normalizing what varies between runs ─────────────────────────────────────
@@ -210,11 +302,13 @@ const NEW_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[
 const TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?/g;
 const REV_TEXT = /\b(rev(?:ision)?\s+)(\d+)/g;
 const REV_KEYS = new Set(['rev', 'categorizeRev', 'restoredFrom', 'undid', 'prevRev']);
+/** Times that are the same in every run: the frozen now and what the seeds write. */
+const FIXED_TIMES = new Set([GOLDEN_NOW, ...Object.values(BANK_TIMES)]);
 
 /**
- * New ids become <new-1>, <new-2>, … in order of appearance; server
- * timestamps <ts> (the frozen now stays); revision numbers <rev>, <rev+1>, …
- * relative to the revision the recorded call started from.
+ * New ids become <new-1>, <new-2>, … in order of appearance; times the server
+ * makes while the test runs <ts> (FIXED_TIMES stay); revision numbers <rev>,
+ * <rev+1>, … relative to the revision the recorded call started from.
  */
 function normalize(value: unknown, baseRev: number): unknown {
   const ids = new Map<string, string>();
@@ -227,7 +321,7 @@ function normalize(value: unknown, baseRev: number): unknown {
       if (!ids.has(m)) ids.set(m, `<new-${ids.size + 1}>`);
       return ids.get(m)!;
     })
-    .replace(TIMESTAMP, (m) => (m === GOLDEN_NOW ? m : '<ts>'))
+    .replace(TIMESTAMP, (m) => (FIXED_TIMES.has(m) ? m : '<ts>'))
     .replace(REV_TEXT, (_m, p: string, n: string) => `${p}${rev(Number(n))}`);
   const walk = (v: unknown, key?: string): unknown => {
     if (typeof v === 'string') return text(v);
@@ -248,10 +342,10 @@ function canonical(v: unknown): string {
   return JSON.stringify(v) ?? 'undefined';
 }
 
-/** Top-level keys of the saved data that changed, with their values before and after. */
-function dataChange(before: ExportPayload, after: ExportPayload) {
-  const b = before as unknown as Record<string, unknown>;
-  const a = after as unknown as Record<string, unknown>;
+/** Top-level keys that changed, with their values before and after. */
+function dataChange(before: object, after: object) {
+  const b = before as Record<string, unknown>;
+  const a = after as Record<string, unknown>;
   const out: Record<string, { before: unknown; after: unknown }> = {};
   for (const key of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
     if (canonical(b[key]) !== canonical(a[key])) out[key] = { before: b[key] ?? null, after: a[key] ?? null };
@@ -259,7 +353,23 @@ function dataChange(before: ExportPayload, after: ExportPayload) {
   return out;
 }
 
+/** Whole-word TEXT_RENAMES in every string and key. */
+function renamed(value: unknown): unknown {
+  const entries = Object.entries(TEXT_RENAMES).map(([from, to]) => [new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), to] as const);
+  if (entries.length === 0) return value;
+  const text = (s: string) => entries.reduce((acc, [re, to]) => acc.replace(re, to), s);
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return text(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), walk(x)]));
+    return v;
+  };
+  return walk(value);
+}
+
 function parsed(text: string): unknown {
+  const shape = protocolError(text);
+  if (shape) return shape;
   try {
     return JSON.parse(text);
   } catch {
@@ -279,10 +389,17 @@ async function runCase(c: GoldenCase) {
     if (r.isError) throw new Error(`setup ${step.tool} failed: ${r.text}`);
   }
   const before = await getBlob();
+  const outsideBefore = await outsideState();
   const r = await call(c.tool, c.args);
   const after = await getBlob();
+  const outsideAfter = await outsideState();
   expect(serverErr, 'a case reached for the network').not.toContain(BLOCKED);
-  const outcome = normalize({ isError: r.isError, result: parsed(r.text), saved: dataChange(before.blob, after.blob) }, before.rev);
+  const outcome = normalize({
+    isError: r.isError,
+    result: parsed(r.text),
+    saved: dataChange(before.blob, after.blob),
+    savedOutside: dataChange(outsideBefore, outsideAfter),
+  }, before.rev);
   const record = {
     id: c.id,
     tool: c.tool,
@@ -305,6 +422,10 @@ beforeAll(async () => {
 
   await freshServer();
   const { createServer } = await import('../createServer'); // after HEADROOM_URL is set
+  // client.ts fixes its URL when it first loads: had anything loaded it
+  // earlier, the tools would talk to localhost:8080. Stop before any call.
+  const { BASE_URL } = await import('../client');
+  if (BASE_URL !== BASE) throw new Error(`the MCP client talks to ${BASE_URL}, not the test server ${BASE}`);
   const built = createServer();
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await built.server.connect(serverSide);
@@ -325,7 +446,8 @@ afterAll(async () => {
 describe('golden results of the MCP tools', () => {
   it('has a case for every registered tool, and every case names one', () => {
     expect(toolNames).toEqual(expect.arrayContaining(['import_listings', 'import_sales', 'get_home_valuation']));
-    const cased = new Set(CASES.map((c) => c.tool));
+    // Through CALL_ADAPTERS, so after a rename the new names must be covered.
+    const cased = new Set(CASES.map((c) => adapt(c.tool, c.args).tool));
     expect(toolNames.filter((n) => !cased.has(n)), 'tools without a case').toEqual([]);
     expect([...cased].filter((n) => !toolNames.includes(n)), 'cases for tools that do not exist').toEqual([]);
     const ids = CASES.map((c) => c.id);
@@ -352,7 +474,7 @@ describe('golden results of the MCP tools', () => {
         writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
         return;
       }
-      expect(actual).toEqual(JSON.parse(readFileSync(file, 'utf8')));
+      expect(renamed(actual)).toEqual(renamed(JSON.parse(readFileSync(file, 'utf8'))));
     }, 30_000);
   }
 });

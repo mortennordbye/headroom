@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: no goal with id \"nope\"",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

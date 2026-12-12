@@ -1,0 +1,17 @@
+{
+  "id": "set_profile-unchanged",
+  "tool": "set_profile",
+  "args": {
+    "riskProfile": null,
+    "incomeStability": null
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev>",
+    "unchanged": true,
+    "note": "already set; nothing was saved"
+  },
+  "saved": {},
+  "savedOutside": {}
+}

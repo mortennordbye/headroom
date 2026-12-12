@@ -73,5 +73,6 @@
     "monthlyWorkReason": "1 automatic transfer(s) due for 2026-12; snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
     "questionsWaiting": false
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

@@ -9,5 +9,6 @@
   },
   "isError": true,
   "result": "Error: a revolving debt is cleared every month, so it is no place to send savings",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

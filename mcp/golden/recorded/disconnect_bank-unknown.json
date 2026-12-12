@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: no bank connection with id \"nope\" (see get_bank_status)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

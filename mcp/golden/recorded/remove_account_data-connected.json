@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: account \"a1b2c3d4:acc-1\" is in a current bank connection; only an account that is no longer connected can be removed",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

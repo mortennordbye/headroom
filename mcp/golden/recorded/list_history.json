@@ -101,5 +101,6 @@
     "minKept": 20,
     "maxBytes": 209715200
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

@@ -26,5 +26,6 @@
   },
   "isError": true,
   "result": "Error: Brønnøysund does not know this organisation number",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

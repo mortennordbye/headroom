@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: only a month before 2026-12 can be edited; this month is recorded from today's balances",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

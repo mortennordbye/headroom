@@ -9,5 +9,6 @@
   },
   "isError": true,
   "result": "Error: 2026-05 was recorded by the app, not entered by hand; only a month entered by hand can be deleted (correct it with set_history_month)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

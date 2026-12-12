@@ -8,5 +8,6 @@
   },
   "isError": true,
   "result": "Error: an ENK cannot own a company",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

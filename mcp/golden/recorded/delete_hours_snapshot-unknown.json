@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: no hours row with id \"nope\"",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

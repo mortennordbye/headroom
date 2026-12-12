@@ -14,5 +14,6 @@
   },
   "isError": true,
   "result": "Error: portfolio can only change once this month's automatic postings are done: call run_monthly_work first",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

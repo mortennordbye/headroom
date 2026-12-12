@@ -5,6 +5,13 @@
     "ipsAnnualContribution": 25000
   },
   "isError": true,
-  "result": "MCP error -32602: Input validation error: Invalid arguments for tool update_pension: Too big: expected number to be <=15000 at ipsAnnualContribution",
-  "saved": {}
+  "result": {
+    "protocolError": true,
+    "code": -32602,
+    "paths": [
+      "ipsAnnualContribution"
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
 }

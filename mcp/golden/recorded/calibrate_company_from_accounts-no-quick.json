@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: there is no quick setup to adjust: run setup_company_quick first",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

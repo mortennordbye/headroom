@@ -43,5 +43,6 @@
       "before": "NOK",
       "after": "custom"
     }
-  }
+  },
+  "savedOutside": {}
 }

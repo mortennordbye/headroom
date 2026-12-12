@@ -20,5 +20,45 @@
     "priceChanges": [],
     "seenOn": "2026-09-28"
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {
+    "marketListingPrices": {
+      "before": [],
+      "after": [
+        {
+          "listing_id": 1,
+          "seen_on": "2026-09-28",
+          "asking_price": 5000000
+        }
+      ]
+    },
+    "marketListings": {
+      "before": [],
+      "after": [
+        {
+          "id": 1,
+          "url": "https://example.com/ad/1",
+          "address": "Annengata 2",
+          "unit": null,
+          "postnr": "0570",
+          "area": null,
+          "lat": null,
+          "lng": null,
+          "dwelling_type": null,
+          "ownership": null,
+          "bra": 60,
+          "bedrooms": null,
+          "floor": null,
+          "year_built": null,
+          "asking_price": 5000000,
+          "fellesgjeld": null,
+          "felleskost": null,
+          "status": null,
+          "source": null,
+          "first_seen": "2026-09-28",
+          "last_seen": "2026-09-28"
+        }
+      ]
+    }
+  }
 }

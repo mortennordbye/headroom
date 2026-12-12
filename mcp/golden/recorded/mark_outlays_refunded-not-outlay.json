@@ -8,5 +8,6 @@
   },
   "isError": true,
   "result": "Error: transaction \"t1\" is not an outlay (segment \"outlay\" on an expense)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

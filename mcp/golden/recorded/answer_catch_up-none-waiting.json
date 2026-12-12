@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: no catch-up question waits for rule \"s1\" (see get_pending_questions)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

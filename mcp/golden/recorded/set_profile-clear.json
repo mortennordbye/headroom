@@ -5,12 +5,47 @@
     "riskProfile": null,
     "incomeStability": null
   },
+  "setup": {
+    "note": "risk profile and income stability set first",
+    "calls": [
+      {
+        "tool": "set_profile",
+        "args": {
+          "riskProfile": "low",
+          "incomeStability": "variable"
+        }
+      }
+    ]
+  },
   "isError": false,
   "result": {
     "ok": true,
-    "rev": "<rev>",
-    "unchanged": true,
-    "note": "already set; nothing was saved"
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "profile.riskProfile",
+        "before": "low"
+      },
+      {
+        "field": "profile.incomeStability",
+        "before": "variable"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
   },
-  "saved": {}
+  "saved": {
+    "profile": {
+      "before": {
+        "name": "Alex Doe",
+        "birthDate": "1990-05-01",
+        "riskProfile": "low",
+        "incomeStability": "variable"
+      },
+      "after": {
+        "name": "Alex Doe",
+        "birthDate": "1990-05-01"
+      }
+    }
+  },
+  "savedOutside": {}
 }

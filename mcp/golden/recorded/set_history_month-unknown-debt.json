@@ -12,5 +12,6 @@
   },
   "isError": true,
   "result": "Error: no debt with id \"d2\" in 2026-06 (see get_assets_and_debts history)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

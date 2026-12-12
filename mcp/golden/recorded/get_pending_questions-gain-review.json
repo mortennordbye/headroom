@@ -16,5 +16,6 @@
     "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
     "questionsWaiting": true
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

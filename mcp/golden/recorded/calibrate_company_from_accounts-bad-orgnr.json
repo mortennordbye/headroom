@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: orgnr is not a valid organisation number (9 digits with the mod-11 check digit)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

@@ -11,6 +11,13 @@
     "seenOn": "2026-09-28"
   },
   "isError": true,
-  "result": "MCP error -32602: Input validation error: Invalid arguments for tool import_listings: Unrecognized key: \"description\" at listings[0]",
-  "saved": {}
+  "result": {
+    "protocolError": true,
+    "code": -32602,
+    "paths": [
+      "listings[0]"
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
 }

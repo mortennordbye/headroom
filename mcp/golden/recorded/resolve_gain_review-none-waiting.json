@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: no portfolio gain review waits for an answer",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

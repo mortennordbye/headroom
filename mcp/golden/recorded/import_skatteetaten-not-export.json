@@ -6,5 +6,6 @@
   },
   "isError": true,
   "result": "Error: Filen ser ikke ut som en eksport fra Skatteetaten (feil format).",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

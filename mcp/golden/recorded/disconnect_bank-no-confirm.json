@@ -5,6 +5,13 @@
     "id": "a1b2c3d4-demo"
   },
   "isError": true,
-  "result": "MCP error -32602: Input validation error: Invalid arguments for tool disconnect_bank: Invalid input: expected true at confirm",
-  "saved": {}
+  "result": {
+    "protocolError": true,
+    "code": -32602,
+    "paths": [
+      "confirm"
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
 }

@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: extra_debt_payment requires debtId",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

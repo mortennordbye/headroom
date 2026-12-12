@@ -11,5 +11,6 @@
   },
   "isError": true,
   "result": "Error: no company group with id \"nope\"",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

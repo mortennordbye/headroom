@@ -8,5 +8,6 @@
   },
   "isError": true,
   "result": "Error: \"Demo Drift AS\" cannot own \"Demo Holding AS\": it is owned by it, directly or through others",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

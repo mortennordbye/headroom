@@ -4,5 +4,6 @@
   "args": {},
   "isError": true,
   "result": "Error: the plan's transfers already match the plan; nothing to sync",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

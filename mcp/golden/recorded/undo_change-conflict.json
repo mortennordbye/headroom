@@ -25,5 +25,6 @@
   },
   "isError": true,
   "result": "Error: cannot undo revision <rev-1>: changed again since (categoryBudgets.transport). Undo the later revisions first, or use restore_revision.",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

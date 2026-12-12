@@ -385,7 +385,11 @@ export const CASES: GoldenCase[] = [
   c('upsert_savings_account-unknown', 'upsert_savings_account', { id: 'nope', balance: 1 }),
   c('delete_savings_account', 'delete_savings_account', { id: 's1' }),
   c('set_buffer_earmarks', 'set_buffer_earmarks', { earmarks: [{ label: 'Car repair', amount: 20000, until: '2027-03' }, { id: 'em-keep', label: 'Dentist', amount: 5000 }] }),
-  c('set_buffer_earmarks-clear', 'set_buffer_earmarks', { earmarks: [] }),
+  c('set_buffer_earmarks-clear', 'set_buffer_earmarks', { earmarks: [] }, {
+    note: 'one earmark set first',
+    calls: [{ tool: 'set_buffer_earmarks', args: { earmarks: [{ id: 'em-1', label: 'Car repair', amount: 20000, until: '2027-03' }] } }],
+  }),
+  c('set_buffer_earmarks-unchanged', 'set_buffer_earmarks', { earmarks: [] }),
   c('update_asset', 'update_asset', { portfolio: 520000, unrealizedGain: 110000, bufferAccount: 125000 }),
   c('update_asset-house', 'update_asset', { houseValue: 4100000, houseDebt: 2480000, bsu: 32000, crypto: 45000 }),
   c('update_asset-posting-due', 'update_asset', { bufferAccount: 125000 }, postingDue),
@@ -531,7 +535,11 @@ export const CASES: GoldenCase[] = [
   c('update_forecast_scenarios', 'update_forecast_scenarios', { a: { raisePct: 2.5, extraMonthly: 1000 }, b: { returnPct: 5 }, compareOn: true }),
   c('update_forecast_scenarios-clear', 'update_forecast_scenarios', { a: { raisePct: null } }),
   c('set_profile', 'set_profile', { name: 'Sam Demo', birthDate: '1988-02-01', riskProfile: 'high', incomeStability: 'variable' }),
-  c('set_profile-clear', 'set_profile', { riskProfile: null, incomeStability: null }),
+  c('set_profile-clear', 'set_profile', { riskProfile: null, incomeStability: null }, {
+    note: 'risk profile and income stability set first',
+    calls: [{ tool: 'set_profile', args: { riskProfile: 'low', incomeStability: 'variable' } }],
+  }),
+  c('set_profile-unchanged', 'set_profile', { riskProfile: null, incomeStability: null }),
   c('set_ai_context', 'set_ai_context', { text: 'Demo context: saving for a cabin.' }),
   c('set_ai_context-empty', 'set_ai_context', { text: '' }),
 
@@ -539,7 +547,11 @@ export const CASES: GoldenCase[] = [
   c('get_bank_status', 'get_bank_status'),
   c('get_bank_status-items', 'get_bank_status', { includeItems: true }),
   c('set_bank_auto_sync-on', 'set_bank_auto_sync', { enabled: true }),
-  c('set_bank_auto_sync-off', 'set_bank_auto_sync', { enabled: false }),
+  c('set_bank_auto_sync-off', 'set_bank_auto_sync', { enabled: false }, {
+    note: 'the daily sync turned on first',
+    calls: [{ tool: 'set_bank_auto_sync', args: { enabled: true } }],
+  }),
+  c('set_bank_auto_sync-off-already', 'set_bank_auto_sync', { enabled: false }),
   c('sync_bank-consent-expired', 'sync_bank'),
   c('rename_bank_account', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: 'Daily account' }),
   c('rename_bank_account-clear', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: '' }),

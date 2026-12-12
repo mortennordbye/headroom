@@ -7,5 +7,6 @@
   },
   "isError": true,
   "result": "Error: category is required for a category rule",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

@@ -31,5 +31,6 @@
   },
   "isError": true,
   "result": "Error: deleting 21 transactions needs confirm: true, after the user has agreed",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

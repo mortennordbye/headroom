@@ -24,5 +24,6 @@
     "totalTax": 0,
     "holding": null
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

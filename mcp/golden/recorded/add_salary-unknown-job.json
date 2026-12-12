@@ -9,5 +9,6 @@
   },
   "isError": true,
   "result": "Error: no job with id \"nope\"",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

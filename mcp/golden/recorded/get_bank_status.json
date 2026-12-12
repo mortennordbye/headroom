@@ -18,14 +18,14 @@
             "currency": "NOK"
           }
         ],
-        "lastSync": "<ts>",
+        "lastSync": "2025-12-30T06:00:00.000Z",
         "consentDaysLeft": 0,
         "needsRelink": true
       }
     ],
     "syncLog": [
       {
-        "at": "<ts>",
+        "at": "2025-12-30T06:00:00.000Z",
         "ok": true,
         "added": 1,
         "fetched": 3,
@@ -34,5 +34,6 @@
       }
     ]
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

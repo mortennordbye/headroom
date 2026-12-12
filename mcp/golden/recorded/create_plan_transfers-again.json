@@ -13,5 +13,6 @@
   },
   "isError": true,
   "result": "Error: every plan row already has a transfer (or none has a valid target and an amount above 0)",
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }

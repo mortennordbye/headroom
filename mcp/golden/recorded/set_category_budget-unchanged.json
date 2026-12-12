@@ -12,5 +12,6 @@
     "unchanged": true,
     "note": "already set; nothing was saved"
   },
-  "saved": {}
+  "saved": {},
+  "savedOutside": {}
 }
