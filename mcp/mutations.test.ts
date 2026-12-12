@@ -2522,7 +2522,7 @@ describe('edit_pension mirrors the Pension page', () => {
     ['employer rate over 10', { otpEmployerPct: 11 }, /otpEmployerPct must be 0-10/],
     ['employee rate over 5', { otpEmployeePct: 6 }, /0-5/],
     ['growth over 12', { ipsGrowthRate: 13 }, /0-12/],
-    ['IPS over the cap', { ipsAnnualContribution: 15001 }, /0-15000/],
+    ['IPS over the cap', { ipsAnnualContribution: 25001 }, /0-25000/],
     ['negative PKB', { pkbBalance: -1 }, /0 or more/],
     ['negative beholdning', { folketrygdBeholdning: -1 }, /0 or more/],
     ['retirement age 61', { retirementAge: 61 }, /62-75/],

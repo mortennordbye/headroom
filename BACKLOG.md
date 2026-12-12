@@ -49,12 +49,6 @@ in git and the CHANGELOG, not here.
   uses the 2026 figures until then. **Unblock**: Skatteetaten publishes the adopted 2027 satser
   (compare each figure); NAV publishes G from 1 May 2027. **Where**: `src/lib/norwegianTax.ts`,
   `src/lib/norwegianCalendar.ts`, `src/lib/folketrygd.ts`.
-- **IPS deduction cap is 15 000 kr, the law says 25 000 kr from 2026.** `IPS_MAX_DEDUCTION` is one
-  constant of 15 000 (the 2025 cap). From income year 2026 the cap is 25 000 kr (regjeringen.no
-  "Skattesatser 2027" lists 25 000 for 2026 and 2027; Skatte-ABC P-4). **Why deferred**: found
-  while adding the 2027 figures; it changes 2026 numbers users see, so it needs its own
-  `tier:review` change. **Unblock**: make the cap year-keyed and update the callers. **Where**:
-  `src/lib/norwegianTax.ts` (`IPS_MAX_DEDUCTION`), its callers in `src/` and `mcp/`.
 
 ## Payslip importer
 

@@ -207,7 +207,9 @@ describe('cardNetForMonth', () => {
   });
 
   it('caps the IPS deduction like the annual model', () => {
-    expect(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 15000)).toBe(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 40000));
+    // The card's year sets the cap: 25 000 kr from 2026.
+    expect(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 25000)).toBe(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 40000));
+    expect(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 15000)).not.toBe(cardNetForMonth(card, 'no', '2026-03', 720000, 0, 25000));
   });
 
   it('applies only in the card\'s own year and region', () => {

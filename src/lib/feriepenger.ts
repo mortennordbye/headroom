@@ -22,6 +22,13 @@ export interface FeriepengerConfig {
   grossAnnual: number;
   /** Holiday-pay rate as a percent of gross (e.g. 12 for the 5-week rate). */
   feriepengesatsPct: number;
+  /**
+   * The year's income tax on that gross (holiday pay above salary included,
+   * the budget's deductions applied): the December half trekk is half a month
+   * of it. Not backed out of the flat net, which also holds the holiday-pay
+   * surplus and has the IPS contribution taken off.
+   */
+  taxAnnual: number;
 }
 
 /**
@@ -49,7 +56,7 @@ export function feriepengerMonthlyNet(
 
   // December withholds only half the ordinary tax ("halv skatt"), so take-home
   // is higher by half a month's tax.
-  const taxAnnual = Math.max(0, grossAnnual - flatNet * 12);
+  const taxAnnual = Number.isFinite(config.taxAnnual) ? Math.max(0, config.taxAnnual) : 0;
   const decBoost = taxAnnual / 24;
   if (month === 12) return flatNet + decBoost;
 

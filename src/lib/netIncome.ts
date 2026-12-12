@@ -1,6 +1,6 @@
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 import { activeJobBreakdown, jobGrossFor } from './salary';
-import { calcTaxByRegion, type Region } from './norwegianTax';
+import { calcTaxByRegion, type NorwegianTaxBreakdown, type Region } from './norwegianTax';
 import { cardAppliesTo, cardNetForMonth } from './forskuddstrekk';
 import { feriepengerMonthlyNet, holidayPayYear, type FeriepengerConfig } from './feriepenger';
 
@@ -23,6 +23,20 @@ export interface NetIncomeInput {
   feriepengesatsPct: number;
   /** Planned dividends to the user after tax, kr by month (`dividendNetByMonth`). Unset: none. */
   dividends?: Record<string, number>;
+}
+
+/** The deductions the budget's net income is taxed with. */
+export type BudgetTaxInput = Pick<
+  NetIncomeInput, 'region' | 'customTaxRatePct' | 'ipsAnnualContribution' | 'annualMortgageInterest' | 'bsuCredit'
+>;
+
+/**
+ * Tax on a gross annual for a tax year with every deduction the budget's net
+ * uses: IPS, the mortgage interest (rentefradrag) and the BSU credit. A page
+ * that shows a net for a month calls this, so it shows the budget's net.
+ */
+export function budgetTax(i: BudgetTaxInput, grossAnnual: number, year: number): NorwegianTaxBreakdown {
+  return calcTaxByRegion(grossAnnual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, i.bsuCredit, year);
 }
 
 /**
@@ -50,8 +64,7 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct) : null;
   const surplus = hp?.surplus ?? 0;
   // Taxed with the month's own year, so a past month keeps its year's figures.
-  const tax = (annual: number) =>
-    calcTaxByRegion(annual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, i.bsuCredit, year).netAnnual;
+  const tax = (annual: number) => budgetTax(i, annual, year).netAnnual;
   const baseNetAnnual = tax(totalAnnual + surplus);
   // Bonus/overtime entries opted into the budget: fold this month's opted-in
   // gross into the annual gross (so it's taxed at the marginal rate) and deliver
@@ -68,6 +81,26 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = tax(totalAnnual + surplus + extraGross);
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
+}
+
+/**
+ * The June/December shaping for a chart's estimated months (Norway only, else
+ * null), from the viewed month's gross annual salary. Its tax is that year's
+ * tax with the budget's deductions and the holiday pay above salary
+ * (`holidaySurplus`, 0 when the gross is backed out of a flat net).
+ */
+export function seasonalShape(
+  i: BudgetTaxInput & Pick<NetIncomeInput, 'feriepengesatsPct'>,
+  grossAnnual: number,
+  holidaySurplus: number,
+  year: number,
+): FeriepengerConfig | null {
+  if (i.region !== 'no') return null;
+  return {
+    grossAnnual,
+    feriepengesatsPct: i.feriepengesatsPct,
+    taxAnnual: budgetTax(i, grossAnnual + holidaySurplus, year).totalTax,
+  };
 }
 
 /**

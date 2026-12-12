@@ -200,8 +200,7 @@ const BudgetPage: React.FC = () => {
     planSavingsContributions, paydownPrincipal, planPaydown,
     payday,
     region,
-    grossAnnualIncome,
-    employerCostConfig,
+    seasonalIncomeShape,
     formatCurrency,
     formatCurrencyShort,
     dismissedLinkSuggestions, dismissLinkSuggestion,
@@ -243,16 +242,13 @@ const BudgetPage: React.FC = () => {
   // under the target (same inputs as SavingsRateChart so the banner and line agree).
   const savingsWarning = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, 12);
-    const seasonal = region === 'no'
-      ? { grossAnnual: grossAnnualIncome, feriepengesatsPct: employerCostConfig.feriepengesatsPct }
-      : null;
     // The principal part of loan payments is kept, like a saving.
     const spendFixedTotal = totalFixedExpenses - savingsContributions - paydownPrincipal;
     // Plan-based, matching the chart it sits above: income and fixed expenses
     // only, no transactions.
-    const rows = planSavingsRateSeries(months, monthlyIncomes, estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal, plannedDividends), spendFixedTotal);
+    const rows = planSavingsRateSeries(months, monthlyIncomes, estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonalIncomeShape, plannedDividends), spendFixedTotal);
     return savingsRateStatus(rows, savingsTargetRate);
-  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, seasonalIncomeShape]);
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);

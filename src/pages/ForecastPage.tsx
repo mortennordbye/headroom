@@ -12,7 +12,7 @@ import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import { AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { calcTaxByRegion, calcPensionIncomeTax, IPS_MAX_DEDUCTION, taxYearNow } from '../lib/norwegianTax';
+import { calcTaxByRegion, calcPensionIncomeTax, ipsMaxDeduction, taxYearNow } from '../lib/norwegianTax';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { prepayVsInvestFor } from '../lib/prepayVsInvest';
@@ -27,6 +27,7 @@ import { latestInflationPct } from '../lib/inflation';
 import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
 import { formatAxisInt } from '../lib/format';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
+import { budgetTax } from '../lib/netIncome';
 import { allSalariedJobsEnded, jobGrossFor } from '../lib/salary';
 import { withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
@@ -73,7 +74,7 @@ const ForecastPage: React.FC = () => {
     // Long-run OTP base: fixed pay plus the recurring bonus and overtime estimate the scheme counts.
     const otpBase = otpProjectedPensionableIncome(currentGross, otpCountedPay(bonuses, overtime, otpSchemeFor(pension, jobs)), currentYear);
     const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, taxYear);
-    const ipsAnnual = Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION);
+    const ipsAnnual = Math.min(pension.ipsAnnualContribution, ipsMaxDeduction(taxYear));
     const otpAtRetire = pensionFutureValue(otpPotBalance(pension), otpAnnual, pension.otpGrowthRate, yearsToRetire);
     const ipsAtRetire = pensionFutureValue(pension.ipsBalance, ipsAnnual, pension.ipsGrowthRate, yearsToRetire);
 
@@ -141,11 +142,14 @@ const ForecastPage: React.FC = () => {
   const inflationSeed = useMemo(() => latestInflationPct(inflation), [inflation]);
 
   const savingsSeed = useMemo(() => {
-    const net = calcTaxByRegion(currentGross + startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, 0, startYear).netAnnual;
+    const net = budgetTax(
+      { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+      currentGross + startHolidaySurplus, startYear,
+    ).netAnnual;
     if (net <= 0) return 25;
     const pct = (projectionMonthlySaving * 12 / net) * 100;
     return Number.isFinite(pct) && pct > 0 ? Math.min(90, Math.round(pct)) : 25;
-  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, projectionMonthlySaving, startYear]);
+  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, projectionMonthlySaving, startYear]);
 
   // Assumptions are persisted per scenario (null-until-dragged, so each slider
   // keeps following its live-data seed until the user sets it). Scenario B seeds

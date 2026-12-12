@@ -30,7 +30,7 @@ import {
   capitalIncomeRatePct,
   type SecondHomeScenario,
 } from '../../lib/secondHome';
-import { taxYearNow } from '../../lib/norwegianTax';
+import { rentefradragRatePct, taxYearNow } from '../../lib/norwegianTax';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { activeCoOwners } from '../../lib/ownership';
@@ -104,7 +104,7 @@ const SecondHomePanel: React.FC = () => {
     const projectedSale = projectValue(marketValue, s.annualAppreciationPct, s.holdYears);
     const improvements = s.documentedImprovements + (isBrrr ? s.renovationCost : 0);
     const gains = calcPropertyCapitalGains(projectedSale, s.purchasePrice, purchaseCosts.total, improvements, s.saleAgentFeePct, capitalIncomeRatePct(taxYear));
-    const interestDeductionValue = cashflow.annualInterest * 0.22;
+    const interestDeductionValue = cashflow.annualInterest * (rentefradragRatePct(taxYear) / 100);
 
     // Cash needed up front (equity + purchase costs, plus renovation for BRRR).
     const equity = s.purchasePrice * clamp(s.equityShare, 0, 1);

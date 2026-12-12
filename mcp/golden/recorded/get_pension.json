@@ -246,7 +246,7 @@
     },
     "netPensionMonthly": 36522,
     "pensionTaxAnnual": 113848,
-    "replacementRatePct": 82.1,
+    "replacementRatePct": 77.7,
     "folketrygd": {
       "beholdningNow": 1824480,
       "beholdningIsEstimate": true,
@@ -282,7 +282,7 @@
       "inflationPct": 2.4,
       "grossAnnual": 552107,
       "netMonthly": 36522,
-      "replacementRatePct": 82.1
+      "replacementRatePct": 77.7
     }
   },
   "saved": {},
