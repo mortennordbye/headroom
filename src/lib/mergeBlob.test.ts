@@ -52,17 +52,17 @@ describe('mergeBlob: plain values', () => {
 
 describe('mergeBlob: nested objects', () => {
   it('merges per key, recursively', () => {
-    const base = { pension: { a: 1, deep: { x: 1, y: 1 } } };
-    const mine = { pension: { a: 2, deep: { x: 2, y: 1 } } };
-    const server = { pension: { a: 1, deep: { x: 1, y: 3 } } };
-    expect(merge(base, mine, server)).toEqual({ merged: { pension: { a: 2, deep: { x: 2, y: 3 } } }, conflicts: [] });
+    const base = { loan: { a: 1, deep: { x: 1, y: 1 } } };
+    const mine = { loan: { a: 2, deep: { x: 2, y: 1 } } };
+    const server = { loan: { a: 1, deep: { x: 1, y: 3 } } };
+    expect(merge(base, mine, server)).toEqual({ merged: { loan: { a: 2, deep: { x: 2, y: 3 } } }, conflicts: [] });
   });
 
   it('reports the top-level key of a nested conflict, once', () => {
-    const base = { pension: { a: 1, b: 1 } };
-    const mine = { pension: { a: 2, b: 2 } };
-    const server = { pension: { a: 3, b: 3 } };
-    expect(merge(base, mine, server)).toEqual({ merged: { pension: { a: 3, b: 3 } }, conflicts: ['pension'] });
+    const base = { loan: { a: 1, b: 1 } };
+    const mine = { loan: { a: 2, b: 2 } };
+    const server = { loan: { a: 3, b: 3 } };
+    expect(merge(base, mine, server)).toEqual({ merged: { loan: { a: 3, b: 3 } }, conflicts: ['loan'] });
   });
 
   it('merges objects both sides added, with a missing base as empty', () => {
@@ -243,6 +243,38 @@ describe('mergeBlob: linked keys', () => {
     const mine = { jobs: [], salaries: [] };
     const server = { jobs: [], salaries: [{ id: 'x' }] };
     expect(merge(base, mine, server)).toEqual({ merged: server, conflicts: [] });
+  });
+});
+
+describe('mergeBlob: linked keys across pages', () => {
+  it('a job deleted here (with its OTP link) while the server added a bonus: the server keeps the job, the bonus and the link', () => {
+    const base = { jobs: [{ id: 'j1' }], bonuses: [] as unknown[], pension: { otpJobId: 'j1', otpBalance: 10 } };
+    const mine = { jobs: [], bonuses: [], pension: { otpBalance: 10 } };
+    const server = { jobs: [{ id: 'j1' }], bonuses: [{ id: 'b1', jobId: 'j1' }], pension: { otpJobId: 'j1', otpBalance: 10 } };
+    const { merged, conflicts } = merge(base, mine, server);
+    expect(merged).toEqual(server);
+    expect(conflicts.sort()).toEqual(['jobs', 'pension']);
+  });
+
+  it('a posting here is never kept without its stamp (the next run would post it twice)', () => {
+    // Here December's transfer was posted: the buffer grew and s1 was stamped.
+    // On the server s1's amount was edited. Merged per key, the buffer would
+    // keep the posting while s1 lost its stamp.
+    const base = { assets: { bufferAccount: 100 }, savings: [{ id: 's1', amount: 100, lastPostedMonth: '2026-11' }] };
+    const mine = { assets: { bufferAccount: 200 }, savings: [{ id: 's1', amount: 100, lastPostedMonth: '2026-12' }] };
+    const server = { assets: { bufferAccount: 100 }, savings: [{ id: 's1', amount: 150, lastPostedMonth: '2026-11' }] };
+    const { merged, conflicts } = merge(base, mine, server);
+    expect(merged).toEqual(server);
+    expect(conflicts.sort()).toEqual(['assets', 'savings']);
+  });
+
+  it('a savings override here and a balance change on the server: the server group wins', () => {
+    const base = { savingsMonthOverrides: {}, assets: { bufferAccount: 100 }, savings: [{ id: 's1', postedAmount: 50 }] };
+    const mine = { savingsMonthOverrides: { '2026-12': 20 }, assets: { bufferAccount: 70 }, savings: [{ id: 's1', postedAmount: 20 }] };
+    const server = { savingsMonthOverrides: {}, assets: { bufferAccount: 100, portfolio: 5 }, savings: [{ id: 's1', postedAmount: 50 }] };
+    const { merged, conflicts } = merge(base, mine, server);
+    expect(merged).toEqual(server);
+    expect(conflicts.sort()).toEqual(['assets', 'savings', 'savingsMonthOverrides']);
   });
 });
 

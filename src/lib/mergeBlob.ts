@@ -107,20 +107,36 @@ function mergeByMatch(base: unknown, mine: unknown, server: unknown, conflict: (
 }
 
 /**
- * Keys whose records point at each other, written together by one action (a
- * cascade), or one key with links inside it. Merged apart they could leave an
- * orphan (a salary row for a job deleted here). When both sides changed a
- * group, the server's version of the whole group wins and my changed keys in it
- * are conflicts.
- * - jobs: removeJob / deleteJob also delete the job's salary, bonus, overtime and hours rows.
- * - savings: the plan (savingsAllocations) makes and sizes the transfers (savings), and
- *   setSavingsMonthOverride writes the transfers' posted amounts.
- * - companies: companies, other owners and ownership links in one value.
- * - companyModel: groups, cost lines and the self group id in one value.
+ * Keys written together by one action, joined into groups (connected
+ * components). Merged apart they could leave an orphan (a bonus row for a job
+ * deleted here) or a posting stamped without its balances. When both sides
+ * changed a group, the server's version of the whole group wins and my changed
+ * keys in it are conflicts. The writers that join them (app and MCP):
+ * - removeJob / deleteJob: jobs, salaries, bonuses, overtime, hoursSnapshots, pension (otpJobId); addJob: jobs, salaries.
+ * - automation posting (applyPostingBalances, stampPosted, MCP monthly work): assets, debts, homeowner, pension,
+ *   fixedExpenses and savings (lastPostedMonth), balanceSnapshots, netWorthHistory.
+ * - setSavingsMonthOverride: savings, savingsMonthOverrides, assets. createPlanTransfers / syncPlanAmounts: the plan
+ *   (savingsAllocations) makes and sizes fixedExpenses and savings.
+ * - fixed-expense edits and deletes: fixedExpenses, assets (departedPaydowns). updateAsset / updateTransition /
+ *   updateCurrentMortgage: assets, homeowner, transition. changeHousingMode: homeowner, housingMode.
+ *   setCoOwners: assets, balanceSnapshots. clearHistory: balanceSnapshots, netWorthHistory.
+ * - holdings import: holdings, assets, pension. updateProfile / setProfile: profile, pension.
+ * - Skatteetaten import and setPayslip: payslips, monthlyIncomes, skatteetaten, taxCard.
+ * - employer cost edits and their reset: employerCostConfig, billingConfig, employerSalaryOverride.
+ * - companies and companyModel: links inside one value.
+ * Not grouped: the bank rows with their tombstones (per row and as sets, kept
+ * consistent after the merge), a rule with the rows it marks, account labels
+ * with the rows they name, the refund marks setPayslip puts on rows, and
+ * `touched` (one month stamp per path): each part stands on its own.
  */
 export const LINKED_KEYS: readonly (readonly string[])[] = [
-  ['jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots'],
-  ['savings', 'savingsAllocations', 'savingsMonthOverrides'],
+  [
+    'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'pension', 'profile', 'holdings',
+    'assets', 'debts', 'homeowner', 'transition', 'housingMode', 'fixedExpenses',
+    'savings', 'savingsAllocations', 'savingsMonthOverrides', 'balanceSnapshots', 'netWorthHistory',
+  ],
+  ['payslips', 'monthlyIncomes', 'skatteetaten', 'taxCard'],
+  ['employerCostConfig', 'billingConfig', 'employerSalaryOverride'],
   ['companies'],
   ['companyModel'],
 ];
