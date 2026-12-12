@@ -76,7 +76,7 @@ export function osloDay(d: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
-/** The figures a plan writes, by the name update_asset and update_pension use. */
+/** The figures a plan writes, by the name edit_assets action update_balances and edit_pension use. */
 const PLAN_FIGURES = ['portfolio', 'pkb', 'ips', 'otp'] as const;
 
 /**

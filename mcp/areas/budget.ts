@@ -38,12 +38,12 @@ export const budgetArea: Area = {
       kind: 'write',
       name: 'edit_budget',
       title: 'Change fixed expenses, category budgets and a month\'s income',
-      about: 'Change the budget (Budsjett): add or change a fixed expense (rent, insurance, subscription, loan payment), set a category budget, or set one month\'s net income.',
-      purpose: 'fixed expenses, category budgets, one month\'s income.',
+      about: 'Change the budget (Budsjett): add or change a fixed expense (a recurring bill: rent, insurance, subscription, loan payment), set a category budget (the monthly spending limit of one category, as in "my grocery budget"), or set one month\'s net income.',
+      purpose: 'fixed expenses (recurring bills), category budgets (monthly spending limits), one month\'s income.',
       kinds: [
         recordKind({
           name: 'fixed_expense',
-          line: 'a recurring budget line (ids in get_assets_and_debts fixedExpenses). On create: name and amount. Money that stays yours (to savings, the buffer or funds) is not an expense: edit_savings savings_transfer. '
+          line: 'a recurring bill line (ids in get_assets_and_debts fixedExpenses). On create: name and amount. A category\'s monthly spending limit ("my grocery budget") is not a fixed expense, even when one is linked to that category: use edit_budget action set_category_budget. Money that stays yours (to savings, the buffer or funds) is not an expense: edit_savings savings_transfer. '
             + 'A loan link (destinationKind) makes the payment bring that balance down; a new link, or automationPaused true to false, starts next month, so no month posts twice. On update null clears category, match or the loan link.',
           create: {
             name: z.string().min(1).describe('Required on create.'),
@@ -71,7 +71,7 @@ export const budgetArea: Area = {
         action({
           name: 'set_category_budget',
           object: 'category_budget',
-          line: 'set the monthly budget of one spending category; amount 0 clears it.',
+          line: 'set the monthly spending limit of one category ("my grocery budget"); amount 0 clears it. This is the category budget, not a fixed expense: it changes no bill line, not even one linked to the category.',
           shape: {
             category: categoryEnum.describe('The spending category.'),
             amount: kr.describe('Monthly budget in kr; 0 clears it.'),

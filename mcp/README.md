@@ -128,21 +128,19 @@ beyond loopback. On a shared/remote deploy, gate it behind the app's own auth
 | Monthly work | `monthly_work` action `run` (`run.dryRun`; the object may be left out); `monthly_work` action `answer_catch_up` (`catch_up`: `ruleId` or `all`, `choice`: `all` / `one`); `monthly_work` action `resolve_gain_review` (`gain_review`: `unrealizedGain` and `portfolio`, or `skip`); `monthly_work` action `create_plan_transfers` and `monthly_work` action `sync_plan_amounts` (the savings plan's two buttons; no object) |
 | Transactions | `edit_transactions`: `create` / `update` of `transaction`, `transaction_template` (the add-transaction dialog's templates), and actions `set_category` (`categorize`: `ids`, `category` or null), `mark_refunded` (`refund`: `ids`, `month`, `clear`); `edit_transactions` action `add_rule` (`rule`: `type` `category` / `label` / `transfer` / `outlay`) |
 | Debts | `edit_debts`: `create` / `update` of `debt` |
-| Balances | `update_asset`, `set_bsu_used`, `update_current_mortgage`, `update_loan`, `set_co_owners` |
-| Housing | `set_housing_mode`, `update_transition` (sale and bridge-loan costs, share of the next home), `set_capacity_overrides` |
-| History | `set_history_month` (backfill or correct a past month), `delete_history_month`, `clear_history` |
-| Income | `set_payslip`, `delete_payslip` (a month's income override: `edit_budget` action `set_month_income`) |
-| Salary | `add_job`, `update_job` (also ends a job), `delete_job`, `add_salary`, `update_salary`, `delete_salary`, `add_bonus`, `update_bonus`, `delete_bonus`, `add_overtime`, `update_overtime`, `delete_overtime`, `add_hours_snapshot`, `update_hours_snapshot`, `delete_hours_snapshot`, `set_tax_card`, `set_payday` |
-| Pension | `update_pension` (balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
+| Balances | `edit_assets` action `update_balances` (`balances`: today's portfolio, gain, BSU, home value, mortgage balance, crypto, buffer); `edit_assets` action `set_history_month` (`history_month`: backfill or correct a past month) |
+| Housing | `edit_mortgage` actions `update_mortgage` (`current_mortgage`), `update_loan_check` (`loan_check`: the planned purchase loan), `set_mode` (`housing_mode`); `edit_mortgage` action `update_borrowing_check` (`borrowing_check`: the second-home panel's check); `edit_mortgage` action `set_capacity_overrides` (`capacity_overrides`); `edit_mortgage` action `update_transition` (`transition`: sale and bridge-loan costs, share of the next home); `edit_mortgage` action `set_co_owners` (`co_owners`); `edit_mortgage` action `set_bsu_used` (`bsu_used`) |
+| Salary | `edit_income`: `create` / `update` of `job` (update `endDate` ends a job), `salary`, `bonus`, `overtime`, `hours_snapshot` |
+| Payslips | `edit_payslips` action `set_payslip` (`payslip`); `edit_payslips` action `set_tax_card` (`tax_card`); `edit_payslips` action `set_payday` (`payday`) (a month's income override: `edit_budget` action `set_month_income`) |
+| Pension | `edit_pension` (its fields sit at the top: balances, rates, IPS contribution, OTP base, auto-post switches, folketrygd, AFP, payout years, birth year, retirement age, `restoreAssumptionDefaults`) |
 | Company model | `edit_company_model_rows` (`create` / `update` of `company_group`, `company_cost_line`), `edit_company_model` (actions `update_model_settings`, `quick_setup`, `calibrate`, and `edit_company_model` action `update_employer_cost`) |
 | Settings | `update_settings` (region, flat tax rate, automation switch, language, display currency), `update_assumptions` (growth rates, savings target, `restoreDefaults`), `edit_company_model` action `update_employer_cost` (cost and billing settings, solve-for, salary override, `restoreDefaults`), `update_forecast_scenarios` (scenario a and b, compare), `set_ai_context`, `set_profile` |
 | Bank | `sync_bank` (as «Synkroniser nå»; the server stores the new rows, then they get categories), `set_bank_auto_sync` (`enabled`), `rename_bank_account` (`key`, `name`; empty name clears it), `disconnect_bank` (`id`, `confirm: true`; a server action, not undoable), `remove_account_data` (`key`, `confirm: true`; an old account's rows and name) |
 | Companies | `edit_companies`: `create` / `update` of `owned_company` (`ownedByMePct` for the user's own share; null clears a figure), `company_owner`, `company_plan` (a copy of today's structure; `planId` on the other objects changes a plan), and action `set_ownership` (refused for a loop or an ENK, with the reason) |
-| Deletes | `delete_record` (keys per record kind: `fixed_expense`, `transaction` (`id`, or `ids` with `confirm: true` for more than 20), `rule` (`type` and `id`), `transaction_template`, `goal`, `savings_transfer`, `savings_allocation`, `savings_account`, `debt`, `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`; `planId` for the three company kinds that take it) |
+| Deletes | `delete_record` (keys per record kind: `fixed_expense`, `transaction` (`id`, or `ids` with `confirm: true` for more than 20), `rule` (`type` and `id`), `transaction_template`, `goal`, `savings_transfer`, `savings_allocation`, `savings_account`, `debt`, `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` (`month`), `residence`, `second_home_scenario`, `history_month` (`month`), `all_history` (`confirm: true`), `owned_company`, `company_owner`, `company_ownership`, `company_plan`, `company_group`, `company_cost_line`; `planId` for the three company kinds that take it) |
 | Holdings | `import_holdings` (Nordnet CSV exports as text, as the Assets page's CSV import: holdings and transactions files, `targets` per account, `dryRun` for the review; max 20 files and 2 MB) |
 | Skatteetaten | `import_skatteetaten` (the bookmarklet's file as text, as the Salary page's «Importer fra Skatteetaten»: payslips per month, tax card, settlements and forecast; budget income untouched; `dryRun` for the review; max 2 MB) |
-| Residences | `add_residence`, `update_residence`, `delete_residence` |
-| Second home | `add_second_home_scenario`, `update_second_home_scenario`, `delete_second_home_scenario`, `update_borrowing_check` |
+| Residences | `edit_residences`: `create` / `update` of `residence`, `second_home_scenario` |
 | Undo | `restore_revision` |
 
 Notes on a few of them:
@@ -153,7 +151,7 @@ Notes on a few of them:
   BankID in the app. `remove_account_data` is «Slett kontoens data»: only for an
   account that is not in a current connection; its rows and name go, and its
   bank rows are remembered as deleted (undoable). Both need `confirm: true`.
-- `add_second_home_scenario` starts from the panel's defaults, named «Scenario n»,
+- `edit_residences` `create` of a `second_home_scenario` starts from the panel's defaults, named «Scenario n»,
   with the rate set to the policy rate + 2 points (when known) and the
   appreciation to the house growth assumption. The equity share is a fraction
   (0-1) and is clamped, as in the panel.
@@ -165,40 +163,43 @@ Notes on a few of them:
   `deletedBankIds` and its date, amount, account and description to
   `deletedBankTombstones`, as the app does, so neither the server's bank reconcile
   nor the first sync after a re-link brings the row back.
-- `update_asset`: `houseDebt` is the one stored mortgage balance and stamps its
+- `edit_assets` action `update_balances`: each given field is set alone (a new
+  `portfolio` leaves `unrealizedGain` as it is). `houseDebt` is the one stored mortgage balance and stamps its
   month on the `homeowner` slice; `houseValue` is mirrored into the `transition`
   slice, as the app does.
-- `update_current_mortgage` edits the mortgage the user has (rate, fee, start
+- `edit_mortgage` action `update_mortgage` edits the mortgage the user has (rate, fee, start
   month, balance, remaining term as `termYears` + `termMonths`, original loan
   amount, account name, balance date). The term counts down from the month it
   was set; `balance` is written to `assets.houseDebt` and dated this month, and
   `balanceAsOf` sets that date (it wins in the same call).
-  `update_loan` is the planned purchase loan in first-buyer / buy-and-sell modes.
+  `edit_mortgage` action `update_loan_check` is the planned purchase loan in first-buyer / buy-and-sell modes.
 - Writes that change what posts this month wait for the monthly work, as the app
-  posts before a page can be touched: the mortgage balance (`update_asset`
-  `houseDebt`, `update_current_mortgage` `balance`, `balanceAsOf`, `rente`),
-  `set_housing_mode` and `set_bsu_used` are refused while an automatic posting is
+  posts before a page can be touched: the mortgage balance (`edit_assets` action
+  `update_balances` `houseDebt`, `edit_mortgage` action `update_mortgage` `balance`,
+  `balanceAsOf`, `rente`), a new mode (`edit_mortgage` action `set_mode`) and a
+  new BSU mark (`edit_mortgage` action `set_bsu_used`) are refused while an automatic posting is
   due this month, or any catch-up question waits (these fields change the net
-  income that sizes the waiting postings). Call `monthly_work` action `run` (and
-  `monthly_work` action `answer_catch_up`) first.
-- `set_housing_mode` mirrors the mode control: an owner mode dates the mortgage
+  income that sizes the waiting postings). The refusal says to call
+  `monthly_work` action `run` (and `monthly_work` action `answer_catch_up`) first.
+- `edit_mortgage` action `set_mode` mirrors the mode control: an owner mode dates the mortgage
   balance to this month when it has no date; nothing else changes. In
   first_buyer no mortgage paydown posts; a linked expense keeps its link and its
   months come back as a catch-up when an owner mode returns, as in the app.
-- `set_bsu_used` with `used: true` sets the BSU to 0 and closes it (no tax
+- `edit_mortgage` action `set_bsu_used` with `used: true` sets the BSU to 0 and closes it (no tax
   deduction, transfers or new goals to it); `used: false` removes only the mark.
 - Goals: `source: "savingsAccount"` needs `savingsAccountId`. As in the goal
   dialog, a goal that leaves `manual` drops `manualCurrent` (a manual goal stores
   0 when none is given), one that leaves `savingsAccount` drops the link, and
   `deadline` / `notes` set to null (or `""`) are removed. A used BSU stays only on
   a goal that already tracks it.
-- `set_history_month` is the history manager's month editor: the month starts
+- `edit_assets` action `set_history_month` is the history manager's month editor: the month starts
   from its own record, else the nearest recorded month, else today's balances,
   and is stored as entered by hand (`source: "manual"`) with the co-owners in
-  force then. Only months before this month. `delete_history_month` removes only
-  a month entered by hand; `clear_history` keeps only this month. The
+  force then. Only months before this month. `delete_record` kind `history_month`
+  removes only a month entered by hand; `delete_record` kind `all_history` (with
+  `confirm: true`) keeps only this month. The
   net-worth figure the app recorded for a month is left as the app leaves it.
-- `set_co_owners` replaces the whole co-owner list of the current home (the shares
+- `edit_mortgage` action `set_co_owners` replaces the whole co-owner list of the current home (the shares
   must validate together). Home value and loan stay the full amounts; the user's
   share is what the co-owners leave. Stored snapshots are rewritten from each
   row's `since`/`until`, as the app does.
@@ -230,16 +231,16 @@ Notes on a few of them:
   stamp in `assets.departedPaydowns`.
 - `edit_savings` action `set_month_override` takes only the current or a later month. For the
   current month it also corrects the balances of transfers that already posted.
-- `add_salary` requires an existing `jobId`; the bonus, overtime and hours tools
-  check it when given. On their update tools `jobId: null` makes a row
-  unassigned, and a job id assigns it.
-- `add_job` mirrors the job dialog: a new current job ends every earlier current
+- `edit_income` `create` of a `salary` requires an existing `jobId`; a `bonus`,
+  `overtime` or `hours_snapshot` checks it when given. On their `update`
+  `jobId: null` makes a row unassigned, and a job id assigns it.
+- `edit_income` `create` of a `job` mirrors the job dialog: a new current job ends every earlier current
   job the month before it starts (`endPreviousJobs: false` keeps them), and
-  `initialSalary` also records a salary entry. `delete_job` also deletes the
+  `initialSalary` also records a salary entry. `delete_record` kind `job` also deletes the
   job's salary, bonus, overtime and hours rows and moves an OTP scheme linked to
   it to every job's pay, as the app does.
-- `set_payslip` stores one month's payslip figures and sets that month's income
-  override to the net pay, as the payslip import does. `delete_payslip` leaves
+- `edit_payslips` action `set_payslip` stores one month's payslip figures and sets that month's income
+  override to the net pay, as the payslip import does. `delete_record` kind `payslip` leaves
   the income override. Optional `reimbursements` (the slip's expense refund
   lines) are stored on the payslip, so the budget takes exactly their total out
   of the month's income, and are matched to open outlays paid on or before the
@@ -253,13 +254,13 @@ Notes on a few of them:
   `{ matched, unmatched }` (null when no lines were given) and `reopened` the
   ids of earlier matches open again. It no longer has the before/after
   `changed` list that other write tools return.
-- `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
+- `edit_payslips` action `set_tax_card` takes a table number Skatteetaten publishes or a percent; the
   year defaults to this year. `edit_budget` `fixed_expense` (create and update)
   refuses an amount of 0, as the expense dialog does. Its `rollover` switch
   ("Overfør ubrukt") needs a category or match: room left in the envelope at
   month end then adds to next month (from recorded months only; overspending
   does not carry). `get_budget_summary` shows it as the envelope's `carried`.
-- `update_pension` takes the Pension page's ranges (rates in percent, IPS up to
+- `edit_pension` takes the Pension page's ranges (rates in percent, IPS up to
   the yearly cap). A change to which pay the OTP counts applies from the next
   unposted month, so the auto-post record is rebased, as on the page. Switching
   an auto-post on stamps this month: the first contribution posts next month and

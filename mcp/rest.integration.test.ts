@@ -117,38 +117,38 @@ afterAll(async () => {
 beforeEach(reseed);
 
 describe('residences and scenarios', () => {
-  it('add_residence writes only residences, reads back as the current home, and undo reverts it', async () => {
-    const after = await writeOnlyThenUndo('add_residence', { address: 'Lillegata 2', moveInDate: '2026-02-01' }, ['residences']);
+  it('edit_residences create residence writes only residences, reads back as the current home, and undo reverts it', async () => {
+    const after = await writeOnlyThenUndo('edit_residences', { action: 'create', residence: { address: 'Lillegata 2', moveInDate: '2026-02-01' } }, ['residences']);
     expect(after.residences?.at(-1)).toMatchObject({ address: 'Lillegata 2', propertyType: 'selveier', dwellingType: 'leilighet', moveOutDate: null });
-    await call('add_residence', { address: 'Lillegata 2', moveInDate: '2026-02-01' });
+    await call('edit_residences', { action: 'create', residence: { address: 'Lillegata 2', moveInDate: '2026-02-01' } });
     const read = await call<{ residences: { address: string; current: boolean }[] }>('get_residences_and_scenarios');
     expect(read.residences.map((r) => [r.address, r.current])).toEqual([['Lillegata 2', true], ['Storgata 1', false]]);
   });
 
-  it('update_residence and delete_residence change only residences', async () => {
-    const after = await writeOnlyThenUndo('update_residence', { id: 'r1', moveOutDate: '2024-09', salePrice: 4500000 }, ['residences']);
+  it('edit_residences update residence and delete_record kind residence change only residences', async () => {
+    const after = await writeOnlyThenUndo('edit_residences', { action: 'update', residence: { id: 'r1', moveOutDate: '2024-09', salePrice: 4500000 } }, ['residences']);
     expect(after.residences?.[0]).toMatchObject({ moveOutDate: '2024-09', salePrice: 4500000 });
-    expect((await writeOnlyThenUndo('delete_residence', { id: 'r1' }, ['residences'])).residences).toEqual([]);
-    expect((await callRaw('update_residence', { id: 'r1', moveInDate: 'not a date' })).isError).toBe(true);
+    expect((await writeOnlyThenUndo('delete_record', { kind: 'residence', id: 'r1' }, ['residences'])).residences).toEqual([]);
+    expect((await callRaw('edit_residences', { action: 'update', residence: { id: 'r1', moveInDate: 'not a date' } })).isError).toBe(true);
   });
 
-  it('add_second_home_scenario prefills the rate from the policy rate (4.25 + 2 → 6.3); update and delete', async () => {
-    const after = await writeOnlyThenUndo('add_second_home_scenario', {}, ['secondHomeScenarios']);
+  it('edit_residences create second_home_scenario prefills the rate from the policy rate (4.25 + 2 → 6.3); update and delete', async () => {
+    const after = await writeOnlyThenUndo('edit_residences', { action: 'create', second_home_scenario: {} }, ['secondHomeScenarios']);
     expect(after.secondHomeScenarios?.at(-1)).toMatchObject({ name: 'Scenario 2', mortgageRatePct: 6.3, annualAppreciationPct: 3 });
-    const upd = await writeOnlyThenUndo('update_second_home_scenario', { id: 'sh1', monthlyRent: 17000 }, ['secondHomeScenarios']);
+    const upd = await writeOnlyThenUndo('edit_residences', { action: 'update', second_home_scenario: { id: 'sh1', monthlyRent: 17000 } }, ['secondHomeScenarios']);
     expect(upd.secondHomeScenarios?.[0].monthlyRent).toBe(17000);
-    expect((await writeOnlyThenUndo('delete_second_home_scenario', { id: 'sh1' }, ['secondHomeScenarios'])).secondHomeScenarios).toEqual([]);
+    expect((await writeOnlyThenUndo('delete_record', { kind: 'second_home_scenario', id: 'sh1' }, ['secondHomeScenarios'])).secondHomeScenarios).toEqual([]);
   });
 
-  it('update_borrowing_check stores the inputs and the read shows the figures in use', async () => {
-    const after = await writeOnlyThenUndo('update_borrowing_check', { baseSalaryOverride: 900000, includeBonus: true }, ['boligAssumptions']);
+  it('edit_mortgage action update_borrowing_check stores the inputs and the read shows the figures in use', async () => {
+    const after = await writeOnlyThenUndo('edit_mortgage', { action: 'update_borrowing_check', borrowing_check: { baseSalaryOverride: 900000, includeBonus: true } }, ['boligAssumptions']);
     expect(after.boligAssumptions).toMatchObject({ baseSalaryOverride: 900000, includeBonus: true });
-    await call('update_borrowing_check', { baseSalaryOverride: 900000 });
+    await call('edit_mortgage', { action: 'update_borrowing_check', borrowing_check: { baseSalaryOverride: 900000 } });
     type Read = { borrowingCheck: { stored: { baseSalaryOverride: number | null }; inUse: { baseSalary: number; creditFrames: number } } };
     const read = await call<Read>('get_residences_and_scenarios');
     expect(read.borrowingCheck.stored.baseSalaryOverride).toBe(900000);
     expect(read.borrowingCheck.inUse.baseSalary).toBe(900000);
-    await call('update_borrowing_check', { baseSalaryOverride: null });
+    await call('edit_mortgage', { action: 'update_borrowing_check', borrowing_check: { baseSalaryOverride: null } });
     expect((await call<Read>('get_residences_and_scenarios')).borrowingCheck.inUse.baseSalary).toBe(720000);
   });
 });
