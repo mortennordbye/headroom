@@ -57,8 +57,9 @@ function residenceDate(key: string, value: string | null | undefined): string {
  * Build the residence the editor (ResidenceHistory's useResidenceEditor) saves:
  * the address is required and trimmed, a new one is a «leilighet» and
  * «selveier» unless given, dates are normalized, blank fields are dropped, and
- * the sale price is kept only with a move-out date (no move-out = the current
- * home, stored as moveOutDate null).
+ * a sale price needs a move-out date (no move-out = the current home, stored as
+ * moveOutDate null): a sale price given without one is refused, and clearing
+ * the move-out date drops the stored price.
  */
 function buildResidence(id: string, prev: Residence | undefined, f: ResidenceFields): Residence {
   const pick = <K extends keyof ResidenceFields>(k: K) => (f[k] !== undefined ? f[k] : prev?.[k as keyof Residence]) as ResidenceFields[K];
@@ -84,6 +85,7 @@ function buildResidence(id: string, prev: Residence | undefined, f: ResidenceFie
   out.moveOutDate = moveOut || null;
   const sale = pick('salePrice');
   if (sale != null && (!Number.isFinite(sale) || sale < 0)) throw new Error('salePrice must be 0 or more');
+  if (f.salePrice != null && !moveOut) throw new Error('salePrice needs a moveOutDate: only a home you moved out of has a sale price');
   out.salePrice = moveOut ? (sale ?? null) : null;
   const notes = (pick('notes') ?? '').trim();
   if (notes) out.notes = notes;

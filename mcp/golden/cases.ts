@@ -479,6 +479,7 @@ export const CASES: GoldenCase[] = [
   }),
   c('update_residence', 'update_residence', { id: 'r1', sizeSqm: 42, notes: 'Measured again' }),
   c('update_residence-moved-out', 'update_residence', { id: 'r1', moveOutDate: '2026-11', salePrice: 4100000 }),
+  c('update_residence-sale-no-move-out', 'update_residence', { id: 'r1', salePrice: 4100000 }),
   c('update_residence-unknown', 'update_residence', { id: 'nope', rooms: 1 }),
   c('delete_residence', 'delete_residence', { id: 'r1' }),
   c('add_second_home_scenario-defaults', 'add_second_home_scenario', {}),

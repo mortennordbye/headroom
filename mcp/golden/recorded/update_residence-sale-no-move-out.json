@@ -1,0 +1,12 @@
+{
+  "id": "update_residence-sale-no-move-out",
+  "tool": "update_residence",
+  "args": {
+    "id": "r1",
+    "salePrice": 4100000
+  },
+  "isError": true,
+  "result": "Error: salePrice needs a moveOutDate: only a home you moved out of has a sale price",
+  "saved": {},
+  "savedOutside": {}
+}

@@ -51,7 +51,7 @@ const residenceFields = {
   jointDebtShare: kr.nullable().optional().describe('Fellesgjeld at purchase, kr (borettslag, aksjeleilighet).'),
   moveInDate: z.string().max(20).nullable().optional().describe('Move-in, YYYY-MM or YYYY-MM-DD.'),
   moveOutDate: z.string().max(20).nullable().optional().describe('Move-out, YYYY-MM or YYYY-MM-DD; null or "" = the current home.'),
-  salePrice: kr.nullable().optional().describe('Kr; kept only with a move-out date.'),
+  salePrice: kr.nullable().optional().describe('Kr; needs a move-out date, given here or already stored.'),
   notes: z.string().max(1000).nullable().optional(),
 };
 
