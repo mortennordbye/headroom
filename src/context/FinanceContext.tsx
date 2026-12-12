@@ -2106,14 +2106,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             pumpSaveRef.current();
             return;
           }
-          // No base to merge on, or three merges in a row did not save: adopt the
-          // server copy and say so. With no edits of ours to keep, adopt silently.
+          // No edits of ours to keep, no base to merge on, or three merges in a
+          // row did not save: adopt the server copy and say so.
           mergesInRow.current = 0;
           applyPayload(server, true);
-          if (!unchanged) {
-            setDataMerged(null);
-            setDataReloaded(true);
-          }
+          setDataMerged(null);
+          setDataReloaded(true);
         }
         return;
       }

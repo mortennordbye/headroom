@@ -618,7 +618,7 @@ describe('merge on 409', () => {
     expect(server.blob.payday).toBe(22);
   });
 
-  it('a 409 with no edits left to keep takes the server copy without a notice', async () => {
+  it('a 409 with no edits left to keep takes the server copy and says so', async () => {
     remoteWrite({ savingsTargetPercent: 35 });
     hold = true;
     act(() => latest!.setPayday(65));
@@ -630,7 +630,7 @@ describe('merge on 409', () => {
     expect(posts.map((p) => p.status)).toEqual([409]);
     expect(latest!.savingsTargetPercent).toBe(35);
     expect(latest!.payday).toBe(1);
-    expect(latest!.dataReloaded).toBe(false);
+    expect(latest!.dataReloaded).toBe(true);
     expect(latest!.dataMerged).toBeNull();
   });
 
