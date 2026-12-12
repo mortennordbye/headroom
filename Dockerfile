@@ -76,9 +76,10 @@ ARG BUILD_SHA=dev
 ENV BUILD_SHA=$BUILD_SHA
 EXPOSE 3001
 # Same check as docker-compose.yml, so a plain `docker run` reports health too.
+# It follows PORT and BIND_HOST, so changing either keeps the check working.
 # Node has no curl/wget in the alpine image; use the runtime itself.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  CMD ["node", "-e", "const h=process.env.BIND_HOST;const host=!h||h==='0.0.0.0'||h==='::'?'127.0.0.1':h.includes(':')?'['+h+']':h;fetch('http://'+host+':'+(process.env.PORT||3001)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 # The entrypoint fixes /data ownership (root → node) then execs the app as the
 # non-root `node` user. It is the only code that runs as root, briefly, at start.
 ENTRYPOINT ["./docker-entrypoint.sh"]
