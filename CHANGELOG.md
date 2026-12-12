@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.1](https://github.com/mortennordbye/headroom/compare/v3.55.0...v3.55.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* i18n gaps, colour tokens and form accessibility ([#604](https://github.com/mortennordbye/headroom/issues/604)) ([fc6eaba](https://github.com/mortennordbye/headroom/commit/fc6eaba5b99004447b36370509a52c741cc8a85b))
+
 ## [3.55.0](https://github.com/mortennordbye/headroom/compare/v3.54.0...v3.55.0) (2026-12-12)
 
 
