@@ -266,7 +266,9 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   {sa.modeRestShort}
                 </span>
               ) : isPercentSavings(sv) ? (
+                // A key per mode, so a draft typed as kr is not kept as %.
                 <DraftNumberInput
+                  key="pct"
                   className={pctInputCls}
                   value={sv.percent ?? null}
                   baseline={storedSaving(sv.id)?.percent ?? null}
@@ -276,6 +278,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 />
               ) : (
                 <DraftNumberInput
+                  key="kr"
                   className={pctInputCls}
                   value={sv.amount}
                   baseline={storedSaving(sv.id)?.amount ?? null}
@@ -342,7 +345,9 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   {sa.modeRestShort}
                 </span>
               ) : row.mode === 'amount' ? (
+                // A key per mode, so a draft typed as kr is not kept as %.
                 <DraftNumberInput
+                  key="kr"
                   className={pctInputCls}
                   value={(row.excluded ? storedRow(row.id)?.amount : row.amount) ?? 0}
                   baseline={storedRow(row.id)?.amount ?? null}
@@ -352,6 +357,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 />
               ) : (
                 <DraftNumberInput
+                  key="pct"
                   className={pctInputCls}
                   value={row.percent}
                   baseline={storedRow(row.id)?.percent ?? null}

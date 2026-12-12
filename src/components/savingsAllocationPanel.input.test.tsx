@@ -170,4 +170,32 @@ describe('SavingsAllocationPanel: number fields', () => {
     expect(fields(sa.amountLabel)).toHaveLength(0);
     expect(ctx.setSavings).not.toHaveBeenCalled();
   });
+
+  // The kr and % fields sit at the same place in the row. A mode change must
+  // not carry a kr draft over into the % field.
+  it('does not undo a mode changed elsewhere while its field had a typed figure', () => {
+    const [kr] = fields(sa.amountLabel);
+    type(kr, '2500');
+    const asPercent: Saving = { ...LIVE, mode: 'percent', percent: 10 };
+    ctx.savings = [asPercent];
+    ctx.viewSavings = [asPercent];
+    act(() => root.render(<SavingsAllocationPanel />));
+    act(() => root.render(<></>));
+    for (const call of ctx.setSavings.mock.calls) {
+      expect(call[0]).toEqual([asPercent]);
+    }
+  });
+
+  it('does not save a plan row\'s typed kr figure as % when the mode changes', () => {
+    ctx.savingsAllocations = [{ id: 'r-2', percent: 0, mode: 'amount', amount: 1_000, destinationKind: 'bufferAccount' }];
+    act(() => root.render(<SavingsAllocationPanel />));
+    const kr = fields(sa.amountLabel).find(el => el.value === '1000')!;
+    type(kr, '1500');
+    ctx.savingsAllocations = [{ id: 'r-2', percent: 30, mode: 'percent', destinationKind: 'bufferAccount' }];
+    act(() => root.render(<SavingsAllocationPanel />));
+    const [pct] = fields(sa.percentLabel);
+    expect(pct.value).toBe('30');
+    blur(pct);
+    expect(ctx.updateSavingsAllocation).not.toHaveBeenCalledWith('r-2', { percent: 1_500 });
+  });
 });
