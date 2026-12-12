@@ -56,6 +56,8 @@ const type = (value: string) => act(() => {
 const blur = () => act(() => { input().focus(); input().blur(); });
 
 beforeEach(() => {
+  ctx.recommendedSpending = 24_000.4;
+  ctx.savingsTargetPercent = 20;
   ctx.setSavingsTargetPercent.mockReset();
   ctx.setSavingsMonthOverride.mockReset();
   host = document.createElement('div');
@@ -75,6 +77,24 @@ describe('SmartRecommendations: edits save only a change', () => {
     expect(input().value).toBe('24000');
     blur();
     expect(ctx.setSavingsMonthOverride).not.toHaveBeenCalled();
+  });
+
+  it('follows a refetch while a pill is open and untouched, and a blur then saves nothing', () => {
+    act(() => { button('24000 kr').click(); });
+    ctx.recommendedSpending = 26_000;
+    act(() => root.render(<SmartRecommendations />));
+    expect(input().value).toBe('26000');
+    blur();
+    expect(ctx.setSavingsMonthOverride).not.toHaveBeenCalled();
+  });
+
+  it('follows a refetch while the savings % is open and untouched, and a blur then saves nothing', () => {
+    act(() => { button('20%').click(); });
+    ctx.savingsTargetPercent = 25;
+    act(() => root.render(<SmartRecommendations />));
+    expect(input().value).toBe('25');
+    blur();
+    expect(ctx.setSavingsTargetPercent).not.toHaveBeenCalled();
   });
 
   it('saves a pill value the user changed', () => {

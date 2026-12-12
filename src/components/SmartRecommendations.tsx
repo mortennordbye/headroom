@@ -32,6 +32,10 @@ interface EditablePillProps {
 function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint, note, readOnly }: EditablePillProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  // Set only by typing. Until then the draft follows `value` (a refetch can
+  // change it while the pill is open) and a blur saves nothing, so a stale
+  // figure is never written back.
+  const [dirty, setDirty] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const bg = 'bg-[var(--bg-raised)] border-[var(--border)]';
@@ -40,8 +44,12 @@ function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint,
     if (editing) inputRef.current?.select();
   }, [editing]);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (editing && !dirty) setDraft(Math.round(value).toString()); }, [editing, dirty, value]);
+
   const startEditing = () => {
     setDraft(Math.round(value).toString());
+    setDirty(false);
     setEditing(true);
   };
 
@@ -49,7 +57,7 @@ function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint,
   // nothing (not the rounded figure in place of the real one).
   const commit = () => {
     const n = parseLocaleNumber(draft);
-    if (!isNaN(n) && n >= 0 && n !== Math.round(value)) onCommit(n);
+    if (dirty && !isNaN(n) && n >= 0 && n !== Math.round(value)) onCommit(n);
     setEditing(false);
   };
 
@@ -69,7 +77,7 @@ function EditablePill({ label, value, roleColor, formatCurrency, onCommit, hint,
           type="number"
           min={0}
           value={draft}
-          onChange={e => setDraft(e.target.value)}
+          onChange={e => { setDirty(true); setDraft(e.target.value); }}
           onBlur={commit}
           onClick={e => e.stopPropagation()}
           onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }}

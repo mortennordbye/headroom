@@ -81,6 +81,15 @@ describe('CategoryBudgets editor', () => {
     expect(ctx.setCategoryBudget).not.toHaveBeenCalled();
   });
 
+  it('does not write the old budget back over a change that arrived while the field had focus', () => {
+    act(() => { groceries().focus(); });
+    ctx.categoryBudgets = { groceries: 5_000 };
+    render();
+    expect(groceries().value).toBe('5000');
+    blur();
+    expect(ctx.setCategoryBudget).not.toHaveBeenCalled();
+  });
+
   it('shows a budget changed elsewhere', () => {
     ctx.categoryBudgets = { groceries: 5_000 };
     render();

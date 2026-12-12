@@ -102,6 +102,15 @@ describe('TaxCardSection: last year\'s card', () => {
     expect(ctx.setTaxCard).not.toHaveBeenCalled();
   });
 
+  it('follows a card changed elsewhere while the field has focus, and a blur then saves nothing', () => {
+    act(() => { field().focus(); });
+    ctx.taxCard = { kind: 'table', table: '8100', year: year - 1 };
+    act(() => root.render(<TaxCardSection />));
+    expect(field().value).toBe('8100');
+    blur();
+    expect(ctx.setTaxCard).not.toHaveBeenCalled();
+  });
+
   it('does not save it after typing, then the card changing elsewhere', () => {
     type('8131');
     ctx.taxCard = { kind: 'table', table: '8100', year: year - 1 };

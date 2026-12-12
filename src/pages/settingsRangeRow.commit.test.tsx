@@ -49,6 +49,15 @@ describe('Settings RangeRow', () => {
     expect(field().value).toBe('15');
   });
 
+  it('follows an outside change while focused and untouched, and a blur then saves nothing', () => {
+    render(7);
+    act(() => { field().focus(); });
+    render(9);
+    expect(field().value).toBe('9');
+    blur();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('saves a changed value, clamped to the slider range', () => {
     render(7);
     type('8,5');

@@ -7,8 +7,10 @@ import { parseLocaleNumber } from '../../lib/validators';
  * saved as 0). The draft is read with `parseLocaleNumber`; an unreadable value,
  * or one `allow` refuses, goes back to the stored value, and an unchanged
  * value is not saved again. An empty field calls `onBlank` when given, else it
- * goes back to the stored value. While the field is not focused, the draft
- * follows `value` when it changes from outside (undo, import, MCP).
+ * goes back to the stored value. Until the user types, the draft follows
+ * `value` when it changes from outside (undo, import, MCP, another client),
+ * even while focused, and a blur saves nothing: only typing makes the field
+ * dirty, so it can never write a stale value back.
  */
 export function DraftNumberInput({
   value,
@@ -22,21 +24,23 @@ export function DraftNumberInput({
   onCommit: (v: number) => void;
   onBlank?: () => void;
   allow?: (v: number) => boolean;
-} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'type' | 'onChange' | 'onBlur' | 'onFocus' | 'onKeyDown'>) {
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'type' | 'onChange' | 'onBlur' | 'onKeyDown'>) {
   const shown = value == null ? '' : String(value);
   const [draft, setDraft] = useState(shown);
-  const [focused, setFocused] = useState(false);
+  const [dirty, setDirty] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (!focused) setDraft(shown); }, [shown, focused]);
+  useEffect(() => { if (!dirty) setDraft(shown); }, [shown, dirty]);
 
+  // Clearing `dirty` puts the draft back on the (new) stored value.
   const commit = () => {
+    if (!dirty) return;
+    setDirty(false);
     if (draft.trim() === '') {
       if (onBlank && value != null) onBlank();
-      else setDraft(shown);
       return;
     }
     const n = parseLocaleNumber(draft);
-    if (!Number.isFinite(n) || (allow && !allow(n))) { setDraft(shown); return; }
+    if (!Number.isFinite(n) || (allow && !allow(n))) return;
     if (n !== value) onCommit(n);
   };
 
@@ -46,9 +50,8 @@ export function DraftNumberInput({
       inputMode="decimal"
       {...inputProps}
       value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => { commit(); setFocused(false); }}
+      onChange={(e) => { setDirty(true); setDraft(e.target.value); }}
+      onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
     />
   );

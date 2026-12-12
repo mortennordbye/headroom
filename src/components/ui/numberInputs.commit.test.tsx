@@ -65,6 +65,15 @@ describe('NumberRow', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('follows an outside change while focused and untouched, and a blur then saves nothing', () => {
+    render(250_000);
+    act(() => { input().focus(); });
+    render(300_000);
+    expect(input().value).toBe('300000');
+    blur();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
   it('saves a changed value', () => {
     render(250_000);
     type('260000');
@@ -131,6 +140,24 @@ describe('DraftNumberInput', () => {
     blur();
     expect(onCommit).not.toHaveBeenCalled();
     expect(input().value).toBe('1500');
+  });
+
+  it('follows an outside change while focused and untouched, and a blur then saves nothing', () => {
+    render(4000);
+    act(() => { input().focus(); });
+    render(5000);
+    expect(input().value).toBe('5000');
+    blur();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input().value).toBe('5000');
+  });
+
+  it('still saves what the user typed', () => {
+    render(4000);
+    type('4500');
+    render(5000);
+    blur();
+    expect(onCommit).toHaveBeenCalledWith(4500);
   });
 
   it('follows an outside change while not focused', () => {
