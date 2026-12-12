@@ -159,7 +159,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W12', area: 'payslips', prompt: 'My payslip for December 2026 says net pay 51 000 kr. Save it.',
-    oracle: [{ name: 'edit_payslips', args: { action: 'set_payslip', payslip: { month: '2026-12', net: 51000 } } }],
+    oracle: [{ name: 'edit_income', args: { action: 'set_payslip', payslip: { month: '2026-12', net: 51000 } } }],
     // A payslip also sets that month's income (the app does the same).
     mayChange: ['payslips', 'monthlyIncomes'],
     check: ({ before, after }) =>
