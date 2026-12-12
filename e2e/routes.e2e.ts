@@ -17,3 +17,9 @@ for (const route of ROUTES) {
     await page.waitForLoadState('networkidle');
   });
 }
+
+test('sends an unknown path to the dashboard', async ({ page }) => {
+  await page.goto('/no-such-page');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toBeVisible();
+});

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ChangeEvent } from 'react';
+import { useId, useState, useEffect, useRef, type ChangeEvent } from 'react';
 import { Landmark, RefreshCw, KeyRound, ShieldCheck, Plus, Unlink, Pencil, AlertTriangle, BookOpen, ExternalLink, Trash2, ChevronRight } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { intlLocale } from '../i18n/locale';
@@ -84,6 +84,7 @@ const accountLabel = (a: BankAccount, aspsp?: string | null) => a.name || a.prod
 export function BankSyncCard() {
   const { t, lang, applyBankSync, accountLabels, setAccountLabel, dataAccounts, dailyTransactions, removeAccountData, formatCurrency } = useFinance();
   const b = t.settings.bank;
+  const uid = useId();
   const [status, setStatus] = useState<BankStatus | null>(null);
   const [openSync, setOpenSync] = useState<string | null>(null);
   const [busy, setBusy] = useState<'idle' | 'connecting' | 'syncing'>('idle');
@@ -312,12 +313,13 @@ export function BankSyncCard() {
   // Callback URL: env-provided (read-only) or an editable setting.
   const redirectBlock = (
     <div className="space-y-1.5">
-      <label className={row} style={muted}>{b.redirectLabel}</label>
+      <label htmlFor={`${uid}-redirect`} className={row} style={muted}>{b.redirectLabel}</label>
       {status?.redirectFromEnv ? (
         <div className={`${row} font-mono break-all`}>{status.redirectUrl}</div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <input
+            id={`${uid}-redirect`}
             type="url"
             value={redirectInput}
             onChange={(e) => setRedirectInput(e.target.value)}
@@ -364,12 +366,13 @@ export function BankSyncCard() {
   // callback URL above.
   const appIdBlock = (
     <div className="space-y-1.5">
-      <label className={row} style={muted}>{b.appIdLabel}</label>
+      <label htmlFor={`${uid}-app-id`} className={row} style={muted}>{b.appIdLabel}</label>
       {status?.appIdFromEnv ? (
         <div className={`${row} font-mono break-all`}>{status.appId}</div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <input
+            id={`${uid}-app-id`}
             type="text"
             value={appIdInput}
             onChange={(e) => setAppIdInput(e.target.value)}
@@ -412,6 +415,7 @@ export function BankSyncCard() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={fallbackLabel}
+            aria-label={b.renameAccount}
             autoFocus
             className="h-8 px-2.5 rounded-[6px] text-[13px] border min-w-[12rem]"
             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
@@ -498,6 +502,7 @@ export function BankSyncCard() {
         value={selectedBank}
         onChange={(e) => setSelectedBank(e.target.value)}
         disabled={!aspsps}
+        aria-label={b.addBank}
         className="h-9 px-3 rounded-[6px] text-[13px] border min-w-[16rem]"
         style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
       >

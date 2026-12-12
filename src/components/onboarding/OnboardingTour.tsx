@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useCallback, type ReactNode } from 'react';
 import ReactDOM from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
 import { format } from 'date-fns';
@@ -131,8 +131,12 @@ function OnboardingHub() {
   }, [started, index, location.pathname, clearHighlight]);
 
   // Leaving early asks for confirmation; the focus trap routes Escape here too.
+  // While the confirmation is open it holds the focus trap (Escape cancels it),
+  // and the sheet's trap is off so Tab can reach the confirmation's buttons.
   const requestClose = useCallback(() => setConfirmClose(true), []);
-  const panelRef = useFocusTrap<HTMLDivElement>(requestClose, undefined, true);
+  const cancelClose = useCallback(() => setConfirmClose(false), []);
+  const panelRef = useFocusTrap<HTMLDivElement>(requestClose, undefined, !confirmClose);
+  const confirmRef = useFocusTrap<HTMLDivElement>(cancelClose, undefined, confirmClose);
 
   const handleSample = () => { if (!demoMode) toggleDemoMode(); completeOnboarding(); };
   const isFirst = index === 0;
@@ -156,14 +160,14 @@ function OnboardingHub() {
   const topicCopy = t.onboarding.topics;
 
   const panelBase = 'fixed z-[60] left-0 right-0 bottom-0 sm:left-1/2 sm:right-auto sm:bottom-6 sm:-translate-x-1/2 sm:w-[560px] sm:max-w-[calc(100vw-2rem)] animate-sheet-rise rounded-t-[16px] sm:rounded-[12px] border max-h-[82vh] overflow-y-auto';
-  const panelStyle = { background: 'var(--bg-card)', borderColor: 'var(--border)', boxShadow: '0 -8px 40px rgba(0,0,0,0.5)' } as const;
+  const panelStyle = { background: 'var(--bg-card)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-sheet)' } as const;
 
   const overlay = (
     <>
       {/* Scrim: opaque dim on the welcome (nothing highlighted); transparent
           during a step (the highlighted section's box-shadow draws the dim).
           A click outside the sheet asks to leave, same as the X. */}
-      <div className="fixed inset-0 z-[58]" aria-hidden onClick={requestClose} style={{ background: topic ? 'transparent' : 'rgba(0,0,0,0.66)' }} />
+      <div className="fixed inset-0 z-[58]" aria-hidden onClick={requestClose} style={{ background: topic ? 'transparent' : 'var(--overlay-strong)' }} />
 
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t.onboarding.title} className={panelBase} style={panelStyle}>
         {topic ? (
@@ -211,7 +215,7 @@ function OnboardingHub() {
           decision on top of setup rather than replacing it. */}
       {confirmClose && (
         <div role="presentation" className="fixed inset-0 z-[70] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={e => { if (e.target === e.currentTarget) setConfirmClose(false); }}>
-          <div role="alertdialog" aria-modal="true" aria-label={t.onboarding.leaveTitle} className="w-full sm:w-[380px] sm:max-w-full rounded-t-[14px] sm:rounded-[12px] border p-5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
+          <div ref={confirmRef} role="alertdialog" aria-modal="true" aria-label={t.onboarding.leaveTitle} className="w-full sm:w-[380px] sm:max-w-full rounded-t-[14px] sm:rounded-[12px] border p-5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
             <h3 className="font-serif text-[20px] font-medium leading-tight mb-1.5" style={{ color: 'var(--text-1)' }}>{t.onboarding.leaveTitle}</h3>
             <p className="text-[13px] leading-[1.5] mb-4" style={{ color: 'var(--text-2)' }}>{t.onboarding.leaveBody}</p>
             <div className="flex items-center gap-2">
@@ -484,6 +488,7 @@ function ShareElsewhereNote({ text }: { text: string }) {
 function JobSalaryAdder() {
   const { t, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrency } = useFinance();
   const o = t.onboarding;
+  const uid = useId();
   const monthKey = format(currentMonth, 'yyyy-MM');
   const [employer, setEmployer] = useState('');
   const [role, setRole] = useState('');
@@ -519,34 +524,34 @@ function JobSalaryAdder() {
   return (
     <div className="mb-5 space-y-3">
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.employer}</label>
-        <input value={employer} onChange={e => setEmployer(e.target.value)} placeholder={o.employerPlaceholder} className={inputCls} style={inputStyle} />
+        <label htmlFor={`${uid}-employer`} className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.employer}</label>
+        <input id={`${uid}-employer`} value={employer} onChange={e => setEmployer(e.target.value)} placeholder={o.employerPlaceholder} className={inputCls} style={inputStyle} />
       </div>
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.role}</label>
-        <input value={role} onChange={e => setRole(e.target.value)} placeholder={o.rolePlaceholder} className={inputCls} style={inputStyle} />
+        <label htmlFor={`${uid}-role`} className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.role}</label>
+        <input id={`${uid}-role`} value={role} onChange={e => setRole(e.target.value)} placeholder={o.rolePlaceholder} className={inputCls} style={inputStyle} />
       </div>
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.startMonth}</label>
-        <MonthPicker mode="month" value={start} onChange={setStart} placeholder="2026-07" />
+        <label htmlFor={`${uid}-start`} className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.startMonth}</label>
+        <MonthPicker id={`${uid}-start`} mode="month" value={start} onChange={setStart} placeholder="2026-07" />
       </div>
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.grossAnnual}</label>
-        <input value={salary} onChange={e => setSalary(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
+        <label htmlFor={`${uid}-salary`} className={microLabel} style={{ color: 'var(--text-2)' }}>{o.fields.grossAnnual}</label>
+        <input id={`${uid}-salary`} value={salary} onChange={e => setSalary(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
       </div>
       <Collapsible label={o.advancedSettings}>
         <div className="space-y-1.5">
-          <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.salary.endDate}</label>
-          <MonthPicker mode="month" value={end} onChange={setEnd} placeholder="2028-06" />
+          <label htmlFor={`${uid}-end`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.salary.endDate}</label>
+          <MonthPicker id={`${uid}-end`} mode="month" value={end} onChange={setEnd} placeholder="2028-06" />
         </div>
         <div className="flex gap-2">
           <div className="flex-1 space-y-1.5">
-            <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.salary.contractedHours}</label>
-            <input value={hours} onChange={e => setHours(e.target.value)} inputMode="decimal" placeholder="37.5" className={`${inputCls} font-mono`} style={inputStyle} />
+            <label htmlFor={`${uid}-hours`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.salary.contractedHours}</label>
+            <input id={`${uid}-hours`} value={hours} onChange={e => setHours(e.target.value)} inputMode="decimal" placeholder="37.5" className={`${inputCls} font-mono`} style={inputStyle} />
           </div>
           <div className="flex-1 space-y-1.5">
-            <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.salary.onCallAnnual}</label>
-            <input value={onCall} onChange={e => setOnCall(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
+            <label htmlFor={`${uid}-oncall`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.salary.onCallAnnual}</label>
+            <input id={`${uid}-oncall`} value={onCall} onChange={e => setOnCall(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
           </div>
         </div>
       </Collapsible>
@@ -578,6 +583,7 @@ function JobSalaryAdder() {
 function SavingsTargetControl() {
   const { t, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrency } = useFinance();
   const o = t.onboarding;
+  const uid = useId();
   const totalFixed = fixedExpenses.reduce((sum, e) => sum + e.amount, 0);
   const residual = Math.max(0, effectiveIncome - totalFixed);
   const pctVal = Math.round(savingsTargetPercent);
@@ -619,10 +625,10 @@ function SavingsTargetControl() {
         ))}
       </div>
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>
+        <label htmlFor={`${uid}-amount`} className={microLabel} style={{ color: 'var(--text-2)' }}>
           {mode === 'percent' ? o.fields.savingsTarget : o.savingsAmountLabel}
         </label>
-        <input value={draft} onChange={e => onChange(e.target.value)} inputMode="decimal" className={`${inputCls} font-mono`} style={inputStyle} />
+        <input id={`${uid}-amount`} value={draft} onChange={e => onChange(e.target.value)} inputMode="decimal" className={`${inputCls} font-mono`} style={inputStyle} />
       </div>
       <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>
         {o.savingsEquivalent.replace('{pct}', String(pctVal)).replace('{amount}', formatCurrency(amountVal))}
@@ -635,6 +641,7 @@ function SavingsTargetControl() {
  *  highlighted card behind updates live. */
 function FixedExpenseAdder() {
   const { t, fixedExpenses, setFixedExpenses, markTouched } = useFinance();
+  const uid = useId();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<ExpenseType>('fixed');
@@ -667,25 +674,25 @@ function FixedExpenseAdder() {
   return (
     <div className="mb-5 space-y-3">
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.onboarding.itemName}</label>
-        <input value={name} onChange={e => setName(e.target.value)} placeholder={t.onboarding.expensePlaceholder} className={inputCls} style={inputStyle} />
+        <label htmlFor={`${uid}-name`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.onboarding.itemName}</label>
+        <input id={`${uid}-name`} value={name} onChange={e => setName(e.target.value)} placeholder={t.onboarding.expensePlaceholder} className={inputCls} style={inputStyle} />
       </div>
       <div className="flex gap-2">
         <div className="flex-1 space-y-1.5">
-          <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.onboarding.monthlyAmount}</label>
-          <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
+          <label htmlFor={`${uid}-amount`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.onboarding.monthlyAmount}</label>
+          <input id={`${uid}-amount`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
         </div>
         <div className="w-[42%] space-y-1.5">
-          <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.expenseTypeLabel}</label>
-          <select value={type} onChange={e => setType(e.target.value as ExpenseType)} className={inputCls} style={inputStyle}>
+          <label htmlFor={`${uid}-type`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.expenseTypeLabel}</label>
+          <select id={`${uid}-type`} value={type} onChange={e => setType(e.target.value as ExpenseType)} className={inputCls} style={inputStyle}>
             {types.map(v => <option key={v} value={v}>{t.expenseType[v]}</option>)}
           </select>
         </div>
       </div>
       <Collapsible label={t.onboarding.advancedSettings}>
         <div className="space-y-1.5">
-          <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.trackCategoryLabel}</label>
-          <select value={category} onChange={e => setCategory(e.target.value)} className={inputCls} style={inputStyle}>
+          <label htmlFor={`${uid}-category`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.trackCategoryLabel}</label>
+          <select id={`${uid}-category`} value={category} onChange={e => setCategory(e.target.value)} className={inputCls} style={inputStyle}>
             <option value="">{t.trackCategoryNone}</option>
             {catOptions.map(c => <option key={c.key} value={c.key}>{t.categoryLabels[c.key]}</option>)}
           </select>
@@ -737,6 +744,7 @@ function FixedExpenseAdder() {
  *  rename, edit balance, remove. Buffer and BSU are the scalar fields alongside. */
 function SavingsAccountsAdder() {
   const { t, assets, addSavingsAccount, updateSavingsAccount, removeSavingsAccount } = useFinance();
+  const uid = useId();
   const accounts = assets.savingsAccounts ?? [];
   const [name, setName] = useState('');
   const [balance, setBalance] = useState('');
@@ -755,13 +763,13 @@ function SavingsAccountsAdder() {
   };
   return (
     <div className="space-y-3">
-      <label className={microLabel} style={{ color: 'var(--text-2)' }}>{t.onboarding.fields.savings}</label>
-      <div className="flex gap-2">
+      <span id={`${uid}-savings`} className={microLabel} style={{ color: 'var(--text-2)' }}>{t.onboarding.fields.savings}</span>
+      <div role="group" aria-labelledby={`${uid}-savings`} className="flex gap-2">
         <div className="flex-1 space-y-1.5">
-          <input value={name} onChange={e => setName(e.target.value)} placeholder={t.onboarding.itemName} className={inputCls} style={inputStyle} />
+          <input value={name} onChange={e => setName(e.target.value)} placeholder={t.onboarding.itemName} aria-label={t.onboarding.itemName} className={inputCls} style={inputStyle} />
         </div>
         <div className="w-[42%] space-y-1.5">
-          <input value={balance} onChange={e => setBalance(e.target.value)} inputMode="decimal" placeholder={t.onboarding.fields.balance} className={`${inputCls} font-mono`} style={inputStyle} />
+          <input value={balance} onChange={e => setBalance(e.target.value)} inputMode="decimal" placeholder={t.onboarding.fields.balance} aria-label={t.onboarding.fields.balance} className={`${inputCls} font-mono`} style={inputStyle} />
         </div>
       </div>
       <button onClick={add} disabled={!canAdd} className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[6px] text-[13px] font-semibold disabled:opacity-40" style={{ background: 'var(--forest)', color: 'var(--text)' }}>
@@ -799,6 +807,7 @@ function SavingsAccountsAdder() {
 function DebtAdder() {
   const { t, debts, setDebts, formatCurrency } = useFinance();
   const d = t.debt;
+  const uid = useId();
   const [name, setName] = useState('');
   const [type, setType] = useState<DebtType>('student');
   const [balance, setBalance] = useState('');
@@ -820,24 +829,24 @@ function DebtAdder() {
   return (
     <div className="mb-5 space-y-3">
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{d.name}</label>
-        <input value={name} onChange={e => setName(e.target.value)} placeholder={t.onboarding.debtPlaceholder} className={inputCls} style={inputStyle} />
+        <label htmlFor={`${uid}-name`} className={microLabel} style={{ color: 'var(--text-2)' }}>{d.name}</label>
+        <input id={`${uid}-name`} value={name} onChange={e => setName(e.target.value)} placeholder={t.onboarding.debtPlaceholder} className={inputCls} style={inputStyle} />
       </div>
       <div className="flex gap-2">
         <div className="flex-1 space-y-1.5">
-          <label className={microLabel} style={{ color: 'var(--text-2)' }}>{d.balance}</label>
-          <input value={balance} onChange={e => setBalance(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
+          <label htmlFor={`${uid}-balance`} className={microLabel} style={{ color: 'var(--text-2)' }}>{d.balance}</label>
+          <input id={`${uid}-balance`} value={balance} onChange={e => setBalance(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
         </div>
         <div className="w-[42%] space-y-1.5">
-          <label className={microLabel} style={{ color: 'var(--text-2)' }}>{d.typeLabel}</label>
-          <select value={type} onChange={e => setType(e.target.value as DebtType)} className={inputCls} style={inputStyle}>
+          <label htmlFor={`${uid}-type`} className={microLabel} style={{ color: 'var(--text-2)' }}>{d.typeLabel}</label>
+          <select id={`${uid}-type`} value={type} onChange={e => setType(e.target.value as DebtType)} className={inputCls} style={inputStyle}>
             {DEBT_TYPES.map(v => <option key={v} value={v}>{d.types[v]}</option>)}
           </select>
         </div>
       </div>
       <div className="space-y-1.5">
-        <label className={microLabel} style={{ color: 'var(--text-2)' }}>{d.revolvingLabel}</label>
-        <select value={revolving ? 'yes' : 'no'} onChange={e => setRevolving(e.target.value === 'yes')} className={inputCls} style={inputStyle}>
+        <label htmlFor={`${uid}-revolving`} className={microLabel} style={{ color: 'var(--text-2)' }}>{d.revolvingLabel}</label>
+        <select id={`${uid}-revolving`} value={revolving ? 'yes' : 'no'} onChange={e => setRevolving(e.target.value === 'yes')} className={inputCls} style={inputStyle}>
           <option value="no">{d.revolvingNo}</option>
           <option value="yes">{d.revolvingYes}</option>
         </select>
@@ -845,12 +854,12 @@ function DebtAdder() {
       {!revolving && (
         <div className="flex gap-2">
           <div className="flex-1 space-y-1.5">
-            <label className={microLabel} style={{ color: 'var(--text-2)' }}>{d.rate}</label>
-            <input value={rate} onChange={e => setRate(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
+            <label htmlFor={`${uid}-rate`} className={microLabel} style={{ color: 'var(--text-2)' }}>{d.rate}</label>
+            <input id={`${uid}-rate`} value={rate} onChange={e => setRate(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
           </div>
           <div className="flex-1 space-y-1.5">
-            <label className={microLabel} style={{ color: 'var(--text-2)' }}>{d.minPayment}</label>
-            <input value={minPayment} onChange={e => setMinPayment(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
+            <label htmlFor={`${uid}-minpayment`} className={microLabel} style={{ color: 'var(--text-2)' }}>{d.minPayment}</label>
+            <input id={`${uid}-minpayment`} value={minPayment} onChange={e => setMinPayment(e.target.value)} inputMode="decimal" placeholder="0" className={`${inputCls} font-mono`} style={inputStyle} />
           </div>
         </div>
       )}

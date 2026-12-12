@@ -69,15 +69,15 @@ export default function BufferBuilderDialog({ recommendedMonthly, recommendedTar
       </div>
       <div className="space-y-4">
         <div>
-          <label className={lbl}>{t.bufferBuilder.monthlyLabel}</label>
+          <label htmlFor="buffer-monthly" className={lbl}>{t.bufferBuilder.monthlyLabel}</label>
           <div className="relative">
-            <input className={`${input} pr-[72px]`} inputMode="decimal" value={monthly} onChange={e => setMonthly(e.target.value)} placeholder="0" />
+            <input id="buffer-monthly" className={`${input} pr-[72px]`} inputMode="decimal" value={monthly} onChange={e => setMonthly(e.target.value)} placeholder="0" />
             <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--text-3)] pointer-events-none">{t.expenseDialog.perMonth}</span>
           </div>
         </div>
         <div>
-          <label className={lbl}>{t.bufferBuilder.targetLabel}</label>
-          <input className={input} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="0" />
+          <label htmlFor="buffer-target" className={lbl}>{t.bufferBuilder.targetLabel}</label>
+          <input id="buffer-target" className={input} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} placeholder="0" />
           <p className="text-[11px] text-[var(--text-3)] mt-1.5 leading-snug">
             {t.bufferBuilder.removesAt.replace('{target}', formatCurrency(targetNum))}
           </p>

@@ -116,7 +116,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[10px] font-medium"
                         style={{ background: 'var(--bg-raised)', color: 'var(--text-2)' }}
                       >
-                        <span className="w-3 h-3 rounded-[3px] grid place-items-center shrink-0" style={{ background: color(cat), color: '#fff' }}>
+                        <span className="w-3 h-3 rounded-[3px] grid place-items-center shrink-0" style={{ background: color(cat), color: 'var(--on-fill)' }}>
                           <Icon size={8} />
                         </span>
                         {label(cat)}
@@ -166,7 +166,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                   />
                   <span
                     className="w-5 h-5 rounded-[5px] grid place-items-center shrink-0"
-                    style={{ background: color(r.category), color: '#fff' }}
+                    style={{ background: color(r.category), color: 'var(--on-fill)' }}
                   >
                     <Icon size={12} />
                   </span>

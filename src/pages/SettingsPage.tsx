@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ReactNode } from 'react';
+import { useId, useRef, useState, useEffect, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import {
   Languages,
@@ -348,10 +348,11 @@ export default function SettingsPage() {
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>
+              <label htmlFor="settings-name" className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>
                 {t.settings.profileSection.name}
               </label>
               <input
+                id="settings-name"
                 type="text"
                 value={profile.name ?? ''}
                 onChange={(e) => updateProfile({ name: e.target.value })}
@@ -361,11 +362,12 @@ export default function SettingsPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>
+              <label htmlFor="settings-birthday" className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2" style={{ color: 'var(--text-2)' }}>
                 {t.settings.profileSection.birthday}
               </label>
               <div className="flex items-center gap-2">
                 <input
+                  id="settings-birthday"
                   type="date"
                   value={profile.birthDate ?? ''}
                   onChange={(e) => updateProfile({ birthDate: e.target.value || undefined })}
@@ -447,6 +449,7 @@ export default function SettingsPage() {
             value={aiContext}
             onChange={(e) => setAiContext(e.target.value)}
             placeholder={t.settings.aiContextSection.placeholder}
+            aria-label={t.settings.aiContextSection.title}
             rows={5}
             className="w-full rounded-[8px] p-3 text-[14px] leading-[1.6] outline-none border resize-y"
             style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
@@ -488,6 +491,7 @@ export default function SettingsPage() {
             {/* USD rate */}
             <div>
               <label
+                htmlFor="settings-usd-rate"
                 className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2"
                 style={{ color: 'var(--text-3)' }}
               >
@@ -495,6 +499,7 @@ export default function SettingsPage() {
               </label>
               <div className="flex gap-2">
                 <input
+                  id="settings-usd-rate"
                   type="number"
                   step="0.001"
                   min="0.001"
@@ -526,6 +531,7 @@ export default function SettingsPage() {
             {/* Custom currency */}
             <div>
               <label
+                htmlFor="settings-custom-code"
                 className="block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2"
                 style={{ color: 'var(--text-3)' }}
               >
@@ -533,6 +539,7 @@ export default function SettingsPage() {
               </label>
               <div className="flex gap-2">
                 <input
+                  id="settings-custom-code"
                   type="text"
                   maxLength={5}
                   placeholder={t.settings.currencyCode}
@@ -550,6 +557,7 @@ export default function SettingsPage() {
                   step="0.0001"
                   min="0.0001"
                   placeholder={t.settings.currencyRate}
+                  aria-label={t.settings.currencyRate}
                   value={customRateInput}
                   onChange={e => setCustomRateInput(e.target.value)}
                   className="flex-1 min-w-0 h-10 px-3 rounded-[8px] text-[13px] font-mono outline-none border"
@@ -1308,6 +1316,7 @@ function RangeRow({
   suffix: string;
   badge?: ReactNode;
 }) {
+  const inputId = useId();
   const [draft, setDraft] = useState(value.toString());
   // Re-sync the editable draft when the committed value changes from outside.
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1325,6 +1334,7 @@ function RangeRow({
       <div className="flex items-baseline justify-between mb-2 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <label
+            htmlFor={inputId}
             className="text-[11px] font-semibold uppercase tracking-[0.12em] min-w-0 [overflow-wrap:anywhere]"
             style={{ color: 'var(--text-3)' }}
           >
@@ -1334,6 +1344,7 @@ function RangeRow({
         </div>
         <div className="flex items-baseline gap-1">
           <input
+            id={inputId}
             type="number"
             value={draft}
             step={step}

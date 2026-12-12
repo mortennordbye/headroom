@@ -196,8 +196,8 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
 
   const jobField = (
     <div className="space-y-1.5">
-      <label className={labelClass}>{t.salary.job}</label>
-      <select value={jobId} onChange={(e) => setJobId(e.target.value)} className={inputBase}>
+      <label htmlFor="re-job" className={labelClass}>{t.salary.job}</label>
+      <select id="re-job" value={jobId} onChange={(e) => setJobId(e.target.value)} className={inputBase}>
         {jobOptional && <option value="">{t.salary.unassigned}</option>}
         {jobs.map(j => <option key={j.id} value={j.id}>{`${j.employer} — ${j.role}`}</option>)}
       </select>
@@ -220,8 +220,8 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   );
 
   const includeToggle = (value: boolean, onChange: (v: boolean) => void) => (
-    <div className="space-y-1.5">
-      <label className={labelClass}>{t.salary.includeInBudget}</label>
+    <div className="space-y-1.5" role="group" aria-labelledby="re-inc">
+      <span id="re-inc" className={labelClass}>{t.salary.includeInBudget}</span>
       {toggle([{ value: 'no', label: t.salary.includeInBudgetNo }, { value: 'yes', label: t.salary.includeInBudgetYes }],
         value ? 'yes' : 'no', v => onChange(v === 'yes'))}
     </div>
@@ -267,8 +267,8 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
         {/* Salary edit: change-type select (grid is hidden when editing) */}
         {editing && entity === 'salary' && (
           <div className="space-y-1.5">
-            <label className={labelClass}>{t.salary.changeType}</label>
-            <select value={salaryChangeType} onChange={(e) => setSalaryChangeType(e.target.value as SalaryChangeType)} className={inputBase}>
+            <label htmlFor="re-ct" className={labelClass}>{t.salary.changeType}</label>
+            <select id="re-ct" value={salaryChangeType} onChange={(e) => setSalaryChangeType(e.target.value as SalaryChangeType)} className={inputBase}>
               <option value="initial">{t.salary.changeTypeInitial}</option>
               <option value="raise">{t.salary.changeTypeRaise}</option>
               <option value="promotion">{t.salary.changeTypePromotion}</option>
@@ -332,12 +332,12 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
           </div>
           {jobs.length > 1 && jobField}
           <div className="space-y-1.5">
-            <label className={labelClass}>{t.salary.bonusAmount}</label>
-            <input type="text" inputMode="decimal" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+            <label htmlFor="re-ba" className={labelClass}>{t.salary.bonusAmount}</label>
+            <input id="re-ba" type="text" inputMode="decimal" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
           </div>
           <div className="space-y-1.5">
-            <label className={labelClass}>{t.salary.bonusType}</label>
-            <select value={bonusType} onChange={(e) => setBonusType(e.target.value as BonusType)} className={inputBase}>
+            <label htmlFor="re-bt" className={labelClass}>{t.salary.bonusType}</label>
+            <select id="re-bt" value={bonusType} onChange={(e) => setBonusType(e.target.value as BonusType)} className={inputBase}>
               {bonusTypes.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
@@ -354,12 +354,12 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
           {jobs.length > 1 && jobField}
           <div className="flex gap-2">
             <div className="space-y-1.5 flex-1">
-              <label className={labelClass}>{t.salary.overtimeHours}</label>
-              <input type="text" inputMode="decimal" value={otHours} onChange={(e) => setOtHours(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+              <label htmlFor="re-oh" className={labelClass}>{t.salary.overtimeHours}</label>
+              <input id="re-oh" type="text" inputMode="decimal" value={otHours} onChange={(e) => setOtHours(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
             </div>
             <div className="space-y-1.5 flex-1">
-              <label className={labelClass}>{t.salary.overtimeAmount}</label>
-              <input type="text" inputMode="decimal" value={otAmount} onChange={(e) => setOtAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+              <label htmlFor="re-oa" className={labelClass}>{t.salary.overtimeAmount}</label>
+              <input id="re-oa" type="text" inputMode="decimal" value={otAmount} onChange={(e) => setOtAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
             </div>
           </div>
           {includeToggle(otInclude, setOtInclude)}
@@ -374,15 +374,15 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
           </div>
           {jobs.length > 1 && jobField}
           <div className="space-y-1.5">
-            <label className={labelClass}>{t.salary.actualHours}</label>
-            <input type="text" inputMode="decimal" value={hoursValue} onChange={(e) => setHoursValue(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+            <label htmlFor="re-ah" className={labelClass}>{t.salary.actualHours}</label>
+            <input id="re-ah" type="text" inputMode="decimal" value={hoursValue} onChange={(e) => setHoursValue(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
           </div>
         </>)}
 
         {/* Notes (all types) */}
         <div className="space-y-1.5">
-          <label className={labelClass}>{t.salary.notes}</label>
-          <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+          <label htmlFor="re-notes" className={labelClass}>{t.salary.notes}</label>
+          <input id="re-notes" type="text" value={notes} onChange={(e) => setNotes(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
         </div>
 
         {!editing && onNewJob && (
