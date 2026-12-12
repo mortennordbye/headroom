@@ -182,7 +182,7 @@ const BoligPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: current.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         // Loan amounts, rates and terms are all non-negative; a negative term in
         // particular breaks the amortization math.
         if (!isNaN(n) && n >= 0) updateLoan(key, n);
@@ -207,7 +207,7 @@ const BoligPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: current.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) updateHomeowner(key, n);
         closeModal();
       },
@@ -225,8 +225,8 @@ const BoligPage: React.FC = () => {
         { key: 'months', label: lp.termMonthsField, type: 'number', value: String(current.months) },
       ],
       onSave: (vals) => {
-        const years = parseLocaleNumber(vals.years || '0');
-        const months = parseLocaleNumber(vals.months || '0');
+        const years = parseLocaleNumber(vals.years || '0', lang);
+        const months = parseLocaleNumber(vals.months || '0', lang);
         if (!isValidTermParts(years, months)) {
           setModal(prev => (prev ? { ...prev, error: lp.termInvalid } : prev));
           return;
@@ -291,8 +291,8 @@ const BoligPage: React.FC = () => {
         ...(c?.until ? [{ key: 'until', label: om.lastMonth, type: 'monthpicker' as const, pickerMode: 'month' as const, value: c.until, hint: om.lastMonthHint }] : []),
       ],
       onSave: (vals) => {
-        const ownershipPct = parseLocaleNumber(vals.ownershipPct);
-        const debtSharePct = vals.debtFollows === 'true' ? undefined : parseLocaleNumber(vals.debtSharePct);
+        const ownershipPct = parseLocaleNumber(vals.ownershipPct, lang);
+        const debtSharePct = vals.debtFollows === 'true' ? undefined : parseLocaleNumber(vals.debtSharePct, lang);
         if (isNaN(ownershipPct) || (debtSharePct !== undefined && isNaN(debtSharePct))) {
           setModal(prev => (prev ? { ...prev, error: om.errors.range } : prev));
           return;
@@ -346,7 +346,7 @@ const BoligPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: mortgageBalance.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) updateAsset('houseDebt', n);
         closeModal();
       },
@@ -358,7 +358,7 @@ const BoligPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: current.toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0 && n <= max) updateTransition(key, n);
         closeModal();
       },
@@ -371,7 +371,7 @@ const BoligPage: React.FC = () => {
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: Math.round(current).toString() }],
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value);
+        const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) setCapacityOverride(key, n);
         closeModal();
       },

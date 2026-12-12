@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { parseTableNumber, trekkYear, type TaxCard, type PayPeriod } from '../lib/forskuddstrekk';
 import { taxCardYearMonths } from '../lib/taxCardYear';
@@ -38,9 +38,15 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const [error, setError] = useState<string | null>(null);
   const storedPeriod: PayPeriod = taxCard?.kind === 'table' ? taxCard.period ?? 'month' : 'month';
   const [period, setPeriod] = useState<PayPeriod>(storedPeriod);
+  // Only a typed value or Enter saves the stored card again: a plain focus and
+  // blur would otherwise stamp last year's card with this year and hide the
+  // "enter this year's card" warning. Typing the same number, or Enter, is how
+  // the user keeps last year's card for this year. Every path that puts a
+  // draft back without typing clears it.
+  const typed = useRef(false);
   // Re-sync when the stored card changes from outside (load, import, undo).
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setMode(taxCard?.kind ?? 'none'); setDraft(draftFor(taxCard, locale)); setPeriod(storedPeriod); setError(null); }, [taxCard, locale, storedPeriod]);
+  useEffect(() => { typed.current = false; setMode(taxCard?.kind ?? 'none'); setDraft(draftFor(taxCard, locale)); setPeriod(storedPeriod); setError(null); }, [taxCard, locale, storedPeriod]);
 
   const changePeriod = (p: PayPeriod) => {
     setPeriod(p);
@@ -52,20 +58,23 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
   const changeMode = (m: Mode) => {
     if (m === mode) return;
     setMode(m);
+    typed.current = false;
     setDraft(m === taxCard?.kind ? draftFor(taxCard, locale) : '');
     setError(null);
     if (m === 'none') setTaxCard(null);
   };
 
-  const commit = () => {
+  const commit = (confirm = false) => {
     // An emptied field (mid-retype) saves nothing; "none" is how a card is removed.
-    if (draft.trim() === '') { setError(null); return; }
+    if (draft.trim() === '') { typed.current = false; setError(null); return; }
+    if (!confirm && !typed.current && mode === taxCard?.kind && draft === draftFor(taxCard, locale)) { setError(null); return; }
+    typed.current = false;
     if (mode === 'table') {
       if (!parseTableNumber(draft)) { setError(sp.taxCardInvalidTable); return; }
       setError(null);
       setTaxCard({ kind: 'table', table: draft.trim(), period, year });
     } else if (mode === 'percent') {
-      const pct = parseLocaleNumber(draft);
+      const pct = parseLocaleNumber(draft, lang);
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) { setError(sp.taxCardInvalidPercent); return; }
       setError(null);
       setTaxCard({ kind: 'percent', pct, year });
@@ -123,9 +132,9 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
               value={draft}
               placeholder={mode === 'table' ? '8130' : '30'}
               aria-invalid={error != null}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
+              onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
+              onBlur={() => commit()}
+              onKeyDown={(e) => { if (e.key === 'Enter') commit(true); }}
               className="w-16 h-6 text-center rounded-[4px] border border-[var(--border)] bg-[var(--bg-raised)] text-[13px] font-mono text-[var(--text-1)] outline-none focus:ring-2 focus:ring-[var(--positive)] placeholder:text-[var(--text-3)]"
             />
           </div>

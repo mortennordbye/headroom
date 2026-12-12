@@ -39,7 +39,7 @@ const parseTarget = (v: string): Pick<Saving, 'destinationKind' | 'savingsAccoun
 
 export default function SavingDialog({ saving, onSave, onClose }: Props) {
   const {
-    t, assets, formatCurrency, savings, viewFixedExpenses, effectiveIncome, savingsTargetPercent, planPaydown,
+    t, lang, assets, formatCurrency, savings, viewFixedExpenses, effectiveIncome, savingsTargetPercent, planPaydown,
     dailyTransactions, accountLabels,
   } = useFinance();
   const accounts = useMemo(() => assets.savingsAccounts ?? [], [assets.savingsAccounts]);
@@ -84,8 +84,8 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
     setTarget(v);
   };
 
-  const typedAmount = parseLocaleNumber(amount);
-  const typedPercent = parseLocaleNumber(percent);
+  const typedAmount = parseLocaleNumber(amount, lang);
+  const typedPercent = parseLocaleNumber(percent, lang);
 
   // The pool a percentage is a share of, and the pool the target is measured
   // against. Income minus the fixed expenses — savings are not in that list, so

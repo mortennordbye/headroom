@@ -43,7 +43,7 @@ export function parseNordnetNumber(s: string | undefined): number | undefined {
   if (cleaned === '' || cleaned === '-') return undefined;
   // Nordnet writes a decimal comma, so a dot between groups of three is a thousands separator.
   if (/^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/.test(cleaned)) cleaned = cleaned.replace(/\./g, '');
-  const n = parseLocaleNumber(cleaned);
+  const n = parseLocaleNumber(cleaned, 'nb');
   return Number.isFinite(n) ? n : undefined;
 }
 

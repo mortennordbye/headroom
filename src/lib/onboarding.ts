@@ -12,6 +12,7 @@
 import type { CoOwner } from '../context/FinanceContext';
 import { withOwnershipShare } from './ownership';
 import { parseLocaleNumber } from './validators';
+import type { Language } from '../i18n/translations';
 
 export type OnboardingWriter = 'lang' | 'region' | 'income' | 'savingsTarget' | 'asset' | 'pension' | 'growthRate'
   | 'ownershipShare';
@@ -268,12 +269,13 @@ export type OwnershipSharePlan =
  * opened, so answers never stack on each other: going back to the starting
  * share plans `open` itself. A draft that isn't a share 0-100 does nothing; a
  * setup the question can't express is 'elsewhere' (the shell points to the
- * Bolig page).
+ * Bolig page). `raw` is read in the UI language `lang`.
  */
 export function planOwnershipShare(
   raw: string, open: CoOwner[], month: string, newRow: Pick<CoOwner, 'id' | 'name'>, moveIn?: string,
+  lang: Language = 'nb',
 ): OwnershipSharePlan {
-  const n = parseLocaleNumber(raw);
+  const n = parseLocaleNumber(raw, lang);
   if (isNaN(n) || n < 0 || n > 100) return { kind: 'none' };
   const next = withOwnershipShare(open, n, month, newRow, moveIn);
   return next === null ? { kind: 'elsewhere' } : { kind: 'write', coOwners: next };

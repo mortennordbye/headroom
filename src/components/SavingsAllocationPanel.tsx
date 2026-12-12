@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { ChevronDown, Plus, RefreshCw, Trash2, Wand2 } from 'lucide-react';
 import { useFinance, type AllocationDestinationKind, type Saving } from '../context/FinanceContext';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
+import { DraftNumberInput } from './ui/DraftNumberInput';
 import { SavingsModeToggle } from './SavingsModeToggle';
 import ConfirmModal from './ConfirmModal';
 import { allocationTargetOptions, destinationKey, withMissingTarget, type AllocationRow } from '../lib/savingsAllocation';
@@ -22,6 +23,14 @@ import { allocationSyncPlan, buildActivation, committedByDestination, creatableR
 
 const selectCls = 'appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const pctInputCls = 'w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[13px] font-mono tabular-nums text-right text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
+const nonNegative = (v: number) => v >= 0;
+// Which number field a row shows: none for 'rest', else % or kr. The render
+// and the save guard ask this same question, so a figure typed in the field a
+// row shows is never dropped. A saving set to % with no share yet shows kr.
+const savingField = (sv: Saving): 'percent' | 'amount' | null =>
+  isRestSavings(sv) ? null : isPercentSavings(sv) ? 'percent' : 'amount';
+const rowField = (row: Pick<AllocationRow, 'mode'>): 'percent' | 'amount' | null =>
+  row.mode === 'rest' ? null : row.mode === 'amount' ? 'amount' : 'percent';
 // Stands in for the number input on a 'rest' row, which has no number to type.
 // Same box so the columns still line up down the list.
 const restSlotCls = 'min-w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[12px] text-center select-none';
@@ -106,8 +115,29 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   );
   const isEmpty = savingsAllocations.length === 0 && liveOnly.length === 0;
 
+  // The kr and % fields show this month's resolved figures but edit the stored
+  // ones; a typed value is saved even when it equals the shown figure.
+  const storedRow = (id: string) => savingsAllocations.find(a => a.id === id);
+
+  // The latest committed lists. A field that unmounts with a typed figure
+  // saves it after the commit that removed it (see DraftNumberInput), so it
+  // must patch these, not the lists of the render it was last drawn in: those
+  // would bring back a row deleted elsewhere or undo a mode changed elsewhere.
+  const latest = useRef({ savings, savingsAllocations });
+  useLayoutEffect(() => { latest.current = { savings, savingsAllocations }; });
+
   const patchSaving = (id: string, patch: Partial<Saving>) =>
-    setSavings(savings.map(sv => (sv.id === id ? { ...sv, ...patch } : sv)));
+    setSavings(latest.current.savings.map(sv => (sv.id === id ? { ...sv, ...patch } : sv)));
+  // A typed figure lands only on the row it was typed for, still in the mode
+  // it was typed in; a row deleted or switched meanwhile is left alone.
+  const saveSavingField = (id: string, field: 'percent' | 'amount', patch: Partial<Saving>) => {
+    const sv = latest.current.savings.find(x => x.id === id);
+    if (sv && savingField(sv) === field) patchSaving(id, patch);
+  };
+  const saveRowField = (id: string, field: 'percent' | 'amount', patch: { percent: number } | { amount: number }) => {
+    const row = latest.current.savingsAllocations.find(a => a.id === id);
+    if (row && rowField(row) === field) updateSavingsAllocation(id, patch);
+  };
 
   const labelFor = (row: AllocationRow) =>
     options.find(o => o.v === destinationKey(row))?.l ?? sa.targetMissing;
@@ -237,25 +267,28 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
               >
                 {sv.name}
               </span>
-              {isRestSavings(sv) ? (
+              {savingField(sv) === null ? (
                 <span className={restSlotCls} style={{ color: 'var(--text-3)' }} title={sa.modeRestHint}>
                   {sa.modeRestShort}
                 </span>
-              ) : isPercentSavings(sv) ? (
-                <input
+              ) : savingField(sv) === 'percent' ? (
+                // A key per mode, so a draft typed as kr is not kept as %.
+                <DraftNumberInput
+                  key="pct"
                   className={pctInputCls}
-                  inputMode="decimal"
-                  value={sv.percent}
+                  value={sv.percent ?? null}
+                  allow={nonNegative}
                   aria-label={sa.percentLabel}
-                  onChange={ev => patchSaving(sv.id, { percent: Number(ev.target.value) || 0 })}
+                  onCommit={v => saveSavingField(sv.id, 'percent', { percent: v })}
                 />
               ) : (
-                <input
+                <DraftNumberInput
+                  key="kr"
                   className={pctInputCls}
-                  inputMode="decimal"
                   value={sv.amount}
+                  allow={nonNegative}
                   aria-label={sa.amountLabel}
-                  onChange={ev => patchSaving(sv.id, { amount: Number(ev.target.value) || 0 })}
+                  onCommit={v => saveSavingField(sv.id, 'amount', { amount: v })}
                 />
               )}
               <SavingsModeToggle
@@ -311,25 +344,28 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                 </select>
                 <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
               </div>
-              {row.mode === 'rest' ? (
+              {rowField(row) === null ? (
                 <span className={restSlotCls} style={{ color: 'var(--text-3)' }} title={sa.modeRestHint}>
                   {sa.modeRestShort}
                 </span>
-              ) : row.mode === 'amount' ? (
-                <input
+              ) : rowField(row) === 'amount' ? (
+                // A key per mode, so a draft typed as kr is not kept as %.
+                <DraftNumberInput
+                  key="kr"
                   className={pctInputCls}
-                  inputMode="decimal"
-                  value={(row.excluded ? savingsAllocations.find(a => a.id === row.id)?.amount : row.amount) ?? 0}
+                  value={(row.excluded ? storedRow(row.id)?.amount : row.amount) ?? 0}
+                  allow={nonNegative}
                   aria-label={sa.amountLabel}
-                  onChange={e => updateSavingsAllocation(row.id, { amount: Number(e.target.value) || 0 })}
+                  onCommit={v => saveRowField(row.id, 'amount', { amount: v })}
                 />
               ) : (
-                <input
+                <DraftNumberInput
+                  key="pct"
                   className={pctInputCls}
-                  inputMode="decimal"
                   value={row.percent}
+                  allow={nonNegative}
                   aria-label={sa.percentLabel}
-                  onChange={e => updateSavingsAllocation(row.id, { percent: Number(e.target.value) || 0 })}
+                  onCommit={v => saveRowField(row.id, 'percent', { percent: v })}
                 />
               )}
               {/* Percent tracks income once activated; kr stays put; rest absorbs

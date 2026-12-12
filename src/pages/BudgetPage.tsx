@@ -327,7 +327,7 @@ const BudgetPage: React.FC = () => {
     // payslip's net, so the refunded-outlay cut still applies.
     fields: [{ key: 'income', label: t.editIncome, type: 'number', value: incomeEditValue(payslipIncomes, format(currentMonth, 'yyyy-MM'), effectiveIncome).toString() }],
     onSave: (vals) => {
-      const n = parsePositiveNumber(vals.income);
+      const n = parsePositiveNumber(vals.income, lang);
       if (n !== null) {
         setMonthlyIncomeForMonth(format(currentMonth, 'yyyy-MM'), n);
         closeModal();

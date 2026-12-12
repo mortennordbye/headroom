@@ -36,7 +36,7 @@ const lbl = `${lblBare} mb-2`;
 const input = 'w-full bg-[var(--bg-raised)] border border-[var(--border)] rounded-[10px] px-3.5 py-3 text-[15px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--forest)_30%,transparent)] placeholder:text-[var(--text-3)] transition-colors';
 
 export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
-  const { t, debts, housingMode, assets, formatCurrency, fixedExpenses } = useFinance();
+  const { t, lang, debts, housingMode, assets, formatCurrency, fixedExpenses } = useFinance();
   const uid = useId();
   // With a joint mortgage the amount may be the whole instalment (paid from a
   // joint account) or only the user's share of it; the rule engine grosses a
@@ -71,7 +71,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
 
   // Rollover only means something for an envelope (a category or match link).
   const isEnvelope = isCategoryKey(category) || !!match.trim();
-  const typedAmount = parseLocaleNumber(amount);
+  const typedAmount = parseLocaleNumber(amount, lang);
   const showScope = flow === 'debt' && debtTarget === 'mortgage' && !invalidTarget && debtShare < 1;
   const loanPaydown = scope === 'myShare' && debtShare > 0 ? typedAmount / debtShare : typedAmount;
 

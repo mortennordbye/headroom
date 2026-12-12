@@ -61,7 +61,7 @@ export default function BalanceCheckCard() {
 
   const save = (values: Record<string, string>) => {
     if (!editing) return;
-    const n = parseLocaleNumber(values.value);
+    const n = parseLocaleNumber(values.value, lang);
     if (!Number.isFinite(n) || n < 0) {
       setError(bc.invalid);
       return;

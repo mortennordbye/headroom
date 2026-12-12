@@ -55,7 +55,7 @@ export function WageCalculator({ currentAnnual }: { currentAnnual: number }) {
   };
 
   const commit = (unit: WageUnit, draft: string) => {
-    const parsed = parseLocaleNumber(draft.replace(/\s/g, ''));
+    const parsed = parseLocaleNumber(draft.replace(/\s/g, ''), lang);
     if (Number.isFinite(parsed) && parsed >= 0) {
       setCustomAnnual(toAnnual(parsed, unit));
       setMode('custom'); // any manual edit detaches from the live salary

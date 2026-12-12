@@ -65,7 +65,7 @@ type Undo = { message: string; onUndo: () => void };
  */
 export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => void }) {
   const {
-    t, currentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
+    t, lang, currentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
     reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency,
   } = useFinance();
   const [modal, setModal] = useState<ModalConfig | null>(null);
@@ -151,7 +151,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
         { key: 'saveTemplate', label: t.budgetPage.saveAsTemplate, type: 'checkbox', value: 'false', hint: t.budgetPage.saveAsTemplateHint },
       ],
       onSave: (vals) => {
-        const amount = parsePositiveNumber(vals.amount);
+        const amount = parsePositiveNumber(vals.amount, lang);
         if (vals.description.trim() && amount !== null) {
           const kind = vals.kind === 'income' ? 'income' : 'expense';
           lastAddDefaults = { category: vals.category.trim(), kind };

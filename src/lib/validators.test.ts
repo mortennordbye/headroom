@@ -26,10 +26,72 @@ describe('parseLocaleNumber', () => {
   it('rejects trailing garbage instead of truncating like parseFloat', () => {
     // parseFloat('4,5kr') === 4 — the bug this guards against.
     expect(parseLocaleNumber('4,5kr')).toBeNaN();
-    expect(parseLocaleNumber('12 000')).toBeNaN();
     expect(parseLocaleNumber('1,2,3')).toBeNaN();
     expect(parseLocaleNumber('abc')).toBeNaN();
     expect(parseLocaleNumber('')).toBeNaN();
+  });
+
+  it('accepts space-grouped thousands, as typed or as nb-NO formats them', () => {
+    expect(parseLocaleNumber('1 500')).toBe(1500);
+    expect(parseLocaleNumber('1 250 000')).toBe(1250000);
+    expect(parseLocaleNumber('12 000,50')).toBe(12000.5);
+    expect(parseLocaleNumber('-36 994,31')).toBe(-36994.31);
+    expect(parseLocaleNumber('1\u00a0250\u00a0000')).toBe(1250000);
+    expect(parseLocaleNumber('1\u202f500')).toBe(1500);
+    expect(parseLocaleNumber((1250000).toLocaleString('nb-NO'))).toBe(1250000);
+  });
+
+  it('rejects spaces that are not exact groups of three', () => {
+    expect(parseLocaleNumber('12 00')).toBeNaN();
+    expect(parseLocaleNumber('1 5')).toBeNaN();
+    expect(parseLocaleNumber('1234 567')).toBeNaN();
+    expect(parseLocaleNumber('1 500 0')).toBeNaN();
+    expect(parseLocaleNumber('1  500')).toBeNaN();
+    expect(parseLocaleNumber('1 500,5 0')).toBeNaN();
+    expect(parseLocaleNumber('1.500 000')).toBeNaN();
+  });
+});
+
+describe('parseLocaleNumber in English', () => {
+  it('reads , as the thousands mark and . as the decimal point', () => {
+    expect(parseLocaleNumber('700,000', 'en')).toBe(700000);
+    expect(parseLocaleNumber('1,234.5', 'en')).toBe(1234.5);
+    expect(parseLocaleNumber('1,250,000', 'en')).toBe(1250000);
+    expect(parseLocaleNumber('4.5', 'en')).toBe(4.5);
+    expect(parseLocaleNumber('-2,500', 'en')).toBe(-2500);
+    expect(parseLocaleNumber((1250000.5).toLocaleString('en-US'), 'en')).toBe(1250000.5);
+  });
+
+  it('rejects a comma that is not an exact group instead of reading it as a decimal', () => {
+    expect(parseLocaleNumber('700,5', 'en')).toBeNaN();
+    expect(parseLocaleNumber('1,23', 'en')).toBeNaN();
+    expect(parseLocaleNumber('1,234,5', 'en')).toBeNaN();
+    expect(parseLocaleNumber('1.234,5', 'en')).toBeNaN();
+  });
+
+  it('never reads a group led by 0 as thousands', () => {
+    expect(parseLocaleNumber('0,095', 'en')).toBeNaN();
+    expect(parseLocaleNumber('0.095', 'en')).toBe(0.095);
+    expect(parseLocaleNumber('0 500')).toBeNaN();
+    expect(parseLocaleNumber('0,095')).toBe(0.095);
+  });
+
+  it('keeps the Norwegian rules as the default', () => {
+    expect(parseLocaleNumber('700,000')).toBe(700);
+    expect(parseLocaleNumber('700,000', 'nb')).toBe(700);
+    expect(parseLocaleNumber('1 500,5', 'nb')).toBe(1500.5);
+    expect(parseLocaleNumber('1,234.5', 'nb')).toBeNaN();
+  });
+});
+
+describe('the validators read the UI language', () => {
+  it('reads English and Norwegian input by their own rules', () => {
+    expect(parsePositiveNumber('700,000', 'en')).toBe(700000);
+    expect(parsePositiveNumber('2,5', 'nb')).toBe(2.5);
+    expect(isNonNegativeNumber('700,000', 'en')).toBe(true);
+    expect(isNonNegativeNumber('700,5', 'en')).toBe(false);
+    expect(isFiniteNumber('-1,234.5', 'en')).toBe(true);
+    expect(isFiniteNumber('2,5', 'nb')).toBe(true);
   });
 });
 

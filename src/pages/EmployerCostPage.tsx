@@ -13,12 +13,12 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SummaryTile } from '../components/ui/SummaryTile';
 import { FitText } from '../components/ui/FitText';
 import { NumberRow } from '../components/ui/NumberRow';
+import { DraftNumberInput } from '../components/ui/DraftNumberInput';
 import { SliderRow } from '../components/ui/SliderRow';
 import { provenanceOf } from '../lib/provenance';
 import { currentMonthKey } from '../lib/date';
 import { otpContributionCap } from '../lib/pension';
 import { taxYearNow } from '../lib/norwegianTax';
-import { parseLocaleNumber } from '../lib/validators';
 import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/companyCost';
 import { CompanyModelPanel } from '../components/CompanyModelPanel';
 import { Key } from '../components/CompanyBlocks';
@@ -158,14 +158,14 @@ const EmployerCostPage: React.FC = () => {
                     {isAuto ? t.salary.incomeAuto : t.salary.incomeOverride}
                   </span>
                 </div>
-                <input
+                {/* Saved on blur or Enter. An empty or unreadable field goes back
+                    to the shown salary, and the same salary is not saved again
+                    (that would switch auto to manual). */}
+                <DraftNumberInput
                   id="calc-gross"
-                  type="number"
                   value={storedGross}
-                  onChange={(e) => {
-                    const n = parseLocaleNumber(e.target.value);
-                    setSalaryOverride(Number.isFinite(n) ? n : 0);
-                  }}
+                  allow={(v) => v >= 0}
+                  onCommit={setSalaryOverride}
                   className="w-full h-10 px-3 rounded-[8px] text-[14px] font-mono outline-none border"
                   style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
                 />
@@ -189,17 +189,13 @@ const EmployerCostPage: React.FC = () => {
                   <label htmlFor="calc-rate" className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{ec.billedHourly}</label>
                   <span className="text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>kr/{t.common.hourUnit}</span>
                 </div>
-                <input
+                <DraftNumberInput
                   id="calc-rate"
-                  type="number"
-                  value={billingConfig.billedHourly ?? ''}
+                  value={billingConfig.billedHourly ?? null}
                   placeholder={Math.round(billing.targetHourly).toString()}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    if (raw === '') { updateBillingConfig('billedHourly', null); return; }
-                    const n = parseLocaleNumber(raw);
-                    updateBillingConfig('billedHourly', Number.isFinite(n) && n >= 0 ? n : null);
-                  }}
+                  allow={(v) => v >= 0}
+                  onCommit={(v) => updateBillingConfig('billedHourly', v)}
+                  onBlank={() => updateBillingConfig('billedHourly', null)}
                   className="w-full h-10 px-3 rounded-[8px] text-[14px] font-mono outline-none border"
                   style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
                 />
@@ -347,17 +343,13 @@ const EmployerCostPage: React.FC = () => {
                   <label htmlFor="billable-override" className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{ec.billableOverride}</label>
                   <span className="text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>{t.common.hoursPerYearUnit}</span>
                 </div>
-                <input
+                <DraftNumberInput
                   id="billable-override"
-                  type="number"
-                  value={billingConfig.billableHoursOverride ?? ''}
+                  value={billingConfig.billableHoursOverride ?? null}
                   placeholder={hours ? Math.round(hours).toString() : ec.billableOverridePlaceholder}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    if (raw === '') { updateBillingConfig('billableHoursOverride', null); return; }
-                    const n = parseLocaleNumber(raw);
-                    updateBillingConfig('billableHoursOverride', Number.isFinite(n) && n > 0 ? n : null);
-                  }}
+                  allow={(v) => v > 0}
+                  onCommit={(v) => updateBillingConfig('billableHoursOverride', v)}
+                  onBlank={() => updateBillingConfig('billableHoursOverride', null)}
                   className="w-full h-10 px-3 rounded-[8px] text-[14px] font-mono outline-none border"
                   style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
                 />

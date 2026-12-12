@@ -516,7 +516,7 @@ export default function SettingsPage() {
                   variant="secondary"
                   size="md"
                   onClick={() => {
-                    const v = parseLocaleNumber(usdRateInput);
+                    const v = parseLocaleNumber(usdRateInput, lang);
                     if (!isNaN(v) && v > 0) setNokToUsd(v);
                   }}
                 >
@@ -572,12 +572,12 @@ export default function SettingsPage() {
                   size="md"
                   disabled={
                     !customCodeInput.trim() ||
-                    isNaN(parseLocaleNumber(customRateInput)) ||
-                    parseLocaleNumber(customRateInput) <= 0
+                    isNaN(parseLocaleNumber(customRateInput, lang)) ||
+                    parseLocaleNumber(customRateInput, lang) <= 0
                   }
                   onClick={() => {
                     const code = customCodeInput.trim().toUpperCase();
-                    const rate = parseLocaleNumber(customRateInput);
+                    const rate = parseLocaleNumber(customRateInput, lang);
                     if (code && !isNaN(rate) && rate > 0) {
                       setCustomCurrencyCode(code);
                       setCustomCurrencyRate(rate);
@@ -1297,7 +1297,7 @@ function LangCard({
   );
 }
 
-function RangeRow({
+export function RangeRow({
   label,
   value,
   onChange,
@@ -1317,15 +1317,18 @@ function RangeRow({
   badge?: ReactNode;
 }) {
   const inputId = useId();
+  const { lang } = useFinance();
   const [draft, setDraft] = useState(value.toString());
   // Re-sync the editable draft when the committed value changes from outside.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setDraft(value.toString()); }, [value]);
   const commitDraft = () => {
-    const n = parseLocaleNumber(draft);
+    const n = parseLocaleNumber(draft, lang);
     // Clamp to the same [0, max] range as the slider, so the number input can't
-    // commit a value the slider would then snap away from.
-    if (Number.isFinite(n) && n >= 0) onChange(Math.min(n, max));
+    // commit a value the slider would then snap away from. An unchanged value
+    // is not saved again: a save marks the setting as the user's own.
+    const next = Number.isFinite(n) && n >= 0 ? Math.min(n, max) : value;
+    if (next !== value) onChange(next);
     else setDraft(value.toString());
   };
   const sliderValue = Math.min(Math.max(value, min), max);

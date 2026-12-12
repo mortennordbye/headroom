@@ -364,7 +364,7 @@ function FieldsForm({ fields }: { fields: OnboardingField[] }) {
     const raw = shareDraft.current;
     if (raw === null) return;
     shareDraft.current = null;
-    const plan = planOwnershipShare(raw, shareOpen.list, shareOpen.month, shareOpen.newRow, shareOpen.moveIn);
+    const plan = planOwnershipShare(raw, shareOpen.list, shareOpen.month, shareOpen.newRow, shareOpen.moveIn, lang);
     if (plan.kind === 'write' && stableStringify(plan.coOwners) !== stableStringify(assets.coOwners ?? [])) {
       setCoOwners(plan.coOwners);
     }
@@ -409,7 +409,7 @@ function FieldsForm({ fields }: { fields: OnboardingField[] }) {
     if (f.writer === 'lang') { setLang(raw as Language); return; }
     if (f.writer === 'region') { setRegion(raw as Region); return; }
     if (f.writer === 'ownershipShare') { shareDraft.current = raw; return; } // committed on blur
-    const n = parseLocaleNumber(raw);
+    const n = parseLocaleNumber(raw, lang);
     if (isNaN(n) || (n < 0 && !f.allowNegative)) return; // keep the draft, don't push an invalid value
     if (f.writer === 'income') setMonthlyIncomeForMonth(monthKey, n);
     else if (f.writer === 'savingsTarget') setSavingsTargetPercent(Math.min(100, n));
@@ -486,7 +486,7 @@ function ShareElsewhereNote({ text }: { text: string }) {
  *  its initial SalaryEntry together so the income step can derive net pay; the
  *  Next button stays disabled (see OnboardingHub.canProceed) until one exists. */
 function JobSalaryAdder() {
-  const { t, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrency } = useFinance();
+  const { t, lang, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrency } = useFinance();
   const o = t.onboarding;
   const uid = useId();
   const monthKey = format(currentMonth, 'yyyy-MM');
@@ -497,13 +497,13 @@ function JobSalaryAdder() {
   const [end, setEnd] = useState('');
   const [hours, setHours] = useState('37.5');
   const [onCall, setOnCall] = useState('');
-  const salaryNum = parseLocaleNumber(salary);
+  const salaryNum = parseLocaleNumber(salary, lang);
   const canAdd = employer.trim() !== '' && !isNaN(salaryNum) && salaryNum > 0
     && isValidYearMonth(start) && (end.trim() === '' || isValidYearMonth(end));
   const add = () => {
     if (!canAdd) return;
-    const hoursNum = parseLocaleNumber(hours);
-    const onCallNum = onCall.trim() === '' ? null : parseLocaleNumber(onCall);
+    const hoursNum = parseLocaleNumber(hours, lang);
+    const onCallNum = onCall.trim() === '' ? null : parseLocaleNumber(onCall, lang);
     const id = addJob({
       startDate: start,
       endDate: isValidYearMonth(end) ? end : null,
@@ -581,7 +581,7 @@ function JobSalaryAdder() {
  *  investment. Rounded to whole percent (matching display everywhere), which also
  *  normalises any stored fractional value on mount. */
 function SavingsTargetControl() {
-  const { t, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrency } = useFinance();
+  const { t, lang, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrency } = useFinance();
   const o = t.onboarding;
   const uid = useId();
   const totalFixed = fixedExpenses.reduce((sum, e) => sum + e.amount, 0);
@@ -604,7 +604,7 @@ function SavingsTargetControl() {
   };
   const onChange = (raw: string) => {
     setDraft(raw);
-    const n = parseLocaleNumber(raw);
+    const n = parseLocaleNumber(raw, lang);
     if (isNaN(n) || n < 0) return;
     if (mode === 'percent') setSavingsTargetPercent(Math.min(100, Math.round(n)));
     else if (residual > 0) setSavingsTargetPercent(Math.min(100, Math.max(0, Math.round((n / residual) * 100))));
@@ -640,7 +640,7 @@ function SavingsTargetControl() {
 /** Inline "add a fixed expense" for that step — appends to real state; the
  *  highlighted card behind updates live. */
 function FixedExpenseAdder() {
-  const { t, fixedExpenses, setFixedExpenses, markTouched } = useFinance();
+  const { t, lang, fixedExpenses, setFixedExpenses, markTouched } = useFinance();
   const uid = useId();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
@@ -648,7 +648,7 @@ function FixedExpenseAdder() {
   const [category, setCategory] = useState('');
   // Per-row amount drafts so the (numeric) auto-created rows can be typed freely.
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
-  const n = parseLocaleNumber(amount);
+  const n = parseLocaleNumber(amount, lang);
   const canAdd = name.trim() !== '' && !isNaN(n) && n > 0;
   const catOf = (v: string) => (isCategoryKey(v) ? v : undefined);
   const add = () => {
@@ -660,7 +660,7 @@ function FixedExpenseAdder() {
     setFixedExpenses(fixedExpenses.map(x => (x.id === id ? { ...x, ...p } : x)));
   const editAmount = (id: string, raw: string) => {
     setAmountDrafts(d => ({ ...d, [id]: raw }));
-    const v = parseLocaleNumber(raw);
+    const v = parseLocaleNumber(raw, lang);
     if (!isNaN(v) && v >= 0) {
       patch(id, { amount: v });
       markTouched(`fixedExpenses.${id}.amount`);
@@ -743,13 +743,13 @@ function FixedExpenseAdder() {
 /** Savings accounts (a list) for the cash step — matches the Assets page: add,
  *  rename, edit balance, remove. Buffer and BSU are the scalar fields alongside. */
 function SavingsAccountsAdder() {
-  const { t, assets, addSavingsAccount, updateSavingsAccount, removeSavingsAccount } = useFinance();
+  const { t, lang, assets, addSavingsAccount, updateSavingsAccount, removeSavingsAccount } = useFinance();
   const uid = useId();
   const accounts = assets.savingsAccounts ?? [];
   const [name, setName] = useState('');
   const [balance, setBalance] = useState('');
   const [balanceDrafts, setBalanceDrafts] = useState<Record<string, string>>({});
-  const bal = parseLocaleNumber(balance);
+  const bal = parseLocaleNumber(balance, lang);
   const canAdd = name.trim() !== '' && !isNaN(bal) && bal >= 0;
   const add = () => {
     if (!canAdd) return;
@@ -758,7 +758,7 @@ function SavingsAccountsAdder() {
   };
   const editBalance = (id: string, raw: string) => {
     setBalanceDrafts(d => ({ ...d, [id]: raw }));
-    const v = parseLocaleNumber(raw);
+    const v = parseLocaleNumber(raw, lang);
     if (!isNaN(v) && v >= 0) updateSavingsAccount(id, { balance: v });
   };
   return (
@@ -805,7 +805,7 @@ function SavingsAccountsAdder() {
 
 /** Inline "add a debt" for that step. */
 function DebtAdder() {
-  const { t, debts, setDebts, formatCurrency } = useFinance();
+  const { t, lang, debts, setDebts, formatCurrency } = useFinance();
   const d = t.debt;
   const uid = useId();
   const [name, setName] = useState('');
@@ -814,7 +814,7 @@ function DebtAdder() {
   const [rate, setRate] = useState('');
   const [minPayment, setMinPayment] = useState('');
   const [revolving, setRevolving] = useState(false);
-  const pn = (s: string) => { const x = parseLocaleNumber(s); return isNaN(x) || x < 0 ? null : x; };
+  const pn = (s: string) => { const x = parseLocaleNumber(s, lang); return isNaN(x) || x < 0 ? null : x; };
   const b = pn(balance), r = pn(rate), mp = pn(minPayment);
   // A revolving card is paid in full → only a name + balance are needed.
   const canAdd = name.trim() !== '' && b !== null && (revolving || (r !== null && mp !== null));
