@@ -183,14 +183,15 @@ const PensionPage: React.FC = () => {
   const grossPensionAnnual = income.gross;
   const pensionTax = region === 'no'
     ? calcPensionIncomeTax(grossPensionAnnual, taxYearNow())
-    : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct);
+    : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct, 0, 0, 0, taxYearNow());
   const netPensionAnnual = pensionTax.netAnnual;
   const netPensionMonthly = netPensionAnnual / 12;
 
   // Replacement ratio vs current net salary.
   // Holiday pay above salary is part of today's taxed income, as in the budget.
   const holidaySurplus = pensionableIncome > 0 ? holidaySurplusFor(Number(asOfMonth.slice(0, 4))) : 0;
-  const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidaySurplus, region, customTaxRatePct, ipsAnnualContribution, 0).netAnnual;
+  // Taxed with the viewed month's year, as the budget's net for that month.
+  const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidaySurplus, region, customTaxRatePct, ipsAnnualContribution, 0, 0, asOfYear).netAnnual;
   const replacementPct = currentNetAnnual > 0 ? (netPensionAnnual / currentNetAnnual) * 100 : 0;
 
   return (

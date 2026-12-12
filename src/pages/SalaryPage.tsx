@@ -505,7 +505,7 @@ const SalaryPage: React.FC = () => {
   // Marginal rate on the next krone — the "is the extra shift worth it" number.
   // Norwegian model only; in generic mode the marginal rate is just the flat rate.
   const marginalRate = !isGeneric && current
-    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution)
+    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month))
     : null;
 
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected

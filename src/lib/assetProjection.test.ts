@@ -23,7 +23,7 @@ describe('assetGrowthProjection', () => {
     const debt = calcDebtBalanceByYear(input.debts, 15, '2026-06');
     const mortgageByYear = calcMortgageBalanceByYear(2_500_000, 5, 25, 15);
     const run = (r: AssetProjectionInput['rates']) => calcNetWorthProjectionByBucket(
-      input.start, 120_000, r, 15, house, debt, { mortgageByYear, region: 'no', ownShare: 1 });
+      input.start, 120_000, r, 15, house, debt, { mortgageByYear, region: 'no', ownShare: 1, year: 2026 });
     const expected = withTotalBand(run(input.rates), input.rates, BAND_DELTA_PP, run);
 
     const got = assetGrowthProjection(input);

@@ -791,8 +791,10 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       inflationPct,
     });
     const net = calcPensionIncomeTax(income.gross, taxYearNow()).netAnnual;
-    // Today's net pay includes the year's holiday pay above salary, as the page's.
-    const currentNet = calcTaxByRegion(p.pensionableIncome + derive.holidaySurplus(b, Number(MONTH.slice(0, 4))), 'no', 30, p.ipsAnnualContribution, 0).netAnnual;
+    // Today's net pay includes the year's holiday pay above salary, as the page's,
+    // taxed with the month's year.
+    const year = Number(MONTH.slice(0, 4));
+    const currentNet = calcTaxByRegion(p.pensionableIncome + derive.holidaySurplus(b, year), 'no', 30, p.ipsAnnualContribution, 0, 0, year).netAnnual;
     expect(Math.abs(p.retirementIncomeAnnual.otp - income.otp)).toBeLessThanOrEqual(1);
     expect(Math.abs(p.retirementIncomeAnnual.gross - income.gross)).toBeLessThanOrEqual(2);
     expect(Math.abs(p.netPensionMonthly - net / 12)).toBeLessThanOrEqual(1);
@@ -1704,7 +1706,7 @@ describe('derive: a plan-linked loan paydown is saving, as in the app', () => {
     blob.forecastAssumptions = undefined;
     const f = derive.forecast(blob, {}, MONTH);
     // No salaries in the fixture, so no holiday pay on top of the gross.
-    const net = derive.taxFor(blob, derive.grossAnnualIncome(blob, MONTH), false).netAnnual;
+    const net = derive.taxFor(blob, derive.grossAnnualIncome(blob, MONTH), false, Number(MONTH.slice(0, 4))).netAnnual;
     expect(f.scenario.savingsPct).toBe(Math.min(90, Math.round((6000 * 12 / net) * 100)));
   });
 });

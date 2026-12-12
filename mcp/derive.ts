@@ -199,11 +199,11 @@ function bsuCredit(blob: ExportPayload): number {
   });
 }
 
-/** Income tax on a gross annual, with every deduction the app applies. */
+/** Income tax on a gross annual for a tax year, with every deduction the app applies. */
 /** The flat rate for region 'generic'. Mirrors DEFAULT_TAX_RATES.customTaxRatePct. */
 const customTaxRate = (blob: ExportPayload): number => blob.customTaxRatePct ?? 30;
 
-export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit = true, year = taxYearNow()) {
+export function taxFor(blob: ExportPayload, grossAnnual: number, withBsuCredit: boolean, year: number) {
   return calcTaxByRegion(
     grossAnnual,
     blob.region ?? 'no',
@@ -1195,9 +1195,9 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   });
   const pensionTax = region === 'no'
     ? calcPensionIncomeTax(income.gross, taxYearNow())
-    : calcTaxByRegion(income.gross, region, customRate);
+    : calcTaxByRegion(income.gross, region, customRate, 0, 0, 0, taxYearNow());
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
-  const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidayPay, region, customRate, ipsAnnualContribution, 0).netAnnual;
+  const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidayPay, region, customRate, ipsAnnualContribution, 0, 0, yearOf(monthKey)).netAnnual;
   const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.netAnnual / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
@@ -1350,7 +1350,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
   const feriepengesatsPct = fromSalaries && (blob.region ?? 'no') === 'no'
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
-  const net = taxFor(blob, currentGross + startHolidaySurplus, false).netAnnual;
+  const net = taxFor(blob, currentGross + startHolidaySurplus, false, yearOf(monthKey)).netAnnual;
   const { planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;
   const savingsSeed = Number.isFinite(savingsPctRaw) && savingsPctRaw > 0 ? Math.min(90, Math.round(savingsPctRaw)) : 25;
@@ -1705,7 +1705,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
           shares: blob.assets.portfolio + readCompaniesSummary(blob.assets.companies).wealthShares,
           otherAssets: blob.assets.crypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount + readCompaniesSummary(blob.assets.companies).wealthOther,
           debt: myHouseDebt(blob.assets, monthKey) + nonMortgageDebt,
-        })
+        }, taxYearNow())
       : null,
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
     history: balanceHistory(blob),
