@@ -4,8 +4,9 @@
 //
 //   npx tsx mcp/areas/readme.ts
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DELETE_TOOL, allDeletes } from './build';
 import { AREAS } from './index';
 import type { Area, AreaTool, DeleteKind } from './types';
@@ -16,7 +17,7 @@ const MAPPING = join(import.meta.dirname, 'mapping.json');
 interface MappingTool { name: string; old: { name: string; how: string }[] }
 
 const code = (s: string) => `\`${s}\``;
-const cell = (s: string) => s.replace(/\|/g, '\\|');
+const cell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const row = (cells: string[]) => `| ${cells.map(cell).join(' | ')} |`;
 const isOptional = (s: { safeParse(v: unknown): { success: boolean } }) => s.safeParse(undefined).success;
 
@@ -137,6 +138,6 @@ export function withTables(readme: string): string {
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
   writeFileSync(README, withTables(readFileSync(README, 'utf8')));
 }
