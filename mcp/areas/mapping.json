@@ -1,6 +1,5 @@
 [
  {
-  "step": 5,
   "name": "get_overview",
   "kind": "read",
   "domain": "Oversikt",
@@ -21,7 +20,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_budget",
   "kind": "read",
   "domain": "Budsjett",
@@ -38,7 +36,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_savings",
   "kind": "read",
   "domain": "Sparing",
@@ -51,7 +48,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_debts",
   "kind": "read",
   "domain": "Gjeld",
@@ -64,7 +60,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_income",
   "kind": "read",
   "domain": "Lønn",
@@ -85,7 +80,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_pension",
   "kind": "read",
   "domain": "Pensjon",
@@ -98,7 +92,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_forecast",
   "kind": "read",
   "domain": "Prognose",
@@ -111,7 +104,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_housing",
   "kind": "read",
   "domain": "Bolig",
@@ -132,7 +124,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_assets",
   "kind": "read",
   "domain": "Formue",
@@ -153,7 +144,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "get_companies",
   "kind": "read",
   "domain": "Selskaper",
@@ -174,7 +164,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "get_company_model",
   "kind": "read",
   "domain": "Selskapsmodell",
@@ -191,7 +180,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "simulate",
   "kind": "read",
   "domain": "Beregn",
@@ -208,7 +196,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "query_transactions",
   "kind": "read",
   "domain": "Transaksjoner",
@@ -225,7 +212,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_history",
   "kind": "read",
   "domain": "Historikk",
@@ -246,7 +232,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_settings",
   "kind": "read",
   "domain": "Innstillinger",
@@ -259,7 +244,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_raw_data",
   "kind": "read",
   "domain": "Rådata",
@@ -272,7 +256,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_bank",
   "kind": "read",
   "domain": "Bank",
@@ -285,7 +268,6 @@
   ]
  },
  {
-  "step": 3,
   "name": "monthly_work",
   "kind": "write",
   "domain": "Månedlig arbeid",
@@ -314,7 +296,6 @@
   ]
  },
  {
-  "step": 3,
   "name": "edit_budget",
   "kind": "write",
   "domain": "Budsjett",
@@ -339,7 +320,6 @@
   ]
  },
  {
-  "step": 3,
   "name": "edit_transactions",
   "kind": "write",
   "domain": "Transaksjoner",
@@ -376,7 +356,6 @@
   ]
  },
  {
-  "step": 3,
   "name": "edit_savings",
   "kind": "write",
   "domain": "Sparing",
@@ -421,7 +400,6 @@
   ]
  },
  {
-  "step": 3,
   "name": "edit_debts",
   "kind": "write",
   "domain": "Gjeld",
@@ -434,7 +412,6 @@
   ]
  },
  {
-  "step": 4,
   "name": "edit_income",
   "kind": "write",
   "domain": "Lønn",
@@ -491,11 +468,14 @@
    {
     "name": "set_payday",
     "how": "action: set_payday · payday"
+   },
+   {
+    "name": "edit_payslips",
+    "how": "action: set_payslip / set_tax_card / set_payday"
    }
   ]
  },
  {
-  "step": 4,
   "name": "edit_mortgage",
   "kind": "write",
   "domain": "Bolig",
@@ -536,7 +516,6 @@
   ]
  },
  {
-  "step": 4,
   "name": "edit_residences",
   "kind": "write",
   "domain": "Bolig",
@@ -561,7 +540,6 @@
   ]
  },
  {
-  "step": 4,
   "name": "edit_assets",
   "kind": "write",
   "domain": "Formue",
@@ -578,7 +556,6 @@
   ]
  },
  {
-  "step": 4,
   "name": "edit_pension",
   "kind": "write",
   "domain": "Pensjon",
@@ -591,7 +568,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "edit_companies",
   "kind": "write",
   "domain": "Selskaper",
@@ -616,7 +592,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "edit_company_model",
   "kind": "write",
   "domain": "Selskapsmodell",
@@ -641,7 +616,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "edit_company_model_rows",
   "kind": "write",
   "domain": "Selskapsmodell",
@@ -658,7 +632,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "edit_settings",
   "kind": "write",
   "domain": "Innstillinger",
@@ -687,7 +660,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "bank",
   "kind": "write",
   "domain": "Bank",
@@ -708,7 +680,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "disconnect_bank",
   "kind": "write",
   "domain": "Bank",
@@ -721,7 +692,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "import_data",
   "kind": "write",
   "domain": "Import",
@@ -738,7 +708,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "undo",
   "kind": "write",
   "domain": "Angre",
@@ -755,7 +724,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "get_home_valuation",
   "kind": "read",
   "domain": "Markedsdata (off by default)",
@@ -768,7 +736,6 @@
   ]
  },
  {
-  "step": 5,
   "name": "import_market_data",
   "kind": "write",
   "domain": "Markedsdata (off by default)",
@@ -785,7 +752,6 @@
   ]
  },
  {
-  "step": 2,
   "name": "delete_record",
   "kind": "write",
   "domain": "Alle områder",
@@ -793,138 +759,111 @@
   "old": [
    {
     "name": "delete_fixed_expense",
-    "how": "kind: fixed_expense · id (step 3)",
-    "step": 3
+    "how": "kind: fixed_expense · id"
    },
    {
     "name": "delete_transaction",
-    "how": "kind: transaction · id (step 3)",
-    "step": 3
+    "how": "kind: transaction · id"
    },
    {
     "name": "delete_transactions",
-    "how": "kind: transaction · ids (confirm above 20) (step 3)",
-    "step": 3
+    "how": "kind: transaction · ids (confirm above 20)"
    },
    {
     "name": "delete_rule",
-    "how": "kind: rule · type + id (step 3)",
-    "step": 3
+    "how": "kind: rule · type + id"
    },
    {
     "name": "delete_transaction_template",
-    "how": "kind: transaction_template · id (step 3)",
-    "step": 3
+    "how": "kind: transaction_template · id"
    },
    {
     "name": "delete_goal",
-    "how": "kind: goal · id (step 3)",
-    "step": 3
+    "how": "kind: goal · id"
    },
    {
     "name": "delete_savings_transfer",
-    "how": "kind: savings_transfer · id (step 3)",
-    "step": 3
+    "how": "kind: savings_transfer · id"
    },
    {
     "name": "delete_savings_allocation",
-    "how": "kind: savings_allocation · id (step 3)",
-    "step": 3
+    "how": "kind: savings_allocation · id"
    },
    {
     "name": "delete_savings_account",
-    "how": "kind: savings_account · id (step 3)",
-    "step": 3
+    "how": "kind: savings_account · id"
    },
    {
     "name": "delete_debt",
-    "how": "kind: debt · id (step 3)",
-    "step": 3
+    "how": "kind: debt · id"
    },
    {
     "name": "delete_job",
-    "how": "kind: job · id (step 4)",
-    "step": 4
+    "how": "kind: job · id"
    },
    {
     "name": "delete_salary",
-    "how": "kind: salary · id (step 4)",
-    "step": 4
+    "how": "kind: salary · id"
    },
    {
     "name": "delete_bonus",
-    "how": "kind: bonus · id (step 4)",
-    "step": 4
+    "how": "kind: bonus · id"
    },
    {
     "name": "delete_overtime",
-    "how": "kind: overtime · id (step 4)",
-    "step": 4
+    "how": "kind: overtime · id"
    },
    {
     "name": "delete_hours_snapshot",
-    "how": "kind: hours_snapshot · id (step 4)",
-    "step": 4
+    "how": "kind: hours_snapshot · id"
    },
    {
     "name": "delete_payslip",
-    "how": "kind: payslip · month (step 4)",
-    "step": 4
+    "how": "kind: payslip · month"
    },
    {
     "name": "delete_residence",
-    "how": "kind: residence · id (step 4)",
-    "step": 4
+    "how": "kind: residence · id"
    },
    {
     "name": "delete_second_home_scenario",
-    "how": "kind: second_home_scenario · id (step 4)",
-    "step": 4
+    "how": "kind: second_home_scenario · id"
    },
    {
     "name": "delete_history_month",
-    "how": "kind: history_month · month (step 4)",
-    "step": 4
+    "how": "kind: history_month · month"
    },
    {
     "name": "clear_history",
-    "how": "kind: all_history · confirm (step 4)",
-    "step": 4
+    "how": "kind: all_history · confirm"
    },
    {
     "name": "delete_owned_company",
-    "how": "kind: owned_company · id, planId (step 2)",
-    "step": 2
+    "how": "kind: owned_company · id, planId"
    },
    {
     "name": "delete_company_owner",
-    "how": "kind: company_owner · id, planId (step 2)",
-    "step": 2
+    "how": "kind: company_owner · id, planId"
    },
    {
     "name": "remove_company_ownership",
-    "how": "kind: company_ownership · owner + company, planId (step 2)",
-    "step": 2
+    "how": "kind: company_ownership · owner + company, planId"
    },
    {
     "name": "delete_company_plan",
-    "how": "kind: company_plan · id (step 2)",
-    "step": 2
+    "how": "kind: company_plan · id"
    },
    {
     "name": "delete_company_group",
-    "how": "kind: company_group · id (step 2)",
-    "step": 2
+    "how": "kind: company_group · id"
    },
    {
     "name": "delete_company_cost_line",
-    "how": "kind: company_cost_line · id (step 2)",
-    "step": 2
+    "how": "kind: company_cost_line · id"
    },
    {
     "name": "remove_account_data",
-    "how": "kind: bank_account_data · key + confirm (step 5)",
-    "step": 5
+    "how": "kind: bank_account_data · key + confirm"
    }
   ]
  }
