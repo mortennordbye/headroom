@@ -453,6 +453,19 @@ const {
   list: historyListStmt,
   get: historyGetStmt,
 } = historyStatements(db);
+const historySourcesSinceStmt = db.prepare('SELECT source FROM finance_history WHERE rev > ? ORDER BY rev DESC');
+// Writes that replace the data rather than edit it. A client refused with a 409
+// takes the server copy after one of these instead of merging its edits into it.
+const REPLACING_SOURCES = new Set(['import', 'restore', 'undo']);
+
+/**
+ * Who wrote since `rev`, for a 409: the newest import, restore or undo among the
+ * revisions after it, else the newest revision's source (null when unknown).
+ */
+function sourceSince(rev) {
+  const rows = historySourcesSinceStmt.all(Number.isFinite(rev) ? rev : 0);
+  return (rows.find((r) => REPLACING_SOURCES.has(r.source)) ?? rows[0])?.source ?? null;
+}
 
 /** Parse a stored `change` column ({ keys, prevRev, since }); null for legacy rows. */
 function parseChange(raw) {
@@ -752,6 +765,7 @@ app.post('/api/data', (req, res) => {
       error: 'stale revision — data changed elsewhere',
       currentRev: stored.rev,
       current: storedContent,
+      currentSource: sourceSince(Number(clientRev)),
     });
   }
   const merged = preserveUserFields(reconcileBankTransactions(req.body));

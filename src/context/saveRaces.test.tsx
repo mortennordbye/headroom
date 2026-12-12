@@ -36,6 +36,8 @@ let held: (() => void)[] = [];
 // Runs when a POST reaches the server, before the rev check, with the number of
 // POSTs before it: lets a test put another writer's save in between.
 let beforePost: ((n: number) => void) | null = null;
+// The source the mock server names in a 409 (who wrote since the client's rev).
+let currentSource = 'mcp';
 const release = () => { const h = held; held = []; h.forEach((r) => r()); };
 /** Answer only the i-th POST held so far (in the order they were sent). */
 const releaseAt = (i: number) => { held[i](); };
@@ -55,7 +57,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     && lastAppSave.rev === server.rev && lastAppSave.baseRev === Number(rev);
   let res: Response;
   if (rev != null && Number(rev) !== server.rev && !afterOwn) {
-    res = new Response(JSON.stringify({ currentRev: server.rev, current: server.blob }), { status: 409 });
+    res = new Response(JSON.stringify({ currentRev: server.rev, current: server.blob, currentSource }), { status: 409 });
   } else {
     server = { blob: JSON.parse(init!.body as string), rev: server.rev + 1 };
     const id = h.get('X-Save-Id');
@@ -97,6 +99,7 @@ beforeEach(async () => {
   offline = false;
   held = [];
   beforePost = null;
+  currentSource = 'mcp';
   setServerReplacing(false);
   visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
@@ -789,5 +792,19 @@ describe('merge on 409', () => {
     expect(server.blob.savingsTargetPercent).toBe(44);
     expect(latest!.dataMerged).toBeNull();
     reload.mockRestore();
+  });
+
+  it.each(['restore', 'undo', 'import'])('a 409 after a %s made elsewhere takes the server copy, no merge', async (src) => {
+    act(() => latest!.setPayday(20));
+    remoteWrite({ savingsTargetPercent: 44 });
+    currentSource = src;
+    await settle();
+    await settle();
+    expect(posts[0].status).toBe(409);
+    expect(server.blob.payday).toBe(1);
+    expect(latest!.payday).toBe(1);
+    expect(latest!.savingsTargetPercent).toBe(44);
+    expect(latest!.dataMerged).toBeNull();
+    expect(latest!.dataReloaded).toBe(true);
   });
 });

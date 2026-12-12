@@ -2039,7 +2039,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const timer = setTimeout(() => timeout.abort(), SAVE_TIMEOUT_MS + (bytes / 1_048_576) * SAVE_TIMEOUT_PER_MIB_MS);
       if (keepalive) keepaliveBytes.current += bytes;
       let res: Response | null;
-      let conflict: { current?: Partial<ExportPayload>; currentRev?: number } | null = null;
+      let conflict: { current?: Partial<ExportPayload>; currentRev?: number; currentSource?: string | null } | null = null;
       try {
         res = await fetch('/api/data', {
           method: 'POST',
@@ -2101,8 +2101,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           lastSyncedRef.current = stableStringify(server);
           // An import or restore is not merged: keeping server values would not
           // restore. It is adopted as before, so the user can import again.
-          // A restore or undo started here (appReload.ts) is not merged either.
-          const importing = source === 'import' || saveSourceRef.current === 'import' || isServerReplacing();
+          // Nor is one that meets a restore, undo or import: started here
+          // (appReload.ts) or elsewhere (the server names it in currentSource).
+          const importing = source === 'import' || saveSourceRef.current === 'import' || isServerReplacing()
+            || ['import', 'restore', 'undo'].includes(conflict.currentSource ?? '');
           if (hasBase && !unchanged && !importing && !hadUnanswered && mergesInRow.current < 3) {
             mergesInRow.current += 1;
             const { merged, conflicts } = mergeBlob(base as Partial<ExportPayload>, mine, server, currentMonthKey());
