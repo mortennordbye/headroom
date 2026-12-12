@@ -1,0 +1,104 @@
+{
+  "id": "get_salary_history",
+  "tool": "get_salary_history",
+  "args": {},
+  "isError": false,
+  "result": {
+    "cpiAvailable": true,
+    "years": [
+      {
+        "year": 2020,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": null,
+        "cpiChangePct": null,
+        "realGapPct": null,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2021,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2022,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2023,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2024,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2025,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2026,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 30000,
+        "overtime": 5000,
+        "total": 755000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 39,
+        "effectiveHourly": 372
+      }
+    ],
+    "detail": null
+  },
+  "saved": {}
+}

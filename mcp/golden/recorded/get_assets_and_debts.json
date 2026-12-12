@@ -1,0 +1,212 @@
+{
+  "id": "get_assets_and_debts",
+  "tool": "get_assets_and_debts",
+  "args": {},
+  "isError": false,
+  "result": {
+    "assets": {
+      "portfolio": 500000,
+      "unrealizedGain": 100000,
+      "shieldingDeduction": 0,
+      "taxRate": 37.84,
+      "crypto": 50000,
+      "cryptoUnrealizedGain": 10000,
+      "cryptoTaxRate": 37.84,
+      "bsu": 30000,
+      "bsuAnnualContribution": 0,
+      "savings": 0,
+      "savingsAccounts": [
+        {
+          "id": "s1",
+          "name": "Rainy day",
+          "balance": 80000
+        }
+      ],
+      "houseValue": 4000000,
+      "houseDebt": 2500000,
+      "bufferAccount": 120000,
+      "companies": {
+        "value": 2000000,
+        "wealthShares": 1800000,
+        "wealthOther": 50000
+      }
+    },
+    "bsuRoom": {
+      "balance": 30000,
+      "contributedThisYear": 0,
+      "annualCap": 27500,
+      "lifetimeCap": 300000,
+      "annualRoomLeft": 27500,
+      "lifetimeRoomLeft": 270000,
+      "lifetimeBasis": "balance",
+      "lifetimeCounted": 30000,
+      "atAnnualCap": false,
+      "atLifetimeCap": false
+    },
+    "equityBreakdown": {
+      "taxOnGain": 37840.00000000001,
+      "shieldingUsed": 0,
+      "netInvestment": 462160,
+      "houseEquity": 1500000,
+      "cryptoTaxOnGain": 3784.0000000000005,
+      "netCrypto": 46216,
+      "savingsTotal": 80000,
+      "companies": 2000000,
+      "totalEquity": 4238376
+    },
+    "netWorth": 3998376,
+    "debts": [
+      {
+        "id": "d1",
+        "name": "Student loan",
+        "type": "student",
+        "balance": 200000,
+        "rate": 0,
+        "minPayment": 2000,
+        "interestFreeUntil": "2027-01",
+        "rateStatus": "interestFree"
+      },
+      {
+        "id": "d2",
+        "name": "Credit card",
+        "type": "credit_card",
+        "balance": 40000,
+        "rate": 20,
+        "minPayment": 1500,
+        "revolving": true,
+        "rateStatus": "known"
+      }
+    ],
+    "mortgage": {
+      "housingMode": "homeowner",
+      "homeowner": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "loan": {
+        "arslonn": 720000,
+        "eksisterendeGjeld": 0,
+        "egenkapital": 800000,
+        "laanebelop": 2500000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "etableringsgebyr": 5000,
+        "betingetLaan": 0,
+        "kjoepesum": 4000000,
+        "gyldigTil": "2026-12"
+      }
+    },
+    "savingsTransfers": [
+      {
+        "id": "s1",
+        "name": "Emergency fund",
+        "amount": 2000,
+        "mode": "amount",
+        "destinationKind": "bufferAccount"
+      }
+    ],
+    "savingsAllocations": [
+      {
+        "id": "a1",
+        "percent": 60,
+        "destinationKind": "portfolio"
+      },
+      {
+        "id": "a2",
+        "percent": 40,
+        "destinationKind": "savingsAccount",
+        "savingsAccountId": "s1"
+      }
+    ],
+    "fixedExpenses": [
+      {
+        "id": "f1",
+        "name": "Mortgage",
+        "amount": 14000,
+        "type": "fixed"
+      },
+      {
+        "id": "f2",
+        "name": "Streaming",
+        "amount": 150,
+        "type": "subscription"
+      },
+      {
+        "id": "f3",
+        "name": "Insurance",
+        "amount": 1200,
+        "type": "insurance"
+      },
+      {
+        "id": "f4",
+        "name": "Groceries envelope",
+        "amount": 6000,
+        "category": "groceries",
+        "type": "variable"
+      }
+    ],
+    "wealthTax": {
+      "valuedAssets": 3170000,
+      "netWealth": 620105.5806938158,
+      "bunnfradrag": 1900000,
+      "taxableBase": 0,
+      "tax": 0,
+      "effectiveRatePct": 0
+    },
+    "recentSnapshots": [
+      {
+        "month": "2026-06",
+        "netWorth": 2238376
+      }
+    ],
+    "history": [
+      {
+        "month": "2026-06",
+        "recordedNetWorth": 2152160,
+        "snapshot": {
+          "source": "manual",
+          "netWorth": 2238376,
+          "portfolio": 500000,
+          "houseValue": 4000000,
+          "houseDebt": 2500000,
+          "crypto": 50000,
+          "bsu": 30000,
+          "bufferAccount": 120000,
+          "otpBalance": 250000,
+          "ipsBalance": 40000,
+          "pkbBalance": 0,
+          "savingsAccounts": [
+            {
+              "id": "s1",
+              "name": "Rainy day",
+              "balance": 80000
+            }
+          ],
+          "debts": [],
+          "assumptions": null
+        }
+      },
+      {
+        "month": "2026-05",
+        "recordedNetWorth": 2130000,
+        "snapshot": null
+      },
+      {
+        "month": "2026-04",
+        "recordedNetWorth": 2100000,
+        "snapshot": null
+      }
+    ],
+    "holdings": null
+  },
+  "saved": {}
+}

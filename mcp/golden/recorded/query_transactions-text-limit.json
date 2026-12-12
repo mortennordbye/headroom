@@ -1,0 +1,30 @@
+{
+  "id": "query_transactions-text-limit",
+  "tool": "query_transactions",
+  "args": {
+    "text": "grocery",
+    "limit": 1
+  },
+  "isError": false,
+  "result": {
+    "count": 3,
+    "returned": 1,
+    "totalExpenses": 10140,
+    "totalIncome": 0,
+    "expensesByCategory": {
+      "groceries": 10140
+    },
+    "transactions": [
+      {
+        "id": "t5",
+        "date": "2026-12-02",
+        "description": "Grocery store",
+        "amount": 640,
+        "category": "groceries",
+        "kind": "expense",
+        "account": "a1b2c3d4:acc-1"
+      }
+    ]
+  },
+  "saved": {}
+}

@@ -1,0 +1,10 @@
+{
+  "id": "delete_owned_company-unknown",
+  "tool": "delete_owned_company",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no company with id \"nope\"",
+  "saved": {}
+}

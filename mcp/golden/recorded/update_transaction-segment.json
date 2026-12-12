@@ -1,0 +1,148 @@
+{
+  "id": "update_transaction-segment",
+  "tool": "update_transaction",
+  "args": {
+    "id": "t1",
+    "segment": "oneOff"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "dailyTransactions[t1].segment",
+        "before": null,
+        "after": "oneOff"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "dailyTransactions": {
+      "before": [
+        {
+          "id": "t1",
+          "date": "2026-06-03",
+          "description": "Grocery store",
+          "amount": 5000,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t2",
+          "date": "2026-06-10",
+          "description": "Restaurant",
+          "amount": 2000,
+          "category": "dining",
+          "kind": "expense"
+        },
+        {
+          "id": "t3",
+          "date": "2026-05-04",
+          "description": "Grocery store",
+          "amount": 4500,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t4",
+          "date": "2026-11-20",
+          "description": "Kiosk",
+          "amount": 89,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "old00000:acc-9"
+        },
+        {
+          "id": "t5",
+          "date": "2026-12-02",
+          "description": "Grocery store",
+          "amount": 640,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "a1b2c3d4:acc-1"
+        },
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450,
+          "category": "transport",
+          "kind": "expense",
+          "segment": "outlay"
+        },
+        {
+          "id": "t7",
+          "date": "2026-12-08",
+          "description": "Cinema",
+          "amount": 300,
+          "category": "entertainment",
+          "kind": "expense"
+        }
+      ],
+      "after": [
+        {
+          "id": "t1",
+          "date": "2026-06-03",
+          "description": "Grocery store",
+          "amount": 5000,
+          "category": "groceries",
+          "kind": "expense",
+          "segment": "oneOff"
+        },
+        {
+          "id": "t2",
+          "date": "2026-06-10",
+          "description": "Restaurant",
+          "amount": 2000,
+          "category": "dining",
+          "kind": "expense"
+        },
+        {
+          "id": "t3",
+          "date": "2026-05-04",
+          "description": "Grocery store",
+          "amount": 4500,
+          "category": "groceries",
+          "kind": "expense"
+        },
+        {
+          "id": "t4",
+          "date": "2026-11-20",
+          "description": "Kiosk",
+          "amount": 89,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "old00000:acc-9"
+        },
+        {
+          "id": "t5",
+          "date": "2026-12-02",
+          "description": "Grocery store",
+          "amount": 640,
+          "category": "groceries",
+          "kind": "expense",
+          "account": "a1b2c3d4:acc-1"
+        },
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450,
+          "category": "transport",
+          "kind": "expense",
+          "segment": "outlay"
+        },
+        {
+          "id": "t7",
+          "date": "2026-12-08",
+          "description": "Cinema",
+          "amount": 300,
+          "category": "entertainment",
+          "kind": "expense"
+        }
+      ]
+    }
+  }
+}

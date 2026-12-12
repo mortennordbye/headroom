@@ -1,0 +1,72 @@
+{
+  "id": "get_spending_analysis",
+  "tool": "get_spending_analysis",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "byCategory": [
+      {
+        "category": "groceries",
+        "amount": 640
+      },
+      {
+        "category": "entertainment",
+        "amount": 300
+      }
+    ],
+    "monthOverMonth": [
+      {
+        "category": "groceries",
+        "current": 640,
+        "previous": 89,
+        "pct": 619.1011235955056
+      },
+      {
+        "category": "entertainment",
+        "current": 300,
+        "previous": 0,
+        "pct": null
+      }
+    ],
+    "budgetProgress": [
+      {
+        "category": "groceries",
+        "budget": 6000,
+        "spent": 640,
+        "pct": 10.666666666666668,
+        "over": false
+      },
+      {
+        "category": "dining",
+        "budget": 2500,
+        "spent": 0,
+        "pct": 0,
+        "over": false
+      }
+    ],
+    "headline": {
+      "kind": "category-delta",
+      "category": "dining",
+      "pct": 100,
+      "direction": "less",
+      "amount": 0
+    },
+    "recurringUntracked": [],
+    "openOutlays": {
+      "total": 450,
+      "rows": [
+        {
+          "id": "t6",
+          "date": "2026-12-05",
+          "description": "Taxi to client",
+          "amount": 450
+        }
+      ]
+    },
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": false
+  },
+  "saved": {}
+}

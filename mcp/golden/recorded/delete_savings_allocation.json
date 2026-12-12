@@ -1,0 +1,49 @@
+{
+  "id": "delete_savings_allocation",
+  "tool": "delete_savings_allocation",
+  "args": {
+    "id": "a2"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "savingsAllocations[a2]",
+        "before": {
+          "id": "a2",
+          "percent": 40,
+          "destinationKind": "savingsAccount",
+          "savingsAccountId": "s1"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "savingsAllocations": {
+      "before": [
+        {
+          "id": "a1",
+          "percent": 60,
+          "destinationKind": "portfolio"
+        },
+        {
+          "id": "a2",
+          "percent": 40,
+          "destinationKind": "savingsAccount",
+          "savingsAccountId": "s1"
+        }
+      ],
+      "after": [
+        {
+          "id": "a1",
+          "percent": 60,
+          "destinationKind": "portfolio"
+        }
+      ]
+    }
+  }
+}

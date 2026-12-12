@@ -1,0 +1,96 @@
+{
+  "id": "get_company_dividends-plan",
+  "tool": "get_company_dividends",
+  "args": {
+    "year": 2026,
+    "planId": "plan-1"
+  },
+  "isError": false,
+  "result": {
+    "year": 2026,
+    "rates": {
+      "corporateTaxPct": 22,
+      "personalDividendTaxPct": 37.84,
+      "threePctRule": 0.03,
+      "groupOwnershipAbovePct": 90
+    },
+    "steps": [
+      {
+        "payer": "co-ops",
+        "payerName": "Demo Drift AS",
+        "receiver": "co-hold",
+        "receiverName": "Demo Holding AS",
+        "month": "2026-06",
+        "pct": 35,
+        "amount": 105000,
+        "rule": "threePct",
+        "shielding": 0,
+        "tax": 693
+      },
+      {
+        "payer": "co-ops",
+        "payerName": "Demo Drift AS",
+        "receiver": "co-hold2",
+        "receiverName": "Demo Holding II AS",
+        "month": "2026-06",
+        "pct": 35,
+        "amount": 105000,
+        "rule": "threePct",
+        "shielding": 0,
+        "tax": 693
+      },
+      {
+        "payer": "co-ops",
+        "payerName": "Demo Drift AS",
+        "receiver": "oo-1",
+        "receiverName": "Partner Invest AS",
+        "month": "2026-06",
+        "pct": 30,
+        "amount": 90000,
+        "rule": "other",
+        "shielding": 0,
+        "tax": 0
+      }
+    ],
+    "toMe": {
+      "gross": 0,
+      "shielding": 0,
+      "tax": 0,
+      "net": 0
+    },
+    "companies": [
+      {
+        "id": "co-hold",
+        "name": "Demo Holding AS",
+        "received": 105000,
+        "tax": 693,
+        "paidOut": 0,
+        "kept": 104307
+      },
+      {
+        "id": "co-hold2",
+        "name": "Demo Holding II AS",
+        "received": 105000,
+        "tax": 693,
+        "paidOut": 0,
+        "kept": 104307
+      },
+      {
+        "id": "co-ops",
+        "name": "Demo Drift AS",
+        "received": 0,
+        "tax": 0,
+        "paidOut": 300000,
+        "kept": -300000
+      }
+    ],
+    "totalTax": 1386,
+    "holding": {
+      "received": 210000,
+      "taxWith": 1386,
+      "taxWithout": 79464,
+      "deferred": 78078
+    }
+  },
+  "saved": {}
+}

@@ -1,0 +1,15 @@
+{
+  "id": "simulate_company-unknown-group",
+  "tool": "simulate_company",
+  "args": {
+    "groups": [
+      {
+        "id": "nope",
+        "count": 1
+      }
+    ]
+  },
+  "isError": true,
+  "result": "Error: no company group with id \"nope\"",
+  "saved": {}
+}

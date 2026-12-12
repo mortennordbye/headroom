@@ -1,0 +1,15 @@
+{
+  "id": "set_buffer_earmarks-clear",
+  "tool": "set_buffer_earmarks",
+  "args": {
+    "earmarks": []
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev>",
+    "unchanged": true,
+    "note": "already set; nothing was saved"
+  },
+  "saved": {}
+}

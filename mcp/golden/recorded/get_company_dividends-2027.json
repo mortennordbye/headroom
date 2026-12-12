@@ -1,0 +1,28 @@
+{
+  "id": "get_company_dividends-2027",
+  "tool": "get_company_dividends",
+  "args": {
+    "year": 2027
+  },
+  "isError": false,
+  "result": {
+    "year": 2027,
+    "rates": {
+      "corporateTaxPct": 22,
+      "personalDividendTaxPct": 37.84,
+      "threePctRule": 0.03,
+      "groupOwnershipAbovePct": 90
+    },
+    "steps": [],
+    "toMe": {
+      "gross": 0,
+      "shielding": 0,
+      "tax": 0,
+      "net": 0
+    },
+    "companies": [],
+    "totalTax": 0,
+    "holding": null
+  },
+  "saved": {}
+}

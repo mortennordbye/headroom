@@ -1,0 +1,40 @@
+{
+  "id": "delete_salary",
+  "tool": "delete_salary",
+  "args": {
+    "id": "sal1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "salaries[sal1]",
+        "before": {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "salaries": {
+      "before": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        }
+      ],
+      "after": []
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "disconnect_bank-no-confirm",
+  "tool": "disconnect_bank",
+  "args": {
+    "id": "a1b2c3d4-demo"
+  },
+  "isError": true,
+  "result": "MCP error -32602: Input validation error: Invalid arguments for tool disconnect_bank: Invalid input: expected true at confirm",
+  "saved": {}
+}

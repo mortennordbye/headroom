@@ -1,0 +1,11 @@
+{
+  "id": "update_bonus-unknown",
+  "tool": "update_bonus",
+  "args": {
+    "id": "nope",
+    "amount": 1
+  },
+  "isError": true,
+  "result": "Error: no bonus with id \"nope\"",
+  "saved": {}
+}

@@ -1,0 +1,167 @@
+{
+  "id": "delete_company_group",
+  "tool": "delete_company_group",
+  "args": {
+    "id": "cg3"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "companyModel.groups[cg3]",
+        "before": {
+          "id": "cg3",
+          "name": "Management",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 1100000,
+          "billablePct": 10,
+          "hourlyRate": 1600,
+          "realizationPct": 95
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "companyModel": {
+      "before": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "cg1",
+            "name": "Consultants",
+            "kind": "delivery",
+            "count": 20,
+            "avgGross": 800000,
+            "billablePct": 85,
+            "hourlyRate": 1250,
+            "realizationPct": 95
+          },
+          {
+            "id": "cg2",
+            "name": "Leads",
+            "kind": "delivery",
+            "count": 3,
+            "avgGross": 950000,
+            "billablePct": 60,
+            "hourlyRate": 1450,
+            "realizationPct": 95
+          },
+          {
+            "id": "cg3",
+            "name": "Management",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 1100000,
+            "billablePct": 10,
+            "hourlyRate": 1600,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "cg1",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "cc1",
+            "label": "Office",
+            "amount": 1500000,
+            "per": "company"
+          },
+          {
+            "id": "cc2",
+            "label": "IT",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "cc3",
+            "label": "Pension admin",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 2,
+          "ratePct": 3,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null
+      },
+      "after": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "cg1",
+            "name": "Consultants",
+            "kind": "delivery",
+            "count": 20,
+            "avgGross": 800000,
+            "billablePct": 85,
+            "hourlyRate": 1250,
+            "realizationPct": 95
+          },
+          {
+            "id": "cg2",
+            "name": "Leads",
+            "kind": "delivery",
+            "count": 3,
+            "avgGross": 950000,
+            "billablePct": 60,
+            "hourlyRate": 1450,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "cg1",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "cc1",
+            "label": "Office",
+            "amount": 1500000,
+            "per": "company"
+          },
+          {
+            "id": "cc2",
+            "label": "IT",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "cc3",
+            "label": "Pension admin",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 2,
+          "ratePct": 3,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null
+      }
+    }
+  }
+}

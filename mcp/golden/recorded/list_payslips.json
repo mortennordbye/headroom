@@ -1,0 +1,18 @@
+{
+  "id": "list_payslips",
+  "tool": "list_payslips",
+  "args": {},
+  "isError": false,
+  "result": [
+    {
+      "month": "2026-06",
+      "gross": 78000,
+      "net": 52000,
+      "tax": 26000,
+      "base": 78000,
+      "holidayPay": 0,
+      "incomeOverride": 60000
+    }
+  ],
+  "saved": {}
+}

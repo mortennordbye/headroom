@@ -1,0 +1,81 @@
+{
+  "id": "get_housing",
+  "tool": "get_housing",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "housingMode": "homeowner",
+    "borrowingCapacity": {
+      "inputs": {
+        "grossAnnualIncome": 720000,
+        "existingDebt": 240000,
+        "equity": 692160,
+        "ratePct": 5.5,
+        "termYears": 25,
+        "overridden": {
+          "income": false,
+          "debt": false,
+          "equity": false
+        }
+      },
+      "overrides": {
+        "arslonn": null,
+        "gjeld": null,
+        "egenkapital": null
+      },
+      "result": {
+        "maxDebt": 3360000,
+        "maxPriceFromDebt": 4052160,
+        "maxPriceFromLtv": 6921600,
+        "maxPrice": 4052160,
+        "ltvBound": false,
+        "debtAtMaxPrice": 3360000,
+        "stressRatePct": 8.5,
+        "stressedMonthlyPayment": 27055.63000432761
+      }
+    },
+    "plannedPurchase": {
+      "arslonn": 720000,
+      "eksisterendeGjeld": 0,
+      "egenkapital": 800000,
+      "laanebelop": 2500000,
+      "rente": 5.5,
+      "nedbetalingstid": 25,
+      "termingebyr": 65,
+      "etableringsgebyr": 5000,
+      "betingetLaan": 0,
+      "kjoepesum": 4000000,
+      "gyldigTil": "2026-12"
+    },
+    "secondHome": {
+      "portfolio": {
+        "committedCount": 1,
+        "totalPropertyValue": 3000000,
+        "totalLoan": 2250000,
+        "cumulativeDebt": 2490000,
+        "totalEquityInvested": 840585,
+        "combinedMonthlyCashflow": -2706.755658210873,
+        "borrowingHeadroom": 1110000,
+        "dtiRatio": 3.4583333333333335
+      },
+      "scenarios": [
+        {
+          "id": "sh1",
+          "name": "Rental flat",
+          "strategy": "rent",
+          "summary": {
+            "loan": 2250000,
+            "marketValue": 3000000,
+            "cashNeeded": 840585,
+            "afterTaxMonthlyCashflow": -2706.755658210873,
+            "grossYieldPct": 6,
+            "netYieldPct": 4.756381073486088,
+            "ltvPct": 75
+          }
+        }
+      ]
+    }
+  },
+  "saved": {}
+}

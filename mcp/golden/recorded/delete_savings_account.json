@@ -1,0 +1,76 @@
+{
+  "id": "delete_savings_account",
+  "tool": "delete_savings_account",
+  "args": {
+    "id": "s1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "assets.savingsAccounts[s1]",
+        "before": {
+          "id": "s1",
+          "name": "Rainy day",
+          "balance": 80000
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "id": "query_transactions-all-rows",
+  "tool": "query_transactions",
+  "args": {
+    "excludeTransfers": false,
+    "kind": "expense",
+    "minAmount": 100,
+    "maxAmount": 3000
+  },
+  "isError": false,
+  "result": {
+    "count": 4,
+    "returned": 4,
+    "totalExpenses": 3390,
+    "totalIncome": 0,
+    "expensesByCategory": {
+      "entertainment": 300,
+      "transport": 450,
+      "groceries": 640,
+      "dining": 2000
+    },
+    "transactions": [
+      {
+        "id": "t7",
+        "date": "2026-12-08",
+        "description": "Cinema",
+        "amount": 300,
+        "category": "entertainment",
+        "kind": "expense"
+      },
+      {
+        "id": "t6",
+        "date": "2026-12-05",
+        "description": "Taxi to client",
+        "amount": 450,
+        "category": "transport",
+        "kind": "expense",
+        "segment": "outlay"
+      },
+      {
+        "id": "t5",
+        "date": "2026-12-02",
+        "description": "Grocery store",
+        "amount": 640,
+        "category": "groceries",
+        "kind": "expense",
+        "account": "a1b2c3d4:acc-1"
+      },
+      {
+        "id": "t2",
+        "date": "2026-06-10",
+        "description": "Restaurant",
+        "amount": 2000,
+        "category": "dining",
+        "kind": "expense"
+      }
+    ]
+  },
+  "saved": {}
+}

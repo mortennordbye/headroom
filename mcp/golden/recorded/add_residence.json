@@ -1,0 +1,81 @@
+{
+  "id": "add_residence",
+  "tool": "add_residence",
+  "args": {
+    "address": "Testveien 5",
+    "propertyType": "borettslag",
+    "dwellingType": "leilighet",
+    "rooms": 3,
+    "sizeSqm": 70,
+    "postalCode": "0570",
+    "purchasePrice": 4500000,
+    "jointDebtShare": 300000,
+    "moveInDate": "2027-02"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "residences[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "address": "Testveien 5",
+          "propertyType": "borettslag",
+          "dwellingType": "leilighet",
+          "rooms": 3,
+          "sizeSqm": 70,
+          "purchasePrice": 4500000,
+          "jointDebtShare": 300000,
+          "postalCode": "0570",
+          "moveInDate": "2027-02",
+          "moveOutDate": null,
+          "salePrice": null
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "residences": {
+      "before": [
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": null,
+          "postalCode": "0570",
+          "sizeSqm": 40
+        }
+      ],
+      "after": [
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": null,
+          "postalCode": "0570",
+          "sizeSqm": 40
+        },
+        {
+          "id": "<new-1>",
+          "address": "Testveien 5",
+          "propertyType": "borettslag",
+          "dwellingType": "leilighet",
+          "rooms": 3,
+          "sizeSqm": 70,
+          "purchasePrice": 4500000,
+          "jointDebtShare": 300000,
+          "postalCode": "0570",
+          "moveInDate": "2027-02",
+          "moveOutDate": null,
+          "salePrice": null
+        }
+      ]
+    }
+  }
+}

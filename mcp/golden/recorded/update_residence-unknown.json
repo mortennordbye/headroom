@@ -1,0 +1,11 @@
+{
+  "id": "update_residence-unknown",
+  "tool": "update_residence",
+  "args": {
+    "id": "nope",
+    "rooms": 1
+  },
+  "isError": true,
+  "result": "Error: no residence with id \"nope\"",
+  "saved": {}
+}

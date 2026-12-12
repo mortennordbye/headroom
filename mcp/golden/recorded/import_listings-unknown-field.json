@@ -1,0 +1,16 @@
+{
+  "id": "import_listings-unknown-field",
+  "tool": "import_listings",
+  "args": {
+    "listings": [
+      {
+        "url": "https://example.com/ad/2",
+        "description": "Lys og fin"
+      }
+    ],
+    "seenOn": "2026-09-28"
+  },
+  "isError": true,
+  "result": "MCP error -32602: Input validation error: Invalid arguments for tool import_listings: Unrecognized key: \"description\" at listings[0]",
+  "saved": {}
+}

@@ -1,0 +1,318 @@
+{
+  "id": "setup_company_quick-again",
+  "tool": "setup_company_quick",
+  "args": {
+    "answers": {
+      "rateYou": 1400,
+      "officeMode": "rent",
+      "annualRent": 1200000
+    }
+  },
+  "setup": {
+    "note": "quick setup of the company model first",
+    "calls": [
+      {
+        "tool": "setup_company_quick",
+        "args": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300
+          },
+          "confirmReplace": true
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "companyModel.costs[office].amount",
+        "before": 2160000,
+        "after": 1200000
+      },
+      {
+        "field": "companyModel.self.hourlyRate",
+        "before": 1300,
+        "after": 1400
+      },
+      {
+        "field": "companyModel.quick.answers.rateYou",
+        "before": 1300,
+        "after": 1400
+      },
+      {
+        "field": "companyModel.quick.answers.officeMode",
+        "before": "desks",
+        "after": "rent"
+      },
+      {
+        "field": "companyModel.quick.answers.annualRent",
+        "before": 3600000,
+        "after": 1200000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "companyModel": {
+      "before": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "kons",
+            "name": "Konsulenter",
+            "kind": "delivery",
+            "count": 25,
+            "avgGross": 750000,
+            "billablePct": 85,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "benk",
+            "name": "Benk",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 750000,
+            "billablePct": 0,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "led",
+            "name": "Ledelse, HR, marked",
+            "kind": "support",
+            "count": 3,
+            "avgGross": 800000,
+            "billablePct": 0,
+            "hourlyRate": 0,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "kons",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "office",
+            "label": "Kontor (leie, strøm, renhold)",
+            "amount": 2160000,
+            "per": "company"
+          },
+          {
+            "id": "it",
+            "label": "IT, telefon, lisenser",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "insurance",
+            "label": "Forsikring (yrkesskade, helse)",
+            "amount": 12000,
+            "per": "head"
+          },
+          {
+            "id": "social",
+            "label": "Turer og arrangementer",
+            "amount": 35000,
+            "per": "head"
+          },
+          {
+            "id": "courses",
+            "label": "Kurs og konferanser",
+            "amount": 15000,
+            "per": "head"
+          },
+          {
+            "id": "services",
+            "label": "Regnskap, revisjon, rekruttering, marked",
+            "amount": 30000,
+            "per": "head"
+          },
+          {
+            "id": "otpAdmin",
+            "label": "OTP-administrasjon og risikodekning",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null,
+        "self": {
+          "billablePct": 85,
+          "hourlyRate": 1300
+        },
+        "quick": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300,
+            "ownBillablePct": 85,
+            "typicalBillablePct": 85,
+            "realizationPct": 95,
+            "bonusPct": 15,
+            "officeMode": "desks",
+            "annualRent": 3600000,
+            "tripsPerYear": 2
+          },
+          "uncertain": [],
+          "dontKnow": [],
+          "edited": false
+        },
+        "leave": {
+          "count": 0,
+          "fullPay": true
+        }
+      },
+      "after": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "kons",
+            "name": "Konsulenter",
+            "kind": "delivery",
+            "count": 25,
+            "avgGross": 750000,
+            "billablePct": 85,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "benk",
+            "name": "Benk",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 750000,
+            "billablePct": 0,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "led",
+            "name": "Ledelse, HR, marked",
+            "kind": "support",
+            "count": 3,
+            "avgGross": 800000,
+            "billablePct": 0,
+            "hourlyRate": 0,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "kons",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "office",
+            "label": "Kontor (leie, strøm, renhold)",
+            "amount": 1200000,
+            "per": "company"
+          },
+          {
+            "id": "it",
+            "label": "IT, telefon, lisenser",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "insurance",
+            "label": "Forsikring (yrkesskade, helse)",
+            "amount": 12000,
+            "per": "head"
+          },
+          {
+            "id": "social",
+            "label": "Turer og arrangementer",
+            "amount": 35000,
+            "per": "head"
+          },
+          {
+            "id": "courses",
+            "label": "Kurs og konferanser",
+            "amount": 15000,
+            "per": "head"
+          },
+          {
+            "id": "services",
+            "label": "Regnskap, revisjon, rekruttering, marked",
+            "amount": 30000,
+            "per": "head"
+          },
+          {
+            "id": "otpAdmin",
+            "label": "OTP-administrasjon og risikodekning",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null,
+        "self": {
+          "billablePct": 85,
+          "hourlyRate": 1400
+        },
+        "quick": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1400,
+            "ownBillablePct": 85,
+            "typicalBillablePct": 85,
+            "realizationPct": 95,
+            "bonusPct": 15,
+            "officeMode": "rent",
+            "annualRent": 1200000,
+            "tripsPerYear": 2
+          },
+          "uncertain": [],
+          "dontKnow": [],
+          "edited": false
+        },
+        "leave": {
+          "count": 0,
+          "fullPay": true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "id": "set_housing_mode-first-buyer",
+  "tool": "set_housing_mode",
+  "args": {
+    "mode": "first_buyer"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "housingMode",
+        "before": "homeowner",
+        "after": "first_buyer"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "housingMode": {
+      "before": "homeowner",
+      "after": "first_buyer"
+    }
+  }
+}

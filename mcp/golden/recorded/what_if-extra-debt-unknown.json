@@ -1,0 +1,12 @@
+{
+  "id": "what_if-extra-debt-unknown",
+  "tool": "what_if",
+  "args": {
+    "mode": "extra_debt_payment",
+    "extraMonthly": 1000,
+    "debtId": "nope"
+  },
+  "isError": true,
+  "result": "Error: no debt with id \"nope\"",
+  "saved": {}
+}

@@ -1,0 +1,35 @@
+{
+  "id": "add_rule-outlay",
+  "tool": "add_rule",
+  "args": {
+    "type": "outlay",
+    "match": "Taxi"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "outlayRules[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "match": "Taxi"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "outlayRules": {
+      "before": null,
+      "after": [
+        {
+          "id": "<new-1>",
+          "match": "Taxi"
+        }
+      ]
+    }
+  }
+}

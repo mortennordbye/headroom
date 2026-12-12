@@ -1,0 +1,10 @@
+{
+  "id": "delete_debt-unknown",
+  "tool": "delete_debt",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no debt with id \"nope\"",
+  "saved": {}
+}

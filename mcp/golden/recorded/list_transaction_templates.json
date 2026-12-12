@@ -1,0 +1,17 @@
+{
+  "id": "list_transaction_templates",
+  "tool": "list_transaction_templates",
+  "args": {},
+  "isError": false,
+  "result": {
+    "templates": [
+      {
+        "id": "rt1",
+        "description": "Coffee",
+        "amount": 45,
+        "category": "dining"
+      }
+    ]
+  },
+  "saved": {}
+}

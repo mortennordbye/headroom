@@ -1,0 +1,113 @@
+{
+  "id": "answer_catch_up-every-one",
+  "tool": "answer_catch_up",
+  "args": {
+    "all": true,
+    "choice": "one"
+  },
+  "setup": {
+    "note": "the savings transfer s1 last posted 2026-09: three months behind, a catch-up question"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "savings",
+      "assets"
+    ],
+    "answered": [
+      {
+        "ruleId": "s1",
+        "name": "Emergency fund",
+        "targetKind": "bufferAccount",
+        "months": 1,
+        "month": "2026-12",
+        "balanceBefore": 120000,
+        "balanceAfter": 122000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 122000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    },
+    "savings": {
+      "before": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount",
+          "lastPostedMonth": "2026-09"
+        }
+      ],
+      "after": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount",
+          "lastPostedMonth": "2026-12",
+          "postedAmount": 2000
+        }
+      ]
+    }
+  }
+}

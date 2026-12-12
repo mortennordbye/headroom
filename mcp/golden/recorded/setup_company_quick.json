@@ -1,0 +1,481 @@
+{
+  "id": "setup_company_quick",
+  "tool": "setup_company_quick",
+  "args": {
+    "answers": {
+      "totalFte": 30,
+      "nonBilling": 3,
+      "onBench": 2,
+      "salaryLow": 650000,
+      "salaryHigh": 850000,
+      "rateAverage": 1200,
+      "rateYou": 1300
+    },
+    "uncertain": [
+      "salary"
+    ],
+    "dontKnow": [
+      "realizationPct"
+    ],
+    "confirmReplace": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "companyModel.selfGroupId",
+        "before": "cg1",
+        "after": "kons"
+      },
+      {
+        "field": "companyModel.levers.utilizationPp",
+        "before": 2,
+        "after": 0
+      },
+      {
+        "field": "companyModel.levers.ratePct",
+        "before": 3,
+        "after": 0
+      },
+      {
+        "field": "companyModel.groups[cg1]",
+        "before": {
+          "id": "cg1",
+          "name": "Consultants",
+          "kind": "delivery",
+          "count": 20,
+          "avgGross": 800000,
+          "billablePct": 85,
+          "hourlyRate": 1250,
+          "realizationPct": 95
+        },
+        "after": null
+      },
+      {
+        "field": "companyModel.groups[cg2]",
+        "before": {
+          "id": "cg2",
+          "name": "Leads",
+          "kind": "delivery",
+          "count": 3,
+          "avgGross": 950000,
+          "billablePct": 60,
+          "hourlyRate": 1450,
+          "realizationPct": 95
+        },
+        "after": null
+      },
+      {
+        "field": "companyModel.groups[cg3]",
+        "before": {
+          "id": "cg3",
+          "name": "Management",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 1100000,
+          "billablePct": 10,
+          "hourlyRate": 1600,
+          "realizationPct": 95
+        },
+        "after": null
+      },
+      {
+        "field": "companyModel.groups[kons]",
+        "before": null,
+        "after": {
+          "id": "kons",
+          "name": "Konsulenter",
+          "kind": "delivery",
+          "count": 25,
+          "avgGross": 750000,
+          "billablePct": 85,
+          "hourlyRate": 1200,
+          "realizationPct": 95
+        }
+      },
+      {
+        "field": "companyModel.groups[benk]",
+        "before": null,
+        "after": {
+          "id": "benk",
+          "name": "Benk",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 750000,
+          "billablePct": 0,
+          "hourlyRate": 1200,
+          "realizationPct": 95
+        }
+      },
+      {
+        "field": "companyModel.groups[led]",
+        "before": null,
+        "after": {
+          "id": "led",
+          "name": "Ledelse, HR, marked",
+          "kind": "support",
+          "count": 3,
+          "avgGross": 800000,
+          "billablePct": 0,
+          "hourlyRate": 0,
+          "realizationPct": 95
+        }
+      },
+      {
+        "field": "companyModel.costs[cc1]",
+        "before": {
+          "id": "cc1",
+          "label": "Office",
+          "amount": 1500000,
+          "per": "company"
+        },
+        "after": null
+      },
+      {
+        "field": "companyModel.costs[cc2]",
+        "before": {
+          "id": "cc2",
+          "label": "IT",
+          "amount": 25000,
+          "per": "head"
+        },
+        "after": null
+      },
+      {
+        "field": "companyModel.costs[cc3]",
+        "before": {
+          "id": "cc3",
+          "label": "Pension admin",
+          "amount": 0.7,
+          "per": "pctOfSalary"
+        },
+        "after": null
+      },
+      {
+        "field": "companyModel.costs[office]",
+        "before": null,
+        "after": {
+          "id": "office",
+          "label": "Kontor (leie, strøm, renhold)",
+          "amount": 2160000,
+          "per": "company"
+        }
+      },
+      {
+        "field": "companyModel.costs[it]",
+        "before": null,
+        "after": {
+          "id": "it",
+          "label": "IT, telefon, lisenser",
+          "amount": 25000,
+          "per": "head"
+        }
+      },
+      {
+        "field": "companyModel.costs[insurance]",
+        "before": null,
+        "after": {
+          "id": "insurance",
+          "label": "Forsikring (yrkesskade, helse)",
+          "amount": 12000,
+          "per": "head"
+        }
+      },
+      {
+        "field": "companyModel.costs[social]",
+        "before": null,
+        "after": {
+          "id": "social",
+          "label": "Turer og arrangementer",
+          "amount": 35000,
+          "per": "head"
+        }
+      },
+      {
+        "field": "companyModel.costs[courses]",
+        "before": null,
+        "after": {
+          "id": "courses",
+          "label": "Kurs og konferanser",
+          "amount": 15000,
+          "per": "head"
+        }
+      },
+      {
+        "field": "companyModel.costs[services]",
+        "before": null,
+        "after": {
+          "id": "services",
+          "label": "Regnskap, revisjon, rekruttering, marked",
+          "amount": 30000,
+          "per": "head"
+        }
+      },
+      {
+        "field": "companyModel.costs[otpAdmin]",
+        "before": null,
+        "after": {
+          "id": "otpAdmin",
+          "label": "OTP-administrasjon og risikodekning",
+          "amount": 0.7,
+          "per": "pctOfSalary"
+        }
+      },
+      {
+        "field": "companyModel.self.billablePct",
+        "before": null,
+        "after": 85
+      },
+      {
+        "field": "companyModel.self.hourlyRate",
+        "before": null,
+        "after": 1300
+      },
+      {
+        "field": "companyModel.leave",
+        "before": null,
+        "after": {
+          "count": 0,
+          "fullPay": true
+        }
+      },
+      {
+        "field": "companyModel.quick",
+        "before": null,
+        "after": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300,
+            "ownBillablePct": 85,
+            "typicalBillablePct": 85,
+            "realizationPct": 95,
+            "bonusPct": 15,
+            "officeMode": "desks",
+            "annualRent": 3600000,
+            "tripsPerYear": 2
+          },
+          "uncertain": [
+            "salary"
+          ],
+          "dontKnow": [
+            "realizationPct"
+          ],
+          "edited": false
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "companyModel": {
+      "before": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "cg1",
+            "name": "Consultants",
+            "kind": "delivery",
+            "count": 20,
+            "avgGross": 800000,
+            "billablePct": 85,
+            "hourlyRate": 1250,
+            "realizationPct": 95
+          },
+          {
+            "id": "cg2",
+            "name": "Leads",
+            "kind": "delivery",
+            "count": 3,
+            "avgGross": 950000,
+            "billablePct": 60,
+            "hourlyRate": 1450,
+            "realizationPct": 95
+          },
+          {
+            "id": "cg3",
+            "name": "Management",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 1100000,
+            "billablePct": 10,
+            "hourlyRate": 1600,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "cg1",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "cc1",
+            "label": "Office",
+            "amount": 1500000,
+            "per": "company"
+          },
+          {
+            "id": "cc2",
+            "label": "IT",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "cc3",
+            "label": "Pension admin",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 2,
+          "ratePct": 3,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null
+      },
+      "after": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "kons",
+            "name": "Konsulenter",
+            "kind": "delivery",
+            "count": 25,
+            "avgGross": 750000,
+            "billablePct": 85,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "benk",
+            "name": "Benk",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 750000,
+            "billablePct": 0,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "led",
+            "name": "Ledelse, HR, marked",
+            "kind": "support",
+            "count": 3,
+            "avgGross": 800000,
+            "billablePct": 0,
+            "hourlyRate": 0,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "kons",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "office",
+            "label": "Kontor (leie, strøm, renhold)",
+            "amount": 2160000,
+            "per": "company"
+          },
+          {
+            "id": "it",
+            "label": "IT, telefon, lisenser",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "insurance",
+            "label": "Forsikring (yrkesskade, helse)",
+            "amount": 12000,
+            "per": "head"
+          },
+          {
+            "id": "social",
+            "label": "Turer og arrangementer",
+            "amount": 35000,
+            "per": "head"
+          },
+          {
+            "id": "courses",
+            "label": "Kurs og konferanser",
+            "amount": 15000,
+            "per": "head"
+          },
+          {
+            "id": "services",
+            "label": "Regnskap, revisjon, rekruttering, marked",
+            "amount": 30000,
+            "per": "head"
+          },
+          {
+            "id": "otpAdmin",
+            "label": "OTP-administrasjon og risikodekning",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null,
+        "self": {
+          "billablePct": 85,
+          "hourlyRate": 1300
+        },
+        "quick": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300,
+            "ownBillablePct": 85,
+            "typicalBillablePct": 85,
+            "realizationPct": 95,
+            "bonusPct": 15,
+            "officeMode": "desks",
+            "annualRent": 3600000,
+            "tripsPerYear": 2
+          },
+          "uncertain": [
+            "salary"
+          ],
+          "dontKnow": [
+            "realizationPct"
+          ],
+          "edited": false
+        },
+        "leave": {
+          "count": 0,
+          "fullPay": true
+        }
+      }
+    }
+  }
+}

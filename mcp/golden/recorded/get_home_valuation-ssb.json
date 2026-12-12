@@ -1,0 +1,15 @@
+{
+  "id": "get_home_valuation-ssb",
+  "tool": "get_home_valuation",
+  "args": {},
+  "isError": false,
+  "result": {
+    "method": "ssb",
+    "estimate": 4000000,
+    "perSqm": 100000,
+    "quarter": "2026K3",
+    "note": "fewer than 3 comparable sales (0 imported for 0570); import_sales with sold homes nearby gives a sharper range",
+    "currentValueInApp": 4000000
+  },
+  "saved": {}
+}

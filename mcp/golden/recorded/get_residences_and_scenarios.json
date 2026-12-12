@@ -1,0 +1,67 @@
+{
+  "id": "get_residences_and_scenarios",
+  "tool": "get_residences_and_scenarios",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "residences": [
+      {
+        "id": "r1",
+        "address": "Storgata 1",
+        "purchasePrice": 3200000,
+        "moveInDate": "2020-01",
+        "moveOutDate": null,
+        "postalCode": "0570",
+        "sizeSqm": 40,
+        "current": true
+      }
+    ],
+    "secondHomeScenarios": [
+      {
+        "id": "sh1",
+        "name": "Rental flat",
+        "strategy": "rent",
+        "purchasePrice": 3000000,
+        "dokumentavgiftPct": 2.5,
+        "tinglysingsgebyr": 585,
+        "otherPurchaseCosts": 15000,
+        "equityShare": 0.25,
+        "mortgageRatePct": 6,
+        "termYears": 25,
+        "monthlyRent": 15000,
+        "vacancyPct": 5,
+        "monthlyOperatingCosts": 2000,
+        "deductibleCostsAnnual": 12000,
+        "renovationCost": 0,
+        "afterRepairValue": 3000000,
+        "refinanceLtvPct": 75,
+        "holdYears": 10,
+        "annualAppreciationPct": 3,
+        "saleAgentFeePct": 1.5,
+        "documentedImprovements": 0,
+        "marginalWealthTaxPct": 1,
+        "committed": true
+      }
+    ],
+    "borrowingCheck": {
+      "stored": {
+        "baseSalaryOverride": null,
+        "bonusAnnual": 0,
+        "includeBonus": false,
+        "rentFactorPct": 85,
+        "creditFramesOverride": null,
+        "liquidOverride": null
+      },
+      "inUse": {
+        "baseSalary": 720000,
+        "bonusAnnual": 0,
+        "includeBonus": false,
+        "rentFactorPct": 85,
+        "creditFrames": 0,
+        "liquidAssets": 662160
+      }
+    }
+  },
+  "saved": {}
+}

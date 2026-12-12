@@ -1,0 +1,37 @@
+{
+  "id": "set_capacity_overrides",
+  "tool": "set_capacity_overrides",
+  "args": {
+    "arslonn": 800000,
+    "gjeld": null,
+    "egenkapital": 900000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "capacityOverrides.arslonn",
+        "before": null,
+        "after": 800000
+      },
+      {
+        "field": "capacityOverrides.egenkapital",
+        "before": null,
+        "after": 900000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "capacityOverrides": {
+      "before": null,
+      "after": {
+        "arslonn": 800000,
+        "gjeld": null,
+        "egenkapital": 900000
+      }
+    }
+  }
+}

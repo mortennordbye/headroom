@@ -1,0 +1,10 @@
+{
+  "id": "delete_fixed_expense-unknown",
+  "tool": "delete_fixed_expense",
+  "args": {
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no fixed expense with id \"nope\"",
+  "saved": {}
+}

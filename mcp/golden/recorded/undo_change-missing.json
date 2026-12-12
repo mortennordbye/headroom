@@ -1,0 +1,10 @@
+{
+  "id": "undo_change-missing",
+  "tool": "undo_change",
+  "args": {
+    "rev": 999
+  },
+  "isError": true,
+  "result": "Error: no such revision",
+  "saved": {}
+}

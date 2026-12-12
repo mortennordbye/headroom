@@ -1,0 +1,11 @@
+{
+  "id": "delete_rule-unknown",
+  "tool": "delete_rule",
+  "args": {
+    "type": "outlay",
+    "id": "nope"
+  },
+  "isError": true,
+  "result": "Error: no outlay rule with id \"nope\"",
+  "saved": {}
+}

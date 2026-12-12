@@ -1,0 +1,42 @@
+{
+  "id": "import_sales",
+  "tool": "import_sales",
+  "args": {
+    "sales": [
+      {
+        "address": "Testveien 3A",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 3800000,
+        "soldOn": "2026-03-01"
+      },
+      {
+        "address": "Testveien 3B",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 4000000,
+        "soldOn": "2026-03-01"
+      },
+      {
+        "address": "Testveien 3C",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 4200000,
+        "soldOn": "2026-03-01"
+      },
+      {
+        "address": "Testveien 3E",
+        "postnr": "0570",
+        "bra": 40,
+        "soldPrice": 4400000,
+        "soldOn": "2026-03-01"
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "added": 4,
+    "duplicates": 0
+  },
+  "saved": {}
+}

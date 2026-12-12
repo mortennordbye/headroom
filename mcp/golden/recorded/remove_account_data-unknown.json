@@ -1,0 +1,11 @@
+{
+  "id": "remove_account_data-unknown",
+  "tool": "remove_account_data",
+  "args": {
+    "key": "nope",
+    "confirm": true
+  },
+  "isError": true,
+  "result": "Error: no transactions on account \"nope\"",
+  "saved": {}
+}

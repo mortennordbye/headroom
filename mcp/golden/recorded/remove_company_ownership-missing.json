@@ -1,0 +1,11 @@
+{
+  "id": "remove_company_ownership-missing",
+  "tool": "remove_company_ownership",
+  "args": {
+    "owner": "me",
+    "company": "co-ops"
+  },
+  "isError": true,
+  "result": "Error: \"me\" does not own a company with id \"co-ops\"",
+  "saved": {}
+}

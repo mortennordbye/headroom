@@ -1,0 +1,8 @@
+{
+  "id": "sync_bank-consent-expired",
+  "tool": "sync_bank",
+  "args": {},
+  "isError": true,
+  "result": "Error: consent expired",
+  "saved": {}
+}

@@ -1,0 +1,83 @@
+{
+  "id": "upsert_debt-create",
+  "tool": "upsert_debt",
+  "args": {
+    "name": "Car loan",
+    "type": "consumer",
+    "balance": 150000,
+    "rate": 7.5,
+    "minPayment": 3000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "debts[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "name": "Car loan",
+          "type": "consumer",
+          "balance": 150000,
+          "rate": 7.5,
+          "minPayment": 3000
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "debts": {
+      "before": [
+        {
+          "id": "d1",
+          "name": "Student loan",
+          "type": "student",
+          "balance": 200000,
+          "rate": 0,
+          "minPayment": 2000,
+          "interestFreeUntil": "2027-01"
+        },
+        {
+          "id": "d2",
+          "name": "Credit card",
+          "type": "credit_card",
+          "balance": 40000,
+          "rate": 20,
+          "minPayment": 1500,
+          "revolving": true
+        }
+      ],
+      "after": [
+        {
+          "id": "d1",
+          "name": "Student loan",
+          "type": "student",
+          "balance": 200000,
+          "rate": 0,
+          "minPayment": 2000,
+          "interestFreeUntil": "2027-01"
+        },
+        {
+          "id": "d2",
+          "name": "Credit card",
+          "type": "credit_card",
+          "balance": 40000,
+          "rate": 20,
+          "minPayment": 1500,
+          "revolving": true
+        },
+        {
+          "id": "<new-1>",
+          "name": "Car loan",
+          "type": "consumer",
+          "balance": 150000,
+          "rate": 7.5,
+          "minPayment": 3000
+        }
+      ]
+    }
+  }
+}

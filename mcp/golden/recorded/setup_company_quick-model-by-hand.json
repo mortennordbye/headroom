@@ -1,0 +1,12 @@
+{
+  "id": "setup_company_quick-model-by-hand",
+  "tool": "setup_company_quick",
+  "args": {
+    "answers": {
+      "totalFte": 30
+    }
+  },
+  "isError": true,
+  "result": "Error: the company groups, cost lines, your own share, the bonus pool or parental leave were changed by hand (or set up without the quick setup); the setup replaces those edits. Ask the user, then call again with confirmReplace: true",
+  "saved": {}
+}

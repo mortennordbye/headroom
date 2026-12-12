@@ -1,0 +1,116 @@
+{
+  "id": "update_current_mortgage",
+  "tool": "update_current_mortgage",
+  "args": {
+    "rente": 5.4,
+    "balance": 2450000,
+    "balanceAsOf": "2026-12"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "homeowner.rente",
+        "before": 5.5,
+        "after": 5.4
+      },
+      {
+        "field": "homeowner.currentMortgageBalanceAsOf",
+        "before": "2026-06",
+        "after": "2026-12"
+      },
+      {
+        "field": "assets.houseDebt",
+        "before": 2500000,
+        "after": 2450000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2450000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    },
+    "homeowner": {
+      "before": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "after": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.4,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-12",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "update_savings_allocation-unknown",
+  "tool": "update_savings_allocation",
+  "args": {
+    "id": "nope",
+    "percent": 5
+  },
+  "isError": true,
+  "result": "Error: no savings allocation with id \"nope\"",
+  "saved": {}
+}

@@ -1,0 +1,51 @@
+{
+  "id": "update_overtime",
+  "tool": "update_overtime",
+  "args": {
+    "id": "ot1",
+    "hours": 12,
+    "amount": 6000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "overtime[ot1].hours",
+        "before": 10,
+        "after": 12
+      },
+      {
+        "field": "overtime[ot1].amount",
+        "before": 5000,
+        "after": 6000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "overtime": {
+      "before": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "after": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 12,
+          "amount": 6000,
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "import_skatteetaten-not-export",
+  "tool": "import_skatteetaten",
+  "args": {
+    "text": "{\"format\":\"other\"}"
+  },
+  "isError": true,
+  "result": "Error: Filen ser ikke ut som en eksport fra Skatteetaten (feil format).",
+  "saved": {}
+}

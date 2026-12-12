@@ -1,0 +1,11 @@
+{
+  "id": "update_transaction_template-unknown",
+  "tool": "update_transaction_template",
+  "args": {
+    "id": "nope",
+    "amount": 1
+  },
+  "isError": true,
+  "result": "Error: no transaction template with id \"nope\"",
+  "saved": {}
+}

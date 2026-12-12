@@ -1,0 +1,12 @@
+{
+  "id": "set_company_ownership-loop",
+  "tool": "set_company_ownership",
+  "args": {
+    "owner": "co-ops",
+    "company": "co-hold",
+    "pct": 50
+  },
+  "isError": true,
+  "result": "Error: \"Demo Drift AS\" cannot own \"Demo Holding AS\": it is owned by it, directly or through others",
+  "saved": {}
+}

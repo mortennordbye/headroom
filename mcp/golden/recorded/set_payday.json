@@ -1,0 +1,26 @@
+{
+  "id": "set_payday",
+  "tool": "set_payday",
+  "args": {
+    "day": 20
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "payday",
+        "before": 25,
+        "after": 20
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "payday": {
+      "before": 25,
+      "after": 20
+    }
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "id": "get_salary_history-year",
+  "tool": "get_salary_history",
+  "args": {
+    "year": 2026
+  },
+  "isError": false,
+  "result": {
+    "cpiAvailable": true,
+    "years": [
+      {
+        "year": 2020,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": null,
+        "cpiChangePct": null,
+        "realGapPct": null,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2021,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2022,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2023,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2024,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2025,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 0,
+        "overtime": 0,
+        "total": 720000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 37.5,
+        "effectiveHourly": 368
+      },
+      {
+        "year": 2026,
+        "base": 720000,
+        "onCall": 0,
+        "bonus": 30000,
+        "overtime": 5000,
+        "total": 755000,
+        "salaryChangePct": 0,
+        "cpiChangePct": 2.4,
+        "realGapPct": -2.4,
+        "hoursPerWeek": 39,
+        "effectiveHourly": 372
+      }
+    ],
+    "detail": {
+      "year": 2026,
+      "months": [
+        {
+          "month": "2026-01",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 37.5,
+          "nominalHourly": 368,
+          "realHourly": 319
+        },
+        {
+          "month": "2026-02",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 37.5,
+          "nominalHourly": 368,
+          "realHourly": 318
+        },
+        {
+          "month": "2026-03",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 37.5,
+          "nominalHourly": 368,
+          "realHourly": 318
+        },
+        {
+          "month": "2026-04",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 37.5,
+          "nominalHourly": 368,
+          "realHourly": 317
+        },
+        {
+          "month": "2026-05",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 37.5,
+          "nominalHourly": 368,
+          "realHourly": 316
+        },
+        {
+          "month": "2026-06",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 296
+        },
+        {
+          "month": "2026-07",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 295
+        },
+        {
+          "month": "2026-08",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 295
+        },
+        {
+          "month": "2026-09",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 294
+        },
+        {
+          "month": "2026-10",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 294
+        },
+        {
+          "month": "2026-11",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 293
+        },
+        {
+          "month": "2026-12",
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 292
+        }
+      ],
+      "salaryRows": [],
+      "bonuses": [
+        {
+          "id": "b1",
+          "date": "2026-03-15",
+          "amount": 30000,
+          "type": "annual",
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "overtime": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "hoursSnapshots": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        }
+      ]
+    }
+  },
+  "saved": {}
+}

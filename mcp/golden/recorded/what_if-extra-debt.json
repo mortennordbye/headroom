@@ -1,0 +1,27 @@
+{
+  "id": "what_if-extra-debt",
+  "tool": "what_if",
+  "args": {
+    "mode": "extra_debt_payment",
+    "extraMonthly": 1000,
+    "debtId": "d2"
+  },
+  "isError": false,
+  "result": {
+    "debt": {
+      "id": "d2",
+      "name": "Credit card",
+      "balance": 40000,
+      "rate": 20,
+      "minPaymentUnknown": false
+    },
+    "baseMonths": 36,
+    "extraMonths": 19,
+    "monthsSaved": 17,
+    "baseInterest": 13343.478543046966,
+    "extraInterest": 6913.585389761461,
+    "interestSaved": 6429.893153285505,
+    "feasible": true
+  },
+  "saved": {}
+}

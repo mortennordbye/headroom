@@ -1,0 +1,26 @@
+{
+  "id": "set_ai_context",
+  "tool": "set_ai_context",
+  "args": {
+    "text": "Demo context: saving for a cabin."
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "aiContext",
+        "before": "Plan: go independent in ~2 years; keeping a 12-month buffer until then.",
+        "after": "Demo context: saving for a cabin."
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "aiContext": {
+      "before": "Plan: go independent in ~2 years; keeping a 12-month buffer until then.",
+      "after": "Demo context: saving for a cabin."
+    }
+  }
+}

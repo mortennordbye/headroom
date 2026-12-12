@@ -1,0 +1,258 @@
+{
+  "id": "get_mortgage",
+  "tool": "get_mortgage",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "housingMode": "homeowner",
+    "loanKind": "current",
+    "balance": 2500000,
+    "ratePct": 5.5,
+    "termYears": 24.5,
+    "remainingMonths": 294,
+    "remainingTerm": {
+      "years": 24,
+      "months": 6
+    },
+    "payoffMonth": "2051-06",
+    "monthlyPayment": 15417,
+    "ownership": {
+      "ownershipPct": 100,
+      "debtSharePct": 100,
+      "coOwners": [],
+      "activeCoOwners": [],
+      "myHouseValue": 4000000,
+      "myHouseDebt": 2500000,
+      "myMonthlyPayment": 15417
+    },
+    "status": {
+      "monthlyPaymentCalc": 15352.18730703668,
+      "monthlyInterest": 11458.333333333334,
+      "monthlyPrincipal": 3893.853973703346,
+      "annualTaxDeduction": 29986.86386768146,
+      "originalLoanRepaidPercent": 16.666666666666664
+    },
+    "notifiedRate": {
+      "ratePct": 5.7,
+      "from": "2099-01"
+    },
+    "currentLoan": {
+      "accountLabel": "Boliglån",
+      "originalLoanAmount": 3000000,
+      "balanceAsOf": "2026-06",
+      "startDate": "2020-01",
+      "termingebyr": 65
+    },
+    "timeline": {
+      "payoffDate": "2051-06",
+      "monthsRemaining": 294,
+      "monthsElapsed": 83,
+      "elapsedPct": 22.015915119363395
+    },
+    "loanToValuePct": 62.5,
+    "residence": {
+      "gainKr": 800000,
+      "gainPct": 25,
+      "yearsOwned": 6.916666666666667,
+      "annualizedPct": 3.278776935737282
+    },
+    "current": null,
+    "planned": null,
+    "sale": null,
+    "paydownVsPlan": {
+      "points": [
+        {
+          "monthKey": "2026-06",
+          "actual": 2500000,
+          "plan": 2500000
+        }
+      ],
+      "anchorMonth": "2026-06",
+      "aheadBy": 0,
+      "monthsAhead": 0,
+      "principalPaid": 0,
+      "interestPaid": 0,
+      "monthlyPayment": 15352.18730703668
+    },
+    "totalInterestRemaining": 2105656,
+    "amortizationByYear": [
+      {
+        "year": 1,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 47922.32101316081,
+        "interestPaid": 136303.92667127936,
+        "balance": 2452077.67898684
+      },
+      {
+        "year": 2,
+        "annualPayment": 184226.2476844402,
+        "principalPaid": 50625.51660622196,
+        "interestPaid": 133600.73107821823,
+        "balance": 2401452.162380618
+      },
+      {
+        "year": 3,
+        "annualPayment": 184226.24768444014,
+        "principalPaid": 53481.19367889129,
+        "interestPaid": 130745.05400554885,
+        "balance": 2347970.968701727
+      },
+      {
+        "year": 4,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 56497.95338518198,
+        "interestPaid": 127728.29429925818,
+        "balance": 2291473.0153165446
+      },
+      {
+        "year": 5,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 59684.88205180185,
+        "interestPaid": 124541.36563263834,
+        "balance": 2231788.1332647423
+      },
+      {
+        "year": 6,
+        "annualPayment": 184226.24768444014,
+        "principalPaid": 63051.578545706994,
+        "interestPaid": 121174.66913873315,
+        "balance": 2168736.5547190364
+      },
+      {
+        "year": 7,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 66608.18318540083,
+        "interestPaid": 117618.06449903933,
+        "balance": 2102128.371533635
+      },
+      {
+        "year": 8,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 70365.40828305711,
+        "interestPaid": 113860.83940138305,
+        "balance": 2031762.9632505781
+      },
+      {
+        "year": 9,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 74334.57040945897,
+        "interestPaid": 109891.6772749812,
+        "balance": 1957428.3928411196
+      },
+      {
+        "year": 10,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 78527.6244789345,
+        "interestPaid": 105698.62320550569,
+        "balance": 1878900.768362185
+      },
+      {
+        "year": 11,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 82957.19975694997,
+        "interestPaid": 101269.04792749019,
+        "balance": 1795943.568605235
+      },
+      {
+        "year": 12,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 87636.63789881497,
+        "interestPaid": 96589.60978562519,
+        "balance": 1708306.9307064202
+      },
+      {
+        "year": 13,
+        "annualPayment": 184226.2476844401,
+        "principalPaid": 92580.03313406902,
+        "interestPaid": 91646.2145503711,
+        "balance": 1615726.8975723512
+      },
+      {
+        "year": 14,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 97802.27471758384,
+        "interestPaid": 86423.97296685634,
+        "balance": 1517924.6228547674
+      },
+      {
+        "year": 15,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 103319.09177524108,
+        "interestPaid": 80907.15590919911,
+        "balance": 1414605.5310795263
+      },
+      {
+        "year": 16,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 109147.10067925918,
+        "interestPaid": 75079.14700518097,
+        "balance": 1305458.4304002672
+      },
+      {
+        "year": 17,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 115303.85509586081,
+        "interestPaid": 68922.39258857936,
+        "balance": 1190154.5753044065
+      },
+      {
+        "year": 18,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 121807.8988560221,
+        "interestPaid": 62418.34882841806,
+        "balance": 1068346.676448384
+      },
+      {
+        "year": 19,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 128678.82180854802,
+        "interestPaid": 55547.425875892135,
+        "balance": 939667.854639836
+      },
+      {
+        "year": 20,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 135937.3188236998,
+        "interestPaid": 48288.92886074037,
+        "balance": 803730.5358161363
+      },
+      {
+        "year": 21,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 143605.25212509106,
+        "interestPaid": 40620.99555934911,
+        "balance": 660125.2836910454
+      },
+      {
+        "year": 22,
+        "annualPayment": 184226.2476844402,
+        "principalPaid": 151705.71713759282,
+        "interestPaid": 32520.53054684737,
+        "balance": 508419.56655345246
+      },
+      {
+        "year": 23,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 160263.11204957764,
+        "interestPaid": 23963.13563486252,
+        "balance": 348156.4545038747
+      },
+      {
+        "year": 24,
+        "annualPayment": 184226.24768444014,
+        "principalPaid": 169303.2112990216,
+        "interestPaid": 14923.036385418529,
+        "balance": 178853.2432048531
+      },
+      {
+        "year": 25,
+        "annualPayment": 184226.24768444017,
+        "principalPaid": 178853.24320479966,
+        "interestPaid": 5373.004479640525,
+        "balance": 5.342189979273826e-8
+      }
+    ]
+  },
+  "saved": {}
+}

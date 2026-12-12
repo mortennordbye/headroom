@@ -1,0 +1,12 @@
+{
+  "id": "mark_outlays_refunded-not-outlay",
+  "tool": "mark_outlays_refunded",
+  "args": {
+    "ids": [
+      "t1"
+    ]
+  },
+  "isError": true,
+  "result": "Error: transaction \"t1\" is not an outlay (segment \"outlay\" on an expense)",
+  "saved": {}
+}

@@ -1,0 +1,98 @@
+{
+  "id": "get_asset_projection-5y",
+  "tool": "get_asset_projection",
+  "args": {
+    "years": 5
+  },
+  "isError": false,
+  "result": {
+    "ratesPct": {
+      "stocks": 7,
+      "crypto": 0,
+      "cash": 1,
+      "house": 3
+    },
+    "annualSavings": 76956,
+    "points": [
+      {
+        "year": 2026,
+        "stocks": 462160,
+        "crypto": 46216,
+        "cash": 230000,
+        "homeEquity": 1500000,
+        "companies": 2000000,
+        "debt": 240000,
+        "wealthTax": 0,
+        "total": 3998376,
+        "bandLow": 3998376,
+        "bandHigh": 3998376
+      },
+      {
+        "year": 2027,
+        "stocks": 571467,
+        "crypto": 46216,
+        "cash": 232300,
+        "homeEquity": 1667922,
+        "companies": 2000000,
+        "debt": 218000,
+        "wealthTax": 0,
+        "total": 4299906,
+        "bandLow": 4284654,
+        "bandHigh": 4315157
+      },
+      {
+        "year": 2028,
+        "stocks": 688426,
+        "crypto": 46216,
+        "cash": 234623,
+        "homeEquity": 1842148,
+        "companies": 2000000,
+        "debt": 194000,
+        "wealthTax": 0,
+        "total": 4617413,
+        "bandLow": 4583118,
+        "bandHigh": 4652623
+      },
+      {
+        "year": 2029,
+        "stocks": 813572,
+        "crypto": 46216,
+        "cash": 236969,
+        "homeEquity": 2022937,
+        "companies": 2000000,
+        "debt": 170000,
+        "wealthTax": 0,
+        "total": 4949694,
+        "bandLow": 4892179,
+        "bandHigh": 5010267
+      },
+      {
+        "year": 2030,
+        "stocks": 947478,
+        "crypto": 46216,
+        "cash": 239339,
+        "homeEquity": 2210562,
+        "companies": 2000000,
+        "debt": 146000,
+        "wealthTax": 0,
+        "total": 5297595,
+        "bandLow": 5212269,
+        "bandHigh": 5389719
+      },
+      {
+        "year": 2031,
+        "stocks": 1090757,
+        "crypto": 46216,
+        "cash": 241732,
+        "homeEquity": 2405308,
+        "companies": 2000000,
+        "debt": 122000,
+        "wealthTax": 0,
+        "total": 5662014,
+        "bandLow": 5543835,
+        "bandHigh": 5792755
+      }
+    ]
+  },
+  "saved": {}
+}

@@ -1,0 +1,40 @@
+{
+  "id": "delete_savings_transfer",
+  "tool": "delete_savings_transfer",
+  "args": {
+    "id": "s1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "savings[s1]",
+        "before": {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "savings": {
+      "before": [
+        {
+          "id": "s1",
+          "name": "Emergency fund",
+          "amount": 2000,
+          "mode": "amount",
+          "destinationKind": "bufferAccount"
+        }
+      ],
+      "after": []
+    }
+  }
+}

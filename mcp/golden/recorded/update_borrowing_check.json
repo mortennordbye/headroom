@@ -1,0 +1,45 @@
+{
+  "id": "update_borrowing_check",
+  "tool": "update_borrowing_check",
+  "args": {
+    "bonusAnnual": 30000,
+    "includeBonus": true,
+    "rentFactorPct": 80
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "boligAssumptions.bonusAnnual",
+        "before": 0,
+        "after": 30000
+      },
+      {
+        "field": "boligAssumptions.includeBonus",
+        "before": false,
+        "after": true
+      },
+      {
+        "field": "boligAssumptions.rentFactorPct",
+        "before": 85,
+        "after": 80
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "boligAssumptions": {
+      "before": null,
+      "after": {
+        "baseSalaryOverride": null,
+        "bonusAnnual": 30000,
+        "includeBonus": true,
+        "rentFactorPct": 80,
+        "creditFramesOverride": null,
+        "liquidOverride": null
+      }
+    }
+  }
+}

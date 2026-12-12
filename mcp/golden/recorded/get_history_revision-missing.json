@@ -1,0 +1,10 @@
+{
+  "id": "get_history_revision-missing",
+  "tool": "get_history_revision",
+  "args": {
+    "rev": 999
+  },
+  "isError": true,
+  "result": "Error: no stored revision 999",
+  "saved": {}
+}

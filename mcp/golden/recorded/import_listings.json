@@ -1,0 +1,24 @@
+{
+  "id": "import_listings",
+  "tool": "import_listings",
+  "args": {
+    "listings": [
+      {
+        "url": "https://example.com/ad/1",
+        "address": "Annengata 2",
+        "postnr": "0570",
+        "bra": 60,
+        "askingPrice": 5000000
+      }
+    ],
+    "seenOn": "2026-09-28"
+  },
+  "isError": false,
+  "result": {
+    "added": 1,
+    "updated": 0,
+    "priceChanges": [],
+    "seenOn": "2026-09-28"
+  },
+  "saved": {}
+}

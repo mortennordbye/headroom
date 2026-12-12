@@ -1,0 +1,11 @@
+{
+  "id": "upsert_owned_company-unknown",
+  "tool": "upsert_owned_company",
+  "args": {
+    "id": "nope",
+    "name": "Nobody AS"
+  },
+  "isError": true,
+  "result": "Error: no company with id \"nope\"",
+  "saved": {}
+}

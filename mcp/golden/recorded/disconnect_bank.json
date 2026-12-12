@@ -1,0 +1,27 @@
+{
+  "id": "disconnect_bank",
+  "tool": "disconnect_bank",
+  "args": {
+    "id": "a1b2c3d4-demo",
+    "confirm": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "removed": 1,
+    "linked": false,
+    "autoSyncDaily": false,
+    "connections": [],
+    "syncLog": [
+      {
+        "at": "<ts>",
+        "ok": true,
+        "added": 1,
+        "fetched": 3,
+        "total": 9,
+        "error": null
+      }
+    ]
+  },
+  "saved": {}
+}

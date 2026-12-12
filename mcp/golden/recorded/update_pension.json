@@ -1,0 +1,77 @@
+{
+  "id": "update_pension",
+  "tool": "update_pension",
+  "args": {
+    "otpBalance": 260000,
+    "ipsAnnualContribution": 12000,
+    "pkbBalance": 12000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "pension.otpBalance",
+        "before": 250000,
+        "after": 260000
+      },
+      {
+        "field": "pension.pkbBalance",
+        "before": 0,
+        "after": 12000
+      },
+      {
+        "field": "pension.ipsAnnualContribution",
+        "before": 15000,
+        "after": 12000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "pension": {
+      "before": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {}
+      },
+      "after": {
+        "otpBalance": 260000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 12000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {},
+        "pkbBalance": 12000
+      }
+    }
+  }
+}

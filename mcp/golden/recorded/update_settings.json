@@ -1,0 +1,46 @@
+{
+  "id": "update_settings",
+  "tool": "update_settings",
+  "args": {
+    "lang": "en",
+    "displayCurrency": "USD",
+    "nokToUsd": 0.1
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "lang",
+        "before": "nb",
+        "after": "en"
+      },
+      {
+        "field": "nokToUsd",
+        "before": 0.095,
+        "after": 0.1
+      },
+      {
+        "field": "displayCurrency",
+        "before": "NOK",
+        "after": "USD"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "displayCurrency": {
+      "before": "NOK",
+      "after": "USD"
+    },
+    "lang": {
+      "before": "nb",
+      "after": "en"
+    },
+    "nokToUsd": {
+      "before": 0.095,
+      "after": 0.1
+    }
+  }
+}

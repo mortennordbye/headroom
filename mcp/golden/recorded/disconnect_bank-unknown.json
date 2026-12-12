@@ -1,0 +1,11 @@
+{
+  "id": "disconnect_bank-unknown",
+  "tool": "disconnect_bank",
+  "args": {
+    "id": "nope",
+    "confirm": true
+  },
+  "isError": true,
+  "result": "Error: no bank connection with id \"nope\" (see get_bank_status)",
+  "saved": {}
+}

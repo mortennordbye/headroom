@@ -1,0 +1,11 @@
+{
+  "id": "update_salary-unknown",
+  "tool": "update_salary",
+  "args": {
+    "id": "nope",
+    "grossAnnual": 1
+  },
+  "isError": true,
+  "result": "Error: no salary entry with id \"nope\"",
+  "saved": {}
+}

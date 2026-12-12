@@ -1,0 +1,13 @@
+{
+  "id": "add_savings_allocation-revolving-debt",
+  "tool": "add_savings_allocation",
+  "args": {
+    "destinationKind": "debt",
+    "debtId": "d2",
+    "mode": "amount",
+    "amount": 1000
+  },
+  "isError": true,
+  "result": "Error: a revolving debt is cleared every month, so it is no place to send savings",
+  "saved": {}
+}

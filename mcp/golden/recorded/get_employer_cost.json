@@ -1,0 +1,61 @@
+{
+  "id": "get_employer_cost",
+  "tool": "get_employer_cost",
+  "args": {},
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "solveFor": "rate",
+    "grossAnnual": 720000,
+    "salaryFromOverride": false,
+    "billableHoursPerYear": 1560,
+    "hourlyRate": 747,
+    "dailyRate": 5602,
+    "marginPct": 20,
+    "markupOverBreakEvenPct": 25,
+    "fairGrossAtTargetMargin": null,
+    "employerCost": {
+      "gross": 720000,
+      "feriepenger": 17169.230769230762,
+      "employerPension": 36000,
+      "payrollTaxBase": 773169.2307692308,
+      "payrollTax": 109016.86153846153,
+      "overhead": 50000,
+      "totalEmployerCost": 932186.0923076923,
+      "loadingPct": 29.470290598290603
+    },
+    "billing": {
+      "billableHoursPerYear": 1560,
+      "breakEvenHourly": 597.5551873767258,
+      "targetHourly": 746.9439842209073,
+      "dailyRate": 5602.079881656805,
+      "annualRevenueAtTarget": 1165232.6153846153,
+      "profitAnnual": 233046.52307692298,
+      "markupOnCostPct": 25
+    },
+    "billed": {
+      "annualRevenue": 1165232.6153846153,
+      "employerProfit": 233046.52307692298,
+      "marginPct": 19.999999999999993,
+      "profitPerHour": 149.3887968441814
+    },
+    "config": {
+      "employerCost": {
+        "feriepengesatsPct": 12,
+        "payrollTaxPct": 14.1,
+        "overheadAnnual": 50000,
+        "overheadPct": 0
+      },
+      "billing": {
+        "workHoursPerYear": 1950,
+        "utilizationPct": 80,
+        "billableHoursOverride": null,
+        "targetMarginPct": 20,
+        "hoursPerDay": 7.5,
+        "billedHourly": null,
+        "solveFor": "rate"
+      }
+    }
+  },
+  "saved": {}
+}

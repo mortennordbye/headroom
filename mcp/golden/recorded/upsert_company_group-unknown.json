@@ -1,0 +1,11 @@
+{
+  "id": "upsert_company_group-unknown",
+  "tool": "upsert_company_group",
+  "args": {
+    "id": "nope",
+    "count": 1
+  },
+  "isError": true,
+  "result": "Error: no company group with id \"nope\"",
+  "saved": {}
+}

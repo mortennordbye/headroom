@@ -1,0 +1,55 @@
+{
+  "id": "update_current_mortgage-term",
+  "tool": "update_current_mortgage",
+  "args": {
+    "termYears": 20,
+    "termMonths": 6,
+    "accountLabel": "Huslån"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "homeowner.accountLabel",
+        "before": "Boliglån",
+        "after": "Huslån"
+      },
+      {
+        "field": "homeowner.nedbetalingstid",
+        "before": 25,
+        "after": 20.5
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "homeowner": {
+      "before": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "after": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 20.5,
+        "termingebyr": 65,
+        "accountLabel": "Huslån",
+        "nedbetalingstidAsOf": "2026-12",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      }
+    }
+  }
+}

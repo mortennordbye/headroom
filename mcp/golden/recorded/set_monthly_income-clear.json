@@ -1,0 +1,32 @@
+{
+  "id": "set_monthly_income-clear",
+  "tool": "set_monthly_income",
+  "args": {
+    "month": "2026-05",
+    "clear": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "monthlyIncomes.2026-05",
+        "before": 61000,
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "monthlyIncomes": {
+      "before": {
+        "2026-05": 61000,
+        "2026-06": 60000
+      },
+      "after": {
+        "2026-06": 60000
+      }
+    }
+  }
+}

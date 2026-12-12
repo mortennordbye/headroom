@@ -1,0 +1,66 @@
+{
+  "id": "update_residence-moved-out",
+  "tool": "update_residence",
+  "args": {
+    "id": "r1",
+    "moveOutDate": "2026-11",
+    "salePrice": 4100000
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "residences[r1].moveOutDate",
+        "before": null,
+        "after": "2026-11"
+      },
+      {
+        "field": "residences[r1].propertyType",
+        "before": null,
+        "after": "selveier"
+      },
+      {
+        "field": "residences[r1].dwellingType",
+        "before": null,
+        "after": "leilighet"
+      },
+      {
+        "field": "residences[r1].salePrice",
+        "before": null,
+        "after": 4100000
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "residences": {
+      "before": [
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": null,
+          "postalCode": "0570",
+          "sizeSqm": 40
+        }
+      ],
+      "after": [
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "propertyType": "selveier",
+          "dwellingType": "leilighet",
+          "sizeSqm": 40,
+          "purchasePrice": 3200000,
+          "postalCode": "0570",
+          "moveInDate": "2020-01",
+          "moveOutDate": "2026-11",
+          "salePrice": 4100000
+        }
+      ]
+    }
+  }
+}

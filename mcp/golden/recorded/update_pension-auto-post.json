@@ -1,0 +1,87 @@
+{
+  "id": "update_pension-auto-post",
+  "tool": "update_pension",
+  "args": {
+    "otpAutoPost": true,
+    "otpJobId": "j1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "pension.otpAutoPost",
+        "before": false,
+        "after": true
+      },
+      {
+        "field": "pension.otpBonusPostedByYear",
+        "before": {},
+        "after": null
+      },
+      {
+        "field": "pension.otpJobId",
+        "before": null,
+        "after": "j1"
+      },
+      {
+        "field": "pension.otpLastPostedMonth",
+        "before": null,
+        "after": "2026-12"
+      },
+      {
+        "field": "pension.otpBonusPosted",
+        "before": null,
+        "after": {}
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "pension": {
+      "before": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {}
+      },
+      "after": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": true,
+        "ipsAutoPost": false,
+        "otpJobId": "j1",
+        "otpLastPostedMonth": "2026-12",
+        "otpBonusPosted": {}
+      }
+    }
+  }
+}

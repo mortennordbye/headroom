@@ -1,0 +1,61 @@
+{
+  "id": "add_salary",
+  "tool": "add_salary",
+  "args": {
+    "jobId": "j1",
+    "effectiveDate": "2026-07",
+    "grossAnnual": 760000,
+    "changeType": "raise",
+    "notes": "Annual raise"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "salaries[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "jobId": "j1",
+          "effectiveDate": "2026-07",
+          "grossAnnual": 760000,
+          "changeType": "raise",
+          "notes": "Annual raise"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "salaries": {
+      "before": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        }
+      ],
+      "after": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        },
+        {
+          "id": "<new-1>",
+          "jobId": "j1",
+          "effectiveDate": "2026-07",
+          "grossAnnual": 760000,
+          "changeType": "raise",
+          "notes": "Annual raise"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,403 @@
+{
+  "id": "calibrate_company_from_accounts-orgnr",
+  "tool": "calibrate_company_from_accounts",
+  "args": {
+    "orgnr": "100000008"
+  },
+  "setup": {
+    "note": "quick setup of the company model first",
+    "calls": [
+      {
+        "tool": "setup_company_quick",
+        "args": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300
+          },
+          "confirmReplace": true
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "companyModel.groups[kons].avgGross",
+        "before": 750000,
+        "after": 874000
+      },
+      {
+        "field": "companyModel.groups[kons].billablePct",
+        "before": 85,
+        "after": 94.7
+      },
+      {
+        "field": "companyModel.groups[benk].avgGross",
+        "before": 750000,
+        "after": 874000
+      },
+      {
+        "field": "companyModel.groups[led].avgGross",
+        "before": 800000,
+        "after": 924000
+      },
+      {
+        "field": "companyModel.quick.answers.salaryLow",
+        "before": 650000,
+        "after": 774000
+      },
+      {
+        "field": "companyModel.quick.answers.salaryHigh",
+        "before": 850000,
+        "after": 974000
+      },
+      {
+        "field": "companyModel.quick.answers.typicalBillablePct",
+        "before": 85,
+        "after": 94.7
+      },
+      {
+        "field": "companyModel.quick.uncertain",
+        "before": [],
+        "after": [
+          "salary",
+          "typicalBillablePct"
+        ]
+      },
+      {
+        "field": "companyModel.accounts",
+        "before": null,
+        "after": {
+          "orgnr": "100000008",
+          "name": "Demo Konsult AS",
+          "year": 2025,
+          "type": "SELSKAP",
+          "currency": "NOK",
+          "revenue": 42000000,
+          "operatingResult": 3100000,
+          "netFinance": 150000,
+          "resultBeforeTax": 3250000,
+          "annualResult": 2530000,
+          "equity": 6000000,
+          "employees": 31,
+          "formCode": "AS",
+          "naceCode": "62.020",
+          "hasParent": false,
+          "inGroup": false,
+          "fetchedAt": "<ts>",
+          "fittedAt": "2026-12-12T09:00:00.000Z",
+          "fitMoves": [
+            {
+              "key": "typicalBillablePct",
+              "from": 85,
+              "to": 94.7
+            },
+            {
+              "key": "salary",
+              "from": 750000,
+              "to": 874000
+            }
+          ]
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "companyModel": {
+      "before": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "kons",
+            "name": "Konsulenter",
+            "kind": "delivery",
+            "count": 25,
+            "avgGross": 750000,
+            "billablePct": 85,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "benk",
+            "name": "Benk",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 750000,
+            "billablePct": 0,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "led",
+            "name": "Ledelse, HR, marked",
+            "kind": "support",
+            "count": 3,
+            "avgGross": 800000,
+            "billablePct": 0,
+            "hourlyRate": 0,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "kons",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "office",
+            "label": "Kontor (leie, strøm, renhold)",
+            "amount": 2160000,
+            "per": "company"
+          },
+          {
+            "id": "it",
+            "label": "IT, telefon, lisenser",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "insurance",
+            "label": "Forsikring (yrkesskade, helse)",
+            "amount": 12000,
+            "per": "head"
+          },
+          {
+            "id": "social",
+            "label": "Turer og arrangementer",
+            "amount": 35000,
+            "per": "head"
+          },
+          {
+            "id": "courses",
+            "label": "Kurs og konferanser",
+            "amount": 15000,
+            "per": "head"
+          },
+          {
+            "id": "services",
+            "label": "Regnskap, revisjon, rekruttering, marked",
+            "amount": 30000,
+            "per": "head"
+          },
+          {
+            "id": "otpAdmin",
+            "label": "OTP-administrasjon og risikodekning",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null,
+        "self": {
+          "billablePct": 85,
+          "hourlyRate": 1300
+        },
+        "quick": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 650000,
+            "salaryHigh": 850000,
+            "rateAverage": 1200,
+            "rateYou": 1300,
+            "ownBillablePct": 85,
+            "typicalBillablePct": 85,
+            "realizationPct": 95,
+            "bonusPct": 15,
+            "officeMode": "desks",
+            "annualRent": 3600000,
+            "tripsPerYear": 2
+          },
+          "uncertain": [],
+          "dontKnow": [],
+          "edited": false
+        },
+        "leave": {
+          "count": 0,
+          "fullPay": true
+        }
+      },
+      "after": {
+        "mode": "advanced",
+        "groups": [
+          {
+            "id": "kons",
+            "name": "Konsulenter",
+            "kind": "delivery",
+            "count": 25,
+            "avgGross": 874000,
+            "billablePct": 94.7,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "benk",
+            "name": "Benk",
+            "kind": "support",
+            "count": 2,
+            "avgGross": 874000,
+            "billablePct": 0,
+            "hourlyRate": 1200,
+            "realizationPct": 95
+          },
+          {
+            "id": "led",
+            "name": "Ledelse, HR, marked",
+            "kind": "support",
+            "count": 3,
+            "avgGross": 924000,
+            "billablePct": 0,
+            "hourlyRate": 0,
+            "realizationPct": 95
+          }
+        ],
+        "selfGroupId": "kons",
+        "hours": {
+          "sickPct": 4,
+          "internalPct": 5,
+          "holidayDays": 25
+        },
+        "costs": [
+          {
+            "id": "office",
+            "label": "Kontor (leie, strøm, renhold)",
+            "amount": 2160000,
+            "per": "company"
+          },
+          {
+            "id": "it",
+            "label": "IT, telefon, lisenser",
+            "amount": 25000,
+            "per": "head"
+          },
+          {
+            "id": "insurance",
+            "label": "Forsikring (yrkesskade, helse)",
+            "amount": 12000,
+            "per": "head"
+          },
+          {
+            "id": "social",
+            "label": "Turer og arrangementer",
+            "amount": 35000,
+            "per": "head"
+          },
+          {
+            "id": "courses",
+            "label": "Kurs og konferanser",
+            "amount": 15000,
+            "per": "head"
+          },
+          {
+            "id": "services",
+            "label": "Regnskap, revisjon, rekruttering, marked",
+            "amount": 30000,
+            "per": "head"
+          },
+          {
+            "id": "otpAdmin",
+            "label": "OTP-administrasjon og risikodekning",
+            "amount": 0.7,
+            "per": "pctOfSalary"
+          }
+        ],
+        "bonus": {
+          "poolPct": 15,
+          "includesHolidayPay": true
+        },
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "targetMarginPct": null,
+        "self": {
+          "billablePct": 85,
+          "hourlyRate": 1300
+        },
+        "quick": {
+          "answers": {
+            "totalFte": 30,
+            "nonBilling": 3,
+            "onBench": 2,
+            "salaryLow": 774000,
+            "salaryHigh": 974000,
+            "rateAverage": 1200,
+            "rateYou": 1300,
+            "ownBillablePct": 85,
+            "typicalBillablePct": 94.7,
+            "realizationPct": 95,
+            "bonusPct": 15,
+            "officeMode": "desks",
+            "annualRent": 3600000,
+            "tripsPerYear": 2
+          },
+          "uncertain": [
+            "salary",
+            "typicalBillablePct"
+          ],
+          "dontKnow": [],
+          "edited": false
+        },
+        "accounts": {
+          "orgnr": "100000008",
+          "name": "Demo Konsult AS",
+          "year": 2025,
+          "type": "SELSKAP",
+          "currency": "NOK",
+          "revenue": 42000000,
+          "operatingResult": 3100000,
+          "netFinance": 150000,
+          "resultBeforeTax": 3250000,
+          "annualResult": 2530000,
+          "equity": 6000000,
+          "employees": 31,
+          "formCode": "AS",
+          "naceCode": "62.020",
+          "hasParent": false,
+          "inGroup": false,
+          "fetchedAt": "<ts>",
+          "fittedAt": "2026-12-12T09:00:00.000Z",
+          "fitMoves": [
+            {
+              "key": "typicalBillablePct",
+              "from": 85,
+              "to": 94.7
+            },
+            {
+              "key": "salary",
+              "from": 750000,
+              "to": 874000
+            }
+          ]
+        },
+        "leave": {
+          "count": 0,
+          "fullPay": true
+        }
+      }
+    }
+  }
+}

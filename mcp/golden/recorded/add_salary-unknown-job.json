@@ -1,0 +1,13 @@
+{
+  "id": "add_salary-unknown-job",
+  "tool": "add_salary",
+  "args": {
+    "jobId": "nope",
+    "effectiveDate": "2026-07",
+    "grossAnnual": 760000,
+    "changeType": "raise"
+  },
+  "isError": true,
+  "result": "Error: no job with id \"nope\"",
+  "saved": {}
+}

@@ -1,0 +1,45 @@
+{
+  "id": "import_holdings-dry-run",
+  "tool": "import_holdings",
+  "args": {
+    "files": [
+      {
+        "fileName": "fondslister_konto-11112222_2026-08-15.csv",
+        "text": "Navn\tValuta\tAntall\tKostpris\t1 dag %\tNAV\tBelåningsverdi\tKjøpsverdi NOK\tVerdi NOK\tAvkast. %\tAvkast. NOK\r\nGlobalt indeksfond\tNOK\t612,4\t209,73\t0,1\t277,01\t0\t128 440,00\t169 640,00\t32,08\t41 200,00\r\nTeknologifond\tNOK\t81,9\t644,57\t−0,4\t857,14\t0\t52 790,00\t70 200,00\t32,98\t17 410,00"
+      }
+    ],
+    "dryRun": true
+  },
+  "isError": false,
+  "result": {
+    "dryRun": true,
+    "date": "2026-12-12",
+    "accounts": [
+      {
+        "id": "11112222",
+        "label": "Konto …2222",
+        "type": null,
+        "empty": false,
+        "target": "portfolio",
+        "positions": 2,
+        "value": 239840
+      }
+    ],
+    "transactions": [],
+    "transactionsOnly": false,
+    "changes": [
+      {
+        "figure": "assets.portfolio",
+        "from": 500000,
+        "to": 239840
+      },
+      {
+        "figure": "assets.unrealizedGain",
+        "from": 100000,
+        "to": 58610
+      }
+    ],
+    "refused": null
+  },
+  "saved": {}
+}

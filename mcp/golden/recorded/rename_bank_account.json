@@ -1,0 +1,33 @@
+{
+  "id": "rename_bank_account",
+  "tool": "rename_bank_account",
+  "args": {
+    "key": "a1b2c3d4:acc-1",
+    "name": "Daily account"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "accountLabels[a1b2c3d4:acc-1]",
+        "before": "Brukskonto",
+        "after": "Daily account"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "accountLabels": {
+      "before": {
+        "1234.56.78901": "Everyday account",
+        "a1b2c3d4:acc-1": "Brukskonto"
+      },
+      "after": {
+        "1234.56.78901": "Everyday account",
+        "a1b2c3d4:acc-1": "Daily account"
+      }
+    }
+  }
+}

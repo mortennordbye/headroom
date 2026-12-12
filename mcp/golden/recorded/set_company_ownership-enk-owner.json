@@ -1,0 +1,12 @@
+{
+  "id": "set_company_ownership-enk-owner",
+  "tool": "set_company_ownership",
+  "args": {
+    "owner": "co-enk",
+    "company": "co-ops",
+    "pct": 5
+  },
+  "isError": true,
+  "result": "Error: an ENK cannot own a company",
+  "saved": {}
+}

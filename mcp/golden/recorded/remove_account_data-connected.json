@@ -1,0 +1,11 @@
+{
+  "id": "remove_account_data-connected",
+  "tool": "remove_account_data",
+  "args": {
+    "key": "a1b2c3d4:acc-1",
+    "confirm": true
+  },
+  "isError": true,
+  "result": "Error: account \"a1b2c3d4:acc-1\" is in a current bank connection; only an account that is no longer connected can be removed",
+  "saved": {}
+}

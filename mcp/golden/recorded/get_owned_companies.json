@@ -1,0 +1,114 @@
+{
+  "id": "get_owned_companies",
+  "tool": "get_owned_companies",
+  "args": {},
+  "isError": false,
+  "result": {
+    "companies": [
+      {
+        "id": "co-hold",
+        "name": "Demo Holding AS",
+        "orgnr": null,
+        "form": "AS",
+        "role": "holding",
+        "equity": 2000000,
+        "annualResult": 150000,
+        "accountsYear": 2025,
+        "taxValue": 1800000,
+        "value": null,
+        "dividend": null,
+        "dividendMonth": null,
+        "shielding": null,
+        "yearlyCost": 20000,
+        "ownedBy": [
+          {
+            "owner": "me",
+            "name": "me",
+            "pct": 100
+          }
+        ],
+        "ownersOver100": false,
+        "yourDirectShare": {
+          "pct": 100,
+          "value": 2000000,
+          "taxValue": 1800000,
+          "taxValueEstimated": false
+        }
+      },
+      {
+        "id": "co-ops",
+        "name": "Demo Drift AS",
+        "orgnr": null,
+        "form": "AS",
+        "role": "operating",
+        "equity": 900000,
+        "annualResult": 400000,
+        "accountsYear": 2025,
+        "taxValue": 850000,
+        "value": null,
+        "dividend": 300000,
+        "dividendMonth": "2026-06",
+        "shielding": 5000,
+        "yearlyCost": 25000,
+        "ownedBy": [
+          {
+            "owner": "co-hold",
+            "name": "Demo Holding AS",
+            "pct": 70
+          },
+          {
+            "owner": "oo-1",
+            "name": "Partner Invest AS",
+            "pct": 30
+          }
+        ],
+        "ownersOver100": false,
+        "yourDirectShare": null
+      },
+      {
+        "id": "co-enk",
+        "name": "Demo Konsulent",
+        "orgnr": null,
+        "form": "ENK",
+        "role": "operating",
+        "equity": null,
+        "annualResult": null,
+        "accountsYear": null,
+        "taxValue": 50000,
+        "value": null,
+        "dividend": null,
+        "dividendMonth": null,
+        "shielding": null,
+        "yearlyCost": null,
+        "ownedBy": [
+          {
+            "owner": "me",
+            "name": "me",
+            "pct": 100
+          }
+        ],
+        "ownersOver100": false,
+        "yourDirectShare": {
+          "pct": 100,
+          "value": 0,
+          "taxValue": 50000,
+          "taxValueEstimated": false
+        }
+      }
+    ],
+    "otherOwners": [
+      {
+        "id": "oo-1",
+        "name": "Partner Invest AS"
+      }
+    ],
+    "summary": {
+      "value": 2000000,
+      "wealthShares": 1800000,
+      "wealthOther": 50000,
+      "wealthTaxBase": 1490000,
+      "sharesRate": 0.8
+    }
+  },
+  "saved": {}
+}

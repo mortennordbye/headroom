@@ -1,0 +1,27 @@
+{
+  "id": "what_if-prepay-levers",
+  "tool": "what_if",
+  "args": {
+    "mode": "prepay_vs_invest",
+    "extraMonthly": 3000,
+    "years": 10,
+    "investReturnPct": 6
+  },
+  "isError": false,
+  "result": {
+    "extraMonthly": 3000,
+    "months": 120,
+    "contributions": 360000,
+    "interestDeductionRatePct": 22,
+    "afterTaxMortgageRatePct": 4.29,
+    "investReturnPct": 6,
+    "investGainsTax": 49811.83449469115,
+    "prepayFutureValue": 448570.6023082904,
+    "investFutureValue": 441826.2059246829,
+    "prepayGain": 88570.60230829043,
+    "investGain": 81826.2059246829,
+    "advantage": 6744.396383607527,
+    "winner": "prepay"
+  },
+  "saved": {}
+}

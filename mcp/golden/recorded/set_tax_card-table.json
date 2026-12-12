@@ -1,0 +1,39 @@
+{
+  "id": "set_tax_card-table",
+  "tool": "set_tax_card",
+  "args": {
+    "kind": "table",
+    "table": "8100",
+    "period": "month",
+    "year": 2026
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "taxCard",
+        "before": null,
+        "after": {
+          "kind": "table",
+          "table": "8100",
+          "period": "month",
+          "year": 2026
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "taxCard": {
+      "before": null,
+      "after": {
+        "kind": "table",
+        "table": "8100",
+        "period": "month",
+        "year": 2026
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "id": "add_overtime",
+  "tool": "add_overtime",
+  "args": {
+    "date": "2026-12-03",
+    "hours": 5,
+    "amount": 2500,
+    "jobId": "j1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "overtime[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "date": "2026-12-03",
+          "hours": 5,
+          "amount": 2500,
+          "jobId": "j1"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "overtime": {
+      "before": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "after": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        },
+        {
+          "id": "<new-1>",
+          "date": "2026-12-03",
+          "hours": 5,
+          "amount": 2500,
+          "jobId": "j1"
+        }
+      ]
+    }
+  }
+}

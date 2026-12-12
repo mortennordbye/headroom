@@ -1,0 +1,13 @@
+{
+  "id": "set_bank_auto_sync-on",
+  "tool": "set_bank_auto_sync",
+  "args": {
+    "enabled": true
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "autoSyncDaily": true
+  },
+  "saved": {}
+}

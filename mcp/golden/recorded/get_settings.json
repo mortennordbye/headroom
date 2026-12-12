@@ -1,0 +1,63 @@
+{
+  "id": "get_settings",
+  "tool": "get_settings",
+  "args": {},
+  "isError": false,
+  "result": {
+    "region": "no",
+    "customTaxRatePct": 37.84,
+    "automationEnabled": true,
+    "lang": "nb",
+    "displayCurrency": "NOK",
+    "nokToUsd": 0.095,
+    "customCurrency": {
+      "code": "EUR",
+      "rate": 0.086
+    },
+    "assumptions": {
+      "savingsTargetPercent": 25,
+      "growthReturnRate": 7,
+      "houseGrowthRate": 3,
+      "cashGrowthRate": 1,
+      "cryptoGrowthRate": 0
+    },
+    "employerCost": {
+      "config": {
+        "feriepengesatsPct": 12,
+        "payrollTaxPct": 14.1,
+        "overheadAnnual": 50000,
+        "overheadPct": 0
+      },
+      "billing": {
+        "workHoursPerYear": 1950,
+        "utilizationPct": 80,
+        "billableHoursOverride": null,
+        "targetMarginPct": 20,
+        "hoursPerDay": 7.5,
+        "billedHourly": null,
+        "solveFor": "rate"
+      },
+      "salaryOverride": null
+    },
+    "forecastScenarios": {
+      "a": {
+        "raisePct": 3,
+        "savingsPct": 25,
+        "returnPct": 7,
+        "inflationPct": 3,
+        "years": 20,
+        "extraMonthly": 0
+      },
+      "b": {
+        "raisePct": null,
+        "savingsPct": null,
+        "returnPct": null,
+        "inflationPct": null,
+        "years": null,
+        "extraMonthly": null
+      },
+      "compareOn": false
+    }
+  },
+  "saved": {}
+}

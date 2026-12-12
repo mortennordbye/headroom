@@ -1,0 +1,11 @@
+{
+  "id": "rename_bank_account-unknown",
+  "tool": "rename_bank_account",
+  "args": {
+    "key": "nope",
+    "name": "x"
+  },
+  "isError": true,
+  "result": "Error: no bank account with key \"nope\" (see get_bank_status)",
+  "saved": {}
+}

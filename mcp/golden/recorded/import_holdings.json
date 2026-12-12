@@ -1,0 +1,214 @@
+{
+  "id": "import_holdings",
+  "tool": "import_holdings",
+  "args": {
+    "files": [
+      {
+        "fileName": "fondslister_konto-11112222_2026-08-15.csv",
+        "text": "Navn\tValuta\tAntall\tKostpris\t1 dag %\tNAV\tBelåningsverdi\tKjøpsverdi NOK\tVerdi NOK\tAvkast. %\tAvkast. NOK\r\nGlobalt indeksfond\tNOK\t612,4\t209,73\t0,1\t277,01\t0\t128 440,00\t169 640,00\t32,08\t41 200,00\r\nTeknologifond\tNOK\t81,9\t644,57\t−0,4\t857,14\t0\t52 790,00\t70 200,00\t32,98\t17 410,00"
+      },
+      {
+        "fileName": "transactions_konto-11112222.csv",
+        "text": "Id\tBokføringsdag\tPortefølje\tTransaksjonstype\tBeløp\tValuta\r\n1\t2020-01-10\t11112222\tINNSKUDD\t200 000,00\tNOK\r\n2\t2021-03-02\t11112222\tUTTAK INTERNET\t-20 000,00\tNOK"
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "holdings.importedAt",
+        "before": null,
+        "after": "2026-12-12"
+      },
+      {
+        "field": "holdings.accounts",
+        "before": [],
+        "after": [
+          {
+            "id": "11112222",
+            "type": "",
+            "target": "portfolio",
+            "positions": 2,
+            "value": 239840
+          }
+        ]
+      },
+      {
+        "field": "holdings.history",
+        "before": null,
+        "after": {
+          "date": "2026-12-12",
+          "value": 239840,
+          "cost": 181230
+        }
+      },
+      {
+        "field": "holdings.flows",
+        "before": {},
+        "after": {
+          "11112222": {
+            "from": "2020-01-10",
+            "to": "2021-03-02",
+            "rows": 2,
+            "deposits": 200000,
+            "withdrawals": 20000,
+            "dividends": 0,
+            "depositsUnknown": false
+          }
+        }
+      },
+      {
+        "field": "assets.portfolio",
+        "before": 500000,
+        "after": 239840
+      },
+      {
+        "field": "assets.unrealizedGain",
+        "before": 100000,
+        "after": 58610
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 239840,
+        "unrealizedGain": 58610,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    },
+    "holdings": {
+      "before": null,
+      "after": {
+        "accounts": [
+          {
+            "id": "11112222",
+            "type": "",
+            "target": "portfolio",
+            "holdings": [
+              {
+                "name": "Globalt indeksfond",
+                "kind": "fund",
+                "value": 169640,
+                "cost": 128440,
+                "quantity": 612.4,
+                "avgPrice": 209.73,
+                "lastPrice": 277.01,
+                "currency": "NOK"
+              },
+              {
+                "name": "Teknologifond",
+                "kind": "fund",
+                "value": 70200,
+                "cost": 52790,
+                "quantity": 81.9,
+                "avgPrice": 644.57,
+                "lastPrice": 857.14,
+                "currency": "NOK"
+              }
+            ]
+          }
+        ],
+        "history": [
+          {
+            "date": "2026-12-12",
+            "value": 239840,
+            "cost": 181230
+          }
+        ],
+        "provider": "nordnet",
+        "importedAt": "2026-12-12",
+        "applied": {
+          "portfolio": 239840,
+          "unrealizedGain": 58610,
+          "gainByAccount": {
+            "11112222": {
+              "gain": 58610,
+              "at": "2026-12-12"
+            }
+          }
+        },
+        "appliedAt": {
+          "portfolio": "2026-12-12",
+          "unrealizedGain": "2026-12-12"
+        },
+        "flows": {
+          "11112222": {
+            "from": "2020-01-10",
+            "to": "2021-03-02",
+            "rows": [
+              {
+                "d": "2020-01-10",
+                "k": "in",
+                "a": 200000,
+                "key": "2020-01-10|INNSKUDD|200000||"
+              },
+              {
+                "d": "2021-03-02",
+                "k": "out",
+                "a": 20000,
+                "key": "2021-03-02|UTTAK INTERNET|-20000||"
+              }
+            ],
+            "cancelled": [],
+            "asOf": "2026-12-12",
+            "fileFrom": "2020-01-10"
+          }
+        }
+      }
+    }
+  }
+}

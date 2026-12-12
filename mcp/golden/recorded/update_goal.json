@@ -1,0 +1,62 @@
+{
+  "id": "update_goal",
+  "tool": "update_goal",
+  "args": {
+    "id": "g2",
+    "target": 250000,
+    "deadline": null
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "goals[g2].target",
+        "before": 200000,
+        "after": 250000
+      },
+      {
+        "field": "goals[g2].deadline",
+        "before": "2027-06",
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "goals": {
+      "before": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 200000,
+          "source": "manual",
+          "manualCurrent": 120000,
+          "deadline": "2027-06"
+        }
+      ],
+      "after": [
+        {
+          "id": "g1",
+          "name": "Down payment",
+          "target": 600000,
+          "source": "bufferAccount"
+        },
+        {
+          "id": "g2",
+          "name": "Emergency fund",
+          "target": 250000,
+          "source": "manual",
+          "manualCurrent": 120000
+        }
+      ]
+    }
+  }
+}

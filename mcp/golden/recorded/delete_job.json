@@ -1,0 +1,138 @@
+{
+  "id": "delete_job",
+  "tool": "delete_job",
+  "args": {
+    "id": "j1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "jobs[j1]",
+        "before": {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        },
+        "after": null
+      },
+      {
+        "field": "salaries[sal1]",
+        "before": {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        },
+        "after": null
+      },
+      {
+        "field": "bonuses[b1]",
+        "before": {
+          "id": "b1",
+          "date": "2026-03-15",
+          "amount": 30000,
+          "type": "annual",
+          "jobId": "j1",
+          "includeInBudget": false
+        },
+        "after": null
+      },
+      {
+        "field": "overtime[ot1]",
+        "before": {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        },
+        "after": null
+      },
+      {
+        "field": "hoursSnapshots[hs1]",
+        "before": {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "bonuses": {
+      "before": [
+        {
+          "id": "b1",
+          "date": "2026-03-15",
+          "amount": 30000,
+          "type": "annual",
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "after": []
+    },
+    "hoursSnapshots": {
+      "before": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        }
+      ],
+      "after": []
+    },
+    "jobs": {
+      "before": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        }
+      ],
+      "after": []
+    },
+    "overtime": {
+      "before": [
+        {
+          "id": "ot1",
+          "date": "2026-06-01",
+          "hours": 10,
+          "amount": 5000,
+          "jobId": "j1",
+          "includeInBudget": false
+        }
+      ],
+      "after": []
+    },
+    "salaries": {
+      "before": [
+        {
+          "id": "sal1",
+          "jobId": "j1",
+          "effectiveDate": "2020-01",
+          "grossAnnual": 720000,
+          "changeType": "initial"
+        }
+      ],
+      "after": []
+    }
+  }
+}

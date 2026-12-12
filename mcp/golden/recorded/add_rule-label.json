@@ -1,0 +1,49 @@
+{
+  "id": "add_rule-label",
+  "tool": "add_rule",
+  "args": {
+    "type": "label",
+    "match": "VIPPS",
+    "label": "Vipps"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "labelRules[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "match": "VIPPS",
+          "label": "Vipps"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "labelRules": {
+      "before": [
+        {
+          "id": "lr1",
+          "match": "FORE",
+          "label": "Foreningen"
+        }
+      ],
+      "after": [
+        {
+          "id": "lr1",
+          "match": "FORE",
+          "label": "Foreningen"
+        },
+        {
+          "id": "<new-1>",
+          "match": "VIPPS",
+          "label": "Vipps"
+        }
+      ]
+    }
+  }
+}

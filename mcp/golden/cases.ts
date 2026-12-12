@@ -1,0 +1,577 @@
+// The golden cases: at least one call for every tool the MCP server registers,
+// run by golden.integration.test.ts against the same start data each time.
+// What each call returned and saved is kept in recorded/<id>.json, so a
+// refactor of the tools can prove it changed no behaviour.
+//
+// Demo data only: fullFixture() plus made-up companies, a made-up bank
+// connection (seeded by the test) and a few extra transactions. The clock is
+// frozen at GOLDEN_NOW, so "this month" is 2026-12 in every case.
+
+import type { ExportPayload } from '../../src/context/FinanceContext';
+import { sanitizeCompanies, withCompaniesSummary, type CompaniesState } from '../../src/lib/companies';
+import { fullFixture } from '../fixture';
+
+/** The frozen "now" of the test process (12 December 2026, 10:00 in Oslo). */
+export const GOLDEN_NOW = '2026-12-12T09:00:00.000Z';
+
+/** The seeded bank connection (expired consent, so a sync never goes out). */
+export const BANK_CONNECTION_ID = 'a1b2c3d4-demo';
+export const BANK_ACCOUNT_KEY = 'a1b2c3d4:acc-1';
+/** An account that is in the transactions but no longer in a bank connection. */
+export const OLD_ACCOUNT_KEY = 'old00000:acc-9';
+/** Org numbers with a valid check digit that no real company has (they start with 1). */
+export const ORGNR_CACHED = '100000008';
+export const ORGNR_NOT_FOUND = '100000016';
+
+type Args = Record<string, unknown>;
+export interface GoldenCall { tool: string; args: Args }
+export interface GoldenCase {
+  /** Unique; also the recorded file's name. */
+  id: string;
+  tool: string;
+  args: Args;
+  setup?: {
+    /** What the setup does, kept in the recorded file. */
+    note: string;
+    /** Changes the start data before it is saved (one extra revision). */
+    blob?: (b: ExportPayload) => void;
+    /** Tool calls made before the recorded call; each must succeed. */
+    calls?: GoldenCall[];
+  };
+}
+
+const COMPANIES: CompaniesState = {
+  companies: [
+    { id: 'co-hold', name: 'Demo Holding AS', form: 'AS', role: 'holding', equity: 2_000_000, annualResult: 150_000, accountsYear: 2025, taxValue: 1_800_000, yearlyCost: 20_000 },
+    {
+      id: 'co-ops', name: 'Demo Drift AS', form: 'AS', role: 'operating', equity: 900_000, annualResult: 400_000, accountsYear: 2025,
+      taxValue: 850_000, dividend: 300_000, dividendMonth: '2026-06', shielding: 5_000, yearlyCost: 25_000,
+    },
+    { id: 'co-enk', name: 'Demo Konsulent', form: 'ENK', role: 'operating', taxValue: 50_000 },
+  ],
+  others: [{ id: 'oo-1', name: 'Partner Invest AS' }],
+  links: [
+    { owner: 'me', company: 'co-hold', pct: 100 },
+    { owner: 'co-hold', company: 'co-ops', pct: 70 },
+    { owner: 'oo-1', company: 'co-ops', pct: 30 },
+    { owner: 'me', company: 'co-enk', pct: 100 },
+  ],
+  plans: [
+    {
+      id: 'plan-1', name: 'Second holding',
+      companies: [
+        { id: 'co-hold', name: 'Demo Holding AS', form: 'AS', role: 'holding', equity: 2_000_000, taxValue: 1_800_000, yearlyCost: 20_000 },
+        { id: 'co-hold2', name: 'Demo Holding II AS', form: 'AS', role: 'holding', equity: 30_000, taxValue: 30_000, yearlyCost: 15_000 },
+        { id: 'co-ops', name: 'Demo Drift AS', form: 'AS', role: 'operating', equity: 900_000, taxValue: 850_000, dividend: 300_000, dividendMonth: '2026-06' },
+      ],
+      others: [{ id: 'oo-1', name: 'Partner Invest AS' }],
+      links: [
+        { owner: 'me', company: 'co-hold', pct: 100 },
+        { owner: 'me', company: 'co-hold2', pct: 100 },
+        { owner: 'co-hold', company: 'co-ops', pct: 35 },
+        { owner: 'co-hold2', company: 'co-ops', pct: 35 },
+        { owner: 'oo-1', company: 'co-ops', pct: 30 },
+      ],
+    },
+  ],
+};
+
+/** The start data every case begins from (one saved revision). */
+export function startData(): ExportPayload {
+  const b = fullFixture();
+  b.residences = b.residences!.map((r) => (r.id === 'r1' ? { ...r, postalCode: '0570', sizeSqm: 40 } : r));
+  b.dailyTransactions = [
+    ...b.dailyTransactions,
+    { id: 't4', date: '2026-11-20', description: 'Kiosk', amount: 89, category: 'groceries', kind: 'expense', account: OLD_ACCOUNT_KEY },
+    { id: 't5', date: '2026-12-02', description: 'Grocery store', amount: 640, category: 'groceries', kind: 'expense', account: BANK_ACCOUNT_KEY },
+    { id: 't6', date: '2026-12-05', description: 'Taxi to client', amount: 450, category: 'transport', kind: 'expense', segment: 'outlay' },
+    { id: 't7', date: '2026-12-08', description: 'Cinema', amount: 300, category: 'entertainment', kind: 'expense' },
+  ];
+  b.accountLabels = { ...b.accountLabels, [BANK_ACCOUNT_KEY]: 'Brukskonto' };
+  b.companies = structuredClone(COMPANIES);
+  b.assets = withCompaniesSummary(b.assets, sanitizeCompanies(b.companies));
+  return b;
+}
+
+// ── Import payloads (made up) ────────────────────────────────────────────────
+
+const FUND_CSV = [
+  'Navn\tValuta\tAntall\tKostpris\t1 dag %\tNAV\tBelåningsverdi\tKjøpsverdi NOK\tVerdi NOK\tAvkast. %\tAvkast. NOK',
+  'Globalt indeksfond\tNOK\t612,4\t209,73\t0,1\t277,01\t0\t128 440,00\t169 640,00\t32,08\t41 200,00',
+  'Teknologifond\tNOK\t81,9\t644,57\t−0,4\t857,14\t0\t52 790,00\t70 200,00\t32,98\t17 410,00',
+].join('\r\n');
+const FUNDS = { fileName: 'fondslister_konto-11112222_2026-08-15.csv', text: FUND_CSV };
+const HOLDINGS_TX = {
+  fileName: 'transactions_konto-11112222.csv',
+  text: [
+    'Id\tBokføringsdag\tPortefølje\tTransaksjonstype\tBeløp\tValuta',
+    '1\t2020-01-10\t11112222\tINNSKUDD\t200 000,00\tNOK',
+    '2\t2021-03-02\t11112222\tUTTAK INTERNET\t-20 000,00\tNOK',
+  ].join('\r\n'),
+};
+
+const SKATTEETATEN = JSON.stringify({
+  format: 'headroom-skatteetaten',
+  version: 1,
+  fetchedAt: '2026-12-06',
+  months: [
+    { period: '2025-12', employer: 'Firma A', gross: 70000, withheld: 12000, base: 70000, holidayPaid: 0 },
+    { period: '2026-05', employer: 'Firma A', gross: 78000, withheld: 26000, base: 78000, holidayPaid: 0 },
+    { period: '2026-06', employer: 'Firma A', gross: 80000, withheld: 27000, base: 78000, holidayPaid: 2000 },
+  ],
+  assessments: [{ year: 2025, assessedTax: 5000 }],
+  taxCard: { year: 2026, kind: 'prosent', value: '33' },
+  prognosis: { year: 2026, income: 900000, tax: 300000 },
+});
+
+const SALES = [3_800_000, 4_000_000, 4_200_000, 4_400_000].map((soldPrice, i) => ({
+  address: `Testveien 3${'ABCE'[i]}`, postnr: '0570', bra: 40, soldPrice, soldOn: '2026-03-01',
+}));
+const LISTING = { url: 'https://example.com/ad/1', address: 'Annengata 2', postnr: '0570', bra: 60, askingPrice: 5_000_000 };
+
+// ── Setups ───────────────────────────────────────────────────────────────────
+
+const postingDue = { note: 'the savings transfer s1 last posted 2026-11, so this month is due', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-11'; } };
+const catchUpWaiting = { note: 'the savings transfer s1 last posted 2026-09: three months behind, a catch-up question', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-09'; } };
+const gainReviewWaiting = {
+  note: 'a gain review waits for 2026-12 (5000 kr posted into the portfolio)',
+  blob: (b: ExportPayload) => { b.assets.gainReviewMonth = '2026-12'; b.assets.gainReviewAmount = 5000; },
+};
+const oneWrite = { note: 'one write first (set_category_budget transport 1500)', calls: [{ tool: 'set_category_budget', args: { category: 'transport', amount: 1500 } }] };
+const quickSetup = {
+  note: 'quick setup of the company model first',
+  calls: [{
+    tool: 'setup_company_quick',
+    args: { answers: { totalFte: 30, nonBilling: 3, onBench: 2, salaryLow: 650000, salaryHigh: 850000, rateAverage: 1200, rateYou: 1300 }, confirmReplace: true },
+  }],
+};
+const quickSetupEdited = {
+  note: 'quick setup, then a group changed by hand (quick.edited)',
+  calls: [...quickSetup.calls, { tool: 'upsert_company_group', args: { name: 'Hand-made group', kind: 'delivery', count: 1, avgGross: 700000, billablePct: 70, hourlyRate: 1100, realizationPct: 95 } }],
+};
+const manyRows = {
+  note: '21 extra transactions x1..x21',
+  blob: (b: ExportPayload) => {
+    for (let i = 1; i <= 21; i++) {
+      b.dailyTransactions.push({ id: `x${i}`, date: '2026-11-15', description: `Row ${i}`, amount: 10 * i, category: 'other', kind: 'expense' });
+    }
+  },
+};
+const MANY_IDS = Array.from({ length: 21 }, (_, i) => `x${i + 1}`);
+
+// ── The cases ────────────────────────────────────────────────────────────────
+
+const c = (id: string, tool: string, args: Args = {}, setup?: GoldenCase['setup']): GoldenCase => ({ id, tool, args, ...(setup ? { setup } : {}) });
+
+export const CASES: GoldenCase[] = [
+  // Overview, budget, spending
+  c('get_overview', 'get_overview'),
+  c('get_overview-posting-due', 'get_overview', {}, postingDue),
+  c('get_budget_summary', 'get_budget_summary'),
+  c('get_budget_summary-past-month', 'get_budget_summary', { month: '2026-06' }),
+  c('get_spending_analysis', 'get_spending_analysis'),
+  c('get_pending_questions', 'get_pending_questions'),
+  c('get_pending_questions-catch-up', 'get_pending_questions', {}, catchUpWaiting),
+  c('get_pending_questions-gain-review', 'get_pending_questions', {}, gainReviewWaiting),
+  c('get_recommendations', 'get_recommendations'),
+  c('get_savings_and_goals', 'get_savings_and_goals'),
+  c('get_debt_analysis', 'get_debt_analysis'),
+  c('get_debt_analysis-snowball-extra', 'get_debt_analysis', { extraMonthly: 2000, strategy: 'snowball' }),
+  c('get_year_review', 'get_year_review'),
+  c('get_year_review-2025', 'get_year_review', { year: 2025 }),
+
+  // Scenarios
+  c('what_if-prepay-defaults', 'what_if', { mode: 'prepay_vs_invest', extraMonthly: 3000 }),
+  c('what_if-prepay-levers', 'what_if', { mode: 'prepay_vs_invest', extraMonthly: 3000, years: 10, investReturnPct: 6 }),
+  c('what_if-extra-debt', 'what_if', { mode: 'extra_debt_payment', extraMonthly: 1000, debtId: 'd2' }),
+  c('what_if-extra-debt-no-id', 'what_if', { mode: 'extra_debt_payment', extraMonthly: 1000 }),
+  c('what_if-extra-debt-unknown', 'what_if', { mode: 'extra_debt_payment', extraMonthly: 1000, debtId: 'nope' }),
+
+  // Income
+  c('get_salary_and_tax', 'get_salary_and_tax'),
+  c('get_salary_and_tax-month', 'get_salary_and_tax', { month: '2026-06' }),
+  c('list_payslips', 'list_payslips'),
+  c('get_salary_history', 'get_salary_history'),
+  c('get_salary_history-year', 'get_salary_history', { year: 2026 }),
+  c('get_pension', 'get_pension'),
+  c('get_forecast', 'get_forecast'),
+  c('get_forecast-levers', 'get_forecast', { years: 10, raisePct: 2, savingsPct: 30, returnPct: 5, inflationPct: 2.5 }),
+  c('get_forecast-cpi', 'get_forecast', { years: 5 }, {
+    note: 'no saved inflation lever, so the latest CPI change (seeded cache) is used',
+    blob: (b) => { b.forecastAssumptions!.a.inflationPct = null; },
+  }),
+
+  // Housing
+  c('get_mortgage', 'get_mortgage'),
+  c('get_mortgage-first-buyer', 'get_mortgage', {}, { note: 'housing mode first_buyer (planned loan)', blob: (b) => { b.housingMode = 'first_buyer'; } }),
+  c('get_housing', 'get_housing'),
+  c('get_residences_and_scenarios', 'get_residences_and_scenarios'),
+
+  // Employer cost and company model
+  c('get_employer_cost', 'get_employer_cost'),
+  c('get_company_model', 'get_company_model'),
+  c('get_company_model-after-quick', 'get_company_model', {}, quickSetup),
+  c('simulate_company-levers', 'simulate_company', { levers: { utilizationPp: 5, ratePct: 2 } }),
+  c('simulate_company-patches', 'simulate_company', {
+    groups: [
+      { id: 'cg3', remove: true },
+      { id: 'cg2', count: 5 },
+      { name: 'Juniors', kind: 'delivery', count: 4, avgGross: 600000, billablePct: 80, hourlyRate: 1000, realizationPct: 95 },
+    ],
+    costs: [{ id: 'cc2', amount: 30000 }, { label: 'Travel', amount: 200000, per: 'company' }],
+    resale: { cost: 1000000, markupPct: 10 },
+  }),
+  c('simulate_company-unknown-group', 'simulate_company', { groups: [{ id: 'nope', count: 1 }] }),
+
+  // Assets, transactions, history, settings, raw
+  c('get_assets_and_debts', 'get_assets_and_debts'),
+  c('get_asset_projection', 'get_asset_projection'),
+  c('get_asset_projection-5y', 'get_asset_projection', { years: 5 }),
+  c('query_transactions', 'query_transactions'),
+  c('query_transactions-filters', 'query_transactions', { from: '2026-06', to: '2026-06', category: 'groceries' }),
+  c('query_transactions-text-limit', 'query_transactions', { text: 'grocery', limit: 1 }),
+  c('query_transactions-all-rows', 'query_transactions', { excludeTransfers: false, kind: 'expense', minAmount: 100, maxAmount: 3000 }),
+  c('list_transaction_templates', 'list_transaction_templates'),
+  c('list_history', 'list_history', {}, oneWrite),
+  c('get_history_revision', 'get_history_revision', { rev: 1 }),
+  c('get_history_revision-missing', 'get_history_revision', { rev: 999 }),
+  c('get_settings', 'get_settings'),
+  c('get_raw_data', 'get_raw_data'),
+
+  // Holdings
+  c('get_holdings', 'get_holdings'),
+  c('get_holdings-after-import', 'get_holdings', {}, { note: 'a Nordnet import first', calls: [{ tool: 'import_holdings', args: { files: [FUNDS, HOLDINGS_TX] } }] }),
+  c('import_holdings-dry-run', 'import_holdings', { files: [FUNDS], dryRun: true }),
+  c('import_holdings', 'import_holdings', { files: [FUNDS, HOLDINGS_TX] }),
+  c('import_holdings-targets', 'import_holdings', { files: [FUNDS], targets: { 11112222: 'ips' } }),
+  c('import_holdings-refused-posting-due', 'import_holdings', { files: [FUNDS] }, postingDue),
+  c('import_holdings-other-format', 'import_holdings', { files: [{ fileName: 'export_konto-1.csv', text: 'Dato;Beløp\n2026-01-01;5' }] }),
+
+  // Skatteetaten
+  c('import_skatteetaten-dry-run', 'import_skatteetaten', { text: SKATTEETATEN, dryRun: true }),
+  c('import_skatteetaten', 'import_skatteetaten', { text: SKATTEETATEN }),
+  c('import_skatteetaten-not-export', 'import_skatteetaten', { text: '{"format":"other"}' }),
+
+  // Owned companies and plans
+  c('get_owned_companies', 'get_owned_companies'),
+  c('get_owned_companies-plan', 'get_owned_companies', { planId: 'plan-1' }),
+  c('get_owned_companies-unknown-plan', 'get_owned_companies', { planId: 'nope' }),
+  c('get_company_dividends', 'get_company_dividends'),
+  c('get_company_dividends-plan', 'get_company_dividends', { year: 2026, planId: 'plan-1' }),
+  c('get_company_dividends-2027', 'get_company_dividends', { year: 2027 }),
+  c('get_company_plans', 'get_company_plans'),
+  c('get_company_plans-2027', 'get_company_plans', { year: 2027 }),
+  c('upsert_owned_company-create', 'upsert_owned_company', { name: 'Demo Eiendom AS', form: 'AS', role: 'property', taxValue: 500000, equity: 600000, ownedByMePct: 100 }),
+  c('upsert_owned_company-update', 'upsert_owned_company', { id: 'co-ops', dividend: 400000, dividendMonth: '2026-12', equity: null }),
+  c('upsert_owned_company-plan', 'upsert_owned_company', { name: 'Plan Eiendom AS', role: 'property', planId: 'plan-1' }),
+  c('upsert_owned_company-bad-orgnr', 'upsert_owned_company', { id: 'co-hold', orgnr: '123456780' }),
+  c('upsert_owned_company-unknown', 'upsert_owned_company', { id: 'nope', name: 'Nobody AS' }),
+  c('delete_owned_company', 'delete_owned_company', { id: 'co-enk' }),
+  c('delete_owned_company-plan', 'delete_owned_company', { id: 'co-hold2', planId: 'plan-1' }),
+  c('delete_owned_company-unknown', 'delete_owned_company', { id: 'nope' }),
+  c('upsert_company_owner-create', 'upsert_company_owner', { name: 'Demo Partner' }),
+  c('upsert_company_owner-rename', 'upsert_company_owner', { id: 'oo-1', name: 'Partner Holding AS' }),
+  c('delete_company_owner', 'delete_company_owner', { id: 'oo-1' }),
+  c('delete_company_owner-unknown', 'delete_company_owner', { id: 'nope' }),
+  c('set_company_ownership', 'set_company_ownership', { owner: 'me', company: 'co-ops', pct: 10 }),
+  c('set_company_ownership-plan', 'set_company_ownership', { owner: 'oo-1', company: 'co-hold2', pct: 20, planId: 'plan-1' }),
+  c('set_company_ownership-loop', 'set_company_ownership', { owner: 'co-ops', company: 'co-hold', pct: 50 }),
+  c('set_company_ownership-enk-owner', 'set_company_ownership', { owner: 'co-enk', company: 'co-ops', pct: 5 }),
+  c('remove_company_ownership', 'remove_company_ownership', { owner: 'oo-1', company: 'co-ops' }),
+  c('remove_company_ownership-missing', 'remove_company_ownership', { owner: 'me', company: 'co-ops' }),
+  c('upsert_company_plan-create', 'upsert_company_plan', { name: 'Alternative' }),
+  c('upsert_company_plan-rename', 'upsert_company_plan', { id: 'plan-1', name: 'Renamed plan' }),
+  c('delete_company_plan', 'delete_company_plan', { id: 'plan-1' }),
+  c('delete_company_plan-unknown', 'delete_company_plan', { id: 'nope' }),
+
+  // Monthly work
+  c('run_monthly_work-dry-run', 'run_monthly_work', { dryRun: true }),
+  c('run_monthly_work', 'run_monthly_work'),
+  c('run_monthly_work-due-dry-run', 'run_monthly_work', { dryRun: true }, postingDue),
+  c('run_monthly_work-due', 'run_monthly_work', {}, postingDue),
+  c('run_monthly_work-catch-up', 'run_monthly_work', {}, catchUpWaiting),
+  c('answer_catch_up-rule-all', 'answer_catch_up', { ruleId: 's1', choice: 'all' }, catchUpWaiting),
+  c('answer_catch_up-every-one', 'answer_catch_up', { all: true, choice: 'one' }, catchUpWaiting),
+  c('answer_catch_up-none-waiting', 'answer_catch_up', { ruleId: 's1', choice: 'all' }),
+  c('resolve_gain_review', 'resolve_gain_review', { unrealizedGain: 120000, portfolio: 520000 }, gainReviewWaiting),
+  c('resolve_gain_review-skip', 'resolve_gain_review', { skip: true }, gainReviewWaiting),
+  c('resolve_gain_review-none-waiting', 'resolve_gain_review', { skip: true }),
+  c('create_plan_transfers', 'create_plan_transfers'),
+  c('create_plan_transfers-again', 'create_plan_transfers', {}, { note: 'the plan rows already have transfers', calls: [{ tool: 'create_plan_transfers', args: {} }] }),
+  c('sync_plan_amounts', 'sync_plan_amounts', {}, {
+    note: 'transfers made from the plan, then the plan changed to 50/50',
+    calls: [
+      { tool: 'create_plan_transfers', args: {} },
+      { tool: 'update_savings_allocation', args: { id: 'a1', percent: 50 } },
+      { tool: 'update_savings_allocation', args: { id: 'a2', percent: 50 } },
+    ],
+  }),
+  c('sync_plan_amounts-nothing', 'sync_plan_amounts'),
+
+  // Budget writes
+  c('set_category_budget', 'set_category_budget', { category: 'transport', amount: 1500 }),
+  c('set_category_budget-clear', 'set_category_budget', { category: 'dining', amount: 0 }),
+  c('set_category_budget-unchanged', 'set_category_budget', { category: 'groceries', amount: 6000 }),
+  c('add_fixed_expense', 'add_fixed_expense', { name: 'Gym', amount: 500, type: 'subscription', category: 'health' }),
+  c('add_fixed_expense-debt', 'add_fixed_expense', { name: 'Card payoff', amount: 1000, destinationKind: 'debt', debtId: 'd2' }),
+  c('add_fixed_expense-mortgage', 'add_fixed_expense', { name: 'Extra mortgage', amount: 2000, destinationKind: 'mortgage', mortgagePaymentScope: 'whole' }),
+  c('update_fixed_expense', 'update_fixed_expense', { id: 'f2', amount: 199, match: 'STREAMCO' }),
+  c('update_fixed_expense-rollover', 'update_fixed_expense', { id: 'f4', rollover: true }),
+  c('update_fixed_expense-unknown', 'update_fixed_expense', { id: 'nope', amount: 1 }),
+  c('delete_fixed_expense', 'delete_fixed_expense', { id: 'f3' }),
+  c('delete_fixed_expense-unknown', 'delete_fixed_expense', { id: 'nope' }),
+  c('set_monthly_income', 'set_monthly_income', { month: '2026-12', amount: 62000 }),
+  c('set_monthly_income-clear', 'set_monthly_income', { month: '2026-05', clear: true }),
+
+  // Transactions
+  c('add_transaction', 'add_transaction', { date: '2026-12-10', description: 'Bookshop', amount: 299, category: 'shopping' }),
+  c('add_transaction-income', 'add_transaction', { date: '2026-12-11', description: 'Refund', amount: 500, kind: 'income' }),
+  c('add_transaction-outlay', 'add_transaction', { date: '2026-12-11', description: 'Hotel for client', amount: 1800, category: 'travel', segment: 'outlay' }),
+  c('update_transaction', 'update_transaction', { id: 't2', amount: 2100, category: 'groceries' }),
+  c('update_transaction-segment', 'update_transaction', { id: 't1', segment: 'oneOff' }),
+  c('update_transaction-unknown', 'update_transaction', { id: 'nope', amount: 1 }),
+  c('delete_transaction', 'delete_transaction', { id: 't3' }),
+  c('delete_transaction-unknown', 'delete_transaction', { id: 'nope' }),
+  c('set_transactions_category', 'set_transactions_category', { ids: ['t1', 't3'], category: 'dining' }),
+  c('set_transactions_category-clear', 'set_transactions_category', { ids: ['t2'], category: null }),
+  c('set_transactions_category-unknown', 'set_transactions_category', { ids: ['nope'], category: 'dining' }),
+  c('delete_transactions', 'delete_transactions', { ids: ['t1', 't2'] }),
+  c('delete_transactions-over-20-no-confirm', 'delete_transactions', { ids: MANY_IDS }, manyRows),
+  c('delete_transactions-over-20-confirm', 'delete_transactions', { ids: MANY_IDS, confirm: true }, manyRows),
+  c('mark_outlays_refunded', 'mark_outlays_refunded', { ids: ['t6'] }),
+  c('mark_outlays_refunded-month', 'mark_outlays_refunded', { ids: ['t6'], month: '2026-11' }),
+  c('mark_outlays_refunded-clear', 'mark_outlays_refunded', { ids: ['t6'], clear: true }, { note: 't6 marked refunded first', calls: [{ tool: 'mark_outlays_refunded', args: { ids: ['t6'] } }] }),
+  c('mark_outlays_refunded-not-outlay', 'mark_outlays_refunded', { ids: ['t1'] }),
+  c('add_rule-category', 'add_rule', { type: 'category', match: 'KIWI', category: 'groceries' }),
+  c('add_rule-label', 'add_rule', { type: 'label', match: 'VIPPS', label: 'Vipps' }),
+  c('add_rule-transfer', 'add_rule', { type: 'transfer', match: 'Sparekonto' }),
+  c('add_rule-outlay', 'add_rule', { type: 'outlay', match: 'Taxi' }),
+  c('add_rule-category-missing', 'add_rule', { type: 'category', match: 'KIWI' }),
+  c('delete_rule-category', 'delete_rule', { type: 'category', id: 'cr1' }),
+  c('delete_rule-label', 'delete_rule', { type: 'label', id: 'lr1' }),
+  c('delete_rule-transfer', 'delete_rule', { type: 'transfer', id: 'tr1' }),
+  c('delete_rule-unknown', 'delete_rule', { type: 'outlay', id: 'nope' }),
+  c('add_transaction_template', 'add_transaction_template', { description: 'Lunch', amount: 120, category: 'dining' }),
+  c('update_transaction_template', 'update_transaction_template', { id: 'rt1', amount: 50, category: null }),
+  c('update_transaction_template-unknown', 'update_transaction_template', { id: 'nope', amount: 1 }),
+  c('delete_transaction_template', 'delete_transaction_template', { id: 'rt1' }),
+
+  // Savings
+  c('add_goal', 'add_goal', { name: 'Holiday', target: 40000, source: 'manual', manualCurrent: 5000, deadline: '2027-07', notes: 'Summer trip' }),
+  c('add_goal-savings-account', 'add_goal', { name: 'Account goal', target: 100000, source: 'savingsAccount', savingsAccountId: 's1' }),
+  c('add_goal-unknown-account', 'add_goal', { name: 'Bad goal', target: 1000, source: 'savingsAccount', savingsAccountId: 'nope' }),
+  c('update_goal', 'update_goal', { id: 'g2', target: 250000, deadline: null }),
+  c('update_goal-source', 'update_goal', { id: 'g2', source: 'bufferAccount' }),
+  c('update_goal-unknown', 'update_goal', { id: 'nope', target: 1 }),
+  c('delete_goal', 'delete_goal', { id: 'g1' }),
+  c('delete_goal-unknown', 'delete_goal', { id: 'nope' }),
+  c('add_savings_transfer', 'add_savings_transfer', { name: 'BSU', destinationKind: 'bsu', mode: 'amount', amount: 2000 }),
+  c('add_savings_transfer-percent', 'add_savings_transfer', { name: 'Funds', destinationKind: 'portfolio', mode: 'percent', percent: 10 }),
+  c('add_savings_transfer-buffer-target', 'add_savings_transfer', { name: 'Buffer builder', destinationKind: 'bufferAccount', mode: 'amount', amount: 1000, bufferTargetAmount: 150000 }),
+  c('update_savings_transfer', 'update_savings_transfer', { id: 's1', amount: 2500 }),
+  c('update_savings_transfer-paused', 'update_savings_transfer', { id: 's1', paused: true }),
+  c('update_savings_transfer-posting-due', 'update_savings_transfer', { id: 's1', amount: 2500 }, postingDue),
+  c('delete_savings_transfer', 'delete_savings_transfer', { id: 's1' }),
+  c('set_savings_month_override', 'set_savings_month_override', { month: '2027-01', amount: 500 }),
+  c('set_savings_month_override-clear', 'set_savings_month_override', { month: '2099-01', amount: null }),
+  c('add_savings_allocation', 'add_savings_allocation', { destinationKind: 'debt', debtId: 'd1', mode: 'amount', amount: 1000 }),
+  c('add_savings_allocation-revolving-debt', 'add_savings_allocation', { destinationKind: 'debt', debtId: 'd2', mode: 'amount', amount: 1000 }),
+  c('add_savings_allocation-over', 'add_savings_allocation', { destinationKind: 'bsu', mode: 'percent', percent: 10 }),
+  c('update_savings_allocation', 'update_savings_allocation', { id: 'a1', percent: 50 }),
+  c('update_savings_allocation-unknown', 'update_savings_allocation', { id: 'nope', percent: 5 }),
+  c('delete_savings_allocation', 'delete_savings_allocation', { id: 'a2' }),
+  c('upsert_savings_account-create', 'upsert_savings_account', { name: 'Holiday account', balance: 15000 }),
+  c('upsert_savings_account-update', 'upsert_savings_account', { id: 's1', balance: 85000 }),
+  c('upsert_savings_account-unknown', 'upsert_savings_account', { id: 'nope', balance: 1 }),
+  c('delete_savings_account', 'delete_savings_account', { id: 's1' }),
+  c('set_buffer_earmarks', 'set_buffer_earmarks', { earmarks: [{ label: 'Car repair', amount: 20000, until: '2027-03' }, { id: 'em-keep', label: 'Dentist', amount: 5000 }] }),
+  c('set_buffer_earmarks-clear', 'set_buffer_earmarks', { earmarks: [] }),
+  c('update_asset', 'update_asset', { portfolio: 520000, unrealizedGain: 110000, bufferAccount: 125000 }),
+  c('update_asset-house', 'update_asset', { houseValue: 4100000, houseDebt: 2480000, bsu: 32000, crypto: 45000 }),
+  c('update_asset-posting-due', 'update_asset', { bufferAccount: 125000 }, postingDue),
+  c('set_history_month', 'set_history_month', { month: '2026-10', portfolio: 480000, houseValue: 4000000, houseDebt: 2520000 }),
+  c('set_history_month-details', 'set_history_month', {
+    month: '2026-06', otpBalance: 255000, savingsAccounts: [{ id: 's1', balance: 79000 }],
+    assumptions: { savingsTargetPercent: 20, growthReturnRate: 6, houseGrowthRate: 2 },
+  }),
+  c('set_history_month-unknown-debt', 'set_history_month', { month: '2026-06', debts: [{ id: 'd2', balance: 41000 }] }),
+  c('set_history_month-current-month', 'set_history_month', { month: '2026-12', portfolio: 1 }),
+  c('delete_history_month', 'delete_history_month', { month: '2026-06' }),
+  c('delete_history_month-net-worth-only', 'delete_history_month', { month: '2026-04' }),
+  c('delete_history_month-unknown', 'delete_history_month', { month: '2020-01' }),
+  c('delete_history_month-recorded-by-app', 'delete_history_month', { month: '2026-05' }, {
+    note: 'a snapshot for 2026-05 that the app recorded (source auto)',
+    blob: (b) => { b.balanceSnapshots!['2026-05'] = { ...structuredClone(b.balanceSnapshots!['2026-06']), source: 'auto' }; },
+  }),
+  c('clear_history', 'clear_history'),
+
+  // Debts
+  c('upsert_debt-create', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }),
+  c('upsert_debt-update', 'upsert_debt', { id: 'd1', balance: 195000, interestFreeUntil: null }),
+  c('upsert_debt-card', 'upsert_debt', { id: 'd2', rateUnknown: true, creditLimit: 50000 }),
+  c('upsert_debt-unknown', 'upsert_debt', { id: 'nope', balance: 1 }),
+  c('delete_debt', 'delete_debt', { id: 'd1' }),
+  c('delete_debt-unknown', 'delete_debt', { id: 'nope' }),
+
+  // Jobs, salaries, bonuses, overtime, hours
+  c('add_job', 'add_job', { employer: 'Demo Consulting AS', role: 'Senior', startDate: '2027-01', initialSalary: 800000, endPreviousJobs: true }),
+  c('add_job-minimal', 'add_job', { employer: 'Side gig', startDate: '2026-09' }),
+  c('update_job', 'update_job', { id: 'j1', role: 'Lead engineer', onCallAnnual: 12000 }),
+  c('update_job-end', 'update_job', { id: 'j1', endDate: '2026-12' }),
+  c('update_job-unknown', 'update_job', { id: 'nope', role: 'x' }),
+  c('delete_job', 'delete_job', { id: 'j1' }),
+  c('add_salary', 'add_salary', { jobId: 'j1', effectiveDate: '2026-07', grossAnnual: 760000, changeType: 'raise', notes: 'Annual raise' }),
+  c('add_salary-unknown-job', 'add_salary', { jobId: 'nope', effectiveDate: '2026-07', grossAnnual: 760000, changeType: 'raise' }),
+  c('update_salary', 'update_salary', { id: 'sal1', grossAnnual: 730000 }),
+  c('update_salary-unknown', 'update_salary', { id: 'nope', grossAnnual: 1 }),
+  c('delete_salary', 'delete_salary', { id: 'sal1' }),
+  c('add_bonus', 'add_bonus', { date: '2026-12-15', amount: 20000, type: 'performance', jobId: 'j1', includeInBudget: true }),
+  c('update_bonus', 'update_bonus', { id: 'b1', amount: 35000, includeInBudget: true }),
+  c('update_bonus-unknown', 'update_bonus', { id: 'nope', amount: 1 }),
+  c('delete_bonus', 'delete_bonus', { id: 'b1' }),
+  c('add_overtime', 'add_overtime', { date: '2026-12-03', hours: 5, amount: 2500, jobId: 'j1' }),
+  c('update_overtime', 'update_overtime', { id: 'ot1', hours: 12, amount: 6000 }),
+  c('delete_overtime', 'delete_overtime', { id: 'ot1' }),
+  c('add_hours_snapshot', 'add_hours_snapshot', { periodMonth: '2026-12', actualHoursPerWeek: 42, jobId: 'j1' }),
+  c('update_hours_snapshot', 'update_hours_snapshot', { id: 'hs1', actualHoursPerWeek: 38 }),
+  c('delete_hours_snapshot', 'delete_hours_snapshot', { id: 'hs1' }),
+  c('delete_hours_snapshot-unknown', 'delete_hours_snapshot', { id: 'nope' }),
+
+  // Payslips, tax card, payday
+  c('set_payslip', 'set_payslip', { month: '2026-11', net: 53000, gross: 79000, tax: 26000, base: 78000, holidayPay: 0 }),
+  c('set_payslip-net-only', 'set_payslip', { month: '2026-06', net: 52500 }),
+  c('set_payslip-reimbursement', 'set_payslip', { month: '2026-12', net: 53000, reimbursements: [{ ref: '17', amount: 450 }] }),
+  c('delete_payslip', 'delete_payslip', { month: '2026-06' }),
+  c('delete_payslip-unknown', 'delete_payslip', { month: '2020-01' }),
+  c('set_tax_card-table', 'set_tax_card', { kind: 'table', table: '8100', period: 'month', year: 2026 }),
+  c('set_tax_card-percent', 'set_tax_card', { kind: 'percent', pct: 35 }),
+  c('set_tax_card-none', 'set_tax_card', { kind: 'none' }),
+  c('set_tax_card-table-missing', 'set_tax_card', { kind: 'table' }),
+  c('set_payday', 'set_payday', { day: 20 }),
+  c('set_payday-last-day', 'set_payday', { day: 0 }),
+
+  // Pension
+  c('update_pension', 'update_pension', { otpBalance: 260000, ipsAnnualContribution: 12000, pkbBalance: 12000 }),
+  c('update_pension-ips-over-limit', 'update_pension', { ipsAnnualContribution: 25000 }),
+  c('update_pension-defaults', 'update_pension', { restoreAssumptionDefaults: true }),
+  c('update_pension-auto-post', 'update_pension', { otpAutoPost: true, otpJobId: 'j1' }),
+
+  // Mortgage and housing writes
+  c('update_loan', 'update_loan', { rente: 5.2, kjoepesum: 4200000, gyldigTil: '2027-03' }),
+  c('update_current_mortgage', 'update_current_mortgage', { rente: 5.4, balance: 2450000, balanceAsOf: '2026-12' }),
+  c('update_current_mortgage-term', 'update_current_mortgage', { termYears: 20, termMonths: 6, accountLabel: 'Huslån' }),
+  c('set_housing_mode-transitioning', 'set_housing_mode', { mode: 'transitioning' }),
+  c('set_housing_mode-first-buyer', 'set_housing_mode', { mode: 'first_buyer' }),
+  c('update_transition', 'update_transition', { agentFeePercent: 2, bridgeMonths: 4, nextHomeOwnershipPct: 50 }),
+  c('set_capacity_overrides', 'set_capacity_overrides', { arslonn: 800000, gjeld: null, egenkapital: 900000 }),
+  c('set_bsu_used', 'set_bsu_used', { used: true }),
+  c('set_co_owners', 'set_co_owners', { coOwners: [{ name: 'Partner', ownershipPct: 50, debtSharePct: 40, since: '2020-01' }] }),
+  c('set_co_owners-none', 'set_co_owners', { coOwners: [] }),
+  c('update_borrowing_check', 'update_borrowing_check', { bonusAnnual: 30000, includeBonus: true, rentFactorPct: 80 }),
+  c('update_borrowing_check-overrides', 'update_borrowing_check', { baseSalaryOverride: 800000, creditFramesOverride: 0, liquidOverride: null }),
+  c('add_residence', 'add_residence', {
+    address: 'Testveien 5', propertyType: 'borettslag', dwellingType: 'leilighet', rooms: 3, sizeSqm: 70, postalCode: '0570',
+    purchasePrice: 4500000, jointDebtShare: 300000, moveInDate: '2027-02',
+  }),
+  c('update_residence', 'update_residence', { id: 'r1', sizeSqm: 42, notes: 'Measured again' }),
+  c('update_residence-moved-out', 'update_residence', { id: 'r1', moveOutDate: '2026-11', salePrice: 4100000 }),
+  c('update_residence-unknown', 'update_residence', { id: 'nope', rooms: 1 }),
+  c('delete_residence', 'delete_residence', { id: 'r1' }),
+  c('add_second_home_scenario-defaults', 'add_second_home_scenario', {}),
+  c('add_second_home_scenario-brrr', 'add_second_home_scenario', { name: 'BRRR test', strategy: 'brrr', mortgageRatePct: 5.5, renovationCost: 300000, afterRepairValue: 3600000 }),
+  c('update_second_home_scenario', 'update_second_home_scenario', { id: 'sh1', monthlyRent: 16000, committed: false }),
+  c('update_second_home_scenario-unknown', 'update_second_home_scenario', { id: 'nope', monthlyRent: 1 }),
+  c('delete_second_home_scenario', 'delete_second_home_scenario', { id: 'sh1' }),
+
+  // Company model writes
+  c('upsert_company_group-create', 'upsert_company_group', { name: 'Juniors', kind: 'delivery', count: 5, avgGross: 600000, billablePct: 80, hourlyRate: 1000, realizationPct: 95 }),
+  c('upsert_company_group-update', 'upsert_company_group', { id: 'cg2', count: 4 }),
+  c('upsert_company_group-unknown', 'upsert_company_group', { id: 'nope', count: 1 }),
+  c('delete_company_group', 'delete_company_group', { id: 'cg3' }),
+  c('delete_company_group-self', 'delete_company_group', { id: 'cg1' }),
+  c('upsert_company_cost_line-create', 'upsert_company_cost_line', { label: 'Travel', amount: 200000, per: 'company' }),
+  c('upsert_company_cost_line-update', 'upsert_company_cost_line', { id: 'cc1', amount: 1600000 }),
+  c('delete_company_cost_line', 'delete_company_cost_line', { id: 'cc2' }),
+  c('delete_company_cost_line-unknown', 'delete_company_cost_line', { id: 'nope' }),
+  c('update_company_settings', 'update_company_settings', { hours: { sickPct: 5 }, bonus: { poolPct: 10 }, targetMarginPct: 15 }),
+  c('update_company_settings-mode', 'update_company_settings', { mode: 'simple', selfGroupId: 'cg2' }),
+  c('update_company_settings-apply-levers', 'update_company_settings', { applyLevers: true }),
+  c('update_company_settings-extras', 'update_company_settings', {
+    self: { billablePct: 90, hourlyRate: 1400 }, market: { styrk: '2511' }, leave: { count: 1, fullPay: true },
+    resale: { cost: 500000, markupPct: 12 }, owners: [{ name: 'Partner Invest AS', pct: 100, kind: 'company' }], salaryTarget: { gross: 900000 },
+  }),
+  c('setup_company_quick-model-by-hand', 'setup_company_quick', { answers: { totalFte: 30 } }),
+  c('setup_company_quick', 'setup_company_quick', {
+    answers: { totalFte: 30, nonBilling: 3, onBench: 2, salaryLow: 650000, salaryHigh: 850000, rateAverage: 1200, rateYou: 1300 },
+    uncertain: ['salary'], dontKnow: ['realizationPct'], confirmReplace: true,
+  }),
+  c('setup_company_quick-again', 'setup_company_quick', { answers: { rateYou: 1400, officeMode: 'rent', annualRent: 1200000 } }, quickSetup),
+  c('setup_company_quick-edited-refused', 'setup_company_quick', { answers: { totalFte: 32 } }, quickSetupEdited),
+  c('setup_company_quick-edited-confirm', 'setup_company_quick', { answers: { totalFte: 32 }, confirmReplace: true }, quickSetupEdited),
+  c('calibrate_company_from_accounts-orgnr', 'calibrate_company_from_accounts', { orgnr: ORGNR_CACHED }, quickSetup),
+  c('calibrate_company_from_accounts-stored', 'calibrate_company_from_accounts', {}, {
+    note: 'quick setup, then a calibration that stored the accounts',
+    calls: [...quickSetup.calls, { tool: 'calibrate_company_from_accounts', args: { orgnr: ORGNR_CACHED } }],
+  }),
+  c('calibrate_company_from_accounts-no-accounts', 'calibrate_company_from_accounts', {}, quickSetup),
+  c('calibrate_company_from_accounts-no-quick', 'calibrate_company_from_accounts', { orgnr: ORGNR_CACHED }),
+  c('calibrate_company_from_accounts-bad-orgnr', 'calibrate_company_from_accounts', { orgnr: '123456780' }),
+  c('calibrate_company_from_accounts-not-found', 'calibrate_company_from_accounts', { orgnr: ORGNR_NOT_FOUND }, quickSetup),
+  c('update_employer_cost', 'update_employer_cost', { overheadAnnual: 60000, utilizationPct: 75, solveFor: 'margin', billedHourly: 1300 }),
+  c('update_employer_cost-defaults', 'update_employer_cost', { restoreDefaults: true }),
+
+  // Settings
+  c('update_assumptions', 'update_assumptions', { growthReturnRate: 6, houseGrowthRate: 2.5, savingsTargetPercent: 20 }),
+  c('update_assumptions-defaults', 'update_assumptions', { restoreDefaults: true }),
+  c('update_settings', 'update_settings', { lang: 'en', displayCurrency: 'USD', nokToUsd: 0.1 }),
+  c('update_settings-generic', 'update_settings', { region: 'generic', customTaxRatePct: 30 }),
+  c('update_settings-automation-off', 'update_settings', { automationEnabled: false }),
+  c('update_settings-custom-currency', 'update_settings', { customCurrency: { code: 'sek', rate: 1.02 } }),
+  c('update_settings-posting-due', 'update_settings', { automationEnabled: false }, postingDue),
+  c('update_forecast_scenarios', 'update_forecast_scenarios', { a: { raisePct: 2.5, extraMonthly: 1000 }, b: { returnPct: 5 }, compareOn: true }),
+  c('update_forecast_scenarios-clear', 'update_forecast_scenarios', { a: { raisePct: null } }),
+  c('set_profile', 'set_profile', { name: 'Sam Demo', birthDate: '1988-02-01', riskProfile: 'high', incomeStability: 'variable' }),
+  c('set_profile-clear', 'set_profile', { riskProfile: null, incomeStability: null }),
+  c('set_ai_context', 'set_ai_context', { text: 'Demo context: saving for a cabin.' }),
+  c('set_ai_context-empty', 'set_ai_context', { text: '' }),
+
+  // Bank (a seeded connection whose consent has run out)
+  c('get_bank_status', 'get_bank_status'),
+  c('get_bank_status-items', 'get_bank_status', { includeItems: true }),
+  c('set_bank_auto_sync-on', 'set_bank_auto_sync', { enabled: true }),
+  c('set_bank_auto_sync-off', 'set_bank_auto_sync', { enabled: false }),
+  c('sync_bank-consent-expired', 'sync_bank'),
+  c('rename_bank_account', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: 'Daily account' }),
+  c('rename_bank_account-clear', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: '' }),
+  c('rename_bank_account-old-account', 'rename_bank_account', { key: OLD_ACCOUNT_KEY, name: 'Old card' }),
+  c('rename_bank_account-unknown', 'rename_bank_account', { key: 'nope', name: 'x' }),
+  c('disconnect_bank', 'disconnect_bank', { id: BANK_CONNECTION_ID, confirm: true }),
+  c('disconnect_bank-unknown', 'disconnect_bank', { id: 'nope', confirm: true }),
+  c('disconnect_bank-no-confirm', 'disconnect_bank', { id: BANK_CONNECTION_ID }),
+  c('remove_account_data', 'remove_account_data', { key: OLD_ACCOUNT_KEY, confirm: true }),
+  c('remove_account_data-connected', 'remove_account_data', { key: BANK_ACCOUNT_KEY, confirm: true }),
+  c('remove_account_data-unknown', 'remove_account_data', { key: 'nope', confirm: true }),
+
+  // History: undo and restore
+  c('undo_change', 'undo_change', { rev: 2 }, oneWrite),
+  c('undo_change-conflict', 'undo_change', { rev: 2 }, {
+    note: 'transport budget set twice, then the first write undone',
+    calls: [...oneWrite.calls, { tool: 'set_category_budget', args: { category: 'transport', amount: 1800 } }],
+  }),
+  c('undo_change-missing', 'undo_change', { rev: 999 }),
+  c('restore_revision', 'restore_revision', { rev: 1 }, oneWrite),
+  c('restore_revision-missing', 'restore_revision', { rev: 999 }),
+
+  // Market data (turned on in the start data's server)
+  c('get_home_valuation-ssb', 'get_home_valuation'),
+  c('get_home_valuation-comparables', 'get_home_valuation', {}, { note: 'four sold homes nearby imported first', calls: [{ tool: 'import_sales', args: { sales: SALES } }] }),
+  c('get_home_valuation-no-size', 'get_home_valuation', {}, { note: 'the current home has no size', blob: (b) => { delete b.residences![0].sizeSqm; } }),
+  c('import_sales', 'import_sales', { sales: SALES }),
+  c('import_sales-duplicates', 'import_sales', { sales: SALES }, { note: 'the same sales imported first', calls: [{ tool: 'import_sales', args: { sales: SALES } }] }),
+  c('import_listings', 'import_listings', { listings: [LISTING], seenOn: '2026-09-28' }),
+  c('import_listings-price-change', 'import_listings', { listings: [{ ...LISTING, askingPrice: 4_800_000 }], seenOn: '2026-10-25' }, {
+    note: 'the listing imported first at 5 000 000',
+    calls: [{ tool: 'import_listings', args: { listings: [LISTING], seenOn: '2026-09-28' } }],
+  }),
+  c('import_listings-unknown-field', 'import_listings', { listings: [{ url: 'https://example.com/ad/2', description: 'Lys og fin' }], seenOn: '2026-09-28' }),
+];

@@ -1,0 +1,50 @@
+{
+  "id": "import_listings-price-change",
+  "tool": "import_listings",
+  "args": {
+    "listings": [
+      {
+        "url": "https://example.com/ad/1",
+        "address": "Annengata 2",
+        "postnr": "0570",
+        "bra": 60,
+        "askingPrice": 4800000
+      }
+    ],
+    "seenOn": "2026-10-25"
+  },
+  "setup": {
+    "note": "the listing imported first at 5 000 000",
+    "calls": [
+      {
+        "tool": "import_listings",
+        "args": {
+          "listings": [
+            {
+              "url": "https://example.com/ad/1",
+              "address": "Annengata 2",
+              "postnr": "0570",
+              "bra": 60,
+              "askingPrice": 5000000
+            }
+          ],
+          "seenOn": "2026-09-28"
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "added": 0,
+    "updated": 1,
+    "priceChanges": [
+      {
+        "url": "https://example.com/ad/1",
+        "from": 5000000,
+        "to": 4800000
+      }
+    ],
+    "seenOn": "2026-10-25"
+  },
+  "saved": {}
+}

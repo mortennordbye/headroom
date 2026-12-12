@@ -1,0 +1,8 @@
+{
+  "id": "sync_plan_amounts-nothing",
+  "tool": "sync_plan_amounts",
+  "args": {},
+  "isError": true,
+  "result": "Error: the plan's transfers already match the plan; nothing to sync",
+  "saved": {}
+}

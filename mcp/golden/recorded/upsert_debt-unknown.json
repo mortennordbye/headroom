@@ -1,0 +1,11 @@
+{
+  "id": "upsert_debt-unknown",
+  "tool": "upsert_debt",
+  "args": {
+    "id": "nope",
+    "balance": 1
+  },
+  "isError": true,
+  "result": "Error: no debt with id \"nope\"",
+  "saved": {}
+}

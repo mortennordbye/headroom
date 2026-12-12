@@ -1,0 +1,97 @@
+{
+  "id": "set_profile",
+  "tool": "set_profile",
+  "args": {
+    "name": "Sam Demo",
+    "birthDate": "1988-02-01",
+    "riskProfile": "high",
+    "incomeStability": "variable"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "profile.name",
+        "before": "Alex Doe",
+        "after": "Sam Demo"
+      },
+      {
+        "field": "profile.birthDate",
+        "before": "1990-05-01",
+        "after": "1988-02-01"
+      },
+      {
+        "field": "profile.riskProfile",
+        "after": "high"
+      },
+      {
+        "field": "profile.incomeStability",
+        "after": "variable"
+      },
+      {
+        "field": "pension.birthYear",
+        "before": 1990,
+        "after": 1988
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "pension": {
+      "before": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {}
+      },
+      "after": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1988,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {}
+      }
+    },
+    "profile": {
+      "before": {
+        "name": "Alex Doe",
+        "birthDate": "1990-05-01"
+      },
+      "after": {
+        "name": "Sam Demo",
+        "birthDate": "1988-02-01",
+        "riskProfile": "high",
+        "incomeStability": "variable"
+      }
+    }
+  }
+}

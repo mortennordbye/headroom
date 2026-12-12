@@ -1,0 +1,11 @@
+{
+  "id": "update_second_home_scenario-unknown",
+  "tool": "update_second_home_scenario",
+  "args": {
+    "id": "nope",
+    "monthlyRent": 1
+  },
+  "isError": true,
+  "result": "Error: no second-home scenario with id \"nope\"",
+  "saved": {}
+}

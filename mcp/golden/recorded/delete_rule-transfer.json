@@ -1,0 +1,35 @@
+{
+  "id": "delete_rule-transfer",
+  "tool": "delete_rule",
+  "args": {
+    "type": "transfer",
+    "id": "tr1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "transferRules[tr1]",
+        "before": {
+          "id": "tr1",
+          "match": "Overføring egen konto"
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "transferRules": {
+      "before": [
+        {
+          "id": "tr1",
+          "match": "Overføring egen konto"
+        }
+      ],
+      "after": []
+    }
+  }
+}

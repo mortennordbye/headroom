@@ -1,0 +1,69 @@
+{
+  "id": "add_job-minimal",
+  "tool": "add_job",
+  "args": {
+    "employer": "Side gig",
+    "startDate": "2026-09"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "jobs[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "startDate": "2026-09",
+          "endDate": null,
+          "employer": "Side gig",
+          "role": "",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": null
+        }
+      },
+      {
+        "field": "jobs[j1].endDate",
+        "before": null,
+        "after": "2026-08"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "jobs": {
+      "before": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        }
+      ],
+      "after": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": "2026-08",
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0
+        },
+        {
+          "id": "<new-1>",
+          "startDate": "2026-09",
+          "endDate": null,
+          "employer": "Side gig",
+          "role": "",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": null
+        }
+      ]
+    }
+  }
+}

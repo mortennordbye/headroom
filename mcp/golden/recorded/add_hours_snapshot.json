@@ -1,0 +1,53 @@
+{
+  "id": "add_hours_snapshot",
+  "tool": "add_hours_snapshot",
+  "args": {
+    "periodMonth": "2026-12",
+    "actualHoursPerWeek": 42,
+    "jobId": "j1"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "hoursSnapshots[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "periodMonth": "2026-12",
+          "actualHoursPerWeek": 42,
+          "jobId": "j1"
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "hoursSnapshots": {
+      "before": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        }
+      ],
+      "after": [
+        {
+          "id": "hs1",
+          "periodMonth": "2026-06",
+          "actualHoursPerWeek": 40,
+          "jobId": "j1"
+        },
+        {
+          "id": "<new-1>",
+          "periodMonth": "2026-12",
+          "actualHoursPerWeek": 42,
+          "jobId": "j1"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,383 @@
+{
+  "id": "upsert_owned_company-create",
+  "tool": "upsert_owned_company",
+  "args": {
+    "name": "Demo Eiendom AS",
+    "form": "AS",
+    "role": "property",
+    "taxValue": 500000,
+    "equity": 600000,
+    "ownedByMePct": 100
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "companies.companies[<new-1>]",
+        "after": {
+          "id": "<new-1>",
+          "name": "Demo Eiendom AS",
+          "form": "AS",
+          "role": "property",
+          "equity": 600000,
+          "taxValue": 500000
+        }
+      },
+      {
+        "field": "assets.companies",
+        "before": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        },
+        "after": {
+          "value": 2600000,
+          "wealthShares": 2300000,
+          "wealthOther": 50000
+        }
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2600000,
+          "wealthShares": 2300000,
+          "wealthOther": 50000
+        }
+      }
+    },
+    "companies": {
+      "before": {
+        "companies": [
+          {
+            "id": "co-hold",
+            "name": "Demo Holding AS",
+            "form": "AS",
+            "role": "holding",
+            "equity": 2000000,
+            "annualResult": 150000,
+            "accountsYear": 2025,
+            "taxValue": 1800000,
+            "yearlyCost": 20000
+          },
+          {
+            "id": "co-ops",
+            "name": "Demo Drift AS",
+            "form": "AS",
+            "role": "operating",
+            "equity": 900000,
+            "annualResult": 400000,
+            "accountsYear": 2025,
+            "taxValue": 850000,
+            "dividend": 300000,
+            "dividendMonth": "2026-06",
+            "shielding": 5000,
+            "yearlyCost": 25000
+          },
+          {
+            "id": "co-enk",
+            "name": "Demo Konsulent",
+            "form": "ENK",
+            "role": "operating",
+            "taxValue": 50000
+          }
+        ],
+        "others": [
+          {
+            "id": "oo-1",
+            "name": "Partner Invest AS"
+          }
+        ],
+        "links": [
+          {
+            "owner": "me",
+            "company": "co-hold",
+            "pct": 100
+          },
+          {
+            "owner": "co-hold",
+            "company": "co-ops",
+            "pct": 70
+          },
+          {
+            "owner": "oo-1",
+            "company": "co-ops",
+            "pct": 30
+          },
+          {
+            "owner": "me",
+            "company": "co-enk",
+            "pct": 100
+          }
+        ],
+        "plans": [
+          {
+            "id": "plan-1",
+            "name": "Second holding",
+            "companies": [
+              {
+                "id": "co-hold",
+                "name": "Demo Holding AS",
+                "form": "AS",
+                "role": "holding",
+                "equity": 2000000,
+                "taxValue": 1800000,
+                "yearlyCost": 20000
+              },
+              {
+                "id": "co-hold2",
+                "name": "Demo Holding II AS",
+                "form": "AS",
+                "role": "holding",
+                "equity": 30000,
+                "taxValue": 30000,
+                "yearlyCost": 15000
+              },
+              {
+                "id": "co-ops",
+                "name": "Demo Drift AS",
+                "form": "AS",
+                "role": "operating",
+                "equity": 900000,
+                "taxValue": 850000,
+                "dividend": 300000,
+                "dividendMonth": "2026-06"
+              }
+            ],
+            "others": [
+              {
+                "id": "oo-1",
+                "name": "Partner Invest AS"
+              }
+            ],
+            "links": [
+              {
+                "owner": "me",
+                "company": "co-hold",
+                "pct": 100
+              },
+              {
+                "owner": "me",
+                "company": "co-hold2",
+                "pct": 100
+              },
+              {
+                "owner": "co-hold",
+                "company": "co-ops",
+                "pct": 35
+              },
+              {
+                "owner": "co-hold2",
+                "company": "co-ops",
+                "pct": 35
+              },
+              {
+                "owner": "oo-1",
+                "company": "co-ops",
+                "pct": 30
+              }
+            ]
+          }
+        ]
+      },
+      "after": {
+        "companies": [
+          {
+            "id": "co-hold",
+            "name": "Demo Holding AS",
+            "form": "AS",
+            "role": "holding",
+            "equity": 2000000,
+            "annualResult": 150000,
+            "accountsYear": 2025,
+            "taxValue": 1800000,
+            "yearlyCost": 20000
+          },
+          {
+            "id": "co-ops",
+            "name": "Demo Drift AS",
+            "form": "AS",
+            "role": "operating",
+            "equity": 900000,
+            "annualResult": 400000,
+            "accountsYear": 2025,
+            "taxValue": 850000,
+            "yearlyCost": 25000,
+            "dividend": 300000,
+            "dividendMonth": "2026-06",
+            "shielding": 5000
+          },
+          {
+            "id": "co-enk",
+            "name": "Demo Konsulent",
+            "form": "ENK",
+            "role": "operating",
+            "taxValue": 50000
+          },
+          {
+            "id": "<new-1>",
+            "name": "Demo Eiendom AS",
+            "form": "AS",
+            "role": "property",
+            "equity": 600000,
+            "taxValue": 500000
+          }
+        ],
+        "others": [
+          {
+            "id": "oo-1",
+            "name": "Partner Invest AS"
+          }
+        ],
+        "links": [
+          {
+            "owner": "me",
+            "company": "co-hold",
+            "pct": 100
+          },
+          {
+            "owner": "co-hold",
+            "company": "co-ops",
+            "pct": 70
+          },
+          {
+            "owner": "oo-1",
+            "company": "co-ops",
+            "pct": 30
+          },
+          {
+            "owner": "me",
+            "company": "co-enk",
+            "pct": 100
+          },
+          {
+            "owner": "me",
+            "company": "<new-1>",
+            "pct": 100
+          }
+        ],
+        "plans": [
+          {
+            "id": "plan-1",
+            "name": "Second holding",
+            "companies": [
+              {
+                "id": "co-hold",
+                "name": "Demo Holding AS",
+                "form": "AS",
+                "role": "holding",
+                "equity": 2000000,
+                "taxValue": 1800000,
+                "yearlyCost": 20000
+              },
+              {
+                "id": "co-hold2",
+                "name": "Demo Holding II AS",
+                "form": "AS",
+                "role": "holding",
+                "equity": 30000,
+                "taxValue": 30000,
+                "yearlyCost": 15000
+              },
+              {
+                "id": "co-ops",
+                "name": "Demo Drift AS",
+                "form": "AS",
+                "role": "operating",
+                "equity": 900000,
+                "taxValue": 850000,
+                "dividend": 300000,
+                "dividendMonth": "2026-06"
+              }
+            ],
+            "others": [
+              {
+                "id": "oo-1",
+                "name": "Partner Invest AS"
+              }
+            ],
+            "links": [
+              {
+                "owner": "me",
+                "company": "co-hold",
+                "pct": 100
+              },
+              {
+                "owner": "me",
+                "company": "co-hold2",
+                "pct": 100
+              },
+              {
+                "owner": "co-hold",
+                "company": "co-ops",
+                "pct": 35
+              },
+              {
+                "owner": "co-hold2",
+                "company": "co-ops",
+                "pct": 35
+              },
+              {
+                "owner": "oo-1",
+                "company": "co-ops",
+                "pct": 30
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

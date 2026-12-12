@@ -1,0 +1,40 @@
+{
+  "id": "delete_payslip",
+  "tool": "delete_payslip",
+  "args": {
+    "month": "2026-06"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "payslips.2026-06",
+        "before": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "payslips": {
+      "before": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        }
+      },
+      "after": {}
+    }
+  }
+}

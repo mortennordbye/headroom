@@ -1,0 +1,47 @@
+{
+  "id": "update_settings-custom-currency",
+  "tool": "update_settings",
+  "args": {
+    "customCurrency": {
+      "code": "sek",
+      "rate": 1.02
+    }
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "customCurrencyCode",
+        "before": "EUR",
+        "after": "SEK"
+      },
+      {
+        "field": "customCurrencyRate",
+        "before": 0.086,
+        "after": 1.02
+      },
+      {
+        "field": "displayCurrency",
+        "before": "NOK",
+        "after": "custom"
+      }
+    ],
+    "undo": "undo_change with rev <rev+1>"
+  },
+  "saved": {
+    "customCurrencyCode": {
+      "before": "EUR",
+      "after": "SEK"
+    },
+    "customCurrencyRate": {
+      "before": 0.086,
+      "after": 1.02
+    },
+    "displayCurrency": {
+      "before": "NOK",
+      "after": "custom"
+    }
+  }
+}
