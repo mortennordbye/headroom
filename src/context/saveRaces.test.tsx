@@ -661,4 +661,27 @@ describe('merge on 409', () => {
     expect(server.blob.savingsTargetPercent).toBe(35);
     expect(latest!.dailyTransactions.map((t) => t.id)).not.toContain('eb-30');
   });
+
+  it('bank rows deleted on both sides stay deleted: both tombstones are kept', async () => {
+    const withRows = [...(server.blob.dailyTransactions as DailyTransaction[]), row(40), row(41)];
+    remoteWrite({ dailyTransactions: withRows });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await settle();
+    await settle(); // the auto-categorized rows are saved
+    expect(latest!.dailyTransactions.map((t) => t.id)).toContain('eb-41');
+    posts = [];
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions.filter((t) => t.id !== 'eb-40')));
+    remoteWrite({
+      dailyTransactions: (server.blob.dailyTransactions as DailyTransaction[]).filter((t) => t.id !== 'eb-41'),
+      deletedBankIds: [...((server.blob.deletedBankIds as string[] | undefined) ?? []), 'eb-41'],
+    });
+    await settle();
+    await settle();
+    expect(posts[0].status).toBe(409);
+    expect(server.blob.deletedBankIds).toEqual(expect.arrayContaining(['eb-40', 'eb-41']));
+    const ids = (server.blob.dailyTransactions as DailyTransaction[]).map((t) => t.id);
+    expect(ids).not.toContain('eb-40');
+    expect(ids).not.toContain('eb-41');
+    expect(latest!.dataMerged).toEqual({ conflicts: [] });
+  });
 });

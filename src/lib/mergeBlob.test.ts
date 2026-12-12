@@ -147,6 +147,31 @@ describe('mergeBlob: whole values', () => {
   });
 });
 
+describe('mergeBlob: persisted sets', () => {
+  it('merges deletedBankIds as a set: both sides\' new tombstones stay', () => {
+    expect(merge({ deletedBankIds: ['eb-0'] }, { deletedBankIds: ['eb-0', 'eb-1'] }, { deletedBankIds: ['eb-0', 'eb-2'] }))
+      .toEqual({ merged: { deletedBankIds: ['eb-0', 'eb-2', 'eb-1'] }, conflicts: [] });
+  });
+
+  it('applies removes from each side and adds from each side', () => {
+    const base = { hiddenNavItems: ['/a', '/b', '/c'] };
+    const mine = { hiddenNavItems: ['/a', '/c', '/m'] }; // removed /b, added /m
+    const server = { hiddenNavItems: ['/b', '/c', '/s'] }; // removed /a, added /s
+    expect(merge(base, mine, server)).toEqual({ merged: { hiddenNavItems: ['/c', '/s', '/m'] }, conflicts: [] });
+  });
+
+  it('merges the dismissed suggestion lists as sets, with a missing base as empty', () => {
+    expect(merge({}, { dismissedLinkSuggestions: ['x'] }, { dismissedLinkSuggestions: ['y', 'x'] }).merged)
+      .toEqual({ dismissedLinkSuggestions: ['y', 'x'] });
+    expect(merge({ dismissedRecurringSuggestions: [] }, { dismissedRecurringSuggestions: ['m'] }, { dismissedRecurringSuggestions: ['s'] }).merged)
+      .toEqual({ dismissedRecurringSuggestions: ['s', 'm'] });
+  });
+
+  it('a list of strings not known as a set stays one value', () => {
+    expect(merge({ other: ['a'] }, { other: ['a', 'm'] }, { other: ['a', 's'] }).conflicts).toEqual(['other']);
+  });
+});
+
 describe('mergeBlob: safety', () => {
   it('does not change its inputs', () => {
     const base = { a: 1, o: { x: 1 }, l: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] };

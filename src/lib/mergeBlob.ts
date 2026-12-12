@@ -5,8 +5,17 @@
 // changed to the same value → that value; both changed differently → the
 // server's value wins and the top-level key is reported as a conflict.
 // Plain objects merge per key. Lists of records with a unique `id` merge per
-// record, and inside a record per field. Any other value is one whole value.
+// record, and inside a record per field. The persisted lists that are sets
+// (SET_KEYS) merge as sets. Any other value is one whole value.
 import { stableStringify } from './stableStringify';
+
+/**
+ * Persisted lists of ids or keys whose order means nothing: each side's adds
+ * and removes apply. A tab's bank-row tombstone (deletedBankIds) must survive a
+ * merge, or the next sync brings the deleted row back. The other persisted
+ * lists of strings or numbers: none (the four below are all the top-level ones).
+ */
+export const SET_KEYS: readonly string[] = ['deletedBankIds', 'hiddenNavItems', 'dismissedLinkSuggestions', 'dismissedRecurringSuggestions'];
 
 // A key or record that is not there (deleted, or never added).
 const ABSENT = Symbol('absent');
@@ -54,6 +63,19 @@ function mergeRecords(base: Map<Id, Record<string, unknown>>, mine: Map<Id, Reco
   return out;
 }
 
+type Item = string | number;
+const isItemList = (v: unknown): v is Item[] =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
+
+/** Three-way set merge: the server's items in its order, less those I removed, then the ones I added. */
+function mergeSet(base: unknown, mine: unknown, server: unknown): Item[] | null {
+  const [b, m, s] = [base, mine, server].map((v) => (v === ABSENT ? [] : v));
+  if (!isItemList(b) || !isItemList(m) || !isItemList(s)) return null;
+  const inBase = new Set(b);
+  const inMine = new Set(m);
+  return [...new Set([...s.filter((x) => !inBase.has(x) || inMine.has(x)), ...m.filter((x) => !inBase.has(x))])];
+}
+
 function mergeValue(base: unknown, mine: unknown, server: unknown, conflict: () => void): unknown {
   if (same(mine, base)) return server;
   if (same(server, base)) return mine;
@@ -83,7 +105,9 @@ export function mergeBlob<T extends object>(base: T, mine: T, server: T): { merg
   const conflicts: (keyof T & string)[] = [];
   const merged: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(s), ...Object.keys(m)])) {
-    const v = mergeValue(read(b, key), read(m, key), read(s, key), () => {
+    const [vb, vm, vs] = [read(b, key), read(m, key), read(s, key)];
+    const set = SET_KEYS.includes(key) && !same(vm, vb) && !same(vs, vb) ? mergeSet(vb, vm, vs) : null;
+    const v = set ?? mergeValue(vb, vm, vs, () => {
       if (!conflicts.includes(key as keyof T & string)) conflicts.push(key as keyof T & string);
     });
     if (v !== ABSENT) merged[key] = v;
