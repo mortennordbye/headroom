@@ -27,6 +27,7 @@ import RouteFallback from './RouteFallback';
 import { NAV_ITEMS, NAV_GROUPS, MORE_ROUTES, ALWAYS_VISIBLE_NAV, groupForPath, navKeyForPath, navIconForPath } from './navItems';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { dateFnsLocale } from '../i18n/locale';
+import { reloadApp } from '../lib/appReload';
 
 // Pages whose data is scoped to the selected month get the interactive month picker.
 const MONTH_SCOPED_ROUTES = ['/', '/budget'];
@@ -404,7 +405,7 @@ const Layout: React.FC = () => {
           >
             <span>{t.dataLoadError}</span>
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => { void reloadApp(); }}
               className="shrink-0 px-3 h-8 rounded-[6px] text-[12px] font-semibold"
               style={{ background: 'var(--negative)', color: 'var(--bg-page)' }}
             >

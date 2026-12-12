@@ -84,6 +84,8 @@ import {
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
+import { IS_DESKTOP } from '../lib/platform';
+import { registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
 
 // --- Types ---
 
@@ -945,7 +947,7 @@ interface FinanceDataContextType {
   setDailyTransactions: (val: DailyTransaction[]) => void;
   accountLabels: Record<string, string>;
   setAccountLabel: (accountKey: string, name: string) => void;
-  applyBankSync: (txs: DailyTransaction[], rev?: number) => void;
+  applyBankSync: (txs: DailyTransaction[], rev?: number, prevRev?: number) => Promise<void>;
   categoryRules: CategoryRule[];
   addCategoryRule: (match: string, category: CategoryKey) => void;
   removeCategoryRule: (id: string) => void;
@@ -1394,6 +1396,20 @@ const FinanceDerivedContext = createContext<FinanceDerivedContextType | undefine
 
 // How often a visible window checks the server's data rev (see refetchIfNewer).
 const REV_CHECK_MS = 5 * 60_000;
+// The browser's cap on a keepalive request body (fetch spec: 64 KiB in flight).
+const KEEPALIVE_MAX_BYTES = 64 * 1024;
+// A save with no answer by then counts as failed (banner + retry), so a request
+// stalled by sleep or a network change can't hold up every later save. A big
+// body gets more time per MiB, so a slow upload is not cut off.
+const SAVE_TIMEOUT_MS = 30_000;
+const SAVE_TIMEOUT_PER_MIB_MS = 20_000;
+// Most unanswered save ids a save names in X-After-Save (the server takes as many).
+const MAX_UNANSWERED = 20;
+
+/** A random id for X-Save-Id. getRandomValues also works over plain http on a LAN. */
+function newSaveId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Language>('nb');
@@ -1501,6 +1517,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [transferHintDismissed, setTransferHintDismissed] = useState(false);
   const [automationEnabled, setAutomationEnabled] = useState(true);
   const [demoMode, setDemoMode] = useState(false);
+  // demoMode for async code that outlives a render (a save response, a bank
+  // sync): set together with setDemoMode, so it is current at once.
+  const demoModeRef = useRef(false);
   // Public demo instance (server DEMO_MODE, read at boot from /api/config). Demo
   // mode is then permanent: there is no real data to restore and every write is
   // refused server-side, so the exit affordances are hidden rather than shown
@@ -1540,7 +1559,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // keeps the state just before it as its own restore point.
   const saveSourceRef = useRef<'ui' | 'import'>('ui');
   // Stable-stringified content the server is known to hold (set on load, on
-  // adopting a newer version, and after each successful save). doSave skips the
+  // adopting a newer version, and after each successful save). The autosave skips the
   // POST when the built payload matches it, so merely opening the app doesn't
   // bump the rev and trigger 409s in other open clients (3.2) — while load-time
   // migrations/sanitize fixes still differ and therefore still self-persist.
@@ -1717,6 +1736,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         .catch(() => null);
       if (cancelled || !cfg?.demoMode) return false;
       setDemoLocked(true);
+      demoModeRef.current = true;
       setDemoMode(true);
       applyPayload(getDemoData(), false);
       setDataReady(true);
@@ -1791,14 +1811,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const r = await fetch('/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
       });
-      if (r.ok) { window.location.reload(); return true; }
+      if (r.ok) { void reloadApp(); return true; }
       return false;
     } catch { return false; }
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
+    // Save pending edits while the session still allows it.
+    await settleSavesBeforeReload();
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
-    window.location.reload();
+    void reloadApp();
   }, []);
 
   const setAuthConfig = useCallback(async (enabled: boolean, password?: string): Promise<{ ok: boolean; error?: string }> => {
@@ -1939,130 +1961,242 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     void loadPolicyRate(false);
   }, [region, loadPolicyRate]);
 
-  // Auto-save plumbing. The save is debounced (a slider drag or paging the month
-  // picker would otherwise fire dozens of full-state POSTs), in-flight requests
-  // are aborted so a slow save can't land after a newer one (last-write-wins with
-  // a stale payload), failures surface a banner + retry with backoff, and pending
-  // changes are flushed on tab hide/close so nothing is silently lost.
+  // Auto-save: one small queue, and every path goes through it.
+  // - payloadRef holds the newest payload (the effect below sets it on change).
+  // - inFlight is the one request whose answer counts. A request goes out only
+  //   when the newest payload differs from what is in flight, else from the
+  //   server's copy (lastSyncedRef), so the same content is never sent twice.
+  //   While a save is unanswered there is always something to send: it may have
+  //   committed, so even a payload equal to lastSyncedRef (an undone edit) goes.
+  // - pumpSave sends the newest payload when nothing is in flight. It runs on the
+  //   debounce, on the backoff retry, and after each success, so an edit made
+  //   during a save goes out next, on the rev that save returned. No abort: an
+  //   aborted save may still commit, and the next one would get a 409.
+  // - flushSave (tab hidden, page hide or close) sends the newest payload at once,
+  //   also while a save is in flight: waiting would lose it at teardown. The save
+  //   it replaces is then unanswered: its answer is ignored, the newer one decides.
+  // - unanswered lists the saves sent since the last answer that we never got an
+  //   answer for (timed out, network failed, replaced by a flush). Any of them may
+  //   have committed, so each save names them in X-After-Save, and the server
+  //   accepts it when one of them is the only write since this tab's rev. A
+  //   success or a 409 (the server's verdict on that list) clears it.
+  // - Each request carries the source it was tagged with (an import must stay its
+  //   own restore point). Sending takes the tag; a save that does not land gives
+  //   an import tag back for the retry.
+  // Each request times out (SAVE_TIMEOUT_MS) into the failure banner and a backoff
+  // retry, and goes as keepalive (it outlives the page) when the body fits.
+  type SentSave = { id: string; payload: ExportPayload; stable: string; source: 'ui' | 'import'; keepalive: boolean; done: Promise<void> };
   const payloadRef = useRef<ExportPayload | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveAbort = useRef<AbortController | null>(null);
-  const saveDirty = useRef(false);
+  const inFlight = useRef<SentSave | null>(null);
+  const unanswered = useRef<string[]>([]);
+  // Bytes of keepalive bodies in flight: the browser allows 64 KiB in all.
+  const keepaliveBytes = useRef(0);
   const saveRetries = useRef(0);
-  // Lets the backoff retry re-invoke the latest doSave without the callback
-  // referencing itself before it's declared.
-  const doSaveRef = useRef<() => void>(() => {});
+  // Lets a save's answer and the backoff timer call the latest pumpSave.
+  const pumpSaveRef = useRef<() => void>(() => {});
+  // Set while applyBankSync waits to apply a sync result: no save goes out until
+  // the rows and rev are in, or it would be a 409 on the rev the sync wrote.
+  // flushSave skips (the apply sends right after) and settleSaves waits for it.
+  const syncWait = useRef<Promise<void> | null>(null);
 
-  const doSave = useCallback(async () => {
+  const failSave = useCallback(() => {
+    setSaveFailed(true);
+    // Exponential backoff, capped at 30s.
+    saveRetries.current += 1;
+    const delay = Math.min(30_000, 1_000 * 2 ** (saveRetries.current - 1));
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => { pumpSaveRef.current(); }, delay);
+  }, []);
+
+  const sendSave = useCallback((payload: ExportPayload, stable: string): Promise<void> => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
-    const payload = payloadRef.current;
-    if (!payload) return;
-    // No-op save: state churn (load, adopt, snapshot effects) re-triggers the
-    // autosave path with content the server already has — skip the network.
-    const stable = stableStringify(payload);
-    if (stable === lastSyncedRef.current) {
-      saveDirty.current = false;
-      saveRetries.current = 0;
-      saveSourceRef.current = 'ui'; // nothing to attribute: don't tag the next edit
-      return;
-    }
-    // Supersede any in-flight save so it can't complete after this one.
-    saveAbort.current?.abort();
-    const ctrl = new AbortController();
-    saveAbort.current = ctrl;
-    try {
-      const res = await fetch('/api/data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Data-Rev': String(revRef.current), 'X-Headroom-Source': saveSourceRef.current },
-        body: JSON.stringify(payload),
-        signal: ctrl.signal,
-      });
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json).length;
+    const keepalive = keepaliveBytes.current + bytes <= KEEPALIVE_MAX_BYTES;
+    const id = newSaveId();
+    // This request takes the pending tag, and keeps an import tag of the save it replaces.
+    const source = inFlight.current?.source === 'import' ? 'import' : saveSourceRef.current;
+    saveSourceRef.current = 'ui';
+    const giveBackSource = () => { if (source === 'import') saveSourceRef.current = 'import'; };
+    if (inFlight.current) unanswered.current = [...unanswered.current, inFlight.current.id].slice(-MAX_UNANSWERED);
+    const after = unanswered.current;
+    const done = (async () => {
+      const timeout = new AbortController();
+      const timer = setTimeout(() => timeout.abort(), SAVE_TIMEOUT_MS + (bytes / 1_048_576) * SAVE_TIMEOUT_PER_MIB_MS);
+      if (keepalive) keepaliveBytes.current += bytes;
+      let res: Response | null;
+      let conflict: { current?: Partial<ExportPayload>; currentRev?: number } | null = null;
+      try {
+        res = await fetch('/api/data', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json', 'X-Data-Rev': String(revRef.current), 'X-Headroom-Source': source,
+            'X-Save-Id': id, ...(after.length ? { 'X-After-Save': after.join(',') } : {}),
+          },
+          body: json,
+          keepalive,
+          signal: timeout.signal,
+        });
+        if (res.status === 409) conflict = await res.json().catch(() => null);
+      } catch {
+        res = null;
+      } finally {
+        clearTimeout(timer);
+        if (keepalive) keepaliveBytes.current -= bytes;
+      }
+      // Replaced by a newer save (flush): that one's answer decides.
+      if (inFlight.current?.id !== id) return;
+      inFlight.current = null;
+      if (!res) {
+        // No answer (timeout, network): it may still have committed.
+        unanswered.current = [...unanswered.current, id].slice(-MAX_UNANSWERED);
+        giveBackSource();
+        failSave();
+        return;
+      }
+      if (res.status === 401) {
+        // Session expired mid-use. Keep the pending changes and gate the app;
+        // a re-login + reload replays them.
+        giveBackSource();
+        setAuthRequired(true);
+        return;
+      }
       if (res.status === 409) {
+        unanswered.current = [];
         // A newer write landed (another tab/device or the bank cron). Adopt the
-        // server's version rather than clobber it, and warn the user.
-        const body = await res.json().catch(() => null);
-        if (body && body.current) {
-          revRef.current = Number(body.currentRev ?? revRef.current);
-          lastSyncedRef.current = stableStringify(body.current);
-          applyPayload(body.current, true);
-          saveDirty.current = false;
+        // server's version rather than clobber it, and warn the user. Not while
+        // demo data is on screen: that would replace it, and the rev adopted here
+        // would later let the older demo snapshot save over the newer data. Demo
+        // exit applies the snapshot with the old rev, so that save gets this 409.
+        if (conflict?.current && !demoModeRef.current) {
+          // As in pullIfNewer: no queued save may send the dropped edit on the new rev.
+          if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+          revRef.current = Number(conflict.currentRev ?? revRef.current);
+          lastSyncedRef.current = stableStringify(conflict.current);
+          applyPayload(conflict.current, true);
           saveRetries.current = 0;
           setSaveFailed(false);
           setDataReloaded(true);
         }
         return;
       }
-      if (res.status === 401) {
-        // Session expired mid-use. Keep the pending changes (don't clear
-        // saveDirty) and gate the app; a re-login + reload replays them.
-        setAuthRequired(true);
-        return;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) { giveBackSource(); failSave(); return; }
+      unanswered.current = [];
       revRef.current = Number(res.headers.get('X-Data-Rev') ?? revRef.current + 1);
-      saveSourceRef.current = 'ui';
       lastSyncedRef.current = stable;
-      saveDirty.current = false;
       saveRetries.current = 0;
       setSaveFailed(false);
       // A real change persisted — flash the "saved" tick briefly.
       setJustSaved(true);
       if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current);
       savedFlashTimer.current = setTimeout(() => setJustSaved(false), 1800);
-    } catch {
-      if (ctrl.signal.aborted) return; // replaced by a newer save — not a failure
-      setSaveFailed(true);
-      // Exponential backoff, capped at 30s. saveDirty stays true.
-      saveRetries.current += 1;
-      const delay = Math.min(30_000, 1_000 * 2 ** (saveRetries.current - 1));
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => { doSaveRef.current(); }, delay);
+      // An edit made while this save was out goes now.
+      pumpSaveRef.current();
+    })();
+    inFlight.current = { id, payload, stable, source, keepalive, done };
+    return done;
+  }, [applyPayload, failSave]);
+
+  const pumpSave = useCallback(() => {
+    if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+    // A save in flight calls pumpSave again when it succeeds; a sync result
+    // being applied does when it is in.
+    if (inFlight.current || syncWait.current) return;
+    const payload = payloadRef.current;
+    if (!payload) return;
+    // No-op save: state churn (load, adopt, snapshot effects) re-triggers the
+    // autosave path with content the server already has — skip the network.
+    // Not while a save is unanswered (see above).
+    const stable = stableStringify(payload);
+    if (stable === lastSyncedRef.current && unanswered.current.length === 0) {
+      saveRetries.current = 0;
+      saveSourceRef.current = 'ui'; // nothing to attribute: don't tag the next edit
+      return;
     }
-  }, [applyPayload]);
-  useEffect(() => { doSaveRef.current = () => { void doSave(); }; }, [doSave]);
+    void sendSave(payload, stable);
+  }, [sendSave]);
+  useEffect(() => { pumpSaveRef.current = pumpSave; }, [pumpSave]);
+
+  // Send the newest payload now, even with a save in flight (see above).
+  const flushSave = useCallback(() => {
+    if (!loaded.current || demoModeRef.current || syncWait.current) return;
+    const payload = payloadRef.current;
+    if (!payload || inFlight.current?.payload === payload) return;
+    const stable = stableStringify(payload);
+    const sent = inFlight.current ? inFlight.current.stable : unanswered.current.length ? null : lastSyncedRef.current;
+    if (stable === sent) return;
+    void sendSave(payload, stable);
+  }, [sendSave]);
+
+  // Save what is pending now and wait until no save is out (or one failed).
+  const settleSaves = useCallback(async () => {
+    while (syncWait.current) await syncWait.current;
+    pumpSave();
+    while (inFlight.current) await inFlight.current.done;
+  }, [pumpSave]);
+  useEffect(() => registerSaveSettle(settleSaves), [settleSaves]);
+
+  // True when this tab holds edits the server has not confirmed yet: a save is
+  // out without an answer, or the payload differs from the server's copy.
+  const hasUnsavedEdits = useCallback(() => (
+    !!inFlight.current || unanswered.current.length > 0
+    || (!!payloadRef.current && stableStringify(payloadRef.current) !== lastSyncedRef.current)
+  ), []);
+
+  // Adopt the server's copy when its rev is newer than this tab's. A HEAD request
+  // reads the rev first, so an idle check moves no blob. Skipped while this tab
+  // has unsaved edits or a save out (in flight or unanswered: the newer rev may be
+  // its own), checked again after each request, so we never silently discard the
+  // user's work — that case is left to the save-time 409 handler.
+  // Off while demo data is on screen; demo exit calls it.
+  const pullIfNewer = useCallback(async (notify: boolean) => {
+    const busy = () => !loaded.current || demoModeRef.current || !!inFlight.current || unanswered.current.length > 0 || hasUnsavedEdits();
+    if (busy()) return;
+    try {
+      const head = await fetch('/api/data', { method: 'HEAD' });
+      if (!head.ok || Number(head.headers.get('X-Data-Rev') ?? 0) <= revRef.current) return;
+      const r = await fetch('/api/data');
+      if (!r.ok) return;
+      const serverRev = Number(r.headers.get('X-Data-Rev') ?? 0);
+      if (serverRev > revRef.current && !busy()) {
+        const data = await r.json();
+        if (busy()) return;
+        // A debounce that is still pending holds the old payload: drop it, or it
+        // could go out with the new rev before the adopted state renders.
+        if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+        revRef.current = serverRev;
+        lastSyncedRef.current = data === null ? null : stableStringify(data);
+        applyPayload(data, true);
+        if (notify) setDataReloaded(true);
+      }
+    } catch { /* offline — ignore */ }
+  }, [applyPayload, hasUnsavedEdits]);
 
   // Pull the latest before this window can autosave stale data over a newer
   // write (another tab or device, the bank sync, the server's morning monthly
   // work): when a backgrounded tab becomes visible or the window gets focus
   // (banner), and every few minutes while it stays visible (silent, since
   // nothing local is lost: an always-visible desktop window never fires the
-  // other two). A HEAD request reads the rev first, so an idle check moves no
-  // blob. Skipped while there are unsaved local edits (saveDirty), checked again
-  // after each request, so we never silently discard the user's work — that
-  // case is left to the save-time 409 handler.
+  // other two).
   useEffect(() => {
-    const refetchIfNewer = async (notify: boolean) => {
+    const refetchIfNewer = (notify: boolean) => {
       if (document.visibilityState !== 'visible') return;
-      if (!loaded.current || demoMode || saveDirty.current) return;
-      try {
-        const head = await fetch('/api/data', { method: 'HEAD' });
-        if (!head.ok || Number(head.headers.get('X-Data-Rev') ?? 0) <= revRef.current) return;
-        const r = await fetch('/api/data');
-        if (!r.ok) return;
-        const serverRev = Number(r.headers.get('X-Data-Rev') ?? 0);
-        if (serverRev > revRef.current && !saveDirty.current) {
-          const data = await r.json();
-          if (saveDirty.current) return;
-          revRef.current = serverRev;
-          lastSyncedRef.current = data === null ? null : stableStringify(data);
-          applyPayload(data, true);
-          if (notify) setDataReloaded(true);
-        }
-      } catch { /* offline — ignore */ }
+      void pullIfNewer(notify);
     };
-    const onShow = () => { void refetchIfNewer(true); };
+    const onShow = () => { refetchIfNewer(true); };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
-    const timer = setInterval(() => { void refetchIfNewer(false); }, REV_CHECK_MS);
+    const timer = setInterval(() => { refetchIfNewer(false); }, REV_CHECK_MS);
     return () => {
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('focus', onShow);
       clearInterval(timer);
     };
-  }, [applyPayload, demoMode]);
+  }, [pullIfNewer]);
 
   // Manual retry from the banner.
-  const retrySave = useCallback(() => { saveRetries.current = 0; void doSave(); }, [doSave]);
+  const retrySave = useCallback(() => { saveRetries.current = 0; pumpSave(); }, [pumpSave]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -2070,55 +2204,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // data on the backend. The real data stays safe in `demoSnapshot` until exit.
     if (demoMode) return;
     payloadRef.current = buildPayload();
-    saveDirty.current = true;
     // Debounce: reschedule on every change; the trailing call flushes once quiet.
     saveRetries.current = 0;
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => { void doSave(); }, 500);
+    saveTimer.current = setTimeout(() => { pumpSave(); }, 500);
     // NB: `currentMonth` is deliberately NOT persisted or in these deps — it's
     // view state, so paging the month picker must not fire saves, and two devices
     // shouldn't fight over which month is "current".
     // buildPayload changes whenever any persisted field changes, so it's the
     // single trigger for a save — no need to re-list every field here.
-  }, [buildPayload, demoMode, doSave]);
+  }, [buildPayload, demoMode, pumpSave]);
 
-  // Flush pending changes when the tab is hidden or closed. sendBeacon survives
-  // page teardown where a normal fetch would be cancelled; the server accepts the
-  // JSON blob the same as a normal POST.
+  // Flush pending changes when the tab is hidden or closed (flushSave). Not
+  // sendBeacon: its 64 KiB cap is below a real blob, and its answer can't update
+  // the rev, so the next save got a 409.
   useEffect(() => {
-    const flush = () => {
-      if (!loaded.current || demoMode || !saveDirty.current || !payloadRef.current) return;
-      // Same no-op check as doSave: closing a tab whose state matches the
-      // server must not bump the rev.
-      if (stableStringify(payloadRef.current) === lastSyncedRef.current) {
-        saveDirty.current = false;
-        return;
-      }
-      // sendBeacon can't set headers, so the optimistic-concurrency rev rides
-      // inside the body; the server reads `_rev` as the X-Data-Rev fallback and
-      // strips it before storing. Without it this flush would be
-      // last-write-wins and could clobber what another tab/device just wrote.
-      const ok = navigator.sendBeacon?.(
-        '/api/data',
-        new Blob([JSON.stringify({ ...payloadRef.current, _rev: revRef.current })], { type: 'application/json' }),
-      );
-      if (ok) saveDirty.current = false;
-    };
-    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flushSave(); };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      // Only nag when a save is actually failing — a clean close flushes via the
-      // beacon above, so we don't want to prompt on every debounced edit.
-      if (saveFailed && saveDirty.current && !demoMode) { e.preventDefault(); e.returnValue = ''; }
+      if (!loaded.current || demoMode) return;
+      flushSave();
+      // Ask to stay only when the newest edit can't leave with the page: a save
+      // failed, or the save out is too big for keepalive.
+      if (!hasUnsavedEdits()) return;
+      const sent = inFlight.current;
+      // In the desktop app the server stops with the window, so keepalive can't help.
+      if (!saveFailed && !IS_DESKTOP && sent?.payload === payloadRef.current && sent.keepalive) return;
+      e.preventDefault();
+      e.returnValue = '';
     };
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', flushSave);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', flushSave);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [demoMode, saveFailed]);
+  }, [demoMode, flushSave, saveFailed, hasUnsavedEdits]);
 
   // Auto-categorize the single ingest chokepoint for bank-synced rows, imports,
   // and legacy backfill (`autoCategorizeRows`: manual labels are never touched).
@@ -3262,14 +3384,56 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Apply the transactions a bank sync just persisted, and adopt the server's new
   // data revision so this (initiating) tab doesn't see its own sync as an
-  // external change and trigger a "data changed elsewhere" reload.
-  // A row deleted here but not yet saved can still come back in the sync result;
-  // keep it deleted rather than let the tracked setter read it as restored.
-  const applyBankSync = useCallback((txs: DailyTransaction[], rev?: number) => {
-    if (typeof rev === 'number' && Number.isFinite(rev)) revRef.current = rev;
-    const deleted = new Set(deletedBankIds);
-    setDailyTransactionsTracked(evictSupersededPending(dedupeBankTransactions(txs.filter((t) => !deleted.has(t.id)))));
-  }, [setDailyTransactionsTracked, deletedBankIds]);
+  // external change and trigger a "data changed elsewhere" reload. Only when the
+  // sync was written on top of the rev this tab holds (prevRev): else another
+  // writer saved in between, and adopting the new rev without that write would
+  // let the next autosave revert it. Then the whole blob is reloaded instead.
+  // The rows are merged into the list as it is after any wait, read from a ref.
+  // A row this tab has not changed since the server's copy it last saw takes the
+  // synced version; a row changed here (even an edit not saved yet) keeps the
+  // change; a row the server had but this tab no longer has stays deleted.
+  const bankSyncLatest = useRef({ dailyTransactions, deletedBankIds, setDailyTransactionsTracked });
+  useEffect(() => { bankSyncLatest.current = { dailyTransactions, deletedBankIds, setDailyTransactionsTracked }; });
+  const applyBankSync = useCallback(async (txs: DailyTransaction[], rev?: number, prevRev?: number) => {
+    // Demo data is on screen: leave it. Demo exit picks up the synced rows.
+    if (demoModeRef.current) return;
+    let applied = false;
+    const apply = (async () => {
+      // A save in flight may be the write the sync went on top of: get its rev first.
+      while (inFlight.current) await inFlight.current.done;
+      if (typeof rev !== 'number' || !Number.isFinite(rev) || prevRev !== revRef.current) return;
+      // No save of ours landed after this rev, so none is unanswered any more.
+      unanswered.current = [];
+      revRef.current = rev;
+      const { dailyTransactions: current, deletedBankIds: deletedIds, setDailyTransactionsTracked: setTracked } = bankSyncLatest.current;
+      const known = new Map<string, string>();
+      try {
+        const last = lastSyncedRef.current ? JSON.parse(lastSyncedRef.current) as Partial<ExportPayload> : null;
+        for (const t of last?.dailyTransactions ?? []) known.set(t.id, stableStringify(t));
+      } catch { /* no server copy to compare with: keep every local row */ }
+      const deleted = new Set(deletedIds);
+      const synced = new Map(txs.map((t) => [t.id, t]));
+      const have = new Set(current.map((t) => t.id));
+      const kept = current.map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+      const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
+      setTracked(evictSupersededPending(dedupeBankTransactions([...kept, ...added])));
+      applied = true;
+    })();
+    syncWait.current = apply;
+    try { await apply; } finally { if (syncWait.current === apply) syncWait.current = null; }
+    if (applied) {
+      // Edits held during the wait go out on the new rev, after the merged rows render.
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => { pumpSaveRef.current(); }, 500);
+      return;
+    }
+    // Another write came first. A pending edit goes out now. It lands only when
+    // that write was this tab's own unanswered save (X-After-Save). After a write
+    // from another client it gets a 409, and the tab takes the server copy and
+    // drops the edit, as for any save on an old rev. Then pull whatever is newer.
+    await settleSaves();
+    await pullIfNewer(true);
+  }, [pullIfNewer, settleSaves]);
 
   // --- Demo mode: swap real data for a fictional dataset, then restore it ---
   // The real data is held in `demoSnapshot` (memory) and the auto-save effect is
@@ -3296,6 +3460,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const enableDemoMode = useCallback(() => {
     if (demoMode) return;
     demoSnapshot.current = { ...buildPayloadRef.current(), currentMonth: format(currentMonthRef.current, 'yyyy-MM') };
+    demoModeRef.current = true;
     setDemoMode(true);
     // applyPayload, not importAll: swapping demo data in and out is not a user
     // import, so it must not tag the next real save as one.
@@ -3305,10 +3470,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const disableDemoMode = useCallback(() => {
     if (!demoMode) return;
     const snapshot = demoSnapshot.current;
+    demoModeRef.current = false;
     setDemoMode(false);
     if (snapshot) applyPayload(snapshot, false, buildPayloadRef.current());
     demoSnapshot.current = null;
-  }, [demoMode, applyPayload]);
+    // The rev check was off while demo data was on screen: pick up what other
+    // writers saved meanwhile. With unsaved edits in the snapshot it skips, and
+    // their save, still on the old rev, gets a 409 instead of overwriting.
+    void pullIfNewer(true);
+  }, [demoMode, applyPayload, pullIfNewer]);
 
   const toggleDemoMode = useCallback(() => {
     // On a public demo there is nothing to toggle back to: no snapshot was taken

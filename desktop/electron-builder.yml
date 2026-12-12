@@ -13,6 +13,7 @@ files:
   - main.js
   - update.js
   - deepLink.js
+  - closeGuard.js
   - package.json
   - server/**
 

@@ -1,5 +1,6 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useFinance } from '../context/FinanceContext';
+import { reloadApp, settleSaves } from '../lib/appReload';
 
 /**
  * Surfaces a waiting service worker (registerType: 'prompt'). Clicking Update
@@ -34,9 +35,11 @@ export default function UpdatePrompt() {
   // controllerchange, and a timed fallback for the stale-prompt case — the
   // waiting worker already activated in the background, so no event will ever
   // fire and the built-in reload would hang. Either way the user gets a reload.
-  const handleUpdate = () => {
+  // Pending saves go out first: updateServiceWorker reloads the page itself.
+  const handleUpdate = async () => {
+    await settleSaves();
     let done = false;
-    const reload = () => { if (!done) { done = true; window.location.reload(); } };
+    const reload = () => { if (!done) { done = true; void reloadApp(); } };
     navigator.serviceWorker?.addEventListener('controllerchange', reload, { once: true });
     void updateServiceWorker(true);
     window.setTimeout(reload, 2500);
@@ -53,7 +56,7 @@ export default function UpdatePrompt() {
       <span className="text-[13px]">{t.updatePrompt.message}</span>
       <button
         type="button"
-        onClick={handleUpdate}
+        onClick={() => { void handleUpdate(); }}
         className="px-3 py-1.5 rounded-[8px] text-[12px] font-medium"
         style={{ background: 'var(--accent)', color: 'var(--bg)' }}
       >
