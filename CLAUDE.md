@@ -227,6 +227,8 @@ What an unattended maintainer run (a verksted stage) is told about this repo. It
 - `src/context/FinanceContext.tsx` where state is persisted, applied or imported (payload shape).
 - `server/index.js` (`POST /api/data` validation) and `server/auth.js`.
 
+**MCP tools:** every MCP tool is an area tool, declared as data in an area file in `mcp/areas/` (a view, action, record kind or delete kind), never a raw `server.tool` or `server.registerTool` call. For the design rules, the checklist for each kind of change and the golden-file rules, follow `.claude/skills/headroom-mcp-tools/SKILL.md`.
+
 **Never:** run the app or the server against the real data volume (use `DATA_DIR=$(mktemp -d)`); edit `CHANGELOG.md`, any `version` field, or the release-please PR; touch PRs from `dependabot[bot]` or branches named `release-please--*`.
 
 **Conventions:** conventional commit prefixes (`fix:`, `chore:`, `docs:`, `test:`, `ci:`) so release-please sorts them; the no-AI-attribution rule above applies to issues and PR bodies too.

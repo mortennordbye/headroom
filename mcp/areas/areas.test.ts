@@ -749,7 +749,12 @@ describe('names of tools, views and actions in mcp/', () => {
     const bad: string[] = [];
     for (const file of scanFiles(MCP_DIR)) {
       const lines = readFileSync(file, 'utf8').split('\n');
+      // The README's tables made from the area files and mapping.json (readme.test.ts checks them; the old names are on purpose).
+      let generated = false;
       lines.forEach((line, i) => {
+        if (line.startsWith('<!-- BEGIN ')) generated = true;
+        if (line.startsWith('<!-- END ')) generated = false;
+        if (generated) return;
         const at = `${relative(MCP_DIR, file)}:${i + 1}`;
         for (const m of line.matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)) {
           const name = m[0];
