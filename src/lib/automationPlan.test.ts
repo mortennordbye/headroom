@@ -18,14 +18,14 @@ import {
   type AutomationRule, type AutomationState, type ResolvedPosting, type HousingMode,
 } from './automation';
 import { currentMortgage, annualMortgageInterest } from './existingMortgage';
-import { addMonthsKey, currentMonthKey } from './date';
+import { addMonthsKey, currentMonthKey, yearOf } from './date';
 import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './savingsRate';
 import { planPaydownTotal } from './savingsAllocation';
 import {
   pensionAccrualRules, isPensionRuleId, applyOtpRecordChange, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
 } from './pensionAccrual';
 import { otpSchemeFor } from './pension';
-import { calcTaxByRegion, IPS_MAX_DEDUCTION } from './norwegianTax';
+import { calcTaxByRegion, ipsMaxDeduction } from './norwegianTax';
 import { cardNetForMonth } from './forskuddstrekk';
 import { holidayPayYear } from './feriepenger';
 import { activeJobBreakdown, jobGrossFor } from './salary';
@@ -133,7 +133,7 @@ function oldAutomationRules(i: AutomationRulesInput & { salaries: SalaryEntry[] 
       ipsAutoPost: pension.ipsAutoPost,
       otpEmployerPct: pension.otpEmployerPct,
       otpEmployeePct: pension.otpEmployeePct,
-      ipsAnnualContribution: Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION),
+      ipsAnnualContribution: Math.min(pension.ipsAnnualContribution, ipsMaxDeduction(yearOf(nowKey))),
       otpLastPostedMonth: pension.otpLastPostedMonth,
       ipsLastPostedMonth: pension.ipsLastPostedMonth,
       pensionableIncome: oldGross(i.salaries, jobs, nowKey),

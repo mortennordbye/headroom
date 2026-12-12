@@ -6,7 +6,8 @@ import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { Briefcase, TrendingUp, Lock, Calculator, Landmark } from 'lucide-react';
 import { useFinance, calcActiveGrossAnnual, DEFAULT_PENSION, type Pension } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { IPS_MAX_DEDUCTION, calcPensionIncomeTax, calcTaxByRegion, taxYearNow } from '../lib/norwegianTax';
+import { calcPensionIncomeTax, calcTaxByRegion, ipsMaxDeduction, rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
+import { budgetTax } from '../lib/netIncome';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { Card } from '../components/ui/Card';
@@ -72,7 +73,7 @@ const AutoPostToggle: React.FC<{
 };
 
 const PensionPage: React.FC = () => {
-  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor } = useFinance();
+  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, annualMortgageInterest, bsuTaxCredit } = useFinance();
   const pa = t.pensionAutomation;
   const reduced = useReducedMotion();
 
@@ -120,10 +121,10 @@ const PensionPage: React.FC = () => {
   const otpProjectedContribution = otpContribution(
     otpProjectedPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
   const otpFixedMonthly = otpContribution(pensionableIncome, otpPct, taxYearNow()) / 12;
-  const ipsAnnualContribution = Math.min(pension.ipsAnnualContribution, IPS_MAX_DEDUCTION);
-  // IPS lowers alminnelig inntekt, taxed at 22% in Norway. Under the generic
+  const ipsAnnualContribution = Math.min(pension.ipsAnnualContribution, ipsMaxDeduction(asOfYear));
+  // IPS lowers alminnelig inntekt, taxed at the alminnelig rate in Norway. Under the generic
   // region there's no fixed rate, so the saving is the user's own marginal rate.
-  const ipsDeductionRate = region === 'generic' ? (customTaxRatePct ?? 22) / 100 : 0.22;
+  const ipsDeductionRate = region === 'generic' ? (customTaxRatePct ?? 22) / 100 : rentefradragRatePct(asOfYear) / 100;
   const ipsTaxSaving = ipsAnnualContribution * ipsDeductionRate;
 
   // Year-by-year projection.
@@ -190,8 +191,11 @@ const PensionPage: React.FC = () => {
   // Replacement ratio vs current net salary.
   // Holiday pay above salary is part of today's taxed income, as in the budget.
   const holidaySurplus = pensionableIncome > 0 ? holidaySurplusFor(Number(asOfMonth.slice(0, 4))) : 0;
-  // Taxed with the viewed month's year, as the budget's net for that month.
-  const currentNetAnnual = calcTaxByRegion(pensionableIncome + holidaySurplus, region, customTaxRatePct, ipsAnnualContribution, 0, 0, asOfYear).netAnnual;
+  // Taxed with the viewed month's year and the budget's deductions, as the budget's net for that month.
+  const currentNetAnnual = budgetTax(
+    { region, customTaxRatePct, ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+    pensionableIncome + holidaySurplus, asOfYear,
+  ).netAnnual;
   const replacementPct = currentNetAnnual > 0 ? (netPensionAnnual / currentNetAnnual) * 100 : 0;
 
   return (
@@ -421,7 +425,7 @@ const PensionPage: React.FC = () => {
             <NumberRow
               label={t.ipsAnnualContribution}
               value={pension.ipsAnnualContribution}
-              onCommit={(v) => updatePension('ipsAnnualContribution', Math.min(Math.max(0, v), IPS_MAX_DEDUCTION))}
+              onCommit={(v) => updatePension('ipsAnnualContribution', Math.min(Math.max(0, v), ipsMaxDeduction()))}
               suffix={t.common.krPerYear}
             />
             <SliderRow label={t.ipsGrowthRate} value={pension.ipsGrowthRate} onChange={(v) => updatePension('ipsGrowthRate', v)} min={0} max={12} step={0.5} suffix="%" badge={<ProvenanceBadge kind={provenanceOf(pension.ipsGrowthRate, DEFAULT_PENSION.ipsGrowthRate, 'pension.ipsGrowthRate' in touched)} />} />
@@ -429,7 +433,7 @@ const PensionPage: React.FC = () => {
           <div className="mt-4 flex items-start gap-2 rounded-[8px] p-3" style={{ background: 'var(--positive-bg)', color: 'var(--positive)' }}>
             <Calculator size={14} className="mt-0.5 shrink-0" />
             <span className="text-[12px]">
-              {`${region === 'generic' ? t.ipsHintGeneric : t.ipsHint}${t.pensionPage.ipsSavePre}${formatCurrency(ipsTaxSaving)}${t.pensionPage.ipsSaveSuf}`}
+              {`${(region === 'generic' ? t.ipsHintGeneric : t.ipsHint).replace('{amount}', formatCurrency(ipsMaxDeduction(asOfYear)))}${t.pensionPage.ipsSavePre}${formatCurrency(ipsTaxSaving)}${t.pensionPage.ipsSaveSuf}`}
             </span>
           </div>
           {hist.isLive && (

@@ -21,7 +21,7 @@ import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId
 import { EMPTY_COMPANIES, withCompaniesSummary, type CompaniesState, type CompaniesSummary } from '../lib/companies';
 import { dividendNetByMonth } from '../lib/companyDividends';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
-import { holidayPayYear, type HolidayPayYear } from '../lib/feriepenger';
+import { holidayPayYear, type FeriepengerConfig, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from '../lib/secondHome';
@@ -56,7 +56,7 @@ import {
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
 } from '../lib/automationPlan';
-import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, type NetIncomeInput } from '../lib/netIncome';
+import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
@@ -493,7 +493,7 @@ export interface Pension {
   /** Pensjonskapitalbevis (paid-up OTP from earlier jobs) in kr. Grows with the
    *  OTP rate, takes no contributions, and is paid out with the OTP. Absent = 0. */
   pkbBalance?: number;
-  ipsAnnualContribution: number;       // kr/year (NAV cap 15 000 in 2025)
+  ipsAnnualContribution: number;       // kr/year (deduction cap per year: ipsMaxDeduction)
   ipsGrowthRate: number;               // annual return % (default 7%)
   birthYear: number;                   // 0 = unset
   retirementAge: number;               // default 67
@@ -1163,6 +1163,9 @@ interface FinanceDerivedContextType {
   holidayPayFor: (year: number) => HolidayPayYear | null;
   /** Holiday pay above salary for an income year (`holidayPayYear`); 0 outside Norway. */
   holidaySurplusFor: (year: number) => number;
+  /** The June/December shaping of the charts' estimated months for the viewed
+   *  month (`seasonalShape`); null outside Norway. */
+  seasonalIncomeShape: FeriepengerConfig | null;
   totalResidual: number;
   /** Everything that leaves free-to-spend every month: the fixed expenses PLUS
    *  the savings transfers. Savings are not consumption, but they do leave the
@@ -2211,6 +2214,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (fromSalaries > 0) return fromSalaries;
     return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, yearOf(monthKey));
   }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
+
+  // The holiday pay above salary is taxed income on top of a real salary; a
+  // gross backed out of a flat net already holds it.
+  const seasonalIncomeShape = useMemo(() => seasonalShape(
+    netIncomeInput,
+    grossAnnualIncome,
+    calcActiveGrossAnnual(salaries, jobs, monthKey) > 0 ? holidaySurplusFor(yearOf(monthKey)) : 0,
+    yearOf(monthKey),
+  ), [netIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
 
   const isMonthlyIncomeOverridden = monthlyIncomes[monthKey] !== undefined;
 
@@ -3597,7 +3609,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor, plannedDividends: companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
@@ -3607,7 +3619,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor, companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,

@@ -11,7 +11,7 @@ vi.mock('../../lib/norwegianTax', async (importOriginal) => {
 
 const mockCtx = {
   t: translations.nb, region: 'no', grossAnnualIncome: 750_000, customTaxRatePct: 0,
-  pension: { ipsAnnualContribution: 0 }, annualMortgageInterest: 0,
+  pension: { ipsAnnualContribution: 0 }, annualMortgageInterest: 0, bsuTaxCredit: 0,
   totalFixedExpenses: 20_000, savingsContributions: 0, plannedMonthlySaving: 5_000, planPaydown: 0,
   formatCurrency: (n: number) => `kr ${Math.round(n)}`,
   salaries: [], jobs: [], currentMonth: new Date('2026-06-15T12:00:00'), holidaySurplusFor: () => 0,
@@ -31,5 +31,20 @@ describe('MoneyFlowSankey tax year', () => {
     const years = vi.mocked(calcTaxByRegion).mock.calls.map((c) => c[6]);
     expect(years.length).toBeGreaterThan(0);
     expect(years.every((y) => y === 2026)).toBe(true);
+  });
+
+  it('taxes with the budget\'s deductions, the BSU credit included', async () => {
+    const { calcTaxByRegion } = await import('../../lib/norwegianTax');
+    const { default: MoneyFlowSankey } = await import('./MoneyFlowSankey');
+    vi.mocked(calcTaxByRegion).mockClear();
+    Object.assign(mockCtx, { annualMortgageInterest: 40_000, bsuTaxCredit: 2_750 });
+    try {
+      renderToStaticMarkup(<MoneyFlowSankey />);
+    } finally {
+      Object.assign(mockCtx, { annualMortgageInterest: 0, bsuTaxCredit: 0 });
+    }
+    const calls = vi.mocked(calcTaxByRegion).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c[4] === 40_000 && c[5] === 2_750)).toBe(true);
   });
 });

@@ -23,7 +23,7 @@ import { dateFnsLocale } from '../../i18n/locale';
 export default function SavingsRateChart() {
   const {
     t, lang, currentMonth, monthlyIncomes, effectiveIncome, totalFixedExpenses,
-    region, grossAnnualIncome, employerCostConfig, derivedNetMonthlyFor, plannedDividends, taxCard,
+    region, seasonalIncomeShape, derivedNetMonthlyFor, plannedDividends, taxCard,
     savingsTargetPercent, savingsContributions, planSavingsContributions, planPaydown, paydownPrincipal,
   } = useFinance();
   const reduced = useReducedMotion();
@@ -31,22 +31,19 @@ export default function SavingsRateChart() {
 
   const data = useMemo(() => {
     const months = lastNMonthKeys(currentMonth, 12);
-    const seasonal = region === 'no'
-      ? { grossAnnual: grossAnnualIncome, feriepengesatsPct: employerCostConfig.feriepengesatsPct }
-      : null;
     // Automated savings transfers and the principal part of loan payments are
     // money retained, not spent — subtract only the consumption part of the
     // fixed expenses.
     const spendFixedTotal = totalFixedExpenses - savingsContributions - paydownPrincipal;
     // A month with no payslip or set income: its own estimate (the tax card's
     // month, or the June/December shape on that month's net).
-    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonal, plannedDividends);
+    const estimate = estimatedMonthIncome(derivedNetMonthlyFor, taxCard, region, seasonalIncomeShape, plannedDividends);
     return planSavingsRateSeries(months, monthlyIncomes, estimate, spendFixedTotal)
       .map(({ month, rate }) => ({
         label: format(new Date(`${month}-01T00:00:00`), 'MMM', { locale: dateLocale }),
         rate,
       }));
-  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, dateLocale, region, grossAnnualIncome, employerCostConfig.feriepengesatsPct]);
+  }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, dateLocale, region, seasonalIncomeShape]);
 
   // The target is a share of the savings base (income minus consumption); the line is a share of income. Restate it
   // so the reference line and the plotted rate are the same quantity. It is the

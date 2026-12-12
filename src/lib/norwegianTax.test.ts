@@ -8,7 +8,7 @@ import {
   WEALTH_TAX_PARAMS,
   TAX_PARAMS,
   taxYearNow,
-  IPS_MAX_DEDUCTION,
+  ipsMaxDeduction,
 } from './norwegianTax';
 
 describe('TAX_PARAMS / taxYearNow()', () => {
@@ -99,14 +99,36 @@ describe('calcNorwegianTax', () => {
 
   it('nets out to gross minus tax minus IPS', () => {
     const r = calcNorwegianTax(600_000, 15_000);
-    expect(r.netAnnual).toBeCloseTo(r.gross - r.totalTax - IPS_MAX_DEDUCTION, 6);
+    expect(r.netAnnual).toBeCloseTo(r.gross - r.totalTax - 15_000, 6);
     expect(r.netMonthly).toBeCloseTo(r.netAnnual / 12, 6);
   });
 
   it('clamps the IPS deduction to its maximum', () => {
     const capped = calcNorwegianTax(600_000, 50_000);
-    const atMax = calcNorwegianTax(600_000, IPS_MAX_DEDUCTION);
+    const atMax = calcNorwegianTax(600_000, ipsMaxDeduction());
     expect(capped.totalTax).toBeCloseTo(atMax.totalTax, 6);
+  });
+
+  // Regjeringen, "Endringer i lover og regler fra 1. januar 2026": the IPS cap
+  // goes from 15 000 to 25 000 kr from income year 2026 ("Skattesatser 2027":
+  // 25 000 for 2026 and 2027).
+  it('caps the IPS deduction per income year: 15 000 in 2025, 25 000 from 2026', () => {
+    expect(ipsMaxDeduction(2025)).toBe(15_000);
+    expect(ipsMaxDeduction(2026)).toBe(25_000);
+    expect(ipsMaxDeduction(2027)).toBe(25_000);
+    // Before the first known year: the oldest; after the last: the newest.
+    expect(ipsMaxDeduction(2024)).toBe(15_000);
+    expect(ipsMaxDeduction(2030)).toBe(25_000);
+  });
+
+  it('deducts a 25 000 kr IPS contribution in full from 2026, but only 15 000 in 2025', () => {
+    const tax = (ips: number, year: number) => calcNorwegianTax(600_000, ips, year);
+    // 10 000 kr more deduction, taxed back at the 22% alminnelig rate.
+    expect(tax(15_000, 2026).totalTax - tax(25_000, 2026).totalTax).toBeCloseTo(2_200, 6);
+    expect(tax(25_000, 2026).netAnnual).toBeCloseTo(600_000 - tax(25_000, 2026).totalTax - 25_000, 6);
+    expect(tax(25_000, 2025).totalTax).toBeCloseTo(tax(15_000, 2025).totalTax, 6);
+    expect(calcTaxByRegion(600_000, 'generic', 30, 25_000, 0, 0, 2026).totalTax).toBeCloseTo((600_000 - 25_000) * 0.3, 6);
+    expect(calcTaxByRegion(600_000, 'generic', 30, 25_000, 0, 0, 2025).totalTax).toBeCloseTo((600_000 - 15_000) * 0.3, 6);
   });
 
   it('produces a plausible effective rate for a median salary', () => {

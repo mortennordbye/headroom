@@ -48,6 +48,7 @@ import { TaxCardSection } from '../components/TaxCardSection';
 import RecordEventModal, { type RecordEditTarget, type RecordType } from '../components/RecordEventModal';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { calcTaxByRegion, calcMarginalTaxRate } from '../lib/norwegianTax';
+import { budgetTax } from '../lib/netIncome';
 import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
@@ -214,9 +215,14 @@ const SalaryPage: React.FC = () => {
 
   // ── Summary metrics ────────────────────────────────────────────
   const current = series.length > 0 ? series[series.length - 1] : null;
-  // Net per month includes the year's holiday pay above salary, as the budget does.
+  // Net per month includes the year's holiday pay above salary and every
+  // deduction the budget uses (budgetTax), so it is the budget's net.
   const currentNetMonthly = current
-    ? calcTaxByRegion(current.totalAnnual + holidaySurplusFor(yearOf(current.month)), region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, 0, yearOf(current.month)).netMonthly
+    ? budgetTax(
+        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+        current.totalAnnual + holidaySurplusFor(yearOf(current.month)),
+        yearOf(current.month),
+      ).netMonthly
     : 0;
   const first = series.length > 0 ? series[0] : null;
 
@@ -505,7 +511,7 @@ const SalaryPage: React.FC = () => {
   // Marginal rate on the next krone — the "is the extra shift worth it" number.
   // Norwegian model only; in generic mode the marginal rate is just the flat rate.
   const marginalRate = !isGeneric && current
-    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month))
+    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), annualMortgageInterest)
     : null;
 
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected
