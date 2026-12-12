@@ -261,3 +261,20 @@ describe('lastSyncAgeMs', () => {
     expect(bank.lastSyncAgeMs(now)).toBe(Infinity);
   });
 });
+
+describe('Enable Banking error answers', () => {
+  it('keeps the upstream body out of the thrown message (it reaches the client)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 502, text: async () => '{"detail":"upstream-secret-body"}' })));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const err = await bank.getAspsps().catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toBe('Enable Banking request failed (HTTP 502)');
+      expect(err.status).toBe(502);
+      // The detail is still in the server log.
+      expect(error.mock.calls.flat().join(' ')).toContain('upstream-secret-body');
+    } finally {
+      error.mockRestore();
+    }
+  });
+});

@@ -83,6 +83,9 @@ function startServer(port) {
       ELECTRON_RUN_AS_NODE: '1',
       DATA_DIR,
       BIND_HOST: HOST,
+      // Serve only the loopback address the window loads, even with the
+      // password on (a DNS-rebinding guard; see the Host check in server/index.js).
+      ALLOWED_HOSTS: HOST,
       PORT: String(port),
     },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],

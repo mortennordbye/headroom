@@ -3,6 +3,8 @@ const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const Database = require('better-sqlite3');
 const path = require('path');
+const net = require('net');
+const http = require('http');
 const fs = require('fs');
 const { fetchCpi, withYoy } = require('./ssb');
 const { fetchKvmpris, dwellingToBoligtype } = require('./boligPrices');
@@ -15,7 +17,7 @@ const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
 const { createBankSyncController, singleFlight } = require('./bankSync');
-const { resolveAuth, hashPassword, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
+const { resolveAuth, hashPassword, verifyPassword, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
 const { isDemoMode, makeDemoGate, parseTrustProxy } = require('./demo');
 const { isWindowComplete, osloMonthKey } = require('./cpiWindow');
 const { changedKeys, revertChange } = require('./revert');
@@ -37,11 +39,11 @@ const BUILD_SHA = process.env.BUILD_SHA || 'dev';
 
 const app = express();
 
-// A public demo is reached through a reverse proxy, so the socket address is the
-// proxy's. TRUST_PROXY names the hops/addresses to trust for X-Forwarded-For
-// (demo mode only, so a normal deployment keeps ignoring forwarded headers).
+// Behind a reverse proxy the socket address is the proxy's. TRUST_PROXY names
+// the hops/addresses to trust for X-Forwarded-For, so the per-IP rate limits see
+// the real client. Unset, forwarded headers are ignored.
 // Never `true`: that would let any client pick its own rate-limit key.
-const TRUST_PROXY = DEMO_MODE ? parseTrustProxy(process.env.TRUST_PROXY) : undefined;
+const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY);
 if (TRUST_PROXY !== undefined) app.set('trust proxy', TRUST_PROXY);
 
 // Security headers. CSP is tailored to what the app actually loads: same-origin
@@ -73,26 +75,28 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// Optional Host-header allowlist (a DNS-rebinding guard). OFF by default so the
-// app works behind any hostname / reverse proxy / ingress out of the box. To
-// enable it, set ALLOWED_HOSTS to a comma-separated list of the hostname(s) the
-// app is served on, e.g. ALLOWED_HOSTS=finance.example.com,localhost.
+// Host-header check (a DNS-rebinding guard): a web page on a host name the
+// attacker controls can point that name at 127.0.0.1 and then read the API as
+// same-origin. Loopback names (localhost, 127.0.0.1, [::1]) and IP literals,
+// with any port, are always served. ALLOWED_HOSTS (comma-separated) adds more
+// names. With ALLOWED_HOSTS unset, any other name is served only while the
+// password is on or on a demo instance, so a host name behind a reverse proxy
+// keeps working without new config there.
 const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
   .split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
-if (ALLOWED_HOSTS.length > 0) {
-  app.use((req, res, next) => {
-    // The raw Host header, not req.hostname: with `trust proxy` set (demo mode)
-    // req.hostname comes from X-Forwarded-Host, which a client can spoof past
-    // this guard. Port stripped the way Express does it, IPv6-literal safe.
-    const raw = req.headers.host || '';
-    const portAt = raw.indexOf(':', raw[0] === '[' ? raw.indexOf(']') + 1 : 0);
-    const host = (portAt === -1 ? raw : raw.slice(0, portAt)).toLowerCase();
-    if (host && !ALLOWED_HOSTS.includes(host)) {
-      return res.status(403).json({ error: 'host not allowed' });
-    }
-    next();
-  });
-}
+const isLoopbackOrIp = (host) =>
+  host === 'localhost' || net.isIP(host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host) !== 0;
+app.use((req, res, next) => {
+  // The raw Host header, not req.hostname: with `trust proxy` set req.hostname
+  // comes from X-Forwarded-Host, which a client can spoof past this guard.
+  // Port stripped the way Express does it, IPv6-literal safe.
+  const raw = req.headers.host || '';
+  const portAt = raw.indexOf(':', raw[0] === '[' ? raw.indexOf(']') + 1 : 0);
+  const host = (portAt === -1 ? raw : raw.slice(0, portAt)).toLowerCase();
+  if (!host || isLoopbackOrIp(host) || ALLOWED_HOSTS.includes(host)) return next();
+  if (ALLOWED_HOSTS.length === 0 && (DEMO_MODE || currentAuth().enabled)) return next();
+  res.status(421).json({ error: 'host not allowed: add this host name to ALLOWED_HOSTS' });
+});
 
 // The whole dataset is a single JSON blob that grows as transactions/snapshots
 // accumulate. Keep the limit generous so a large history doesn't start silently
@@ -221,23 +225,41 @@ const SESSION_COOKIE = 'hr_session';
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
 // Sessions live in the data volume (like auth_config) so a container restart no
-// longer logs everyone out. Opaque tokens only — no personal data — separate from
+// longer logs everyone out. Only sha256(token) is stored (see auth.js), so the
+// nightly backups of this file hold nothing that works as a cookie. Separate from
 // the user blob so the client's autosave can't touch them and they never export.
+// The older `sessions` table held raw tokens: drop it (those users log in again).
 db.exec(`
-  CREATE TABLE IF NOT EXISTS sessions (
-    token TEXT PRIMARY KEY,
+  DROP TABLE IF EXISTS sessions;
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
   );
 `);
-const sessGetStmt = db.prepare('SELECT expires_at AS exp FROM sessions WHERE token = ?');
+const sessGetStmt = db.prepare('SELECT expires_at AS exp FROM auth_sessions WHERE token_hash = ?');
 const sessSetStmt = db.prepare(
-  'INSERT INTO sessions (token, expires_at) VALUES (?, ?) ' +
-  'ON CONFLICT(token) DO UPDATE SET expires_at = excluded.expires_at',
+  'INSERT INTO auth_sessions (token_hash, expires_at) VALUES (?, ?) ' +
+  'ON CONFLICT(token_hash) DO UPDATE SET expires_at = excluded.expires_at',
 );
-const sessDelStmt = db.prepare('DELETE FROM sessions WHERE token = ?');
-const sessClearStmt = db.prepare('DELETE FROM sessions');
-const sessPruneStmt = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
+const sessDelStmt = db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?');
+const sessClearStmt = db.prepare('DELETE FROM auth_sessions');
+const sessPruneStmt = db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?');
 sessPruneStmt.run(Date.now()); // drop anything already expired on boot
+
+// Sessions made under one AUTH_PASSWORD must not outlive it. A scrypt hash of the
+// env password in effect is kept in auth_config (row 'env'); when the env
+// password is new, changed or removed since the last start, every session ends.
+{
+  const envPw = process.env.AUTH_PASSWORD;
+  const seen = authGetStmt.get('env');
+  const same = envPw ? !!seen && verifyPassword(envPw, seen.salt, seen.hash) : !seen;
+  if (!same) {
+    sessClearStmt.run();
+    if (envPw) authWriteStmt.run({ id: 'env', enabled: 1, ...hashPassword(envPw) });
+    else db.prepare('DELETE FROM auth_config WHERE id = ?').run('env');
+    console.log('[auth] AUTH_PASSWORD is new, changed or removed since the last start: all sessions ended');
+  }
+}
 const sessionStore = {
   get: (token) => sessGetStmt.get(token)?.exp,
   set: (token, exp) => { sessSetStmt.run(token, exp); },
@@ -246,20 +268,23 @@ const sessionStore = {
 };
 const sessions = createSessionStore(SESSION_TTL_MS, sessionStore);
 
-// Rate limiting. Single-user, so a global bucket (one keyGenerator) is the right
-// model — no per-IP keying, which also sidesteps proxy/X-Forwarded-For concerns.
-// A generous ceiling on the whole API (only trips on a pathological flood — the
-// debounced autosave stays far below it) plus a strict guard on the auth
-// mutations to blunt password brute-forcing.
+// Rate limiting. Single-user, so the API ceiling is one global bucket — a
+// generous one that only trips on a pathological flood (the debounced autosave
+// stays far below it).
 // A public demo has many callers, so there the API ceiling is per client IP
 // (IPv6 grouped by /56 via ipKeyGenerator) instead of one bucket any visitor
 // could drain for everyone.
+// The auth mutations get a strict guard against password guessing: per client
+// IP, so a stranger's failed attempts don't lock the owner out, plus a global
+// backstop that caps guessing spread over many addresses. Behind a reverse proxy
+// every client shares the proxy's IP unless TRUST_PROXY names it.
 const globalKey = () => 'single-user';
-const demoIpKey = (req) => ipKeyGenerator(req.ip || '');
-const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 2000, keyGenerator: DEMO_MODE ? demoIpKey : globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, keyGenerator: globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+const ipKey = (req) => ipKeyGenerator(req.ip || '');
+const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 2000, keyGenerator: DEMO_MODE ? ipKey : globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, keyGenerator: ipKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+const authBackstopLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, keyGenerator: globalKey, standardHeaders: false, legacyHeaders: false, validate: false });
 app.use('/api/', apiLimiter);
-app.use(['/api/auth/login', '/api/auth/config'], authLimiter);
+app.use(['/api/auth/login', '/api/auth/config'], authBackstopLimiter, authLimiter);
 
 const sessionToken = (req) => parseCookies(req.headers.cookie)[SESSION_COOKIE];
 // Set Secure only when the request actually arrived over TLS (the app itself is
@@ -322,8 +347,9 @@ app.post('/api/auth/config', (req, res) => {
     if (!password || String(password).length < 4) return res.status(400).json({ error: 'password too short' });
     const { salt, hash } = hashPassword(String(password));
     authWriteStmt.run({ id: 'auth', enabled: 1, salt, hash });
-    // Log the enabler in (they just set the password) so turning auth on doesn't
-    // immediately bounce them to the login screen.
+    // A new password ends every session made under the old one, then logs the
+    // caller in (they just set it) so they aren't bounced to the login screen.
+    sessions.clear();
     const token = sessions.create();
     res.setHeader('Set-Cookie', serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_MS / 1000, secure: cookieSecure(req) }));
   } else {
@@ -1025,7 +1051,7 @@ app.get('/api/wage-stats', async (req, res) => {
 // a failed fetch is 200 { available: false } (no console error in the browser)
 // and the card hides the marker. `cached=1` (the MCP server) reads the cache
 // only and never calls SSB; nothing cached is also { available: false }.
-const occupationWageLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, keyGenerator: DEMO_MODE ? demoIpKey : globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
+const occupationWageLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, keyGenerator: DEMO_MODE ? ipKey : globalKey, standardHeaders: 'draft-7', legacyHeaders: false, validate: false });
 const finitePositive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 app.get('/api/wage-stats/occupation', occupationWageLimiter, async (req, res) => {
@@ -1252,7 +1278,9 @@ function bankRoute(status, handler) {
     try {
       await handler(req, res);
     } catch (err) {
-      if (status >= 500) console.error(`[bank] ${req.path} failed:`, err.message);
+      // Enable Banking's own answer stays in the server log (bank.js); the
+      // message here is short and safe to show.
+      if (status >= 500) console.error('[bank] %s failed:', req.path, err.message);
       res.status(status).json({ error: err.message });
     }
   };
@@ -1394,7 +1422,7 @@ function applyBankSyncSchedule() {
   console.log(handle ? `[bank] scheduled sync enabled → every ${handle.intervalHours}h` : '[bank] scheduled sync off');
 }
 
-app.post('/api/bank/sync', async (_req, res) => {
+app.post('/api/bank/sync', requireAppHeader, async (_req, res) => {
   try {
     const r = await runBankSync();
     res.set('X-Data-Rev', String(r.rev));
@@ -1432,6 +1460,19 @@ mountPushRoutes(app, pushService, { requireAppHeader, testLimiter: pushTestLimit
 
 const DIST = path.join(__dirname, 'dist');
 if (fs.existsSync(DIST)) mountStatic(app, DIST);
+
+// Last stop for any error a route did not answer itself. Express's default
+// handler sends the stack trace (with absolute paths) to the client; this logs
+// the full error here and sends only a short JSON error. Client faults keep
+// their 4xx status (body-parser: invalid JSON 400, too large 413).
+app.use((err, req, res, next) => {
+  const status = Number(err.status || err.statusCode);
+  const code = status >= 400 && status < 500 ? status : 500;
+  if (code === 500) console.error('[http] %s %s failed:', req.method, req.path, err);
+  else console.warn('[http] %s %s → %d: %s', req.method, req.path, code, err.message);
+  if (res.headersSent) return next(err);
+  res.status(code).json({ error: code === 500 ? 'internal server error' : (http.STATUS_CODES[code] || 'bad request').toLowerCase() });
+});
 
 // Start the listener + on-disk backups only when run directly (node index.js).
 // When required (integration tests import the app for supertest), skip both so

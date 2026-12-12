@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import crypto from 'node:crypto';
 import {
   hashPassword, verifyPassword, safeEqual, resolveAuth, createSessionStore,
   parseCookies, serializeCookie, makeAuthGate,
@@ -69,6 +70,18 @@ describe('createSessionStore', () => {
     expect(s.isValid(s.create())).toBe(false);
   });
 
+  it('keeps only sha256(token) in the backing store, never the token', () => {
+    const backing = new Map();
+    const s = createSessionStore(60_000, backing);
+    const token = s.create();
+    expect(backing.has(token)).toBe(false);
+    expect([...backing.keys()]).toEqual([crypto.createHash('sha256').update(token).digest('hex')]);
+    // A copied store key (from a backup) does not work as a cookie.
+    expect(s.isValid([...backing.keys()][0])).toBe(false);
+    s.destroy(token);
+    expect(backing.size).toBe(0);
+  });
+
   it('persists tokens through a provided store across a restart', () => {
     const backing = new Map(); // stands in for the SQLite-backed store
     const before = createSessionStore(60_000, backing);
@@ -136,6 +149,10 @@ describe('cookie helpers', () => {
   it('parses a Cookie header', () => {
     expect(parseCookies('a=1; hr_session=abc%20def')).toEqual({ a: '1', hr_session: 'abc def' });
     expect(parseCookies('')).toEqual({});
+  });
+
+  it('skips a cookie with a bad escape instead of throwing', () => {
+    expect(parseCookies('other=100%; hr_session=abc')).toEqual({ hr_session: 'abc' });
   });
 
   it('serializes with flags', () => {

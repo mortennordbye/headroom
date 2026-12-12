@@ -124,7 +124,10 @@ function loadPem() {
 }
 
 function makeJwt() {
-  if (!fs.existsSync(KEY_PATH)) throw new Error(`Private key not found at ${KEY_PATH} (set EB_KEY_PATH)`);
+  if (!fs.existsSync(KEY_PATH)) {
+    console.error('[bank] private key not found at %s', KEY_PATH);
+    throw new Error('private key not found (upload it in Settings or set EB_KEY_PATH)');
+  }
   return signJwtWith(loadPem());
 }
 
@@ -176,7 +179,10 @@ async function api(method, apiPath, body) {
     data = { raw: text };
   }
   if (!res.ok) {
-    const err = new Error(`${method} ${apiPath} -> ${res.status}: ${text}`);
+    // The answer body can echo request details: keep it in the server log only.
+    // The thrown message reaches the client (API errors, sync log, account notes).
+    console.error('[bank] Enable Banking %s %s -> %d: %s', method, apiPath, res.status, text);
+    const err = new Error(`Enable Banking request failed (HTTP ${res.status})`);
     err.status = res.status;
     throw err;
   }
@@ -893,7 +899,7 @@ async function finishLink(code, state) {
   if (!isPendingState(state)) throw new Error('state mismatch');
   const session = await api('POST', '/sessions', { code });
   const { accounts, note } = await resolveSessionAccounts(session);
-  console.log(`[bank] linked ${pending.aspspName}: ${accounts.length} account(s)${note ? ` (${note})` : ''}`);
+  console.log('[bank] linked %s: %d account(s)%s', pending.aspspName, accounts.length, note ? ` (${note})` : '');
   const store = readStore();
   const idx = store.connections.findIndex((c) => c.id === pending.connectionId);
   const connection = {
@@ -1039,12 +1045,12 @@ async function fetchMappedTransactions() {
           accounts: c.accounts, accounts_note: c.accounts_note,
           ...(c.accounts_enriched ? { accounts_enriched: true } : {}),
         });
-        console.log(`[bank] ${c.aspsp}: ${refreshed.length} account(s) after refresh${note ? ` (${note})` : ''}`);
+        console.log('[bank] %s: %d account(s) after refresh%s', c.aspsp, refreshed.length, note ? ` (${note})` : '');
       } catch (err) {
         if (missingIban) c.accounts_enriched = true;
         c.accounts_note = `fetch-failed: ${err.message}`;
         updateConnection(c.id, c.session_id, { accounts_note: c.accounts_note, ...(c.accounts_enriched ? { accounts_enriched: true } : {}) });
-        console.log(`[bank] account refresh failed for ${c.aspsp}: ${err.message}`);
+        console.log('[bank] account refresh failed for %s: %s', c.aspsp, err.message);
       }
     }
     // Accounts linked before the account type was captured fetch their details,
@@ -1061,7 +1067,7 @@ async function fetchMappedTransactions() {
         c.accounts_typed = patch.accounts_typed = true;
       } else {
         c.accounts_type_attempts = patch.accounts_type_attempts = typeAttempts + 1;
-        console.log(`[bank] ${c.aspsp}: account details failed for ${failed} account(s) (attempt ${typeAttempts + 1}/${ACCOUNT_TYPE_ATTEMPTS})`);
+        console.log('[bank] %s: account details failed for %d account(s) (attempt %d/%d)', c.aspsp, failed, typeAttempts + 1, ACCOUNT_TYPE_ATTEMPTS);
       }
       updateConnection(c.id, c.session_id, patch);
     }

@@ -7,9 +7,8 @@
 //   2. the app's stored config (a scrypt hash the user set in Settings).
 //   3. neither → auth off (the app's default; current behaviour unchanged).
 //
-// Sessions are in-memory tokens (single process, same rationale as the SSB
-// throttle in index.js): a restart just means logging in again. Nothing here
-// touches Express or SQLite.
+// Sessions are opaque tokens; the store keeps only their sha256 (index.js backs
+// it with SQLite). Nothing here touches Express or SQLite.
 const crypto = require('crypto');
 
 const KEYLEN = 64;
@@ -58,28 +57,36 @@ function resolveAuth(env, stored) {
   return { enabled: false, source: 'none', verify: () => false };
 }
 
+/** sha256 of a session token (hex): what the store keeps instead of the token. */
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
 /**
  * Session store over opaque tokens → expiry. `store` is any object exposing the
  * Map subset used here (`get`/`set`/`delete`/`clear`); it defaults to an in-memory
  * Map (single-process, lost on restart). Pass a persistent-backed store (e.g.
  * SQLite) to keep sessions alive across restarts so users aren't logged out.
+ * The store is keyed by sha256(token), never the token itself, so a copy of the
+ * store (a backup file) holds nothing that works as a cookie.
  */
 function createSessionStore(ttlMs, store = new Map()) {
-  const sessions = store; // token → expiresAt (ms epoch)
+  const sessions = store; // sha256(token) → expiresAt (ms epoch)
   return {
     create() {
       const token = crypto.randomBytes(32).toString('hex');
-      sessions.set(token, Date.now() + ttlMs);
+      sessions.set(hashToken(token), Date.now() + ttlMs);
       return token;
     },
     isValid(token) {
       if (!token) return false;
-      const exp = sessions.get(token);
+      const key = hashToken(token);
+      const exp = sessions.get(key);
       if (!exp) return false;
-      if (exp <= Date.now()) { sessions.delete(token); return false; }
+      if (exp <= Date.now()) { sessions.delete(key); return false; }
       return true;
     },
-    destroy(token) { if (token) sessions.delete(token); },
+    destroy(token) { if (token) sessions.delete(hashToken(token)); },
     clear() { sessions.clear(); },
   };
 }
@@ -92,7 +99,9 @@ function parseCookies(header) {
     const i = part.indexOf('=');
     if (i < 0) continue;
     const k = part.slice(0, i).trim();
-    if (k) out[k] = decodeURIComponent(part.slice(i + 1).trim());
+    if (!k) continue;
+    // A bad escape (e.g. `100%`) in some other cookie must not fail the request.
+    try { out[k] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* skip it */ }
   }
   return out;
 }

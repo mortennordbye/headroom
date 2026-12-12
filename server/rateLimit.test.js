@@ -71,7 +71,7 @@ describe('API rate limit keying', () => {
 describe('ALLOWED_HOSTS with TRUST_PROXY set', () => {
   it('checks the raw Host header, so a spoofed X-Forwarded-Host does not pass', async () => {
     await boot({ DEMO_MODE: '1', TRUST_PROXY: 'loopback', ALLOWED_HOSTS: 'demo.example.com' });
-    expect((await get({ Host: 'evil.test', 'X-Forwarded-Host': 'demo.example.com' })).statusCode).toBe(403);
+    expect((await get({ Host: 'evil.test', 'X-Forwarded-Host': 'demo.example.com' })).statusCode).toBe(421);
     expect((await get({ Host: 'demo.example.com:8080' })).statusCode).toBe(200);
     expect((await get({ Host: 'demo.example.com', 'X-Forwarded-Host': 'evil.test' })).statusCode).toBe(200);
   });
