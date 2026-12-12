@@ -3,16 +3,16 @@
 // answer (reads). It costs Claude plan usage, so it is never run by CI.
 //
 //   npx tsx mcp/eval/run.ts --label baseline [--arm search|nosearch|both]
-//     [--runs 1] [--parallel 2] [--probe] [TASK_ID ...]
+//     [--runs 1] [--parallel 2] [--tools <checkout>] [--probe] [TASK_ID ...]
 //
 // --probe runs one isolation check and no tasks. Results go to
 // mcp/eval/results/<label>.json, rewritten after every run, so a crash keeps
 // what was spent. Demo data only; never live data.
 
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { changedKeys, type Blob } from './grade';
 import { runOracles, type OracleResult } from './oracle';
 import { REPO, dispose, startServer } from './server';
@@ -20,6 +20,9 @@ import { TASKS, type Task } from './tasks';
 
 const MODEL = 'claude-opus-5-5';
 const EFFORT = 'high';
+// --tools <checkout>: the model gets that checkout's MCP server (the old tools, for a
+// before-and-after run on the same day); the oracles and grading stay on this one.
+let TOOLS_DIR = '';
 /** A run that takes longer than this is stopped and counted as a harness error. */
 const TRIAL_TIMEOUT_MS = 10 * 60_000;
 
@@ -96,7 +99,7 @@ async function runClaude(turns: string[], base: string, arm: Arm): Promise<{ eve
         headroom: {
           command: join(REPO, 'node_modules', '.bin', 'tsx'),
           args: [join(REPO, 'mcp', 'eval', 'mcpGuard.ts')],
-          env: { HEADROOM_URL: base, HEADROOM_EVAL: '1' },
+          env: { HEADROOM_URL: base, HEADROOM_EVAL: '1', ...(TOOLS_DIR && { HEADROOM_EVAL_MCP: join(TOOLS_DIR, 'mcp', 'server.ts') }) },
         },
       },
     }),
@@ -268,12 +271,14 @@ async function main() {
     const i = argv.indexOf(`--${name}`);
     return i >= 0 ? argv[i + 1] : dflt;
   };
-  const flagValues = new Set(['label', 'arm', 'runs', 'parallel'].map((n) => opt(n, '')).filter(Boolean));
+  const flagValues = new Set(['label', 'arm', 'runs', 'parallel', 'tools'].map((n) => opt(n, '')).filter(Boolean));
   const only = argv.filter((a) => !a.startsWith('--') && !flagValues.has(a));
   const label = opt('label', 'run');
   const arms: Arm[] = opt('arm', 'both') === 'both' ? ['search', 'nosearch'] : [opt('arm', 'search') as Arm];
   const runs = Number(opt('runs', '1'));
   const parallel = Number(opt('parallel', '2'));
+  TOOLS_DIR = opt('tools', '') && resolve(opt('tools', ''));
+  if (TOOLS_DIR && !existsSync(join(TOOLS_DIR, 'mcp', 'server.ts'))) throw new Error(`--tools: no mcp/server.ts in ${TOOLS_DIR}`);
   const tasks = TASKS.filter((t) => !only.length || only.includes(t.id));
 
   const { startDir, results: oracles } = await runOracles(tasks);
@@ -302,6 +307,7 @@ async function main() {
     label,
     date: new Date().toISOString(),
     commit: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO }).toString().trim(),
+    ...(TOOLS_DIR && { tools: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: TOOLS_DIR }).toString().trim() }),
     claudeVersion: execFileSync('claude', ['--version']).toString().trim(),
     model: MODEL,
     effort: EFFORT,
