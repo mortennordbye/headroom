@@ -228,7 +228,7 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
 }
 
 /**
- * The stored holdings for get_holdings: every account with its target and
+ * The stored holdings for get_assets view holdings: every account with its target and
  * positions, the ASK deposits the provider reported, the transaction flows per
  * account, and the Assets page's flow tiles over the portfolio accounts. Null
  * when nothing was ever imported.

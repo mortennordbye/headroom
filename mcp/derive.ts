@@ -478,9 +478,9 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
     // Free-text context the user keeps about their plans / long-term goals. Read
-    // it before advising; use set_ai_context to record new context.
+    // it before advising; use edit_settings action set_ai_context to record new context.
     notes: blob.aiContext ?? '',
-    // The user's savings goals with live progress (see get_savings_and_goals for detail).
+    // The user's savings goals with live progress (see get_savings for detail).
     goals: (blob.goals ?? []).map((g) => ({
       name: g.name,
       target: g.target,
@@ -1096,7 +1096,7 @@ function holdingsBlock(state: HoldingsState, target: 'portfolio' | 'pkb') {
 }
 
 /**
- * Imported broker holdings (portfolio accounts) for get_assets_and_debts, or
+ * Imported broker holdings (portfolio accounts) for get_assets view summary, or
  * null with no import. Every figure is as of `importedAt`, not a live price.
  */
 export function holdingsSummary(blob: ExportPayload) {
@@ -1203,7 +1203,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   return {
     configured: true as const,
     settings: p,
-    // When the profile has a birth date, the birth year follows it (set_profile).
+    // When the profile has a birth date, the birth year follows it (edit_settings action set_profile).
     birthYearFromProfile: Boolean(blob.profile?.birthDate),
     hasBirthYear,
     yearsToRetire,
@@ -1497,7 +1497,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
         contractPayoffMonth: timeline?.payoffDate ?? null,
       },
     } : {}),
-    // Balance, payment and LTV are the whole property's (the bank's view). The
+    // Balance, payment and LTV are the whole property's (as the bank sees it). The
     // ownership block is the user's share; rentefradrag follows the loan share.
     monthlyPayment: Math.round(monthlyPayment),
     ownership: {
@@ -1617,8 +1617,8 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
 
 /**
  * The settings that change a number, as the app holds them (the app's default
- * where the blob has none). What update_settings, update_assumptions,
- * edit_company_model action update_employer_cost and update_forecast_scenarios write.
+ * where the blob has none). What the settings and employer-cost writes of
+ * edit_settings and edit_company_model change.
  */
 export function settings(blob: ExportPayload) {
   return {
@@ -1663,7 +1663,7 @@ function balanceHistory(blob: ExportPayload) {
 }
 
 /**
- * The stored debts, with minPaymentUnknown as get_debt_analysis reads it: set on
+ * The stored debts, with minPaymentUnknown as get_debts reads it: set on
  * a debt with no entered payment (marked, or none stored) that no linked fixed
  * expense pays, and left off every other debt.
  */

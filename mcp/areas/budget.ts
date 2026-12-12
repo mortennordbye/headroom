@@ -1,5 +1,6 @@
-// Budsjett: fixed expenses, category budgets and a month's income. Thin
-// wrappers over mcp/mutations.ts.
+// Budsjett: one month's plan, spending and cash flow; fixed expenses, category
+// budgets and a month's income. Thin wrappers over mcp/derive.ts and
+// mcp/mutations.ts.
 
 import { z } from 'zod';
 import {
@@ -7,7 +8,13 @@ import {
   setCategoryBudget, addFixedExpense, updateFixedExpense, deleteFixedExpense, setMonthlyIncome,
 } from '../mutations';
 import type { ExpenseDestinationKind } from '../../src/context/FinanceContext';
-import { action, deleteKind, fieldsOf, recordId, recordKind, type Area } from './types';
+import { getData } from '../client';
+import * as derive from '../derive';
+import * as extra from '../deriveExtra';
+import { osloMonthKey } from '../../src/lib/date';
+import { jsonResult } from '../util';
+import { WORK_DUE_HELP, workFlag } from './overview';
+import { action, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
 
 export const categoryEnum = z.enum(CATEGORY_KEYS as unknown as [CategoryKey, ...CategoryKey[]]);
 const typeEnum = z.enum(EXPENSE_TYPES as unknown as [ExpenseType, ...ExpenseType[]]);
@@ -20,7 +27,7 @@ const expenseLinkFields = {
     .describe('Merchant or text pattern (for example an account number or "Ruter"): only transactions that contain it draw this expense down. Takes priority over category. null or "" removes it.'),
   destinationKind: destinationEnum.optional()
     .describe('"mortgage" or "debt" (with debtId): the payment brings that loan balance down each month by its principal part. The mortgage is only offered when housingMode is not "first_buyer".'),
-  debtId: z.string().min(1).optional().describe('The debt this expense pays, from get_assets_and_debts debts. Only with destinationKind "debt".'),
+  debtId: z.string().min(1).optional().describe('The debt this expense pays, from get_assets view summary debts. Only with destinationKind "debt".'),
   mortgagePaymentScope: z.enum(['whole', 'myShare']).optional()
     .describe('Mortgage with co-owners only: "whole" (default) = amount is the whole joint instalment, "myShare" = amount is only your share of it. Without co-owners carrying part of the loan it is ignored and the stored value is kept, as in the app.'),
   automationPaused: z.boolean().optional()
@@ -30,20 +37,60 @@ const expenseLinkFields = {
 };
 
 const amount = z.number().positive();
+const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 export const budgetArea: Area = {
   name: 'Budsjett',
   tools: [
     {
+      kind: 'read',
+      name: 'get_budget',
+      title: 'One month\'s budget and spending',
+      about: 'One month\'s budget (Budsjett): what the plan leaves to spend, the fixed expenses and their status, the savings transfers, the cash flow, and spending by category against the category budgets. '
+        + 'The big picture is get_overview; single transactions are query_transactions.',
+      purpose: 'a month\'s plan, can-spend, cash flow, spending',
+      views: [
+        view({
+          name: 'summary',
+          line: 'net income vs fixed and variable expenses, fixed totals per type, this month\'s savings transfers as monthlySavings (transfers only; monthAdjustment is this month\'s one-month adjustment, savingsMonthAdjustments every adjusted month), the plan loan paydowns as planLoanPaydown (saving, though counted inside totalFixedExpenses), '
+            + 'the last 12 months\' cash flow up to the month (saving as `saved`, apart from `expenses`; net = income - expenses - saved) and savings-rate health: savingsRate.trailingRate is a share of income, so compare it with savingsRateTargetOfIncomePct, not savingsTargetPercent (a share of what is left after expenses). '
+            + 'month (default this month): a recorded past month reads its own fixed expenses and savings (fixedExpensesFromSnapshot); any other month uses today\'s with that month\'s income. '
+            + 'canSpend is the page\'s «Kan bruke»: canSpend, spentSoFar (spend outside the fixed-expense envelopes plus what overran one), leftToSpend (negative = over), daysLeft (today included) and perDayLeft (null when daysLeft is 0). '
+            + 'fixedExpenseStatus lists the month\'s fixed expenses with status manual (no automatic paydown), paused, notStarted (startsMonth is the first post), posted, uncovered (the payment did not cover the interest) or due (the monthly work posts it); destination and status follow today\'s settings. '
+            + 'envelope is the month\'s category or match envelope (budgeted, carried, spent, left = budgeted + carried - spent, status under/near/over; shared = several expenses feed it) or null; carried is the unused room a rollover envelope brought from the month before.',
+          args: { month: yearMonth.optional().describe("'YYYY-MM'; defaults to the current month.") },
+          run: async ({ month }) => {
+            const { blob } = await getData();
+            const monthKey = month ?? osloMonthKey();
+            return jsonResult({ ...derive.budgetSummary(blob, monthKey), ...extra.budgetMonth(blob, monthKey), ...workFlag(blob) });
+          },
+          example: { month: '2026-11' },
+        }),
+        view({
+          name: 'spending',
+          line: 'this month\'s spend by category, month-over-month deltas, budget vs actual per category budget, the top spending insight, untracked recurring merchants, and openOutlays: outlays paid for the employer that wait for their refund (any month; not in the spending figures), with their total.',
+          args: {},
+          run: async () => {
+            const { blob } = await getData();
+            return jsonResult({ ...derive.spendingAnalysis(blob), ...workFlag(blob) });
+          },
+          example: {},
+        }),
+      ],
+      notes: WORK_DUE_HELP,
+      alwaysLoad: true,
+      hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    {
       kind: 'write',
       name: 'edit_budget',
       title: 'Change fixed expenses, category budgets and a month\'s income',
       about: 'Change the budget (Budsjett): add or change a fixed expense (a recurring bill: rent, insurance, subscription, loan payment), set a category budget (the monthly spending limit of one category, as in "my grocery budget"), or set one month\'s net income.',
-      purpose: 'fixed expenses (recurring bills), category budgets (monthly spending limits), one month\'s income.',
+      purpose: 'fixed expenses, category budgets, a month\'s income',
       kinds: [
         recordKind({
           name: 'fixed_expense',
-          line: 'a recurring bill line (ids in get_assets_and_debts fixedExpenses). On create: name and amount. A category\'s monthly spending limit ("my grocery budget") is not a fixed expense, even when one is linked to that category: use edit_budget action set_category_budget. Money that stays yours (to savings, the buffer or funds) is not an expense: edit_savings savings_transfer. '
+          line: 'a recurring bill line (ids in get_assets view summary fixedExpenses). On create: name and amount. A category\'s monthly spending limit ("my grocery budget") is not a fixed expense, even when one is linked to that category: use edit_budget action set_category_budget. Money that stays yours (to savings, the buffer or funds) is not an expense: edit_savings savings_transfer. '
             + 'A loan link (destinationKind) makes the payment bring that balance down; a new link, or automationPaused true to false, starts next month, so no month posts twice. On update null clears category, match or the loan link.',
           create: {
             name: z.string().min(1).describe('Required on create.'),
@@ -53,7 +100,7 @@ export const budgetArea: Area = {
             ...expenseLinkFields,
           },
           update: {
-            id: z.string().min(1).describe('For update only: the expense\'s id (from get_assets_and_debts fixedExpenses).'),
+            id: z.string().min(1).describe('For update only: the expense\'s id (from get_assets view summary fixedExpenses).'),
             name: z.string().min(1).optional().describe('Required on create.'),
             amount: amount.optional().describe('Monthly amount in kr, above 0. Required on create.'),
             type: typeEnum.optional().describe('Default "fixed" on create. "subscription" is excluded from the emergency-fund runway.'),

@@ -173,7 +173,7 @@ export const GOAL_SOURCES: readonly GoalSource[] = [
 ];
 export const EXPENSE_TYPES: readonly ExpenseType[] = ['fixed', 'variable', 'subscription', 'insurance'];
 
-/** The scalar assumption fields update_assumptions may touch. */
+/** The scalar assumption fields edit_settings action update_assumptions may touch. */
 export const ASSUMPTION_KEYS = [
   'savingsTargetPercent', 'growthReturnRate', 'houseGrowthRate', 'cashGrowthRate', 'cryptoGrowthRate',
 ] as const;
@@ -1927,7 +1927,7 @@ export function setHistoryMonth(
   const patchRows = <T extends { id: string; balance: number }>(rows: T[], given: { id: string; balance: number }[] | undefined, what: string): T[] => {
     let out = rows;
     for (const g of given ?? []) {
-      if (!out.some((r) => r.id === g.id)) throw new Error(`no ${what} with id "${g.id}" in ${month} (see get_assets_and_debts history)`);
+      if (!out.some((r) => r.id === g.id)) throw new Error(`no ${what} with id "${g.id}" in ${month} (see get_assets view summary history)`);
       if (!Number.isFinite(g.balance)) throw new Error(`${what} balance must be a finite number`);
       out = out.map((r) => (r.id === g.id ? { ...r, balance: g.balance } : r));
     }
@@ -2552,7 +2552,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   }
   if (args.birthYear !== undefined) {
     // The page shows the year read-only when the profile has a birth date; the same year is a no-op.
-    if (blob.profile?.birthDate && args.birthYear !== cur.birthYear) throw new Error('the birth year comes from the profile birth date; change it with set_profile');
+    if (blob.profile?.birthDate && args.birthYear !== cur.birthYear) throw new Error('the birth year comes from the profile birth date; change it with edit_settings action set_profile');
     if (args.birthYear !== 0 && args.birthYear < 1900) throw new Error('birthYear must be 0 (unset) or 1900-2100');
   }
   if (args.folketrygdSingle !== undefined) p = { ...p, folketrygdSingle: args.folketrygdSingle };
@@ -2961,7 +2961,7 @@ export function renameBankAccount(
     ...(blob.dailyTransactions ?? []).map((t) => t.account).filter((a): a is string => !!a),
     ...(args.knownKeys ?? []),
   ]);
-  if (!known.has(args.key)) throw new Error(`no bank account with key "${args.key}" (see get_bank_status)`);
+  if (!known.has(args.key)) throw new Error(`no bank account with key "${args.key}" (see get_bank)`);
   const name = args.name.trim();
   const next = { ...before };
   if (name) next[args.key] = name;

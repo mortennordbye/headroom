@@ -51,7 +51,7 @@ export const companiesArea: Area = {
       name: 'get_companies',
       title: 'Owned companies, dividends and plans',
       about: 'Owned companies (Formue → Selskaper): structure and owners, the wealth-tax base, planned dividends and their tax, and company plans.',
-      purpose: 'owned companies, other owners, ownership, planned dividends, company plans.',
+      purpose: 'structure, dividends, plans',
       views: [
         view({
           name: 'structure',
@@ -90,7 +90,7 @@ export const companiesArea: Area = {
       name: 'edit_companies',
       title: 'Change owned companies, owners, ownership and plans',
       about: 'Change owned companies (Formue → Selskaper): add or change a company, an other owner or a plan, and set who owns what. A planId changes that plan instead of today\'s structure.',
-      purpose: 'add or change companies, other owners, ownership lines and plans.',
+      purpose: 'companies, owners, ownership, plans',
       kinds: [
         recordKind({
           name: 'owned_company',

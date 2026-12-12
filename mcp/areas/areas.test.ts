@@ -3,7 +3,10 @@
 // mapping.json, the tool + view/action names in mcp/ strings, and the guards
 // per action. Writes run against a blob in memory, never a server.
 
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+
+// No call may reach a real server: an address where nothing listens, and every outside call below is mocked.
+vi.hoisted(() => { process.env.HEADROOM_URL = 'http://127.0.0.1:9'; });
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -12,7 +15,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
-import { startData } from '../golden/cases';
+import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, startData } from '../golden/cases';
 import { TASKS, type Call } from '../eval/tasks';
 import { companyContext } from '../derive';
 import { createPlanTransfers, setupCompanyQuick } from '../mutations';
@@ -20,14 +23,51 @@ import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib
 import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/companySetup';
 
 let blob: ExportPayload = structuredClone(fullFixture());
+let marketOn = false;
+/** The server's current rev: a write that changes the blob makes a new one, as the server does. */
+let serverRev = 1;
+/** What the server's bank sync does: by default it finds nothing new and keeps the rev. */
+const nothingNew = (): { added: number; fetched: number; total: number; rev: number } => ({ added: 0, fetched: 0, total: 0, rev: serverRev });
+let bankSync = nothingNew;
+/** The bank status the server would give: one connection with one account (the golden start data's). */
+const bankStatus = () => ({
+  linked: true, autoSyncDaily: false, syncLog: [],
+  connections: [{ id: BANK_CONNECTION_ID, aspsp: 'Demo Bank', accounts: [{ key: BANK_ACCOUNT_KEY, name: 'Brukskonto', currency: 'NOK' }], lastSync: null, daysLeft: 90, needsRelink: false }],
+});
+const history = { revisions: [{ rev: 3, ts: '2026-12-01T10:00:00.000Z', bytes: 1, source: 'mcp', label: 'goals', keys: ['goals'], undoable: true }], retentionDays: 90, minKept: 20, maxBytes: 1 };
 vi.mock('../client', async (orig) => ({
   ...(await orig<typeof import('../client')>()),
-  applyMutation: (mutate: (b: ExportPayload) => ExportPayload) => { mutate(blob); return Promise.resolve({ rev: 1 }); },
-  getData: () => Promise.resolve({ blob, rev: 1 }),
+  // As the real one: the build gets a copy, and a build that throws saves nothing.
+  applyMutation: (mutate: (b: ExportPayload) => ExportPayload) => {
+    const next = mutate(structuredClone(blob));
+    if (JSON.stringify(next) === JSON.stringify(blob)) return Promise.resolve({ rev: serverRev, unchanged: true });
+    blob = next;
+    return Promise.resolve({ rev: ++serverRev });
+  },
+  getData: () => Promise.resolve({ blob: structuredClone(blob), rev: serverRev }),
+  // Everything else that would reach the server or the internet.
+  getInflation: () => Promise.resolve([]),
+  getOccupationWage: () => Promise.resolve(null),
+  getPolicyRate: () => Promise.resolve(4),
+  getBrreg: () => Promise.reject(new Error('no network in this test')),
+  getBankStatus: () => Promise.resolve(bankStatus()),
+  setBankAutoSync: (enabled: boolean) => Promise.resolve({ ...bankStatus(), autoSyncDaily: enabled }),
+  syncBank: () => Promise.resolve(bankSync()),
+  disconnectBank: () => Promise.resolve({ removed: 1, status: { ...bankStatus(), connections: [] } }),
+  listHistory: () => Promise.resolve(history),
+  getHistoryRevision: (rev: number) => Promise.resolve({ rev, ts: '2026-12-01T10:00:00.000Z', content: blob }),
+  undoRevision: (rev: number) => Promise.resolve({ rev: 2, undid: rev, keys: ['goals'] }),
+  restoreRevision: (rev: number) => Promise.resolve({ rev: 2, restoredFrom: rev }),
+  getMarketStatus: () => Promise.resolve({ enabled: marketOn }),
+  importMarketListings: (listings: unknown[]) => Promise.resolve({ added: listings.length, updated: 0, priceChanges: [] }),
+  importMarketSales: (sales: unknown[]) => Promise.resolve({ added: sales.length, duplicates: 0 }),
+  getMarketSales: () => Promise.resolve([]),
+  getKvmpris: () => Promise.resolve(null),
 }));
 
 const { createServer } = await import('../createServer');
 const { AREAS, INSTRUCTIONS, MOVED_THROUGH_STEP } = await import('./index');
+const { BASE_URL } = await import('../client');
 const { DELETE_TOOL, allDeletes } = await import('./build');
 const { planMonth } = await import('./monthlyWork');
 
@@ -41,8 +81,8 @@ const MAPPING = JSON.parse(readFileSync(join(import.meta.dirname, 'mapping.json'
 
 const AREA_TOOLS = AREAS.flatMap((a) => a.tools);
 const AREA_NAMES = [...AREA_TOOLS.map((t) => t.name), DELETE_TOOL];
-/** Old tools whose step is still to come: registered as they are. */
-const NOT_MOVED = MAPPING.flatMap((t) => t.old.filter((o) => (o.step ?? t.step) > MOVED_THROUGH_STEP).map((o) => o.name));
+/** The tools that stay hidden until the user turns market data on. */
+const OPT_IN = AREA_TOOLS.filter((t) => t.optIn).map((t) => t.name);
 /** The views or actions of each area tool, and the delete kinds. */
 const ENTRIES: Record<string, string[]> = Object.fromEntries([
   ...AREA_TOOLS.map((t) => [t.name, t.kind === 'read' ? t.views.map((v) => v.name) : t.kind === 'single' ? [] : [...(t.kinds?.length ? ['create', 'update'] : []), ...(t.actions ?? []).map((a) => a.name)]]),
@@ -66,7 +106,9 @@ function allExamples(): [string, Record<string, unknown>][] {
 
 let mcp: Client;
 let registered: string[];
-let listed: { name: string; description?: string; inputSchema: unknown }[];
+/** Every tool as the client lists it with market data on; `listedByDefault` with it off. */
+let listed: { name: string; description?: string; inputSchema: unknown; _meta?: Record<string, unknown> }[];
+let listedByDefault: string[];
 
 type Result = { isError?: boolean; content: { text: string }[] };
 const call = async (name: string, args: Record<string, unknown>) => {
@@ -75,12 +117,17 @@ const call = async (name: string, args: Record<string, unknown>) => {
 };
 
 beforeAll(async () => {
-  const { server } = createServer();
+  if (BASE_URL !== 'http://127.0.0.1:9') throw new Error(`the MCP client talks to ${BASE_URL}`);
+  const { server, syncOptIn } = createServer();
   registered = Object.keys((server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools);
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   mcp = new Client({ name: 'areas-test', version: '1' });
   await mcp.connect(b);
+  await syncOptIn();
+  listedByDefault = (await mcp.listTools()).tools.map((t) => t.name);
+  marketOn = true;
+  await syncOptIn();
   listed = (await mcp.listTools()).tools;
 });
 
@@ -90,6 +137,8 @@ describe('the area tools', () => {
     const walk = (node: unknown, path: string) => {
       if (!node || typeof node !== 'object') return;
       const s = node as Record<string, unknown>;
+      // The one loose object: the holdings import's account id → target record.
+      if (path === 'import_data.holdings.targets') return;
       if (s.type === 'object' || s.properties) {
         if (!s.properties || Object.keys(s.properties).length === 0) bad.push(`${path}: no properties`);
         if (s.additionalProperties !== false) bad.push(`${path}: additionalProperties is not false`);
@@ -102,6 +151,7 @@ describe('the area tools', () => {
     };
     for (const name of AREA_NAMES) walk(listed.find((t) => t.name === name)?.inputSchema, name);
     expect(bad).toEqual([]);
+    expect(listed.map((t) => t.name).sort(), 'the walk covers every listed tool').toEqual([...AREA_NAMES].sort());
   });
 
   it('descriptions and the server instructions stay under the limit; definitions under the measured size', () => {
@@ -122,12 +172,30 @@ describe('the area tools', () => {
     }
   });
 
-  it('every registered tool is an area tool or an old tool not moved yet (mapping.json), and the other way round', () => {
-    const known = new Set([...AREA_NAMES, ...NOT_MOVED]);
-    expect(registered.filter((n) => !known.has(n)), 'in neither an area file nor the not-moved list').toEqual([]);
-    expect([...known].filter((n) => !registered.includes(n)), 'listed but not registered').toEqual([]);
-    const planned = new Set(MAPPING.filter((t) => t.step <= MOVED_THROUGH_STEP).map((t) => t.name));
-    expect(AREA_NAMES.filter((n) => !planned.has(n)), 'area tools the mapping has in a later step').toEqual([]);
+  it('every registered tool is an area tool, every new tool of mapping.json is registered, and no old tool is left', () => {
+    expect(MOVED_THROUGH_STEP).toBe(5);
+    expect(MAPPING.every((t) => t.step <= MOVED_THROUGH_STEP)).toBe(true);
+    expect(registered.filter((n) => !AREA_NAMES.includes(n)), 'registered, but in no area file').toEqual([]);
+    expect(AREA_NAMES.filter((n) => !registered.includes(n)), 'in an area file, but not registered').toEqual([]);
+    expect([...AREA_NAMES].sort(), 'the tools of mapping.json').toEqual(MAPPING.map((t) => t.name).sort());
+    const newNames = new Set(AREA_NAMES);
+    const oldLeft = MAPPING.flatMap((t) => t.old.map((o) => o.name)).filter((n) => registered.includes(n) && !newNames.has(n));
+    expect(oldLeft, 'old tools still registered').toEqual([]);
+  });
+
+  it('39 tools are registered; 37 are listed until the user turns market data on', () => {
+    expect(registered).toHaveLength(39);
+    expect(listedByDefault).toHaveLength(37);
+    expect(OPT_IN.sort()).toEqual(['get_home_valuation', 'import_market_data']);
+    expect(listedByDefault.filter((n) => OPT_IN.includes(n))).toEqual([]);
+    expect(listed).toHaveLength(39);
+  });
+
+  it('_meta: alwaysLoad on the four tools of rule 13 only; disconnect_bank always asks the user', () => {
+    const always = listed.filter((t) => t._meta?.['anthropic/alwaysLoad'] === true).map((t) => t.name).sort();
+    expect(always).toEqual(['get_budget', 'get_overview', 'query_transactions', 'undo']);
+    const asks = listed.filter((t) => t._meta?.['anthropic/requiresUserInteraction'] === true).map((t) => t.name);
+    expect(asks).toEqual(['disconnect_bank']);
   });
 
   it('no action name is used by two tools', () => {
@@ -335,11 +403,11 @@ describe('the superRefine on the top object', () => {
 });
 
 describe('rows a read returns are taken back by the write', () => {
-  it('get_savings_and_goals bufferEarmarks (with active) back into edit_savings action set_buffer_earmarks', async () => {
+  it('get_savings bufferEarmarks (with active) back into edit_savings action set_buffer_earmarks', async () => {
     blob = startData();
     const stored = [{ id: 'em-1', label: 'Holiday pay', amount: 10000, until: '2027-06' }, { id: 'em-2', label: 'Dentist', amount: 3000 }];
     blob.assets.bufferEarmarks = structuredClone(stored);
-    const read = JSON.parse((await call('get_savings_and_goals', {})).text) as { bufferEarmarks: Record<string, unknown>[] };
+    const read = JSON.parse((await call('get_savings', {})).text) as { bufferEarmarks: Record<string, unknown>[] };
     expect(read.bufferEarmarks.every((e) => typeof e.active === 'boolean')).toBe(true);
     const r = await call('edit_savings', { action: 'set_buffer_earmarks', buffer_earmarks: { earmarks: read.bufferEarmarks } });
     expect(r.isError, r.text).toBe(false);
@@ -356,6 +424,7 @@ describe('rows a read returns are taken back by the write', () => {
     const read = JSON.parse((await call('get_company_model', { view: 'model' })).text) as { model: Record<string, unknown> };
     const r = await call('edit_company_model', { action: 'update_model_settings', model_settings: { owners: read.model.owners, salaryTarget: read.model.salaryTarget } });
     expect(r.text).not.toMatch(/Input validation error/);
+    expect(r.isError, r.text).toBe(false);
   });
 
   it('get_company_model model.groups and model.costs back into simulate view company', async () => {
@@ -368,20 +437,20 @@ describe('rows a read returns are taken back by the write', () => {
 });
 
 describe('rows the life-area reads return are taken back by the write', () => {
-  it('get_mortgage ownership.coOwners back into edit_mortgage action set_co_owners', async () => {
+  it('get_housing view mortgage ownership.coOwners back into edit_mortgage action set_co_owners', async () => {
     blob = startData();
     const stored = [{ id: 'coo-1', name: 'Partner', ownershipPct: 30, debtSharePct: 20, since: '2020-01' }];
     blob.assets.coOwners = structuredClone(stored);
-    const read = JSON.parse((await call('get_mortgage', {})).text) as { ownership: { coOwners: unknown[] } };
+    const read = JSON.parse((await call('get_housing', { view: 'mortgage' })).text) as { ownership: { coOwners: unknown[] } };
     const r = await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: read.ownership.coOwners } });
     expect(r.isError, r.text).toBe(false);
     expect(blob.assets.coOwners).toEqual(stored);
   });
 
-  it('get_assets_and_debts history savingsAccounts and debts (with name) back into edit_assets action set_history_month', async () => {
+  it('get_assets view summary history savingsAccounts and debts (with name) back into edit_assets action set_history_month', async () => {
     blob = startData();
     blob.balanceSnapshots!['2026-06'].debts = structuredClone(blob.debts);
-    const read = JSON.parse((await call('get_assets_and_debts', {})).text) as {
+    const read = JSON.parse((await call('get_assets', { view: 'summary' })).text) as {
       history: { month: string; snapshot: { savingsAccounts: { name?: string }[]; debts: { name?: string }[] } | null }[];
     };
     const june = read.history.find((h) => h.month === '2026-06')!.snapshot!;
@@ -395,14 +464,129 @@ describe('rows the life-area reads return are taken back by the write', () => {
     expect(blob.balanceSnapshots!['2026-06'].assets.savingsAccounts).toEqual(before.assets.savingsAccounts);
   });
 
-  it('list_payslips reimbursements back into edit_payslips action set_payslip', async () => {
+  it('get_income view payslips reimbursements back into edit_payslips action set_payslip', async () => {
     blob = startData();
     blob.payslips!['2026-06'] = { ...blob.payslips!['2026-06'], reimbursements: [{ ref: '12-2026', amount: 450 }] };
-    const read = JSON.parse((await call('list_payslips', {})).text) as { month: string; net: number; reimbursements?: unknown[] }[];
+    const read = JSON.parse((await call('get_income', { view: 'payslips' })).text) as { month: string; net: number; reimbursements?: unknown[] }[];
     const june = read.find((p) => p.month === '2026-06')!;
     const r = await call('edit_payslips', { action: 'set_payslip', payslip: { month: june.month, net: june.net, reimbursements: june.reimbursements } });
     expect(r.isError, r.text).toBe(false);
     expect(blob.payslips!['2026-06'].reimbursements).toEqual([{ ref: '12-2026', amount: 450 }]);
+  });
+});
+
+describe('rows the step 5 reads return are taken back by the write', () => {
+  it('query_transactions view rules (type, id) into delete_record kind rule', async () => {
+    blob = startData();
+    const { rules } = JSON.parse((await call('query_transactions', { view: 'rules' })).text) as { rules: { type: string; id: string; match: string }[] };
+    expect(rules.map((r) => r.type).sort()).toEqual(['category', 'label', 'transfer']);
+    for (const { type, id } of rules) {
+      const r = await call(DELETE_TOOL, { kind: 'rule', type, id });
+      expect(r.isError, `${type} ${id}: ${r.text}`).toBe(false);
+    }
+    expect([...(blob.categoryRules ?? []), ...(blob.labelRules ?? []), ...(blob.transferRules ?? [])]).toEqual([]);
+  });
+
+  it('query_transactions view templates rows into edit_transactions action update transaction_template', async () => {
+    blob = startData();
+    const { templates } = JSON.parse((await call('query_transactions', { view: 'templates' })).text) as { templates: Record<string, unknown>[] };
+    expect(templates.length).toBeGreaterThan(0);
+    const before = structuredClone(blob.recurringTemplates);
+    for (const row of templates) {
+      const r = await call('edit_transactions', { action: 'update', transaction_template: row });
+      expect(r.text, JSON.stringify(row)).not.toMatch(/Input validation error/);
+      expect(r.isError, `${JSON.stringify(row)}: ${r.text}`).toBe(false);
+    }
+    expect(blob.recurringTemplates).toEqual(before);
+  });
+
+  it('get_settings back into edit_settings: settings, assumptions and forecastScenarios', async () => {
+    blob = startData();
+    // The flat rate is taken only in region "generic" (the app's slider stores whole percent; the fixture's 37.84 is no value the app makes).
+    blob.region = 'generic';
+    blob.customTaxRatePct = 30;
+    const read = JSON.parse((await call('get_settings', {})).text) as Record<string, unknown> & { assumptions: unknown; forecastScenarios: unknown };
+    const { region, customTaxRatePct, automationEnabled, lang, displayCurrency, nokToUsd } = read;
+    const settings = await call('edit_settings', { action: 'update_settings', settings: { region, customTaxRatePct, automationEnabled, lang, displayCurrency, nokToUsd } });
+    expect(settings.isError, settings.text).toBe(false);
+    const assumptions = await call('edit_settings', { action: 'update_assumptions', assumptions: read.assumptions });
+    expect(assumptions.isError, assumptions.text).toBe(false);
+    const scenarios = await call('edit_settings', { action: 'update_forecast_scenarios', forecast_scenarios: read.forecastScenarios });
+    expect(scenarios.isError, scenarios.text).toBe(false);
+  });
+
+  it('get_bank keys and ids into bank action rename_account and disconnect_bank; get_history revs into undo', async () => {
+    blob = startData();
+    const bank = JSON.parse((await call('get_bank', {})).text) as { connections: { id: string; accounts: { key: string }[] }[] };
+    const renamed = await call('bank', { action: 'rename_account', bank_account: { key: bank.connections[0].accounts[0].key, name: 'Felles' } });
+    expect(renamed.isError, renamed.text).toBe(false);
+    const gone = await call('disconnect_bank', { id: bank.connections[0].id, confirm: true });
+    expect(gone.isError, gone.text).toBe(false);
+    const { revisions } = JSON.parse((await call('get_history', { view: 'revisions' })).text) as { revisions: { rev: number }[] };
+    const undone = await call('undo', { action: 'undo', revision: { rev: revisions[0].rev } });
+    expect(undone.isError, undone.text).toBe(false);
+  });
+});
+
+describe('bank action sync: the result names only the revs this sync made', () => {
+  afterEach(() => { bankSync = nothingNew; });
+  type SyncOut = { rev: number; bankRowsStored: boolean; rowsCategorized: number; categorizeRev: number | null; undo: string };
+  /** A bank row as the server stores it: no category yet. */
+  const bankRow = (id: string) => ({ id, date: '2026-12-01', description: 'REMA 1000 DEMO', amount: 250, kind: 'expense', account: BANK_ACCOUNT_KEY, source: 'bank' });
+  const sync = async () => {
+    const r = await call('bank', { action: 'sync' });
+    expect(r.isError, r.text).toBe(false);
+    return JSON.parse(r.text) as SyncOut;
+  };
+  const storeRows = (ids: string[]) => () => {
+    (blob.dailyTransactions as unknown[]).push(...ids.map(bankRow));
+    return { added: ids.length, fetched: ids.length, total: blob.dailyTransactions.length, rev: ++serverRev };
+  };
+
+  it('(a) new bank rows and their categories: two new revs, both named for undo', async () => {
+    blob = startData();
+    serverRev = 10;
+    bankSync = storeRows(['eb-demo-1']);
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 11, bankRowsStored: true, rowsCategorized: 1, categorizeRev: 12 });
+    expect(out.undo).toBe('undo action undo with rev 12 reverts the categories, then with rev 11 the bank rows');
+    expect(blob.dailyTransactions.find((t) => t.id === 'eb-demo-1')?.category).toBeTruthy();
+  });
+
+  it('(b) nothing new from the bank, but rows an earlier sync stored get categories: only the categories\' rev', async () => {
+    blob = startData();
+    // The nightly sync stored a row as rev 20; this sync finds nothing new and keeps rev 20.
+    (blob.dailyTransactions as unknown[]).push(bankRow('eb-nightly-1'));
+    serverRev = 20;
+    bankSync = () => ({ added: 0, fetched: 3, total: blob.dailyTransactions.length, rev: serverRev });
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 20, bankRowsStored: false, rowsCategorized: 1, categorizeRev: 21 });
+    expect(out.undo).toBe('the sync stored no bank rows (rev 20 is not a change of this sync); undo action undo with rev 21 reverts the categories');
+    expect(out.undo).not.toMatch(/with rev 20/);
+  });
+
+  it('(c) nothing new and nothing to categorize: nothing to undo', async () => {
+    blob = startData();
+    serverRev = 30;
+    bankSync = () => ({ added: 0, fetched: 0, total: blob.dailyTransactions.length, rev: serverRev });
+    const before = structuredClone(blob);
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 30, bankRowsStored: false, rowsCategorized: 0, categorizeRev: null });
+    expect(out.undo).toBe('the sync stored no bank rows (rev 30 is not a change of this sync) and the categorizer changed nothing: nothing to undo');
+    expect(blob).toEqual(before);
+    expect(serverRev).toBe(30);
+  });
+
+  it('(d) new bank rows the categorizer leaves as they are: only the bank rows\' rev', async () => {
+    blob = startData();
+    serverRev = 40;
+    bankSync = () => {
+      (blob.dailyTransactions as unknown[]).push({ ...bankRow('eb-demo-2'), category: 'groceries', categorySource: 'manual' });
+      return { added: 1, fetched: 1, total: blob.dailyTransactions.length, rev: ++serverRev };
+    };
+    const out = await sync();
+    expect(out).toMatchObject({ rev: 41, bankRowsStored: true, rowsCategorized: 0, categorizeRev: null });
+    expect(out.undo).toBe('the categorizer changed nothing; undo action undo with rev 41 reverts the bank rows');
   });
 });
 
@@ -493,10 +677,27 @@ describe('guards stay per action', () => {
         expect(r.isError, `${tool} ${JSON.stringify(args)}: ${r.text}`).toBe(false);
       }
     }
+    // The guards of the other actions, with a change that waits: refused while a catch-up waits, nothing saved.
+    const holdingsFile = { fileName: 'fondslister_konto-12345678_2026-12-01.csv', text: 'Navn\tValuta\tAntall\tVerdi NOK\nIndeksfond\tNOK\t10\t1 200,00' };
+    const guarded: [string, Record<string, unknown>][] = [
+      ['edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } }],
+      ['edit_settings', { action: 'update_settings', settings: { automationEnabled: false } }],
+      ['edit_settings', { action: 'update_assumptions', assumptions: { savingsTargetPercent: 33 } }],
+      ['import_data', { action: 'holdings', holdings: { files: [holdingsFile] } }],
+    ];
+    for (const [tool, args] of guarded) {
+      blob = waiting();
+      const before = structuredClone(blob);
+      const r = await call(tool, args);
+      expect(r.isError, `${tool} ${JSON.stringify(args)} runs while a catch-up waits`).toBe(true);
+      expect(r.text).toMatch(/monthly_work action run/);
+      expect(blob).toEqual(before);
+    }
+    // The same import as a dry run saves nothing and shows the refusal.
     blob = waiting();
-    const r = await call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } });
-    expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/monthly_work action run/);
+    const dry = await call('import_data', { action: 'holdings', holdings: { files: [holdingsFile], dryRun: true } });
+    expect(dry.isError, dry.text).toBe(false);
+    expect((JSON.parse(dry.text) as { refused: string | null }).refused).toMatch(/monthly_work action run/);
   });
 
   it('a due posting refuses only the fields that change what posts; the other fields of the same action save', async () => {

@@ -1,0 +1,79 @@
+// Historikk: the saved revisions, one past revision and the year review; undo
+// one change or restore a past revision. Revisions and undo live on the
+// server (/api/history); the year review is a derivation in mcp/derive.ts.
+
+import { z } from 'zod';
+import { getData, getHistoryRevision, listHistory, restoreRevision, undoRevision } from '../client';
+import { yearReviewSummary } from '../derive';
+import { jsonResult } from '../util';
+import { action, view, type Area } from './types';
+
+const rev = z.number().int().describe('Revision number, from a write\'s result or get_history view revisions.');
+
+export const historyArea: Area = {
+  name: 'Historikk',
+  tools: [
+    {
+      kind: 'read',
+      name: 'get_history',
+      title: 'Saved revisions and the year review',
+      about: 'History (Historikk): the saved revisions of the whole data (who made each change, what it changed, whether undo can revert it), the data as it was at one revision, and the year in review.',
+      purpose: 'revisions, a past revision, year review',
+      views: [
+        view({
+          name: 'revisions',
+          line: 'the saved revisions, newest first, kept 90 days: rev, timestamp, size, source (ui, mcp, import, bank-sync, auto (the server\'s morning monthly work), restore, undo), a label, the top-level keys it changed and undoable. Use a rev with view revision or with undo.',
+          args: {},
+          run: async () => jsonResult(await listHistory()),
+          example: {},
+        }),
+        view({
+          name: 'revision',
+          line: 'the whole data as it was at revision rev, to see or explain what changed.',
+          args: { rev },
+          run: async ({ rev: r }) => jsonResult(await getHistoryRevision(r)),
+          example: { rev: 3 },
+        }),
+        view({
+          name: 'year_review',
+          line: 'a calendar year: total income, tax paid, savings rate, top spending categories and net-worth change. Saving (savings transfers and plan loan paydowns) is apart from spending: `totalSpending` and each month\'s `expenses` leave it out, `totalSaved` and `saved` hold it, and `totalNet` / `net` is income minus spending minus saving. '
+            + '`savingsRate` is (income - spending) / income. Own-account transfers are netted out and the year stops at the current month. `availableYears` lists the years. '
+            + '`taxSettlement` is the year\'s skatteoppgjør from the last Skatteetaten import (income, withheld, assessedTax, result = withheld − assessedTax: > 0 refund, < 0 restskatt, before interest) or null.',
+          args: { year: z.number().int().optional().describe('Calendar year, e.g. 2025. Defaults to the most recent year with data.') },
+          run: async ({ year }) => jsonResult(yearReviewSummary((await getData()).blob, year)),
+          example: { year: 2025 },
+        }),
+      ],
+      hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    {
+      kind: 'write',
+      name: 'undo',
+      title: 'Undo a change or restore a past revision',
+      about: 'Undo: revert one change (any write\'s rev, a delete too), or roll the whole data back to a past revision. Each is itself a new revision, so it can be undone too.',
+      purpose: 'undo a change, restore a revision',
+      actions: [
+        action({
+          name: 'undo',
+          object: 'revision',
+          line: 'revert only what revision rev changed, keeping everything saved after it (the user\'s own edits and bank syncs too). Refused with the conflicting fields when one of them changed again since: then undo the later revisions first, or use action restore.',
+          shape: { rev },
+          call: async ({ rev: r }) => jsonResult({ ok: true, ...(await undoRevision(r)) }),
+          example: { rev: 7 },
+        }),
+        action({
+          name: 'restore',
+          object: 'revision',
+          line: 'roll the WHOLE data back to revision rev, dropping everything saved after it. Prefer action undo for one change.',
+          shape: { rev },
+          call: async ({ rev: r }) => jsonResult({ ok: true, ...(await restoreRevision(r)) }),
+          example: { rev: 4 },
+        }),
+      ],
+      notes: 'Undo cannot reverse disconnect_bank, bank action set_auto_sync or import_market_data: they are not changes to the finance data.',
+      undoLine: '',
+      alwaysLoad: true,
+      hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+  ],
+};

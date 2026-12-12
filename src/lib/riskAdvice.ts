@@ -1,7 +1,7 @@
 // Read-only advice that depends on the risk profile (see bufferBandFor):
 // cash to hold before a planned income change, and when to move the money for
 // a fund goal toward lower-risk funds. Both are shown in the app and in
-// get_recommendations.
+// get_overview view recommendations.
 
 import type { GoalSource, JobEntry } from '../context/FinanceContext';
 import { addMonthsKey } from './date';

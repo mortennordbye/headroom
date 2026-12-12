@@ -918,7 +918,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(o.debt.debtToIncome.ratio).toBeLessThan(o.debt.debtToIncomeFullLoan.ratio);
   });
 
-  it('co-owners: get_mortgage returns the full stored list, and the active subset separately', () => {
+  it('co-owners: get_housing view mortgage returns the full stored list, and the active subset separately', () => {
     const b = fullFixture();
     b.assets.coOwners = [
       { id: 'old', name: 'Ex', ownershipPct: 50, since: '2020-01', until: '2026-03' },

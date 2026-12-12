@@ -338,7 +338,7 @@ export function answerCatchUp(
   const ids = args.all ? run.pending.map((p) => p.expenseId) : [args.ruleId!];
   if (ids.length === 0) throw new Error('no catch-up question waits for an answer');
   for (const id of ids) {
-    if (!run.pending.some((p) => p.expenseId === id)) throw new Error(`no catch-up question waits for rule "${id}" (see get_pending_questions)`);
+    if (!run.pending.some((p) => p.expenseId === id)) throw new Error(`no catch-up question waits for rule "${id}" (see get_overview view questions)`);
   }
   const before = structuredClone(blob);
   const answered: PostingSummary[] = [];
