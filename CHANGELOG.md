@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.53.0](https://github.com/mortennordbye/headroom/compare/v3.52.0...v3.53.0) (2026-12-12)
+
+
+### Features
+
+* merge the income, payslip, mortgage, residence, asset and pension MCP tools into six area tools ([#592](https://github.com/mortennordbye/headroom/issues/592)) ([ea8ef70](https://github.com/mortennordbye/headroom/commit/ea8ef70d817eb9735e5eceb9d8cd8c5488cf21e5))
+
 ## [3.52.0](https://github.com/mortennordbye/headroom/compare/v3.51.0...v3.52.0) (2026-12-12)
 
 
