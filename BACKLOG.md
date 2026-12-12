@@ -170,7 +170,7 @@ in git and the CHANGELOG, not here.
   fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
   savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
   payday, payslips), the Pension page (`update_pension`), the savings plan's two buttons
-  (`create_plan_transfers`, `sync_plan_amounts`), the Bolig page (housing mode, current-loan
+  (`monthly_work` actions `create_plan_transfers`, `sync_plan_amounts`), the Bolig page (housing mode, current-loan
   fields, sale and bridge-loan costs, capacity overrides), goals (account link, clearing deadline
   and notes), the BSU used mark, the history manager (backfill, correct, delete, clear), the
   settings that change a number (region, flat tax rate, automation switch, language, display

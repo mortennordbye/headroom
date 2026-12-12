@@ -13,7 +13,7 @@ import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
 import { startData } from '../golden/cases';
 import { companyContext } from '../derive';
-import { setupCompanyQuick } from '../mutations';
+import { createPlanTransfers, setupCompanyQuick } from '../mutations';
 import { calcCompany, NEUTRAL_LEVERS, sanitizeCompanyModel } from '../../src/lib/companyCost';
 import { buildModelFromAnswers, QUICK_DEFAULTS } from '../../src/lib/companySetup';
 
@@ -27,6 +27,7 @@ vi.mock('../client', async (orig) => ({
 const { createServer } = await import('../createServer');
 const { AREAS, INSTRUCTIONS, MOVED_THROUGH_STEP } = await import('./index');
 const { DELETE_TOOL, allDeletes } = await import('./build');
+const { planMonth } = await import('./monthlyWork');
 
 const MCP_DIR = join(import.meta.dirname, '..');
 const DESCRIPTION_MAX = 3600;
@@ -154,6 +155,20 @@ function withAccounts(b: ExportPayload): ExportPayload {
   return b;
 }
 
+/** A gain review waits (after a posting into the portfolio). */
+function withGainReview(b: ExportPayload): ExportPayload {
+  b.assets.gainReviewMonth = osloMonthKey();
+  b.assets.gainReviewAmount = 5000;
+  return b;
+}
+
+/** Transfers made from the plan, then the plan changed, so monthly_work action sync_plan_amounts has something to bring in line. */
+function withPlanTransfers(b: ExportPayload): ExportPayload {
+  createPlanTransfers(b, planMonth(b));
+  b.savingsAllocations = b.savingsAllocations!.map((a) => ({ ...a, percent: 50 }));
+  return b;
+}
+
 describe('the superRefine on the top object', () => {
   const refused = async (tool: string, args: Record<string, unknown>, why: RegExp) => {
     blob = structuredClone(fullFixture());
@@ -198,6 +213,37 @@ describe('the superRefine on the top object', () => {
     await refused(DELETE_TOOL, { kind: 'company_group' }, /needs id/);
   });
 
+  it('money areas: a flat old-style call, a wrong or missing object, a create-only field on update and a loose inner key are refused', async () => {
+    await refused('edit_budget', { action: 'set_category_budget', category: 'groceries', amount: 1 }, /Unrecognized key/);
+    await refused('monthly_work', { action: 'create_plan_transfers', run: {} }, /does not take run/);
+    await refused('edit_transactions', { action: 'add_rule' }, /takes the object rule/);
+    await refused('edit_debts', { action: 'create', debt: { id: 'd9', name: 'X' } }, /create takes no id/);
+    await refused('edit_savings', { action: 'update', savings_transfer: { id: 's1', bufferTargetAmount: 1000 } }, /Unrecognized key/);
+    await refused('edit_savings', { action: 'set_buffer_earmarks', buffer_earmarks: { earmarks: [{ label: 'A', amount: 1, typo: 1 }] } }, /Unrecognized key/);
+    await refused(DELETE_TOOL, { kind: 'rule', id: 'cr1' }, /kind rule needs type/);
+    await refused(DELETE_TOOL, { kind: 'goal', id: 'g1', ids: ['g1'] }, /kind goal does not take ids/);
+  });
+
+  it('delete_record kind transaction: one id, or ids with confirm above 20', async () => {
+    blob = startData();
+    for (let i = 1; i <= 21; i++) blob.dailyTransactions.push({ id: `x${i}`, date: '2026-11-15', description: `Row ${i}`, amount: 10 * i, category: 'other', kind: 'expense' });
+    const many = Array.from({ length: 21 }, (_, i) => `x${i + 1}`);
+    const before = structuredClone(blob);
+    const unconfirmed = await call(DELETE_TOOL, { kind: 'transaction', ids: many });
+    expect(unconfirmed.isError).toBe(true);
+    expect(unconfirmed.text).toMatch(/needs confirm: true/);
+    const both = await call(DELETE_TOOL, { kind: 'transaction', id: 't1', ids: ['t2'] });
+    expect(both.isError).toBe(true);
+    expect(both.text).toMatch(/id or ids/);
+    expect(blob).toEqual(before);
+    const confirmed = await call(DELETE_TOOL, { kind: 'transaction', ids: many, confirm: true });
+    expect(confirmed.isError, confirmed.text).toBe(false);
+    expect(blob.dailyTransactions.some((t) => t.id.startsWith('x'))).toBe(false);
+    const one = await call(DELETE_TOOL, { kind: 'transaction', id: 't1' });
+    expect(one.isError, one.text).toBe(false);
+    expect(blob.dailyTransactions.some((t) => t.id === 't1')).toBe(false);
+  });
+
   it('takes a nested object sent as a JSON string, and the read default view', async () => {
     blob = structuredClone(fullFixture());
     const r = await call('edit_company_model_rows', { action: 'create', company_cost_line: JSON.stringify({ label: 'Travel', amount: 200000 }) });
@@ -231,19 +277,22 @@ describe('the superRefine on the top object', () => {
 });
 
 describe('guards stay per action', () => {
-  it('only the holiday-pay change waits for the catch-up; every other company action runs', async () => {
-    // The golden start data has the companies, owners and plan the examples name.
+  it('only the holiday-pay change waits for the catch-up; every other action runs', async () => {
+    // The golden start data has the records the examples name (companies, owners, plan, f2, t2, g2, s1, a1, d2, ...).
     const waiting = (prepare: (b: ExportPayload) => ExportPayload = (b) => b) => {
       const b = prepare(startData());
       b.savings[0].lastPostedMonth = addMonthsKey(osloMonthKey(), -3);
       return b;
     };
-    // What quick_setup and calibrate need to run: an untouched model; a quick setup with accounts.
-    const PREPARE: Record<string, (b: ExportPayload) => ExportPayload> = { quick_setup: withoutModel, calibrate: withAccounts };
+    // What some actions need to run: an untouched model; a quick setup with accounts; a gain review; plan-made transfers.
+    const PREPARE: Record<string, (b: ExportPayload) => ExportPayload> = {
+      quick_setup: withoutModel, calibrate: withAccounts,
+      resolve_gain_review: withGainReview, sync_plan_amounts: withPlanTransfers, // monthly_work
+    };
     const calls: [string, Record<string, unknown>][] = [];
     for (const t of AREA_TOOLS) {
       if (t.kind !== 'write') continue;
-      for (const k of t.kinds ?? []) calls.push([t.name, { action: 'create', [k.name]: k.example.create }]);
+      for (const k of t.kinds ?? []) calls.push([t.name, { action: 'create', [k.name]: k.example.create }], [t.name, { action: 'update', [k.name]: k.example.update }]);
       for (const a of t.actions ?? []) calls.push([t.name, { action: a.name, ...(a.object ? { [a.object]: a.example ?? {} } : {}) }]);
     }
     for (const d of allDeletes(AREAS)) calls.push([DELETE_TOOL, { kind: d.name, ...d.example }]);
@@ -255,7 +304,7 @@ describe('guards stay per action', () => {
     blob = waiting();
     const r = await call('edit_company_model', { action: 'update_employer_cost', employer_cost: { feriepengesatsPct: 10.2 } });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/run_monthly_work/);
+    expect(r.text).toMatch(/monthly_work action run/);
   });
 });
 

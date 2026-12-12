@@ -1,7 +1,7 @@
-// Residences, second-home scenarios, the borrowing check, transaction templates,
-// the transaction log's bulk actions and removing an old account's rows. Thin
-// zod wrappers over mcp/restMutations.ts; every write is one rev-checked
-// run(), so undo_change reverts it.
+// Residences, second-home scenarios, the borrowing check, the list of
+// transaction templates and removing an old account's rows. Thin zod wrappers
+// over mcp/restMutations.ts; every write is one rev-checked run(), so
+// undo_change reverts it.
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -13,7 +13,6 @@ import { computeEquityBreakdown, sumSavings } from '../../src/lib/equity';
 import { creditFrameBreakdown } from '../../src/lib/debt';
 import { currentResidence, sortResidences } from '../../src/lib/property';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from '../../src/lib/secondHome';
-import { CATEGORY_KEYS, type CategoryKey } from '../../src/lib/categories';
 import type { PropertyType, DwellingType } from '../../src/context/FinanceContext';
 import type { SecondHomeStrategy } from '../../src/lib/secondHome';
 import { jsonResult, errorResult } from '../util';
@@ -23,8 +22,7 @@ import {
   addResidence, updateResidence, deleteResidence,
   addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario,
   updateBorrowingCheck,
-  addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate,
-  setTransactionsCategory, deleteTransactions, removeAccountData,
+  removeAccountData,
 } from '../restMutations';
 
 const readOnly = { readOnlyHint: true, openWorldHint: false } as const;
@@ -33,11 +31,6 @@ const kr = z.number().min(0);
 const propertyTypeEnum = z.enum(PROPERTY_TYPES as unknown as [PropertyType, ...PropertyType[]]);
 const dwellingTypeEnum = z.enum(DWELLING_TYPES as unknown as [DwellingType, ...DwellingType[]]);
 const strategyEnum = z.enum(SECOND_HOME_STRATEGIES as unknown as [SecondHomeStrategy, ...SecondHomeStrategy[]]);
-/** The categories the transaction log offers: income is set by the kind, not chosen. */
-const spendCategoryEnum = z.enum(CATEGORY_KEYS.filter((k) => k !== 'income') as unknown as [CategoryKey, ...CategoryKey[]]);
-const ids = z.array(z.string().min(1)).min(1).max(1000);
-/** More rows than this need confirm: true on delete_transactions. */
-const BULK_DELETE_CONFIRM_OVER = 20;
 
 const residenceFields = {
   address: z.string().max(300).optional().describe('Street address; required on add.'),
@@ -243,76 +236,6 @@ export function registerRestTools(server: McpServer) {
       annotations: { title: 'Update the borrowing-check inputs', ...readWrite, destructiveHint: true, idempotentHint: true },
     },
     (args) => run((blob) => updateBorrowingCheck(blob, args)),
-  );
-
-  // ── Transaction templates ─────────────────────────────────────────────────
-
-  server.registerTool(
-    'add_transaction_template',
-    {
-      title: 'Add a transaction template',
-      description: 'Save a template for the add-transaction dialog, as «Lagre som mal» does: description, amount, optional category (not "income").',
-      inputSchema: { description: z.string().min(1).max(200), amount: kr, category: spendCategoryEnum.optional() },
-      annotations: { title: 'Add a transaction template', ...readWrite, destructiveHint: false, idempotentHint: false },
-    },
-    (args) => run((blob) => addTransactionTemplate(blob, { id: crypto.randomUUID(), ...args })),
-  );
-
-  server.registerTool(
-    'update_transaction_template',
-    {
-      title: 'Update a transaction template',
-      description: 'Change a template (id from list_transaction_templates). Only given fields change; category null removes it.',
-      inputSchema: { id: z.string().min(1), description: z.string().min(1).max(200).optional(), amount: kr.optional(), category: spendCategoryEnum.nullable().optional() },
-      annotations: { title: 'Update a transaction template', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => updateTransactionTemplate(blob, args)),
-  );
-
-  server.registerTool(
-    'delete_transaction_template',
-    {
-      title: 'Delete a transaction template',
-      description: 'Remove a template (id from list_transaction_templates).',
-      inputSchema: { id: z.string().min(1) },
-      annotations: { title: 'Delete a transaction template', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => deleteTransactionTemplate(blob, args)),
-  );
-
-  // ── Bulk transaction actions ──────────────────────────────────────────────
-
-  server.registerTool(
-    'set_transactions_category',
-    {
-      title: 'Set the category of many transactions',
-      description:
-        'The transaction log\'s bulk «Sett kategori»: give every listed transaction (ids from query_transactions) the category, marked as a manual choice so bank sync and rules leave it alone; null makes them uncategorized. Every id must exist, or nothing changes.',
-      inputSchema: { ids, category: spendCategoryEnum.nullable() },
-      annotations: { title: 'Set the category of many transactions', ...readWrite, destructiveHint: true, idempotentHint: true },
-    },
-    (args) => run((blob) => setTransactionsCategory(blob, args)),
-  );
-
-  server.registerTool(
-    'delete_transactions',
-    {
-      title: 'Delete many transactions',
-      description:
-        'The transaction log\'s bulk «Slett»: remove every listed transaction (ids from query_transactions). Bank-imported rows are remembered as deleted, so a sync does not bring them back. Every id must exist, or nothing changes. ' +
-        `More than ${BULK_DELETE_CONFIRM_OVER} ids need confirm: true, as the log asks before a delete. undo_change reverts it.`,
-      inputSchema: {
-        ids,
-        confirm: z.literal(true).optional().describe(`Required when more than ${BULK_DELETE_CONFIRM_OVER} ids: the user has agreed to the delete.`),
-      },
-      annotations: { title: 'Delete many transactions', ...readWrite, destructiveHint: true, idempotentHint: false },
-    },
-    async ({ ids: list, confirm }) => {
-      if (list.length > BULK_DELETE_CONFIRM_OVER && confirm !== true) {
-        return errorResult(`deleting ${list.length} transactions needs confirm: true, after the user has agreed`);
-      }
-      return run((blob) => deleteTransactions(blob, { ids: list }));
-    },
   );
 
   // ── Remove an old account's rows ──────────────────────────────────────────

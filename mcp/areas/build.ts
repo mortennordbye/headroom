@@ -37,13 +37,16 @@ function merged(create: Shape, update: Shape): Shape {
   return out;
 }
 
+/** The schema without its optional wrapper: one entry may take a key as optional that another needs. */
+const base = (s: z.ZodType): z.ZodType => (s instanceof z.ZodOptional ? (s.unwrap() as z.ZodType) : s);
+
 /** Flat arguments of several views or delete kinds in one object; a shared name must be the same schema. */
 function flat(owner: string, shapes: Shape[]): Shape {
   const seen: Shape = {};
   const out: Shape = {};
   for (const shape of shapes) {
     for (const [key, s] of Object.entries(shape)) {
-      if (seen[key] && seen[key] !== s) throw new Error(`${owner}: two entries take ${key} with different rules`);
+      if (seen[key] && base(seen[key]) !== base(s)) throw new Error(`${owner}: two entries take ${key} with different rules`);
       seen[key] = s;
       out[key] = isOptional(s) ? s : s.optional();
     }
@@ -111,7 +114,7 @@ function writeSchema(t: WriteTool) {
   const names = [...(kinds.length ? [CREATE, UPDATE] : []), ...actions.map((a) => a.name)];
   const shape: Shape = { action: enumOf(names).describe('What to do; each action takes its own nested object (see the description).') };
   for (const k of kinds) shape[k.name] = nested(merged(k.create, k.update)).optional().describe(k.line);
-  for (const a of actions) if (a.object) shape[a.object] = nested(a.shape ?? {}).optional().describe(a.line);
+  for (const a of actions) if (a.object) shape[a.object] = nested(a.shape ?? {}).optional().describe(`For action ${a.name}: ${a.line}`);
   const objects = Object.keys(shape).filter((k) => k !== 'action');
   return z.strictObject(shape).superRefine((v: Args, ctx) => {
     const sent = objects.filter((o) => v[o] !== undefined);
@@ -161,7 +164,8 @@ function writeHandler(t: WriteTool) {
 // ── delete_record ────────────────────────────────────────────────────────────
 
 export const DELETE_TOOL = 'delete_record';
-const DELETE_HINTS: Hints = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+/** Not idempotent: it replaces the bulk transaction delete, whose hint was not (rule 9: the most careful hint). */
+const DELETE_HINTS: Hints = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
 function deleteSchema(kinds: DeleteKind[]) {
   const names = kinds.map((k) => k.name);

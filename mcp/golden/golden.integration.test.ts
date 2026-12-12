@@ -47,6 +47,8 @@ const viewOf = (tool: string, view: string) => (args: Args) => ({ tool, args: { 
 const upsertOf = (tool: string, object: string) => (args: Args) => ({ tool, args: { action: args.id === undefined ? 'create' : 'update', [object]: args } });
 const actionOf = (tool: string, action: string, object: string) => (args: Args) => ({ tool, args: { action, [object]: args } });
 const deleteOf = (kind: string) => (args: Args) => ({ tool: 'delete_record', args: { kind, ...args } });
+/** An action that takes no fields: the old tool took none either. */
+const bareAction = (tool: string, action: string) => () => ({ tool, args: { action } });
 const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }> = {
   // Step 2: the company areas and simulate.
   get_owned_companies: viewOf('get_companies', 'structure'),
@@ -72,6 +74,43 @@ const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }
   delete_company_plan: deleteOf('company_plan'),
   delete_company_group: deleteOf('company_group'),
   delete_company_cost_line: deleteOf('company_cost_line'),
+  // Step 3: the money areas.
+  run_monthly_work: actionOf('monthly_work', 'run', 'run'),
+  answer_catch_up: actionOf('monthly_work', 'answer_catch_up', 'catch_up'),
+  resolve_gain_review: actionOf('monthly_work', 'resolve_gain_review', 'gain_review'),
+  create_plan_transfers: bareAction('monthly_work', 'create_plan_transfers'),
+  sync_plan_amounts: bareAction('monthly_work', 'sync_plan_amounts'),
+  add_fixed_expense: upsertOf('edit_budget', 'fixed_expense'),
+  update_fixed_expense: upsertOf('edit_budget', 'fixed_expense'),
+  set_category_budget: actionOf('edit_budget', 'set_category_budget', 'category_budget'),
+  set_monthly_income: actionOf('edit_budget', 'set_month_income', 'month_income'),
+  add_transaction: upsertOf('edit_transactions', 'transaction'),
+  update_transaction: upsertOf('edit_transactions', 'transaction'),
+  set_transactions_category: actionOf('edit_transactions', 'set_category', 'categorize'),
+  mark_outlays_refunded: actionOf('edit_transactions', 'mark_refunded', 'refund'),
+  add_rule: actionOf('edit_transactions', 'add_rule', 'rule'),
+  add_transaction_template: upsertOf('edit_transactions', 'transaction_template'),
+  update_transaction_template: upsertOf('edit_transactions', 'transaction_template'),
+  add_goal: upsertOf('edit_savings', 'goal'),
+  update_goal: upsertOf('edit_savings', 'goal'),
+  add_savings_transfer: upsertOf('edit_savings', 'savings_transfer'),
+  update_savings_transfer: upsertOf('edit_savings', 'savings_transfer'),
+  add_savings_allocation: upsertOf('edit_savings', 'savings_allocation'),
+  update_savings_allocation: upsertOf('edit_savings', 'savings_allocation'),
+  upsert_savings_account: upsertOf('edit_savings', 'savings_account'),
+  set_savings_month_override: actionOf('edit_savings', 'set_month_override', 'month_override'),
+  set_buffer_earmarks: actionOf('edit_savings', 'set_buffer_earmarks', 'buffer_earmarks'),
+  upsert_debt: upsertOf('edit_debts', 'debt'),
+  delete_fixed_expense: deleteOf('fixed_expense'),
+  delete_transaction: deleteOf('transaction'),
+  delete_transactions: deleteOf('transaction'),
+  delete_rule: deleteOf('rule'),
+  delete_transaction_template: deleteOf('transaction_template'),
+  delete_goal: deleteOf('goal'),
+  delete_savings_transfer: deleteOf('savings_transfer'),
+  delete_savings_allocation: deleteOf('savings_allocation'),
+  delete_savings_account: deleteOf('savings_account'),
+  delete_debt: deleteOf('debt'),
 };
 
 /**
@@ -83,6 +122,8 @@ const CALL_ADAPTERS: Record<string, (args: Args) => { tool: string; args: Args }
 const TEXT_RENAMES: Record<string, string> = {
   setup_company_quick: 'edit_company_model action quick_setup',
   get_owned_companies: 'get_companies view structure',
+  run_monthly_work: 'monthly_work action run',
+  answer_catch_up: 'monthly_work action answer_catch_up',
 };
 
 const adapt = (tool: string, args: Args) => CALL_ADAPTERS[tool]?.(args) ?? { tool, args };

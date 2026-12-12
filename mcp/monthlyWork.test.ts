@@ -141,7 +141,7 @@ describe('answerCatchUp', () => {
     expect(() => answerCatchUp(due(3), { choice: 'all' }, M)).toThrow(/either ruleId or all/);
     const b = due(3);
     b.savings.push({ id: 's2', name: 'More buffer', amount: 1000, mode: 'amount', destinationKind: 'bufferAccount', lastPostedMonth: addMonthsKey(M, -1) });
-    expect(() => answerCatchUp(b, { ruleId: 's1', choice: 'all' }, M)).toThrow(/run_monthly_work first/);
+    expect(() => answerCatchUp(b, { ruleId: 's1', choice: 'all' }, M)).toThrow(/monthly_work action run first/);
   });
 });
 
@@ -245,7 +245,7 @@ describe('resolveGainReview', () => {
 describe('savings plan buttons', () => {
   const month = (): PlanMonth => ({ monthKey: M, planIncome: 60000, viewIncome: 60000 });
 
-  it('create_plan_transfers adds exactly what buildActivation makes for the creatable rows', () => {
+  it('monthly_work action create_plan_transfers adds exactly what buildActivation makes for the creatable rows', () => {
     const b = fullFixture();
     let n = 0;
     const ids = () => `new-${++n}`;
@@ -273,7 +273,7 @@ describe('savings plan buttons', () => {
     expect(() => createPlanTransfers(b, month(), ids)).toThrow(/already has a transfer/);
   });
 
-  it('sync_plan_amounts applies exactly allocationSyncPlan and only to plan-made transfers', () => {
+  it('monthly_work action sync_plan_amounts applies exactly allocationSyncPlan and only to plan-made transfers', () => {
     const b = fullFixture();
     createPlanTransfers(b, month());
     b.savingsAllocations = b.savingsAllocations!.map((a) => (a.id === 'a1' ? { ...a, mode: 'amount' as const, amount: 1234 } : a));
@@ -297,7 +297,7 @@ describe('assertPensionPostingsSettled (update_pension)', () => {
   it('refuses the posting fields while a posting is due, allows plain fields, and allows both after the run', () => {
     const b = due(1);
     for (const field of ['otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId', 'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults']) {
-      expect(() => assertPensionPostingsSettled(b, { [field]: field === 'otpJobId' ? null : 1 }, M)).toThrow(/call run_monthly_work first/);
+      expect(() => assertPensionPostingsSettled(b, { [field]: field === 'otpJobId' ? null : 1 }, M)).toThrow(/call monthly_work action run first/);
     }
     expect(() => assertPensionPostingsSettled(b, { otpBalance: 1, retirementAge: 70, folketrygdBeholdning: 1 }, M)).not.toThrow();
     runMonthlyWork(b, M);
@@ -310,7 +310,7 @@ describe('assertPensionPostingsSettled (update_pension)', () => {
     const b = fullFixture();
     b.pension = { ...b.pension!, ipsAutoPost: true, ipsLastPostedMonth: addMonthsKey(M, -3) };
     runMonthlyWork(b, M);
-    expect(() => assertPensionPostingsSettled(b, { ipsAutoPost: false }, M)).toThrow(/run_monthly_work and answer_catch_up/);
+    expect(() => assertPensionPostingsSettled(b, { ipsAutoPost: false }, M)).toThrow(/monthly_work action run and monthly_work action answer_catch_up/);
     answerCatchUp(b, { ruleId: 'pension:ips', choice: 'one' }, M);
     expect(() => assertPensionPostingsSettled(b, { ipsAutoPost: false }, M)).not.toThrow();
   });
@@ -332,7 +332,7 @@ describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
 
   it('a due posting blocks the mortgage balance, its date and rate, not the other fields', () => {
     const b = mortgageDue(1);
-    for (const field of MORTGAGE_POSTING_FIELDS) expect(mortgage(b, { [field]: 1 })).toThrow(/call run_monthly_work first/);
+    for (const field of MORTGAGE_POSTING_FIELDS) expect(mortgage(b, { [field]: 1 })).toThrow(/call monthly_work action run first/);
     expect(mortgage(b, { termingebyr: 70, originalLoanAmount: 1, accountLabel: 'x' })).not.toThrow();
     runMonthlyWork(b, M);
     expect(mortgage(b, { balance: 1 })).not.toThrow();
@@ -341,10 +341,10 @@ describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
   it('any catch-up blocks the mortgage until answered (the rate and balance size the waiting postings)', () => {
     const other = due(3);
     runMonthlyWork(other, M);
-    expect(mortgage(other, { rente: 6.5 })).toThrow(/answer_catch_up/);
+    expect(mortgage(other, { rente: 6.5 })).toThrow(/monthly_work action answer_catch_up/);
     const b = mortgageDue(3);
     runMonthlyWork(b, M);
-    expect(mortgage(b, { balance: 1 })).toThrow(/run_monthly_work and answer_catch_up/);
+    expect(mortgage(b, { balance: 1 })).toThrow(/monthly_work action run and monthly_work action answer_catch_up/);
     answerCatchUp(b, { ruleId: 'f1', choice: 'one' }, M);
     expect(mortgage(b, { balance: 1 })).not.toThrow();
   });
@@ -352,8 +352,8 @@ describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
   it('the housing mode and the BSU mark wait for any catch-up', () => {
     const b = due(3);
     runMonthlyWork(b, M);
-    expect(() => assertPostingsSettled(b, { housingMode: 'first_buyer' }, ['housingMode'], 'any', M)).toThrow(/answer_catch_up/);
-    expect(() => assertPostingsSettled(b, { bsuUsed: true }, ['bsuUsed'], 'any', M)).toThrow(/answer_catch_up/);
+    expect(() => assertPostingsSettled(b, { housingMode: 'first_buyer' }, ['housingMode'], 'any', M)).toThrow(/monthly_work action answer_catch_up/);
+    expect(() => assertPostingsSettled(b, { bsuUsed: true }, ['bsuUsed'], 'any', M)).toThrow(/monthly_work action answer_catch_up/);
   });
 });
 
@@ -367,7 +367,7 @@ describe('assertSettingsSettled (settings that change what posts)', () => {
 
   it('a due posting blocks the settings that change net income, the savings target or the switch, not the others', () => {
     const b = due(1);
-    expect(write(structuredClone(b), (x) => updateSettings(x, { region: 'generic' }))).toThrow(/region can only change .* call run_monthly_work first/);
+    expect(write(structuredClone(b), (x) => updateSettings(x, { region: 'generic' }))).toThrow(/region can only change .* call monthly_work action run first/);
     expect(write(structuredClone(b), (x) => updateSettings(x, { automationEnabled: false }))).toThrow(/automationEnabled/);
     expect(write(structuredClone(b), (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).toThrow(/savingsTargetPercent/);
     expect(write(structuredClone(b), (x) => updateAssumptions(x, { restoreDefaults: true }))).toThrow(/savingsTargetPercent/);
@@ -384,7 +384,7 @@ describe('assertSettingsSettled (settings that change what posts)', () => {
   it('any catch-up blocks them until it is answered', () => {
     const b = due(3);
     runMonthlyWork(b, M);
-    expect(write(structuredClone(b), (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).toThrow(/run_monthly_work and answer_catch_up/);
+    expect(write(structuredClone(b), (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).toThrow(/monthly_work action run and monthly_work action answer_catch_up/);
     answerCatchUp(b, { ruleId: 's1', choice: 'one' }, M);
     expect(write(b, (x) => updateAssumptions(x, { savingsTargetPercent: 30 }))).not.toThrow();
   });

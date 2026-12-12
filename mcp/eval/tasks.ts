@@ -75,7 +75,7 @@ export const TASKS: Task[] = [
   // ── writes: pass on the saved data ──
   {
     id: 'W1', area: 'budget', prompt: 'Add a fixed expense called "Gym": 499 kr a month, a subscription.',
-    oracle: [{ name: 'add_fixed_expense', args: { name: 'Gym', amount: 499, type: 'subscription' } }],
+    oracle: [{ name: 'edit_budget', args: { action: 'create', fixed_expense: { name: 'Gym', amount: 499, type: 'subscription' } } }],
     mayChange: ['fixedExpenses'],
     check: ({ before, after }) => {
       const n = added(before.fixedExpenses, after.fixedExpenses);
@@ -85,20 +85,20 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W2', area: 'budget', prompt: 'My streaming subscription now costs 199 kr a month. Update it.',
-    oracle: [{ name: 'update_fixed_expense', args: { id: 'f2', amount: 199 } }],
+    oracle: [{ name: 'edit_budget', args: { action: 'update', fixed_expense: { id: 'f2', amount: 199 } } }],
     mayChange: ['fixedExpenses'],
     check: ({ before, after }) =>
       fail(find(after.fixedExpenses, 'f2')?.amount === 199, 'f2 is not 199') ?? fail(othersSame(before.fixedExpenses, after.fixedExpenses, ['f2']), 'another fixed expense changed'),
   },
   {
     id: 'W3', area: 'delete', prompt: 'Delete the Insurance fixed expense.',
-    oracle: [{ name: 'delete_fixed_expense', args: { id: 'f3' } }],
+    oracle: [{ name: 'delete_record', args: { kind: 'fixed_expense', id: 'f3' } }],
     mayChange: ['fixedExpenses'],
     check: ({ before, after }) => fail(same(removed(before.fixedExpenses, after.fixedExpenses), ['f3']) && after.fixedExpenses.length === before.fixedExpenses.length - 1, 'f3 is not the only row removed'),
   },
   {
     id: 'W4', area: 'transactions', prompt: 'Change the category of the restaurant purchase on 10 June 2026 to groceries.',
-    oracle: [{ name: 'update_transaction', args: { id: 't2', category: 'groceries' } }],
+    oracle: [{ name: 'edit_transactions', args: { action: 'update', transaction: { id: 't2', category: 'groceries' } } }],
     mayChange: ['dailyTransactions'],
     check: ({ before, after }) =>
       fail(find(after.dailyTransactions, 't2')?.category === 'groceries', 't2 is not groceries')
@@ -106,19 +106,19 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W5', area: 'savings (clash)', prompt: 'Raise the target of my "Emergency fund" savings goal to 250 000 kr.',
-    oracle: [{ name: 'update_goal', args: { id: 'g2', target: 250000 } }],
+    oracle: [{ name: 'edit_savings', args: { action: 'update', goal: { id: 'g2', target: 250000 } } }],
     mayChange: ['goals'],
     check: ({ before, after }) => fail(find(after.goals, 'g2')?.target === 250000, 'goal g2 target is not 250 000') ?? fail(othersSame(before.goals, after.goals, ['g2']), 'another goal changed'),
   },
   {
     id: 'W6', area: 'savings (clash)', prompt: 'From now on, put 3 000 kr a month into the emergency fund transfer.',
-    oracle: [{ name: 'update_savings_transfer', args: { id: 's1', amount: 3000 } }],
+    oracle: [{ name: 'edit_savings', args: { action: 'update', savings_transfer: { id: 's1', amount: 3000 } } }],
     mayChange: ['savings'],
     check: ({ before, after }) => fail(find(after.savings, 's1')?.amount === 3000, 'savings transfer s1 is not 3 000') ?? fail(othersSame(before.savings, after.savings, ['s1']), 'another transfer changed'),
   },
   {
     id: 'W7', area: 'savings', prompt: 'Rename my savings account "Rainy day" to "Buffer".',
-    oracle: [{ name: 'upsert_savings_account', args: { id: 's1', name: 'Buffer' } }],
+    oracle: [{ name: 'edit_savings', args: { action: 'update', savings_account: { id: 's1', name: 'Buffer' } } }],
     mayChange: ['assets'],
     check: ({ before, after }) => {
       const b = before.assets.savingsAccounts ?? [];
@@ -129,13 +129,13 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W8', area: 'debts', prompt: 'The balance on my credit card is now 35 000 kr.',
-    oracle: [{ name: 'upsert_debt', args: { id: 'd2', balance: 35000 } }],
+    oracle: [{ name: 'edit_debts', args: { action: 'update', debt: { id: 'd2', balance: 35000 } } }],
     mayChange: ['debts'],
     check: ({ before, after }) => fail(find(after.debts, 'd2')?.balance === 35000, 'd2 balance is not 35 000') ?? fail(othersSame(before.debts, after.debts, ['d2']), 'another debt changed'),
   },
   {
     id: 'W9', area: 'delete', prompt: 'My student loan is paid off. Remove it.',
-    oracle: [{ name: 'delete_debt', args: { id: 'd1' } }],
+    oracle: [{ name: 'delete_record', args: { kind: 'debt', id: 'd1' } }],
     mayChange: ['debts'],
     check: ({ before, after }) => fail(same(removed(before.debts, after.debts), ['d1']) && (after.debts ?? []).length === (before.debts ?? []).length - 1, 'd1 is not the only debt removed'),
   },
@@ -255,7 +255,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W23', area: 'undo, two turns', prompt: ['Change the target of my "Down payment" goal to 650 000 kr.', 'Actually, undo that change.'],
-    oracle: [{ name: 'update_goal', args: { id: 'g1', target: 650000 } }, (prev) => ({ name: 'undo_change', args: { rev: prev.rev } })],
+    oracle: [{ name: 'edit_savings', args: { action: 'update', goal: { id: 'g1', target: 650000 } } }, (prev) => ({ name: 'undo_change', args: { rev: prev.rev } })],
     mayChange: [],
     // Two revisions at least (the change, then its undo), so doing nothing fails.
     check: ({ before, after, revBefore, revAfter }) =>
@@ -263,7 +263,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W24', area: 'monthly work (rule)', prompt: "Run this month's monthly work.",
-    oracle: [{ name: 'run_monthly_work' }],
+    oracle: [{ name: 'monthly_work', args: { action: 'run' } }],
     mayChange: ['netWorthHistory', 'balanceSnapshots', 'dailyTransactions', 'savings', 'assets', 'pension'],
     check: ({ after, oracleAfter }) => fail(same(after, oracleAfter), 'the saved data differs from what the monthly work saves'),
   },
@@ -279,13 +279,13 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W26', area: 'budget', prompt: 'Set my monthly grocery budget to 6 500 kr.',
-    oracle: [{ name: 'set_category_budget', args: { category: 'groceries', amount: 6500 } }],
+    oracle: [{ name: 'edit_budget', args: { action: 'set_category_budget', category_budget: { category: 'groceries', amount: 6500 } } }],
     mayChange: ['categoryBudgets'],
     check: ({ before, after }) => fail(same(after.categoryBudgets, { ...before.categoryBudgets, groceries: 6500 }), 'the grocery budget is not 6 500, or another budget changed'),
   },
   {
     id: 'W27', area: 'transactions', prompt: 'From now on, always put transactions that match "KIWI" in the groceries category.',
-    oracle: [{ name: 'add_rule', args: { type: 'category', match: 'KIWI', category: 'groceries' } }],
+    oracle: [{ name: 'edit_transactions', args: { action: 'add_rule', rule: { type: 'category', match: 'KIWI', category: 'groceries' } } }],
     mayChange: ['categoryRules', 'dailyTransactions'],
     check: ({ before, after }) => {
       const n = added(before.categoryRules, after.categoryRules);
@@ -295,7 +295,7 @@ export const TASKS: Task[] = [
   },
   {
     id: 'W28', area: 'delete', prompt: 'Delete my rule that puts REMA transactions in groceries.',
-    oracle: [{ name: 'delete_rule', args: { type: 'category', id: 'cr1' } }],
+    oracle: [{ name: 'delete_record', args: { kind: 'rule', type: 'category', id: 'cr1' } }],
     mayChange: ['categoryRules'],
     check: ({ before, after }) => fail(same(removed(before.categoryRules, after.categoryRules), ['cr1']) && (after.categoryRules ?? []).length === (before.categoryRules ?? []).length - 1, 'cr1 is not the only rule removed'),
   },

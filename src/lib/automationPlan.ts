@@ -1,5 +1,5 @@
 // The monthly automation, from plain data to written balances. FinanceContext
-// runs it when the app is open; the MCP (`run_monthly_work`) runs the same
+// runs it when the app is open; the MCP (`monthly_work` action `run`) runs the same
 // functions on the stored data. Everything here is pure: the callers resolve
 // the derived inputs (net income per month, the current mortgage, the
 // pensionable income) and write the results back to their own state.
