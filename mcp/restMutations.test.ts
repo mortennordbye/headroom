@@ -52,6 +52,7 @@ describe('residences', () => {
     expect(() => addResidence(fullFixture(), { address: 'Lillegata 2', salePrice: 5000000 })).toThrow(/salePrice needs a moveOutDate/);
     expect(() => updateResidence(fullFixture(), { id: 'r1', salePrice: 4500000 })).toThrow(/salePrice needs a moveOutDate/);
     expect(() => updateResidence(fullFixture(), { id: 'r1', moveOutDate: null, salePrice: 4500000 })).toThrow(/salePrice needs a moveOutDate/);
+    expect(() => updateResidence(fullFixture(), { id: 'r1', salePrice: null })).not.toThrow();
     const blob = fullFixture();
     updateResidence(blob, { id: 'r1', moveOutDate: '2024-09' });
     updateResidence(blob, { id: 'r1', salePrice: 4500000 });
