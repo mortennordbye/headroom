@@ -627,6 +627,30 @@ describe('golden results of the MCP tools', () => {
     expect(ids.filter((id, i) => ids.indexOf(id) !== i), 'duplicate case ids').toEqual([]);
   });
 
+  it('has a case for every view, action, create and update of each record kind, and delete kind', async () => {
+    // Loaded here, not at the top: the area files load client.ts, which must see HEADROOM_URL first.
+    const { AREAS } = await import('../areas/index');
+    const { DELETE_TOOL, allDeletes } = await import('../areas/build');
+    const tools = AREAS.flatMap((a) => a.tools);
+    const needed: string[] = allDeletes(AREAS).map((d) => `${DELETE_TOOL} kind ${d.name}`);
+    for (const t of tools) {
+      if (t.kind === 'read') needed.push(...t.views.map((v) => `${t.name} view ${v.name}`));
+      if (t.kind !== 'write') continue;
+      for (const k of t.kinds ?? []) needed.push(`${t.name} create ${k.name}`, `${t.name} update ${k.name}`);
+      needed.push(...(t.actions ?? []).map((a) => `${t.name} action ${a.name}`));
+    }
+    const covered = new Set(CASES.map((c) => {
+      const { tool, args } = adapt(c.tool, c.args);
+      if (tool === DELETE_TOOL) return `${tool} kind ${String(args.kind)}`;
+      const t = tools.find((x) => x.name === tool);
+      if (t?.kind === 'read') return `${tool} view ${(args.view as string | undefined) ?? t.defaultView ?? (t.views.length === 1 ? t.views[0].name : '')}`;
+      if (t?.kind !== 'write') return tool;
+      if (args.action !== 'create' && args.action !== 'update') return `${tool} action ${String(args.action)}`;
+      return `${tool} ${args.action} ${t.kinds?.find((k) => k.name in args)?.name ?? ''}`;
+    }));
+    expect(needed.filter((n) => !covered.has(n)), 'no case').toEqual([]);
+  });
+
   it('has a recorded file for every case and no file without one', () => {
     const files = existsSync(RECORDED) ? readdirSync(RECORDED).filter((f) => f.endsWith('.json')) : [];
     const ids = new Set(CASES.map((c) => `${c.id}.json`));

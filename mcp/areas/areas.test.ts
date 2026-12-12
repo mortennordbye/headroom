@@ -66,7 +66,7 @@ vi.mock('../client', async (orig) => ({
 }));
 
 const { createServer } = await import('../createServer');
-const { AREAS, INSTRUCTIONS, MOVED_THROUGH_STEP } = await import('./index');
+const { AREAS, INSTRUCTIONS } = await import('./index');
 const { BASE_URL } = await import('../client');
 const { DELETE_TOOL, allDeletes } = await import('./build');
 const { planMonth } = await import('./monthlyWork');
@@ -76,7 +76,7 @@ const DESCRIPTION_MAX = 3600;
 /** Set from the step 2 measurement (largest: edit_company_model, about 18 400 characters). */
 const DEFINITION_MAX = 20_000;
 
-interface MappingTool { step: number; name: string; old: { name: string; step?: number }[] }
+interface MappingTool { name: string; old: { name: string }[] }
 const MAPPING = JSON.parse(readFileSync(join(import.meta.dirname, 'mapping.json'), 'utf8')) as MappingTool[];
 
 const AREA_TOOLS = AREAS.flatMap((a) => a.tools);
@@ -173,8 +173,6 @@ describe('the area tools', () => {
   });
 
   it('every registered tool is an area tool, every new tool of mapping.json is registered, and no old tool is left', () => {
-    expect(MOVED_THROUGH_STEP).toBe(5);
-    expect(MAPPING.every((t) => t.step <= MOVED_THROUGH_STEP)).toBe(true);
     expect(registered.filter((n) => !AREA_NAMES.includes(n)), 'registered, but in no area file').toEqual([]);
     expect(AREA_NAMES.filter((n) => !registered.includes(n)), 'in an area file, but not registered').toEqual([]);
     expect([...AREA_NAMES].sort(), 'the tools of mapping.json').toEqual(MAPPING.map((t) => t.name).sort());
@@ -373,6 +371,13 @@ describe('the superRefine on the top object', () => {
     expect(JSON.parse(model.text)).toHaveProperty('forYou');
   });
 
+  it('takes an action\'s nested object sent as a JSON string', async () => {
+    blob = startData();
+    const r = await call('edit_companies', { action: 'set_ownership', company_ownership: JSON.stringify({ owner: 'me', company: 'co-ops', pct: 10 }) });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.companies!.links).toContainEqual({ owner: 'me', company: 'co-ops', pct: 10 });
+  });
+
   it('only an action marked mayOmit may leave its object out', async () => {
     blob = withoutModel(startData());
     const quick = await call('edit_company_model', { action: 'quick_setup' });
@@ -475,7 +480,7 @@ describe('rows the life-area reads return are taken back by the write', () => {
   });
 });
 
-describe('rows the step 5 reads return are taken back by the write', () => {
+describe('rows a read returns are taken back by the write', () => {
   it('query_transactions view rules (type, id) into delete_record kind rule', async () => {
     blob = startData();
     const { rules } = JSON.parse((await call('query_transactions', { view: 'rules' })).text) as { rules: { type: string; id: string; match: string }[] };
@@ -741,7 +746,7 @@ function scanFiles(dir: string, out: string[] = []): string[] {
 describe('names of tools, views and actions in mcp/', () => {
   it('every tool named in mcp/ exists, and every tool + view, action or kind pair too', () => {
     const tools = new Set(registered);
-    // Old names, and the new names of the steps done (later new names are plain words like "undo").
+    // The old names of mapping.json (an old name that is not a tool now fails), and the tool names.
     const known = new Set([...MAPPING.flatMap((t) => t.old.map((o) => o.name)), ...AREA_NAMES]);
     const entryOf = new Map<string, string[]>();
     for (const [tool, names] of Object.entries(ENTRIES)) for (const n of names) entryOf.set(n, [...(entryOf.get(n) ?? []), tool]);

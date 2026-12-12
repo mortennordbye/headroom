@@ -20,7 +20,7 @@ read in `mcp/derive.ts`.
 | --- | --- |
 | `mcp/areas/types.ts` | The format: `Area`, `ReadTool`, `WriteTool`, `SingleWriteTool`, `View`, `RecordKind`, `Action`, `DeleteKind`; the typed constructors `view()`, `recordKind()`, `action()`, `singleTool()`, `deleteKind()`; the shared delete keys `recordId`, `recordMonth`, `confirmKey`; `fieldsOf()` |
 | `mcp/areas/build.ts` | Schemas (`readSchema`, `writeSchema`, `merged`, `deleteSchema`), handlers, `describeTool`, `serverInstructions` |
-| `mcp/areas/index.ts` | `AREAS` (the order of the server instructions), `RULES` (the instructions' rules for every tool), `MOVED_THROUGH_STEP` |
+| `mcp/areas/index.ts` | `AREAS` (the order of the server instructions), `RULES` (the instructions' rules for every tool) |
 | `mcp/areas/mapping.json` | Every tool with the old tools (before the area tools) it replaced. Its tool names must equal the registered tools |
 | `mcp/areas/areas.test.ts` | The design rules as tests (schema walk, sizes, hints, registry, examples, superRefine, guards, tool-name scan) |
 | `mcp/areas/readme.ts`, `readme.test.ts` | The `mcp/README.md` tool tables, made from `AREAS` and `mapping.json`, and the test that they are current |
@@ -224,7 +224,7 @@ verify below. Use demo data only.
 ### A new tool (rare)
 
 Prefer a view or an action in the area's tools. A new tool also needs: an entry in
-`mapping.json` (`name`, `kind`, `domain`, `purpose`, `step: 5`, `old: []`), a golden case,
+`mapping.json` (`name`, `kind`, `domain`, `purpose`, `old: []`), a golden case,
 the counts in `areas.test.ts` ("38 tools are registered") and the count in the
 `mcp/README.md` "Tools" text. `alwaysLoad` only with the user's yes (rule 13).
 
