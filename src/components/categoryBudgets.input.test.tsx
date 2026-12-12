@@ -91,6 +91,13 @@ describe('CategoryBudgets editor', () => {
     expect(ctx.setCategoryBudget).not.toHaveBeenCalled();
   });
 
+  it('saves a typed budget when Done closes the editor before a blur', () => {
+    type('4500');
+    const done = [...host.querySelectorAll('button')].find(b => b.textContent?.includes(t.done))!;
+    act(() => { done.click(); });
+    expect(ctx.setCategoryBudget).toHaveBeenCalledWith('groceries', 4_500);
+  });
+
   it('shows a budget changed elsewhere', () => {
     ctx.categoryBudgets = { groceries: 5_000 };
     render();

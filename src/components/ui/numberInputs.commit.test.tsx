@@ -201,6 +201,26 @@ describe('DraftNumberInput', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('saves a typed draft when it unmounts without a blur, and only once', () => {
+    render(40);
+    type('45');
+    act(() => root.render(<></>));
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(45);
+    render(40);
+    type('50');
+    blur();
+    act(() => root.render(<></>));
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves nothing on unmount when nothing was typed', () => {
+    render(40);
+    act(() => { input().focus(); });
+    act(() => root.render(<></>));
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
   it('follows an outside change while not focused', () => {
     render(1500);
     render(2000);

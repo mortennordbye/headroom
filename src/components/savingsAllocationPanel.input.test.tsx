@@ -3,7 +3,7 @@
 // every keystroke: "2," saved 0, "2." lost the dot, and an emptied field saved
 // 0. They now keep a draft and save the parsed value on blur.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { HousingMode, Saving } from '../context/FinanceContext';
 import type { SavingsAllocation } from '../lib/savingsAllocation';
@@ -43,6 +43,17 @@ const ctx = {
 vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
 
 const { SavingsAllocationPanel } = await import('./SavingsAllocationPanel');
+const { ModalShell } = await import('./ui/ModalShell');
+
+// As on the Budget page: the panel inside a modal that Escape closes.
+function InModal() {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <ModalShell title="Sparing" onClose={() => setOpen(false)} closeLabel="Lukk" panelClassName="">
+      <SavingsAllocationPanel bare />
+    </ModalShell>
+  ) : null;
+}
 
 let host: HTMLDivElement;
 let root: Root;
@@ -125,5 +136,25 @@ describe('SavingsAllocationPanel: number fields', () => {
     type(kr, '1500');
     blur(kr);
     expect(ctx.updateSavingsAllocation).toHaveBeenCalledWith('r-2', { amount: 1_500 });
+  });
+
+  // Escape unmounts the panel with the field focused and fires no blur. The
+  // fields used to save on every keystroke, so a typed value must not be lost.
+  it('saves a typed % when Escape closes the modal before a blur', () => {
+    act(() => root.render(<InModal />));
+    const pct = document.querySelector(`input[aria-label="${sa.percentLabel}"]`) as HTMLInputElement;
+    type(pct, '2');
+    type(pct, '25');
+    act(() => { pct.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.querySelector(`input[aria-label="${sa.percentLabel}"]`)).toBeNull();
+    expect(ctx.updateSavingsAllocation).toHaveBeenCalledWith('r-1', { percent: 25 });
+  });
+
+  it('drops an unreadable draft when Escape closes the modal', () => {
+    act(() => root.render(<InModal />));
+    const pct = document.querySelector(`input[aria-label="${sa.percentLabel}"]`) as HTMLInputElement;
+    type(pct, 'abc');
+    act(() => { pct.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(ctx.updateSavingsAllocation).not.toHaveBeenCalled();
   });
 });
