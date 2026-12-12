@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.5](https://github.com/mortennordbye/headroom/compare/v3.55.4...v3.55.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* year-keyed IPS cap, one budget net on every page, and the real December half trekk ([#612](https://github.com/mortennordbye/headroom/issues/612)) ([2512591](https://github.com/mortennordbye/headroom/commit/2512591086cf4d01fe1afaee134fd9531ad06bb2))
+
 ## [3.55.4](https://github.com/mortennordbye/headroom/compare/v3.55.3...v3.55.4) (2026-12-12)
 
 
