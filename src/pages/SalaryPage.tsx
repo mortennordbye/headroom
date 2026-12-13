@@ -46,6 +46,7 @@ import ChartTooltip from '../components/ChartTooltip';
 import { PaydayField } from '../components/PaydayField';
 import { WageCalculator } from '../components/WageCalculator';
 import { TaxCardSection } from '../components/TaxCardSection';
+import { bonusTypeLabels } from '../components/bonusTypeLabels';
 import RecordEventModal, { type RecordEditTarget, type RecordType } from '../components/RecordEventModal';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { calcTaxByRegion, calcMarginalTaxRate } from '../lib/norwegianTax';
@@ -1246,15 +1247,7 @@ const SalaryPage: React.FC = () => {
           job_change: t.salary.changeTypeJobChange,
           adjustment: t.salary.changeTypeAdjustment,
         } as Record<SalaryChangeType, string>)[ct];
-        const bonusTypeLabel = (bt: BonusType) => ({
-          annual: t.salary.bonusTypeAnnual,
-          performance: t.salary.bonusTypePerformance,
-          signing: t.salary.bonusTypeSigning,
-          certification: t.salary.bonusTypeCertification,
-          holiday_pay: t.salary.bonusTypeHolidayPay,
-          profit_share: t.salary.bonusTypeProfitShare,
-          other: t.salary.bonusTypeOther,
-        } as Record<BonusType, string>)[bt];
+        const bonusTypeLabel = (bt: BonusType) => bonusTypeLabels(t.salary)[bt];
         const salaryChip = (id: string): React.ReactNode => {
           const chipData = salaryChipsById.get(id);
           if (!chipData) return undefined;

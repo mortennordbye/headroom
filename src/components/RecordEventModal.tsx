@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { BONUS_TYPE_ORDER, bonusTypeLabels } from './bonusTypeLabels';
 import { TrendingUp } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { MonthPicker } from './ui/MonthPicker';
@@ -128,15 +129,8 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const amountLabel = effMode === 'percent' ? t.salary.amountPercent
     : effMode === 'kr' ? t.salary.amountKr : t.salary.amountTotal;
 
-  const bonusTypes: { value: BonusType; label: string }[] = [
-    { value: 'annual', label: t.salary.bonusTypeAnnual },
-    { value: 'performance', label: t.salary.bonusTypePerformance },
-    { value: 'signing', label: t.salary.bonusTypeSigning },
-    { value: 'certification', label: t.salary.bonusTypeCertification },
-    { value: 'holiday_pay', label: t.salary.bonusTypeHolidayPay },
-    { value: 'profit_share', label: t.salary.bonusTypeProfitShare },
-    { value: 'other', label: t.salary.bonusTypeOther },
-  ];
+  const bonusLabel = bonusTypeLabels(t.salary);
+  const bonusTypes = BONUS_TYPE_ORDER.map((value) => ({ value, label: bonusLabel[value] }));
   const jobOptional = entity !== 'salary';
 
   const handleSave = () => {

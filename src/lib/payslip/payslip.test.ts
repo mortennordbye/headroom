@@ -163,6 +163,25 @@ describe('parseVismaPayslip', () => {
     expect(p.reimbursements).toBeNull();
   });
 
+  it('reads no bonus from a slip without bonus lines', () => {
+    expect(p.bonuses).toEqual([]);
+  });
+
+  it('reads a bonus pay line with its period amount, not the year to date', () => {
+    const at = VISMA_LINES.indexOf('Bruttolønn 75 902,31');
+    const lines = [...VISMA_LINES.slice(0, at), '1 Sertifiseringsbonus 8 000,00 8 000,00', '1 Bonus 1,00 2 500,00 2 500,00 12 500,00', ...VISMA_LINES.slice(at)];
+    expect(parseVismaPayslip(lines)!.bonuses).toEqual([
+      { text: 'Sertifiseringsbonus', amount: 8000 },
+      { text: 'Bonus', amount: 2500 },
+    ]);
+  });
+
+  it('skips a bonus line with one amount, a negative one, and holiday pay on a bonus', () => {
+    const at = VISMA_LINES.indexOf('Bruttolønn 75 902,31');
+    const lines = [...VISMA_LINES.slice(0, at), '1 Bonus 8 000,00', '1 Bonus korreksjon -500,00 7 500,00', '1 Feriepenger av bonus 960,00 960,00', ...VISMA_LINES.slice(at)];
+    expect(parseVismaPayslip(lines)!.bonuses).toEqual([]);
+  });
+
   it('returns null for non-Visma text', () => {
     expect(parseVismaPayslip(['Some random PDF', 'Invoice #42', 'Total 100,00'])).toBeNull();
   });
@@ -297,6 +316,23 @@ describe('parseTripletexPayslip', () => {
     expect(parseTripletexPayslip(outside)!.reimbursements).toBeNull();
     const noAmount = withClaims(['Ansattutlegg nummer 12-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg']);
     expect(parseTripletexPayslip(noAmount)!.reimbursements).toBeNull();
+  });
+
+  it('reads the bonus line of the period, without the year total', () => {
+    expect(p.bonuses).toEqual([{ text: 'Kvartalsbonus', amount: 5000 }]);
+  });
+
+  it('keeps a bare «Bonus» line and reads each bonus line', () => {
+    const at = TRIPLETEX_LINES.indexOf('Bonus Kvartalsbonus Prosent 5 000,00');
+    const lines = [...TRIPLETEX_LINES.slice(0, at), 'Bonus 2 000,00', 'Sertifiseringsbonus Sertifisering AWS 8 000,00', ...TRIPLETEX_LINES.slice(at + 1)];
+    expect(parseTripletexPayslip(lines)!.bonuses).toEqual([
+      { text: 'Bonus', amount: 2000 },
+      { text: 'Sertifiseringsbonus Sertifisering AWS', amount: 8000 },
+    ]);
+  });
+
+  it('reads no bonus from a slip without bonus lines', () => {
+    expect(parseTripletexPayslip(TRIPLETEX_LINES.filter((l) => !l.startsWith('Bonus Kvartalsbonus')))!.bonuses).toEqual([]);
   });
 
   it('does not claim a Visma payslip, and Visma does not claim it', () => {

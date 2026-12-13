@@ -2,8 +2,10 @@ import type { ParsedPayslip } from './types';
 import { parseVismaPayslip } from './parseVismaPayslip';
 import { parseTripletexPayslip } from './parseTripletexPayslip';
 
-export type { ParsedPayslip, PayslipReimbursement } from './types';
+export type { ParsedPayslip, PayslipReimbursement, PayslipBonus } from './types';
 export { parsePayslipAmount } from './parsePayslipAmount';
+export { guessBonusType } from './bonusType';
+export { payslipBonusDrafts, type PayslipBonusDraft } from './bonusDrafts';
 
 /**
  * A payslip parser: given the extracted text lines, returns structured values
