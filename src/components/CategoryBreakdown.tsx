@@ -5,7 +5,7 @@ import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { CATEGORY_ICONS } from './categoryIcons';
 import { CHART } from '../lib/chartColors';
-import { categoryMoM, comparableThroughDay } from '../lib/categoryStats';
+import { categoryMoM, comparableThroughDay, spendByCategory } from '../lib/categoryStats';
 import { txDisplayName } from '../lib/labelRules';
 import { buildMatchHaystack, normalizeMatchText } from '../lib/text';
 import { DeltaChip } from './ui/DeltaChip';
@@ -30,6 +30,12 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
     [dailyTransactions, monthKey, prevMonthKey],
   );
   const total = rows.reduce((s, r) => s + r.current, 0);
+  // "New" means no spend in the whole previous month. A category whose spend
+  // last month came after today's day has no delta yet, but it is not new.
+  const spentLastMonth = useMemo(
+    () => new Set(spendByCategory(dailyTransactions, prevMonthKey).map((r) => r.category)),
+    [dailyTransactions, prevMonthKey],
+  );
 
   const label = (cat: string) => (isCategoryKey(cat) ? t.categoryLabels[cat] : cat);
   const color = (cat: string) => categoryMeta(cat)?.color ?? CHART.textDim;
@@ -186,7 +192,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                       {`${r.pct > 0 ? '+' : ''}${Math.round(r.pct)}%`}
                     </DeltaChip>
                   )}
-                  {r.pct === null && (
+                  {r.pct === null && !spentLastMonth.has(r.category) && (
                     <DeltaChip size="sm" tone="muted">{t.newThisMonth}</DeltaChip>
                   )}
                 </span>

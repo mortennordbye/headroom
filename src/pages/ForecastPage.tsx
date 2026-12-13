@@ -527,7 +527,7 @@ const ForecastPage: React.FC = () => {
               <YAxis tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={52} />
               <Tooltip content={<ChartTooltip />} />
               <Line isAnimationActive={!reduced} type="monotone" dataKey="gross" name={t.forecast.grossSalary} stroke="var(--accent)" strokeWidth={2.5} dot={false} />
-              <Line isAnimationActive={!reduced} type="monotone" dataKey="net" name={t.forecast.netTakeHome} stroke="var(--positive)" strokeWidth={2.5} dot={false} />
+              <Line isAnimationActive={!reduced} type="monotone" dataKey="net" name={t.forecast.netTakeHome} stroke="var(--chart-2)" strokeWidth={2.5} dot={false} />
               {startingMortgage > 0 && (
                 <Line isAnimationActive={!reduced} type="monotone" dataKey="mortgage" name={t.forecast.mortgageRemaining} stroke="var(--negative)" strokeWidth={2} strokeDasharray="4 3" dot={false} />
               )}
@@ -536,7 +536,7 @@ const ForecastPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)' }} />{t.forecast.grossSalary}</div>
-          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--positive)' }} />{t.forecast.netTakeHome}</div>
+          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--chart-2)' }} />{t.forecast.netTakeHome}</div>
           {startingMortgage > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--negative)' }} />{t.forecast.mortgageRemaining}</div>}
         </div>
       </Card>

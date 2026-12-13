@@ -85,6 +85,7 @@ import {
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
+import { comparableThroughDay } from '../lib/categoryStats';
 import { IS_DESKTOP } from '../lib/platform';
 import { isServerReplacing, registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
 
@@ -2745,16 +2746,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // discretionary spend counts, so the chip compares like with like instead of
   // counting salary deposits or own-account moves as spending.
   // A recorded month before reuses the chain's reconciliation (with its own carry).
-  const prevMonthSpending = useMemo(
-    () => (envelopeChain.prevRec
-      ? discretionarySpendFromReconciliation(envelopeChain.prevRec, budgetTransactions, prevMonthKey)
+  // While the viewed month is in progress, the month before counts only up to
+  // today's day, so the chip doesn't compare part of a month with a whole one.
+  const prevMonthSpending = useMemo(() => {
+    const throughDay = comparableThroughDay(monthKey, format(new Date(), 'yyyy-MM-dd'));
+    return envelopeChain.prevRec
+      ? discretionarySpendFromReconciliation(envelopeChain.prevRec, budgetTransactions, prevMonthKey, throughDay)
       : discretionarySpendForMonth(
         budgetTransactions,
         fixedExpensesForMonth(balanceSnapshots, fixedExpenses, prevMonthKey, currentMonthKey()),
         prevMonthKey,
-      )),
-    [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, prevMonthKey],
-  );
+        undefined,
+        throughDay,
+      );
+  }, [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, monthKey, prevMonthKey]);
   const currentMonthSpending = useMemo(
     () => discretionarySpendForMonth(budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry),
     [budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry],
