@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.55.14](https://github.com/mortennordbye/headroom/compare/v3.55.13...v3.55.14) (2026-12-13)
+
+
+### Bug Fixes
+
+* a transfer rule that is an account number also covers money in from it ([#632](https://github.com/mortennordbye/headroom/issues/632)) ([83dc73c](https://github.com/mortennordbye/headroom/commit/83dc73ca5a2a9551189957ba07382dec2478416a))
+* drop a bank row's numeric twin when the enc row books after its paid date ([#631](https://github.com/mortennordbye/headroom/issues/631)) ([caa4cf5](https://github.com/mortennordbye/headroom/commit/caa4cf525caccd44b73569beb5e667331635e7e6))
+
 ## [3.55.13](https://github.com/mortennordbye/headroom/compare/v3.55.12...v3.55.13) (2026-12-13)
 
 
