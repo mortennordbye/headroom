@@ -231,6 +231,43 @@ describe('holidayPayYear (per job)', () => {
     expect(hp.jobChange).toBe(false);
   });
 
+  describe('a new role at the same employer, then a real job change', () => {
+    // Role A at Firma since 2024, entered as a new job B there from January 2026
+    // (old data ends A in B's start month), then a real switch to Annet in October.
+    const jobs = [
+      { ...job('a', '2024-01', '2026-01'), employer: 'Firma AS', role: 'Konsulent' },
+      { ...job('b', '2026-01', '2026-09'), employer: ' firma as ', role: 'Utvikler' },
+      { ...job('c', '2026-10', null), employer: 'Annet AS' },
+    ];
+    const salaries = [salary('a', '2024-01', 600000), salary('b', '2026-01', 650000), salary('c', '2026-10', 720000)];
+    const hp = (year: number) => holidayPayYear(year, jobGrossFor(salaries, jobs), 12);
+
+    it('pays no holiday pay at the role change', () => {
+      expect(hp(2025)).toMatchObject({ exitPayouts: [], exitTotal: 0, jobChange: false });
+      expect(hp(2025).surplus).toBeCloseTo(0.12 * 600000 - fratrekk(600000), 6);
+    });
+
+    it('pays last year\'s holiday pay from the old role in June', () => {
+      const y = hp(2026);
+      expect(y.junePay).toBeCloseTo(0.12 * 600000, 6);
+      expect(y.juneDeduction).toBeCloseTo(fratrekk(650000), 6);
+      expect(y.deductionGap).toBe(0);
+      // Leaving the employer in September still pays this year's part at exit.
+      expect(y.exitPayouts).toEqual([{
+        jobId: 'b', month: '2026-09', amount: expect.closeTo(0.12 * 650000 * (9 / 12), 6),
+        lastYearPart: 0, thisYearPart: expect.closeTo(0.12 * 650000 * (9 / 12), 6),
+      }]);
+      expect(y.jobChange).toBe(true);
+    });
+
+    it('bases the new employer\'s holiday pay on its own pay after the switch', () => {
+      const y = hp(2027);
+      expect(y.junePay).toBeCloseTo(0.12 * 720000 * (3 / 12), 6);
+      expect(y.exitPayouts).toEqual([]);
+      expect(y.jobChange).toBe(true);
+    });
+  });
+
   it('is all zeros without a usable sats and never NaN', () => {
     expect(holidayPayYear(2026, jobGrossFor(switchSalaries, switchJobs), NaN))
       .toMatchObject({ surplus: 0, exitTotal: 0, jobChange: false });
