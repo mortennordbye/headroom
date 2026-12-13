@@ -203,6 +203,32 @@ describe('dropMixedFormatTwins', () => {
     expect(dropMixedFormatTwins([{ ...numeric, counterpartyAccountNumber: '99990000111' }, { ...tagged, counterpartyAccountNumber: undefined }])).toHaveLength(2);
   });
 
+  describe('the tagged row names the day it was paid', () => {
+    const out = (over: Partial<DailyTransaction>) => row({ kind: 'expense', amount: 2500, ...over });
+    const early = out({ id: 'eb-cccc3333-2026-03-04-1', date: '2026-03-04', description: 'Nettgiro i dag' });
+    const late = out({ id: 'eb-cccc3333-enc!!VHJ1c3Rs', date: '2026-03-05', description: 'Til: Example Payee AS Betalt: 04.03.26' });
+
+    it('pairs a numeric row on that day with the tagged row booked after it', () => {
+      expect(dropMixedFormatTwins([early, late]).map((t) => t.id)).toEqual([late.id]);
+      expect(dropMixedFormatTwins([late, early]).map((t) => t.id)).toEqual([late.id]);
+    });
+
+    it('leaves them alone when either day holds another such row', () => {
+      expect(dropMixedFormatTwins([early, late, { ...early, id: 'eb-cccc3333-2026-03-04-2' }])).toHaveLength(3);
+      expect(dropMixedFormatTwins([early, late, { ...late, id: 'eb-cccc3333-enc!!QkJD', description: 'Til: Other AS' }])).toHaveLength(3);
+    });
+
+    it('leaves the day alone when two tagged rows name it', () => {
+      const second = { ...late, id: 'eb-cccc3333-enc!!QkJE', date: '2026-03-06', description: 'Til: Other AS Betalt: 04.03.26' };
+      expect(dropMixedFormatTwins([early, late, second])).toHaveLength(3);
+    });
+
+    it('needs the paid day one to five days before the booking', () => {
+      expect(dropMixedFormatTwins([early, { ...late, date: '2026-03-10' }])).toHaveLength(2);
+      expect(dropMixedFormatTwins([{ ...early, date: '2026-03-06', id: 'eb-cccc3333-2026-03-06-1' }, late])).toHaveLength(2);
+    });
+  });
+
   it('leaves a same-text pair alone (the re-link case)', () => {
     expect(dropMixedFormatTwins([numeric, { ...tagged, description: numeric.description }])).toHaveLength(2);
   });

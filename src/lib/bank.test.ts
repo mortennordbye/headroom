@@ -448,6 +448,15 @@ describe('mergeTransactions with a numeric-ref and an enc-ref row for one transa
     expect(dropMixedFormatTwins([...bare, ...booked])).toHaveLength(2);
   });
 
+  it('keeps one row when the enc row books a day after the day its text says it was paid', () => {
+    const paid = mapEBTransactions([income({
+      entry_reference: 'enc!!UGFpZA', booking_date: '2026-03-03', remittance_information: ['Fra: Example Payer Betalt: 02.03.26'],
+    })], opts);
+    const merged = mergeTransactions(early, paid);
+    expect(merged.map((t) => t.id)).toEqual([`${prefix}enc!!UGFpZA`]);
+    expect(mergeTransactions(merged, early)).toEqual(merged);
+  });
+
   it('agrees with its client twin', () => {
     const marked = early.map((t: MappedTransaction) => ({ ...t, category: 'income', categorySource: 'manual' as const, segment: 'outlay' as const, outlayOptOut: true as const }));
     const second = mapEBTransactions([income({ entry_reference: '2026-03-02-1' })], opts);
@@ -456,6 +465,7 @@ describe('mergeTransactions with a numeric-ref and an enc-ref row for one transa
       [...booked, ...marked],
       [...early, ...second, ...booked],
       [...early.map((t: MappedTransaction) => ({ ...t, counterpartyAccountNumber: '1' })), ...booked],
+      [...early, ...mapEBTransactions([income({ entry_reference: 'enc!!UGFpZA', booking_date: '2026-03-03', remittance_information: ['Betalt: 02.03.26'] })], opts)],
     ];
     for (const rows of cases) {
       expect(dropMixedFormatTwins(rows)).toEqual(clientDropMixedFormatTwins(rows as DailyTransaction[]));
