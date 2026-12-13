@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { format, parse } from 'date-fns';
 import { Target, Plus, Edit2, Trash2 } from 'lucide-react';
-import { useFinance, type Goal, type GoalSource, type Assets } from '../context/FinanceContext';
+import { useFinance, type Goal, type GoalSource } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
-import { sumSavings, computeEquityBreakdown } from '../lib/equity';
-import { goalPace, type GoalSourcePoint } from '../lib/goalPace';
-import { vehicleBalance } from '../lib/savingRow';
+import { goalPace } from '../lib/goalPace';
+import { goalCurrentValue, goalSourceSeries } from '../lib/goalProgress';
 import { currentMonthKey, addMonthsKey } from '../lib/date';
 import { goalGlidePath } from '../lib/riskAdvice';
 import { dateFnsLocale } from '../i18n/locale';
@@ -14,41 +13,6 @@ import { ProgressBar } from './ui/ProgressBar';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
-
-function currentValueFor(goal: Goal, ctx: { assets: Assets; totalEquity: number }): number {
-  switch (goal.source) {
-    case 'bsu': return ctx.assets.bsu;
-    case 'savings': return sumSavings(ctx.assets);
-    case 'savingsAccount':
-      return ctx.assets.savingsAccounts?.find(s => s.id === goal.savingsAccountId)?.balance ?? 0;
-    case 'bufferAccount': return ctx.assets.bufferAccount;
-    case 'portfolio': return ctx.assets.portfolio;
-    case 'totalEquity': return ctx.totalEquity;
-    case 'manual':
-    default: return goal.manualCurrent ?? 0;
-  }
-}
-
-// The goal's source balance across recorded months, for pace/ETA. Manual goals
-// have no tracked source, so they get no series (and no ETA).
-function goalSourceSeries(goal: Goal, snapshots: Record<string, { assets: Assets }>): GoalSourcePoint[] {
-  if (goal.source === 'manual') return [];
-  const out: GoalSourcePoint[] = [];
-  for (const monthKey of Object.keys(snapshots)) {
-    const a = snapshots[monthKey].assets;
-    let value: number | null = null;
-    switch (goal.source) {
-      case 'bsu':
-      case 'portfolio':
-      case 'bufferAccount':
-      case 'savingsAccount': value = vehicleBalance(goal.source, goal.savingsAccountId, a); break;
-      case 'savings': value = sumSavings(a); break;
-      case 'totalEquity': value = computeEquityBreakdown(a).totalEquity; break;
-    }
-    if (value != null && Number.isFinite(value)) out.push({ monthKey, value });
-  }
-  return out;
-}
 
 // The account-picker options are encoded as `sa:<id>` in the source <select> so
 // EditModal's flat field list can offer per-account linkage without a dependent
@@ -208,7 +172,7 @@ const GoalsSection: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {goals.map(g => {
-            const current = currentValueFor(g, { assets, totalEquity: netWorth });
+            const current = goalCurrentValue(g, assets, netWorth);
             const progress = g.target > 0 ? Math.min(100, (current / g.target) * 100) : 0;
             const remaining = Math.max(0, g.target - current);
             const isComplete = current >= g.target;

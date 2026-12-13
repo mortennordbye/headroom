@@ -438,3 +438,22 @@ describe('committedByDestination: a transfer to a target that is gone', () => {
     expect(committedByDestination([sv], [e], 'homeowner').get('debt:gone-d')).toBe(700);
   });
 });
+
+describe('committedByDestination: the loan\'s own instalment', () => {
+  const instalment = { id: 'm', name: 'Boliglån', amount: 18000, type: 'fixed', destinationKind: 'mortgage' } as FixedExpense;
+  const extra = { id: 'x', name: 'Ekstra', amount: 2000, type: 'fixed', destinationKind: 'mortgage', allocationId: 'r' } as FixedExpense;
+  const rows: SavingsAllocation[] = [{ id: 'r', percent: 0, amount: 2000, mode: 'amount', destinationKind: 'mortgage' }];
+
+  it('counts only the plan\'s paydown when the allocations are given', () => {
+    const sv = saving({ id: 's', amount: 500, destinationKind: 'portfolio' });
+    const m = committedByDestination([sv], [instalment, extra], 'homeowner', { allocations: rows });
+    expect(m.get('mortgage')).toBe(2000);
+    expect([...m.values()].reduce((a, b) => a + b, 0)).toBe(2500);
+  });
+
+  it('counts no loan payment as saving when the plan has no paydown row', () => {
+    expect(committedByDestination([], [instalment], 'homeowner', { allocations: [] }).has('mortgage')).toBe(false);
+    // Without the allocations it can't tell, and counts it as before.
+    expect(committedByDestination([], [instalment], 'homeowner').get('mortgage')).toBe(18000);
+  });
+});

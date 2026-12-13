@@ -207,13 +207,19 @@ export function allocationSyncPlan(
  * and expenses. It stops a second "create" duplicating a transfer, and lets
  * each plan row show what is running rather than only what is planned. A
  * transfer to a savings account or debt that no longer exists (with `lists`)
- * moves nothing, so it isn't counted.
+ * moves nothing, so it isn't counted. With `lists.allocations`, a loan payment
+ * counts only when the plan made it (`planPaydownRow`): a hand-made mortgage
+ * instalment is the loan's own payment, not part of the savings target.
  */
 export function committedByDestination(
   savings: Saving[],
   fixedExpenses: FixedExpense[],
   housingMode: HousingMode,
-  lists: { debts?: PaydownDebts; savingsAccounts?: readonly Pick<SavingsAccount, 'id'>[] } = {},
+  lists: {
+    debts?: PaydownDebts;
+    savingsAccounts?: readonly Pick<SavingsAccount, 'id'>[];
+    allocations?: readonly SavingsAllocation[];
+  } = {},
 ): Map<string, number> {
   const m = new Map<string, number>();
   for (const sv of savings) {
@@ -224,8 +230,10 @@ export function committedByDestination(
   }
   // A plan row may also point at the mortgage or a debt; those activate as
   // fixed expenses, so they are committed there rather than in `savings`.
+  const byId = lists.allocations ? new Map(lists.allocations.map(a => [a.id, a])) : null;
   for (const e of fixedExpenses) {
     if (!e.destinationKind || e.automationPaused) continue;
+    if (byId && !planPaydownRow(e, byId, lists.debts, housingMode)) continue;
     // The runner posts nothing to a mortgage a first-time buyer doesn't have.
     if (e.destinationKind === 'mortgage' && housingMode === 'first_buyer') continue;
     if (isMissingTarget({ destinationKind: e.destinationKind, debtId: e.debtId }, lists)) continue;
