@@ -151,6 +151,59 @@ export function evictSupersededPending(txs: DailyTransaction[]): DailyTransactio
     });
 }
 
+// TWIN: `dropMixedFormatTwins` in server/bank.js (CJS) is a byte-equivalent
+// copy, including the regexes below — change both or neither. A bank can send
+// one booked transaction under a numeric ref (short text) on one sync and under
+// a tagged `enc!!` ref (full text, other party's account) on the next. Rows of a
+// connection-prefixed id are grouped by account, date, direction and amount in
+// øre; a group of exactly one numeric-ref row and one tagged-ref row with
+// different texts, where the numeric row has no counterparty account other than
+// the tagged row's, keeps only the tagged row. Any other group is left alone
+// (a same-text pair is the re-link case, see dropRelinkFormatTwins). A manual
+// category or segment on the dropped row is rescued.
+export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[] {
+  const ACCOUNT_CONNECTION = /^([0-9a-f]{8}):/i;
+  const NUMERIC_REF = /^[\d-]+$/;
+  const TAGGED_REF = /^[A-Za-z]+!!/;
+  const groups = new Map<string, { t: DailyTransaction; numeric: boolean; tagged: boolean }[]>();
+  for (const t of txs) {
+    if (t.pending || typeof t.id !== 'string' || !Number.isFinite(t.amount)) continue;
+    const m = typeof t.account === 'string' ? ACCOUNT_CONNECTION.exec(t.account) : null;
+    const head = m ? `eb-${m[1]}-`.toLowerCase() : null;
+    if (!head || t.id.slice(0, head.length).toLowerCase() !== head) continue;
+    const ref = t.id.slice(head.length);
+    const key = JSON.stringify([t.account, t.date, t.kind || 'expense', Math.round(t.amount * 100)]);
+    const group = groups.get(key) || [];
+    group.push({ t, numeric: NUMERIC_REF.test(ref), tagged: TAGGED_REF.test(ref) });
+    groups.set(key, group);
+  }
+  const dropped = new Set<string>();
+  const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
+  const segmentRescue = new Map<string, SegmentMark>();
+  for (const group of groups.values()) {
+    if (group.length !== 2) continue;
+    const n = group.find((g) => g.numeric);
+    const e = group.find((g) => g.tagged);
+    if (!n || !e) continue;
+    if (n.t.description === e.t.description) continue;
+    const a = n.t.counterpartyAccountNumber;
+    if (a && a !== e.t.counterpartyAccountNumber) continue;
+    dropped.add(n.t.id);
+    if (n.t.categorySource === 'manual' && n.t.category != null) rescue.set(e.t.id, { category: n.t.category, categorySource: n.t.categorySource });
+    if (n.t.segment || n.t.outlayOptOut) segmentRescue.set(e.t.id, { segment: n.t.segment, outlayRefund: n.t.outlayRefund, outlayOptOut: n.t.outlayOptOut });
+  }
+  if (dropped.size === 0) return txs;
+  return txs
+    .filter((t) => !dropped.has(t.id))
+    .map((t) => {
+      const r = rescue.get(t.id);
+      const s = segmentRescue.get(t.id);
+      let row = r && t.categorySource !== 'manual' ? { ...t, ...r } : t;
+      if (s) row = withSegmentMark(row, s);
+      return row;
+    });
+}
+
 // Remember what a deleted bank (eb-) row looked like, next to its id in
 // `deletedBankIds`. After a re-link the bank may resend that row under a new
 // reference format, which the id alone can't catch; the server matches these

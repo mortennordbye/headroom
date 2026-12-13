@@ -63,3 +63,22 @@ describe('POST /api/bank/sync', () => {
     expect(r.rev).toBe(r.prevRev);
   });
 });
+
+describe('a bank row stored under a numeric and a tagged ref', () => {
+  const numeric = { id: 'eb-cccc3333-2026-12-02-0', date: '2026-12-02', description: 'Salary', amount: 500, kind: 'income', account: 'cccc3333:1' };
+  const tagged = { ...numeric, id: 'eb-cccc3333-enc!!U2FsYXJ5', description: 'From: Example Employer AS', counterpartyAccountNumber: '12345678903' };
+  const storedIds = async () => {
+    const res = await fetch(`${base}/api/data`);
+    const body = await res.json();
+    return { rev: Number(res.headers.get('X-Data-Rev')), ids: body.dailyTransactions.map((t) => t.id).filter((id) => id.startsWith('eb-cccc3333-')) };
+  };
+
+  it('is stored once by a save, and stays once when a sync sends the numeric row again', async () => {
+    const { rev } = await storedIds();
+    await save({ ...fullFixture(), dailyTransactions: [numeric, tagged] }, rev);
+    expect((await storedIds()).ids).toEqual([tagged.id]);
+    rows = [numeric];
+    await sync();
+    expect((await storedIds()).ids).toEqual([tagged.id]);
+  });
+});

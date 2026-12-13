@@ -628,6 +628,70 @@ function evictSupersededPending(txs) {
     });
 }
 
+// A bank can send one booked transaction under two reference formats on two
+// syncs: Handelsbanken first sent a numeric ref (`2026-03-02-0`) with a short
+// text, and the next day the same transaction under an `enc!!` ref with the full
+// text and the other party's account. The bank uses both formats for different
+// rows in the same months too, so this is not only a re-link effect, and
+// dropRelinkFormatTwins (re-link window only, same text) misses it. Group the
+// non-pending rows of a connection-prefixed id (`eb-<conn8>-<ref>`, conn8 from
+// the row's account key) by account, date, direction and amount in øre. A group
+// of exactly two rows, one with a numeric ref and one with a tagged ref, is one
+// transaction when the texts differ and the numeric row has no counterparty
+// account other than the tagged row's: drop the numeric row and keep the tagged
+// one, which carries more. Any other group is left alone, so two genuine
+// identical rows in one format are never merged, and the result is the same on
+// every run (the numeric row may come back on a later sync; it is dropped
+// again). A same-text pair is the re-link case: dropRelinkFormatTwins matches it
+// inside the re-link window and keeps it as two rows outside it, so a stored row
+// that already absorbed one re-sent twin never absorbs a second here. A manual
+// category or segment on the dropped row is rescued onto the survivor. Pure.
+//
+// TWIN: `dropMixedFormatTwins` in src/lib/bankDedup.ts (TS/ESM) is a
+// byte-equivalent copy, including the regexes below — change both or neither.
+function dropMixedFormatTwins(txs) {
+  const ACCOUNT_CONNECTION = /^([0-9a-f]{8}):/i;
+  const NUMERIC_REF = /^[\d-]+$/;
+  const TAGGED_REF = /^[A-Za-z]+!!/;
+  const groups = new Map();
+  for (const t of txs) {
+    if (t.pending || typeof t.id !== 'string' || !Number.isFinite(t.amount)) continue;
+    const m = typeof t.account === 'string' ? ACCOUNT_CONNECTION.exec(t.account) : null;
+    const head = m ? `eb-${m[1]}-`.toLowerCase() : null;
+    if (!head || t.id.slice(0, head.length).toLowerCase() !== head) continue;
+    const ref = t.id.slice(head.length);
+    const key = JSON.stringify([t.account, t.date, t.kind || 'expense', Math.round(t.amount * 100)]);
+    const group = groups.get(key) || [];
+    group.push({ t, numeric: NUMERIC_REF.test(ref), tagged: TAGGED_REF.test(ref) });
+    groups.set(key, group);
+  }
+  const dropped = new Set();
+  const rescue = new Map();
+  const segmentRescue = new Map();
+  for (const group of groups.values()) {
+    if (group.length !== 2) continue;
+    const n = group.find((g) => g.numeric);
+    const e = group.find((g) => g.tagged);
+    if (!n || !e) continue;
+    if (n.t.description === e.t.description) continue;
+    const a = n.t.counterpartyAccountNumber;
+    if (a && a !== e.t.counterpartyAccountNumber) continue;
+    dropped.add(n.t.id);
+    if (n.t.categorySource === 'manual' && n.t.category != null) rescue.set(e.t.id, { category: n.t.category, categorySource: n.t.categorySource });
+    if (n.t.segment || n.t.outlayOptOut) segmentRescue.set(e.t.id, { segment: n.t.segment, outlayRefund: n.t.outlayRefund, outlayOptOut: n.t.outlayOptOut });
+  }
+  if (dropped.size === 0) return txs;
+  return txs
+    .filter((t) => !dropped.has(t.id))
+    .map((t) => {
+      const r = rescue.get(t.id);
+      const s = segmentRescue.get(t.id);
+      let row = r && t.categorySource !== 'manual' ? { ...t, ...r } : t;
+      if (s) row = withSegmentMark(row, s);
+      return row;
+    });
+}
+
 // The shape of a bank reference, coarse enough that two refs from the same
 // scheme compare equal: a scheme tag like `enc!!`, an all-digits-and-dashes ref
 // (`2026-08-03-0`), our own date|amount|description fallback, or anything else.
@@ -707,7 +771,7 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
     if (prior && prior.outlayOptOut) row = { ...row, outlayOptOut: true };
     byId.set(t.id, row);
   }
-  return evictSupersededPending(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes));
+  return evictSupersededPending(dropMixedFormatTwins(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes)));
 }
 
 // "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
@@ -1219,6 +1283,7 @@ module.exports = {
   mergeTransactions,
   applyOutlayRules,
   dropRelinkFormatTwins,
+  dropMixedFormatTwins,
   evictSupersededPending,
   dropStaleBareTwins,
   connectionPrefixes,
