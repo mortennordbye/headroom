@@ -44,10 +44,22 @@ export interface ParsedPayslip {
    * the budget keeps its fallback there.
    */
   reimbursements: PayslipReimbursement[] | null;
+  /**
+   * Bonus lines of the pay period, one per line on the slip: a pay line whose
+   * text holds «bonus» (not holiday pay) with a positive amount. The year's
+   * totals are not read. Empty when the slip has none.
+   */
+  bonuses: PayslipBonus[];
 }
 
 /** One reimbursement line: the payroll's reference and the positive NOK amount. */
 export interface PayslipReimbursement {
   ref: string;
+  amount: number;
+}
+
+/** One bonus line: its text on the slip (without the amount) and the positive NOK amount. */
+export interface PayslipBonus {
+  text: string;
   amount: number;
 }

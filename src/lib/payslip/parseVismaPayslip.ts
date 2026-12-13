@@ -1,5 +1,5 @@
-import type { ParsedPayslip } from './types';
-import { parsePayslipAmount } from './parsePayslipAmount';
+import type { ParsedPayslip, PayslipBonus } from './types';
+import { parsePayslipAmount, STRICT_AMOUNT } from './parsePayslipAmount';
 
 /**
  * Parse a Visma Payslip (visma.net) into structured values.
@@ -63,6 +63,31 @@ function parseEmployer(lines: string[]): string {
   return suffix ? `${base} ${suffix}` : base;
 }
 
+/**
+ * Bonus lines among the pay lines, between the «S Beskrivelse …» header and
+ * «Bruttolønn»: «<S> <Beskrivelse> [Antall Sats] <Beløp> <Hittil i år>» with
+ * «bonus» in the description. The period amount is the second amount from the
+ * end (the last is the year to date); a line with fewer amounts is skipped.
+ */
+function parseBonuses(lines: string[]): PayslipBonus[] {
+  const start = lines.findIndex(l => /^S Beskrivelse\b/.test(l));
+  if (start === -1) return [];
+  const out: PayslipBonus[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^Bruttolønn\b/.test(line)) break;
+    const head = /^\d+\s+/.exec(line);
+    if (!head) continue;
+    const tokens = [...line.matchAll(new RegExp(STRICT_AMOUNT, 'g'))];
+    if (tokens.length < 2) continue;
+    const text = line.slice(head[0].length, tokens[0].index).trim();
+    if (!/bonus/i.test(text) || /feriepeng/i.test(text)) continue;
+    const n = amount(tokens[tokens.length - 2][0]);
+    if (n == null || !(n > 0)) continue;
+    out.push({ text, amount: n });
+  }
+  return out;
+}
+
 export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
   if (!looksLikeVisma(lines)) return null;
 
@@ -90,5 +115,6 @@ export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
     })(),
     holidayPayThisYear: amount(firstMatch(lines, new RegExp(String.raw`Feriepenger årets\s+(${AMOUNT})`))),
     reimbursements: null,
+    bonuses: parseBonuses(lines),
   };
 }

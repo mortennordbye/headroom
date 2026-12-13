@@ -1,10 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { Check, FileText, Loader2, Maximize2, Upload, X } from 'lucide-react';
-import { useFinance } from '../context/FinanceContext';
+import { format, parse } from 'date-fns';
+import { useFinance, type BonusType } from '../context/FinanceContext';
+import { dateFnsLocale } from '../i18n/locale';
+import { BONUS_TYPE_ORDER, bonusTypeLabels } from './bonusTypeLabels';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalShell } from './ui/ModalShell';
-import { parsePayslip, parsePayslipAmount, PROVIDERS, type ParsedPayslip, type PayslipReimbursement } from '../lib/payslip';
+import {
+  parsePayslip, parsePayslipAmount, payslipBonusDrafts, PROVIDERS,
+  type ParsedPayslip, type PayslipBonus, type PayslipReimbursement,
+} from '../lib/payslip';
 import { applyPayslipRefunds, linkPayslipLine, outlayLinkCandidates, type PayslipRefundResult } from '../lib/outlays';
 import { txDisplayName } from '../lib/labelRules';
 import { OutlayLinkPicker } from './OutlayLinkPicker';
@@ -25,6 +31,10 @@ interface Row {
   /** Reimbursement lines read from the slip; null when the provider has none. */
   reimbursements: PayslipReimbursement[] | null;
   payDate: string | null;
+  /** Bonus lines read from the slip. */
+  bonuses: PayslipBonus[];
+  /** Per bonus line: skipped by the user, and the type picked (null = the guess). */
+  bonusPicks: { skip: boolean; type: BonusType | null }[];
 }
 
 type Phase =
@@ -62,7 +72,7 @@ function dedupeByMonth(items: { parsed: ParsedPayslip; pageIndex: number }[]) {
 export default function PayslipImportModal({ onClose }: { onClose: () => void }) {
   const {
     t, payslips, setPayslip, setMonthlyIncomeForMonth, dailyTransactions, setDailyTransactions, labelRules, formatCurrency,
-    internalTransferIds,
+    internalTransferIds, jobs, bonuses, addBonus, payday, lang,
   } = useFinance();
   const im = t.salary.importPayslip;
 
@@ -114,6 +124,8 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           include: true,
           reimbursements: p.reimbursements,
           payDate: p.payDate,
+          bonuses: p.bonuses,
+          bonusPicks: p.bonuses.map(() => ({ skip: false, type: null })),
         }))
         .sort((a, b) => b.month.localeCompare(a.month));
       setRows(newRows);
@@ -181,9 +193,19 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     return { txs, byMonth };
   }, [dailyTransactions, refundKey, handLinks]);
 
+  // Each row's bonus lines as bonuses to save, from its current month (the
+  // user can correct the month) and the bonuses already stored.
+  const bonusDrafts = (r: Row) => payslipBonusDrafts(r, jobs, bonuses, payday);
+
   const doImport = () => {
     if (refunds.txs !== dailyTransactions) setDailyTransactions(refunds.txs);
     for (const r of validRows) {
+      bonusDrafts(r).forEach((d, i) => {
+        const pick = r.bonusPicks[i];
+        if (d.registered || pick?.skip) return;
+        // includeInBudget off: the net pay set below already holds the bonus.
+        addBonus({ date: d.date, amount: d.amount, type: pick?.type ?? d.type, jobId: d.jobId ?? undefined, includeInBudget: false });
+      });
       const net = toNumber(r.net);
       const holiday = toNumber(r.holidayPay);
       setPayslip(r.month, {
@@ -307,6 +329,62 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     );
   };
 
+  // The slip's bonus lines: each to be saved as a bonus (tick, type) or shown
+  // as already registered. Nothing when the slip has none.
+  const dateLocale = dateFnsLocale(lang);
+  const bonusSection = (i: number) => {
+    const r = rows[i];
+    const drafts = bonusDrafts(r);
+    if (drafts.length === 0) return null;
+    const label = bonusTypeLabels(t.salary);
+    const setPick = (j: number, patch: Partial<Row['bonusPicks'][number]>) =>
+      updateRow(i, { bonusPicks: r.bonusPicks.map((p, k) => (k === j ? { ...p, ...patch } : p)) });
+    return (
+      <div className="text-[12px] space-y-0.5" style={{ color: 'var(--text-2)' }}>
+        <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{im.bonusTitle}</div>
+        {drafts.map((d, j) => {
+          const pick = r.bonusPicks[j] ?? { skip: false, type: null };
+          const hint = d.registered
+            ? im.bonusAlreadyHint
+              .replace('{amount}', formatCurrency(d.amount))
+              .replace('{month}', format(parse(r.month, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale }))
+            : (d.jobId ? im.bonusSaveHint : im.bonusSaveHintNoJob)
+              .replace('{date}', format(parse(d.date, 'yyyy-MM-dd', new Date()), 'dd.MM.yyyy'));
+          return (
+            <div key={j}>
+              <div className="flex items-center gap-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]" style={d.registered ? { opacity: 0.6 } : undefined}>
+                <input
+                  type="checkbox"
+                  checked={!d.registered && !pick.skip}
+                  disabled={d.registered}
+                  onChange={e => setPick(j, { skip: !e.target.checked })}
+                  aria-label={d.text}
+                  className="accent-[var(--accent)] shrink-0"
+                />
+                <span className="truncate" style={{ color: 'var(--text-1)' }}>{d.text}</span>
+                {d.registered ? (
+                  <span className="shrink-0" style={{ color: 'var(--text-3)' }}>{im.bonusAlready}</span>
+                ) : (
+                  <select
+                    value={pick.type ?? d.type}
+                    onChange={e => setPick(j, { type: e.target.value as BonusType })}
+                    disabled={pick.skip}
+                    aria-label={im.bonusType}
+                    className="h-7 px-1.5 rounded-[6px] text-[12px] bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] disabled:opacity-40 shrink-0"
+                  >
+                    {BONUS_TYPE_ORDER.map(bt => <option key={bt} value={bt}>{label[bt]}</option>)}
+                  </select>
+                )}
+                <span className="ml-auto font-mono tabular-nums shrink-0" style={{ color: 'var(--text-1)' }}>{formatCurrency(d.amount)}</span>
+              </div>
+              <div className="text-[11.5px]" style={{ color: 'var(--text-3)' }}>{hint}</div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   // ── Single-payslip detailed editor ──────────────────────────────
   const renderSingle = () => {
     const r = rows[0];
@@ -366,6 +444,8 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           {figureInput(0, 'base', im.extraBase)}
           {figureInput(0, 'holidayPay', im.extraHolidayPay)}
         </div>
+
+        {bonusSection(0)}
 
         {refundSummary(r.month)}
 
@@ -429,7 +509,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
                   <Maximize2 size={13} />
                 </button>
               </div>
-              {r.include && <div className="pl-6">{refundSummary(r.month)}</div>}
+              {r.include && <div className="pl-6 space-y-2">{bonusSection(i)}{refundSummary(r.month)}</div>}
             </div>
           ))}
         </div>

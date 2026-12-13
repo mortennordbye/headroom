@@ -21,3 +21,11 @@ export function parsePayslipAmount(s: string): number {
   if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return NaN;
   return parseFloat(cleaned);
 }
+
+/**
+ * One payslip amount token, e.g. "62 500,00", "-25 650,00". Thousands groups
+ * are strictly three digits and the token can't start mid-number, so a column
+ * value next to it ("2026 62 500,00") isn't bridged into the amount.
+ */
+export const STRICT_DIGITS = String.raw`\d{1,3}(?: \d{3})*,\d{2}(?!\d)`;
+export const STRICT_AMOUNT = String.raw`(?<![\d,])-?${STRICT_DIGITS}`;

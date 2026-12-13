@@ -1,5 +1,5 @@
-import type { ParsedPayslip, PayslipReimbursement } from './types';
-import { parsePayslipAmount } from './parsePayslipAmount';
+import type { ParsedPayslip, PayslipBonus, PayslipReimbursement } from './types';
+import { parsePayslipAmount, STRICT_AMOUNT as AMOUNT, STRICT_DIGITS as DIGITS } from './parsePayslipAmount';
 
 /**
  * Parse a Tripletex payslip ("Lønnsslipp for <måned> <år>") into structured values.
@@ -12,14 +12,6 @@ import { parsePayslipAmount } from './parsePayslipAmount';
  * Returns null when the text doesn't look like a Tripletex payslip, so the
  * provider registry can fall through to another parser.
  */
-
-/**
- * One payslip amount token, e.g. "62 500,00", "-25 650,00". Thousands groups
- * are strictly three digits and the token can't start mid-number, so a column
- * value next to it ("2026 62 500,00") isn't bridged into the amount.
- */
-const DIGITS = String.raw`\d{1,3}(?: \d{3})*,\d{2}(?!\d)`;
-const AMOUNT = String.raw`(?<![\d,])-?${DIGITS}`;
 
 const MONTHS: Record<string, string> = {
   januar: '01', februar: '02', mars: '03', april: '04', mai: '05', juni: '06',
@@ -93,6 +85,29 @@ function parseReimbursements(period: string[]): PayslipReimbursement[] | null {
   return out;
 }
 
+/**
+ * Bonus lines in the period section: «<Lønnsart> <Beskrivelse> [Grunnlag] <Beløp>»
+ * with «bonus» in the text, e.g. «Bonus Kvartalsbonus Prosent 5 000,00». The
+ * text drops the amount, the column words after it and a leading «Bonus» when
+ * a description follows, so the line reads «Kvartalsbonus».
+ */
+function parseBonuses(period: string[]): PayslipBonus[] {
+  const trailing = new RegExp(String.raw`\s*(${AMOUNT})$`);
+  const columns = new RegExp(String.raw`(?:\s+(?:Prosent|${AMOUNT}))+$`);
+  const out: PayslipBonus[] = [];
+  for (const line of period) {
+    if (!/bonus/i.test(line) || /feriepeng/i.test(line) || /^(?:Ansattutlegg|Gjeld til ansatte|Sum)\b/.test(line)) continue;
+    const m = trailing.exec(line);
+    const n = amount(m?.[1]);
+    if (!m || n == null || !(n > 0)) continue;
+    let text = line.slice(0, m.index).replace(columns, '').trim();
+    const rest = /^Bonus\s+(.+)$/i.exec(text);
+    if (rest) text = rest[1];
+    out.push({ text, amount: n });
+  }
+  return out;
+}
+
 export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
   if (!looksLikeTripletex(lines)) return null;
 
@@ -148,5 +163,6 @@ export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
     taxWithheld: taxWithheld == null ? null : Math.abs(taxWithheld),
     holidayPayThisYear: holidayPay,
     reimbursements: parseReimbursements(period),
+    bonuses: parseBonuses(period),
   };
 }
