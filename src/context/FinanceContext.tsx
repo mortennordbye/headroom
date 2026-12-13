@@ -654,7 +654,7 @@ export function calcActiveGrossAnnual(
   return activeJobBreakdown(salaries, jobs, monthKey).reduce((sum, c) => sum + c.gross, 0);
 }
 
-export type BonusType = 'annual' | 'performance' | 'signing' | 'holiday_pay' | 'profit_share' | 'other';
+export type BonusType = 'annual' | 'performance' | 'signing' | 'certification' | 'holiday_pay' | 'profit_share' | 'other';
 
 export interface BonusEntry {
   id: string;

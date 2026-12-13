@@ -2003,7 +2003,7 @@ export function setMonthlyIncome(
 }
 
 export const SALARY_CHANGE_TYPES: readonly SalaryChangeType[] = ['initial', 'raise', 'promotion', 'job_change', 'adjustment'];
-export const BONUS_TYPES: readonly BonusType[] = ['annual', 'performance', 'signing', 'holiday_pay', 'profit_share', 'other'];
+export const BONUS_TYPES: readonly BonusType[] = ['annual', 'performance', 'signing', 'certification', 'holiday_pay', 'profit_share', 'other'];
 
 function requireJob(blob: ExportPayload, jobId: string) {
   if (!(blob.jobs ?? []).some((j) => j.id === jobId)) throw new Error(`no job with id "${jobId}"`);

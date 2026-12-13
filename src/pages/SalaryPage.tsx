@@ -1250,6 +1250,7 @@ const SalaryPage: React.FC = () => {
           annual: t.salary.bonusTypeAnnual,
           performance: t.salary.bonusTypePerformance,
           signing: t.salary.bonusTypeSigning,
+          certification: t.salary.bonusTypeCertification,
           holiday_pay: t.salary.bonusTypeHolidayPay,
           profit_share: t.salary.bonusTypeProfitShare,
           other: t.salary.bonusTypeOther,
