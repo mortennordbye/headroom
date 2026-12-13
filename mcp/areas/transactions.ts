@@ -174,7 +174,7 @@ export const transactionsArea: Area = {
         action({
           name: 'add_rule',
           object: 'rule',
-          line: 'add a rule on transaction text (case-insensitive part of merchant or description): type "category" sets category, "label" sets a display name (label), "transfer" marks own-account transfers (not spending), '
+          line: 'add a rule on transaction text (case-insensitive part of merchant or description): type "category" sets category, "label" sets a display name (label), "transfer" marks own-account transfers (not spending; a match that is an 11-digit account number also catches money in from that account), '
             + '"outlay" marks outlays for the employer: new bank rows at sync, and stored unmarked expense rows after the last payday (a transfer rule wins; a row the user set back from outlay is never marked). A rule of the same type and match is replaced.',
           shape: {
             type: ruleTypeEnum.describe('"category", "label", "transfer" or "outlay".'),

@@ -34,11 +34,27 @@ export function matchesTransferRule(
 }
 
 /**
+ * Whether a rule names the row's other account: a rule that is a Norwegian
+ * account number (11 digits, dots and spaces allowed) matches the row's
+ * `counterpartyAccountNumber`. The bank often leaves the number out of the text
+ * of money coming in ("Fra: <name>"), so a text match alone misses those rows.
+ */
+export function matchesTransferAccount(
+  tx: Pick<DailyTransaction, 'counterpartyAccountNumber'>,
+  rules: TransferRule[],
+): boolean {
+  const other = (tx.counterpartyAccountNumber ?? '').replace(/[.\s]/g, '');
+  if (!/^\d{11}$/.test(other) || !rules?.length) return false;
+  return rules.some((r) => (r.match ?? '').replace(/[.\s]/g, '') === other);
+}
+
+/**
  * All transaction ids that are internal (own-account) transfers rather than
  * spending: the two-legged pairs the matcher proves automatically
  * (`findInternalTransferIds`), rows the user marked `segment: 'transfer'`, plus
  * one-legged spends to a destination the user marked as their own account via a
- * `TransferRule`. A row marked `segment: 'notTransfer'` is never in the set: the
+ * `TransferRule`, and rows either way whose other account is an account-number
+ * rule (`matchesTransferAccount`): money in from your own account is not income. A row marked `segment: 'notTransfer'` is never in the set: the
  * user's "not a transfer" beats the matcher and the rules. Its matched partner
  * leg leaves the set too (a pair is one move: half of it can't be a transfer),
  * unless the user marked that leg `'transfer'` by hand, a transfer rule matches
@@ -65,7 +81,7 @@ export function excludedTransferIds(
       // meaning: a rule is a default per merchant, the row's own segment is the
       // user's choice for it.
       if (tx.segment === 'outlay' || tx.segment === 'notTransfer') continue;
-      if (isSpend(tx) && matchesTransferRule(tx, rules)) {
+      if ((isSpend(tx) && matchesTransferRule(tx, rules)) || matchesTransferAccount(tx, rules)) {
         ids.add(tx.id);
         byRule.add(tx.id);
       }

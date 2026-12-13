@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchesTransferRule, excludedTransferIds, type TransferRule } from './transferRules';
+import { matchesTransferRule, matchesTransferAccount, excludedTransferIds, type TransferRule } from './transferRules';
 import type { DailyTransaction } from '../context/FinanceContext';
 import { isSpend } from './spend';
 
@@ -28,6 +28,21 @@ describe('matchesTransferRule', () => {
   });
 });
 
+describe('matchesTransferAccount', () => {
+  const own: TransferRule[] = [{ id: 'o', match: '1234.56.78903' }, { id: 't', match: 'Trustly' }];
+
+  it('matches a rule that is an account number against the other account, dots or not', () => {
+    expect(matchesTransferAccount({ counterpartyAccountNumber: '12345678903' }, own)).toBe(true);
+    expect(matchesTransferAccount({ counterpartyAccountNumber: '1234.56.78903' }, [{ id: 'x', match: '12345678903' }])).toBe(true);
+  });
+
+  it('needs a whole 11-digit number on both sides', () => {
+    expect(matchesTransferAccount({ counterpartyAccountNumber: '11112222333' }, own)).toBe(false);
+    expect(matchesTransferAccount({ counterpartyAccountNumber: undefined }, own)).toBe(false);
+    expect(matchesTransferAccount({ counterpartyAccountNumber: '12345678903' }, [{ id: 'p', match: '1234.56' }])).toBe(false);
+  });
+});
+
 describe('excludedTransferIds', () => {
   const txs: DailyTransaction[] = [
     { id: 'a', date: '2026-06-01', description: 'REMA 1000', amount: 500, kind: 'expense' },
@@ -43,6 +58,18 @@ describe('excludedTransferIds', () => {
     expect(ids.has('c')).toBe(true); // auto-detected pair leg
     expect(ids.has('d')).toBe(true); // auto-detected pair leg
     expect(ids.has('a')).toBe(false); // ordinary spend stays
+  });
+
+  it('treats money in from an own account named by number as a transfer, not income', () => {
+    const rows: DailyTransaction[] = [
+      { id: 'in', date: '2026-12-01', description: 'Fra: Account Holder', amount: 8000, kind: 'income', counterpartyAccountNumber: '12345678903' },
+      { id: 'pay', date: '2026-12-08', description: 'Fra: Example Employer AS', amount: 50000, kind: 'income', counterpartyAccountNumber: '11112222333' },
+    ];
+    const ids = excludedTransferIds(rows, [{ id: 'o', match: '1234.56.78903' }]);
+    expect(ids.has('in')).toBe(true);
+    expect(ids.has('pay')).toBe(false);
+    // A text rule still only catches money out.
+    expect(excludedTransferIds(rows, [{ id: 't', match: 'Account Holder' }]).has('in')).toBe(false);
   });
 
   it('returns only auto-detected pairs when there are no rules', () => {
