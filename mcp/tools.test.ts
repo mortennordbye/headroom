@@ -5,6 +5,8 @@ import * as derive from './derive';
 import { computeEquityBreakdown } from '../src/lib/equity';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { calcDebtToIncome } from '../src/lib/calculations';
+import { lendingDebtTotal } from '../src/lib/debt';
+import { DEFAULT_SECOND_HOME_SCENARIO } from '../src/lib/secondHome';
 import { spendByCategory } from '../src/lib/categoryStats';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { calcAmortizationSchedule, calcMortgageBalanceByYear, calcTransitionNewLoan } from '../src/lib/calculations';
@@ -472,7 +474,24 @@ describe('derive (pure, no server)', () => {
     expect(lowVariable.recommendation.action).toBe('build');
     const g = derive.savingsAndGoals(withProfile('low', 'variable'), MONTH).emergencyFund;
     expect(g.vsEssentialRunway).toMatchObject({ minMonths: 9, targetMonths: 12, status: 'low' });
-    expect(g.vsTotalFixed.recommendation.action).toBe('build');
+    // The advice follows the app's measure (essential expenses), as bufferTarget does.
+    expect(g.vsEssentialRunway.recommendation).toEqual(lowVariable.recommendation);
+    expect(g.vsTotalFixed).not.toHaveProperty('recommendation');
+  });
+
+  it('housing: the second-home portfolio stacks onto the mortgage you keep', () => {
+    const b: ExportPayload = {
+      ...blob,
+      secondHomeScenarios: [{ id: 'sh1', name: 'Flat', ...DEFAULT_SECOND_HOME_SCENARIO, committed: true }],
+    };
+    const p = derive.housing(b, MONTH).secondHome.portfolio;
+    const debtWithout = p.cumulativeDebt - p.totalLoan;
+    expect(debtWithout).toBe(b.assets.houseDebt + lendingDebtTotal(b.debts ?? []));
+  });
+
+  it('assets: no BSU room once the BSU is used, as the Formue page', () => {
+    expect(derive.assetsAndDebts(blob, MONTH).bsuRoom).not.toBeNull();
+    expect(derive.assetsAndDebts({ ...blob, assets: { ...blob.assets, bsu: 0, bsuUsed: true } }, MONTH).bsuRoom).toBeNull();
   });
 
   it('recommendations: buffer before a planned job change and glide paths for portfolio goals', () => {
@@ -1062,11 +1081,11 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
 
   it('assets & debts: BSU lifetime room uses total deposited when set, else the balance', () => {
     const b = fullFixture();
-    const floor = derive.assetsAndDebts(b).bsuRoom;
+    const floor = derive.assetsAndDebts(b).bsuRoom!;
     expect(floor.lifetimeBasis).toBe('balance');
     expect(floor.lifetimeRoomLeft).toBe(300000 - b.assets.bsu);
     b.assets.bsuTotalDeposited = b.assets.bsu - 2000; // 2 000 of the balance is interest
-    const exact = derive.assetsAndDebts(b).bsuRoom;
+    const exact = derive.assetsAndDebts(b).bsuRoom!;
     expect(exact.lifetimeBasis).toBe('deposits');
     expect(exact.lifetimeRoomLeft).toBe(floor.lifetimeRoomLeft + 2000);
   });

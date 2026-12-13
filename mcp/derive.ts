@@ -87,7 +87,7 @@ import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { fixedExpensesForMonth } from '../src/lib/snapshots';
 import { paydownVsPlan } from '../src/lib/paydown';
 import { currentResidence, residenceMetrics, loanTimeline } from '../src/lib/property';
-import { summarizeScenario, calcPortfolio } from '../src/lib/secondHome';
+import { summarizeScenario, calcPortfolio, portfolioExistingDebt } from '../src/lib/secondHome';
 import {
   calcEmployerCost,
   calcBillableHours,
@@ -787,9 +787,11 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
   const essential = essentialMonthlyExpenses(blob.fixedExpenses ?? []);
   // The risk profile and income stability set the months band (unset = 3 to 6).
   const band = bufferBandFor(blob.profile);
-  // Two app call-sites use different denominators; expose both (see derivation report).
-  const efDashboard = calcEmergencyFundStatus(buffer, fixedTotal, band.minMonths, band.targetMonths);
-  const efRunway = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths); // EmergencyFundGauge.tsx
+  // The app (Dashboard and EmergencyFundGauge.tsx) measures the buffer against
+  // the essential expenses; the total-fixed measure (savings transfers included)
+  // is kept for reference only, so the recommendation follows the app's measure.
+  const efTotalFixed = calcEmergencyFundStatus(buffer, fixedTotal, band.minMonths, band.targetMonths);
+  const efRunway = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths);
 
   // Measured as the Goals card does: net worth after all debt for a net-worth
   // goal, and each goal's pace from its own source in the recorded snapshots.
@@ -834,8 +836,8 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
       // The monthly amounts each monthsCovered divides the buffer by.
       monthlyTotalFixed: Math.round(fixedTotal),
       monthlyEssential: Math.round(essential),
-      vsTotalFixed: { ...efDashboard, recommendation: bufferRecommendation(efDashboard) },
-      vsEssentialRunway: efRunway,
+      vsTotalFixed: efTotalFixed,
+      vsEssentialRunway: { ...efRunway, recommendation: bufferRecommendation(efRunway) },
     },
     goals,
   };
@@ -1551,7 +1553,7 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     },
     plannedPurchase: blob.loan ?? null,
     secondHome: {
-      portfolio: calcPortfolio(scenarios, gross, capacityDebt),
+      portfolio: calcPortfolio(scenarios, gross, portfolioExistingDebt(blob.assets.houseDebt, blob.debts ?? [])),
       scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, strategy: s.strategy, summary: summarizeScenario(s) })),
     },
   };
@@ -1665,7 +1667,8 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
   return {
     assets: blob.assets,
     // BSU room against the annual and lifetime caps, as AssetPage shows it.
-    bsuRoom: bsuStatus(blob.assets.bsu, blob.balanceSnapshots ?? {}, yearOf(monthKey), blob.assets.bsuTotalDeposited),
+    // A used BSU is closed: no room to save in, as the Formue page shows.
+    bsuRoom: blob.assets.bsuUsed ? null : bsuStatus(blob.assets.bsu, blob.balanceSnapshots ?? {}, yearOf(monthKey), blob.assets.bsuTotalDeposited),
     equityBreakdown: eq,
     netWorth: Math.round(netWorth(blob, monthKey)),
     debts: debtsWithPaymentFlag(blob, monthKey),

@@ -81,7 +81,7 @@ export const savingsArea: Area = {
       views: [
         view({
           name: 'savings',
-          line: 'emergency-fund adequacy by two measures (total fixed and essential runway, with the monthly amounts they divide the buffer by: monthlyTotalFixed and monthlyEssential; the minMonths-targetMonths band follows the profile riskProfile and incomeStability, set with edit_settings action set_profile), the buffer recommendation, '
+          line: 'emergency-fund adequacy by two measures (vsEssentialRunway, the one the app shows and the buffer recommendation follows, and vsTotalFixed for reference, with the monthly amounts they divide the buffer by: monthlyEssential and monthlyTotalFixed; the minMonths-targetMonths band follows the profile riskProfile and incomeStability, set with edit_settings action set_profile), '
             + 'the buffer split into bufferEarmarked (parts set aside for known costs, listed in bufferEarmarks with label, amount, until and active; set them with edit_savings action set_buffer_earmarks) and bufferFree, which the emergency-fund figures use, '
             + 'and per-goal progress with pace and required monthly saving. Each goal also has its id, savingsAccountId (source savingsAccount), manualCurrent (source manual) and notes.',
           args: {},
