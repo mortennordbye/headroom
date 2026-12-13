@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { subMonths, format } from 'date-fns';
 import { useFinance } from '../context/FinanceContext';
 import { topSpendInsight } from '../lib/insights';
+import { comparableThroughDay } from '../lib/categoryStats';
 import { isCategoryKey } from '../lib/categories';
 import { withoutOneOffs } from '../lib/segments';
 import { Card } from './ui/Card';
@@ -20,7 +21,8 @@ export default function InsightBanner() {
   const insight = useMemo(() => {
     const monthKey = format(currentMonth, 'yyyy-MM');
     const prior = Array.from({ length: 6 }, (_, i) => format(subMonths(currentMonth, i + 1), 'yyyy-MM'));
-    return topSpendInsight(dailyTransactions, monthKey, prior);
+    const throughDay = comparableThroughDay(monthKey, format(new Date(), 'yyyy-MM-dd'));
+    return topSpendInsight(dailyTransactions, monthKey, prior, throughDay);
   }, [dailyTransactions, currentMonth]);
 
   if (!insight) return null;

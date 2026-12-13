@@ -128,6 +128,20 @@ describe('derive (pure, no server)', () => {
     expect(groceries?.amount).toBe(5000);
   });
 
+  it('spending: a month in progress is compared with the same days of the month before', () => {
+    const txs: ExportPayload['dailyTransactions'] = [
+      { id: 'm1', date: '2026-05-04', description: 'Kafe', amount: 300, category: 'dining', kind: 'expense' },
+      { id: 'm2', date: '2026-05-26', description: 'Restaurant', amount: 900, category: 'dining', kind: 'expense' },
+      { id: 'm3', date: '2026-06-03', description: 'Kafe', amount: 300, category: 'dining', kind: 'expense' },
+    ];
+    const b: ExportPayload = { ...blob, dailyTransactions: txs };
+    const dining = (s: ReturnType<typeof derive.spendingAnalysis>) => s.monthOverMonth.find((r) => r.category === 'dining');
+    // Day 10 of June: May up to the 10th.
+    expect(dining(derive.spendingAnalysis(b, '2026-06', '2026-06-10'))).toMatchObject({ current: 300, previous: 300, pct: 0 });
+    // June read after it ended: whole May.
+    expect(dining(derive.spendingAnalysis(b, '2026-06', '2026-07-02'))).toMatchObject({ current: 300, previous: 1200 });
+  });
+
   it('spending: nets out own-account transfers (transferRules), matching the app', () => {
     const withTransfer: ExportPayload = {
       ...blob,

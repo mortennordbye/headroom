@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { DailyTransaction } from '../context/FinanceContext';
 import {
-  spendByCategory, totalSpend, categoryMoM, monthlyCategoryTotals, budgetProgress,
+  spendByCategory, totalSpend, categoryMoM, monthlyCategoryTotals, budgetProgress, comparableThroughDay,
 } from './categoryStats';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
@@ -73,6 +73,52 @@ describe('categoryMoM', () => {
     const transport = categoryMoM(SET, '2026-07', '2026-06').find((x) => x.category === 'transport')!;
     expect(transport.previous).toBe(0);
     expect(transport.pct).toBeNull();
+  });
+});
+
+describe('comparableThroughDay', () => {
+  it("is today's day in today's month and undefined for any other month", () => {
+    expect(comparableThroughDay('2026-12', '2026-12-13')).toBe(13);
+    expect(comparableThroughDay('2026-11', '2026-12-13')).toBeUndefined();
+    expect(comparableThroughDay('2027-01', '2026-12-13')).toBeUndefined();
+  });
+});
+
+describe('categoryMoM for a month in progress', () => {
+  // Day 13 of December: November is cut at the 13th, not compared whole.
+  const txs: DailyTransaction[] = [
+    tx({ date: '2026-11-04', amount: 400, category: 'dining' }),
+    tx({ date: '2026-11-13', amount: 100, category: 'dining' }),
+    tx({ date: '2026-11-25', amount: 900, category: 'dining' }),
+    tx({ date: '2026-11-28', amount: 600, category: 'health' }),
+    tx({ date: '2026-12-05', amount: 500, category: 'dining' }),
+  ];
+
+  it('compares with the previous month up to the same day', () => {
+    const r = categoryMoM(txs, '2026-12', '2026-11', 13);
+    const dining = r.find((x) => x.category === 'dining')!;
+    expect(dining.current).toBe(500);
+    expect(dining.previous).toBe(500); // 400 + 100, not the 900 on the 25th
+    expect(dining.pct).toBe(0);
+    // Spend after the cut day is not a -100 % drop.
+    expect(r.find((x) => x.category === 'health')).toBeUndefined();
+  });
+
+  it('compares whole months when no day is given', () => {
+    const dining = categoryMoM(txs, '2026-12', '2026-11').find((x) => x.category === 'dining')!;
+    expect(dining.previous).toBe(1400);
+  });
+
+  it('keeps the whole current month, also rows dated after the cut day', () => {
+    const withLater = [...txs, tx({ date: '2026-12-20', amount: 50, category: 'dining' })];
+    const dining = categoryMoM(withLater, '2026-12', '2026-11', 13).find((x) => x.category === 'dining')!;
+    expect(dining.current).toBe(550);
+  });
+
+  it('cuts spendByCategory and totalSpend at the day', () => {
+    expect(spendByCategory(txs, '2026-11', 13)).toEqual([{ category: 'dining', amount: 500 }]);
+    expect(totalSpend(txs, '2026-11', 13)).toBe(500);
+    expect(totalSpend(txs, '2026-11', 31)).toBe(2000);
   });
 });
 
