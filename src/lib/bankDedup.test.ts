@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DailyTransaction } from '../context/FinanceContext';
-import { dedupeBankTransactions, evictSupersededPending, addDeletedBankTombstones, forgetRestoredBankRows } from './bankDedup';
+import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from './bankDedup';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
   id: 'x', date: '2026-06-28', description: 'REMA 1000', amount: 100, kind: 'expense', ...over,
@@ -165,6 +165,51 @@ describe('evictSupersededPending', () => {
     expect(out).toHaveLength(1);
     expect(out[0].category).toBe('groceries');
     expect(out[0].categorySource).toBe('manual');
+  });
+});
+
+describe('dropMixedFormatTwins', () => {
+  const row = (over: Partial<DailyTransaction>) => tx({ date: '2026-03-02', amount: 1234.5, kind: 'income', account: 'cccc3333:1', ...over });
+  const numeric = row({ id: 'eb-cccc3333-2026-03-02-0', description: 'Salary' });
+  const tagged = row({ id: 'eb-cccc3333-enc!!U2FsYXJ5', description: 'From: Example Employer AS', counterpartyAccountNumber: '12345678903' });
+
+  it('keeps the tagged row of a numeric/tagged pair for one transaction, in either order', () => {
+    expect(dropMixedFormatTwins([numeric, tagged]).map((t) => t.id)).toEqual([tagged.id]);
+    expect(dropMixedFormatTwins([tagged, numeric]).map((t) => t.id)).toEqual([tagged.id]);
+  });
+
+  it('rescues a manual category and a segment from the dropped numeric row', () => {
+    const [out] = dropMixedFormatTwins([
+      { ...numeric, category: 'income', categorySource: 'manual', segment: 'oneOff' },
+      { ...tagged, category: 'other', categorySource: 'auto' },
+    ]);
+    expect(out.id).toBe(tagged.id);
+    expect(out.category).toBe('income');
+    expect(out.categorySource).toBe('manual');
+    expect(out.segment).toBe('oneOff');
+  });
+
+  it('never merges two genuine identical rows in the same format', () => {
+    const rows = [numeric, { ...numeric, id: 'eb-cccc3333-2026-03-02-1' }];
+    expect(dropMixedFormatTwins(rows)).toBe(rows);
+    const enc = [tagged, { ...tagged, id: 'eb-cccc3333-enc!!QkJC' }];
+    expect(dropMixedFormatTwins(enc)).toBe(enc);
+  });
+
+  it('leaves a group of more than two rows, a differing payer account, and pending rows alone', () => {
+    expect(dropMixedFormatTwins([numeric, { ...numeric, id: 'eb-cccc3333-2026-03-02-1' }, tagged])).toHaveLength(3);
+    expect(dropMixedFormatTwins([{ ...numeric, counterpartyAccountNumber: '99990000111' }, tagged])).toHaveLength(2);
+    expect(dropMixedFormatTwins([{ ...numeric, pending: true }, tagged])).toHaveLength(2);
+    expect(dropMixedFormatTwins([{ ...numeric, counterpartyAccountNumber: '99990000111' }, { ...tagged, counterpartyAccountNumber: undefined }])).toHaveLength(2);
+  });
+
+  it('leaves a same-text pair alone (the re-link case)', () => {
+    expect(dropMixedFormatTwins([numeric, { ...tagged, description: numeric.description }])).toHaveLength(2);
+  });
+
+  it('is idempotent', () => {
+    const once = dropMixedFormatTwins([numeric, tagged]);
+    expect(dropMixedFormatTwins(once)).toBe(once);
   });
 });
 

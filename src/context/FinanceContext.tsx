@@ -61,7 +61,7 @@ import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, reb
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
-import { dedupeBankTransactions, evictSupersededPending, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
+import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
 import { activeJobBreakdown, jobGrossFor, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
 import { mergeBlob } from '../lib/mergeBlob';
@@ -3491,7 +3491,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const have = new Set(current.map((t) => t.id));
       const kept = current.map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
-      setTracked(evictSupersededPending(dedupeBankTransactions([...kept, ...added])));
+      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))));
       applied = true;
     })();
     syncWait.current = apply;
