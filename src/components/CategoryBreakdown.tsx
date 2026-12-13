@@ -5,7 +5,7 @@ import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { CATEGORY_ICONS } from './categoryIcons';
 import { CHART } from '../lib/chartColors';
-import { categoryMoM } from '../lib/categoryStats';
+import { categoryMoM, comparableThroughDay } from '../lib/categoryStats';
 import { txDisplayName } from '../lib/labelRules';
 import { buildMatchHaystack, normalizeMatchText } from '../lib/text';
 import { DeltaChip } from './ui/DeltaChip';
@@ -25,7 +25,8 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
   const prevMonthKey = format(subMonths(currentMonth, 1), 'yyyy-MM');
 
   const rows = useMemo(
-    () => categoryMoM(dailyTransactions, monthKey, prevMonthKey).filter((r) => r.current > 0),
+    () => categoryMoM(dailyTransactions, monthKey, prevMonthKey, comparableThroughDay(monthKey, format(new Date(), 'yyyy-MM-dd')))
+      .filter((r) => r.current > 0),
     [dailyTransactions, monthKey, prevMonthKey],
   );
   const total = rows.reduce((s, r) => s + r.current, 0);

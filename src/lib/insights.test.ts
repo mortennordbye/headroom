@@ -97,4 +97,31 @@ describe('topSpendInsight', () => {
     expect(r?.kind).toBe('top-category');
     expect(r?.category).toBe('groceries');
   });
+
+  it('compares a month in progress with the same days of the earlier months', () => {
+    // Dining ~1000 a month, all of it late in the month. On day 10 nothing has
+    // been spent on dining yet; that is not "100 % less".
+    const txs: DailyTransaction[] = [
+      ...PRIOR.map((m) => tx({ date: `${m}-08`, amount: 1000, category: 'groceries' })),
+      ...PRIOR.map((m) => tx({ date: `${m}-25`, amount: 1000, category: 'dining' })),
+      tx({ date: '2026-07-08', amount: 1000, category: 'groceries' }),
+    ];
+    // Whole earlier months: the false drop.
+    expect(topSpendInsight(txs, '2026-07', PRIOR)).toMatchObject({ kind: 'category-delta', category: 'dining', direction: 'less', pct: 100 });
+    // Cut at day 10: groceries are flat, dining is not counted yet.
+    const r = topSpendInsight(txs, '2026-07', PRIOR, 10);
+    expect(r).toMatchObject({ kind: 'top-category', category: 'groceries' });
+  });
+
+  it('cuts the trailing total at the day too', () => {
+    const txs: DailyTransaction[] = [
+      ...PRIOR.map((m) => tx({ date: `${m}-05`, amount: 250, category: 'groceries' })),
+      ...PRIOR.map((m) => tx({ date: `${m}-05`, amount: 250, category: 'transport' })),
+      ...PRIOR.map((m) => tx({ date: `${m}-20`, amount: 2000, category: 'shopping' })),
+      tx({ date: '2026-07-05', amount: 250, category: 'groceries' }),
+      tx({ date: '2026-07-05', amount: 250, category: 'transport' }),
+    ];
+    // Up to day 10 the earlier months spent 500, the same as now.
+    expect(topSpendInsight(txs, '2026-07', PRIOR, 10)?.kind).toBe('top-category');
+  });
 });

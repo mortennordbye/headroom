@@ -41,7 +41,7 @@ import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/f
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
 import { cashflowSavingsForMonth } from '../src/lib/savingsMatch';
-import { spendByCategory, categoryMoM, budgetProgress } from '../src/lib/categoryStats';
+import { spendByCategory, categoryMoM, budgetProgress, comparableThroughDay } from '../src/lib/categoryStats';
 import { topSpendInsight } from '../src/lib/insights';
 import { detectRecurring } from '../src/lib/recurring';
 import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepayVsInvest';
@@ -71,6 +71,7 @@ import { taxCardYearMonths } from '../src/lib/taxCardYear';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
+import { osloDay } from './holdings';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
@@ -649,19 +650,21 @@ function openOutlaysSummary(blob: ExportPayload) {
   };
 }
 
-export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey()) {
+export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey(), today = osloDay()) {
   // Net out own-account transfers exactly as the app's budget analysis does
   // (transferRules + auto-detected pairs), so category totals aren't inflated by
   // card payments / savings moves that show up as an expense + a matching income.
   // One-offs are left out too, as in the app's spending analysis.
   const txs = withoutOneOffs(nonTransferTransactions(blob));
   const prior6 = lastNMonthKeys(monthAnchor(addMonthsKey(monthKey, -1)), 6);
+  // A month in progress is compared with the same days of the months before it.
+  const throughDay = comparableThroughDay(monthKey, today);
   return {
     monthKey,
     byCategory: spendByCategory(txs, monthKey),
-    monthOverMonth: categoryMoM(txs, monthKey, addMonthsKey(monthKey, -1)),
+    monthOverMonth: categoryMoM(txs, monthKey, addMonthsKey(monthKey, -1), throughDay),
     budgetProgress: budgetProgress(txs, monthKey, blob.categoryBudgets ?? {}),
-    headline: topSpendInsight(txs, monthKey, prior6),
+    headline: topSpendInsight(txs, monthKey, prior6, throughDay),
     recurringUntracked: detectRecurring(txs, blob.fixedExpenses ?? [], monthKey),
     // Outlays paid for the employer, from any month, not refunded yet. Not part
     // of the spending above; mark them with edit_transactions action mark_refunded.

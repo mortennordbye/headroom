@@ -68,7 +68,7 @@ export const budgetArea: Area = {
         }),
         view({
           name: 'spending',
-          line: 'this month\'s spend by category, month-over-month deltas, budget vs actual per category budget, the top spending insight, untracked recurring merchants, and openOutlays: outlays paid for the employer that wait for their refund (any month; not in the spending figures), with their total.',
+          line: 'this month\'s spend by category, month-over-month deltas (while the month is in progress, the months before it count only up to today\'s day, for the deltas and the insight), budget vs actual per category budget, the top spending insight, untracked recurring merchants, and openOutlays: outlays paid for the employer that wait for their refund (any month; not in the spending figures), with their total.',
           args: {},
           run: async () => {
             const { blob } = await getData();
