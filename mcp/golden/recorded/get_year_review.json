@@ -27,10 +27,12 @@
     "totalSpending": 258500,
     "totalSaved": 24000,
     "totalNet": 308510,
-    "savingsRate": 56.3,
+    "savingsRate": 59.2,
+    "rateMonths": 4,
     "taxPaid": 26000,
     "taxMonths": 1,
     "netWorthStart": 2100000,
+    "netWorthStartMonth": "2026-04",
     "netWorthEnd": 3998376,
     "netWorthChange": 1898376,
     "topCategories": [

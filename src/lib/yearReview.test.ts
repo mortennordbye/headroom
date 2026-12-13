@@ -40,8 +40,28 @@ describe('yearReview', () => {
     expect(r.totalVariable).toBe(2000);
     expect(r.totalSpending).toBe(10000 * 12 + 2000);
     expect(r.totalNet).toBe(480000 - 122000);
-    // 358000 / 480000 = 74.583 → 74.6
-    expect(r.savingsRate).toBe(74.6);
+    // Only March has transactions, so the rate covers March alone:
+    // (40000 - 12000) / 40000 = 70.
+    expect(r.rateMonths).toBe(1);
+    expect(r.savingsRate).toBe(70);
+  });
+
+  it('leaves months without transactions out of the savings rate', () => {
+    const r = yearReview(2025, baseInput({
+      incomeByMonth: { '2025-01': 40000, '2025-02': 40000 },
+      totalFixedExpenses: (m) => (m <= '2025-02' ? 10000 : 0),
+      transactions: [tx({ date: '2025-02-10', amount: 20000, kind: 'expense' })],
+    }));
+    // January has no transactions: counted, it would add 30 000 kr of saving.
+    expect(r.rateMonths).toBe(1);
+    expect(r.savingsRate).toBe(25); // (40000 - 30000) / 40000
+    expect(cashflowRate(r.totalIncome, r.totalSpending)).toBe(50);
+  });
+
+  it('has no savings rate for a year without transactions', () => {
+    const r = yearReview(2025, baseInput({ incomeByMonth: { '2025-01': 40000 }, totalFixedExpenses: 10000 }));
+    expect(r.rateMonths).toBe(0);
+    expect(r.savingsRate).toBeNull();
   });
 
   it('charges a budgeted bill once when its payment was imported (twice without fixedExpenses)', () => {
@@ -205,6 +225,7 @@ describe('yearReview', () => {
       currentNetWorth: 1200000,
     }));
     expect(r.netWorthStart).toBe(1000000);
+    expect(r.netWorthStartMonth).toBe('2026-01');
     expect(r.netWorthEnd).toBe(1200000);
     expect(r.netWorthChange).toBe(200000);
   });

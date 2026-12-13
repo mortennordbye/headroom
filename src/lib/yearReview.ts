@@ -33,11 +33,19 @@ export interface YearReview {
   /** Savings transfers and plan loan paydowns across the months (`saved`). */
   totalSaved: number;
   totalNet: number; // income - spending - saved: what is left after both
-  /** Percent of income not spent, (income - spending) / income; 0 when income ≤ 0. */
-  savingsRate: number;
+  /**
+   * Percent of income not spent, (income - spending) / income, over the months
+   * with imported transactions (`measured`) only: a month without them has no
+   * day-to-day spending, so it would read as saved. null when no month has them.
+   */
+  savingsRate: number | null;
+  /** How many months `savingsRate` covers. */
+  rateMonths: number;
   taxPaid: number; // summed from imported payslips
   taxMonths: number; // how many of the months had a payslip (coverage)
   netWorthStart: number | null;
+  /** The month `netWorthStart` was recorded: the first of the year with a value. */
+  netWorthStartMonth: string | null;
   netWorthEnd: number | null;
   netWorthChange: number | null;
   topCategories: YearCategorySpend[]; // biggest first, transfers and matched savings legs excluded
@@ -98,7 +106,14 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
   const totalSpending = monthly.reduce((s, r) => s + finite(r.expenses), 0);
   const totalSaved = monthly.reduce((s, r) => s + finite(r.saved), 0);
   const totalNet = totalIncome - totalSpending - totalSaved;
-  const savingsRate = cashflowRate(totalIncome, totalSpending);
+  const measured = monthly.filter((r) => r.measured);
+  const rateMonths = measured.length;
+  const savingsRate = rateMonths > 0
+    ? cashflowRate(
+      measured.reduce((s, r) => s + finite(r.income), 0),
+      measured.reduce((s, r) => s + finite(r.expenses), 0),
+    )
+    : null;
 
   let taxPaid = 0;
   let taxMonths = 0;
@@ -113,9 +128,10 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
   // Net-worth change: first recorded value in the year vs the last. The end
   // anchors to the live current net worth when the year runs to this month.
   let netWorthStart: number | null = null;
+  let netWorthStartMonth: string | null = null;
   for (const m of months) {
     const v = netWorthAt(m, snapshots, netWorthHistory);
-    if (v != null) { netWorthStart = v; break; }
+    if (v != null) { netWorthStart = v; netWorthStartMonth = m; break; }
   }
   let netWorthEnd: number | null = null;
   const lastMonth = months[months.length - 1];
@@ -147,9 +163,9 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
 
   return {
     year, months,
-    totalIncome, totalVariable, totalSpending, totalSaved, totalNet, savingsRate,
+    totalIncome, totalVariable, totalSpending, totalSaved, totalNet, savingsRate, rateMonths,
     taxPaid, taxMonths,
-    netWorthStart, netWorthEnd, netWorthChange,
+    netWorthStart, netWorthStartMonth, netWorthEnd, netWorthChange,
     topCategories, monthly,
   };
 }
