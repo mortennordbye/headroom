@@ -410,15 +410,18 @@ export function createEnvelopeLedger(reconciliation: Reconciliation) {
  * so an own-account move doesn't read as spending. Lets "vs last month"
  * comparisons measure the previous month exactly like the current one. Pass
  * the month's `envelopeCarryIn` as `carry` so rolled-over room covers spend
- * exactly as it does in the month's reconciliation.
+ * exactly as it does in the month's reconciliation. `throughDay` counts only
+ * the rows up to that day of the month (see `comparableThroughDay`), so a
+ * month in progress is compared with the same days of the month before.
  */
 export function discretionarySpendForMonth(
   transactions: DailyTransaction[],
   fixedExpenses: FixedExpense[],
   monthKey: string,
   carry?: ReadonlyMap<string, number>,
+  throughDay?: number,
 ): number {
-  return discretionarySpendFromReconciliation(reconcile(fixedExpenses, transactions, monthKey, carry), transactions, monthKey);
+  return discretionarySpendFromReconciliation(reconcile(fixedExpenses, transactions, monthKey, carry), transactions, monthKey, throughDay);
 }
 
 /** `discretionarySpendForMonth` for a month already reconciled (e.g. `EnvelopeCarry.prevRec`). */
@@ -426,11 +429,13 @@ export function discretionarySpendFromReconciliation(
   rec: Reconciliation,
   transactions: DailyTransaction[],
   monthKey: string,
+  throughDay?: number,
 ): number {
   const ledger = createEnvelopeLedger(rec);
   let total = 0;
   for (const t of transactions) {
     if (!isSpend(t) || !t.date.startsWith(monthKey)) continue;
+    if (throughDay !== undefined && Number(t.date.slice(8, 10)) > throughDay) continue;
     total += ledger.draw(t).spillover;
   }
   return total;

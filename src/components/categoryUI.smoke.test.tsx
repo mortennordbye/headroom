@@ -106,6 +106,25 @@ describe('category UI render smoke', () => {
     };
   });
 
+  it('marks a category new only when the whole previous month had no spend in it', () => {
+    // Day 10 of July: June's dining was on the 20th, after the cut day. It has
+    // no delta yet, but it is not new.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-10T12:00:00'));
+    try {
+      mockCtx.visibleBudgetTransactions = [
+        tx({ date: '2026-06-20', amount: 300, category: 'dining' }),
+        tx({ date: '2026-07-05', amount: 200, category: 'dining' }),
+      ];
+      expect(renderToStaticMarkup(<CategoryBreakdown />)).not.toContain('>new<');
+      mockCtx.visibleBudgetTransactions = [tx({ date: '2026-07-05', amount: 200, category: 'dining' })];
+      expect(renderToStaticMarkup(<CategoryBreakdown />)).toContain('>new<');
+    } finally {
+      mockCtx.visibleBudgetTransactions = TRANSACTIONS;
+      vi.useRealTimers();
+    }
+  });
+
   it('marks an enveloped category as tracked in CategoryBreakdown', () => {
     mockCtx.reconciliation.envelopedCategories = new Set(['groceries']);
     const html = renderToStaticMarkup(<CategoryBreakdown />);

@@ -133,7 +133,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
                 <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
                   <CartesianGrid {...GRID_PROPS} vertical={false} />
                   <XAxis dataKey="label" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={24} />
-                  <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={64} domain={['auto', 'auto']} />
+                  <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={84} domain={['auto', 'auto']} />
                   <Tooltip content={<ChartTooltip valueFormatter={formatCurrencyShort} labelFormatter={(l) => String(l)} />} />
                   <Area isAnimationActive={!reduced} type="monotone" dataKey="value" name={c.historyValue} stroke={CHART.forestLight} strokeWidth={2} fill={CHART.forest} fillOpacity={0.35} dot={{ r: 3, fill: CHART.forestLight }} />
                   <Line isAnimationActive={!reduced} type="monotone" dataKey="cost" name={c.historyCost} stroke={CHART.textSoft} strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
