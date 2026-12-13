@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.56.0](https://github.com/mortennordbye/headroom/compare/v3.55.14...v3.56.0) (2026-12-13)
+
+
+### Features
+
+* add a certification bonus type ([#635](https://github.com/mortennordbye/headroom/issues/635)) ([f776383](https://github.com/mortennordbye/headroom/commit/f776383ad8c6eb940755eaa95fa696aaf6229ac6))
+
 ## [3.55.14](https://github.com/mortennordbye/headroom/compare/v3.55.13...v3.55.14) (2026-12-13)
 
 

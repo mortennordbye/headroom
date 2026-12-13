@@ -1,7 +1,7 @@
 {
   "name": "headroom",
   "private": true,
-  "version": "3.55.14",
+  "version": "3.56.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
