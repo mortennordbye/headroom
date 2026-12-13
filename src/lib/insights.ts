@@ -29,19 +29,22 @@ const avg = (nums: number[]) => (nums.length ? nums.reduce((s, n) => s + n, 0) /
 /**
  * Pick the single most salient spending insight for `monthKey` against the
  * trailing months in `priorMonths` (typically the 6 months before it). Returns
- * null when there's no spend to talk about.
+ * null when there's no spend to talk about. `throughDay` (see
+ * `comparableThroughDay`) cuts the trailing months at that day, so a month in
+ * progress is compared with the same days of the months before it.
  */
 export function topSpendInsight(
   txs: DailyTransaction[],
   monthKey: string,
   priorMonths: string[],
+  throughDay?: number,
 ): SpendInsight | null {
   const currentTotal = totalSpend(txs, monthKey);
-  if (currentTotal <= 0 && priorMonths.every((m) => totalSpend(txs, m) <= 0)) return null;
+  if (currentTotal <= 0 && priorMonths.every((m) => totalSpend(txs, m, throughDay) <= 0)) return null;
 
   // Per-category: current spend vs the trailing average.
   const currentByCat = new Map(spendByCategory(txs, monthKey).map((r) => [r.category, r.amount]));
-  const priorByCat = priorMonths.map((m) => new Map(spendByCategory(txs, m).map((r) => [r.category, r.amount])));
+  const priorByCat = priorMonths.map((m) => new Map(spendByCategory(txs, m, throughDay).map((r) => [r.category, r.amount])));
   const categories = new Set<string>([
     ...currentByCat.keys(),
     ...priorByCat.flatMap((m) => [...m.keys()]),
@@ -63,7 +66,7 @@ export function topSpendInsight(
   if (best) return best;
 
   // No single category stands out → talk about the overall total instead.
-  const avgTotal = avg(priorMonths.map((m) => totalSpend(txs, m)));
+  const avgTotal = avg(priorMonths.map((m) => totalSpend(txs, m, throughDay)));
   if (avgTotal >= MIN_AVG && Math.abs(currentTotal - avgTotal) >= MIN_DELTA) {
     const delta = currentTotal - avgTotal;
     return {

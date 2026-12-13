@@ -19,8 +19,8 @@
       {
         "category": "groceries",
         "current": 640,
-        "previous": 89,
-        "pct": 619.1011235955056
+        "previous": 0,
+        "pct": null
       },
       {
         "category": "entertainment",

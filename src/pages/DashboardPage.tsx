@@ -49,7 +49,7 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../l
 import { sumDiscretionarySpent, endPeriodBalance } from '../lib/spentTotals';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct } from '../lib/income';
-import { categoryMoM } from '../lib/categoryStats';
+import { categoryMoM, comparableThroughDay } from '../lib/categoryStats';
 import { isCategoryKey } from '../lib/categories';
 import { dateFnsLocale } from '../i18n/locale';
 
@@ -325,7 +325,8 @@ const DashboardPage: React.FC = () => {
     const prevMonthStr = format(subMonths(currentMonth, 1), 'yyyy-MM');
     // Internal transfers netted out (same set the Budget page uses) so a card
     // payment or savings move isn't shown as a top spending category.
-    const rows = categoryMoM(nonTransferTransactions, monthStr, prevMonthStr)
+    const throughDay = comparableThroughDay(monthStr, format(new Date(), 'yyyy-MM-dd'));
+    const rows = categoryMoM(nonTransferTransactions, monthStr, prevMonthStr, throughDay)
       .filter(r => r.current > 0)
       .slice(0, 5);
     const max = rows[0]?.current ?? 1;

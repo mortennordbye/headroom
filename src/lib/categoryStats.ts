@@ -13,12 +13,26 @@ export interface CategorySpend {
 
 const isExpense = isSpend;
 const monthOf = (t: DailyTransaction) => t.date.slice(0, 7); // 'yyyy-MM'
+/** In `monthKey`, and on or before day `throughDay` of it when one is given. */
+const inMonth = (t: DailyTransaction, monthKey: string, throughDay?: number) =>
+  monthOf(t) === monthKey && (throughDay === undefined || Number(t.date.slice(8, 10)) <= throughDay);
 
-/** Total expense per category label for one month, biggest first. */
-export function spendByCategory(txs: DailyTransaction[], monthKey: string): CategorySpend[] {
+/**
+ * The day to cut earlier months at, so a month still in progress is compared
+ * with the same days of the months before it: today's day of the month when
+ * `monthKey` is today's month, else undefined (a whole month). `today` is
+ * 'yyyy-MM-dd'.
+ */
+export function comparableThroughDay(monthKey: string, today: string): number | undefined {
+  return today.slice(0, 7) === monthKey ? Number(today.slice(8, 10)) : undefined;
+}
+
+/** Total expense per category label for one month (up to `throughDay` when
+ *  given), biggest first. */
+export function spendByCategory(txs: DailyTransaction[], monthKey: string, throughDay?: number): CategorySpend[] {
   const map = new Map<string, number>();
   for (const t of txs) {
-    if (!isExpense(t) || monthOf(t) !== monthKey) continue;
+    if (!isExpense(t) || !inMonth(t, monthKey, throughDay)) continue;
     const key = t.category || 'other';
     map.set(key, (map.get(key) ?? 0) + t.amount);
   }
@@ -27,27 +41,34 @@ export function spendByCategory(txs: DailyTransaction[], monthKey: string): Cate
     .sort((a, b) => b.amount - a.amount);
 }
 
-/** Total expense in one month (all categories). */
-export function totalSpend(txs: DailyTransaction[], monthKey: string): number {
-  return txs.reduce((sum, t) => (isExpense(t) && monthOf(t) === monthKey ? sum + t.amount : sum), 0);
+/** Total expense in one month (all categories), up to `throughDay` when given. */
+export function totalSpend(txs: DailyTransaction[], monthKey: string, throughDay?: number): number {
+  return txs.reduce((sum, t) => (isExpense(t) && inMonth(t, monthKey, throughDay) ? sum + t.amount : sum), 0);
 }
 
 export interface CategoryMoM {
   category: string;
   current: number;
+  /** The previous month's spend, up to `throughDay` when one was given. */
   previous: number;
   /** Signed % change vs the previous month. null when there's no prior spend. */
   pct: number | null;
 }
 
-/** Per-category current vs previous month totals + % change. */
+/**
+ * Per-category current vs previous month totals + % change. `throughDay` (see
+ * `comparableThroughDay`) cuts the previous month at that day, so a month in
+ * progress is not compared with a whole month. The current month is always
+ * whole.
+ */
 export function categoryMoM(
   txs: DailyTransaction[],
   monthKey: string,
   prevMonthKey: string,
+  throughDay?: number,
 ): CategoryMoM[] {
   const cur = new Map(spendByCategory(txs, monthKey).map((r) => [r.category, r.amount]));
-  const prev = new Map(spendByCategory(txs, prevMonthKey).map((r) => [r.category, r.amount]));
+  const prev = new Map(spendByCategory(txs, prevMonthKey, throughDay).map((r) => [r.category, r.amount]));
   const categories = new Set([...cur.keys(), ...prev.keys()]);
   return [...categories]
     .map((category) => {
