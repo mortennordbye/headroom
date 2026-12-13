@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 // The Enable Banking mapping lives in the CommonJS server engine (server/bank.js)
 // so it ships in the production image; it's tested here via Vitest.
-import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, normalizeAccount, carryAccountKeys, stampAccountTypes } from '../../server/bank.js';
+import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, dropMixedFormatTwins, normalizeAccount, carryAccountKeys, stampAccountTypes } from '../../server/bank.js';
 import type { MappedTransaction } from '../../server/bank';
-import { dedupeBankTransactions } from './bankDedup';
+import { dedupeBankTransactions, dropMixedFormatTwins as clientDropMixedFormatTwins } from './bankDedup';
 import type { DailyTransaction } from '../context/FinanceContext';
 
 interface EBTransaction {
@@ -363,6 +363,103 @@ describe('mergeTransactions after a re-link (reference format change)', () => {
 
   it('ignores tombstones on a normal sync', () => {
     expect(mergeTransactions([], refetched, [stored[0].id], [tombstone])).toHaveLength(1);
+  });
+});
+
+// A bank can send one transaction under two reference formats on two syncs
+// (first a numeric ref with a short text, the next day an `enc!!` ref with the
+// full text and the payer's account). dropMixedFormatTwins keeps the richer
+// tagged row. Its client twin is dropMixedFormatTwins in src/lib/bankDedup.ts.
+describe('mergeTransactions with a numeric-ref and an enc-ref row for one transaction', () => {
+  const prefix = 'eb-cccc3333-';
+  const opts = { idPrefix: prefix, account: 'cccc3333:1' };
+  const income = (over: Partial<EBTransaction>) => tx({
+    credit_debit_indicator: 'CRDT', creditor: null, booking_date: '2026-03-02',
+    transaction_amount: { currency: 'NOK', amount: '1234.50' }, ...over,
+  });
+  const early = mapEBTransactions([income({ entry_reference: '2026-03-02-0', remittance_information: ['Salary'] })], opts);
+  const booked = mapEBTransactions([income({
+    entry_reference: 'enc!!U2FsYXJ5', debtor: { name: 'Example Employer AS' }, debtor_account: { bban: '12345678903' },
+  })], opts);
+
+  it('keeps one row, the enc-ref one with the payer account, when the booked version arrives a day later', () => {
+    const merged = mergeTransactions(early, booked);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe(`${prefix}enc!!U2FsYXJ5`);
+    expect(merged[0].counterpartyAccountNumber).toBe('12345678903');
+  });
+
+  it('cleans a pair already stored, on a sync that does not resend either row', () => {
+    const other = mapEBTransactions([tx({ entry_reference: 'enc!!T3RoZXI', booking_date: '2026-03-05' })], opts);
+    const merged = mergeTransactions([...early, ...booked], other);
+    expect(merged.map((t) => t.id).sort()).toEqual([`${prefix}enc!!T3RoZXI`, `${prefix}enc!!U2FsYXJ5`]);
+  });
+
+  it('stays one row when later syncs send the numeric row again', () => {
+    const s1 = mergeTransactions(early, booked);
+    const s2 = mergeTransactions(s1, [...early, ...booked]);
+    const s3 = mergeTransactions(s2, early);
+    expect(s2).toEqual(s1);
+    expect(s3).toEqual(s1);
+  });
+
+  it('rescues a manual category and a segment from the dropped numeric row', () => {
+    const marked = early.map((t: MappedTransaction) => ({ ...t, category: 'income', categorySource: 'manual' as const, segment: 'oneOff' as const }));
+    const autoBooked = booked.map((t: MappedTransaction) => ({ ...t, category: 'other', categorySource: 'auto' as const }));
+    const [row, ...rest] = mergeTransactions([...marked, ...autoBooked], []);
+    expect(rest).toHaveLength(0);
+    expect(row.id).toBe(`${prefix}enc!!U2FsYXJ5`);
+    expect(row.category).toBe('income');
+    expect(row.categorySource).toBe('manual');
+    expect(row.segment).toBe('oneOff');
+  });
+
+  it('keeps two genuine identical rows in the same format', () => {
+    const twoNumeric = mapEBTransactions([income({ entry_reference: '2026-03-02-0' }), income({ entry_reference: '2026-03-02-1' })], opts);
+    const twoEnc = mapEBTransactions([income({ entry_reference: 'enc!!QUFB' }), income({ entry_reference: 'enc!!QkJC' })], opts);
+    expect(mergeTransactions([], twoNumeric)).toHaveLength(2);
+    expect(mergeTransactions([], twoEnc)).toHaveLength(2);
+  });
+
+  it('leaves a group alone when it is not exactly one row of each format', () => {
+    const second = mapEBTransactions([income({ entry_reference: '2026-03-02-1' })], opts);
+    expect(mergeTransactions([...early, ...second], booked)).toHaveLength(3);
+  });
+
+  it('keeps rows that differ in amount, date, direction, account or payer account', () => {
+    const variants = [
+      income({ entry_reference: 'enc!!QQ', transaction_amount: { currency: 'NOK', amount: '1234.60' } }),
+      income({ entry_reference: 'enc!!Qg', booking_date: '2026-03-03' }),
+      income({ entry_reference: 'enc!!Qw', credit_debit_indicator: 'DBIT', creditor: { name: 'Shop' } }),
+    ];
+    for (const v of variants) expect(mergeTransactions(early, mapEBTransactions([v], opts))).toHaveLength(2);
+    const otherAccount = mapEBTransactions([income({ entry_reference: 'enc!!RA' })], { idPrefix: prefix, account: 'cccc3333:2' });
+    expect(mergeTransactions(early, otherAccount)).toHaveLength(2);
+    const withPayer = early.map((t: MappedTransaction) => ({ ...t, counterpartyAccountNumber: '99990000111' }));
+    expect(mergeTransactions(withPayer, booked)).toHaveLength(2);
+  });
+
+  it('ignores pending rows, other ref formats and rows with no connection prefix', () => {
+    const pending = mapEBTransactions([income({ entry_reference: '2026-03-02-0', status: 'PDNG' })], { ...opts, includePending: true });
+    expect(dropMixedFormatTwins([...pending, ...booked])).toHaveLength(2);
+    const opaque = mapEBTransactions([income({ entry_reference: 'abc-123' })], opts);
+    expect(dropMixedFormatTwins([...opaque, ...booked])).toHaveLength(2);
+    const bare = mapEBTransactions([income({ entry_reference: '2026-03-02-0' })], { account: 'cccc3333:1' });
+    expect(dropMixedFormatTwins([...bare, ...booked])).toHaveLength(2);
+  });
+
+  it('agrees with its client twin', () => {
+    const marked = early.map((t: MappedTransaction) => ({ ...t, category: 'income', categorySource: 'manual' as const, segment: 'outlay' as const, outlayOptOut: true as const }));
+    const second = mapEBTransactions([income({ entry_reference: '2026-03-02-1' })], opts);
+    const cases: MappedTransaction[][] = [
+      [...early, ...booked],
+      [...booked, ...marked],
+      [...early, ...second, ...booked],
+      [...early.map((t: MappedTransaction) => ({ ...t, counterpartyAccountNumber: '1' })), ...booked],
+    ];
+    for (const rows of cases) {
+      expect(dropMixedFormatTwins(rows)).toEqual(clientDropMixedFormatTwins(rows as DailyTransaction[]));
+    }
   });
 });
 

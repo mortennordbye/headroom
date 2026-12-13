@@ -22,7 +22,7 @@ import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
 import { DEFAULT_PROFILE } from './profile';
 import { DEFAULT_CAPACITY_OVERRIDES } from './capacityOverrides';
 import { sanitizeOutlayFields } from './outlays';
-import { dedupeBankTransactions } from './bankDedup';
+import { dedupeBankTransactions, dropMixedFormatTwins } from './bankDedup';
 import { migrateSavingsAccounts, migrateSnapshotSavings, partitionSavings, mergeStoredSavings } from './savingsMigration';
 import { sanitizeCoOwners, sanitizeSnapshotCoOwners } from './ownership';
 import { sanitizeTaxCard } from './forskuddstrekk';
@@ -171,7 +171,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     dailyTransactions: {
       group: 'reset', demo: 'personal', default: [],
       // A malformed outlay mark is dropped, so the row reads as an open outlay.
-      read: (data) => (data.dailyTransactions ? dedupeBankTransactions(sanitizeOutlayFields(data.dailyTransactions)) : ABSENT),
+      read: (data) => (data.dailyTransactions ? dropMixedFormatTwins(dedupeBankTransactions(sanitizeOutlayFields(data.dailyTransactions))) : ABSENT),
     },
     deletedBankIds: { group: 'reset', demo: 'preference', read: whenDefined('deletedBankIds'), default: [] },
     deletedBankTombstones: { group: 'reset', demo: 'preference', read: whenDefined('deletedBankTombstones'), default: [] },

@@ -799,7 +799,9 @@ app.post('/api/data', (req, res) => {
     // evictSupersededPending: reconcile re-adds a stored booked row a stale tab
     // dropped, which could sit beside the pending twin that tab still holds —
     // drop the superseded pending row so it doesn't resurrect on save.
-    merged.dailyTransactions = bank.evictSupersededPending(bank.dropStaleBareTwins(merged.dailyTransactions, bank.connectionPrefixes()));
+    // dropMixedFormatTwins: the same booked row stored under a numeric and a
+    // tagged bank ref; a client that dropped the numeric one gets it re-added.
+    merged.dailyTransactions = bank.evictSupersededPending(bank.dropMixedFormatTwins(bank.dropStaleBareTwins(merged.dailyTransactions, bank.connectionPrefixes())));
   }
   const content = JSON.stringify(merged);
   if (content.length > SIZE_WARN_BYTES) {
