@@ -200,8 +200,8 @@ describe('normalizeAccount', () => {
   });
 
   it('captures the IBAN from account_id so same-named accounts can be told apart', () => {
-    expect(normalizeAccount({ uid: 'u1', name: 'Ola Nordmann', account_id: { iban: 'NO2090461303497' } }))
-      .toEqual({ uid: 'u1', name: 'Ola Nordmann', iban: 'NO2090461303497' });
+    expect(normalizeAccount({ uid: 'u1', name: 'Ola Nordmann', account_id: { iban: 'NO9386011117947' } }))
+      .toEqual({ uid: 'u1', name: 'Ola Nordmann', iban: 'NO9386011117947' });
   });
 
   it('omits iban when the account carries no identifier', () => {
@@ -591,11 +591,11 @@ describe('dropStaleBareTwins', () => {
 
   it('drops a legacy bare row when a prefixed twin exists, keeping the prefixed one', () => {
     const out = dropStaleBareTwins([
-      row({ id: 'eb-3605340816', amount: 77.3 }),
-      row({ id: 'eb-e8a81f8a-3605340816', amount: 77.3, account: 'e8a81f8a:acc', bank: 'Bank Norwegian' }),
+      row({ id: 'eb-3600000001', amount: 77.3 }),
+      row({ id: 'eb-dddd4444-3600000001', amount: 77.3, account: 'dddd4444:acc', bank: 'Bank Norwegian' }),
     ]);
     expect(out).toHaveLength(1);
-    expect(out[0].id).toBe('eb-e8a81f8a-3605340816');
+    expect(out[0].id).toBe('eb-dddd4444-3600000001');
   });
 
   it('NEVER merges two different prefixed connections that reuse an entry_reference', () => {
@@ -636,7 +636,7 @@ describe('dropStaleBareTwins', () => {
 
   it('agrees with its client twin (dedupeBankTransactions)', () => {
     const cases: [MappedTransaction[], string[]?][] = [
-      [[row({ id: 'eb-1' }), row({ id: 'eb-e8a81f8a-1', account: 'e8a81f8a:a' })]],
+      [[row({ id: 'eb-1' }), row({ id: 'eb-dddd4444-1', account: 'dddd4444:a' })]],
       [[row({ id: 'eb-aaaa1111-r', account: 'aaaa1111:a' }), row({ id: 'eb-bbbb2222-r', account: 'bbbb2222:b' })]],
       [[row({ id: 'eb-9', category: 'groceries', categorySource: 'manual', segment: 'oneOff' }), row({ id: 'eb-aaaaaaaa-9', account: 'aaaaaaaa:a' })]],
       [[row({ id: 'eb-deadbeef-5678' }), row({ id: 'eb-5678' }), row({ id: 'manual-1' })]],

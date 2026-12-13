@@ -9,12 +9,12 @@ const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
 describe('dedupeBankTransactions', () => {
   it('drops a legacy bare row when a prefixed twin exists, keeping the prefixed one', () => {
     const out = dedupeBankTransactions([
-      tx({ id: 'eb-3605340816', amount: 77.3 }),
-      tx({ id: 'eb-e8a81f8a-3605340816', amount: 77.3, account: 'e8a81f8a:acc', bank: 'Bank Norwegian' }),
+      tx({ id: 'eb-3600000001', amount: 77.3 }),
+      tx({ id: 'eb-dddd4444-3600000001', amount: 77.3, account: 'dddd4444:acc', bank: 'Bank Norwegian' }),
     ]);
     expect(out).toHaveLength(1);
-    expect(out[0].id).toBe('eb-e8a81f8a-3605340816');
-    expect(out[0].account).toBe('e8a81f8a:acc');
+    expect(out[0].id).toBe('eb-dddd4444-3600000001');
+    expect(out[0].account).toBe('dddd4444:acc');
   });
 
   it('NEVER merges two different prefixed connections that reuse an entry_reference', () => {

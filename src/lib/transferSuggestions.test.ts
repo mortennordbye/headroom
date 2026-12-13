@@ -10,11 +10,11 @@ const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
 describe('suggestTransferRules', () => {
   it('groups a recurring transfer to an account number into one suggestion', () => {
     const s = suggestTransferRules([
-      tx({ date: '2026-04-21', amount: 5000, description: 'Til: 9046.13.96452 Betalt: 21.04.26' }),
-      tx({ date: '2026-05-21', amount: 5000, description: 'Til: 9046.13.96452 Betalt: 21.05.26' }),
+      tx({ date: '2026-04-21', amount: 5000, description: 'Til: 5555.66.12349 Betalt: 21.04.26' }),
+      tx({ date: '2026-05-21', amount: 5000, description: 'Til: 5555.66.12349 Betalt: 21.05.26' }),
     ], []);
     expect(s).toHaveLength(1);
-    expect(s[0].match).toBe('9046.13.96452');
+    expect(s[0].match).toBe('5555.66.12349');
     expect(s[0].total).toBe(10000);
     expect(s[0].months).toBe(2);
     expect(s[0].txCount).toBe(2);
@@ -68,14 +68,14 @@ describe('suggestTransferRules', () => {
   });
 
   it('skips a payment the user marked as not a transfer', () => {
-    const txs = [tx({ amount: 23000, description: 'Til: 9046.13.96452 Betalt: 21.05.26', segment: 'notTransfer' })];
+    const txs = [tx({ amount: 23000, description: 'Til: 5555.66.12349 Betalt: 21.05.26', segment: 'notTransfer' })];
     expect(suggestTransferRules(txs, [])).toEqual([]);
   });
 
   it('skips a two-legged pair the matcher already proved internal', () => {
     // Same amount, different accounts, within 3 days → netted by transfers.ts.
     const s = suggestTransferRules([
-      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 9046.13.96452', account: 'a:1' }),
+      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 5555.66.12349', account: 'a:1' }),
       tx({ date: '2026-05-11', amount: 8000, description: 'Fra konto', account: 'a:2', kind: 'income' }),
     ], []);
     expect(s).toEqual([]);
@@ -83,7 +83,7 @@ describe('suggestTransferRules', () => {
 
   it('does not suggest a payment into a loan account (LOAN-typed partner leg)', () => {
     const s = suggestTransferRules([
-      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 9046.13.96452', account: 'a:1' }),
+      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 5555.66.12349', account: 'a:1' }),
       tx({ date: '2026-05-10', amount: 8000, description: 'Innbetaling', account: 'a:loan', accountType: 'LOAN', kind: 'income' }),
     ], []);
     expect(s).toEqual([]);
@@ -93,8 +93,8 @@ describe('suggestTransferRules', () => {
     // Fictitious account numbers. The loan row was synced before its type was
     // known, so it still carries its number; a later row of it carries the type.
     const s = suggestTransferRules([
-      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 9046.13.96452', account: 'a:1', counterpartyAccountNumber: '90461396452' }),
-      tx({ date: '2026-04-01', amount: 10, description: 'Renter', account: 'a:loan', accountNumber: '90461396452' }),
+      tx({ date: '2026-05-10', amount: 8000, description: 'Til: 5555.66.12349', account: 'a:1', counterpartyAccountNumber: '55556612349' }),
+      tx({ date: '2026-04-01', amount: 10, description: 'Renter', account: 'a:loan', accountNumber: '55556612349' }),
       tx({ date: '2026-05-01', amount: 10, description: 'Renter', account: 'a:loan', accountType: 'LOAN' }),
     ], []);
     expect(s).toEqual([]);

@@ -48,8 +48,8 @@ describe('isPastDay', () => {
 
 describe('normalizeAddress', () => {
   it('joins a house number to its entrance letter and collapses spaces', () => {
-    expect(normalizeAddress('Brekkelia 3 C')).toBe('Brekkelia 3C');
-    expect(normalizeAddress('  Brekkelia   3c ')).toBe('Brekkelia 3C');
+    expect(normalizeAddress('Eksempelveien 3 C')).toBe('Eksempelveien 3C');
+    expect(normalizeAddress('  Eksempelveien   3c ')).toBe('Eksempelveien 3C');
     expect(normalizeAddress('Storgata 12B, 0182 Oslo')).toBe('Storgata 12B, 0182 Oslo');
     expect(normalizeAddress('Øvre gate 5 å')).toBe('Øvre gate 5Å');
   });
