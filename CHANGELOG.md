@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.55.10](https://github.com/mortennordbye/headroom/compare/v3.55.9...v3.55.10) (2026-12-13)
+
+
+### Bug Fixes
+
+* month-to-date spend chip, new-category label and chart axis labels ([#622](https://github.com/mortennordbye/headroom/issues/622)) ([1c44366](https://github.com/mortennordbye/headroom/commit/1c443667c7993f89d563af3a5fcb0216c8f79d93))
+* store a bank row once when the bank sends it under two ref formats ([#623](https://github.com/mortennordbye/headroom/issues/623)) ([81a6dfa](https://github.com/mortennordbye/headroom/commit/81a6dfab38c840590a7b265554a1eabb95c1995a))
+* treat a new role at the same employer as one employment for holiday pay ([#621](https://github.com/mortennordbye/headroom/issues/621)) ([2f64355](https://github.com/mortennordbye/headroom/commit/2f64355f596172da2156f68a981fd75a3eb99fe7))
+
 ## [3.55.9](https://github.com/mortennordbye/headroom/compare/v3.55.8...v3.55.9) (2026-12-13)
 
 
