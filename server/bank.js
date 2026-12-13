@@ -645,7 +645,11 @@ function evictSupersededPending(txs) {
 // again). A same-text pair is the re-link case: dropRelinkFormatTwins matches it
 // inside the re-link window and keeps it as two rows outside it, so a stored row
 // that already absorbed one re-sent twin never absorbs a second here. A manual
-// category or segment on the dropped row is rescued onto the survivor. Pure.
+// category or segment on the dropped row is rescued onto the survivor. The
+// tagged row's text can also name the day it was paid ("Betalt: 04.03.26"), one
+// to five days before it booked, with the numeric row of the same payment on
+// that day: when each is the only row of its group and no other tagged row
+// names that day, they are a pair too. Pure.
 //
 // TWIN: `dropMixedFormatTwins` in src/lib/bankDedup.ts (TS/ESM) is a
 // byte-equivalent copy, including the regexes below — change both or neither.
@@ -653,6 +657,9 @@ function dropMixedFormatTwins(txs) {
   const ACCOUNT_CONNECTION = /^([0-9a-f]{8}):/i;
   const NUMERIC_REF = /^[\d-]+$/;
   const TAGGED_REF = /^[A-Za-z]+!!/;
+  const PAID_ON = /Betalt: (\d\d)\.(\d\d)\.(\d\d)\b/;
+  const MAX_PAID_LAG_DAYS = 5;
+  const keyOf = (t, date) => JSON.stringify([t.account, date, t.kind || 'expense', Math.round(t.amount * 100)]);
   const groups = new Map();
   for (const t of txs) {
     if (t.pending || typeof t.id !== 'string' || !Number.isFinite(t.amount)) continue;
@@ -660,25 +667,44 @@ function dropMixedFormatTwins(txs) {
     const head = m ? `eb-${m[1]}-`.toLowerCase() : null;
     if (!head || t.id.slice(0, head.length).toLowerCase() !== head) continue;
     const ref = t.id.slice(head.length);
-    const key = JSON.stringify([t.account, t.date, t.kind || 'expense', Math.round(t.amount * 100)]);
+    const key = keyOf(t, t.date);
     const group = groups.get(key) || [];
     group.push({ t, numeric: NUMERIC_REF.test(ref), tagged: TAGGED_REF.test(ref) });
     groups.set(key, group);
   }
+  const pairs = [];
+  // A numeric row alone on the day a lone tagged row says it was paid: the
+  // tagged rows that name it, so a day two of them name is left alone.
+  const paidOnClaims = new Map();
+  for (const group of groups.values()) {
+    if (group.length === 2) {
+      const n = group.find((g) => g.numeric);
+      const e = group.find((g) => g.tagged);
+      if (n && e) pairs.push([n.t, e.t]);
+      continue;
+    }
+    if (group.length !== 1 || !group[0].tagged) continue;
+    const e = group[0].t;
+    const p = PAID_ON.exec(e.description || '');
+    if (!p) continue;
+    const paid = `20${p[3]}-${p[2]}-${p[1]}`;
+    const lag = (Date.parse(e.date) - Date.parse(paid)) / 864e5;
+    if (!(lag >= 1 && lag <= MAX_PAID_LAG_DAYS)) continue;
+    const other = groups.get(keyOf(e, paid));
+    if (!other || other.length !== 1 || !other[0].numeric) continue;
+    paidOnClaims.set(other[0].t, [...(paidOnClaims.get(other[0].t) || []), e]);
+  }
+  for (const [n, claims] of paidOnClaims) if (claims.length === 1) pairs.push([n, claims[0]]);
   const dropped = new Set();
   const rescue = new Map();
   const segmentRescue = new Map();
-  for (const group of groups.values()) {
-    if (group.length !== 2) continue;
-    const n = group.find((g) => g.numeric);
-    const e = group.find((g) => g.tagged);
-    if (!n || !e) continue;
-    if (n.t.description === e.t.description) continue;
-    const a = n.t.counterpartyAccountNumber;
-    if (a && a !== e.t.counterpartyAccountNumber) continue;
-    dropped.add(n.t.id);
-    if (n.t.categorySource === 'manual' && n.t.category != null) rescue.set(e.t.id, { category: n.t.category, categorySource: n.t.categorySource });
-    if (n.t.segment || n.t.outlayOptOut) segmentRescue.set(e.t.id, { segment: n.t.segment, outlayRefund: n.t.outlayRefund, outlayOptOut: n.t.outlayOptOut });
+  for (const [n, e] of pairs) {
+    if (n.description === e.description) continue;
+    const a = n.counterpartyAccountNumber;
+    if (a && a !== e.counterpartyAccountNumber) continue;
+    dropped.add(n.id);
+    if (n.categorySource === 'manual' && n.category != null) rescue.set(e.id, { category: n.category, categorySource: n.categorySource });
+    if (n.segment || n.outlayOptOut) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut });
   }
   if (dropped.size === 0) return txs;
   return txs
