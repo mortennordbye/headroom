@@ -25,6 +25,7 @@ import {
   projectValue,
   stressRate,
   calcPortfolio,
+  portfolioExistingDebt,
   summarizeScenario,
   calcRealBorrowingCapacity,
   capitalIncomeRatePct,
@@ -42,7 +43,7 @@ const SecondHomePanel: React.FC = () => {
     t, formatCurrency,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions: ba, updateBoligAssumptions,
-    grossAnnualIncome, totalDebt, capacityDebt, debts, assets,
+    grossAnnualIncome, totalDebt, debts, assets,
     policyRate, houseGrowthRate,
     kvmpris, loadKvmpris,
   } = useFinance();
@@ -161,11 +162,12 @@ const SecondHomePanel: React.FC = () => {
 
   // Portfolio aggregate (owning home 2, 3, 4…) + the cross-scenario comparison.
   // Portfolio headroom is a lending check (cumulative debt vs 5× income), so it
-  // counts the full credit frame via `capacityDebt`. The detailed real-borrowing
-  // build-up above keeps `totalDebt` because it has its own manual `creditFrames` row.
+  // counts the mortgage you keep and the full credit frames (`portfolioExistingDebt`).
+  // The detailed real-borrowing build-up above keeps `totalDebt` because it has
+  // its own manual `creditFrames` row.
   const portfolio = useMemo(
-    () => calcPortfolio(secondHomeScenarios, grossAnnualIncome, capacityDebt),
-    [secondHomeScenarios, grossAnnualIncome, capacityDebt],
+    () => calcPortfolio(secondHomeScenarios, grossAnnualIncome, portfolioExistingDebt(assets.houseDebt, debts)),
+    [secondHomeScenarios, grossAnnualIncome, assets.houseDebt, debts],
   );
   const comparison = useMemo(
     () => secondHomeScenarios.map((s) => ({ s, sum: summarizeScenario(s) })),

@@ -53,11 +53,11 @@
         "committedCount": 1,
         "totalPropertyValue": 3000000,
         "totalLoan": 2250000,
-        "cumulativeDebt": 2490000,
+        "cumulativeDebt": 4990000,
         "totalEquityInvested": 840585,
         "combinedMonthlyCashflow": -2706.755658210873,
-        "borrowingHeadroom": 1110000,
-        "dtiRatio": 3.4583333333333335
+        "borrowingHeadroom": 0,
+        "dtiRatio": 6.930555555555555
       },
       "scenarios": [
         {

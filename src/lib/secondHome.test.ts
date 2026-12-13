@@ -16,9 +16,11 @@ import {
   scenarioLoan,
   summarizeScenario,
   calcPortfolio,
+  portfolioExistingDebt,
   type SecondHomeScenario,
 } from './secondHome';
 import { wealthTaxParams } from './norwegianTax';
+import type { Debt } from '../context/FinanceContext';
 
 const scenario = (over: Partial<SecondHomeScenario> = {}): SecondHomeScenario => ({
   id: 's1',
@@ -287,5 +289,16 @@ describe('DEFAULT_SECOND_HOME_SCENARIO', () => {
     // Skatteetaten 2026: 0.35 % kommune + 0.65 % stat = 1.00 % above the innslagspunkt.
     expect(DEFAULT_SECOND_HOME_SCENARIO.marginalWealthTaxPct).toBeCloseTo(wealthTaxParams().brackets[0].rate * 100, 10);
     expect(DEFAULT_SECOND_HOME_SCENARIO.marginalWealthTaxPct).toBeCloseTo(1, 10);
+  });
+});
+
+describe('portfolioExistingDebt', () => {
+  it('counts the mortgage you keep and each credit line at its frame', () => {
+    const debts = [
+      { id: 'c', name: 'Card', type: 'credit_card', balance: 5_000, creditLimit: 50_000, rate: 0, minPayment: 0, revolving: true },
+      { id: 'l', name: 'Loan', type: 'consumer', balance: 20_000, rate: 10, minPayment: 500 },
+    ] as Debt[];
+    expect(portfolioExistingDebt(3_000_000, debts)).toBe(3_070_000);
+    expect(portfolioExistingDebt(Number.NaN, [])).toBe(0);
   });
 });
