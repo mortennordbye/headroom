@@ -20,6 +20,8 @@
  */
 import { calcAmortizationSchedule, calcDebtToIncome, MAX_DEBT_TO_INCOME, STRESS_TEST_ADD_PCT } from './calculations';
 import { rentefradragRatePct, wealthTaxParams } from './norwegianTax';
+import { lendingDebtTotal } from './debt';
+import type { Debt } from '../context/FinanceContext';
 
 /** Capital-income rate (skatt på alminnelig inntekt), as a percent — 22 today. The
  *  same rate rentefradrag uses; resolved per call so it follows the tax year. */
@@ -390,6 +392,15 @@ export interface PortfolioSummary {
   combinedMonthlyCashflow: number;
   borrowingHeadroom: number; // 5× income − cumulative debt (≥0)
   dtiRatio: number;
+}
+
+/**
+ * The debt a second-home purchase stacks onto: the home's mortgage, which you
+ * keep, plus the other debt at what the bank counts (`lendingDebtTotal`, credit
+ * frames in full). The same debt `calcRealBorrowingCapacity` starts from.
+ */
+export function portfolioExistingDebt(houseDebt: number, debts: Debt[]): number {
+  return Math.max(0, Number.isFinite(houseDebt) ? houseDebt : 0) + lendingDebtTotal(debts);
 }
 
 /**

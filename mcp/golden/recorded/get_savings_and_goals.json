@@ -19,19 +19,19 @@
         "minMonths": 3,
         "targetMonths": 6,
         "status": "adequate",
-        "shortfallToMin": 0,
-        "recommendation": {
-          "action": "maintain",
-          "suggestedMonthly": 0,
-          "horizonMonths": 12
-        }
+        "shortfallToMin": 0
       },
       "vsEssentialRunway": {
         "monthsCovered": 5.660377358490566,
         "minMonths": 3,
         "targetMonths": 6,
         "status": "adequate",
-        "shortfallToMin": 0
+        "shortfallToMin": 0,
+        "recommendation": {
+          "action": "maintain",
+          "suggestedMonthly": 0,
+          "horizonMonths": 12
+        }
       }
     },
     "goals": [
