@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.57.0](https://github.com/mortennordbye/headroom/compare/v3.56.0...v3.57.0) (2026-12-13)
+
+
+### Features
+
+* payslip import records the bonus lines it finds ([#637](https://github.com/mortennordbye/headroom/issues/637)) ([17c25cc](https://github.com/mortennordbye/headroom/commit/17c25cce12b9a6294e700251abd56d93f6aaa5b5))
+
 ## [3.56.0](https://github.com/mortennordbye/headroom/compare/v3.55.14...v3.56.0) (2026-12-13)
 
 
