@@ -78,6 +78,12 @@ export function activeJobBreakdown(
  * split (`holidayPayYear`). Reads the same jobs as `activeJobBreakdown`. An old
  * job that ends in the month its successor starts (older saved data) does not
  * count that month, so its last month, the exit month, is the month before.
+ *
+ * A new role at the same employer (a job there with pay that starts in the
+ * month this one ends or the month after) is the same employment: holiday pay
+ * is earned from the employer, not the role (ferieloven § 10 (1)), and the
+ * employment does not end (§ 11 (3)). So the jobs share the last job's id and
+ * end date, and the role change is no exit and no job change.
  */
 export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
   const lastMonth = (job: JobEntry | undefined): string | null => {
@@ -87,8 +93,23 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
       o.id !== job.id && o.startDate === end && o.endDate !== end && salaries.some(s => s.jobId === o.id && s.effectiveDate <= end));
     return handedOver ? addMonthsKey(end, -1) : end;
   };
+  const employer = (job: JobEntry) => job.employer.trim().toLowerCase();
+  const nextRole = (job: JobEntry): JobEntry | undefined => {
+    const end = job.endDate;
+    if (!end || !employer(job)) return undefined;
+    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employer(o) === employer(job)
+      && (o.startDate === end || o.startDate === addMonthsKey(end, 1)) && salaries.some(s => s.jobId === o.id));
+  };
+  const employment = (job: JobEntry): JobEntry => {
+    let last = job;
+    for (let next = nextRole(last); next; next = nextRole(last)) last = next;
+    return last;
+  };
   return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
-    .map(c => ({ jobId: c.jobId, gross: c.gross, endDate: lastMonth(c.job) }));
+    .map(c => {
+      const job = c.job && employment(c.job);
+      return { jobId: job?.id ?? c.jobId, gross: c.gross, endDate: lastMonth(job) };
+    });
 }
 
 /** A run of consecutive months in which the same two or more jobs all count. */
