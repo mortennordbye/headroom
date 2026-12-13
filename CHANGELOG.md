@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.11](https://github.com/mortennordbye/headroom/compare/v3.55.10...v3.55.11) (2026-12-13)
+
+
+### Bug Fixes
+
+* savings plan header counts only plan paydowns, MCP goals match the app ([#624](https://github.com/mortennordbye/headroom/issues/624)) ([4944bfd](https://github.com/mortennordbye/headroom/commit/4944bfdaffbb3880c3e4b64609a2917cb076be9c))
+
 ## [3.55.10](https://github.com/mortennordbye/headroom/compare/v3.55.9...v3.55.10) (2026-12-13)
 
 
