@@ -3031,7 +3031,9 @@ export function createPlanTransfers(
     plan,
     (blob.assets.savingsAccounts ?? []).map((s) => s.id),
     debts.filter((d) => !d.revolving).map((d) => d.id),
-    committedByDestination(monthSavings, fixed, housingMode, { debts, savingsAccounts: blob.assets.savingsAccounts ?? [] }),
+    committedByDestination(monthSavings, fixed, housingMode, {
+      debts, savingsAccounts: blob.assets.savingsAccounts ?? [], allocations: blob.savingsAllocations ?? [],
+    }),
   );
   if (creatable.length === 0) throw new Error('every plan row already has a transfer (or none has a valid target and an amount above 0)');
   const t = blob.lang === 'en' ? translations.en : translations.nb;

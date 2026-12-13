@@ -7,9 +7,7 @@
 
 import type {
   ExportPayload,
-  Assets,
   FixedExpense,
-  Goal,
   DailyTransaction,
   Pension,
   TransitionData,
@@ -47,6 +45,7 @@ import { detectRecurring } from '../src/lib/recurring';
 import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepayVsInvest';
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
+import { goalCurrentValue, goalSourceSeries } from '../src/lib/goalProgress';
 import { activeJobBreakdown, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
@@ -486,7 +485,7 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       name: g.name,
       target: g.target,
       deadline: g.deadline ?? null,
-      progressPct: g.target > 0 ? Math.round((goalCurrentValue(g, blob.assets, monthKey) / g.target) * 100) : 0,
+      progressPct: g.target > 0 ? Math.round((goalCurrentValue(g, blob.assets, netWorth(blob, monthKey)) / g.target) * 100) : 0,
     })),
     netWorth: Math.round(netWorth(blob, monthKey)),
     grossAnnualIncome: Math.round(gross),
@@ -780,27 +779,6 @@ export function debtAnalysis(
   };
 }
 
-function goalCurrentValue(goal: Goal, assets: Assets, monthKey: string): number {
-  switch (goal.source) {
-    case 'manual':
-      return goal.manualCurrent ?? 0;
-    case 'bsu':
-      return assets.bsu ?? 0;
-    case 'bufferAccount':
-      return assets.bufferAccount ?? 0;
-    case 'portfolio':
-      return assets.portfolio ?? 0;
-    case 'savings':
-      return sumSavings(assets);
-    case 'savingsAccount':
-      return (assets.savingsAccounts ?? []).find((a) => a.id === goal.savingsAccountId)?.balance ?? 0;
-    case 'totalEquity':
-      return computeEquityBreakdown(assets, monthKey).totalEquity;
-    default:
-      return 0;
-  }
-}
-
 export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) {
   // The emergency fund counts only the free part: earmarks are set aside for known costs.
   const split = bufferSplit(blob.assets.bufferAccount ?? 0, blob.assets.bufferEarmarks, monthKey);
@@ -813,19 +791,16 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
   const efDashboard = calcEmergencyFundStatus(buffer, fixedTotal, band.minMonths, band.targetMonths);
   const efRunway = calcEmergencyFundStatus(buffer, essential, band.minMonths, band.targetMonths); // EmergencyFundGauge.tsx
 
-  // Real monthly pace for net-worth-linked goals, from recorded history.
-  const nwSeries = Object.entries(blob.netWorthHistory ?? {}).map(([m, v]) => ({
-    monthKey: m,
-    value: v,
-  }));
+  // Measured as the Goals card does: net worth after all debt for a net-worth
+  // goal, and each goal's pace from its own source in the recorded snapshots.
+  const nw = netWorth(blob, monthKey);
 
   const goals = (blob.goals ?? []).map((g) => {
-    const current = goalCurrentValue(g, blob.assets, monthKey);
+    const current = goalCurrentValue(g, blob.assets, nw);
     const remaining = Math.max(0, g.target - current);
     const deadlineMonths =
       g.deadline && g.deadline >= monthKey ? monthIndex(g.deadline) - monthIndex(monthKey) : null;
-    const series = g.source === 'totalEquity' ? nwSeries : [];
-    const pace = goalPace(series, remaining, deadlineMonths);
+    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}), remaining, deadlineMonths);
     return {
       id: g.id,
       name: g.name,
@@ -903,7 +878,7 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
     // goal toward lower-risk funds (start set by the risk profile) and the
     // highest share of it in equity funds now. Not for completed goals.
     goalGlidePaths: (blob.goals ?? []).flatMap((g) => {
-      const path = goalGlidePath(g, goalCurrentValue(g, blob.assets, monthKey), blob.profile, monthKey);
+      const path = goalGlidePath(g, goalCurrentValue(g, blob.assets, netWorth(blob, monthKey)), blob.profile, monthKey);
       return path ? [{ goalId: g.id, name: g.name, deadline: g.deadline, ...path }] : [];
     }),
     // The whole saving, as the app's Saving pill: transfers, the plan's loan

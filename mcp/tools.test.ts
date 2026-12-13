@@ -348,6 +348,24 @@ describe('derive (pure, no server)', () => {
     expect(goal.progressPct).toBe(20); // 120000 / 600000
   });
 
+  it('savings & goals: a net-worth goal counts all debt, and every tracked goal gets a pace', () => {
+    const snapAt = (bufferAccount: number) =>
+      ({ assets: { ...blob.assets, bufferAccount }, debts: blob.debts } as unknown as NonNullable<ExportPayload['balanceSnapshots']>[string]);
+    const b: ExportPayload = {
+      ...blob,
+      goals: [
+        { id: 'nw', name: 'Net worth', target: 5_000_000, source: 'totalEquity' },
+        { id: 'buf', name: 'Buffer', target: 600_000, source: 'bufferAccount' },
+      ],
+      balanceSnapshots: { '2026-04': snapAt(100000), '2026-05': snapAt(110000) },
+    };
+    const g = derive.savingsAndGoals(b, MONTH);
+    // As the Goals card: net worth after the non-mortgage debt, not equity before it.
+    expect(g.goals[0].current).toBe(Math.round(derive.netWorth(b, MONTH)));
+    // The buffer grew 10 000 a month in the snapshots; before, only a net-worth goal had a pace.
+    expect(g.goals[1].pace.monthlyPace).toBeCloseTo(10000, 0);
+  });
+
   it('savings & goals: the emergency fund counts only the buffer not set aside', () => {
     const b: ExportPayload = {
       ...blob,
