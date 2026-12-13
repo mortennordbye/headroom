@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.9](https://github.com/mortennordbye/headroom/compare/v3.55.8...v3.55.9) (2026-12-13)
+
+
+### Bug Fixes
+
+* compare a month in progress with the same days of earlier months ([#619](https://github.com/mortennordbye/headroom/issues/619)) ([bbdb488](https://github.com/mortennordbye/headroom/commit/bbdb4887d6b8e6612a883a7d479e178e34f197fb))
+
 ## [3.55.8](https://github.com/mortennordbye/headroom/compare/v3.55.7...v3.55.8) (2026-12-12)
 
 
