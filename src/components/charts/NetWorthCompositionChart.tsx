@@ -8,6 +8,7 @@ import { computeEquityBreakdown } from '../../lib/equity';
 import ChartTooltip from '../ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
 import { dateFnsLocale } from '../../i18n/locale';
+import { formatAxisInt } from '../../lib/format';
 
 /**
  * How net-worth composition (stocks / house equity / crypto / cash) has shifted
@@ -16,7 +17,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  * months accumulate.
  */
 export default function NetWorthCompositionChart() {
-  const { t, lang, balanceSnapshots, assets, currentMonth, formatCurrencyShort } = useFinance();
+  const { t, lang, balanceSnapshots, assets, currentMonth } = useFinance();
   const reduced = useReducedMotion();
   const dateLocale = dateFnsLocale(lang);
 
@@ -60,7 +61,7 @@ export default function NetWorthCompositionChart() {
       <AreaChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
         <CartesianGrid {...GRID_PROPS} vertical={false} />
         <XAxis dataKey="label" {...AXIS_PROPS} />
-        <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={44} />
+        <YAxis tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={44} />
         <Tooltip cursor={{ stroke: CHART.rule }} content={<ChartTooltip />} />
         {areas.map(a => (
           <Area

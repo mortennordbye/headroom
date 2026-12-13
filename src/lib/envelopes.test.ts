@@ -285,6 +285,20 @@ describe('discretionarySpendForMonth', () => {
   it('returns 0 for a month with no transactions', () => {
     expect(discretionarySpendForMonth([], [fe({ name: 'Mat', amount: 6000, category: 'groceries' })], '2026-06')).toBe(0);
   });
+
+  it('counts only the rows up to throughDay, so a month in progress compares like with like', () => {
+    const expenses = [fe({ name: 'Mat', amount: 6000, category: 'groceries' })];
+    const txs = [
+      tx({ date: '2026-06-05', amount: 4000, category: 'groceries' }), // covered
+      tx({ date: '2026-06-10', amount: 300, category: 'dining' }),
+      tx({ date: '2026-06-20', amount: 3000, category: 'groceries' }), // after the cut
+      tx({ date: '2026-06-25', amount: 500, category: 'dining' }),     // after the cut
+    ];
+    expect(discretionarySpendForMonth(txs, expenses, '2026-06')).toBe(1800);
+    expect(discretionarySpendForMonth(txs, expenses, '2026-06', undefined, 13)).toBe(300);
+    const rec = reconcile(expenses, txs, '2026-06');
+    expect(discretionarySpendFromReconciliation(rec, txs, '2026-06', 13)).toBe(300);
+  });
 });
 
 describe('suggestCategoryForExpenseName', () => {
