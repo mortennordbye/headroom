@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.12](https://github.com/mortennordbye/headroom/compare/v3.55.11...v3.55.12) (2026-12-13)
+
+
+### Bug Fixes
+
+* second-home portfolio counts the kept mortgage, MCP buffer advice and BSU room match the app ([#627](https://github.com/mortennordbye/headroom/issues/627)) ([f479ed5](https://github.com/mortennordbye/headroom/commit/f479ed5bfc5b6351940018a6a3bd3f0c9fc9309c))
+
 ## [3.55.11](https://github.com/mortennordbye/headroom/compare/v3.55.10...v3.55.11) (2026-12-13)
 
 
