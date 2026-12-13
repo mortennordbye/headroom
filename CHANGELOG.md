@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.55.13](https://github.com/mortennordbye/headroom/compare/v3.55.12...v3.55.13) (2026-12-13)
+
+
+### Bug Fixes
+
+* year review savings rate counts only months with bank transactions ([#629](https://github.com/mortennordbye/headroom/issues/629)) ([a3e7fc6](https://github.com/mortennordbye/headroom/commit/a3e7fc66fc2f0463977d7c7d3382e871a37a4933))
+
 ## [3.55.12](https://github.com/mortennordbye/headroom/compare/v3.55.11...v3.55.12) (2026-12-13)
 
 
