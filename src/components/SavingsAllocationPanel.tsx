@@ -97,8 +97,8 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   // The header's second line reports the same total, so "of the target above,
   // this much is already running" is answerable without adding the chips up.
   const committedByKey = useMemo(
-    () => committedByDestination(viewSavings, viewFixedExpenses, housingMode, { debts, savingsAccounts }),
-    [viewSavings, viewFixedExpenses, housingMode, debts, savingsAccounts],
+    () => committedByDestination(viewSavings, viewFixedExpenses, housingMode, { debts, savingsAccounts, allocations: savingsAllocations }),
+    [viewSavings, viewFixedExpenses, housingMode, debts, savingsAccounts, savingsAllocations],
   );
   const committedTotal = [...committedByKey.values()].reduce((s, n) => s + n, 0);
 
