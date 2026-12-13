@@ -132,6 +132,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     { value: 'annual', label: t.salary.bonusTypeAnnual },
     { value: 'performance', label: t.salary.bonusTypePerformance },
     { value: 'signing', label: t.salary.bonusTypeSigning },
+    { value: 'certification', label: t.salary.bonusTypeCertification },
     { value: 'holiday_pay', label: t.salary.bonusTypeHolidayPay },
     { value: 'profit_share', label: t.salary.bonusTypeProfitShare },
     { value: 'other', label: t.salary.bonusTypeOther },

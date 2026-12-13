@@ -84,8 +84,11 @@ function sumBonuses(bonuses: readonly OtpPay[], prefix: string, skip: readonly s
 
 /** Holiday pay is not a bonus, and the fixed salary already stands for it. */
 const NOT_BONUS: readonly string[] = ['holiday_pay'];
-/** A signing bonus is paid once, so it is not expected to come back next year. */
-const NOT_RECURRING: readonly string[] = ['holiday_pay', 'signing'];
+/**
+ * A signing or certification bonus is paid once, for the hire or for the
+ * certificate, so it is not expected to come back next year.
+ */
+const NOT_RECURRING: readonly string[] = ['holiday_pay', 'signing', 'certification'];
 
 /**
  * The pay an OTP contribution is calculated on for `year`: fixed pay plus the
@@ -106,7 +109,7 @@ export function otpPensionableIncome(
  * The yearly OTP base to project forward from `year` until retirement. One
  * year's bonuses or overtime are not a promise of the same every year, so the
  * recurring estimate is the previous full calendar year's `counted` payments,
- * leaving out signing bonuses (one-off) and holiday pay (covered by `fixedGross`).
+ * leaving out signing and certification bonuses (one-off) and holiday pay (covered by `fixedGross`).
  */
 export function otpProjectedPensionableIncome(
   fixedGross: number,

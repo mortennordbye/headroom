@@ -125,6 +125,13 @@ describe('otpProjectedPensionableIncome', () => {
   it('adds last full year\'s bonuses, without signing bonuses or holiday pay, and ignores this year\'s', () => {
     expect(otpProjectedPensionableIncome(600_000, otpCountedPay(bonuses, [], { otpIncludesBonuses: true }), 2026)).toBe(650_000);
   });
+
+  it('leaves out a certification bonus as one-off, but counts it in the year it is paid', () => {
+    const cert = [...bonuses, { date: '2025-10-20', amount: 8_000, type: 'certification' as const }];
+    const counted = otpCountedPay(cert, [], { otpIncludesBonuses: true });
+    expect(otpProjectedPensionableIncome(600_000, counted, 2026)).toBe(650_000);
+    expect(otpPensionableIncome(600_000, counted, 2025)).toBe(600_000 + 40_000 + 25_000 + 10_000 + 8_000);
+  });
 });
 
 describe('otpBonusShareToDate', () => {
