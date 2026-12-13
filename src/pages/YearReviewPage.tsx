@@ -121,12 +121,19 @@ const YearReviewPage: React.FC = () => {
             />
             <SummaryTile
               label={ty.savingsRate}
-              value={`${review.savingsRate}%`}
-              color={review.savingsRate >= 0 ? 'var(--positive)' : 'var(--negative)'}
+              value={review.savingsRate != null ? `${review.savingsRate}%` : '—'}
+              sub={review.rateMonths === 0 ? ty.noRateMonths
+                : review.rateMonths === review.months.length ? undefined
+                  : review.rateMonths === 1 ? ty.rateFromOneMonth
+                    : ty.rateFromMonths.replace('{n}', String(review.rateMonths))}
+              color={review.savingsRate == null ? undefined : review.savingsRate >= 0 ? 'var(--positive)' : 'var(--negative)'}
             />
             <SummaryTile
               label={ty.netWorthChange}
               value={review.netWorthChange != null ? signed(review.netWorthChange) : '—'}
+              sub={review.netWorthChange != null && review.netWorthStartMonth && review.netWorthStartMonth !== review.months[0]
+                ? ty.netWorthFrom.replace('{month}', format(new Date(`${review.netWorthStartMonth}-01T00:00:00`), 'MMMM', { locale: dateLocale }))
+                : undefined}
               color={review.netWorthChange == null ? undefined : review.netWorthChange >= 0 ? 'var(--positive)' : 'var(--negative)'}
             />
           </div>
@@ -187,7 +194,7 @@ const YearReviewPage: React.FC = () => {
                         <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.expenses)}</td>
                         <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-2)' }}>{formatCurrency(r.saved)}</td>
                         <td className="py-1.5 pl-3 text-right font-mono" style={{ color: r.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(r.net)}</td>
-                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-3)' }}>{r.rate}%</td>
+                        <td className="py-1.5 pl-3 text-right font-mono" style={{ color: 'var(--text-3)' }}>{r.measured ? `${r.rate}%` : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -198,7 +205,7 @@ const YearReviewPage: React.FC = () => {
                       <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSpending)}</td>
                       <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(review.totalSaved)}</td>
                       <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: review.totalNet >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(review.totalNet)}</td>
-                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-2)' }}>{review.savingsRate}%</td>
+                      <td className="pt-2 pl-3 text-right font-mono font-semibold" style={{ color: 'var(--text-2)' }}>{review.savingsRate != null ? `${review.savingsRate}%` : '—'}</td>
                     </tr>
                   </tfoot>
                 </table>
