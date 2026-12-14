@@ -1,6 +1,6 @@
 // The money-flow chart taxes the viewed month with that month's year, as the
 // budget's net does: a 2026 month viewed in January 2027 keeps the 2026 figures.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { translations } from '../../i18n/translations';
 
@@ -20,12 +20,19 @@ vi.mock('../../context/FinanceContext', () => ({ useFinance: () => mockCtx, calc
 
 afterEach(() => { vi.useRealTimers(); });
 
+// The chart reads the date at render, not at import, so the slow import of its
+// graph happens here, under the hook's own timeout rather than the test's.
+let calcTaxByRegion: typeof import('../../lib/norwegianTax').calcTaxByRegion;
+let MoneyFlowSankey: typeof import('./MoneyFlowSankey').default;
+beforeAll(async () => {
+  ({ calcTaxByRegion } = await import('../../lib/norwegianTax'));
+  ({ default: MoneyFlowSankey } = await import('./MoneyFlowSankey'));
+}, 30_000);
+
 describe('MoneyFlowSankey tax year', () => {
-  it('taxes a 2026 month with the 2026 figures in January 2027', async () => {
+  it('taxes a 2026 month with the 2026 figures in January 2027', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2027-01-15T12:00:00'));
-    const { calcTaxByRegion } = await import('../../lib/norwegianTax');
-    const { default: MoneyFlowSankey } = await import('./MoneyFlowSankey');
     vi.mocked(calcTaxByRegion).mockClear();
     renderToStaticMarkup(<MoneyFlowSankey />);
     const years = vi.mocked(calcTaxByRegion).mock.calls.map((c) => c[6]);
@@ -33,9 +40,7 @@ describe('MoneyFlowSankey tax year', () => {
     expect(years.every((y) => y === 2026)).toBe(true);
   });
 
-  it('taxes with the budget\'s deductions, the BSU credit included', async () => {
-    const { calcTaxByRegion } = await import('../../lib/norwegianTax');
-    const { default: MoneyFlowSankey } = await import('./MoneyFlowSankey');
+  it('taxes with the budget\'s deductions, the BSU credit included', () => {
     vi.mocked(calcTaxByRegion).mockClear();
     Object.assign(mockCtx, { annualMortgageInterest: 40_000, bsuTaxCredit: 2_750 });
     try {
