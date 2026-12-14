@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A tab open over New Year: the company model's tax year moves to 2027 on the
 // next render, though nothing else changed (the memo has the year in its deps).
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { translations } from '../i18n/translations';
@@ -28,11 +28,15 @@ vi.mock('../context/FinanceContext', () => ({ useFinance: () => mockCtx, calcAct
 
 afterEach(() => { vi.useRealTimers(); });
 
+// The page reads the date at render, not at import, so the slow import of its
+// graph happens here, under the hook's own timeout rather than the test's.
+let EmployerCostPage: typeof import('./EmployerCostPage').default;
+beforeAll(async () => { ({ default: EmployerCostPage } = await import('./EmployerCostPage')); }, 30_000);
+
 describe('EmployerCostPage tax year', () => {
-  it('moves the company model to 2027 at New Year without other changes', async () => {
+  it('moves the company model to 2027 at New Year without other changes', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-31T23:00:00'));
-    const { default: EmployerCostPage } = await import('./EmployerCostPage');
     const host = document.createElement('div');
     const root = createRoot(host);
     act(() => root.render(<EmployerCostPage />));
