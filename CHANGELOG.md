@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.57.1](https://github.com/mortennordbye/headroom/compare/v3.57.0...v3.57.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group with 6 updates ([#641](https://github.com/mortennordbye/headroom/issues/641)) ([dde0ee3](https://github.com/mortennordbye/headroom/commit/dde0ee306ffd2f5e1784aad6a64636742c423405))
+* **deps:** bump the server-desktop group across 2 directories with 2 updates ([#640](https://github.com/mortennordbye/headroom/issues/640)) ([f127952](https://github.com/mortennordbye/headroom/commit/f127952c2d646413700312036b779e3fb3b8423d))
+
 ## [3.57.0](https://github.com/mortennordbye/headroom/compare/v3.56.0...v3.57.0) (2026-12-13)
 
 
