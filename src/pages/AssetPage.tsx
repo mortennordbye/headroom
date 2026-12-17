@@ -66,7 +66,6 @@ import HoldingsCard from '../components/holdings/HoldingsCard';
 import { ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
 import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
 import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
-import { headroomTabName } from '../lib/bookmarklet/frame';
 import { useImportHash } from '../hooks/useImportHash';
 import { privatePensionBalance } from '../lib/pension';
 
@@ -132,20 +131,19 @@ const AssetPage: React.FC = () => {
   // `seq` changes on every open, so a second link arriving while the modal is
   // open remounts it with the new data instead of keeping the old review.
   // An empty payload: the bookmark was clicked on another site and opened
-  // Nordnet in a new tab; the modal waits, and the tab takes the name the
-  // bookmark sends its data to.
+  // Nordnet in a new tab; the modal waits, and closes when the data opens in
+  // another Headroom tab.
   const [holdingsImport, setHoldingsImport] = useState<{ seq: number; initial?: HoldingsImport | null; error?: string | null; waiting?: boolean } | null>(null);
   const openHoldingsImport = (v: { initial?: HoldingsImport | null; error?: string | null; waiting?: boolean } = {}) =>
     setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
   useImportHash(HOLDINGS_IMPORT_HASH, (encoded) => {
     if (encoded === '') {
-      window.name = headroomTabName('nordnet');
       openHoldingsImport({ waiting: true });
       return;
     }
     const parsed = decodeNordnetLinkPayload(encoded);
     openHoldingsImport(parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError });
-  });
+  }, () => setHoldingsImport(prev => (prev?.waiting ? null : prev)));
 
   // Time machine: when viewing a past month, render that month's snapshot (read-only).
   const hist = useBalanceHistory();

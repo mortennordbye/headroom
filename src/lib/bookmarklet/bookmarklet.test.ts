@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Script, runInNewContext } from 'node:vm';
-import { buildBookmarklet, headroomTabName } from './frame';
+import { buildBookmarklet } from './frame';
 import { decodeLinkPayload, isOutdatedBookmark, readLinkEnvelope } from './link';
 
 const encode = (v: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(v))));
@@ -41,11 +41,11 @@ describe('buildBookmarklet', () => {
   it('on another site with popups blocked goes to the provider in this tab', async () => {
     expect(await run('news.example.com', false)).toMatchObject({ alerts: [], href: 'https://www.example.no/login' });
   });
-  it('on the provider sends the data to the named Headroom tab, or this tab when blocked', async () => {
+  it('on the provider opens Headroom with the data in a new tab, or this tab when blocked', async () => {
     const sent = await run('www.example.no', true);
     expect(sent.opened).toHaveLength(1);
     expect(sent.opened[0][0]).toMatch(/^https:\/\/h\.example\/salary#demo-import=./);
-    expect(sent.opened[0][1]).toBe(headroomTabName('demo'));
+    expect(sent.opened[0][1]).toBe('_blank');
     expect(sent.href).toBe('');
     const blocked = await run('www.example.no', false);
     expect(blocked.href).toBe(blocked.opened[0][0]);

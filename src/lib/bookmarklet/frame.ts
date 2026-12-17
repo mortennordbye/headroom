@@ -39,14 +39,12 @@ export interface BookmarkletSpec {
   hashKey: string;
   /**
    * The provider's page to log in on. A click anywhere else opens it in a new
-   * tab and sends the current tab to Headroom's import window, which waits.
+   * tab and sends the current tab to Headroom's import window, which waits
+   * until the data opens in another Headroom tab (see useImportHash).
    */
   home: string;
   msg: BookmarkletMessages;
 }
-
-/** The name of the Headroom tab that waits for a bookmark's data (see `buildBookmarklet`). */
-export const headroomTabName = (src: string): string => `headroom-${src}`;
 
 /** The bookmark's `javascript:` URL. */
 export function buildBookmarklet(s: BookmarkletSpec): string {
@@ -61,11 +59,11 @@ export function buildBookmarklet(s: BookmarkletSpec): string {
     `try{` +
     s.body +
     `const d=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,bv:${s.version},src:'${s.src}',${s.fields}}))));` +
-    // The named tab is the waiting import window when the browser lets this
-    // site reach it (it opened this tab); else a new tab. Safari (and Chrome
-    // after a slow fetch) blocks a popup that is not tied to the click; then
-    // open Headroom in this tab instead.
-    `const u=${JSON.stringify(s.target)}+'#${s.hashKey}'+d;if(!window.open(u,'${headroomTabName(s.src)}'))location.href=u` +
+    // A new tab, not the waiting one: Headroom's Cross-Origin-Opener-Policy
+    // cuts the link between the tabs, so this site cannot reach it by name.
+    // Safari (and Chrome after a slow fetch) blocks a popup that is not tied
+    // to the click; then open Headroom in this tab instead.
+    `const u=${JSON.stringify(s.target)}+'#${s.hashKey}'+d;if(!window.open(u,'_blank'))location.href=u` +
     `}catch(e){alert(e===Z?${JSON.stringify(s.msg.changed)}:${JSON.stringify(s.msg.failed)}+' ('+e.message+')')}})()`;
   return `javascript:${encodeURIComponent(src)}`;
 }

@@ -273,10 +273,9 @@ export function planSkatteetatenImport(
 ): SkatteetatenImportPlan {
   const totals = monthTotals(exp);
   // A month Headroom does not have, with no pay (only trekk or a correction),
-  // would become a zero or negative payslip: it is left out.
-  // A stored month whose a-melding is not due yet keeps its payslip: the
-  // a-melding may hold only part of the month's pay so far.
-  const months: MonthChange[] = totals.filter((t) => (payslips[t.month] ? !aMeldingOpen(t.month, exp.fetchedAt) : t.gross > 0)).map((t) => {
+  // would become a zero or negative payslip: it is left out. So is a month
+  // whose a-melding is not due yet: it may hold only part of its pay so far.
+  const months: MonthChange[] = totals.filter((t) => !aMeldingOpen(t.month, exp.fetchedAt) && (payslips[t.month] || t.gross > 0)).map((t) => {
     const cur = payslips[t.month];
     if (!cur) {
       const after = { gross: t.gross, tax: t.tax, net: round2(t.cash - t.tax) };

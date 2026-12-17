@@ -66,7 +66,6 @@ import { FitText } from '../components/ui/FitText';
 import { Button } from '../components/ui/Button';
 import { parseSkatteetatenLink, prognosisIncomeGap, type SkatteetatenExport } from '../lib/skatteetaten/model';
 import { SKATTEETATEN_IMPORT_HASH } from '../lib/skatteetaten/bookmarklet';
-import { headroomTabName } from '../lib/bookmarklet/frame';
 import { decodeLinkPayload } from '../lib/bookmarklet/link';
 import { useImportHash } from '../hooks/useImportHash';
 import { intlLocale } from '../i18n/locale';
@@ -129,21 +128,20 @@ const SalaryPage: React.FC = () => {
   // every open, so a second link while the window is open remounts it with the
   // new data instead of keeping the old review.
   // An empty payload: the bookmark was clicked on another site and opened
-  // Skatteetaten in a new tab; the window waits, and the tab takes the name the
-  // bookmark sends its data to.
+  // Skatteetaten in a new tab; the window waits, and closes when the data
+  // opens in another Headroom tab.
   const [skImport, setSkImport] = useState<{ seq: number; initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null; waiting?: boolean } | null>(null);
   const openSkImport = (v: { initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null; waiting?: boolean } = {}) =>
     setSkImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
   useImportHash(SKATTEETATEN_IMPORT_HASH, (encoded) => {
     if (encoded === '') {
-      window.name = headroomTabName('skatteetaten');
       openSkImport({ waiting: true });
       return;
     }
     const parsed = parseSkatteetatenLink(decodeLinkPayload(encoded));
     const sk = t.salaryPage.skatteetaten;
     openSkImport(parsed === 'changed' ? { error: sk.bookmarklet.changed } : parsed === 'outdated' ? { error: sk.linkOutdated } : parsed ? { initial: parsed } : { error: sk.linkError });
-  });
+  }, () => setSkImport(prev => (prev?.waiting ? null : prev)));
   const [skNotice, setSkNotice] = useState<string | null>(null);
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.

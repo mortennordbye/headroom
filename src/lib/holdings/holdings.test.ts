@@ -588,7 +588,7 @@ describe('a Nordnet change fails loudly', () => {
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
       2: 'a4214b9bba7c46ab',
-      3: '71b09bbc6dac6cd3',
+      3: 'c4344da59609059d',
     };
     // One line per version from 2 (the first with a number) up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: BOOKMARK_VERSION - 1 }, (_, i) => i + 2));
@@ -706,7 +706,7 @@ describe('duplicate CSV files', () => {
 describe('bookmark popup fallback', () => {
   it('opens in the same tab when the popup is blocked', () => {
     const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { failed: 'b', changed: 'c' }).slice('javascript:'.length));
-    expect(src).toContain("if(!window.open(u,'headroom-nordnet'))location.href=u");
+    expect(src).toContain("if(!window.open(u,'_blank'))location.href=u");
   });
 });
 

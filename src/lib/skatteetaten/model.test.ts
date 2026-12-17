@@ -194,9 +194,10 @@ describe('a month whose a-melding is not due yet', () => {
     expect(applySkatteetatenPayslips(stored, plan, monthTotals(exp))['2026-12']).toBe(stored['2026-12']);
   });
 
-  it('still adds the month when no payslip is stored', () => {
+  it('leaves the month out when no payslip is stored too', () => {
     const plan = planSkatteetatenImport(exp, {}, null);
-    expect(plan.months.map((m) => m.month)).toEqual(['2026-11', '2026-12']);
+    expect(plan.months.map((m) => m.month)).toEqual(['2026-11']);
+    expect(applySkatteetatenPayslips({}, plan, monthTotals(exp))['2026-12']).toBeUndefined();
   });
 
   it('is open until the 7th of the next month', () => {

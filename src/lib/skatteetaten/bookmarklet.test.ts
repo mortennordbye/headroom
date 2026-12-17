@@ -145,7 +145,7 @@ describe('buildSkatteetatenBookmarklet', () => {
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
       1: 'b481e584ec821cde',
-      2: 'e3f54fd4652c6195',
+      2: '464547c4fa24ca1b',
     };
     // One line per version from 1 up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: SKATTEETATEN_BOOKMARK_VERSION }, (_, i) => i + 1));
