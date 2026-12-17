@@ -35,12 +35,10 @@ function NameInput({ label, value, onCommit }: { label: string; value: string; o
 }
 
 /** Editor for a company structure (today's, or a plan's): board or list, other owners and the selected company. */
-export function CompanyStructure({ state, setState, title, inPlan = false }: {
+export function CompanyStructure({ state, setState, title }: {
   state: CompaniesState;
   setState: Dispatch<SetStateAction<CompaniesState>>;
   title?: string;
-  /** The structure is a plan's (Planer). */
-  inPlan?: boolean;
 }) {
   const { t, formatCurrencyShort } = useFinance();
   const c = t.companiesPage;
@@ -179,7 +177,6 @@ export function CompanyStructure({ state, setState, title, inPlan = false }: {
                 company={selected}
                 holding={holdings.find((h) => h.company.id === selected.id)}
                 nameOf={nameOf}
-                inPlan={inPlan}
               />
             </div>
           ) : (

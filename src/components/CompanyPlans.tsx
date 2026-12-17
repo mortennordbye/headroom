@@ -3,7 +3,8 @@ import { Coins, CopyPlus, GitBranch, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { MAX_PLANS, type CompaniesState } from '../lib/companies';
 import { addPlanFromNow, dividendYears, planState, removePlan, renamePlan, setPlanState, structureFigures, type HoursRates, type StructureFigures } from '../lib/companyPlans';
-import { hoursIncomes } from '../lib/companyHours';
+import { fallbackSalaryCompany, hoursIncomes, takesHours, workWeeksInYear } from '../lib/companyHours';
+import { updateCompany, type CompanyHours } from '../lib/companies';
 import { CompanyHoursCard } from './CompanyHoursCard';
 import { ME_ID } from '../lib/companies';
 import { CompanyDividends } from './CompanyDividends';
@@ -20,7 +21,7 @@ export function CompanyPlans({ state, setState }: {
   state: CompaniesState;
   setState: Dispatch<SetStateAction<CompaniesState>>;
 }) {
-  const { t, formatCurrency, grossAnnualIncome, employerCostConfig } = useFinance();
+  const { t, formatCurrencyShort, grossAnnualIncome, employerCostConfig } = useFinance();
   const p = t.companiesPage.plans;
   const plans = useMemo(() => state.plans ?? [], [state.plans]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -41,13 +42,22 @@ export function CompanyPlans({ state, setState }: {
     setPicked(id);
   };
 
-  // Dividends compare in a year the user picks: by default the first one from
-  // now in which either structure pays one.
+  // The plan compares in a year the user picks. A plan with an operating AS
+  // can pick this year and the next three (billed hours); by default the year
+  // is next year when it has billed hours, else the first one from now in
+  // which either structure pays a dividend.
   const thisYear = Number(currentMonthKey().slice(0, 4));
-  const years = useMemo(() => dividendYears([state, ...(plan ? [plan] : [])], thisYear), [state, plan, thisYear]);
+  const structure = useMemo(() => (plan ? planState(plan) : null), [plan]);
+  const operating = useMemo(() => structure?.companies.filter(takesHours) ?? [], [structure]);
+  const salaryPageCompany = structure ? fallbackSalaryCompany(structure) : null;
+  const years = useMemo(() => {
+    const ys = new Set(dividendYears([state, ...(plan ? [plan] : [])], thisYear));
+    if (operating.length > 0) for (let y = thisYear; y <= thisYear + 3; y++) ys.add(y);
+    return [...ys].sort((a, b) => a - b);
+  }, [state, plan, thisYear, operating.length]);
   const [pickedYear, setPickedYear] = useState<number | null>(null);
   const firstPaying = years.find((y) => y > thisYear || [state, ...(plan ? [plan] : [])].some((s) => s.companies.some((c) => (c.dividend ?? 0) > 0 && c.dividendMonth?.startsWith(`${y}-`))));
-  const year = pickedYear !== null && years.includes(pickedYear) ? pickedYear : firstPaying ?? thisYear;
+  const year = pickedYear !== null && years.includes(pickedYear) ? pickedYear : salaryPageCompany !== null ? thisYear + 1 : firstPaying ?? thisYear;
 
   const rates = useMemo<HoursRates>(() => ({
     fallbackSalary: grossAnnualIncome,
@@ -55,12 +65,15 @@ export function CompanyPlans({ state, setState }: {
     payrollTaxPct: employerCostConfig.payrollTaxPct,
   }), [grossAnnualIncome, employerCostConfig.feriepengesatsPct, employerCostConfig.payrollTaxPct]);
   const now = useMemo(() => structureFigures(state, year, rates), [state, year, rates]);
-  const structure = useMemo(() => (plan ? planState(plan) : null), [plan]);
   const planNameOf = useCallback((id: string) => (id === ME_ID
     ? t.companiesPage.you
     : structure?.companies.find((x) => x.id === id)?.name || structure?.others.find((o) => o.id === id)?.name || t.companiesPage.newCompany), [structure, t]);
   const planned = useMemo(() => (structure ? structureFigures(structure, year, rates) : null), [structure, year, rates]);
-  const hoursCards = useMemo(() => (structure ? hoursIncomes(structure, { ...rates, year }) : []), [structure, rates, year]);
+  const hoursById = useMemo(() => new Map((structure ? hoursIncomes(structure, { ...rates, year }) : []).map((h) => [h.company.id, h.x])), [structure, rates, year]);
+  const setHours = (id: string, k: keyof CompanyHours, v: number | undefined) => setPlan((s) => {
+    const current = s.companies.find((c) => c.id === id)?.hours ?? {};
+    return updateCompany(s, id, { hours: { ...current, [k]: v } });
+  });
 
   const rows: { label: string; key: keyof StructureFigures; count?: boolean }[] = [
     { label: p.rowCompanies, key: 'companies', count: true },
@@ -73,7 +86,7 @@ export function CompanyPlans({ state, setState }: {
     { label: p.rowDividendNet.replace('{year}', String(year)), key: 'dividendNet' },
     { label: p.rowDividendTax.replace('{year}', String(year)), key: 'dividendTax' },
   ];
-  const fmt = (v: number, count?: boolean) => (count ? String(v) : formatCurrency(Math.round(v)));
+  const fmt = (v: number, count?: boolean) => (count ? String(v) : formatCurrencyShort(Math.round(v)));
   const cell = 'py-2 px-2 text-right font-mono tabular-nums text-[13px]';
 
   return (
@@ -103,28 +116,46 @@ export function CompanyPlans({ state, setState }: {
       {plan && structure && planned ? (
         <>
           <Card padding="md">
-            <div className="flex items-end gap-2 mb-4">
-              <div className="flex-1 min-w-0 max-w-md">
-                <TextRow label={p.name} value={plan.name} onCommit={(name) => setState((s) => renamePlan(s, plan.id, name))} />
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div className="flex items-end gap-2 flex-1 min-w-[220px] max-w-md">
+                <div className="flex-1 min-w-0">
+                  <TextRow label={p.name} value={plan.name} onCommit={(name) => setState((s) => renamePlan(s, plan.id, name))} />
+                </div>
+                <IconButton
+                  label={`${p.delete} ${plan.name || p.unnamed}`}
+                  onClick={() => { if (window.confirm(p.deleteConfirm)) { setState((s) => removePlan(s, plan.id)); setPicked(null); } }}
+                >
+                  <Trash2 />
+                </IconButton>
               </div>
-              <IconButton
-                label={`${p.delete} ${plan.name || p.unnamed}`}
-                onClick={() => { if (window.confirm(p.deleteConfirm)) { setState((s) => removePlan(s, plan.id)); setPicked(null); } }}
-              >
-                <Trash2 />
-              </IconButton>
+              {years.length > 1 && (
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.12em] mb-1.5" style={{ color: 'var(--text-3)' }}>{p.yearLabel}</div>
+                  <SegmentedControl<string>
+                    role="radiogroup"
+                    ariaLabel={p.yearLabel}
+                    value={String(year)}
+                    onChange={(v) => setPickedYear(Number(v))}
+                    items={years.map((y) => ({ value: String(y), label: String(y) }))}
+                  />
+                </div>
+              )}
             </div>
-            {years.length > 1 && (
-              <div className="mb-3">
-                <SegmentedControl<string>
-                  role="radiogroup"
-                  ariaLabel={p.yearLabel}
-                  value={String(year)}
-                  onChange={(v) => setPickedYear(Number(v))}
-                  items={years.map((y) => ({ value: String(y), label: String(y) }))}
-                />
-              </div>
-            )}
+          </Card>
+
+          {operating.map((co) => (
+            <CompanyHoursCard
+              key={`hours-${plan.id}-${co.id}`}
+              company={co}
+              x={hoursById.get(co.id) ?? null}
+              weeksInYear={workWeeksInYear(year)}
+              usesSalaryPage={salaryPageCompany === null || salaryPageCompany === co.id}
+              onHours={(k, v) => setHours(co.id, k, v)}
+              onYearlyCost={(v) => setPlan((s) => updateCompany(s, co.id, { yearlyCost: v }))}
+            />
+          ))}
+
+          <Card padding="md">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[480px]">
                 <caption className="sr-only">{p.compare.replace('{plan}', plan.name || p.unnamed)}</caption>
@@ -158,16 +189,7 @@ export function CompanyPlans({ state, setState }: {
             <p className="mt-3 text-[12px]" style={{ color: 'var(--text-3)' }}>{p.note}</p>
           </Card>
 
-          {hoursCards.map(({ company, x }) => (
-            <CompanyHoursCard
-              key={`hours-${plan.id}-${company.id}`}
-              x={x}
-              planName={plan.name || p.unnamed}
-              title={p.hours.title.replace('{plan}', plan.name || p.unnamed).replace('{company}', company.name || t.companiesPage.newCompany).replace('{year}', String(year))}
-            />
-          ))}
-
-          <CompanyStructure key={plan.id} state={structure} setState={setPlan} title={p.structureOf.replace('{plan}', plan.name || p.unnamed)} inPlan />
+          <CompanyStructure key={plan.id} state={structure} setState={setPlan} title={p.structureOf.replace('{plan}', plan.name || p.unnamed)} />
 
           <div>
             <SectionLabel icon={<Coins />} className="mb-3">{p.dividendsOf.replace('{plan}', plan.name || p.unnamed)}</SectionLabel>

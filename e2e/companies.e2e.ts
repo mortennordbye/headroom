@@ -119,7 +119,7 @@ test('companies: plan a structure', async ({ page, request }) => {
   const cost = page.getByLabel('Årlig kostnad');
   await cost.fill('25000');
   await cost.blur();
-  await expect(page.getByRole('row', { name: /Årlige kostnader/ })).toContainText(/\+25\s000,00\skr/);
+  await expect(page.getByRole('row', { name: /Årlige kostnader/ })).toContainText(/\+25\s000\skr/);
 
   // The plan's own dividend: in the plan only, not in today's structure.
   const amount = page.getByLabel('Utbytte fra hele selskapet');
@@ -128,8 +128,8 @@ test('companies: plan a structure', async ({ page, request }) => {
   const month = page.getByLabel('Utbetales');
   await month.fill('2030-06');
   await month.blur();
-  await page.getByRole('radiogroup', { name: 'År for utbytte' }).getByRole('radio', { name: '2030' }).click();
-  await expect(page.getByRole('row', { name: /Utbytte til deg etter skatt, 2030/ })).toContainText(/\+62\s160,00\skr/);
+  await page.getByRole('radiogroup', { name: 'År i planen' }).getByRole('radio', { name: '2030' }).click();
+  await expect(page.getByRole('row', { name: /Utbytte til deg etter skatt, 2030/ })).toContainText(/\+62\s160\skr/);
 
   await expect.poll(async () => {
     const { blob: saved } = await getBlob(request);
@@ -145,7 +145,8 @@ test('companies: plan a structure', async ({ page, request }) => {
 });
 
 // Formue → Selskaper → Planer: income from hours on an operating AS in a plan.
-// The fields are in the plan only; the card and the table show the figures.
+// The fields are in the plan's hours card only, beside the result; the card
+// and the table show the figures.
 test('companies: income from hours in a plan', async ({ page, request }) => {
   const blob = seedBlob();
   blob.companies = {
@@ -162,15 +163,18 @@ test('companies: income from hours in a plan', async ({ page, request }) => {
 
   await page.getByRole('tab', { name: 'Planer' }).click();
   await page.getByRole('button', { name: 'Ny plan fra nå' }).click();
-  for (const [label, value] of [['Timepris', '1000'], ['Uker i oppdrag', '40'], ['Lønn til deg', '600000']]) {
-    const field = page.getByLabel(label);
-    await field.fill(value);
-    await field.blur();
-  }
+  await expect(page.getByText('Eksempel AS · inntekt fra timer')).toBeVisible();
+  await expect(page.getByText(/^Fyll inn timepris og uker/)).toBeVisible();
+  await page.getByLabel('Timepris').fill('1000');
+  await page.getByLabel('Uker i oppdrag').fill('40');
+  const salary = page.getByLabel('Lønn til deg');
+  await salary.fill('600000');
+  await salary.blur();
 
   // 40 weeks × 37,5 hours × 1 000 kr = 1 500 000 kr.
-  await expect(page.getByRole('row', { name: /Omsetning fra timer/ })).toContainText(/\+1\s500\s000,00\skr/);
-  await expect(page.getByText(/^Timer og uker i Plan 1 · Eksempel AS · \d{4}$/)).toBeVisible();
+  await expect(page.getByRole('row', { name: /Omsetning fra timer/ })).toContainText(/\+1\s500\s000\skr/);
+  await expect(page.getByText(/^Lønn og kostnader krever [\d,]+ uker\. Du har [\d,]+ uker å gå på\.$/)).toBeVisible();
+  await page.getByText('Vis utregningen').click();
   await expect(page.getByText(/^Timer i oppdrag \(40 uker × 37,5 t\)$/)).toBeVisible();
 
   await expect.poll(async () => {
