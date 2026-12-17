@@ -19,6 +19,7 @@
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import { sanitizeTaxCard, type TaxCard } from '../forskuddstrekk';
 import { readLinkEnvelope } from '../bookmarklet/link';
+import { A_MELDING_DAY } from '../reminders';
 
 export const EXPORT_FORMAT = 'headroom-skatteetaten';
 export const EXPORT_VERSION = 1;
@@ -253,14 +254,14 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1;
 
 /**
  * True while the month's a-melding is not due yet on `day`: employers must
- * deliver it by the 5th of the next month (later when that falls on a
- * weekend), so until then a month can hold only part of its pay, such as a
- * late line from a former employer.
+ * deliver it by the 5th of the next month (A_MELDING_DAY, the day the
+ * reminders start to expect it), so until then a month can hold only part of
+ * its pay, such as a late line from a former employer.
  */
 export function aMeldingOpen(month: string, day: string): boolean {
   const [y, m] = month.split('-').map(Number);
   const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-  return day <= `${next}-07`;
+  return day < `${next}-${String(A_MELDING_DAY).padStart(2, '0')}`;
 }
 
 const sameCard = (a: TaxCard | null, b: TaxCard) => a != null && JSON.stringify(a) === JSON.stringify(b);

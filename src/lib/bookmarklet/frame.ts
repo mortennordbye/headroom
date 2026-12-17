@@ -51,8 +51,9 @@ export function buildBookmarklet(s: BookmarkletSpec): string {
   const src = `(async()=>{` +
     // Not on the provider's site: open its login in a new tab and Headroom's
     // waiting import window here (an empty payload). Popup blocked: only the
-    // provider, in this tab.
-    `if(!${s.host}.test(location.hostname)){if(window.open(${JSON.stringify(s.home)},'_blank'))location.href=${JSON.stringify(s.target)}+'#${s.hashKey}';else location.href=${JSON.stringify(s.home)};return}` +
+    // provider, in this tab. The provider's tab gets no opener, so it can never
+    // send this tab (Headroom) somewhere else.
+    `if(!${s.host}.test(location.hostname)){const w=window.open(${JSON.stringify(s.home)},'_blank');if(w){w.opener=null;location.href=${JSON.stringify(s.target)}+'#${s.hashKey}'}else location.href=${JSON.stringify(s.home)};return}` +
     // Shape checks: when the site changes its JSON, `ok` throws Z and the user
     // sees `changed` instead of Headroom getting empty or wrong figures.
     `const Z={},ok=c=>{if(!c)throw Z};` +

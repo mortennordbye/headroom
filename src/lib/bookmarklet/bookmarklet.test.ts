@@ -25,10 +25,11 @@ describe('buildBookmarklet', () => {
     const opened: [string, string][] = [];
     const alerts: string[] = [];
     const location = { hostname, href: '' };
-    const window = { open: (u: string, name: string) => { opened.push([u, name]); return popups ? {} : null; } };
+    const tab: { opener?: unknown } = { opener: 'this tab' };
+    const window = { open: (u: string, name: string) => { opened.push([u, name]); return popups ? tab : null; } };
     const code = decodeURIComponent(buildBookmarklet(spec).slice('javascript:'.length));
     await runInNewContext(code, { location, window, alert: (m: string) => alerts.push(m), btoa });
-    return { opened, alerts, href: location.href };
+    return { opened, alerts, href: location.href, opener: tab.opener };
   };
 
   it('on another site opens the provider in a new tab and Headroom\'s waiting window here, with no alert', async () => {
@@ -36,6 +37,7 @@ describe('buildBookmarklet', () => {
       opened: [['https://www.example.no/login', '_blank']],
       alerts: [],
       href: 'https://h.example/salary#demo-import=',
+      opener: null,
     });
   });
   it('on another site with popups blocked goes to the provider in this tab', async () => {

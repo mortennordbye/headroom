@@ -588,7 +588,7 @@ describe('a Nordnet change fails loudly', () => {
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
       2: 'a4214b9bba7c46ab',
-      3: 'c4344da59609059d',
+      3: '857e2e17decf86c1',
     };
     // One line per version from 2 (the first with a number) up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: BOOKMARK_VERSION - 1 }, (_, i) => i + 2));

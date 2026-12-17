@@ -201,10 +201,10 @@ describe('a month whose a-melding is not due yet', () => {
     expect(plan.data.lastMonth).toBe('2026-11'); // the open month never reads as reported
   });
 
-  it('is open until the 7th of the next month', () => {
+  it('is open until the a-melding is due, the day the reminder expects it', () => {
     expect(aMeldingOpen('2026-12', '2026-12-17')).toBe(true);
-    expect(aMeldingOpen('2026-12', '2027-01-07')).toBe(true);
-    expect(aMeldingOpen('2026-12', '2027-01-08')).toBe(false);
+    expect(aMeldingOpen('2026-12', '2027-01-04')).toBe(true);
+    expect(aMeldingOpen('2026-12', '2027-01-05')).toBe(false);
     expect(aMeldingOpen('2026-11', '2026-12-17')).toBe(false);
   });
 });
