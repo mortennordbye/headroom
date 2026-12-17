@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.59.0](https://github.com/mortennordbye/headroom/compare/v3.58.0...v3.59.0) (2026-12-17)
+
+
+### Features
+
+* income from hours in company plans ([#646](https://github.com/mortennordbye/headroom/issues/646)) ([92e227f](https://github.com/mortennordbye/headroom/commit/92e227f23b971dfe9eebd58f33797714adad43c9))
+
 ## [3.58.0](https://github.com/mortennordbye/headroom/compare/v3.57.1...v3.58.0) (2026-12-17)
 
 
