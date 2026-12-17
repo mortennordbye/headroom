@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.58.0](https://github.com/mortennordbye/headroom/compare/v3.57.1...v3.58.0) (2026-12-17)
+
+
+### Features
+
+* one pattern for the Nordnet and Skatteetaten bookmarks ([#644](https://github.com/mortennordbye/headroom/issues/644)) ([aa35309](https://github.com/mortennordbye/headroom/commit/aa35309f573f4013acf534c576ae3306eb68af73))
+
 ## [3.57.1](https://github.com/mortennordbye/headroom/compare/v3.57.0...v3.57.1) (2026-12-16)
 
 
