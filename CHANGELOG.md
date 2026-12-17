@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.60.0](https://github.com/mortennordbye/headroom/compare/v3.59.0...v3.60.0) (2026-12-17)
+
+
+### Features
+
+* the hours card in company plans is a tool ([#648](https://github.com/mortennordbye/headroom/issues/648)) ([611910f](https://github.com/mortennordbye/headroom/commit/611910fac791d47fb7f52da9094e0de7c38b5298))
+
 ## [3.59.0](https://github.com/mortennordbye/headroom/compare/v3.58.0...v3.59.0) (2026-12-17)
 
 
