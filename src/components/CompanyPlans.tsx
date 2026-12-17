@@ -3,7 +3,7 @@ import { Coins, CopyPlus, GitBranch, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { MAX_PLANS, type CompaniesState } from '../lib/companies';
 import { addPlanFromNow, dividendYears, planState, removePlan, renamePlan, setPlanState, structureFigures, type HoursRates, type StructureFigures } from '../lib/companyPlans';
-import { hoursIncome } from '../lib/companyHours';
+import { hoursIncomes } from '../lib/companyHours';
 import { CompanyHoursCard } from './CompanyHoursCard';
 import { ME_ID } from '../lib/companies';
 import { CompanyDividends } from './CompanyDividends';
@@ -60,12 +60,7 @@ export function CompanyPlans({ state, setState }: {
     ? t.companiesPage.you
     : structure?.companies.find((x) => x.id === id)?.name || structure?.others.find((o) => o.id === id)?.name || t.companiesPage.newCompany), [structure, t]);
   const planned = useMemo(() => (structure ? structureFigures(structure, year, rates) : null), [structure, year, rates]);
-  const hoursCards = useMemo(() => (structure
-    ? structure.companies.flatMap((co) => {
-      const x = hoursIncome(co, { ...rates, year });
-      return x ? [{ company: co, x }] : [];
-    })
-    : []), [structure, rates, year]);
+  const hoursCards = useMemo(() => (structure ? hoursIncomes(structure, { ...rates, year }) : []), [structure, rates, year]);
 
   const rows: { label: string; key: keyof StructureFigures; count?: boolean }[] = [
     { label: p.rowCompanies, key: 'companies', count: true },

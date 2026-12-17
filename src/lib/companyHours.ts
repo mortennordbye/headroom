@@ -76,15 +76,20 @@ export function workWeeksInYear(year: number): number {
   return Math.max(0, weekdaysInYear(year) - weekdayHolidays(year) - HOLIDAY_DAYS) / 5;
 }
 
+/** True when the company is an operating AS with a rate or weeks of billed hours. */
+function hasHours(c: Company): boolean {
+  return takesHours(c) && ((c.hours?.rate ?? 0) > 0 || (c.hours?.weeks ?? 0) > 0);
+}
+
 /** The figures for a company's billed hours, or null when it has no rate and no weeks. */
 export function hoursIncome(c: Company, ctx: HoursContext): HoursIncome | null {
   const h = c.hours;
-  if (!h || !takesHours(c) || !((h.rate ?? 0) > 0 || (h.weeks ?? 0) > 0)) return null;
+  if (!h || !hasHours(c)) return null;
   const rate = fin(h.rate, 0);
   const weeks = fin(h.weeks, 0);
   const hoursPerWeek = fin(h.hoursPerWeek, DEFAULT_HOURS_PER_WEEK);
-  const salaryFromSalaryPage = h.salary === undefined;
-  const salary = salaryFromSalaryPage ? fin(ctx.fallbackSalary, 0) : fin(h.salary, 0);
+  const salary = h.salary === undefined ? fin(ctx.fallbackSalary, 0) : fin(h.salary, 0);
+  const salaryFromSalaryPage = h.salary === undefined && salary > 0;
   const pensionPct = fin(h.pensionPct, DEFAULT_OWNER_PENSION_PCT);
 
   const hours = weeks * hoursPerWeek;
@@ -129,15 +134,37 @@ export interface HoursTotals {
   resultAfterTax: number;
 }
 
-/** The sums over every company with billed hours. */
+/**
+ * Every company with billed hours and its figures. The salary page's gross is
+ * one salary: only the first such company uses it for a blank salary; a later
+ * one with a blank salary pays 0.
+ */
+export function hoursIncomes(state: CompaniesState, ctx: HoursContext): { company: Company; x: HoursIncome }[] {
+  const out: { company: Company; x: HoursIncome }[] = [];
+  for (const c of state.companies) {
+    const x = hoursIncome(c, out.length === 0 ? ctx : { ...ctx, fallbackSalary: 0 });
+    if (x) out.push({ company: c, x });
+  }
+  return out;
+}
+
+/** The id of the company whose blank salary is the salary page's gross (see hoursIncomes), or null. */
+export function fallbackSalaryCompany(state: CompaniesState): string | null {
+  return state.companies.find(hasHours)?.id ?? null;
+}
+
+/**
+ * The sums over every company with billed hours. The owner pays income tax on
+ * all the salaries together, so the tax is on their sum, not company by company.
+ */
 export function hoursTotals(state: CompaniesState, ctx: HoursContext): HoursTotals {
   const out: HoursTotals = { revenue: 0, salaryNet: 0, resultAfterTax: 0 };
-  for (const c of state.companies) {
-    const x = hoursIncome(c, ctx);
-    if (!x) continue;
+  let salary = 0;
+  for (const { x } of hoursIncomes(state, ctx)) {
     out.revenue += x.revenue;
-    out.salaryNet += x.salaryNet;
+    salary += x.salary;
     out.resultAfterTax += x.resultAfterTax;
   }
+  out.salaryNet = salary > 0 ? salary - calcNorwegianTax(salary, 0, ctx.year).totalTax : 0;
   return out;
 }

@@ -10,7 +10,7 @@ import {
   setOwnership, removeOwnership, updateCompany, removeBox, withCompaniesSummary,
   type CompaniesState, type Company, type CompanyForm, type CompanyHours, type CompanyRole,
 } from '../src/lib/companies';
-import { hoursIncome, takesHours } from '../src/lib/companyHours';
+import { hoursIncomes, takesHours } from '../src/lib/companyHours';
 import { AGA_DEFAULT_PCT, FERIEPENGER_DEFAULT_PCT } from '../src/lib/employerCost';
 import { osloMonthKey } from '../src/lib/date';
 import { grossAnnualIncome } from './derive';
@@ -247,11 +247,9 @@ export function companyPlansView(blob: ExportPayload, year: number) {
     hoursRevenue: Math.round(f.hoursRevenue), hoursSalaryNet: Math.round(f.hoursSalaryNet), hoursResultAfterTax: Math.round(f.hoursResultAfterTax),
   });
   const round1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
-  const hoursOf = (s: CompaniesState) => s.companies.flatMap((c) => {
-    const x = hoursIncome(c, { ...rates, year });
-    if (!x) return [];
+  const hoursOf = (s: CompaniesState) => hoursIncomes(s, { ...rates, year }).map(({ company: c, x }) => {
     const k = (v: number) => Math.round(v);
-    return [{
+    return {
       companyId: c.id, name: c.name,
       rate: x.rate, weeks: x.weeks, hoursPerWeek: x.hoursPerWeek, hours: k(x.hours), revenue: k(x.revenue),
       salary: k(x.salary), salaryFromSalaryPage: x.salaryFromSalaryPage, pensionPct: x.pensionPct,
@@ -260,7 +258,7 @@ export function companyPlansView(blob: ExportPayload, year: number) {
       salaryTax: k(x.salaryTax), salaryNet: k(x.salaryNet),
       weeksInYear: round1(x.weeksInYear), breakEvenWeeks: round1(x.breakEvenWeeks), breakEvenHours: x.breakEvenHours === null ? null : k(x.breakEvenHours),
       profitWeeks: round1(x.profitWeeks), idleWeeks: round1(x.idleWeeks),
-    }];
+    };
   });
   return {
     year,

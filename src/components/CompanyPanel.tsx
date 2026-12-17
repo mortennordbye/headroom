@@ -6,7 +6,7 @@ import {
   COMPANY_FORMS, COMPANY_ROLES,
   type CompaniesState, type Company, type CompanyForm, type CompanyHours, type CompanyRole, type DirectHolding,
 } from '../lib/companies';
-import { DEFAULT_HOURS_PER_WEEK, DEFAULT_OWNER_PENSION_PCT, takesHours } from '../lib/companyHours';
+import { DEFAULT_HOURS_PER_WEEK, DEFAULT_OWNER_PENSION_PCT, fallbackSalaryCompany, takesHours } from '../lib/companyHours';
 import { fetchBrreg } from '../lib/companyAccounts';
 import { isValidOrgnr } from '../lib/validators';
 import { intlLocale } from '../i18n/locale';
@@ -76,6 +76,9 @@ export function CompanyPanel({ state, setState, company, holding, nameOf, inPlan
     ? <Badge>{c.fromBrreg.replace('{year}', String(company.accountsYear))}</Badge>
     : undefined;
   const muted = { color: 'var(--text-3)' };
+  // The salary page's gross is the blank salary of one company only (the first with billed hours).
+  const fallbackOwner = fallbackSalaryCompany(state);
+  const usesSalaryPage = fallbackOwner === null || fallbackOwner === id;
 
   return (
     <div className="space-y-5">
@@ -245,9 +248,9 @@ export function CompanyPanel({ state, setState, company, holding, nameOf, inPlan
               onCommit={(v) => setHours('pensionPct', Math.max(0, v))} onBlank={() => setHours('pensionPct', undefined)} />
           </div>
           <div>
-            <NumberRow label={c.hoursSalary} suffix={c.hoursSalarySuffix} value={company.hours?.salary ?? null} placeholder={String(Math.round(grossAnnualIncome))}
+            <NumberRow label={c.hoursSalary} suffix={c.hoursSalarySuffix} value={company.hours?.salary ?? null} placeholder={String(usesSalaryPage ? Math.round(grossAnnualIncome) : 0)}
               onCommit={(v) => setHours('salary', Math.max(0, v))} onBlank={() => setHours('salary', undefined)} />
-            <p className="mt-1 text-[12px]" style={muted}>{c.hoursSalaryHint}</p>
+            <p className="mt-1 text-[12px]" style={muted}>{usesSalaryPage ? c.hoursSalaryHint : c.hoursSalaryHintOther}</p>
           </div>
         </div>
       )}

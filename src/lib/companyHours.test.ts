@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hoursIncome, hoursTotals, workWeeksInYear, type HoursContext } from './companyHours';
+import { fallbackSalaryCompany, hoursIncome, hoursIncomes, hoursTotals, workWeeksInYear, type HoursContext } from './companyHours';
 import { calcEmployerCost } from './employerCost';
 import { calcNorwegianTax } from './norwegianTax';
 import type { CompaniesState, Company } from './companies';
@@ -87,5 +87,28 @@ describe('hoursTotals', () => {
     expect(t.revenue).toBe(x.revenue + y.revenue);
     expect(t.salaryNet).toBeCloseTo(x.salaryNet, 6);
     expect(t.resultAfterTax).toBeCloseTo(x.resultAfterTax + y.resultAfterTax, 6);
+  });
+
+  it('taxes the salaries from several companies together', () => {
+    const a = drift({ rate: 1000, weeks: 40, salary: 600_000 });
+    const b = { ...drift({ rate: 1000, weeks: 40, salary: 600_000 }), id: 'e' };
+    const t = hoursTotals({ companies: [a, b], others: [], links: [] }, ctx);
+    expect(t.salaryNet).toBeCloseTo(1_200_000 - calcNorwegianTax(1_200_000, 0, 2027).totalTax, 6);
+    expect(t.salaryNet).toBeLessThan(2 * hoursIncome(a, ctx)!.salaryNet);
+  });
+});
+
+describe('hoursIncomes', () => {
+  it('gives the salary page\'s gross to the first company with billed hours only', () => {
+    const idle = { ...drift({ salary: 1 }), id: 'i' };
+    const a = { ...drift({ rate: 1000, weeks: 40 }), id: 'a' };
+    const b = { ...drift({ rate: 1000, weeks: 20 }), id: 'b' };
+    const s: CompaniesState = { companies: [idle, a, b], others: [], links: [] };
+    expect(fallbackSalaryCompany(s)).toBe('a');
+    const [x, y] = hoursIncomes(s, ctx);
+    expect(x.company.id).toBe('a');
+    expect(x.x).toMatchObject({ salary: 700_000, salaryFromSalaryPage: true });
+    expect(y.x).toMatchObject({ salary: 0, salaryFromSalaryPage: false });
+    expect(hoursTotals(s, ctx).salaryNet).toBeCloseTo(700_000 - calcNorwegianTax(700_000, 0, 2027).totalTax, 6);
   });
 });
