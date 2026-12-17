@@ -198,6 +198,7 @@ describe('a month whose a-melding is not due yet', () => {
     const plan = planSkatteetatenImport(exp, {}, null);
     expect(plan.months.map((m) => m.month)).toEqual(['2026-11']);
     expect(applySkatteetatenPayslips({}, plan, monthTotals(exp))['2026-12']).toBeUndefined();
+    expect(plan.data.lastMonth).toBe('2026-11'); // the open month never reads as reported
   });
 
   it('is open until the 7th of the next month', () => {

@@ -64,7 +64,7 @@ export interface TaxSettlement {
 /** Persisted: what the last Skatteetaten import brought besides payslips. */
 export interface SkatteetatenData {
   importedAt: string;       // 'YYYY-MM-DD'
-  lastMonth: string | null; // the newest a-melding month in the import
+  lastMonth: string | null; // the newest a-melding month in the import that is due (see aMeldingOpen)
   settlements: TaxSettlement[];
   prognosis: TaxPrognosis | null;
 }
@@ -272,10 +272,11 @@ export function planSkatteetatenImport(
   taxCard: TaxCard | null,
 ): SkatteetatenImportPlan {
   const totals = monthTotals(exp);
+  const due = totals.filter((t) => !aMeldingOpen(t.month, exp.fetchedAt));
   // A month Headroom does not have, with no pay (only trekk or a correction),
   // would become a zero or negative payslip: it is left out. So is a month
   // whose a-melding is not due yet: it may hold only part of its pay so far.
-  const months: MonthChange[] = totals.filter((t) => !aMeldingOpen(t.month, exp.fetchedAt) && (payslips[t.month] || t.gross > 0)).map((t) => {
+  const months: MonthChange[] = due.filter((t) => payslips[t.month] || t.gross > 0).map((t) => {
     const cur = payslips[t.month];
     if (!cur) {
       const after = { gross: t.gross, tax: t.tax, net: round2(t.cash - t.tax) };
@@ -291,7 +292,8 @@ export function planSkatteetatenImport(
     taxCard: exp.taxCard && !sameCard(taxCard, exp.taxCard) ? { before: taxCard, after: exp.taxCard } : null,
     data: {
       importedAt: exp.fetchedAt,
-      lastMonth: totals.length ? totals[totals.length - 1].month : null,
+      // The newest month that is due, so an open one never reads as reported.
+      lastMonth: due.length ? due[due.length - 1].month : null,
       settlements: settlementsFrom(exp),
       prognosis: exp.prognosis,
     },
