@@ -54,7 +54,23 @@ export interface Company {
   shielding?: number;
   /** What the company costs to run each year (accountant, auditor, fees), kr. */
   yearlyCost?: number;
+  /** Income from billed hours (Planer, an operating AS). Not for an ENK. */
+  hours?: CompanyHours;
   pos?: BoardPos;
+}
+
+/** Billed hours in a company: what it sells and what it pays its owner. Every field is optional. */
+export interface CompanyHours {
+  /** Hourly rate billed, kr. */
+  rate?: number;
+  /** Weeks with billed work in a year. */
+  weeks?: number;
+  /** Billed hours in a week; blank = DEFAULT_HOURS_PER_WEEK. */
+  hoursPerWeek?: number;
+  /** The owner's gross salary from the company, kr a year; blank = the salary page's gross. */
+  salary?: number;
+  /** Employer pension on the owner's salary, %; blank = DEFAULT_OWNER_PENSION_PCT. */
+  pensionPct?: number;
 }
 
 /** Another owner (a person or a company outside the user's own). Only a name. */
@@ -157,9 +173,22 @@ function sanitizeCompany(v: unknown, used: Set<string>): Company | null {
     const dividend = kr(v.dividend, 0); if (dividend !== undefined) c.dividend = dividend;
     if (typeof v.dividendMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.dividendMonth)) c.dividendMonth = v.dividendMonth;
     const shielding = kr(v.shielding, 0); if (shielding !== undefined) c.shielding = shielding;
+    const hours = sanitizeHours(v.hours); if (hours) c.hours = hours;
   }
   const p = pos(v.pos); if (p) c.pos = p;
   return c;
+}
+
+const HOURS_MAX: Record<keyof CompanyHours, number> = { rate: 100_000, weeks: 53, hoursPerWeek: 100, salary: KR_MAX, pensionPct: 30 };
+
+function sanitizeHours(v: unknown): CompanyHours | undefined {
+  if (!isObj(v)) return undefined;
+  const h: CompanyHours = {};
+  for (const k of Object.keys(HOURS_MAX) as (keyof CompanyHours)[]) {
+    const n = coerceNumber(v[k]);
+    if (n !== undefined) h[k] = Math.min(HOURS_MAX[k], Math.max(0, n));
+  }
+  return Object.keys(h).length > 0 ? h : undefined;
 }
 
 function sanitizeOther(v: unknown, used: Set<string>): OtherOwner | null {

@@ -2,7 +2,9 @@ import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } fr
 import { Coins, CopyPlus, GitBranch, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { MAX_PLANS, type CompaniesState } from '../lib/companies';
-import { addPlanFromNow, dividendYears, planState, removePlan, renamePlan, setPlanState, structureFigures, type StructureFigures } from '../lib/companyPlans';
+import { addPlanFromNow, dividendYears, planState, removePlan, renamePlan, setPlanState, structureFigures, type HoursRates, type StructureFigures } from '../lib/companyPlans';
+import { hoursIncomes } from '../lib/companyHours';
+import { CompanyHoursCard } from './CompanyHoursCard';
 import { ME_ID } from '../lib/companies';
 import { CompanyDividends } from './CompanyDividends';
 import { currentMonthKey } from '../lib/date';
@@ -18,7 +20,7 @@ export function CompanyPlans({ state, setState }: {
   state: CompaniesState;
   setState: Dispatch<SetStateAction<CompaniesState>>;
 }) {
-  const { t, formatCurrency } = useFinance();
+  const { t, formatCurrency, grossAnnualIncome, employerCostConfig } = useFinance();
   const p = t.companiesPage.plans;
   const plans = useMemo(() => state.plans ?? [], [state.plans]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -47,18 +49,27 @@ export function CompanyPlans({ state, setState }: {
   const firstPaying = years.find((y) => y > thisYear || [state, ...(plan ? [plan] : [])].some((s) => s.companies.some((c) => (c.dividend ?? 0) > 0 && c.dividendMonth?.startsWith(`${y}-`))));
   const year = pickedYear !== null && years.includes(pickedYear) ? pickedYear : firstPaying ?? thisYear;
 
-  const now = useMemo(() => structureFigures(state, year), [state, year]);
+  const rates = useMemo<HoursRates>(() => ({
+    fallbackSalary: grossAnnualIncome,
+    feriepengesatsPct: employerCostConfig.feriepengesatsPct,
+    payrollTaxPct: employerCostConfig.payrollTaxPct,
+  }), [grossAnnualIncome, employerCostConfig.feriepengesatsPct, employerCostConfig.payrollTaxPct]);
+  const now = useMemo(() => structureFigures(state, year, rates), [state, year, rates]);
   const structure = useMemo(() => (plan ? planState(plan) : null), [plan]);
   const planNameOf = useCallback((id: string) => (id === ME_ID
     ? t.companiesPage.you
     : structure?.companies.find((x) => x.id === id)?.name || structure?.others.find((o) => o.id === id)?.name || t.companiesPage.newCompany), [structure, t]);
-  const planned = useMemo(() => (structure ? structureFigures(structure, year) : null), [structure, year]);
+  const planned = useMemo(() => (structure ? structureFigures(structure, year, rates) : null), [structure, year, rates]);
+  const hoursCards = useMemo(() => (structure ? hoursIncomes(structure, { ...rates, year }) : []), [structure, rates, year]);
 
   const rows: { label: string; key: keyof StructureFigures; count?: boolean }[] = [
     { label: p.rowCompanies, key: 'companies', count: true },
     { label: p.rowValue, key: 'value' },
     { label: p.rowWealth, key: 'wealthBase' },
     { label: p.rowCost, key: 'yearlyCost' },
+    { label: p.rowHoursRevenue.replace('{year}', String(year)), key: 'hoursRevenue' },
+    { label: p.rowHoursSalaryNet.replace('{year}', String(year)), key: 'hoursSalaryNet' },
+    { label: p.rowHoursResult.replace('{year}', String(year)), key: 'hoursResultAfterTax' },
     { label: p.rowDividendNet.replace('{year}', String(year)), key: 'dividendNet' },
     { label: p.rowDividendTax.replace('{year}', String(year)), key: 'dividendTax' },
   ];
@@ -147,7 +158,16 @@ export function CompanyPlans({ state, setState }: {
             <p className="mt-3 text-[12px]" style={{ color: 'var(--text-3)' }}>{p.note}</p>
           </Card>
 
-          <CompanyStructure key={plan.id} state={structure} setState={setPlan} title={p.structureOf.replace('{plan}', plan.name || p.unnamed)} />
+          {hoursCards.map(({ company, x }) => (
+            <CompanyHoursCard
+              key={`hours-${plan.id}-${company.id}`}
+              x={x}
+              planName={plan.name || p.unnamed}
+              title={p.hours.title.replace('{plan}', plan.name || p.unnamed).replace('{company}', company.name || t.companiesPage.newCompany).replace('{year}', String(year))}
+            />
+          ))}
+
+          <CompanyStructure key={plan.id} state={structure} setState={setPlan} title={p.structureOf.replace('{plan}', plan.name || p.unnamed)} inPlan />
 
           <div>
             <SectionLabel icon={<Coins />} className="mb-3">{p.dividendsOf.replace('{plan}', plan.name || p.unnamed)}</SectionLabel>

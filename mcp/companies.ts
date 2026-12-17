@@ -8,10 +8,14 @@ import {
   EMPTY_COMPANIES, ME_ID, MAX_COMPANIES, MAX_PLANS, MAX_OTHER_OWNERS, COMPANY_FORMS, COMPANY_ROLES,
   sanitizeCompanies, summarizeCompanies, directHoldings, ownersOf, ownedPct, overOwned, possibleOwners,
   setOwnership, removeOwnership, updateCompany, removeBox, withCompaniesSummary,
-  type CompaniesState, type Company, type CompanyForm, type CompanyRole,
+  type CompaniesState, type Company, type CompanyForm, type CompanyHours, type CompanyRole,
 } from '../src/lib/companies';
+import { hoursIncomes, takesHours } from '../src/lib/companyHours';
+import { AGA_DEFAULT_PCT, FERIEPENGER_DEFAULT_PCT } from '../src/lib/employerCost';
+import { osloMonthKey } from '../src/lib/date';
+import { grossAnnualIncome } from './derive';
 import { wealthTaxParams } from '../src/lib/norwegianTax';
-import { planState, setPlanState, addPlanFromNow, renamePlan, removePlan, structureFigures } from '../src/lib/companyPlans';
+import { planState, setPlanState, addPlanFromNow, renamePlan, removePlan, structureFigures, type HoursRates } from '../src/lib/companyPlans';
 import { dividendPlan, THREE_PCT_RULE, GROUP_OWNERSHIP_PCT } from '../src/lib/companyDividends';
 import { corporateTaxPct, personalDividendTaxPct } from '../src/lib/norwegianCalendar';
 import { isValidOrgnr } from '../src/lib/validators';
@@ -78,6 +82,7 @@ export function ownedCompaniesView(blob: ExportPayload, planId?: string) {
         equity: c.equity ?? null, annualResult: c.annualResult ?? null, accountsYear: c.accountsYear ?? null,
         taxValue: c.taxValue ?? null, value: c.value ?? null,
         dividend: c.dividend ?? null, dividendMonth: c.dividendMonth ?? null, shielding: c.shielding ?? null, yearlyCost: c.yearlyCost ?? null,
+        hours: c.hours ?? null,
         ownedBy: ownersOf(s, c.id).map((l) => ({ owner: l.owner, name: label(s, l.owner), pct: l.pct })),
         ownersOver100: over.has(c.id),
         yourDirectShare: h ? { pct: h.pct, value: Math.round(h.value), taxValue: Math.round(h.taxValue), taxValueEstimated: h.taxValueEstimated } : null,
@@ -106,6 +111,8 @@ export interface OwnedCompanyFields {
   dividendMonth?: string | null;
   shielding?: number | null;
   yearlyCost?: number | null;
+  /** Each key given changes that key of the company's hours; null clears the key. null for the whole clears them all. */
+  hours?: { [K in keyof CompanyHours]?: number | null } | null;
 }
 
 const COMPANY_KEYS = ['name', 'orgnr', 'form', 'role', 'equity', 'annualResult', 'accountsYear', 'taxValue', 'value', 'dividend', 'dividendMonth', 'shielding', 'yearlyCost'] as const;
@@ -114,7 +121,7 @@ export function upsertOwnedCompany(
   blob: ExportPayload,
   args: { id: string; create: boolean; ownedByMePct?: number; planId?: string } & OwnedCompanyFields,
 ): FieldChange[] {
-  const { id, create, ownedByMePct, planId, ...fields } = args;
+  const { id, create, ownedByMePct, planId, hours, ...fields } = args;
   const s = stateOf(blob, planId);
   if (fields.orgnr != null && !isValidOrgnr(fields.orgnr.replace(/\s/g, ''))) throw new Error(`"${fields.orgnr}" is not a valid organisation number`);
   const patch: Partial<Omit<Company, 'id'>> = {};
@@ -122,6 +129,15 @@ export function upsertOwnedCompany(
     const v = fields[k];
     if (v === undefined) continue;
     (patch as Record<string, unknown>)[k] = v === null ? undefined : k === 'orgnr' ? String(v).replace(/\s/g, '') : v;
+  }
+  if (hours !== undefined) {
+    if (planId === undefined) throw new Error('hours are only for a company in a plan: give planId');
+    const current = create ? undefined : s.companies.find((c) => c.id === id);
+    const target = { form: fields.form ?? current?.form ?? 'AS', role: fields.role ?? current?.role ?? 'other' };
+    if (hours !== null && !takesHours({ id, name: '', ...target })) throw new Error('hours are only for an operating AS (form AS, role operating)');
+    const merged: Record<string, number | undefined> = { ...(current?.hours ?? {}) };
+    for (const [k, v] of Object.entries(hours ?? {})) merged[k] = v ?? undefined;
+    patch.hours = hours === null ? undefined : merged;
   }
   if (create) {
     if (!fields.name) throw new Error('name is required to create a company');
@@ -134,7 +150,7 @@ export function upsertOwnedCompany(
   }
   const current = s.companies.find((c) => c.id === id);
   if (!current) throw new Error(`no company with id "${id}"`);
-  if (Object.keys(patch).length === 0 && !COMPANY_KEYS.some((k) => fields[k] === null) && ownedByMePct === undefined) {
+  if (Object.keys(patch).length === 0 && !COMPANY_KEYS.some((k) => fields[k] === null) && hours === undefined && ownedByMePct === undefined) {
     throw new Error('no company fields provided');
   }
   let next = updateCompany(s, id, patch);
@@ -143,6 +159,7 @@ export function upsertOwnedCompany(
   const changes = COMPANY_KEYS
     .filter((k) => current[k] !== after[k])
     .map((k) => diff(`companies.companies[${id}].${k}`, current[k], after[k]));
+  if (JSON.stringify(current.hours) !== JSON.stringify(after.hours)) changes.push(diff(`companies.companies[${id}].hours`, current.hours, after.hours));
   if (ownedByMePct !== undefined) {
     const was = ownersOf(s, id).find((l) => l.owner === ME_ID)?.pct;
     const now = ownersOf(next, id).find((l) => l.owner === ME_ID)?.pct;
@@ -211,21 +228,47 @@ export function removeCompanyOwnership(blob: ExportPayload, args: { owner: strin
   return commit(blob, removeOwnership(s, args.owner, args.company), [diff(`companies.links[${args.owner}>${args.company}].pct`, existing.pct, undefined)], args.planId);
 }
 
-/** What get_companies view plans returns: each plan with its figures beside today's, for `year`'s dividends. */
+/** The salary and rates billed hours use: the salary page's gross and the employer-cost settings, as Planer does. */
+function hoursRates(blob: ExportPayload): HoursRates {
+  return {
+    fallbackSalary: grossAnnualIncome(blob, osloMonthKey()),
+    feriepengesatsPct: blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT,
+    payrollTaxPct: blob.employerCostConfig?.payrollTaxPct ?? AGA_DEFAULT_PCT,
+  };
+}
+
+/** What get_companies view plans returns: each plan with its figures beside today's, for `year`'s dividends and billed hours. */
 export function companyPlansView(blob: ExportPayload, year: number) {
   const all = stateOf(blob);
+  const rates = hoursRates(blob);
   const r = (f: ReturnType<typeof structureFigures>) => ({
     companies: f.companies, value: Math.round(f.value), wealthBase: Math.round(f.wealthBase), yearlyCost: Math.round(f.yearlyCost),
     dividendNet: Math.round(f.dividendNet), dividendTax: Math.round(f.dividendTax),
+    hoursRevenue: Math.round(f.hoursRevenue), hoursSalaryNet: Math.round(f.hoursSalaryNet), hoursResultAfterTax: Math.round(f.hoursResultAfterTax),
+  });
+  const round1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+  const hoursOf = (s: CompaniesState) => hoursIncomes(s, { ...rates, year }).map(({ company: c, x }) => {
+    const k = (v: number) => Math.round(v);
+    return {
+      companyId: c.id, name: c.name,
+      rate: x.rate, weeks: x.weeks, hoursPerWeek: x.hoursPerWeek, hours: k(x.hours), revenue: k(x.revenue),
+      salary: k(x.salary), salaryFromSalaryPage: x.salaryFromSalaryPage, pensionPct: x.pensionPct,
+      salaryExtras: k(x.salaryExtras), runningCost: k(x.runningCost), resultBeforeTax: k(x.resultBeforeTax),
+      corporateTaxPct: x.corporateTaxPct, corporateTax: k(x.corporateTax), resultAfterTax: k(x.resultAfterTax),
+      salaryTax: k(x.salaryTax), salaryNet: k(x.salaryNet),
+      weeksInYear: round1(x.weeksInYear), breakEvenWeeks: round1(x.breakEvenWeeks), breakEvenHours: x.breakEvenHours === null ? null : k(x.breakEvenHours),
+      profitWeeks: round1(x.profitWeeks), idleWeeks: round1(x.idleWeeks),
+    };
   });
   return {
     year,
     note: 'Plans change nothing in net worth; only today\'s structure counts. Read a plan\'s structure with get_companies view structure { planId }.',
-    now: r(structureFigures(all, year)),
+    now: r(structureFigures(all, year, rates)),
     plans: (all.plans ?? []).map((p) => ({
       id: p.id, name: p.name,
       companies: p.companies.map((c) => ({ id: c.id, name: c.name, form: c.form, role: c.role })),
-      figures: r(structureFigures(planState(p), year)),
+      figures: r(structureFigures(planState(p), year, rates)),
+      hours: hoursOf(planState(p)),
     })),
   };
 }

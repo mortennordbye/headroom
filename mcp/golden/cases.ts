@@ -265,6 +265,8 @@ export const CASES: GoldenCase[] = [
   c('upsert_owned_company-create', 'upsert_owned_company', { name: 'Demo Eiendom AS', form: 'AS', role: 'property', taxValue: 500000, equity: 600000, ownedByMePct: 100 }),
   c('upsert_owned_company-update', 'upsert_owned_company', { id: 'co-ops', dividend: 400000, dividendMonth: '2026-12', equity: null }),
   c('upsert_owned_company-plan', 'upsert_owned_company', { name: 'Plan Eiendom AS', role: 'property', planId: 'plan-1' }),
+  c('upsert_owned_company-hours-plan', 'upsert_owned_company', { id: 'co-ops', hours: { rate: 1200, weeks: 42, salary: 700000 }, planId: 'plan-1' }),
+  c('upsert_owned_company-hours-today', 'upsert_owned_company', { id: 'co-ops', hours: { rate: 1200 } }),
   c('upsert_owned_company-bad-orgnr', 'upsert_owned_company', { id: 'co-hold', orgnr: '123456780' }),
   c('upsert_owned_company-unknown', 'upsert_owned_company', { id: 'nope', name: 'Nobody AS' }),
   c('delete_owned_company', 'delete_owned_company', { id: 'co-enk' }),

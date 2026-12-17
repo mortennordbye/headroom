@@ -1,0 +1,14 @@
+{
+  "id": "upsert_owned_company-hours-today",
+  "tool": "upsert_owned_company",
+  "args": {
+    "id": "co-ops",
+    "hours": {
+      "rate": 1200
+    }
+  },
+  "isError": true,
+  "result": "Error: hours are only for a company in a plan: give planId",
+  "saved": {},
+  "savedOutside": {}
+}

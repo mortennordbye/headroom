@@ -20,6 +20,7 @@
         "dividendMonth": null,
         "shielding": null,
         "yearlyCost": 20000,
+        "hours": null,
         "ownedBy": [
           {
             "owner": "me",
@@ -50,6 +51,7 @@
         "dividendMonth": "2026-06",
         "shielding": 5000,
         "yearlyCost": 25000,
+        "hours": null,
         "ownedBy": [
           {
             "owner": "co-hold",
@@ -80,6 +82,7 @@
         "dividendMonth": null,
         "shielding": null,
         "yearlyCost": null,
+        "hours": null,
         "ownedBy": [
           {
             "owner": "me",

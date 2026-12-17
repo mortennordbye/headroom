@@ -69,6 +69,9 @@ describe('structureFigures', () => {
       yearlyCost: 30_000,
       dividendNet: expect.closeTo(100_000 * (1 - 0.3784), 6),
       dividendTax: expect.closeTo(37_840, 6),
+      hoursRevenue: 0,
+      hoursSalaryNet: 0,
+      hoursResultAfterTax: 0,
     });
   });
 });
