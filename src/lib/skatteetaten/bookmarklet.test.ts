@@ -60,13 +60,25 @@ describe('collectSkatteetatenExport', () => {
     expect(settlementsFrom(exp)).toEqual([{ year: 2025, income: 44700.5, withheld: 6000, assessedTax: 5000 }]);
   });
 
+  it('gives the forecast the year of next year\'s card in December', async () => {
+    const card2027 = {
+      blokker: [{ blokknavn: 'skattekort', blokkdata: { inntektsaar: 2027 }, blokker: [
+        { blokknavn: 'forskudd', blokkdata: { inntektsaar: 2027, data: { trekktype: 'tabell', hovedtrekk: '8160' } } },
+      ] }],
+    };
+    const december: Record<string, unknown> = { ...answers, 'mineskatteforhold/sider/skatt?paaVegneAv=0': card2027 };
+    const exp = parseSkatteetatenExport(JSON.stringify(await collectSkatteetatenExport((p) => Promise.resolve(december[p] ?? null), '2026-12-17')));
+    expect(exp.taxCard).toEqual({ kind: 'table', table: '8160', year: 2027 });
+    expect(exp.prognosis).toEqual({ year: 2027, income: 500000, tax: 150000 });
+  });
+
   it('gives an empty but valid file when every endpoint fails', async () => {
     const exp = parseSkatteetatenExport(JSON.stringify(await collectSkatteetatenExport(() => Promise.resolve(null), '2026-12-06')));
     expect(exp).toMatchObject({ months: [], assessments: [], taxCard: null, prognosis: null });
   });
 });
 
-const MSG = { notSite: 'NOT_SITE', failed: 'FAILED', changed: 'CHANGED' };
+const MSG = { failed: 'FAILED', changed: 'CHANGED' };
 const TARGET = 'https://h.example/salary';
 const codeOf = (href: string) => {
   const prefix = 'javascript:';
@@ -109,8 +121,8 @@ describe('buildSkatteetatenBookmarklet', () => {
     expect(link.exp.months).toHaveLength(1);
     expect(link.exp.taxCard).toEqual({ kind: 'percent', pct: 33, year: 2026 });
   });
-  it('says so on another site and goes to Min side', async () => {
-    expect(await run(answers, 'www.skatteetaten.no')).toEqual({ alerts: ['NOT_SITE'], link: undefined });
+  it('on another site goes to Min side when the new tab is blocked, with no alert', async () => {
+    expect(await run(answers, 'www.skatteetaten.no')).toEqual({ alerts: [], link: undefined });
     expect(lastHref).toBe('https://skatt.skatteetaten.no/web/minside/');
   });
   it('fails (not changed) when nothing could be read', async () => {
@@ -133,14 +145,15 @@ describe('buildSkatteetatenBookmarklet', () => {
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
       1: 'b481e584ec821cde',
+      2: 'ff4662eff974fb13',
     };
     // One line per version from 1 up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: SKATTEETATEN_BOOKMARK_VERSION }, (_, i) => i + 1));
-    const href = buildSkatteetatenBookmarklet('https://h.example/salary', { notSite: 'a', failed: 'b', changed: 'c' });
+    const href = buildSkatteetatenBookmarklet('https://h.example/salary', { failed: 'b', changed: 'c' });
     expect(createHash('sha256').update(href).digest('hex').slice(0, 16)).toBe(FINGERPRINTS[SKATTEETATEN_BOOKMARK_VERSION]);
   });
   it('still compiles when a browser or sync tool joins the lines of the bookmark', () => {
-    const href = buildSkatteetatenBookmarklet('https://h.example/salary', { notSite: 'a', failed: 'b', changed: 'c' });
+    const href = buildSkatteetatenBookmarklet('https://h.example/salary', { failed: 'b', changed: 'c' });
     const code = decodeURIComponent(href.slice('javascript:'.length));
     expect(() => new Script(code.replace(/\n/g, ''))).not.toThrow();
   });

@@ -1,4 +1,4 @@
-// The «Headroom: hent skattedata» bookmark. It runs collect.js on
+// The «Headroom: Skatteetaten» bookmark. It runs collect.js on
 // skatt.skatteetaten.no with the user's own login and opens Headroom's Salary
 // page at /salary#skatteetaten-import=<base64>, with the data in the URL
 // fragment (see ../bookmarklet/frame.ts). Headroom's server never talks to
@@ -23,7 +23,7 @@ export const SKATTEETATEN_IMPORT_HASH = 'skatteetaten-import=';
  * a fingerprint of the code per version and fails when the code changes
  * without a new version.
  */
-export const SKATTEETATEN_BOOKMARK_VERSION = 1;
+export const SKATTEETATEN_BOOKMARK_VERSION = 2;
 
 /** The bookmark's `javascript:` URL. `target` is where Headroom opens, e.g. `https://headroom.example/salary`. */
 export function buildSkatteetatenBookmarklet(target: string, msg: BookmarkletMessages): string {
@@ -35,7 +35,7 @@ export function buildSkatteetatenBookmarklet(target: string, msg: BookmarkletMes
     target,
     hashKey: SKATTEETATEN_IMPORT_HASH,
     // The data is only readable from this origin (www.skatteetaten.no gets a
-    // CORS block), so from anywhere else go to Min side for a second click.
+    // CORS block), so from anywhere else open Min side for a second click.
     home: 'https://skatt.skatteetaten.no/web/minside/',
     msg,
     // Not signed in, or nothing readable: no a-melding at all is a failure, not a change.

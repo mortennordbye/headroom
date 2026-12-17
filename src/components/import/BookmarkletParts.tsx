@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { AlertTriangle, Bookmark, Upload } from 'lucide-react';
+import { AlertTriangle, Bookmark, Clock, Upload } from 'lucide-react';
 
 // Shared parts of the bookmark importers' windows (Nordnet holdings,
 // Skatteetaten). What each importer reads and reviews stays in its own modal.
@@ -103,6 +103,16 @@ export function FileDropZone({ accept, multiple, title, sub, onFiles }: {
         {sub && <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{sub}</span>}
       </button>
     </>
+  );
+}
+
+/** "Venter på dataene": the import window a bookmark opened from another site, before its data comes. */
+export function BookmarkWaitingNotice({ text }: { text: string }) {
+  return (
+    <div role="status" className="flex items-start gap-2 border bg-[var(--accent-bg)] border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-[6px] px-3 py-2.5 text-[12px] text-[var(--accent)]">
+      <Clock size={14} className="shrink-0 mt-px" aria-hidden />
+      <p className="flex-1 font-medium">{text}</p>
+    </div>
   );
 }
 

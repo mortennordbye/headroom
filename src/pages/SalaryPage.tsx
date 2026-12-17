@@ -127,14 +127,21 @@ const SalaryPage: React.FC = () => {
   // that once, drop it from the address, and open the review. `seq` changes on
   // every open, so a second link while the window is open remounts it with the
   // new data instead of keeping the old review.
-  const [skImport, setSkImport] = useState<{ seq: number; initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null } | null>(null);
-  const openSkImport = (v: { initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null } = {}) =>
+  // An empty payload: the bookmark was clicked on another site and opened
+  // Skatteetaten in a new tab; the window waits, and closes when the data
+  // opens in another Headroom tab.
+  const [skImport, setSkImport] = useState<{ seq: number; initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null; waiting?: boolean } | null>(null);
+  const openSkImport = (v: { initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null; error?: string | null; waiting?: boolean } = {}) =>
     setSkImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
   useImportHash(SKATTEETATEN_IMPORT_HASH, (encoded) => {
+    if (encoded === '') {
+      openSkImport({ waiting: true });
+      return;
+    }
     const parsed = parseSkatteetatenLink(decodeLinkPayload(encoded));
     const sk = t.salaryPage.skatteetaten;
     openSkImport(parsed === 'changed' ? { error: sk.bookmarklet.changed } : parsed === 'outdated' ? { error: sk.linkOutdated } : parsed ? { initial: parsed } : { error: sk.linkError });
-  });
+  }, () => setSkImport(prev => (prev?.waiting ? null : prev)));
   const [skNotice, setSkNotice] = useState<string | null>(null);
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
@@ -1495,6 +1502,7 @@ const SalaryPage: React.FC = () => {
             onDone={setSkNotice}
             initial={skImport.initial}
             initialError={skImport.error}
+            waiting={skImport.waiting}
           />
         </Suspense>
       )}

@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { Script } from 'node:vm';
+import { Script, runInNewContext } from 'node:vm';
 import { buildBookmarklet } from './frame';
 import { decodeLinkPayload, isOutdatedBookmark, readLinkEnvelope } from './link';
 
 const encode = (v: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(v))));
 const spec = {
   host: '/(^|\\.)example\\.no$/', src: 'demo', version: 3, fields: 'acc', body: 'const acc=[1];ok(acc.length);',
-  target: 'https://h.example/salary', hashKey: 'demo-import=', msg: { notSite: 'a', failed: 'b', changed: 'c' },
+  target: 'https://h.example/salary', hashKey: 'demo-import=', home: 'https://www.example.no/login', msg: { failed: 'b', changed: 'c' },
 };
 
 describe('buildBookmarklet', () => {
@@ -18,6 +18,39 @@ describe('buildBookmarklet', () => {
     expect(() => new Script(code)).not.toThrow();
     expect(code).toContain("{v:1,bv:3,src:'demo',acc}");
     expect(code).toContain(`"https://h.example/salary"+'#demo-import='+d`);
+  });
+
+  // Run the bookmark on a page: where the tabs go, and what it alerts.
+  const run = async (hostname: string, popups: boolean) => {
+    const opened: [string, string][] = [];
+    const alerts: string[] = [];
+    const location = { hostname, href: '' };
+    const tab: { opener?: unknown } = { opener: 'this tab' };
+    const window = { open: (u: string, name: string) => { opened.push([u, name]); return popups ? tab : null; } };
+    const code = decodeURIComponent(buildBookmarklet(spec).slice('javascript:'.length));
+    await runInNewContext(code, { location, window, alert: (m: string) => alerts.push(m), btoa });
+    return { opened, alerts, href: location.href, opener: tab.opener };
+  };
+
+  it('on another site opens the provider in a new tab and Headroom\'s waiting window here, with no alert', async () => {
+    expect(await run('news.example.com', true)).toEqual({
+      opened: [['https://www.example.no/login', '_blank']],
+      alerts: [],
+      href: 'https://h.example/salary#demo-import=',
+      opener: null,
+    });
+  });
+  it('on another site with popups blocked goes to the provider in this tab', async () => {
+    expect(await run('news.example.com', false)).toMatchObject({ alerts: [], href: 'https://www.example.no/login' });
+  });
+  it('on the provider opens Headroom with the data in a new tab, or this tab when blocked', async () => {
+    const sent = await run('www.example.no', true);
+    expect(sent.opened).toHaveLength(1);
+    expect(sent.opened[0][0]).toMatch(/^https:\/\/h\.example\/salary#demo-import=./);
+    expect(sent.opened[0][1]).toBe('_blank');
+    expect(sent.href).toBe('');
+    const blocked = await run('www.example.no', false);
+    expect(blocked.href).toBe(blocked.opened[0][0]);
   });
 });
 

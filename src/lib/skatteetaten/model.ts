@@ -1,4 +1,4 @@
-// Import from Skatteetaten: what the «Headroom: hent skattedata» bookmark sends
+// Import from Skatteetaten: what the «Headroom: Skatteetaten» bookmark sends
 // in its link, or the file the console code downloads, from
 // skatt.skatteetaten.no (see bookmarklet.ts), read, checked and
 // planned against the stored payslips and tax card. Pure and React-free so the
@@ -19,6 +19,7 @@
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import { sanitizeTaxCard, type TaxCard } from '../forskuddstrekk';
 import { readLinkEnvelope } from '../bookmarklet/link';
+import { A_MELDING_DAY } from '../reminders';
 
 export const EXPORT_FORMAT = 'headroom-skatteetaten';
 export const EXPORT_VERSION = 1;
@@ -64,7 +65,7 @@ export interface TaxSettlement {
 /** Persisted: what the last Skatteetaten import brought besides payslips. */
 export interface SkatteetatenData {
   importedAt: string;       // 'YYYY-MM-DD'
-  lastMonth: string | null; // the newest a-melding month in the import
+  lastMonth: string | null; // the newest a-melding month in the import that is due (see aMeldingOpen)
   settlements: TaxSettlement[];
   prognosis: TaxPrognosis | null;
 }
@@ -251,6 +252,18 @@ export interface SkatteetatenImportPlan {
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1;
 
+/**
+ * True while the month's a-melding is not due yet on `day`: employers must
+ * deliver it by the 5th of the next month (A_MELDING_DAY, the day the
+ * reminders start to expect it), so until then a month can hold only part of
+ * its pay, such as a late line from a former employer.
+ */
+export function aMeldingOpen(month: string, day: string): boolean {
+  const [y, m] = month.split('-').map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  return day < `${next}-${String(A_MELDING_DAY).padStart(2, '0')}`;
+}
+
 const sameCard = (a: TaxCard | null, b: TaxCard) => a != null && JSON.stringify(a) === JSON.stringify(b);
 
 /** What an import would change, for the review. Writes nothing. */
@@ -260,9 +273,11 @@ export function planSkatteetatenImport(
   taxCard: TaxCard | null,
 ): SkatteetatenImportPlan {
   const totals = monthTotals(exp);
+  const due = totals.filter((t) => !aMeldingOpen(t.month, exp.fetchedAt));
   // A month Headroom does not have, with no pay (only trekk or a correction),
-  // would become a zero or negative payslip: it is left out.
-  const months: MonthChange[] = totals.filter((t) => payslips[t.month] || t.gross > 0).map((t) => {
+  // would become a zero or negative payslip: it is left out. So is a month
+  // whose a-melding is not due yet: it may hold only part of its pay so far.
+  const months: MonthChange[] = due.filter((t) => payslips[t.month] || t.gross > 0).map((t) => {
     const cur = payslips[t.month];
     if (!cur) {
       const after = { gross: t.gross, tax: t.tax, net: round2(t.cash - t.tax) };
@@ -278,7 +293,8 @@ export function planSkatteetatenImport(
     taxCard: exp.taxCard && !sameCard(taxCard, exp.taxCard) ? { before: taxCard, after: exp.taxCard } : null,
     data: {
       importedAt: exp.fetchedAt,
-      lastMonth: totals.length ? totals[totals.length - 1].month : null,
+      // The newest month that is due, so an open one never reads as reported.
+      lastMonth: due.length ? due[due.length - 1].month : null,
       settlements: settlementsFrom(exp),
       prognosis: exp.prognosis,
     },

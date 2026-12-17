@@ -17,7 +17,7 @@ import {
 } from '../../lib/holdings/nordnetTransactions';
 import { BOOKMARK_VERSION, buildNordnetBookmarklet } from '../../lib/holdings/nordnetLink';
 import { isOutdatedBookmark } from '../../lib/bookmarklet/link';
-import { BookmarkletInstructions, BookmarkletLink, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from '../import/BookmarkletParts';
+import { BookmarkletInstructions, BookmarkletLink, BookmarkWaitingNotice, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from '../import/BookmarkletParts';
 
 type Step = 'pick' | 'fetch' | 'review';
 type Method = 'link' | 'csv';
@@ -28,18 +28,20 @@ type Method = 'link' | 'csv';
  * "Oppdater". Files are read in the browser and never uploaded.
  *
  * `initial` is an import that arrived from the bookmark (URL fragment); the
- * modal then opens on the review step.
+ * modal then opens on the review step. `waiting`: the bookmark opened the
+ * modal from another site; it opens on «Hent tallene» until the data comes.
  */
-export default function HoldingsImportModal({ onClose, initial, initialError }: {
+export default function HoldingsImportModal({ onClose, initial, initialError, waiting }: {
   onClose: () => void;
   initial?: HoldingsImport | null;
   initialError?: string | null;
+  waiting?: boolean;
 }) {
   const { t, lang, assets, pension, holdings, formatCurrencyShort, applyHoldingsImport, dataReady } = useFinance();
   const h = t.holdings;
   const m = h.modal;
 
-  const [step, setStep] = useState<Step>(initial ? 'review' : initialError ? 'fetch' : 'pick');
+  const [step, setStep] = useState<Step>(initial ? 'review' : initialError || waiting ? 'fetch' : 'pick');
   const [method, setMethod] = useState<Method>('link');
   // The import as read, and the targets the user picked in the review. The
   // review derives from these and the stored accounts, so a bookmark that opens
@@ -189,6 +191,7 @@ export default function HoldingsImportModal({ onClose, initial, initialError }: 
       {step === 'fetch' && (
         <>
           {stepLabel(2, m.fetchTitle)}
+          {waiting && <BookmarkWaitingNotice text={m.waiting} />}
           <SegmentedControl
             items={[{ value: 'link', label: m.methodLink }, { value: 'csv', label: m.methodCsv }]}
             value={method}

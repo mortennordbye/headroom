@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { MonthlyPayslip } from '../../context/FinanceContext';
 import {
-  applySkatteetatenIncomes, applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, parseSkatteetatenLink, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
+  aMeldingOpen, applySkatteetatenIncomes, applySkatteetatenPayslips, monthTotals, parseSkatteetatenExport, parseSkatteetatenLink, planSkatteetatenImport, prognosisIncomeGap, sanitizeSkatteetatenData,
   settlementResult, settlementsFrom, SkatteetatenFormatError,
 } from './model';
 
@@ -173,6 +173,39 @@ describe('a month with pay from two employers (job change)', () => {
     expect(applySkatteetatenIncomes(typed, plan)).toBe(typed);
     const none = {};
     expect(applySkatteetatenIncomes(none, plan)).toBe(none);
+  });
+});
+
+describe('a month whose a-melding is not due yet', () => {
+  // Fetched 2026-12-17: December's a-melding is due in January and so far has
+  // only a late line from the former employer, not the new employer's pay.
+  const exp = parseSkatteetatenExport(file({
+    fetchedAt: '2026-12-17',
+    months: [
+      { period: '2026-11', employer: 'Firma B', gross: 70000, withheld: 30000, base: 70000, holidayPaid: 0 },
+      { period: '2026-12', employer: 'Firma A', gross: 400, withheld: 0, base: 0, holidayPaid: 0 },
+    ],
+  }));
+
+  it('keeps a stored payslip and still updates a month that is due', () => {
+    const stored = { '2026-11': slip(69000, 30000), '2026-12': slip(70000, 15000) };
+    const plan = planSkatteetatenImport(exp, stored, null);
+    expect(plan.months.map((m) => [m.month, m.kind])).toEqual([['2026-11', 'changed']]);
+    expect(applySkatteetatenPayslips(stored, plan, monthTotals(exp))['2026-12']).toBe(stored['2026-12']);
+  });
+
+  it('leaves the month out when no payslip is stored too', () => {
+    const plan = planSkatteetatenImport(exp, {}, null);
+    expect(plan.months.map((m) => m.month)).toEqual(['2026-11']);
+    expect(applySkatteetatenPayslips({}, plan, monthTotals(exp))['2026-12']).toBeUndefined();
+    expect(plan.data.lastMonth).toBe('2026-11'); // the open month never reads as reported
+  });
+
+  it('is open until the a-melding is due, the day the reminder expects it', () => {
+    expect(aMeldingOpen('2026-12', '2026-12-17')).toBe(true);
+    expect(aMeldingOpen('2026-12', '2027-01-04')).toBe(true);
+    expect(aMeldingOpen('2026-12', '2027-01-05')).toBe(false);
+    expect(aMeldingOpen('2026-11', '2026-12-17')).toBe(false);
   });
 });
 

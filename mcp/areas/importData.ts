@@ -87,7 +87,7 @@ export const importArea: Area = {
           name: 'skatteetaten',
           object: 'skatteetaten',
           line: 'the file from Headroom\'s Skatteetaten console code («Fil» in the import window). Per month the a-melding gives gross pay and tax withheld, summed over employers. A month with a payslip gets the new gross and tax and keeps its base, holiday pay and net, '
-            + 'except in a job change month: when one employer matches the payslip\'s gross and tax, the other employers\' cash pay − tax is added to net (and an income override that was the old net moves with it). A new month gets net = cash pay − tax; a month with no pay is left out. '
+            + 'except in a job change month: when one employer matches the payslip\'s gross and tax, the other employers\' cash pay − tax is added to net (and an income override that was the old net moves with it). A new month gets net = cash pay − tax; a month with no pay is left out, and so is a month whose a-melding is not due yet (before the 5th of the next month), as it may hold only part of its pay. '
             + 'It also stores a changed tax card, the settlements per year (shown on get_history view year_review) and the forecast (get_income view summary skatteetatenPrognosis). '
             + `A file that is not a Skatteetaten export returns the error and saves nothing. At most ${MAX_SKATTEETATEN_BYTES / 1024 / 1024} MB.`,
           shape: {

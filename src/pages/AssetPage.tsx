@@ -130,13 +130,20 @@ const AssetPage: React.FC = () => {
   // read that once, drop it from the address, and open the review step.
   // `seq` changes on every open, so a second link arriving while the modal is
   // open remounts it with the new data instead of keeping the old review.
-  const [holdingsImport, setHoldingsImport] = useState<{ seq: number; initial?: HoldingsImport | null; error?: string | null } | null>(null);
-  const openHoldingsImport = (v: { initial?: HoldingsImport | null; error?: string | null } = {}) =>
+  // An empty payload: the bookmark was clicked on another site and opened
+  // Nordnet in a new tab; the modal waits, and closes when the data opens in
+  // another Headroom tab.
+  const [holdingsImport, setHoldingsImport] = useState<{ seq: number; initial?: HoldingsImport | null; error?: string | null; waiting?: boolean } | null>(null);
+  const openHoldingsImport = (v: { initial?: HoldingsImport | null; error?: string | null; waiting?: boolean } = {}) =>
     setHoldingsImport(prev => ({ seq: (prev?.seq ?? 0) + 1, ...v }));
   useImportHash(HOLDINGS_IMPORT_HASH, (encoded) => {
+    if (encoded === '') {
+      openHoldingsImport({ waiting: true });
+      return;
+    }
     const parsed = decodeNordnetLinkPayload(encoded);
     openHoldingsImport(parsed === 'changed' ? { error: t.holdings.bookmarklet.changed } : parsed ? { initial: parsed } : { error: t.holdings.modal.linkError });
-  });
+  }, () => setHoldingsImport(prev => (prev?.waiting ? null : prev)));
 
   // Time machine: when viewing a past month, render that month's snapshot (read-only).
   const hist = useBalanceHistory();
@@ -1072,6 +1079,7 @@ const AssetPage: React.FC = () => {
             onClose={() => setHoldingsImport(null)}
             initial={holdingsImport.initial}
             initialError={holdingsImport.error}
+            waiting={holdingsImport.waiting}
           />
         </Suspense>
       )}
