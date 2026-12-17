@@ -491,7 +491,7 @@ describe('Nordnet bookmark payload', () => {
     expect(csv.accounts[0].netDeposits).toBeUndefined();
   });
   it('the bookmark reads the deposits only for an aksjesparekonto and never stops on them', () => {
-    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' }).slice('javascript:'.length));
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { failed: 'b', changed: 'c' }).slice('javascript:'.length));
     expect(src).toContain("a.type!=='Aksjesparekonto'");
     expect(src).toContain('/nnxapi/authorization/v1/tokens');
     expect(src).toMatch(/catch\{return\}/);
@@ -509,7 +509,7 @@ describe('Nordnet bookmark payload', () => {
     expect(parseNordnetLinkPayload({ v: 1, src: 'nordnet', acc: [] })).toBeNull();
   });
   it('builds a javascript: URL that targets the given Headroom address', () => {
-    const url = buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'Åpne Nordnet', failed: 'Feil', changed: 'Endret' });
+    const url = buildNordnetBookmarklet('https://h.example/assets', { failed: 'Feil', changed: 'Endret' });
     expect(url).toMatch(/^javascript:\(async/);
     const src = decodeURIComponent(url.slice('javascript:'.length));
     expect(src).toContain('"https://h.example/assets"');
@@ -546,7 +546,7 @@ describe('a Nordnet change fails loudly', () => {
       const body = answers[u.replace('/api/2/', '')];
       return Promise.resolve(body === undefined ? { status: 204, ok: true } : { status: 200, ok: true, json: () => Promise.resolve(body) });
     };
-    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'n', failed: 'f', changed: 'CHANGED' }).replace(/^javascript:/, ''));
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { failed: 'f', changed: 'CHANGED' }).replace(/^javascript:/, ''));
     await runInNewContext(src, { location, fetch, alert: (m: string) => alerts.push(m), window: { open: () => null }, btoa });
     return { alerts, href: location.href };
   };
@@ -575,7 +575,7 @@ describe('a Nordnet change fails loudly', () => {
     expect(decodeNordnetLinkPayload(r.href.split('#holdings-import=')[1])).toBeNull(); // Headroom shows the link error
   });
   it('sends its version, and an old bookmark reads as version 0', () => {
-    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' }).slice('javascript:'.length));
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { failed: 'b', changed: 'c' }).slice('javascript:'.length));
     expect(src).toContain(`bv:${BOOKMARK_VERSION}`);
     const acc = [{ id: '1', type: 'Aksjesparekonto', pos: [{ n: 'F', g: 'FND', v: 10, k: 5 }] }];
     expect((parseNordnetLinkPayload({ v: 1, bv: BOOKMARK_VERSION, src: 'nordnet', acc }) as HoldingsImport).bookmarkVersion).toBe(BOOKMARK_VERSION);
@@ -588,10 +588,11 @@ describe('a Nordnet change fails loudly', () => {
   it('has a new version for every change to the bookmark code', () => {
     const FINGERPRINTS: Record<number, string> = {
       2: 'a4214b9bba7c46ab',
+      3: '71b09bbc6dac6cd3',
     };
     // One line per version from 2 (the first with a number) up to the current one.
     expect(Object.keys(FINGERPRINTS).map(Number)).toEqual(Array.from({ length: BOOKMARK_VERSION - 1 }, (_, i) => i + 2));
-    const src = buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' });
+    const src = buildNordnetBookmarklet('https://h.example/assets', { failed: 'b', changed: 'c' });
     expect(createHash('sha256').update(src).digest('hex').slice(0, 16)).toBe(FINGERPRINTS[BOOKMARK_VERSION]);
   });
   // Browsers take far longer javascript: bookmarks; this only catches runaway growth.
@@ -704,8 +705,8 @@ describe('duplicate CSV files', () => {
 
 describe('bookmark popup fallback', () => {
   it('opens in the same tab when the popup is blocked', () => {
-    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { notNordnet: 'a', failed: 'b', changed: 'c' }).slice('javascript:'.length));
-    expect(src).toContain("if(!window.open(u,'_blank'))location.href=u");
+    const src = decodeURIComponent(buildNordnetBookmarklet('https://h.example/assets', { failed: 'b', changed: 'c' }).slice('javascript:'.length));
+    expect(src).toContain("if(!window.open(u,'headroom-nordnet'))location.href=u");
   });
 });
 

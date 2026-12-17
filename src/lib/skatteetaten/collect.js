@@ -1,5 +1,5 @@
 /*
- * The «Headroom: hent skattedata» code. It runs on skatt.skatteetaten.no in
+ * The «Headroom: Skatteetaten» code. It runs on skatt.skatteetaten.no in
  * the user's own signed-in browser and calls the JSON endpoints the Min skatt
  * pages use. The bookmark sends the result to Headroom in the link; the console
  * code (the «Fil» tab) downloads it as one small file. Format: model.ts.
@@ -100,10 +100,12 @@ async function collectSkatteetatenExport(get, today, ok = () => {}) {
 
   /* Skatteetaten's forecast behind the card. */
   let prognosis = null;
-  /* The year sits under «features» (seen 2026-12, spelt «inntekstaar»). */
+  /* The year sits under «features» (seen 2026-12, spelt «inntekstaar»). It
+     stays at this year after next year's card is out in December, while the
+     forecast is already next year's: then the card's year is the right one. */
   const config = obj(obj(await get('skattekort/config')).features);
   const beregnet = obj(obj(obj(await get('skattekort/visningsdata/v2')).visningsdata).beregnetSkatt);
-  const pYear = num(config.inntekstaar != null ? config.inntekstaar : config.inntektsaar);
+  const pYear = Math.max(num(config.inntekstaar != null ? config.inntekstaar : config.inntektsaar), taxCard ? taxCard.year : 0);
   if (pYear && beregnet.totaltBeregnet) {
     prognosis = { year: pYear, income: num(obj(beregnet.trygdeavgiftAvLoennsinntekt).grunnlag), tax: num(obj(beregnet.totaltBeregnet).beloep) };
   }

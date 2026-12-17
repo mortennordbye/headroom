@@ -1,4 +1,4 @@
-// One-click Nordnet import ("Send til Headroom" bookmark).
+// One-click Nordnet import («Headroom: Nordnet» bookmark).
 //
 // The bookmark runs on nordnet.no with the user's own login. It reads the same
 // JSON the Nordnet site itself uses (/api/2/accounts, …/positions, …/info: read
@@ -15,7 +15,7 @@
 //
 // This is not a public Nordnet API, so it can change without notice; the CSV
 // import is the fallback.
-import { buildBookmarklet } from '../bookmarklet/frame';
+import { buildBookmarklet, type BookmarkletMessages } from '../bookmarklet/frame';
 import { decodeLinkPayload, readLinkEnvelope } from '../bookmarklet/link';
 import { defaultTarget, MAX_ACCOUNTS, MAX_HOLDINGS, sanitizeHoldingsAccount, type Holding, type HoldingKind, type HoldingsAccount, type HoldingsImport } from './model';
 
@@ -26,15 +26,8 @@ export const HOLDINGS_IMPORT_HASH = 'holdings-import=';
  * bookmark asks the user to make a new one. A test holds a fingerprint of the
  * code per version and fails when the code changes without a new version.
  */
-export const BOOKMARK_VERSION = 2;
+export const BOOKMARK_VERSION = 3;
 
-/** Messages the bookmark shows on nordnet.no (alert boxes). */
-export interface BookmarkletMessages {
-  notNordnet: string;
-  failed: string;
-  /** Nordnet's JSON no longer has the shape the bookmark reads. */
-  changed: string;
-}
 
 /**
  * The bookmark's `javascript:` URL. `target` is where Headroom opens, e.g.
@@ -49,7 +42,8 @@ export function buildNordnetBookmarklet(target: string, msg: BookmarkletMessages
     fields: 'acc',
     target,
     hashKey: HOLDINGS_IMPORT_HASH,
-    msg: { notSite: msg.notNordnet, failed: msg.failed, changed: msg.changed },
+    home: 'https://www.nordnet.no/login',
+    msg,
     body:
     `const H={'client-id':'NEXT',accept:'application/json'};` +
     `const g=async u=>{const r=await fetch('/api/2/'+u,{headers:H,credentials:'include'});if(r.status===204)return[];if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};` +

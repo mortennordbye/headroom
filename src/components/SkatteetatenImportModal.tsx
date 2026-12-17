@@ -5,7 +5,7 @@ import { intlLocale } from '../i18n/locale';
 import { ModalShell } from './ui/ModalShell';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
-import { BookmarkletInstructions, BookmarkletLink, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from './import/BookmarkletParts';
+import { BookmarkletInstructions, BookmarkletLink, BookmarkWaitingNotice, FileDropZone, ImportStepLabel, OutdatedBookmarkNotice } from './import/BookmarkletParts';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import { isOutdatedBookmark } from '../lib/bookmarklet/link';
 import { bookmarkletSource, buildSkatteetatenBookmarklet, SKATTEETATEN_BOOKMARK_VERSION } from '../lib/skatteetaten/bookmarklet';
@@ -26,12 +26,15 @@ type Method = 'link' | 'file';
  *
  * `initial` is an import that arrived from the bookmark (URL fragment); the
  * window then opens on the review. `initialError` opens step 1 with the error.
+ * `waiting`: the bookmark opened the window from another site, and the data
+ * comes when the user clicks it again on Skatteetaten.
  */
-export default function SkatteetatenImportModal({ onClose, onDone, initial, initialError }: {
+export default function SkatteetatenImportModal({ onClose, onDone, initial, initialError, waiting }: {
   onClose: () => void;
   onDone: (message: string) => void;
   initial?: { exp: SkatteetatenExport; bookmarkVersion: number } | null;
   initialError?: string | null;
+  waiting?: boolean;
 }) {
   const { t, lang, payslips, storedMonthlyIncomes, taxCard, formatCurrencyShort, applySkatteetatenImport, dataReady } = useFinance();
   const m = t.salaryPage.skatteetaten;
@@ -158,6 +161,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
       {step === 'fetch' && (
         <>
           <ImportStepLabel>{m.step1}</ImportStepLabel>
+          {waiting && <BookmarkWaitingNotice text={m.waiting} />}
           <SegmentedControl
             items={[{ value: 'link', label: m.methodLink }, { value: 'file', label: m.methodFile }]}
             value={method}
