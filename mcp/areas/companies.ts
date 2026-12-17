@@ -37,6 +37,14 @@ const companyFields = {
   shielding: z.number().min(0).nullable().optional().describe('The user\'s skjermingsfradrag on their own shares in this company for the dividend\'s year, kr.'),
   ownedByMePct: pct.optional().describe('The user\'s own share, %. Other owners: edit_companies action set_ownership.'),
   yearlyCost: z.number().min(0).nullable().optional().describe('What the company costs to run each year (accountant, auditor, fees), kr.'),
+  hours: z.strictObject({
+    rate: z.number().min(0).max(100_000).nullable().optional().describe('Hourly rate billed, kr.'),
+    weeks: z.number().min(0).max(53).nullable().optional().describe('Weeks with billed work in a year.'),
+    hoursPerWeek: z.number().min(0).max(100).nullable().optional().describe('Billed hours a week; unset = 37.5.'),
+    salary: z.number().min(0).nullable().optional().describe('The owner\'s gross salary from the company, kr a year; unset = the salary page\'s gross.'),
+    pensionPct: z.number().min(0).max(30).nullable().optional().describe('Employer pension on the owner\'s salary, %; unset = 2 (the OTP minimum).'),
+  }).nullable().optional()
+    .describe('Income from billed hours: only in a plan (planId) and only on an operating AS (form AS, role operating). Each key given changes that key, null clears it; hours null clears all. Figures in get_companies view plans.'),
   planId,
 };
 
@@ -76,8 +84,10 @@ export const companiesArea: Area = {
         view({
           name: 'plans',
           line: 'the plans (Formue → Selskaper → Planer): copies of the company structure to change and compare with today. Each plan with its companies and figures beside today\'s: '
-            + 'number of companies, the user\'s direct share value, the wealth-tax base, yearly running costs, and the planned dividends in `year` (net to the user and all tax). '
-            + 'Change a plan with edit_companies and its planId.',
+            + 'number of companies, the user\'s direct share value, the wealth-tax base, yearly running costs, the planned dividends in `year` (net to the user and all tax), '
+            + 'and billed hours (revenue, the owner\'s salary after tax, result after tax). hours: each operating AS with billed hours, step by step for a full `year`: '
+            + 'revenue, the salary cost, corporate tax, the salary after income tax (no other deductions), and the weeks: weeksInYear (after 5 weeks holiday and public holidays), '
+            + 'breakEvenWeeks (pay the salary and running cost), profitWeeks, idleWeeks. Change a plan with edit_companies and its planId.',
           args: { year },
           run: async ({ year: y }) => jsonResult(companyPlansView((await getData()).blob, y ?? new Date().getFullYear())),
           example: {},

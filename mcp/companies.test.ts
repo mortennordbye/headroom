@@ -129,8 +129,37 @@ describe('company plans (MCP)', () => {
     const v = companyPlansView(blob, 2030);
     expect(v.now.companies).toBe(2);
     expect(v.plans).toEqual([{ id: 'p', name: 'Uten holding', companies: [{ id: 'd', name: 'Drift AS', form: 'AS', role: 'operating' }],
-      figures: { companies: 1, value: 500_000, wealthBase: 400_000, yearlyCost: 15_000, dividendNet: 0, dividendTax: 0 } }]);
+      figures: { companies: 1, value: 500_000, wealthBase: 400_000, yearlyCost: 15_000, dividendNet: 0, dividendTax: 0, hoursRevenue: 0, hoursSalaryNet: 0, hoursResultAfterTax: 0 },
+      hours: [] }]);
     expect(ownedCompaniesView(blob, 'p').companies.map((c) => c.id)).toEqual(['d']);
+  });
+
+  it('sets billed hours key by key in a plan, and shows them in view plans', () => {
+    const blob = withStructure();
+    upsertCompanyPlan(blob, { id: 'p', create: true, name: 'A' });
+    upsertOwnedCompany(blob, { id: 'd', create: false, hours: { rate: 1000, weeks: 40, salary: 600_000 }, planId: 'p' });
+    const changes = upsertOwnedCompany(blob, { id: 'd', create: false, hours: { weeks: 30, salary: null }, planId: 'p' });
+    expect(changes.map((c) => c.field)).toEqual(['companies.plans[p].companies[d].hours']);
+    const plan = blob.companies?.plans?.[0];
+    expect(plan?.companies.find((c) => c.id === 'd')?.hours).toEqual({ rate: 1000, weeks: 30 });
+    expect(blob.companies?.companies.find((c) => c.id === 'd')?.hours).toBeUndefined();
+
+    const v = companyPlansView(blob, 2027).plans[0];
+    expect(v.hours).toHaveLength(1);
+    expect(v.hours[0]).toMatchObject({ companyId: 'd', rate: 1000, weeks: 30, hours: 1125, revenue: 1_125_000, salaryFromSalaryPage: true, weeksInYear: 46, idleWeeks: 16 });
+    expect(v.figures.hoursRevenue).toBe(1_125_000);
+    expect(ownedCompaniesView(blob, 'p').companies.find((c) => c.id === 'd')?.hours).toEqual({ rate: 1000, weeks: 30 });
+
+    upsertOwnedCompany(blob, { id: 'd', create: false, hours: null, planId: 'p' });
+    expect(blob.companies?.plans?.[0].companies.find((c) => c.id === 'd')?.hours).toBeUndefined();
+  });
+
+  it('refuses billed hours outside a plan and outside an operating AS', () => {
+    const blob = withStructure();
+    upsertCompanyPlan(blob, { id: 'p', create: true, name: 'A' });
+    expect(() => upsertOwnedCompany(blob, { id: 'd', create: false, hours: { rate: 1000 } })).toThrow(/planId/);
+    expect(() => upsertOwnedCompany(blob, { id: 'h', create: false, hours: { rate: 1000 }, planId: 'p' })).toThrow(/operating AS/);
+    expect(() => upsertOwnedCompany(blob, { id: 'n', create: true, name: 'Ny AS', role: 'operating', hours: { rate: 900, weeks: 20 }, planId: 'p' })).not.toThrow();
   });
 
   it('renames and deletes a plan, and refuses an unknown plan', () => {

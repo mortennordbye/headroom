@@ -143,3 +143,42 @@ test('companies: plan a structure', async ({ page, request }) => {
   expect(JSON.stringify(saved).match(/"yearlyCost"/g)).toHaveLength(1);
   expect(JSON.stringify(saved).match(/"dividendMonth"/g)).toHaveLength(1);
 });
+
+// Formue → Selskaper → Planer: income from hours on an operating AS in a plan.
+// The fields are in the plan only; the card and the table show the figures.
+test('companies: income from hours in a plan', async ({ page, request }) => {
+  const blob = seedBlob();
+  blob.companies = {
+    companies: [{ id: 'co-a', name: 'Eksempel AS', form: 'AS', role: 'operating', equity: 100_000 }],
+    others: [],
+    links: [{ owner: 'me', company: 'co-a', pct: 100 }],
+  };
+  await putBlob(request, blob);
+
+  await page.goto('/companies');
+  // Not in today's structure.
+  await expect(page.getByRole('textbox', { name: 'Navn' })).toHaveValue('Eksempel AS');
+  await expect(page.getByLabel('Timepris')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Planer' }).click();
+  await page.getByRole('button', { name: 'Ny plan fra nå' }).click();
+  for (const [label, value] of [['Timepris', '1000'], ['Uker i oppdrag', '40'], ['Lønn til deg', '600000']]) {
+    const field = page.getByLabel(label);
+    await field.fill(value);
+    await field.blur();
+  }
+
+  // 40 weeks × 37,5 hours × 1 000 kr = 1 500 000 kr.
+  await expect(page.getByRole('row', { name: /Omsetning fra timer/ })).toContainText(/\+1\s500\s000,00\skr/);
+  await expect(page.getByText(/^Timer og uker i Plan 1 · Eksempel AS · \d{4}$/)).toBeVisible();
+  await expect(page.getByText(/^Timer i oppdrag \(40 uker × 37,5 t\)$/)).toBeVisible();
+
+  await expect.poll(async () => {
+    const { blob: saved } = await getBlob(request);
+    return saved.companies;
+  }).toMatchObject({ plans: [{ companies: [{ id: 'co-a', hours: { rate: 1000, weeks: 40, salary: 600_000 } }] }] });
+  const { blob: saved } = await getBlob(request);
+  const today = (saved as unknown as { companies: { companies: object[] } }).companies.companies[0];
+  expect(today).toMatchObject({ id: 'co-a' });
+  expect(today).not.toHaveProperty('hours');
+});

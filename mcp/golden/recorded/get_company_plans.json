@@ -5,14 +5,17 @@
   "isError": false,
   "result": {
     "year": 2026,
-    "note": "Plans change nothing in net worth; only today's structure counts. Read a plan's structure with get_owned_companies { planId }.",
+    "note": "Plans change nothing in net worth; only today's structure counts. Read a plan's structure with get_companies view structure { planId }.",
     "now": {
       "companies": 3,
       "value": 2000000,
       "wealthBase": 1490000,
       "yearlyCost": 45000,
       "dividendNet": 0,
-      "dividendTax": 1386
+      "dividendTax": 1386,
+      "hoursRevenue": 0,
+      "hoursSalaryNet": 0,
+      "hoursResultAfterTax": 0
     },
     "plans": [
       {
@@ -44,8 +47,12 @@
           "wealthBase": 1464000,
           "yearlyCost": 35000,
           "dividendNet": 0,
-          "dividendTax": 1386
-        }
+          "dividendTax": 1386,
+          "hoursRevenue": 0,
+          "hoursSalaryNet": 0,
+          "hoursResultAfterTax": 0
+        },
+        "hours": []
       }
     ]
   },

@@ -276,6 +276,22 @@ describe('withCompaniesSummary', () => {
   });
 });
 
+describe('sanitizeCompanies hours', () => {
+  it('keeps billed hours on an AS, clamps them and drops them on an ENK', () => {
+    const s = sanitizeCompanies({
+      companies: [
+        { id: 'a', name: 'A', form: 'AS', role: 'operating', hours: { rate: 1000, weeks: 99, hoursPerWeek: -5, salary: '500000', pensionPct: 50, junk: 1 } },
+        { id: 'e', name: 'E', form: 'ENK', role: 'operating', hours: { rate: 1000, weeks: 40 } },
+        { id: 'b', name: 'B', form: 'AS', role: 'operating', hours: { rate: 'x' } },
+      ],
+      others: [], links: [],
+    });
+    expect(s.companies[0].hours).toEqual({ rate: 1000, weeks: 53, hoursPerWeek: 0, salary: 500_000, pensionPct: 30 });
+    expect(s.companies[1].hours).toBeUndefined();
+    expect(s.companies[2].hours).toBeUndefined();
+  });
+});
+
 describe('sanitizeCompanies dividend fields', () => {
   it('keeps a valid dividend plan and drops it on an ENK or with a bad month', () => {
     const s = sanitizeCompanies({

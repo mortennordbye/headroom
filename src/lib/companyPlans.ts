@@ -9,6 +9,8 @@ import {
 } from './companies';
 import { dividendPlan } from './companyDividends';
 import { wealthTaxParams } from './norwegianTax';
+import { hoursTotals, type HoursContext } from './companyHours';
+import { AGA_DEFAULT_PCT, FERIEPENGER_DEFAULT_PCT } from './employerCost';
 
 /** A plan's structure in the shape the editors and calculations take. */
 export function planState(plan: CompanyPlan): CompaniesState {
@@ -50,11 +52,20 @@ export interface StructureFigures {
   /** The planned dividends in `year`: to the user after tax, and all tax on them, kr. */
   dividendNet: number;
   dividendTax: number;
+  /** Billed hours in operating AS (companyHours.ts): revenue, the owner's salary after tax and the result after tax, kr a year. */
+  hoursRevenue: number;
+  hoursSalaryNet: number;
+  hoursResultAfterTax: number;
 }
 
-export function structureFigures(state: CompaniesState, year: number): StructureFigures {
+/** The salary and rates billed hours use; the year comes from structureFigures. */
+export type HoursRates = Omit<HoursContext, 'year'>;
+const DEFAULT_HOURS_RATES: HoursRates = { fallbackSalary: 0, feriepengesatsPct: FERIEPENGER_DEFAULT_PCT, payrollTaxPct: AGA_DEFAULT_PCT };
+
+export function structureFigures(state: CompaniesState, year: number, rates: HoursRates = DEFAULT_HOURS_RATES): StructureFigures {
   const sum = summarizeCompanies(state);
   const div = dividendPlan(state, year);
+  const hours = hoursTotals(state, { ...rates, year });
   return {
     companies: state.companies.length,
     value: sum.value,
@@ -62,6 +73,9 @@ export function structureFigures(state: CompaniesState, year: number): Structure
     yearlyCost: state.companies.reduce((s, c) => s + (c.yearlyCost ?? 0), 0),
     dividendNet: div.toMe.net,
     dividendTax: div.totalTax,
+    hoursRevenue: hours.revenue,
+    hoursSalaryNet: hours.salaryNet,
+    hoursResultAfterTax: hours.resultAfterTax,
   };
 }
 
