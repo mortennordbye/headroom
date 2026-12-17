@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 /**
  * Labelled range slider showing the live value + suffix, with an optional
@@ -24,11 +24,12 @@ export function SliderRow({
   suffix: string;
   badge?: ReactNode;
 }) {
+  const id = useId();
   return (
     <div>
       <div className="flex items-baseline justify-between mb-2 gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <label className="text-[11px] font-semibold uppercase tracking-[0.12em] min-w-0 [overflow-wrap:anywhere]" style={{ color: 'var(--text-3)' }}>{label}</label>
+          <label htmlFor={id} className="text-[11px] font-semibold uppercase tracking-[0.12em] min-w-0 [overflow-wrap:anywhere]" style={{ color: 'var(--text-3)' }}>{label}</label>
           {badge}
         </div>
         <span className="text-[18px] font-semibold tabular-nums">
@@ -37,6 +38,7 @@ export function SliderRow({
         </span>
       </div>
       <input
+        id={id}
         type="range"
         min={min}
         max={max}

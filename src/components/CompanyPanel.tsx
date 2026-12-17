@@ -1,12 +1,11 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
-import { Clock, Download, Trash2, X } from 'lucide-react';
+import { Download, Trash2, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   ME_ID, ownersOf, possibleOwners, freePct, setOwnership, removeOwnership, updateCompany, removeBox, ownedPct, formFromBrreg,
   COMPANY_FORMS, COMPANY_ROLES,
-  type CompaniesState, type Company, type CompanyForm, type CompanyHours, type CompanyRole, type DirectHolding,
+  type CompaniesState, type Company, type CompanyForm, type CompanyRole, type DirectHolding,
 } from '../lib/companies';
-import { DEFAULT_HOURS_PER_WEEK, DEFAULT_OWNER_PENSION_PCT, fallbackSalaryCompany, takesHours } from '../lib/companyHours';
 import { fetchBrreg } from '../lib/companyAccounts';
 import { isValidOrgnr } from '../lib/validators';
 import { intlLocale } from '../i18n/locale';
@@ -20,24 +19,18 @@ const FIELD_CLASS = 'w-full rounded-[8px] px-3 h-10 text-[14px] outline-none bor
 const FIELD_STYLE = { background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' };
 
 /** The selected company on Formue → Selskaper: its facts, owners and figures. */
-export function CompanyPanel({ state, setState, company, holding, nameOf, inPlan = false }: {
+export function CompanyPanel({ state, setState, company, holding, nameOf }: {
   state: CompaniesState;
   setState: Dispatch<SetStateAction<CompaniesState>>;
   company: Company;
   /** The user's direct share of this company, when there is one. */
   holding?: DirectHolding;
   nameOf: (id: string) => string;
-  /** The company is in a plan: an operating AS then takes income from hours. */
-  inPlan?: boolean;
 }) {
-  const { t, demoMode, lang, formatCurrency, grossAnnualIncome } = useFinance();
+  const { t, demoMode, lang, formatCurrency } = useFinance();
   const c = t.companiesPage;
   const id = company.id;
   const patch = (p: Partial<Omit<Company, 'id'>>) => setState((s) => updateCompany(s, id, p));
-  const setHours = (k: keyof CompanyHours, v: number | undefined) => setState((s) => {
-    const current = s.companies.find((x) => x.id === id)?.hours ?? {};
-    return updateCompany(s, id, { hours: { ...current, [k]: v } });
-  });
 
   const [orgnrDraft, setOrgnrDraft] = useState(company.orgnr ?? '');
   const [busy, setBusy] = useState(false);
@@ -76,9 +69,6 @@ export function CompanyPanel({ state, setState, company, holding, nameOf, inPlan
     ? <Badge>{c.fromBrreg.replace('{year}', String(company.accountsYear))}</Badge>
     : undefined;
   const muted = { color: 'var(--text-3)' };
-  // The salary page's gross is the blank salary of one company only (the first with billed hours).
-  const fallbackOwner = fallbackSalaryCompany(state);
-  const usesSalaryPage = fallbackOwner === null || fallbackOwner === id;
 
   return (
     <div className="space-y-5">
@@ -230,30 +220,6 @@ export function CompanyPanel({ state, setState, company, holding, nameOf, inPlan
           onBlank={() => patch({ yearlyCost: undefined })}
         />
       </div>
-
-      {inPlan && takesHours(company) && (
-        <div className="pt-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
-          <div>
-            <SectionLabel icon={<Clock />}>{c.hoursTitle}</SectionLabel>
-            <p className="mt-1 text-[12px]" style={{ color: 'var(--text-2)' }}>{c.hoursHint}</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <NumberRow label={c.hoursRate} suffix={c.hoursRateSuffix} value={company.hours?.rate ?? null}
-              onCommit={(v) => setHours('rate', Math.max(0, v))} onBlank={() => setHours('rate', undefined)} />
-            <NumberRow label={c.hoursWeeks} suffix={c.hoursWeeksSuffix} value={company.hours?.weeks ?? null}
-              onCommit={(v) => setHours('weeks', Math.max(0, v))} onBlank={() => setHours('weeks', undefined)} />
-            <NumberRow label={c.hoursPerWeek} value={company.hours?.hoursPerWeek ?? null} placeholder={DEFAULT_HOURS_PER_WEEK.toLocaleString(intlLocale(lang))}
-              onCommit={(v) => setHours('hoursPerWeek', Math.max(0, v))} onBlank={() => setHours('hoursPerWeek', undefined)} />
-            <NumberRow label={c.hoursPension} suffix="%" value={company.hours?.pensionPct ?? null} placeholder={String(DEFAULT_OWNER_PENSION_PCT)}
-              onCommit={(v) => setHours('pensionPct', Math.max(0, v))} onBlank={() => setHours('pensionPct', undefined)} />
-          </div>
-          <div>
-            <NumberRow label={c.hoursSalary} suffix={c.hoursSalarySuffix} value={company.hours?.salary ?? null} placeholder={String(usesSalaryPage ? Math.round(grossAnnualIncome) : 0)}
-              onCommit={(v) => setHours('salary', Math.max(0, v))} onBlank={() => setHours('salary', undefined)} />
-            <p className="mt-1 text-[12px]" style={muted}>{usesSalaryPage ? c.hoursSalaryHint : c.hoursSalaryHintOther}</p>
-          </div>
-        </div>
-      )}
 
       {holding && (
         <div className="flex items-center justify-between gap-3 pt-3 border-t text-[13px]" style={{ borderColor: 'var(--border)' }}>
