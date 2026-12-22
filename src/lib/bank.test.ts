@@ -4,7 +4,6 @@ import { describe, it, expect } from 'vitest';
 import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, dropMixedFormatTwins, normalizeAccount, carryAccountKeys, stampAccountTypes } from '../../server/bank.js';
 import type { MappedTransaction } from '../../server/bank';
 import { dedupeBankTransactions, dropMixedFormatTwins as clientDropMixedFormatTwins } from './bankDedup';
-import type { DailyTransaction } from '../context/FinanceContext';
 
 interface EBTransaction {
   entry_reference?: string;
@@ -468,7 +467,7 @@ describe('mergeTransactions with a numeric-ref and an enc-ref row for one transa
       [...early, ...mapEBTransactions([income({ entry_reference: 'enc!!UGFpZA', booking_date: '2026-03-03', remittance_information: ['Betalt: 02.03.26'] })], opts)],
     ];
     for (const rows of cases) {
-      expect(dropMixedFormatTwins(rows)).toEqual(clientDropMixedFormatTwins(rows as DailyTransaction[]));
+      expect(dropMixedFormatTwins(rows)).toEqual(clientDropMixedFormatTwins(rows));
     }
   });
 });
@@ -645,7 +644,7 @@ describe('dropStaleBareTwins', () => {
       [[row({ id: 'eb-a1b2c3d4-5678' }), row({ id: 'eb-5678' })], ['eb-', 'eb-a1b2c3d4-']],
     ];
     for (const [rows, prefixes] of cases) {
-      expect(dropStaleBareTwins(rows, prefixes)).toEqual(dedupeBankTransactions(rows as DailyTransaction[], prefixes));
+      expect(dropStaleBareTwins(rows, prefixes)).toEqual(dedupeBankTransactions(rows, prefixes));
     }
   });
 });

@@ -1356,7 +1356,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
 
     it('get_company_model: no stored model gives the default model, as the app shows it', () => {
       const { companyModel: _omit, ...rest } = blob;
-      expect(derive.companyModelSummary(rest as ExportPayload, MONTH).model).toEqual(DEFAULT_COMPANY_MODEL);
+      expect(derive.companyModelSummary(rest, MONTH).model).toEqual(DEFAULT_COMPANY_MODEL);
     });
 
     it('get_company_model market: the SSB median moved to the model year, or null', () => {
