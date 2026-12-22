@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.60.3](https://github.com/mortennordbye/headroom/compare/v3.60.2...v3.60.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group across 1 directory with 11 updates ([#654](https://github.com/mortennordbye/headroom/issues/654)) ([d0f36c0](https://github.com/mortennordbye/headroom/commit/d0f36c040c95b8dc91d70a537412ce33e936e5df))
+
 ## [3.60.2](https://github.com/mortennordbye/headroom/compare/v3.60.1...v3.60.2) (2026-12-22)
 
 
