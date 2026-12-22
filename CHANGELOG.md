@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.60.2](https://github.com/mortennordbye/headroom/compare/v3.60.1...v3.60.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** bump the server-desktop group across 2 directories with 3 updates ([#655](https://github.com/mortennordbye/headroom/issues/655)) ([db5e025](https://github.com/mortennordbye/headroom/commit/db5e0258f1d9a7e5da84ee3f2845cba7a4fbaa9f))
+
 ## [3.60.1](https://github.com/mortennordbye/headroom/compare/v3.60.0...v3.60.1) (2026-12-22)
 
 
