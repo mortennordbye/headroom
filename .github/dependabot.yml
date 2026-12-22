@@ -31,6 +31,9 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+      # The base tag is rebuilt more often than once a week, so a cooldown would hold back its
+      # digest updates, and the security fixes in them, for good.
+      exclude: ["node"]
     commit-message:
       prefix: "fix(deps):"
     # Keep the base image on the Node LTS line. Digest and minor refreshes still

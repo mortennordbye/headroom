@@ -4,7 +4,7 @@
 # stages share one base so a build pulls a single image and Dependabot has a
 # single digest to keep fresh. Dependabot is pinned off Docker major bumps
 # (.github/dependabot.yml) so this can't drift onto a non-LTS release.
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS base
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 
 # Stage 1: build frontend
 FROM base AS frontend-build
@@ -32,8 +32,9 @@ RUN npm run build:server
 # Stage 3: production
 FROM base
 WORKDIR /app
+# The upgrade brings in Alpine fixes that the base image was built without.
 # su-exec lets the entrypoint drop from root to `node` after fixing volume perms.
-RUN apk add --no-cache su-exec
+RUN apk upgrade --no-cache && apk add --no-cache su-exec
 COPY server/package*.json ./
 # better-sqlite3 >=13 ships prebuilt musl binaries for both arches we build, so
 # `--ignore-scripts` skips the node-gyp rebuild npm would otherwise trigger for
