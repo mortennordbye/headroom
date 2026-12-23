@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.60.4](https://github.com/mortennordbye/headroom/compare/v3.60.3...v3.60.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump es-toolkit ([#659](https://github.com/mortennordbye/headroom/issues/659)) ([f0e4b81](https://github.com/mortennordbye/headroom/commit/f0e4b811dd50a6a84b56b3bb9a9ee5a545f9349e))
+
 ## [3.60.3](https://github.com/mortennordbye/headroom/compare/v3.60.2...v3.60.3) (2026-12-22)
 
 
