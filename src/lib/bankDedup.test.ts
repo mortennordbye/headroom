@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { DailyTransaction } from '../context/FinanceContext';
+import serverBank from '../../server/bank.js';
+import type { MappedTransaction } from '../../server/bank';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from './bankDedup';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
@@ -201,6 +203,32 @@ describe('dropMixedFormatTwins', () => {
     expect(dropMixedFormatTwins([{ ...numeric, counterpartyAccountNumber: '99990000111' }, tagged])).toHaveLength(2);
     expect(dropMixedFormatTwins([{ ...numeric, pending: true }, tagged])).toHaveLength(2);
     expect(dropMixedFormatTwins([{ ...numeric, counterpartyAccountNumber: '99990000111' }, { ...tagged, counterpartyAccountNumber: undefined }])).toHaveLength(2);
+  });
+
+  describe('several payments of one amount on one day', () => {
+    const numeric2 = { ...numeric, id: 'eb-cccc3333-2026-03-02-1', description: 'Transfer' };
+    const tagged2 = { ...tagged, id: 'eb-cccc3333-enc!!QkJC', description: 'From: Other AS', counterpartyAccountNumber: '12345678911' };
+
+    // The server's copy must agree on every case.
+    const both = (rows: DailyTransaction[]) => {
+      const out = dropMixedFormatTwins(rows);
+      expect(serverBank.dropMixedFormatTwins(rows as MappedTransaction[])).toEqual(out);
+      return out.map((t) => t.id);
+    };
+
+    it('keeps the tagged rows when there are as many of each', () => {
+      expect(both([numeric, numeric2, tagged, tagged2])).toEqual([tagged.id, tagged2.id]);
+      expect(both([tagged2, numeric, tagged, numeric2])).toEqual([tagged2.id, tagged.id]);
+    });
+
+    it('leaves them alone when the counts differ, a text is the same, or a short row is marked by hand or names an account', () => {
+      expect(both([numeric, numeric2, tagged])).toHaveLength(3);
+      expect(both([numeric, tagged, tagged2])).toHaveLength(3);
+      expect(both([numeric, numeric2, tagged, { ...tagged2, description: numeric.description }])).toHaveLength(4);
+      expect(both([{ ...numeric, category: 'income', categorySource: 'manual' }, numeric2, tagged, tagged2])).toHaveLength(4);
+      expect(both([{ ...numeric, segment: 'oneOff' }, numeric2, tagged, tagged2])).toHaveLength(4);
+      expect(both([{ ...numeric, counterpartyAccountNumber: '12345678903' }, numeric2, tagged, tagged2])).toHaveLength(4);
+    });
   });
 
   describe('the tagged row names the day it was paid', () => {
