@@ -132,12 +132,13 @@ export function cardStatus(
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
   if (!rows.length) return null;
 
-  const nowClose = periodClose(today, card.closingDay);
   // The first whole period; a history shorter than one starts where it starts.
+  // Measured to the last row, not to today, so `used` and the stored balance agree.
+  const lastClose = periodClose(rows[rows.length - 1].day, card.closingDay);
   const firstRow = rows[0].day;
   const nextStart = addDays(periodClose(firstRow, card.closingDay), 1);
   const startsWhole = periodClose(addDays(firstRow, -1), card.closingDay) < firstRow;
-  const from = startsWhole || nextStart > nowClose ? firstRow : nextStart;
+  const from = startsWhole || nextStart > lastClose ? firstRow : nextStart;
 
   const closed: Working[] = [];
   let start = from;

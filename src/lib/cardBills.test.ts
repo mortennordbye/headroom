@@ -150,3 +150,13 @@ describe('cardPayments', () => {
     expect(cardPayments(savings, excludedTransferIds(savings, [])).size).toBe(0);
   });
 });
+
+describe('a card with less than one whole period of rows', () => {
+  it('shows the same amount as the stored balance after the month turns', () => {
+    const card: Debt = { id: 'n', name: 'New', type: 'credit_card', balance: 0, rate: 0, minPayment: 0, revolving: true, bankAccount: 'new' };
+    const rows = [{ id: 'n1', date: '2026-11-20', description: 'x', amount: 300, kind: 'expense' as const, account: 'new' }];
+    const [synced] = syncCardBalances([card], rows, new Set<string>(), {});
+    expect(synced.balance).toBe(300);
+    expect(cardStatus(card, rows, new Set<string>(), {}, '2026-12-02')?.used).toBe(300);
+  });
+});
