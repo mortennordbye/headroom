@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findInternalTransferIds, formatAccountNumber, normalizeAccountNumber, parseAccountNumber } from './transfers';
+import { findInternalTransferIds, findInternalTransfers, formatAccountNumber, normalizeAccountNumber, parseAccountNumber } from './transfers';
 import type { DailyTransaction } from '../context/FinanceContext';
 
 const tx = (o: Partial<DailyTransaction>): DailyTransaction => ({
@@ -220,6 +220,28 @@ describe('findInternalTransferIds with loan and card accounts', () => {
     const out = tx({ id: 'e1', account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: OWN_B, kind: 'expense', amount: 5000 });
     const inn = tx({ id: 'i1', account: 'C', accountNumber: OWN_B, counterpartyAccountNumber: OWN_A, accountType: 'CARD', kind: 'income', amount: 4999 });
     expect([...findInternalTransferIds([out, inn])].sort()).toEqual(['e1', 'i1']);
+  });
+
+  // The bill is paid to the card issuer's collection account, so the payment out
+  // names that account, while the row on the card names the paying account.
+  const billOut = { account: 'A', accountNumber: OWN_A, counterpartyAccountNumber: '99998877777', kind: 'expense', amount: 5000, date: '2026-07-05' } as const;
+  const billIn = { account: 'C', accountNumber: OWN_B, counterpartyAccountNumber: OWN_A, accountType: 'CARD', kind: 'income', amount: 5000, date: '2026-07-06' } as const;
+
+  it('nets a card bill paid through the issuer\'s collection account', () => {
+    const { ids, partner } = findInternalTransfers([tx({ id: 'e1', ...billOut }), tx({ id: 'i1', ...billIn })]);
+    expect([...ids].sort()).toEqual(['e1', 'i1']);
+    expect(partner.get('e1')).toBe('i1');
+  });
+
+  it('leaves the payments alone when two of them could be the card bill', () => {
+    const gift = tx({ id: 'e2', ...billOut, counterpartyAccountNumber: '99998866666' });
+    expect([...findInternalTransferIds([tx({ id: 'e1', ...billOut }), gift, tx({ id: 'i1', ...billIn })])]).toEqual(['i1']);
+  });
+
+  it('takes the payment that names the card over one to another account', () => {
+    const gift = tx({ id: 'e1', ...billOut });
+    const direct = tx({ id: 'e2', ...billOut, counterpartyAccountNumber: OWN_B });
+    expect([...findInternalTransferIds([gift, direct, tx({ id: 'i1', ...billIn })])].sort()).toEqual(['e2', 'i1']);
   });
 
   it('treats an untyped row as on a loan account when another row of that account is typed', () => {

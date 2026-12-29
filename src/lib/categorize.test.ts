@@ -44,7 +44,7 @@ describe('categorize', () => {
     // Real-data coverage: outgoing "Til:" account/person payments → transfers.
     ['Til:98765432101', 'transfers'],
     ['Til: Trustly Norway AS Betalt: 20.06.26', 'transfers'],
-    ['108744502068652202 Til: MORROW BANK ASA', 'transfers'],
+    ['100000000000000001 Til: EXAMPLE BANK ASA', 'transfers'],
     // Spanish/travel merchants that used to fall into "Annet".
     ['SUPERMERCADO SANTIAGO', 'groceries'],
     ['MERCADONA PLAYA LAS AM', 'groceries'],
@@ -58,6 +58,30 @@ describe('categorize', () => {
     ['ALIEXPRESS.COM', 'shopping'],
     ['Chilimobil v/Svea Bank AB', 'utilities'],
     ['Khushi Indian Cuisine', 'dining'],
+    // Chains and generic words that used to fall into "Annet".
+    ['CLASOHLSON.COM/NO', 'shopping'],
+    ['KJELL.COM/NO', 'shopping'],
+    ['HM NO0123', 'shopping'],
+    ['THANSEN OSLO', 'shopping'],
+    ['EXAMPLE SPORT AS', 'shopping'],
+    ['Vipps*Farmasiet', 'health'],
+    ['ENTUR MT', 'transport'],
+    ['Vipps*VG+', 'subscriptions'],
+    ['RIMI VILNIUS', 'groceries'],
+    ['CHILI DAGLIGVAR', 'groceries'],
+    ['KFC OSLO', 'dining'],
+    ['ODEON OSLO', 'entertainment'],
+    ['Rituals Cosmetics', 'personalcare'],
+    // Short keywords match whole words, not the inside of another word.
+    ['SPAR LYSAKER', 'groceries'],
+    ['Sparing', 'transfers'],
+    ['TORREFAZIONE SPARTACO', 'other'],
+    ['Ice Communication Norge', 'utilities'],
+    ['Billettservice AS', 'entertainment'],
+    ['Invoice 12345', 'other'],
+    ['YX Storo', 'transport'],
+    ['NYX*Example', 'other'],
+    ['Telenor Arena', 'entertainment'],
   ])('labels "%s" as %s', (merchant, expected) => {
     expect(categorize({ merchant }).category).toBe(expected);
   });

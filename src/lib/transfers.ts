@@ -213,20 +213,19 @@ export function findInternalTransfers(
   // number itself. Look for it on the account the number names: opposite kind,
   // same amount, within the window, and exactly one candidate. A candidate that
   // names some other counterparty is a different payment, never the partner.
-  for (const t of byNumber) {
+  const pairByNumber = (t: DailyTransaction, fits: (otherNumber: string, mine: string) => boolean) => {
     const isIncome = t.kind === 'income';
-    if ((isIncome ? usedIncome : usedExpense).has(t.id)) continue;
+    if ((isIncome ? usedIncome : usedExpense).has(t.id)) return;
     const mine = normalizeAccountNumber(t.accountNumber);
     const cp = normalizeAccountNumber(t.counterpartyAccountNumber);
     const usedPool = isIncome ? usedExpense : usedIncome;
     const partners = numbered.filter(
       (p) => {
-        const pcp = normalizeAccountNumber(p.counterpartyAccountNumber);
         const pn = normalizeAccountNumber(p.accountNumber);
         return (
           (p.kind === 'income') !== isIncome &&
           !usedPool.has(p.id) &&
-          (!pcp || pcp === mine) &&
+          fits(normalizeAccountNumber(p.counterpartyAccountNumber), mine) &&
           (pn ? pn === cp : own.get(cp)?.has(p.account as string) === true) &&
           p.amount === t.amount &&
           withinWindow(t, p)
@@ -239,6 +238,14 @@ export function findInternalTransfers(
       matched.add(partners[0].id);
       pair(t.id, partners[0].id);
     }
+  };
+  for (const t of byNumber) pairByNumber(t, (other, mine) => !other || other === mine);
+  // A card bill is the exception: it is paid to the issuer's collection account,
+  // so the payment out names an account that isn't the user's, while the row on
+  // the card names the account that paid. Runs last, so a payment that names the
+  // card itself is taken first.
+  for (const t of byNumber) {
+    if (t.kind === 'income' && t.accountType === 'CARD') pairByNumber(t, (other) => !own.has(other));
   }
 
   if (!expenses.length || !incomes.length) return { ids: matched, partner };
