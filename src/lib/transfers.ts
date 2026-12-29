@@ -245,7 +245,9 @@ export function findInternalTransfers(
   // the card names the account that paid. Runs last, so a payment that names the
   // card itself is taken first.
   for (const t of byNumber) {
-    if (t.kind === 'income' && t.accountType === 'CARD') pairByNumber(t, (other) => !own.has(other));
+    if (t.kind === 'income' && t.accountType === 'CARD') {
+      pairByNumber(t, (other) => !own.has(other) && !loan.numbers.has(other));
+    }
   }
 
   if (!expenses.length || !incomes.length) return { ids: matched, partner };

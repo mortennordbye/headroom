@@ -74,12 +74,19 @@ describe('categorize', () => {
     ['Rituals Cosmetics', 'personalcare'],
     // Short keywords match whole words, not the inside of another word.
     ['SPAR LYSAKER', 'groceries'],
+    ['SPAR-LYSAKER', 'groceries'],
+    ['INTERSPAR', 'groceries'],
+    ['SPAR.NO', 'groceries'],
     ['Sparing', 'transfers'],
     ['TORREFAZIONE SPARTACO', 'other'],
     ['Ice Communication Norge', 'utilities'],
     ['Billettservice AS', 'entertainment'],
     ['Invoice 12345', 'other'],
     ['YX Storo', 'transport'],
+    ['YX-Storo', 'transport'],
+    // A transfer to a club or a savings account is not a purchase.
+    ['Til: Example BK', 'transfers'],
+    ['Overføring til Sport konto', 'transfers'],
     ['NYX*Example', 'other'],
     ['Telenor Arena', 'entertainment'],
   ])('labels "%s" as %s', (merchant, expected) => {

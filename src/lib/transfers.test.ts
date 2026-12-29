@@ -238,6 +238,13 @@ describe('findInternalTransferIds with loan and card accounts', () => {
     expect([...findInternalTransferIds([tx({ id: 'e1', ...billOut }), gift, tx({ id: 'i1', ...billIn })])]).toEqual(['i1']);
   });
 
+  it('never takes a payment into a loan account as the card bill', () => {
+    const loanNumber = '99998877777';
+    const loanRow = tx({ id: 'l1', account: 'L', accountNumber: loanNumber, accountType: 'LOAN', kind: 'income', amount: 10, date: '2026-06-01' });
+    const loanPayment = tx({ id: 'e1', ...billOut, counterpartyAccountNumber: loanNumber });
+    expect([...findInternalTransferIds([loanRow, loanPayment, tx({ id: 'i1', ...billIn })])]).toEqual(['i1']);
+  });
+
   it('takes the payment that names the card over one to another account', () => {
     const gift = tx({ id: 'e1', ...billOut });
     const direct = tx({ id: 'e2', ...billOut, counterpartyAccountNumber: OWN_B });

@@ -37,7 +37,7 @@ const RULES: [CategoryKey, string[]][] = [
   ['groceries', [
     'rema', 'kiwi', 'coop', 'meny', 'extra', 'bunnpris', 'joker',
     // Whole word: bare 'spar' also hits "Sparing" and "Sparebank".
-    ' spar ', 'eurospar',
+    ' spar ', ' spar-', 'spar.no', 'eurospar', 'interspar',
     'oda', 'menu', 'europris', 'holdbart', 'obs', 'matkroken', 'dagligvar',
     // Border-trade (Sverige/Nordby) and immigrant/specialty food shops — grocery
     // runs, just not under a chain name the table already knows.
@@ -53,7 +53,7 @@ const RULES: [CategoryKey, string[]][] = [
   ]],
   ['transport', [
     'ruter', 'vy ', 'vygruppen', 'nsb', 'flytoget', 'flixbus', 'circle k',
-    'circlek', 'shell', ' esso', 'uno-x', 'unox', ' yx ', 'best ', 'st1',
+    'circlek', 'shell', ' esso', 'uno-x', 'unox', ' yx', 'best ', 'st1',
     'uber', 'bolt', 'bompeng', 'autopass', 'fjellinjen', 'ferje',
     ' entur ', 'parkering', 'easypark', 'apcoa', 'taxi', 'drivstoff',
     // Rail infrastructure charges (station gates, Bane NOR) and the Nordic
@@ -105,7 +105,7 @@ const RULES: [CategoryKey, string[]][] = [
     'restaurant', 'cafe', 'kafe', 'kaffe', 'coffee', 'espresso', 'bar ', 'pub',
     'mcdonald', 'burger', 'sushi', 'pizza', 'peppes', 'dolly', 'egon',
     'foodora', 'wolt', 'just eat', 'deliveroo', 'kantine', 'bakeri', 'bakst',
-    'gorm', 'starbucks', 'kebab', ' kfc ', ' bk ', 'los tacos',
+    'gorm', 'starbucks', 'kebab', ' kfc ', 'los tacos',
     // Norwegian eating-out words the chain list misses: inns, roadside kiosks
     // and food halls. Kiosk chains sell coffee/hot food, so they read as dining
     // rather than a grocery run.
@@ -150,7 +150,7 @@ const RULES: [CategoryKey, string[]][] = [
     'duty free', 'tax free', 'duty-free', 'netthandel', 'aliexpress',
     // Bookshops, shopping centres, bikes.
     ' ark ', 'bokhandel', 'norli', 'tanum', 'akademika', 'kjøpesenter',
-    'kjopesenter', 'sykkel', 'bicycle', ' sport ',
+    'kjopesenter', 'sykkel', 'bicycle',
     // Norwegian online retail chains that bill through a payment rail
     // ("Vipps*NETONNET"), so no .no domain reaches the fallback below.
     'blivakker', 'netonnet', 'elektroimport',
@@ -178,6 +178,8 @@ const RULES: [CategoryKey, string[]][] = [
     // destinations (e.g. a loan) can be reassigned with a user rule.
     'til:', 'trustly',
   ]],
+  // Last, so a transfer to a club or a "Sport" savings account stays a transfer.
+  ['shopping', [' sport ']],
 ];
 
 // ISO 18245 merchant category codes → category. The language-independent signal:
