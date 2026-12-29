@@ -169,6 +169,11 @@ describe('categorize', () => {
 });
 
 describe('categorizeWithRules', () => {
+  it('matches a rule typed with the separators of the bank text', () => {
+    const rules: CategoryRule[] = [{ id: 'r', match: 'Vipps*Example_Place', category: 'dining' }];
+    expect(categorizeWithRules({ merchant: 'Vipps*Example_Place AS' }, rules).category).toBe('dining');
+  });
+
   const rules: CategoryRule[] = [
     { id: '1', match: 'Til:98765432101', category: 'housing' }, // the user's loan
     { id: '2', match: 'JOJOE', category: 'dining' },

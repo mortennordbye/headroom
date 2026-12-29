@@ -262,7 +262,7 @@ export function categorizeWithRules(input: CategorizeInput, rules: CategoryRule[
   if (rules && rules.length) {
     const hay = buildMatchHaystack(input.merchant, input.description);
     for (const r of rules) {
-      const m = (r.match || '').trim().toLowerCase();
+      const m = normalizeMatchText(r.match);
       if (m && hay.includes(m)) return { category: r.category, source: 'auto' };
     }
   }
