@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { DailyTransaction } from '../context/FinanceContext';
 import serverBank from '../../server/bank.js';
+import type { MappedTransaction } from '../../server/bank';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from './bankDedup';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
@@ -211,7 +212,7 @@ describe('dropMixedFormatTwins', () => {
     // The server's copy must agree on every case.
     const both = (rows: DailyTransaction[]) => {
       const out = dropMixedFormatTwins(rows);
-      expect(serverBank.dropMixedFormatTwins(rows)).toEqual(out);
+      expect(serverBank.dropMixedFormatTwins(rows as MappedTransaction[])).toEqual(out);
       return out.map((t) => t.id);
     };
 
