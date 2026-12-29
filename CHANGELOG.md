@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.61.0](https://github.com/mortennordbye/headroom/compare/v3.60.5...v3.61.0) (2026-12-29)
+
+
+### Features
+
+* show a linked credit card's limit, bills and payment day ([#666](https://github.com/mortennordbye/headroom/issues/666)) ([62e37f4](https://github.com/mortennordbye/headroom/commit/62e37f49f7b16c7d4ef598c777fcf980d76ad000))
+
+
+### Bug Fixes
+
+* store same-amount payments on one day once ([#667](https://github.com/mortennordbye/headroom/issues/667)) ([1b1fed8](https://github.com/mortennordbye/headroom/commit/1b1fed8674908dc7718f285048e7332ffc4b66cd))
+
 ## [3.60.5](https://github.com/mortennordbye/headroom/compare/v3.60.4...v3.60.5) (2026-12-29)
 
 
