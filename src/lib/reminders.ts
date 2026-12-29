@@ -1,5 +1,5 @@
-// Import reminders: when Headroom asks the user to import a payslip, the
-// Skatteetaten figures or the broker holdings.
+// Reminders: when Headroom asks the user to import a payslip, the Skatteetaten
+// figures or the broker holdings, or to pay a credit card bill.
 //
 // Pure and clock-free: the caller passes "now" as a wall-clock time (local time
 // in the browser, Europe/Oslo on the server), so the same rules drive the bell
@@ -9,15 +9,17 @@
 // Headroom starts to remind; a reminder is due only while the data it asks for
 // is still missing at the last scheduled time.
 
-export const REMINDER_IDS = ['payslip', 'skatteetaten', 'holdings'] as const;
+import type { CardDue } from './cardBills';
+
+export const REMINDER_IDS = ['payslip', 'skatteetaten', 'holdings', 'card'] as const;
 export type ReminderId = typeof REMINDER_IDS[number];
 
-export type WhenType = 'afterPayday' | 'monthDay' | 'everyDays';
+export type WhenType = 'afterPayday' | 'monthDay' | 'everyDays' | 'beforeDue';
 
 export interface ReminderSetting {
   on: boolean;
   when: WhenType;
-  /** Days after payday, day of the month, or days after the last import. */
+  /** Days after payday, day of the month, days after the last import, or days before the payment day. */
   n: number;
   /** 'HH:MM', local wall-clock time. */
   time: string;
@@ -40,6 +42,7 @@ export const DEFAULT_SETTINGS: Record<ReminderId, ReminderSetting> = {
   payslip: { on: true, when: 'afterPayday', n: 1, time: '09:00', repeat: false },
   skatteetaten: { on: true, when: 'monthDay', n: 10, time: '09:00', repeat: false },
   holdings: { on: true, when: 'everyDays', n: 30, time: '09:00', repeat: false },
+  card: { on: true, when: 'beforeDue', n: 2, time: '09:00', repeat: false },
 };
 
 /** The "when" types each reminder offers, in display order. A payslip has no
@@ -48,6 +51,7 @@ export const ALLOWED_WHEN: Record<ReminderId, readonly WhenType[]> = {
   payslip: ['afterPayday', 'monthDay'],
   skatteetaten: ['monthDay', 'afterPayday', 'everyDays'],
   holdings: ['everyDays', 'monthDay', 'afterPayday'],
+  card: ['beforeDue'],
 };
 
 /** Allowed `n` per type. Day 28 is the last day every month has. */
@@ -55,10 +59,11 @@ export const N_RANGE: Record<WhenType, readonly [number, number]> = {
   afterPayday: [0, 10],
   monthDay: [1, 28],
   everyDays: [7, 90],
+  beforeDue: [0, 7],
 };
 
 /** The `n` a type starts at when the user switches to it. */
-export const WHEN_DEFAULT_N: Record<WhenType, number> = { afterPayday: 1, monthDay: 1, everyDays: 30 };
+export const WHEN_DEFAULT_N: Record<WhenType, number> = { afterPayday: 1, monthDay: 1, everyDays: 30, beforeDue: 2 };
 
 export const REPEAT_DAYS = 3;
 
@@ -114,6 +119,8 @@ export interface ReminderSources {
   payslipMonths: readonly string[];
   skatteetaten: { importedAt: string; lastMonth: string | null } | null;
   holdings: { importedAt?: string; provider?: string };
+  /** The bills of the linked cards (`cardDues`). */
+  cards?: readonly CardDue[];
 }
 
 /** The setting in force: defaults filled in, and "after payday" without a payday
@@ -132,8 +139,9 @@ function lastImportDay(id: ReminderId, src: ReminderSources): string | undefined
 }
 
 /** Trigger times near `now`: the candidates the last and next are picked from. */
-function candidates(s: ReminderSetting, now: Wall, payday: number, base: string | undefined): Wall[] {
+function candidates(s: ReminderSetting, now: Wall, payday: number, base: string | undefined, cards: readonly CardDue[]): Wall[] {
   const [h, mi] = parseTime(s.time);
+  if (s.when === 'beforeDue') return cards.map((c) => cardTrigger(s, c));
   if (s.when === 'everyDays') {
     const b = base ? parseDay(base) : null;
     return b ? [wallFrom(b.y, b.m, b.d + s.n, h, mi)] : [];
@@ -149,6 +157,13 @@ function candidates(s: ReminderSetting, now: Wall, payday: number, base: string 
     }
   }
   return out;
+}
+
+/** When the reminder for one card bill starts. */
+function cardTrigger(s: ReminderSetting, card: CardDue): Wall {
+  const [h, mi] = parseTime(s.time);
+  const [y, m, d] = card.due.split('-').map(Number);
+  return wallFrom(y, m, d - s.n, h, mi);
 }
 
 /** The pay month a payslip is expected for at `t`: this month from payday on, else last month. */
@@ -177,11 +192,14 @@ export interface ReminderStatus {
   missing: boolean;
   /** For the copy: the month a payslip or an a-melding is expected for. */
   month?: string;
+  /** For the copy: the card bills to pay now, the earliest first. */
+  cards?: CardDue[];
 }
 
 function isUsed(id: ReminderId, src: ReminderSources): boolean {
   if (id === 'payslip') return src.payslipMonths.length > 0;
   if (id === 'skatteetaten') return src.skatteetaten != null;
+  if (id === 'card') return !!src.cards?.length;
   return !!src.holdings.importedAt;
 }
 
@@ -195,6 +213,8 @@ function missingAt(id: ReminderId, t: Wall, src: ReminderSources): { missing: bo
     const last = src.skatteetaten?.lastMonth;
     return { missing: !last || last < month, month };
   }
+  // The bills in the list are the ones not paid, so one that has triggered is missing.
+  if (id === 'card') return { missing: true };
   const at = src.holdings.importedAt;
   return { missing: !at || at < wallDay(t) };
 }
@@ -204,7 +224,7 @@ export function reminderStatus(id: ReminderId, state: RemindersState, src: Remin
   const setting = effectiveSetting(state, id, src.payday);
   const used = isUsed(id, src);
   const nowMin = wallMinutes(now);
-  const list = candidates(setting, now, src.payday, lastImportDay(id, src));
+  const list = candidates(setting, now, src.payday, lastImportDay(id, src), src.cards ?? []);
   let last: Wall | null = null;
   let next: Wall | null = null;
   for (const c of list) {
@@ -226,6 +246,11 @@ export function reminderStatus(id: ReminderId, state: RemindersState, src: Remin
     next: setting.on && used ? next : null,
     missing: miss.missing,
     month: miss.month,
+    ...(id === 'card' ? {
+      cards: (src.cards ?? [])
+        .filter((c) => !c.open && wallMinutes(cardTrigger(setting, c)) <= nowMin)
+        .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)),
+    } : {}),
   };
 }
 

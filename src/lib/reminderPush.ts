@@ -6,6 +6,9 @@ import { dateFnsLocale } from '../i18n/locale';
 import { sanitizeSkatteetatenData } from './skatteetaten/model';
 import { PROVIDER_NAME } from './holdings/model';
 import { reminderCopy } from './reminderCopy';
+import { cardDues } from './cardBills';
+import type { DailyTransaction, Debt } from '../context/FinanceContext';
+import type { TransferRule } from './transferRules';
 import {
   reminderStatuses, sanitizeReminders, shouldPush, wallDay,
   type ReminderId, type ReminderSources, type RemindersState, type Wall,
@@ -51,8 +54,20 @@ export const isQuietTime = (t: unknown): t is string => typeof t === 'string' &&
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** What the reminder rules read, taken from a stored blob. */
-export function reminderInputs(blob: unknown): { state: RemindersState; sources: ReminderSources; lang: Language; providerName: string } {
+const objects = <T>(v: unknown): T[] => (Array.isArray(v) ? v.filter(isObj) as T[] : []);
+
+function storedCardDues(b: Record<string, unknown>, today: string) {
+  return cardDues(
+    objects<Debt>(b.debts),
+    objects<DailyTransaction>(b.dailyTransactions).filter((t) => typeof t.date === 'string'),
+    objects<TransferRule>(b.transferRules),
+    isObj(b.accountLabels) ? b.accountLabels as Record<string, string> : {},
+    today,
+  );
+}
+
+/** What the reminder rules read, taken from a stored blob. The card bills need `now`. */
+export function reminderInputs(blob: unknown, now?: Wall): { state: RemindersState; sources: ReminderSources; lang: Language; providerName: string } {
   const b = isObj(blob) ? blob : {};
   const sk = sanitizeSkatteetatenData(b.skatteetaten);
   const h = isObj(b.holdings) ? b.holdings : {};
@@ -65,6 +80,7 @@ export function reminderInputs(blob: unknown): { state: RemindersState; sources:
       payslipMonths: isObj(b.payslips) ? Object.keys(b.payslips) : [],
       skatteetaten: sk ? { importedAt: sk.importedAt, lastMonth: sk.lastMonth } : null,
       holdings: { importedAt, provider },
+      cards: now ? storedCardDues(b, wallDay(now)) : [],
     },
     lang: b.lang === 'en' ? 'en' : 'nb',
     providerName: (provider && PROVIDER_NAME[provider]) ?? provider ?? '',
@@ -75,7 +91,7 @@ export function reminderInputs(blob: unknown): { state: RemindersState; sources:
  *  its period (or due again with "repeat"), outside the device's quiet hours. */
 export function planPushes(blob: unknown, devices: readonly PushDevice[], now: Wall): PushMessage[] {
   if (devices.length === 0) return [];
-  const { state, sources, lang, providerName } = reminderInputs(blob);
+  const { state, sources, lang, providerName } = reminderInputs(blob, now);
   const due = reminderStatuses(state, sources, now).filter((s) => s.due && s.period);
   if (due.length === 0) return [];
   const ctx = {

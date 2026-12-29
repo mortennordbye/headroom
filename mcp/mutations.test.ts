@@ -426,6 +426,12 @@ const cases: {
     assertChange: (b) => expect(b.debts?.at(-1)).toMatchObject({ rate: 0, minPayment: 0, revolving: true, creditLimit: 50000 }),
   },
   {
+    name: 'edit_debts debt (link a card to its bank account)',
+    touched: ['debts'],
+    mutate: (b) => upsertDebt(b, { id: 'd-new', create: true, name: 'Card', type: 'credit_card', balance: 0, revolving: true, bankAccount: 'c:1', paymentDay: 15 }),
+    assertChange: (b) => expect(b.debts?.at(-1)).toMatchObject({ bankAccount: 'c:1', paymentDay: 15, revolving: true }),
+  },
+  {
     name: 'edit_debts debt (update balance)',
     touched: ['debts'],
     mutate: (b) => upsertDebt(b, { id: 'd1', create: false, balance: 190000 }),
@@ -1292,6 +1298,13 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_savings savings_account (unknown id)', () => upsertSavingsAccount(fresh(), { id: 'nope', create: false, balance: 1 }), /no savings account/],
     ['delete_record kind savings_account', () => deleteSavingsAccount(fresh(), { id: 'nope' }), /no savings account/],
     ['edit_debts debt (create without type)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', balance: 1 }), /required/],
+    ['edit_debts debt (bank account on a loan)', () => upsertDebt(fresh(), { id: 'd1', create: false, bankAccount: 'c:1' }), /only for a card paid in full/],
+    ['edit_debts debt (balance of a linked card)', () => {
+      const b = fresh();
+      upsertDebt(b, { id: 'x', create: true, name: 'A', type: 'credit_card', balance: 0, revolving: true, bankAccount: 'c:1' });
+      return upsertDebt(b, { id: 'x', create: false, balance: 5 });
+    }, /worked out from its rows/],
+    ['edit_debts debt (card field on an unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, paymentDay: 5 }), /no debt with id/],
     ['edit_debts debt (create without rate, not revolving)', () => upsertDebt(fresh(), { id: 'x', create: true, name: 'A', type: 'other', balance: 1 }), /rate \(or rateUnknown: true\) and minPayment/],
     ['edit_debts debt (unknown id)', () => upsertDebt(fresh(), { id: 'nope', create: false, balance: 1 }), /no debt/],
     ['delete_record kind debt', () => deleteDebt(fresh(), { id: 'nope' }), /no debt/],

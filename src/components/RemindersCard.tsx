@@ -80,8 +80,8 @@ export default function RemindersCard() {
 
   function nextLine(s: ReminderStatus): string | null {
     if (!s.setting.on) return null;
-    if (!s.used) return st.notUsed;
-    if (s.due) return st.dueNow;
+    if (!s.used) return s.id === 'card' ? r.card.notUsed : st.notUsed;
+    if (s.due) return s.id === 'card' ? r.card.dueNow : st.dueNow;
     if (!s.next) return null;
     const d = new Date(s.next.y, s.next.m - 1, s.next.d, s.next.h, s.next.mi);
     return st.next.replace('{when}', format(d, st.nextFormat, { locale }));

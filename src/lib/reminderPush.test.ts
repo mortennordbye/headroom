@@ -37,7 +37,26 @@ describe('reminderInputs', () => {
     expect(r.sources.payday).toBe(20);
     expect(r.sources.payslipMonths).toEqual(['2026-10']);
     expect(r.providerName).toBe('Nordnet');
-    expect(reminderInputs(null).sources).toEqual({ payday: 0, payslipMonths: [], skatteetaten: null, holdings: { importedAt: undefined, provider: undefined } });
+    expect(reminderInputs(null).sources).toEqual({ payday: 0, payslipMonths: [], skatteetaten: null, holdings: { importedAt: undefined, provider: undefined }, cards: [] });
+    expect(planPushes({ debts: [null, 3], dailyTransactions: ['x', {}], accountLabels: [] }, [device()], at(7, 12))).toEqual([]);
+  });
+});
+
+describe('planPushes for a card bill', () => {
+  const row = (id: string, date: string, amount: number, o = {}) => ({ id, date, amount, description: 'x', kind: 'expense', account: 'c', accountType: 'CARD', ...o });
+  const cardBlob = {
+    lang: 'nb',
+    debts: [{ id: 'd', name: 'Visa', type: 'credit_card', balance: 0, rate: 0, minPayment: 0, revolving: true, bankAccount: 'c', paymentDay: 11 }],
+    dailyTransactions: [row('z', '2026-10-20', 50), row('y', '2026-11-11', 50, { kind: 'income', segment: 'transfer' }), row('a', '2026-11-02', 500)],
+  };
+  it('goes out two days before the payment day, without the amount', () => {
+    expect(planPushes(cardBlob, [device()], at(7, 8))).toEqual([]);
+    const [m] = planPushes(cardBlob, [device()], at(12, 9));
+    expect(m).toMatchObject({ id: 'card', period: '2026-12-09', title: 'Visa skal betales', body: 'Visa: betalingsdag 11. desember. Regningen er ikke betalt.', url: '/#reminder=card' });
+  });
+  it('stays quiet once it is paid', () => {
+    const paid = { ...cardBlob, dailyTransactions: [...cardBlob.dailyTransactions, row('b', '2026-12-10', 500, { kind: 'income', segment: 'transfer' })] };
+    expect(planPushes(paid, [device()], at(12, 9))).toEqual([]);
   });
 });
 

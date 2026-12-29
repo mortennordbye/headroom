@@ -14,6 +14,7 @@ const FLAGGED: Debt = { id: 'd-1', name: 'Forbrukslån', type: 'consumer', balan
 const PAYS: FixedExpense = { id: 'e-1', name: 'Avdrag', amount: 1_500, type: 'fixed', destinationKind: 'debt', debtId: 'd-1' };
 
 const ctx = {
+  accountLabels: {}, dailyTransactions: [], dataAccounts: [],
   t: translations.nb,
   lang: 'nb' as const,
   debts: [FLAGGED],
