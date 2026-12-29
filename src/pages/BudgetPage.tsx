@@ -39,6 +39,7 @@ import { shareEnvelopeRollover, suggestEnvelopeLinks, type Envelope, type Envelo
 import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
 import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
+import { normalizeMatchText } from '../lib/text';
 import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercentSavings, isRestSavings } from '../lib/savingsRate';
 import { estimatedMonthIncome } from '../lib/netIncome';
 import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
@@ -439,7 +440,13 @@ const BudgetPage: React.FC = () => {
   // Recurring-payment detector: a merchant charging a steady amount ~monthly that
   // isn't yet a fixed expense. One tap creates a matching fixed expense (as a
   // pattern envelope, so it draws down instead of double-counting). Dismissals persist.
-  const dismissedRecurring = useMemo(() => new Set(dismissedRecurringSuggestions), [dismissedRecurringSuggestions]);
+  // Normalize dismissed keys too: suggestions are keyed by the normalized
+  // merchant name, and dismissals stored before that normalization (e.g.
+  // 'google*cloud') should keep suppressing the same merchant.
+  const dismissedRecurring = useMemo(
+    () => new Set(dismissedRecurringSuggestions.map((k) => normalizeMatchText(k))),
+    [dismissedRecurringSuggestions],
+  );
   const recurringSuggestions = useMemo(
     () => detectRecurring(dailyTransactions, fixedExpenses, monthKey).filter(s => !dismissedRecurring.has(s.key)),
     [dailyTransactions, fixedExpenses, monthKey, dismissedRecurring],
