@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.60.5](https://github.com/mortennordbye/headroom/compare/v3.60.4...v3.60.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* a paid card bill no longer counts as spending ([#664](https://github.com/mortennordbye/headroom/issues/664)) ([3430bf2](https://github.com/mortennordbye/headroom/commit/3430bf235c54f691cab164b6bb519d809716a738))
+
 ## [3.60.4](https://github.com/mortennordbye/headroom/compare/v3.60.3...v3.60.4) (2026-12-23)
 
 
