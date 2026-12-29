@@ -80,7 +80,7 @@ const ARRAY_ITEM_SCHEMAS: Record<string, object> = {
   // A percentage row carries its share here; an imported "50" as a string must
   // coerce, or the resolver reads it as absent and the row silently freezes.
   savingsAllocations: { percent: 0, amount: 0 },
-  debts: { balance: 0, rate: 0, minPayment: 0, creditLimit: 0 },
+  debts: { balance: 0, rate: 0, minPayment: 0, creditLimit: 0, closingDay: 0, paymentDay: 0 },
   // Second-home scenarios are flat by design so every numeric input is coerced
   // here (non-numeric keys — id/name/strategy — pass through untouched).
   secondHomeScenarios: {

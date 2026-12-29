@@ -31,6 +31,20 @@ function due(back: number): ExportPayload {
   return b;
 }
 
+describe('linked card balances', () => {
+  it('sets the balance from the rows before the snapshot, once', () => {
+    const b = fullFixture();
+    b.debts = [{ id: 'card', name: 'Card', type: 'credit_card', balance: 0, rate: 0, minPayment: 0, revolving: true, bankAccount: 'c:1' }];
+    b.dailyTransactions = [{ id: 'a', date: `${M}-05`, description: 'Shop', amount: 250, kind: 'expense', category: 'shopping', account: 'c:1', accountType: 'CARD' }];
+    expect(monthlyWorkStatus(b, M).reasons).toContain('1 card balance(s) to update');
+    const { summary } = runMonthlyWork(b, M);
+    expect(summary.cardBalancesUpdated).toBe(1);
+    expect(b.debts[0].balance).toBe(250);
+    expect(b.balanceSnapshots![M].debts![0].balance).toBe(250);
+    expect(runMonthlyWork(b, M).changes).toEqual([]);
+  });
+});
+
 describe('runMonthlyWork', () => {
   it('a rule due one month posts once, and a second run the same month changes nothing', () => {
     const b = due(1);

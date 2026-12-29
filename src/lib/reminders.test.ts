@@ -110,11 +110,38 @@ describe('holdings reminder (default: 30 days after the last import)', () => {
   });
 });
 
+describe('card bills', () => {
+  const bill = { name: 'Visa', due: '2026-12-15', open: false };
+  const nextBill = { name: 'Visa', due: '2027-01-15', open: true };
+
+  it('reminds from two days before the payment day while the bill is not paid', () => {
+    const cards = [bill, nextBill];
+    expect(reminderStatus('card', EMPTY_REMINDERS, src({ cards }), at('2026-12-13', '08:59')).due).toBe(false);
+    const s = reminderStatus('card', EMPTY_REMINDERS, src({ cards }), at('2026-12-13', '09:00'));
+    expect(s).toMatchObject({ due: true, period: '2026-12-13', cards: [bill], next: { y: 2027, m: 1, d: 13 } });
+    expect(reminderStatus('card', EMPTY_REMINDERS, src({ cards }), at('2026-12-28')).due).toBe(true);
+  });
+
+  it('is quiet when the bill is paid, and says when the next one comes', () => {
+    const s = reminderStatus('card', EMPTY_REMINDERS, src({ cards: [nextBill] }), at('2026-12-28'));
+    expect(s).toMatchObject({ used: true, due: false, next: { y: 2027, m: 1, d: 13 } });
+  });
+
+  it('starts a new period for a second card, so skipping the first does not hide it', () => {
+    const cards = [{ name: 'B', due: '2026-12-20', open: false }, bill];
+    const skipped: RemindersState = { ...EMPTY_REMINDERS, skipped: { card: '2026-12-13' } };
+    expect(reminderStatus('card', skipped, src({ cards }), at('2026-12-14')).due).toBe(false);
+    const s = reminderStatus('card', skipped, src({ cards }), at('2026-12-18'));
+    expect(s.due).toBe(true);
+    expect(s.cards?.map((c) => c.name)).toEqual(['Visa', 'B']);
+  });
+});
+
 describe('common rules', () => {
   it('a source never used never reminds', () => {
     const s = src({ payslipMonths: [], skatteetaten: null, holdings: {} });
-    expect(reminderStatuses(EMPTY_REMINDERS, s, at('2026-12-28')).map((r) => r.due)).toEqual([false, false, false]);
-    expect(reminderStatuses(EMPTY_REMINDERS, s, at('2026-12-28')).map((r) => r.next)).toEqual([null, null, null]);
+    expect(reminderStatuses(EMPTY_REMINDERS, s, at('2026-12-28')).map((r) => r.due)).toEqual([false, false, false, false]);
+    expect(reminderStatuses(EMPTY_REMINDERS, s, at('2026-12-28')).map((r) => r.next)).toEqual([null, null, null, null]);
   });
 
   it('off never reminds', () => {

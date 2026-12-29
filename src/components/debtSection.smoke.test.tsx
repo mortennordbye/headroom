@@ -105,3 +105,30 @@ describe('DebtSection — month resolution', () => {
     expect(render({ debts: unknown, readOnly: true })).not.toContain(translations.nb.debt.paymentUnknown);
   });
 });
+
+describe('DebtSection — linked card', () => {
+  const CARD: Debt = {
+    id: 'c', name: 'Visa', type: 'credit_card', balance: 400, rate: 0, minPayment: 0, revolving: true,
+    creditLimit: 1000, bankAccount: 'acc', paymentDay: 15,
+  };
+  const row = (id: string, date: string, amount: number, o = {}) => ({ id, date, amount, description: 'x', kind: 'expense' as const, account: 'acc', accountType: 'CARD', ...o });
+  const ctx = {
+    dailyTransactions: [row('z', '2026-09-20', 50), row('y', '2026-10-15', 50, { kind: 'income' }), row('a', '2026-10-02', 300), row('b', '2026-11-16', 300, { kind: 'income' }), row('d', '2026-12-03', 400)],
+    internalTransferIds: new Set(['y', 'b']), accountLabels: {}, formatCurrencyShort: mockCtx.formatCurrency,
+  };
+
+  it('shows what is used, what is left, the next bill and the paid bills', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-20T12:00:00') });
+    Object.assign(mockCtx, ctx);
+    const html = render({ debts: [CARD] });
+    vi.useRealTimers();
+    for (const text of ['betalingsdag 15.', '40 % av 1 000 kr', '600 kr', '400 kr hittil', 'kjøp i desember, betales 15. januar', 'Betalt 16. november']) {
+      expect(html).toContain(text);
+    }
+  });
+
+  it('shows only the balance for a recorded month', () => {
+    Object.assign(mockCtx, ctx);
+    expect(render({ debts: [CARD], readOnly: true })).not.toContain('hittil');
+  });
+});

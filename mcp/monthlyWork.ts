@@ -17,6 +17,8 @@ import {
 import { pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
 import { finiteDebt } from '../src/lib/debt';
 import { autoCategorizeRows } from '../src/lib/categorize';
+import { syncCardBalances } from '../src/lib/cardBills';
+import { excludedTransferIds } from '../src/lib/transferRules';
 import { bufferBuilderIdsToRemove } from '../src/lib/bufferBuilder';
 import { pendingGainReview } from '../src/lib/gainReview';
 import { stableStringify } from '../src/lib/stableStringify';
@@ -171,6 +173,8 @@ export interface MonthlyWorkSummary {
   automationEnabled: boolean;
   departedStampsPruned: boolean;
   rowsCategorized: number;
+  /** Linked credit cards whose balance changed to what their rows say. */
+  cardBalancesUpdated?: number;
   postings: PostingSummary[];
   bufferBuildersRemoved: string[];
   snapshotsSaved: string[];
@@ -196,6 +200,13 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
 
   // 2. Categorize bank rows (manual labels never change).
   const { rowsCategorized } = categorizeRows(blob);
+  // A linked card's balance follows its synced rows.
+  const cards = blob.debts ?? [];
+  const synced = syncCardBalances(
+    cards, blob.dailyTransactions ?? [], () => excludedTransferIds(blob.dailyTransactions ?? [], blob.transferRules ?? []), blob.accountLabels ?? {},
+  );
+  if (synced !== cards) blob.debts = synced;
+  const cardBalancesUpdated = synced.filter((d, i) => d !== cards[i]).length;
 
   // 3. The monthly automation (and the gain-review marker a portfolio posting sets).
   const automationEnabled = blob.automationEnabled ?? true;
@@ -246,6 +257,7 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
       automationEnabled,
       departedStampsPruned: pruned !== departed,
       rowsCategorized,
+      ...(cardBalancesUpdated ? { cardBalancesUpdated } : {}),
       postings: summarize(immediate, state),
       bufferBuildersRemoved: done,
       snapshotsSaved,
@@ -272,6 +284,7 @@ export function monthlyWorkStatus(blob: ExportPayload, month: string): MonthlyWo
   const { summary, changes } = runMonthlyWork(structuredClone(blob), month);
   const reasons: string[] = [];
   if (summary.rowsCategorized) reasons.push(`${summary.rowsCategorized} bank row(s) to categorize`);
+  if (summary.cardBalancesUpdated) reasons.push(`${summary.cardBalancesUpdated} card balance(s) to update`);
   if (summary.postings.length) reasons.push(`${summary.postings.length} automatic transfer(s) due for ${month}`);
   // A posting that moves nothing (a 'myShare' mortgage month at a 0 % share) still stamps its rule.
   else if (changes.some((c) => c.field === 'fixedExpenses' || c.field === 'savings' || c.field === 'pension')) {

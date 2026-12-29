@@ -24,7 +24,7 @@ const PUSH_HOST_SUFFIXES = [
 // project URL, so no personal contact detail goes out.
 const VAPID_SUBJECT = 'https://github.com/mortennordbye/headroom';
 
-const REMINDER_IDS = ['payslip', 'skatteetaten', 'holdings'];
+const REMINDER_IDS = ['payslip', 'skatteetaten', 'holdings', 'card'];
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const KEY_RE = /^[A-Za-z0-9_-]{16,200}={0,2}$/;
 

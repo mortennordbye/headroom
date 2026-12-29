@@ -25,7 +25,7 @@ const ctx = {
   setDailyTransactions: vi.fn(),
   recurringTemplates: [],
   setRecurringTemplates: vi.fn(),
-  reconciliation: { byExpenseId: new Map(), byCategory: new Map() },
+  reconciliation: { byExpenseId: new Map(), byCategory: new Map(), matchers: [] },
   fixedExpenses: [],
   accountLabels: {},
   accountFilter: null,
@@ -64,6 +64,38 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = '';
+});
+
+describe('a paid card bill', () => {
+  const out = tx({ id: 'out', description: 'To: Bank', amount: 500, account: 'daily', accountName: 'Daily' });
+  const onCard = tx({ id: 'in', description: 'Payment received', amount: 500, kind: 'income', account: 'card', accountName: 'Visa', accountType: 'CARD' });
+  const show = (rows: DailyTransaction[], filter: string | null = null) => {
+    ctx.dailyTransactions = rows;
+    ctx.dailyData = [{ ...day, transactions: rows }];
+    ctx.internalTransferIds = new Set(rows.map(r => r.id));
+    Object.assign(ctx, { accountFilter: filter });
+    render();
+    if (button(translations.en.operationalLog).getAttribute('aria-expanded') !== 'true') click(translations.en.operationalLog);
+  };
+  afterEach(() => { ctx.internalTransferIds = new Set(); ctx.accountFilter = null; });
+  const text = () => host.textContent ?? '';
+
+  it('is one row without a delete button, on either account', () => {
+    for (const filter of [null, 'daily', 'card']) {
+      show([out, onCard], filter);
+      expect(text()).toContain('Card bill paid');
+      expect(text()).not.toContain('Payment received');
+      expect(text()).not.toContain('To: Bank');
+      expect(document.querySelector('[aria-label*="Payment received"]')).toBeNull();
+      expect(document.querySelector('[aria-label="Delete — To: Bank"]')).toBeNull();
+    }
+  });
+
+  it('shows as today when only one side is synced', () => {
+    show([onCard]);
+    expect(text()).toContain('Payment received');
+    expect(text()).not.toContain('Card bill paid');
+  });
 });
 
 describe('TransactionLog', () => {
