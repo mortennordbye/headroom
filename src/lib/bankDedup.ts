@@ -162,7 +162,9 @@ export function evictSupersededPending(txs: DailyTransaction[]): DailyTransactio
 // name the day it was paid ("Betalt: 04.03.26"), one to five days before it
 // booked, with the numeric row of the same payment on that day: when each is
 // the only row of its group and no other tagged row names that day, they are
-// a pair too. Any other group is left alone (a same-text pair is the re-link
+// a pair too. A group with as many numeric as tagged rows (several payments of
+// one amount on one day) drops its numeric rows as well, unless one of them has
+// an account or a mark set by hand. Any other group is left alone (a same-text pair is the re-link
 // case, see dropRelinkFormatTwins). A manual category or segment on the
 // dropped row is rescued.
 export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[] {
@@ -193,6 +195,17 @@ export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[
       const n = group.find((g) => g.numeric);
       const e = group.find((g) => g.tagged);
       if (n && e) pairs.push([n.t, e.t]);
+      continue;
+    }
+    // Several payments of one amount on one day: as many numeric rows as tagged
+    // ones, and no other row. Which belongs to which is not known, so a numeric
+    // row with an account or a mark set by hand leaves the group alone.
+    const ns = group.filter((g) => g.numeric).map((g) => g.t);
+    const es = group.filter((g) => g.tagged).map((g) => g.t);
+    if (ns.length > 1 && ns.length === es.length && ns.length + es.length === group.length
+      && ns.every((n) => !n.counterpartyAccountNumber && n.categorySource !== 'manual' && !n.segment && !n.outlayOptOut
+        && !es.some((e) => e.description === n.description))) {
+      ns.forEach((n, i) => pairs.push([n, es[i]]));
       continue;
     }
     if (group.length !== 1 || !group[0].tagged) continue;
