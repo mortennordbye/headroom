@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.61.2](https://github.com/mortennordbye/headroom/compare/v3.61.1...v3.61.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump minimatch ([#677](https://github.com/mortennordbye/headroom/issues/677)) ([4feb7c0](https://github.com/mortennordbye/headroom/commit/4feb7c01e7b4c13cfcf9431943cbc2fc17e3d9f2))
+
 ## [3.61.1](https://github.com/mortennordbye/headroom/compare/v3.61.0...v3.61.1) (2026-12-30)
 
 
