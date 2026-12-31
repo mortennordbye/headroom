@@ -221,13 +221,20 @@ export function assumptionsToSave(
  */
 /**
  * A borrowed base for a month without its own snapshot: the companies summary
- * is dropped, as the user cannot edit it in the history manager and the
- * companies may not have existed that month.
+ * and pension from abroad are dropped, as the user cannot edit them in the
+ * history manager and they may not have existed that month.
  */
 export function borrowedSnapshotBase(base: BalanceSnapshot): BalanceSnapshot {
-  if (!base.assets || !('companies' in base.assets)) return base;
-  const { companies: _companies, ...assets } = base.assets;
-  return { ...base, assets };
+  let out = base;
+  if (base.assets && 'companies' in base.assets) {
+    const { companies: _companies, ...assets } = base.assets;
+    out = { ...out, assets };
+  }
+  if (base.pension && 'foreignPensions' in base.pension) {
+    const { foreignPensions: _foreign, ...pension } = base.pension;
+    out = { ...out, pension };
+  }
+  return out;
 }
 
 /** A snapshot slice without the mortgage balance copy older snapshots held. */

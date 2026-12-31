@@ -472,6 +472,8 @@ export interface WealthTaxProjectionConfig {
    *  equity in `houseByYear` to recover the home *market* value (equity + mortgage)
    *  and the total deductible debt. See `calcMortgageBalanceByYear`. */
   mortgageByYear: number[];
+  /** Pension accounts abroad in the wealth tax per year (`foreignWealthByYear`). Not in `total`. */
+  foreignWealthByYear?: number[];
   /** Only applies the drag under the Norwegian region ('no'); a no-op otherwise. */
   region: Region;
   /** Tax-year params for `calcWealthTax` (defaults to the current tax year, `taxYearNow()`). */
@@ -615,7 +617,7 @@ export function calcNetWorthProjectionByBucket(
         primaryHomeValue: Math.max(0, houseVal + mortgage),
         primaryHomeShare: wealthTax.ownShare ?? 1,
         shares: Math.max(0, stocks) + co.wealthShares,
-        otherAssets: Math.max(0, cash + crypto) + co.wealthOther,
+        otherAssets: Math.max(0, cash + crypto) + co.wealthOther + (wealthTax.foreignWealthByYear?.[y] ?? 0),
         debt: Math.max(0, mortgage + debtVal),
         spouse: wealthTax.spouse,
       }, wealthTax.year).tax;

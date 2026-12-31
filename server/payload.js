@@ -48,6 +48,23 @@ const isBufferEarmarks = (v) => Array.isArray(v) && v.every((e) => isPlainObject
   && typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount >= 0
   && (e.until === undefined || isMonthKey(e.until)));
 
+// Optional pension from abroad (src/lib/foreignPension.ts): the shape and ranges it stores.
+const isNumberIn = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const isForeignPension = (f) => isPlainObject(f)
+  && typeof f.id === 'string' && f.id !== '' && typeof f.name === 'string' && typeof f.country === 'string'
+  && ['account', 'income'].includes(f.kind)
+  && isNumberIn(f.amount, 0, Infinity)
+  && isNumberIn(f.startAge, 50, 80)
+  && ['pension', 'free', 'percent'].includes(f.tax)
+  && (f.per === undefined || ['month', 'year'].includes(f.per))
+  && (f.growthRate === undefined || isNumberIn(f.growthRate, 0, 12))
+  && (f.payoutYears === undefined || isNumberIn(f.payoutYears, 1, 40))
+  && (f.taxPct === undefined || isNumberIn(f.taxPct, 0, 100))
+  && (f.inWealthTax === undefined || typeof f.inWealthTax === 'boolean')
+  && (f.currency === undefined || typeof f.currency === 'string')
+  && (f.foreignAmount === undefined || isNumberIn(f.foreignAmount, 0, Infinity));
+const isForeignPensions = (v) => Array.isArray(v) && v.length <= 50 && v.every(isForeignPension);
+
 // Optional on a bank row: what the bank sent in another currency, and which
 // pending row it replaced.
 const isTransaction = (t) => !isPlainObject(t) || (
@@ -98,6 +115,7 @@ function isValidFinancePayload(body) {
     (body.assets.bufferEarmarks === undefined || isBufferEarmarks(body.assets.bufferEarmarks)) &&
     (body.assets.companies === undefined || isCompaniesSummary(body.assets.companies)) &&
     (!Array.isArray(body.assets.coOwners) || body.assets.coOwners.every(isSpouseMark)) &&
+    (!isPlainObject(body.pension) || body.pension.foreignPensions === undefined || isForeignPensions(body.pension.foreignPensions)) &&
     (body.profile === undefined || body.profile === null || isProfile(body.profile)) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.

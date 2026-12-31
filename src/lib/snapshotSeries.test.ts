@@ -37,6 +37,12 @@ describe('savingsSeriesFrom', () => {
 });
 
 describe('pensionSeriesFrom', () => {
+  it('adds the accounts abroad only in a month that has one', () => {
+    const row = { id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 9_000, startAge: 67, tax: 'free' };
+    expect(pensionSeriesFrom({ '2026-01': snap([], { otpBalance: 1 }), '2026-02': snap([], { otpBalance: 1, foreignPensions: [row] } as never) }))
+      .toEqual([{ month: '2026-01', otp: 1, ips: 0, pkb: 0 }, { month: '2026-02', otp: 1, ips: 0, pkb: 0, foreign: 9_000 }]);
+  });
+
   it('yields otp/ips/pkb per month, oldest → newest, guarding missing values', () => {
     const rows = pensionSeriesFrom({
       '2026-03': snap([], { otpBalance: 220_000, ipsBalance: 50_000, pkbBalance: NaN }), // non-finite → 0

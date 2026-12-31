@@ -2,6 +2,7 @@
 // the page so two scenarios (A/B compare) can run the *same* math, and so it's
 // unit-testable. Pure. Compounds salary (raise), net (tax), net worth (return +
 // savings contribution) and mortgage paydown one year at a time.
+import { foreignWealthByYear, type ForeignPensionPerson } from './foreignPension';
 import type { Debt } from '../context/FinanceContext';
 import { calcTaxByRegion, calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import { calcAmortizationSchedule, calcMortgageBalanceByYear } from './calculations';
@@ -155,6 +156,8 @@ export interface ForecastInputs {
    *  the companies' value (and their formuesverdi) for good, `net` joins the
    *  financial assets. One in `startYear` counts in year 1, so year 0 stays today. */
   dividends?: Record<number, { gross: number; net: number }>;
+  /** The user's pension: accounts abroad marked for it count in the wealth tax, not in net worth. */
+  foreignPension?: ForeignPensionPerson;
 }
 
 export interface ForecastRow {
@@ -221,6 +224,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
   const sharesRatio = financialBase > 0 ? Math.max(0, startShares) / financialBase : 0;
   const homeDebtByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.amortises ? m.termYears : 0, s.years, extraMonthly);
   const otherDebtByYear = calcDebtBalanceByYear(debts, s.years, monthKey);
+  const foreignWealth = foreignWealthByYear(inputs.foreignPension, startYear, s.years);
   const out: ForecastRow[] = [];
   let gross = currentGross;
   let financial = startShares + startOtherAssets;
@@ -299,7 +303,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
         primaryHomeValue: homeValue,
         primaryHomeShare: homeOwnShare,
         shares: sharesPart + coShares,
-        otherAssets: financial - sharesPart + coOther,
+        otherAssets: financial - sharesPart + coOther + (foreignWealth[y] ?? 0),
         debt: homeDebt + otherDebt,
         spouse: inputs.spouse,
       }, startYear).tax;
