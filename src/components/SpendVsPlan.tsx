@@ -1,29 +1,23 @@
 // What was actually spent this month, measured against the budget's can-spend
 // figure. Lives BELOW the bank divider on purpose.
 //
-// This is the only place the two worlds are compared, and it says so on its face:
-// the plan figure is labelled as the plan, the spend as actual. Both used to sit in
-// the "Smarte anbefalinger" card above as a bare "Budsjettbalanse" plus a progress
-// bar, where a single imported transfer silently moved numbers the user reads as
-// their own budget.
-//
-// Spend is `currentMonthSpending` — the envelope-aware, transfer-netted discretionary
-// figure the vs-last-month chip also uses, so the two can never disagree.
+// The two worlds are compared here and in the "left to spend" card at the top, on the
+// same figures (useLeftToSpend). Here the plan is labelled as the plan and the spend as
+// actual. Both used to sit in the "Smarte anbefalinger" card above as a bare
+// "Budsjettbalanse" plus a progress bar, where a single imported transfer silently moved
+// numbers the user reads as their own budget.
 import React from 'react';
 import { useFinance } from '../context/FinanceContext';
+import { useLeftToSpend } from '../hooks/useLeftToSpend';
 import { Card } from './ui/Card';
 import { ProgressBar } from './ui/ProgressBar';
 
 const SpendVsPlan: React.FC = () => {
-  const { t, formatCurrency, currentMonthSpending, recommendedSpending } = useFinance();
-
-  const spent = Math.round(currentMonthSpending);
-  const plan = Math.round(recommendedSpending);
-  const remaining = plan - spent;
+  const { t, formatCurrency } = useFinance();
+  const { spent, plan, left: remaining, over } = useLeftToSpend();
   // No plan to measure against (income ≤ fixed costs) → show the spend alone rather
   // than dividing by zero.
   const pct = plan > 0 ? Math.min(100, (spent / plan) * 100) : 0;
-  const over = remaining < 0;
 
   return (
     <Card padding="none" className="p-5 md:p-7 space-y-4">

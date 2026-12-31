@@ -15,6 +15,7 @@ import { withoutOneOffs } from '../src/lib/segments';
 import { withoutOutlays } from '../src/lib/outlays';
 import { discretionarySpendForMonth, envelopeCarryIn, reconcile } from '../src/lib/envelopes';
 import { recordedFixedExpenses } from '../src/lib/snapshots';
+import { leftToSpend } from '../src/lib/leftToSpend';
 import { postingStatus } from '../src/lib/postingStatus';
 import { assetGrowthProjection } from '../src/lib/assetProjection';
 import { foreignWealthByYear } from '../src/lib/foreignPension';
@@ -53,8 +54,9 @@ const osloDayOfMonth = (d: Date = new Date()): number => Number(OSLO_DAY.format(
  * (calcRecommendations' recommendedSpending), `spentSoFar` the envelope-aware
  * discretionary spend (SpendVsPlan), `leftToSpend` the difference.
  * `perDayLeft` is what is left to spend (0 when over) split over the days left
- * in the month, today included: all its days for a future month, null for a
- * month that is over. Each fixed expense gets its posting status
+ * in the month, today included: all its days for a future month or when no
+ * purchase is recorded this month or the month before, null for a month that is
+ * over. Each fixed expense gets its posting status
  * (src/lib/postingStatus.ts) from today's destination, pause switch and stamp,
  * also for a recorded month, and, when linked to a category or match pattern,
  * its envelope for the month: a rollover envelope's room includes what it
@@ -76,26 +78,23 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   // The spend set: transfers netted out, outlays and one-offs left out (FinanceContext `budgetTransactions`).
   const txs = blob.dailyTransactions ?? [];
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
-  const budgetTx = withoutOneOffs(withoutOutlays(txs.filter((tx) => !excluded.has(tx.id))));
+  const purchases = withoutOutlays(txs.filter((tx) => !excluded.has(tx.id)));
+  const budgetTx = withoutOneOffs(purchases);
   const snapshots = blob.balanceSnapshots ?? {};
   const { carry } = envelopeCarryIn(budgetTx, viewFixed, monthKey, (m) => recordedFixedExpenses(snapshots, m, nowKey, live));
   const spent = discretionarySpendForMonth(budgetTx, viewFixed, monthKey, carry);
   const rec = reconcile(viewFixed, budgetTx, monthKey, carry);
-  const [y, m] = monthKey.split('-').map(Number);
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const canSpend = round(plan.recommendedSpending);
-  const leftToSpend = canSpend - round(spent);
-  const daysLeft = monthKey < nowKey ? 0 : monthKey > nowKey ? daysInMonth : daysInMonth - todayDay + 1;
+  const left = leftToSpend({ plan: plan.recommendedSpending, spent, income, reserved: totalFixed, purchases, monthKey, nowKey, todayDay });
 
   const liveById = new Map(live.map((e) => [e.id, e]));
   return {
     fixedExpensesFromSnapshot: fromSnapshot,
     canSpend: {
-      canSpend,
-      spentSoFar: round(spent),
-      leftToSpend,
-      perDayLeft: daysLeft > 0 ? round(Math.max(0, leftToSpend) / daysLeft) : null,
-      daysLeft,
+      canSpend: left.plan,
+      spentSoFar: left.spent,
+      leftToSpend: left.left,
+      perDayLeft: left.perDay,
+      daysLeft: left.daysLeft,
       conservativeMode: plan.conservativeMode,
       conservativeReason: plan.conservativeReason,
     },

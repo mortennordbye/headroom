@@ -167,8 +167,8 @@ export default function SmartRecommendations() {
   // real bills; saving is not one of them, so it stays inside the pool.
   //
   // This MUST be the same denominator calcRecommendations divides by
-  // (src/lib/calculations.ts `base`). It used to be `totalResidual`, which
-  // subtracts the savings contributions too — so typing a figure into a pill
+  // (src/lib/calculations.ts `base`). It used to
+  // subtract the savings contributions too — so typing a figure into a pill
   // wrote a percentage against a smaller pool and came back inflated, by ~3x
   // once most of the target was automated. `plannedSaving + recommendedSpending`
   // equals `base` exactly, which is what makes the pills a clean two-way split.

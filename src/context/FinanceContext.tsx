@@ -1225,10 +1225,11 @@ interface FinanceDataContextType {
 }
 
 interface FinanceDerivedContextType {
+  /** Today's date ('YYYY-MM-DD'), renewed in a window left open. */
+  today: string;
   derivedMonthlyIncome: number;
   grossAnnualIncome: number;
   isMonthlyIncomeOverridden: boolean;
-  prevMonthIncome: number;
   prevMonthSpending: number;
   /** This month's discretionary spend, transfer-netted — pair with prevMonthSpending. */
   currentMonthSpending: number;
@@ -1300,7 +1301,6 @@ interface FinanceDerivedContextType {
   /** The June/December shaping of the charts' estimated months for the viewed
    *  month (`seasonalShape`); null outside Norway. */
   seasonalIncomeShape: FeriepengerConfig | null;
-  totalResidual: number;
   /** Everything that leaves free-to-spend every month: the fixed expenses PLUS
    *  the savings transfers. Savings are not consumption, but they do leave the
    *  account, so the budget still has to reserve them. */
@@ -1323,7 +1323,6 @@ interface FinanceDerivedContextType {
    *  live config — Budget shows a "recorded" vs "not recorded" cue accordingly. */
   fixedExpensesFromSnapshot: boolean;
   monthlyBudget: number;
-  dailyBudget: number;
   dailyData: DailyDataEntry[];
   reconciliation: Reconciliation;
   totalEquity: number;
@@ -2380,9 +2379,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } catch { /* offline or no answer: ignore */ } finally { clearTimeout(timer); }
   }, [applyPayload, hasUnsavedEdits]);
 
-  // The real month. A tab left open into a new month runs that month's work when
-  // it is looked at, so a question is asked before anything it counts on is edited.
-  const [realMonth, setRealMonth] = useState(currentMonthKey);
+  // Today's date and the real month. A tab left open into a new month runs that
+  // month's work when it is looked at, so a question is asked before anything it
+  // counts on is edited.
+  const [today, setToday] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const realMonth = today.slice(0, 7);
   const pulling = useRef(0);
 
   // Pull the latest before this window can autosave stale data over a newer
@@ -2399,7 +2400,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       pulling.current++;
       await pullIfNewer(notify);
       pulling.current--;
-      if (pulling.current === 0 && !isDialogOpen()) setRealMonth(currentMonthKey());
+      if (pulling.current === 0 && !isDialogOpen()) setToday(format(new Date(), 'yyyy-MM-dd'));
     };
     const onShow = () => { void refetchIfNewer(true); };
     document.addEventListener('visibilitychange', onShow);
@@ -2486,7 +2487,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const monthKey = format(currentMonth, 'yyyy-MM');
   const prevMonthKey = format(subMonths(currentMonth, 1), 'yyyy-MM');
-  const prevMonthIncome = budgetMonthlyIncomes[prevMonthKey] ?? 0;
 
 
   // The homeowner slice as of today: a notified rate whose month has come is the
@@ -2830,7 +2830,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBalanceSnapshots(prev => (prev[nowKey] ? { [nowKey]: prev[nowKey] } : {}));
   }, []);
 
-  const totalResidual = effectiveIncome - totalFixedExpenses;
   const monthlyBudget = recommendedSpending;
   const daysInMonth = getDaysInMonth(currentMonth);
   const dailyBudget = monthlyBudget / daysInMonth;
@@ -2931,7 +2930,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // While the viewed month is in progress, the month before counts only up to
   // today's day, so the chip doesn't compare part of a month with a whole one.
   const prevMonthSpending = useMemo(() => {
-    const throughDay = comparableThroughDay(monthKey, format(new Date(), 'yyyy-MM-dd'));
+    const throughDay = comparableThroughDay(monthKey, today);
     return envelopeChain.prevRec
       ? discretionarySpendFromReconciliation(envelopeChain.prevRec, budgetTransactions, prevMonthKey, throughDay)
       : discretionarySpendForMonth(
@@ -2941,7 +2940,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         undefined,
         throughDay,
       );
-  }, [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, monthKey, prevMonthKey]);
+  }, [envelopeChain, budgetTransactions, balanceSnapshots, fixedExpenses, monthKey, prevMonthKey, today]);
   const currentMonthSpending = useMemo(
     () => discretionarySpendForMonth(budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry),
     [budgetTransactions, viewFixedExpenses, monthKey, envelopeCarry],
@@ -4118,24 +4117,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   ]);
 
   const derivedValue = useMemo<FinanceDerivedContextType>(() => ({
-    derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
-    prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
+    today, derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
+    prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
     derivedNetMonthlyFor, plannedDividends: companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
     totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
-    totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
-    monthlyBudget, dailyBudget, dailyData, reconciliation,
+    totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
+    monthlyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
   }), [
-    derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
-    prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
+    today, derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
+    prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
     derivedNetMonthlyFor, companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
     totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
-    totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
-    monthlyBudget, dailyBudget, dailyData, reconciliation,
+    totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
+    monthlyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
   ]);
 
