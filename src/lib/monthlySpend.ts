@@ -4,6 +4,7 @@
 // two accounts sharing a name (a merge) roll up into one row.
 import type { DailyTransaction } from '../context/FinanceContext';
 import { accountGroupLabel, accountGroupKey } from './account';
+import { isSpend } from './spend';
 
 export interface AccountMonthRow {
   key: string;
@@ -22,7 +23,7 @@ export function accountMonthlyTotals(
   // Budget filter, so a table row is one account, not one holder name.
   const byAcct = new Map<string, { label: string; totals: number[] }>();
   for (const t of txs) {
-    if (t.kind === 'income') continue;
+    if (!isSpend(t)) continue;
     const key = accountGroupKey(t, accountLabels);
     if (!key) continue;
     const mi = idx.get(t.date.slice(0, 7));
