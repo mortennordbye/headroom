@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.67.0](https://github.com/mortennordbye/headroom/compare/v3.66.0...v3.67.0) (2026-12-31)
+
+
+### Features
+
+* commission pay per group in the company model ([#712](https://github.com/mortennordbye/headroom/issues/712)) ([bb6ef92](https://github.com/mortennordbye/headroom/commit/bb6ef927a2a55314e262d4616e39317593d2c4d6))
+
 ## [3.66.0](https://github.com/mortennordbye/headroom/compare/v3.65.0...v3.66.0) (2026-12-31)
 
 
