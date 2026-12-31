@@ -57,7 +57,7 @@ export default function LtvChart({ planPaydown }: { planPaydown: number }) {
     // Remaining term as of today (counts down); ceil so a partial last year is drawn.
     const termYears = effectiveRemainingMonths(homeowner) / 12;
     const schedule = anchorDebt > 0 && termYears > 0
-      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, planPaydown)
+      ? calcAmortizationSchedule(anchorDebt, homeowner.rente, termYears, planPaydown, homeowner.loanType)
       : [];
     const years = Math.max(1, Math.ceil(termYears));
     const projected: LtvRow[] = Array.from({ length: years + 1 }, (_, y) => {

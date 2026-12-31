@@ -104,6 +104,17 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts loan types and past rates as absent or well-formed, nothing else', () => {
+    const ok = { homeowner: { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }, loan: { loanType: 'annuity' }, debts: [{ id: 'd', loanType: 'serial' }, { id: 'e' }] };
+    expect(isValidFinancePayload({ ...blob(), ...ok })).toBe(true);
+    expect(isValidFinancePayload({ ...blob(), homeowner: { rateHistory: [] }, loan: {}, debts: [] })).toBe(true);
+    for (const bad of [
+      { homeowner: { loanType: 'x' } }, { loan: { loanType: null } }, { debts: [{ id: 'd', loanType: 1 }] },
+      ...[{}, [null], [{ ratePct: '4', until: '2026-06' }], [{ ratePct: -1, until: '2026-06' }], [{ ratePct: 4, until: '2026-13' }]]
+        .map((rateHistory) => ({ homeowner: { rateHistory } })),
+    ]) expect(isValidFinancePayload({ ...blob(), ...bad })).toBe(false);
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

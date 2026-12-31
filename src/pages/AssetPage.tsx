@@ -424,7 +424,7 @@ const AssetPage: React.FC = () => {
       start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies },
       homeValue: myValue,
       mortgage: {
-        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm,
+        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm, loanType: mortgage.loanType,
         extraMonthly: mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations),
       },
       annualSavings,

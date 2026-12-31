@@ -54,6 +54,14 @@ describe('planMove', () => {
     });
   });
 
+  it('takes the planned loan\'s type and drops the old loan\'s past rates', () => {
+    const s = state();
+    s.homeowner = { ...s.homeowner!, loanType: 'serial', rateHistory: [{ ratePct: 4, until: '2026-01' }] };
+    expect(plan(s).homeowner).not.toHaveProperty('loanType');
+    expect(plan(s).homeowner).not.toHaveProperty('rateHistory');
+    expect(plan({ ...s, loan: { ...s.loan, loanType: 'serial' } }).homeowner.loanType).toBe('serial');
+  });
+
   it('cannot be done twice: the new home is then the current one', () => {
     const s = state({ residences: plan().residences });
     expect(error(s, input())).toBe('sameHome');

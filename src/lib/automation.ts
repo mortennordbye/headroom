@@ -16,6 +16,7 @@ import type { CurrentMortgage } from './existingMortgage';
 import type { CoOwner, FixedExpense } from '../context/FinanceContext';
 import type { OtpPostedRecord } from './pensionAccrual';
 import { ownershipShares } from './ownership';
+import { rateAt as pastRateAt, type PastRate } from './rateHistory';
 import { isPlanPaydown, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
 
 /**
@@ -103,6 +104,8 @@ export interface AutomationState {
   scalars: Record<ScalarTargetKind, number>;
   mortgage: number;                                      // the whole loan (automationMortgage)
   mortgageRate: number;                                  // annual %, the current loan's (automationMortgage)
+  /** The mortgage's earlier rates: a month before a change is charged at its own. */
+  mortgageRateHistory?: PastRate[];
   /** The home's co-owners (`assets.coOwners`). The user's share of the joint
    *  mortgage is read per month from it, so a co-owner's since/until counts in
    *  every month a catch-up or projection applies; absent = the whole loan. */
@@ -126,8 +129,8 @@ const debtShareAt = (state: Pick<AutomationState, 'coOwners'>, month: string): n
 /** The runner's mortgage balance and rate, from the shared resolver: the whole
  *  loan, at the current loan's rate in both owner modes (the planned purchase
  *  loan is never paid). */
-export function automationMortgage(m: CurrentMortgage): Pick<AutomationState, 'mortgage' | 'mortgageRate'> {
-  return { mortgage: m.fullBalance, mortgageRate: m.ratePct };
+export function automationMortgage(m: CurrentMortgage): Pick<AutomationState, 'mortgage' | 'mortgageRate' | 'mortgageRateHistory'> {
+  return { mortgage: m.fullBalance, mortgageRate: m.ratePct, ...(m.rateHistory ? { mortgageRateHistory: m.rateHistory } : {}) };
 }
 
 export interface ResolvedPosting {
@@ -334,10 +337,10 @@ export function computeAutomationPostings(
     const balance = debt ? debt.balance : state.mortgage;
     // Nothing owed on a balance at or below 0 (or a broken one), as in applyAmortization.
     const start = balance > 0 ? balance : 0;
-    const ratePct = debt ? debt.rate : state.mortgageRate;
     // A debt in an interest-free period accrues no interest before its end month.
     const freeUntil = debt?.interestFreeUntil;
-    const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0 : ratePct);
+    const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0
+      : debt ? debt.rate : pastRateAt(state.mortgageRateHistory, state.mortgageRate, m));
     // A month no regular instalment rule has paid: the instalment outside the
     // app covers its interest, so a plan paydown pays none of it. A regular
     // rule has paid a month its stamp covers without a 0 in `uncoveredMonths`

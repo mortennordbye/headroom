@@ -72,8 +72,8 @@ test('a notified rate shows as upcoming until its month, then is the rate', asyn
   due.homeowner = { ...due.homeowner, rente: 4.11, notifiedRate: 6.37, notifiedRateFrom: '2020-01' };
   await putBlob(request, due);
   await page.reload();
-  await expect(card).toContainText('6.37%');
-  await expect(card).not.toContainText('4.11%');
+  // The rate before the notice stays only as an earlier rate.
+  await expect(card).toContainText(/Rente \(nominell p\.a\.\)\D*6\.37%Rente til og med des\. 2019\s*4\.11%/);
   await expect(card).not.toContainText('Varslet nominell rente');
 
   // This month's record keeps the slice as entered, so a month backfilled from

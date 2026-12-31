@@ -1,11 +1,12 @@
 import type { CoOwner } from '../context/FinanceContext';
-import { calcAmortizationSchedule, calcMonthlyPayment } from './calculations';
+import { calcAmortizationSchedule, calcLoanPayment, type LoanType } from './calculations';
 import { extraPaymentSavings } from './debt';
 import { effectiveRemainingMonths, paymentTermMonths, type TermFields } from './loanTerm';
 import { migrateMortgageBalance, validHousingMode, type MortgageSliceFields } from './mortgageSlices';
 import { withNotifiedRate, type NotifiedRateFields } from './notifiedRate';
 import { ownershipShares } from './ownership';
 import type { InterestSplit } from './spouse';
+import { sanitizeRateHistory, yearInterest, type PastRate } from './rateHistory';
 
 export type MortgageHousingMode = 'first_buyer' | 'homeowner' | 'transitioning';
 
@@ -14,6 +15,9 @@ export type MortgageHousingMode = 'first_buyer' | 'homeowner' | 'transitioning';
 export interface HomeownerLoanFields extends TermFields, NotifiedRateFields {
   currentMortgageBalance?: number;
   currentMortgageBalanceAsOf?: string;
+  loanType?: LoanType;
+  startDate?: string;
+  loanSince?: string;
 }
 
 /** The assets fields read here. */
@@ -45,6 +49,13 @@ export interface CurrentMortgage {
   /** True for the owner modes: a loan being paid down, whose interest is
    *  deductible. A first buyer's Assets debt is held flat and deducts nothing. */
   amortises: boolean;
+  /** 'serial' for a serial loan; absent = annuity. */
+  loanType?: 'serial';
+  /** The rates before today's, oldest first; absent when none is recorded. */
+  rateHistory?: PastRate[];
+  /** The interest on the whole loan in the calendar year of the month asked
+   *  about, set only when the rate changed in that year. */
+  yearInterest?: number;
 }
 
 const finiteOr0 = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -84,19 +95,37 @@ export function currentMortgage(
   if (housingMode === 'first_buyer') {
     return { fullBalance, balance, ratePct: 0, paymentTermMonths: 0, remainingMonths: 0, balanceAsOf: null, amortises: false };
   }
+  const ratePct = finiteOr0(h?.rente);
+  const termMonths = paymentTermMonths(h);
+  const loanType = h?.loanType === 'serial' ? h.loanType : undefined;
+  const rateHistory = sanitizeRateHistory(h?.rateHistory);
+  const year = monthKey.slice(0, 4);
+  // A loan that replaced another one this year (a completed move): the first
+  // loan's interest is not known, so the usual 12 months stand for the year.
+  const interest = rateHistory.length && !(h?.loanSince && h.loanSince >= `${year}-01`)
+    ? yearInterest({
+      balance: fullBalance, balanceAsOf: h?.currentMortgageBalanceAsOf ?? monthKey, monthsLeft: termMonths,
+      ratePct, rateHistory, loanType,
+      startDate: typeof h?.startDate === 'string' ? h.startDate : undefined,
+    }, Number(year))
+    : null;
   return {
     fullBalance,
     balance,
-    ratePct: finiteOr0(h?.rente),
-    paymentTermMonths: paymentTermMonths(h),
+    ratePct,
+    paymentTermMonths: termMonths,
     remainingMonths: effectiveRemainingMonths(h, monthKey),
     balanceAsOf: h?.currentMortgageBalanceAsOf ?? null,
     amortises: true,
+    ...(loanType ? { loanType } : {}),
+    ...(rateHistory.length ? { rateHistory } : {}),
+    ...(interest !== null ? { yearInterest: interest } : {}),
   };
 }
 
 /** Year-one interest on the user's share of the mortgage owed today: the
- *  rentefradrag base. 0 for a first buyer's flat Assets debt. With `split`
+ *  rentefradrag base. In a year the rate changed, the calendar year's interest
+ *  instead (`yearInterest`). 0 for a first buyer's flat Assets debt. With `split`
  *  (spouses, src/lib/spouse.ts) it is the user's chosen part of the couple's
  *  interest instead. */
 export function annualMortgageInterest(m: CurrentMortgage, split?: InterestSplit | null): number {
@@ -111,16 +140,17 @@ export function coupleMortgageInterest(m: CurrentMortgage, spouseShare: number):
 }
 
 function yearOneInterest(m: CurrentMortgage, balance: number): number {
+  if (m.yearInterest !== undefined) return m.fullBalance > 0 ? m.yearInterest * (balance / m.fullBalance) : 0;
   const years = m.paymentTermMonths / 12;
   if (!m.amortises || !(balance > 0) || !(m.ratePct > 0) || !(years > 0)) return 0;
-  return calcAmortizationSchedule(balance, m.ratePct, years)[0]?.interestPaid ?? 0;
+  return calcAmortizationSchedule(balance, m.ratePct, years, 0, m.loanType)[0]?.interestPaid ?? 0;
 }
 
 /** Months the plan's mortgage paydown (`mortgagePlanPaydown`, `extraMonthly` on
  *  top of the annuity) takes off a loan of `balance` over `termMonths`: the
  *  payoff date moves this much earlier. 0 with no paydown, balance or term. */
-export function paydownMonthsSaved(balance: number, ratePct: number, termMonths: number, extraMonthly: number): number {
+export function paydownMonthsSaved(balance: number, ratePct: number, termMonths: number, extraMonthly: number, loanType?: LoanType): number {
   if (!(extraMonthly > 0) || !(balance > 0) || !(termMonths > 0)) return 0;
-  const s = extraPaymentSavings(balance, ratePct, calcMonthlyPayment(balance, ratePct, termMonths / 12), extraMonthly);
+  const s = extraPaymentSavings(balance, ratePct, calcLoanPayment(balance, ratePct, termMonths / 12, loanType), extraMonthly, loanType);
   return s.feasible && Number.isFinite(s.monthsSaved) ? Math.max(0, s.monthsSaved) : 0;
 }

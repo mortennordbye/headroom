@@ -150,8 +150,8 @@ export function planMove(
   const marked = (list: CoOwner[] | undefined) => activeCoOwners(list, month).some(c => c.spouse);
   const spouseMarkLost = marked(s.assets.coOwners) && activeCoOwners(coOwners, month).length > 0 && !marked(coOwners);
 
-  // The old loan's account name and notified rate go with it.
-  const { accountLabel: _label, notifiedRate: _rate, notifiedRateFrom: _from, ...kept } = s.homeowner ?? ({} as HomeownerData);
+  // The old loan's account name, type, past rates and notified rate go with it.
+  const { accountLabel: _label, notifiedRate: _rate, notifiedRateFrom: _from, rateHistory: _past, loanType: _type, ...kept } = s.homeowner ?? ({} as HomeownerData);
   return {
     ok: true,
     sold: soldAfter,
@@ -169,6 +169,7 @@ export function planMove(
       rente: finiteOr0(s.loan.rente),
       nedbetalingstid: finiteOr0(s.loan.nedbetalingstid),
       termingebyr: finiteOr0(s.loan.termingebyr),
+      ...(s.loan.loanType === 'serial' ? { loanType: s.loan.loanType } : {}),
       nedbetalingstidAsOf: month,
       currentMortgageBalanceAsOf: month,
       startDate: moveInDate.slice(0, 7),

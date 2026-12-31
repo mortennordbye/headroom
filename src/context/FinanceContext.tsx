@@ -11,7 +11,8 @@ import {
 import { calcRecommendations, planMonthlySavingFor, typicalIncome } from '../lib/calculations';
 import { savingsSplit, type SavingsSplit, savingsContributionTotal, savingsBase, resolveSavingsAmounts, resolveSavingsForMonth, savingsForMonth } from '../lib/savingsRate';
 import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocation';
-import type { ConservativeReason } from '../lib/calculations';
+import type { ConservativeReason, LoanType } from '../lib/calculations';
+import type { PastRate } from '../lib/rateHistory';
 import { computeEquityBreakdown } from '../lib/equity';
 import { rewriteSnapshotCoOwners } from '../lib/ownership';
 import type { MovePlan } from '../lib/move';
@@ -313,6 +314,9 @@ export interface Debt {
    * debt the payment goes on as normal. Not used on a revolving line.
    */
   interestFreeUntil?: string;
+  /** 'serial': the same principal each month, so the payment falls;
+   *  `minPayment` is then the payment now. Absent = annuity. */
+  loanType?: LoanType;
   /**
    * The rate was not known when the debt was entered, so its `rate` (often 0)
    * is a placeholder. With `interestFreeUntil` it is the rate after the period
@@ -600,6 +604,8 @@ export interface LoanData {
   betingetLaan: number;
   kjoepesum: number;
   gyldigTil: string;
+  /** Absent = annuity. */
+  loanType?: LoanType;
 }
 
 
@@ -626,6 +632,11 @@ export interface HomeownerData {
   /** Month 'YYYY-MM' a completed move put this loan in place of the old home's
    *  (move.ts). Absent = no move recorded; the paydown history reads it. */
   loanSince?: string;
+  /** 'serial' = the same principal each month (serielån). Absent = annuity. */
+  loanType?: LoanType;
+  /** The rates before `rente`, each with the last month it applied, oldest
+   *  first. Read through src/lib/rateHistory.ts. */
+  rateHistory?: PastRate[];
   /** Notified upcoming nominal rate ("Varslet nominell rente"). From its month on
    *  it is the current rate: read the live slice through notifiedRate.ts. */
   notifiedRate?: number;
@@ -1084,7 +1095,7 @@ interface FinanceDataContextType {
   housingMode: HousingMode;
   setHousingMode: (mode: HousingMode) => void;
   homeowner: HomeownerData;
-  updateHomeowner: (key: keyof HomeownerData, value: number | string) => void;
+  updateHomeowner: (key: keyof HomeownerData, value: number | string | PastRate[]) => void;
   transition: TransitionData;
   updateTransition: (key: keyof TransitionData, value: number) => void;
   residences: Residence[];
@@ -3209,7 +3220,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setConservativeNudgeDismissedMonth('');
   }, []);
 
-  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string) => {
+  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string | PastRate[]) => {
     // The term carries the month it was written (see loanTerm.ts).
     const stamp = key === 'nedbetalingstid' ? { nedbetalingstidAsOf: currentMonthKey() } : {};
     // Edit the slice as it reads today, so a rate typed after a notified rate

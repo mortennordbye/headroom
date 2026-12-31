@@ -154,6 +154,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
   const money = (n: number) => formatCurrency(Math.round(n));
   const month = currentMonthKey();
   const term = (h: typeof homeowner) => formatTerm(effectiveRemainingMonths(h, month), { years: lp.yearsSuffix, months: lp.monthsSuffix });
+  const loanType = (h: typeof homeowner) => (h.loanType === 'serial' ? lp.loanTypeSerial : lp.loanTypeAnnuity);
   const pct = (n: number) => `${n.toFixed(2)}%`;
   const before = ownershipShares(assets, month);
   const after = ownershipShares({ coOwners: p.coOwners }, month);
@@ -163,6 +164,8 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
     [t.originalLoanAmount, money(homeowner.originalLoanAmount), money(p.homeowner.originalLoanAmount)],
     [lp.nominalRate, pct(homeowner.rente), pct(p.homeowner.rente)],
     [t.yearsRemaining, term(homeowner), term(p.homeowner)],
+    ...(homeowner.loanType !== p.homeowner.loanType ? [[lp.loanType, loanType(homeowner), loanType(p.homeowner)] as [string, string, string]] : []),
+    ...(homeowner.rateHistory ?? []).map(r => [lp.pastRateUntil.replace('{month}', fmtDate(r.until)), pct(r.ratePct), '–'] as [string, string, string]),
     [lp.termFee, money(homeowner.termingebyr), money(p.homeowner.termingebyr)],
     [lp.balanceAsOf, fmtDate(homeowner.currentMortgageBalanceAsOf) || '–', fmtDate(p.homeowner.currentMortgageBalanceAsOf)],
     [lp.loanStartDate, fmtDate(homeowner.startDate) || '–', fmtDate(p.homeowner.startDate) || '–'],

@@ -134,6 +134,10 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       showWhen: notRevolving,
     },
     { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '', showWhen: notRevolving },
+    {
+      key: 'loanType', label: d.loanTypeLabel, type: 'select', value: val.loanType ?? 'annuity', hint: d.loanTypeHint, showWhen: notRevolving,
+      options: [{ value: 'annuity', label: t.loanPage.loanTypeAnnuity }, { value: 'serial', label: t.loanPage.loanTypeSerial }],
+    },
     // Credit frame — only meaningful for a card / revolving line. The lending-rule
     // debt (gjeldsgrad) counts the full frame, so record it to size headroom right.
     {
@@ -171,6 +175,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       rate: revolving ? 0 : rate ?? 0,
       minPayment: revolving ? 0 : minPayment!,
       revolving,
+      loanType: !revolving && v.loanType === 'serial' ? 'serial' as const : undefined,
       creditLimit: isCard && creditLimit !== null ? creditLimit : undefined,
       bankAccount: isLinked ? v.bankAccount : undefined,
       closingDay: isLinked && v.closingDay ? Number(v.closingDay) : undefined,
@@ -239,7 +244,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
               // interest-free debt is planned month by month (0% until the end).
               const a = debt.revolving || deferred || debt.rateUnknown ? null
                 : rateStatus === 'interestFree' ? planPayoff([paidDebts[i]], 0, strategy, nowKey)
-                : amortize(debt.balance, debt.rate, payment);
+                : amortize(debt.balance, debt.rate, payment, debt.loanType);
               const age = readOnly ? undefined : balanceAges.get(`debts.${debt.id}.balance`);
               return (
                 <div key={debt.id} className="py-3 border-b border-[var(--border)] last:border-0">
@@ -280,6 +285,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                           </>
                         ) : (
                           <>
+                            {debt.loanType === 'serial' && `${t.loanPage.loanTypeSerial} · `}
                             {rateStatus === 'interestFree'
                               ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
                               : `${debt.rate.toFixed(1)}%`} · {formatCurrency(payment)}/{t.common.moAbbr}

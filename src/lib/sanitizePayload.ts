@@ -6,6 +6,8 @@
 // caller's `{...DEFAULT, ...data}` merge fills the gap. It never removes or
 // rewrites non-numeric data. Pure + unit-tested; applied at the apply boundary.
 
+import { repairLoanFields } from './rateHistory';
+
 /**
  * A finite number, or undefined if the value can't be one.
  *
@@ -186,6 +188,13 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     out.pension = rest;
   }
 
+  // The mortgage, the planned loan and the debts: loan type and past rates.
+  const repairLoans = (slices: Record<string, unknown>) => {
+    for (const key of ['homeowner', 'loan'] as const) if (slices[key]) slices[key] = repairLoanFields(slices[key]);
+    if (Array.isArray(slices.debts)) slices.debts = slices.debts.map(repairLoanFields);
+  };
+  repairLoans(out);
+
   for (const key of NUMBER_RECORDS) {
     if (out[key] && typeof out[key] === 'object') {
       out[key] = coerceNumberRecord(out[key]);
@@ -248,6 +257,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
         if (s.categoryBudgets && typeof s.categoryBudgets === 'object' && !Array.isArray(s.categoryBudgets)) {
           s.categoryBudgets = coerceNumberRecord(s.categoryBudgets);
         }
+        repairLoans(s);
         cleaned[month] = s;
       } else {
         cleaned[month] = snap;

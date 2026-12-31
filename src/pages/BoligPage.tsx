@@ -50,10 +50,11 @@ import {
   calcAmortizationSchedule,
   calcHomeownerMortgageStatus,
   calcTransitionNewLoan,
-  calcMonthlyPayment,
+  calcLoanPayment,
   calcBorrowingCapacity,
+  type LoanType,
 } from '../lib/calculations';
-import { parseLocaleNumber } from '../lib/validators';
+import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import type { CapacityOverrides } from '../lib/capacityOverrides';
 import { rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
@@ -66,6 +67,7 @@ import { interestDeductionShare, interestSplitOf, taxedAsSpouses } from '../lib/
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { fixedExpensesForMonth } from '../lib/snapshots';
 import { withNotifiedRate } from '../lib/notifiedRate';
+import { sanitizeRateHistory, withRateChange, type PastRate } from '../lib/rateHistory';
 import {
   effectiveRemainingMonths, paymentTermMonths, splitTermMonths, yearsFromParts, formatTerm, isValidTermParts,
 } from '../lib/loanTerm';
@@ -214,6 +216,21 @@ const BoligPage: React.FC = () => {
       onSave: (vals) => {
         const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) updateHomeowner(key, n);
+        closeModal();
+      },
+    });
+  };
+
+  const loanTypeText = (type?: LoanType) => (type === 'serial' ? lp.loanTypeSerial : lp.loanTypeAnnuity);
+  const editLoanType = (current: LoanType | undefined, save: (type: LoanType) => void) => {
+    openModal({
+      title: lp.loanType,
+      fields: [{
+        key: 'value', label: lp.loanType, type: 'select', value: current ?? 'annuity', hint: lp.loanTypeHint,
+        options: [{ value: 'annuity', label: lp.loanTypeAnnuity }, { value: 'serial', label: lp.loanTypeSerial }],
+      }],
+      onSave: (vals) => {
+        save(vals.value as LoanType);
         closeModal();
       },
     });
@@ -401,8 +418,8 @@ const BoligPage: React.FC = () => {
   );
 
   const amortizationSchedule = useMemo(
-    () => calcAmortizationSchedule(loan.laanebelop, loan.rente, loan.nedbetalingstid),
-    [loan.laanebelop, loan.rente, loan.nedbetalingstid]
+    () => calcAmortizationSchedule(loan.laanebelop, loan.rente, loan.nedbetalingstid, 0, loan.loanType),
+    [loan.laanebelop, loan.rente, loan.nedbetalingstid, loan.loanType]
   );
   const chartData = amortizationSchedule.filter((_, i) => i % Math.ceil(amortizationSchedule.length / 15) === 0 || i === amortizationSchedule.length - 1);
 
@@ -412,8 +429,8 @@ const BoligPage: React.FC = () => {
   const calc = useMemo(() => {
     const n = loan.nedbetalingstid * 12;
     // Shared helper (guards term ≤ 0 → 0, avoiding Infinity/NaN); do not inline
-    // the annuity formula here — see calculations.ts:calcMonthlyPayment.
-    const monthlyPaymentBase = calcMonthlyPayment(loan.laanebelop, loan.rente, loan.nedbetalingstid);
+    // the annuity formula here — see calculations.ts:calcLoanPayment.
+    const monthlyPaymentBase = calcLoanPayment(loan.laanebelop, loan.rente, loan.nedbetalingstid, loan.loanType);
     const monthlyPaymentWithFee = monthlyPaymentBase + loan.termingebyr;
     // Interest from the real amortization schedule, not monthlyPayment × n −
     // principal, which goes negative when the term is 0 (allowed by the editor).
@@ -424,7 +441,7 @@ const BoligPage: React.FC = () => {
     // Real Norwegian lending limits: the affordable price is the lower of the
     // 5× income cap and the 15%-equity (85% LTV) cap, plus a +3pp stress test.
     const capacity = calcBorrowingCapacity(
-      effArslonn, effEgenkapital, effGjeld, loan.rente, loan.nedbetalingstid,
+      effArslonn, effEgenkapital, effGjeld, loan.rente, loan.nedbetalingstid, loan.loanType,
     );
     const totalpris = loan.betingetLaan + loan.egenkapital;
     return { monthlyPaymentBase, monthlyPaymentWithFee, totalInterest, totalCost, yearOneInterest, taxDeduction, capacity, totalpris };
@@ -441,13 +458,15 @@ const BoligPage: React.FC = () => {
       homeowner.rente,
       paymentTermYears,
       rentefradragRatePct(taxYear),
+      homeowner.loanType,
+      owedMortgage.yearInterest,
     ),
-    [mortgageBalance, homeowner, paymentTermYears, taxYear]
+    [mortgageBalance, homeowner, paymentTermYears, taxYear, owedMortgage.yearInterest]
   );
 
   const homeownerAmortization = useMemo(
-    () => calcAmortizationSchedule(mortgageBalance, homeowner.rente, paymentTermYears, planMortgagePaydown),
-    [mortgageBalance, homeowner.rente, paymentTermYears, planMortgagePaydown]
+    () => calcAmortizationSchedule(mortgageBalance, homeowner.rente, paymentTermYears, planMortgagePaydown, homeowner.loanType),
+    [mortgageBalance, homeowner.rente, paymentTermYears, planMortgagePaydown, homeowner.loanType]
   );
   const homeownerChartData = homeownerAmortization.filter((_, i) => i % Math.ceil(homeownerAmortization.length / 15) === 0 || i === homeownerAmortization.length - 1);
 
@@ -466,7 +485,7 @@ const BoligPage: React.FC = () => {
   // The plan's paydown pays the loan off that many months sooner: the payoff
   // date and the remaining years follow it, the term elapsed stays against the
   // contract term.
-  const paydownSaved = paydownMonthsSaved(mortgageBalance, homeowner.rente, paymentTermYears * 12, planMortgagePaydown);
+  const paydownSaved = paydownMonthsSaved(mortgageBalance, homeowner.rente, paymentTermYears * 12, planMortgagePaydown, homeowner.loanType);
   const paydownRemaining = Math.max(0, remainingMonths - paydownSaved);
   const contractTL = loanTimeline(homeowner.startDate, remainingMonths / 12, hist.activeKey);
   const loanTL = paydownSaved > 0 ? loanTimeline(homeowner.startDate, paydownRemaining / 12, hist.activeKey) : contractTL;
@@ -526,6 +545,72 @@ const BoligPage: React.FC = () => {
         </button>
       )}
     </Card>
+  );
+
+  // The rate, and optionally the month it applies from: the old rate is then
+  // kept as a past rate for the months before (rateHistory.ts).
+  const editHomeownerRate = () => {
+    openModal({
+      title: lp.rateEditTitle,
+      fields: [
+        { key: 'value', label: lp.rateEditTitle, type: 'number', value: homeowner.rente.toString() },
+        { key: 'from', label: lp.rateFromField, type: 'monthpicker', pickerMode: 'month', value: '', placeholder: currentMonthKey(), hint: lp.rateFromHint },
+      ],
+      onSave: (vals) => {
+        const n = parseLocaleNumber(vals.value, lang);
+        if (vals.from && (!isValidYearMonth(vals.from) || vals.from > currentMonthKey())) {
+          setModal(prev => (prev ? { ...prev, error: lp.rateFromInvalid } : prev));
+          return;
+        }
+        if (!isNaN(n) && n >= 0) {
+          if (vals.from) updateHomeowner('rateHistory', withRateChange(homeowner, n, vals.from).rateHistory ?? []);
+          updateHomeowner('rente', n);
+        }
+        closeModal();
+      },
+    });
+  };
+
+  const pastRates = owedMortgage.rateHistory ?? [];
+  const editPastRate = (row?: PastRate) => {
+    openModal({
+      title: lp.pastRateTitle,
+      fields: [
+        { key: 'value', label: lp.rateEditTitle, type: 'number', value: row ? String(row.ratePct) : '' },
+        { key: 'until', label: lp.pastRateLastMonth, type: 'monthpicker', pickerMode: 'month', value: row?.until ?? '', placeholder: '2022-07', hint: lp.pastRateHint },
+      ],
+      onSave: (vals) => {
+        const n = parseLocaleNumber(vals.value, lang);
+        if (isNaN(n) || n < 0 || !isValidYearMonth(vals.until) || vals.until >= currentMonthKey()) {
+          setModal(prev => (prev ? { ...prev, error: lp.pastRateInvalid } : prev));
+          return;
+        }
+        updateHomeowner('rateHistory', sanitizeRateHistory([...pastRates.filter(r => r !== row), { ratePct: n, until: vals.until }]));
+        closeModal();
+      },
+    });
+  };
+
+  // The past rates under today's rate, in both owner modes.
+  const pastRateRows = [...pastRates].reverse().map(r => (
+    <LoanRow key={r.until}
+      label={lp.pastRateUntil.replace('{month}', fmtMonthKey(r.until))}
+      value={fmtPct(r.ratePct)}
+      onEdit={() => editPastRate(r)}
+      onRemove={hist.isLive ? () => updateHomeowner('rateHistory', pastRates.filter(x => x !== r)) : undefined}
+      removeLabel={lp.pastRateRemove.replace('{month}', fmtMonthKey(r.until))} />
+  ));
+  const addPastRateButton = hist.isLive && (
+    <button
+      type="button"
+      onClick={() => editPastRate()}
+      className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)] hover:opacity-80 transition-opacity"
+    >
+      <Plus size={13} /> {lp.pastRateAdd}
+    </button>
+  );
+  const serialNote = homeowner.loanType === 'serial' && (
+    <p className="text-[11px]" style={{ color: 'var(--text-2)' }}>{lp.serialNote}</p>
   );
 
   const modeOptions: { mode: HousingMode; label: string; icon: React.ReactNode }[] = [
@@ -653,6 +738,9 @@ const BoligPage: React.FC = () => {
                   value={`${loan.nedbetalingstid} ${lp.yearsSuffix}`}
                   onEdit={() => editNum(lp.repaymentTermEditTitle, 'nedbetalingstid', loan.nedbetalingstid)}
                   badge={prov('loan.nedbetalingstid', loan.nedbetalingstid, DEFAULT_LOAN.nedbetalingstid)} />
+                <LoanRow label={lp.loanType}
+                  value={loanTypeText(loan.loanType)}
+                  onEdit={() => editLoanType(loan.loanType, type => updateLoan('loanType', type))} />
                 <LoanRow label={lp.paymentsPerYear} notes={lp.paymentsPerYearNote} value="12" />
                 <LoanRow label={lp.setupFee} notes={lp.setupFeeNote}
                   value={fmtNum(loan.etableringsgebyr)}
@@ -662,7 +750,7 @@ const BoligPage: React.FC = () => {
                   value={fmtNum(loan.termingebyr)}
                   onEdit={() => editNum(lp.termFee, 'termingebyr', loan.termingebyr)}
                   badge={prov('loan.termingebyr', loan.termingebyr, DEFAULT_LOAN.termingebyr)} />
-                <LoanRow label={lp.monthlyExFees} notes={lp.monthlyExFeesNote}
+                <LoanRow label={lp.monthlyExFees} notes={loan.loanType === 'serial' ? lp.serialFirstPayment : lp.monthlyExFeesNote}
                   value={fmtNum(calc.monthlyPaymentBase)} />
                 <LoanRow label={lp.monthlyInclFee} notes={lp.monthlyInclFeeNote}
                   value={fmtNum(calc.monthlyPaymentWithFee)} highlight />
@@ -735,6 +823,7 @@ const BoligPage: React.FC = () => {
             principal={loan.laanebelop}
             annualRatePct={loan.rente}
             basePayment={calc.monthlyPaymentBase}
+            loanType={loan.loanType}
           />
         </>
       )}
@@ -806,8 +895,9 @@ const BoligPage: React.FC = () => {
                   badge={prov('homeowner.originalLoanAmount', homeowner.originalLoanAmount, DEFAULT_HOMEOWNER.originalLoanAmount)} />
                 <LoanRow label={lp.nominalRate}
                   value={fmtPct(homeowner.rente)}
-                  onEdit={() => editHomeowner(lp.rateEditTitle, 'rente', homeowner.rente)}
+                  onEdit={editHomeownerRate}
                   badge={prov('homeowner.rente', homeowner.rente, DEFAULT_HOMEOWNER.rente)} />
+                {pastRateRows}
                 {homeowner.notifiedRate != null && homeowner.notifiedRate > 0 && (
                   <LoanRow label={lp.notifiedRate}
                     notes={homeowner.notifiedRateFrom ? `${lp.notifiedRateFrom} ${fmtMonthKey(homeowner.notifiedRateFrom)}` : undefined}
@@ -818,6 +908,9 @@ const BoligPage: React.FC = () => {
                   notes={paydownSaved > 0 ? `${lp.contractTerm}: ${termValue}` : undefined}
                   onEdit={editHomeownerTerm}
                   badge={prov('homeowner.nedbetalingstid', homeowner.nedbetalingstid, DEFAULT_HOMEOWNER.nedbetalingstid)} />
+                <LoanRow label={lp.loanType}
+                  value={loanTypeText(homeowner.loanType)}
+                  onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type))} />
                 <LoanRow label={lp.loanStartDate}
                   value={homeowner.startDate ? fmtMonthKey(homeowner.startDate) : '–'}
                   onEdit={() => editHomeownerMonth(lp.loanStartDate, 'startDate', homeowner.startDate ?? '')} />
@@ -839,6 +932,8 @@ const BoligPage: React.FC = () => {
                 <LoanRow label={lp.ofWhichPrincipal}
                   value={paymentTermYears > 0 ? fmtNum(homeownerStatus.monthlyPrincipal) : '–'} />
               </div>
+              {addPastRateButton}
+              {serialNote}
               {paydownSaved > 0 && (
                 <p className="text-[11px]" style={{ color: 'var(--text-2)' }}>
                   {lp.planPaydownCardNote.replace('{amount}', fmtNum(planMortgagePaydown))}
@@ -890,6 +985,7 @@ const BoligPage: React.FC = () => {
                   value={fmtPct(rentefradragRatePct(taxYear))} />
                 {/* Rentefradrag follows the user's share of the joint loan, or the part of the couple's interest they chose. */}
                 <LoanRow label={t.annualTaxBenefit}
+                  notes={owedMortgage.yearInterest !== undefined ? lp.yearInterestNote : undefined}
                   value={fmtNum(homeownerStatus.annualTaxDeduction * interestDeductionShare(profile, region, assets, hist.activeKey))}
                   highlight highlightColor="green" />
               </div>
@@ -960,6 +1056,7 @@ const BoligPage: React.FC = () => {
             annualRatePct={homeowner.rente}
             basePayment={homeownerStatus.monthlyPaymentCalc + planMortgagePaydown}
             planPaydown={planMortgagePaydown}
+            loanType={homeowner.loanType}
           />
 
           {/* Loan-to-value over time */}
@@ -1001,12 +1098,16 @@ const BoligPage: React.FC = () => {
                     slice): projections pay it down until the mode is switched. */}
                 <LoanRow label={lp.nominalRate}
                   value={fmtPct(homeowner.rente)}
-                  onEdit={() => editHomeowner(lp.rateEditTitle, 'rente', homeowner.rente)}
+                  onEdit={editHomeownerRate}
                   badge={prov('homeowner.rente', homeowner.rente, DEFAULT_HOMEOWNER.rente)} />
+                {pastRateRows}
                 <LoanRow label={t.yearsRemaining}
                   value={termValue}
                   onEdit={editHomeownerTerm}
                   badge={prov('homeowner.nedbetalingstid', homeowner.nedbetalingstid, DEFAULT_HOMEOWNER.nedbetalingstid)} />
+                <LoanRow label={lp.loanType}
+                  value={loanTypeText(homeowner.loanType)}
+                  onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type))} />
                 <LoanRow label={lp.balanceAsOf}
                   value={homeowner.currentMortgageBalanceAsOf ? fmtMonthKey(homeowner.currentMortgageBalanceAsOf) : '–'}
                   onEdit={() => editHomeownerMonth(lp.balanceAsOf, 'currentMortgageBalanceAsOf', homeowner.currentMortgageBalanceAsOf ?? '')} />
@@ -1034,6 +1135,8 @@ const BoligPage: React.FC = () => {
                     highlightColor={mySale < 0 ? 'red' : 'blue'} />
                 )}
               </div>
+              {addPastRateButton}
+              {serialNote}
             </Card>
 
             {coOwnersCard}
@@ -1084,6 +1187,9 @@ const BoligPage: React.FC = () => {
                   value={`${loan.nedbetalingstid} ${lp.yearsSuffix}`}
                   onEdit={() => editNum(lp.repaymentTermEditTitle, 'nedbetalingstid', loan.nedbetalingstid)}
                   badge={prov('loan.nedbetalingstid', loan.nedbetalingstid, DEFAULT_LOAN.nedbetalingstid)} />
+                <LoanRow label={lp.loanType}
+                  value={loanTypeText(loan.loanType)}
+                  onEdit={() => editLoanType(loan.loanType, type => updateLoan('loanType', type))} />
                 <LoanRow label={t.additionalEquity}
                   notes={lp.extraEquityNote}
                   value={fmtNum(loan.egenkapital)}
@@ -1097,6 +1203,7 @@ const BoligPage: React.FC = () => {
                   value={fmtNum(transitionNewLoan.newLoanNeeded)}
                   highlight />
                 <LoanRow label={t.newMonthlyPayment}
+                  notes={loan.loanType === 'serial' ? lp.serialFirstPayment : undefined}
                   value={fmtNum(transitionNewLoan.newMonthlyPayment)}
                   highlight />
               </div>
@@ -1180,14 +1287,15 @@ interface AmortizationAccordionProps {
   basePayment: number;
   /** The plan's paydown in the schedule (kr a month); 0 or absent shows no note. */
   planPaydown?: number;
+  loanType?: LoanType;
 }
 
-function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatCurrency, principal, annualRatePct, basePayment, planPaydown = 0 }: AmortizationAccordionProps) {
+function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatCurrency, principal, annualRatePct, basePayment, planPaydown = 0, loanType }: AmortizationAccordionProps) {
   const reduced = useReducedMotion();
   const [extra, setExtra] = useState(0);
   const savings = useMemo(
-    () => extraPaymentSavings(principal, annualRatePct, basePayment, extra),
-    [principal, annualRatePct, basePayment, extra],
+    () => extraPaymentSavings(principal, annualRatePct, basePayment, extra, loanType),
+    [principal, annualRatePct, basePayment, extra, loanType],
   );
   return (
     <Card padding="none" className="overflow-hidden">
