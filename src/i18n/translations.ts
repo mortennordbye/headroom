@@ -2966,6 +2966,7 @@ export const translations = {
       },
     },
     budgetPage: {
+      searchOtherMonths: 'I andre måneder:',
       heroTitlePre: 'Månedsbudsjettet ',
       heroTitleEm: 'ditt',
       heroTitlePost: '.',
@@ -7050,6 +7051,7 @@ export const translations = {
       },
     },
     budgetPage: {
+      searchOtherMonths: 'In other months:',
       heroTitlePre: 'Your monthly ',
       heroTitleEm: 'budget',
       heroTitlePost: '.',
