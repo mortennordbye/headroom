@@ -3,7 +3,7 @@ import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
 import {
   runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled, assertPostingsSettled,
-  assertSettingsSettled, MORTGAGE_POSTING_FIELDS, statusFlags, assertWaitingLoansKept,
+  assertSettingsSettled, MORTGAGE_POSTING_FIELDS, mortgagePostingFields, statusFlags, assertWaitingLoansKept,
 } from './monthlyWork';
 import {
   createPlanTransfers, syncPlanAmounts, resolveGainReview, updateSettings, updateAssumptions, updateEmployerCost, addFixedExpense, updateFixedExpense,
@@ -522,6 +522,10 @@ describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
   it('a due posting blocks the mortgage balance, its date and rate, not the other fields', () => {
     const b = mortgageDue(1);
     for (const field of MORTGAGE_POSTING_FIELDS) expect(mortgage(b, { [field]: 1 })).toThrow(/call monthly_work action run first/);
+    // The loan type and term size a payment only while an expense follows the loan.
+    expect(mortgagePostingFields(b)).toEqual(MORTGAGE_POSTING_FIELDS);
+    b.fixedExpenses = [...b.fixedExpenses, { id: 'x', name: 'L', amount: 1, destinationKind: 'mortgage', followsLoan: true }];
+    expect(mortgagePostingFields(b)).toContain('termYears');
     expect(mortgage(b, { termingebyr: 70, originalLoanAmount: 1, accountLabel: 'x' })).not.toThrow();
     runMonthlyWork(b, M);
     expect(mortgage(b, { balance: 1 })).not.toThrow();

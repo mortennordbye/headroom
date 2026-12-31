@@ -154,6 +154,10 @@ export interface FixedExpense {
   /** Mortgage destination with co-owners: whether `amount` is the whole joint
    *  instalment or the user's share of it. Absent = 'whole'. */
   mortgagePaymentScope?: 'whole' | 'myShare';
+  /** The expense follows a serial loan: `amount` is the payment of the month
+   *  (principal, interest and the mortgage's fee), which the monthly posting works
+   *  out and writes. Absent = a fixed amount. No effect on an annuity loan. */
+  followsLoan?: boolean;
   /**
    * Pause this expense's automation without losing its destination config: the
    * expense keeps its budget line, but stops moving the balance. Resuming

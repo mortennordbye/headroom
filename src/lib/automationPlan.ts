@@ -150,6 +150,7 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       targetKind: e.destinationKind!,
       debtId: e.debtId,
       mortgagePaymentScope: e.mortgagePaymentScope,
+      ...(e.followsLoan ? { followsLoan: true } : {}),
       startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: e.lastPostedMonth,
       uncoveredMonths: e.uncoveredMonths,
@@ -210,6 +211,7 @@ export function buildAutomationState(i: {
     coOwners: assets.coOwners,
     debts: Object.fromEntries(debts.map(d => [d.id, {
       balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment, interestFreeUntil: d.interestFreeUntil,
+      ...(d.loanType === 'serial' ? { loanType: d.loanType, type: d.type } : {}),
     }])),
     housingMode: i.housingMode,
     bsuUsed: assets.bsuUsed,
@@ -425,14 +427,15 @@ export function postToPension(pension: Pension, postings: ResolvedPosting[]): Pe
 
 /** The debts after the postings, or `debts` itself when none is paid. */
 export function postToDebts(debts: Debt[], postings: ResolvedPosting[]): Debt[] {
-  const patch: Record<string, number> = {};
+  const patch: Record<string, Pick<Debt, 'balance'> & Partial<Pick<Debt, 'minPayment'>>> = {};
   let any = false;
   for (const p of postings) {
     if (p.noChange || p.targetKind !== 'debt' || !p.debtId) continue;
-    patch[p.debtId] = p.newBalance;
+    // A serial debt's payment falls with the balance.
+    patch[p.debtId] = { balance: p.newBalance, ...(p.minPayment !== undefined ? { minPayment: p.minPayment } : {}) };
     any = true;
   }
-  return any ? debts.map(d => (d.id in patch ? { ...d, balance: patch[d.id] } : d)) : debts;
+  return any ? debts.map(d => (d.id in patch ? { ...d, ...patch[d.id] } : d)) : debts;
 }
 
 // Stamps: savings and fixed expenses carry their own `lastPostedMonth`; the two
@@ -463,7 +466,8 @@ export function stampFixedExpenses(
   return expenses.map(e => {
     if (!rowIds.has(e.id)) return e;
     const p = byId.get(e.id);
-    let out: FixedExpense = { ...e, lastPostedMonth: month };
+    // An expense that follows a serial loan shows what it paid this month.
+    let out: FixedExpense = { ...e, lastPostedMonth: month, ...(p?.expenseAmount !== undefined ? { amount: p.expenseAmount } : {}) };
     if (p?.uncoveredMonths) {
       const { uncoveredMonths: _old, ...rest } = out;
       out = { ...rest, ...(Object.keys(p.uncoveredMonths).length ? { uncoveredMonths: p.uncoveredMonths } : {}) };

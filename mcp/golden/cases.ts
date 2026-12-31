@@ -393,6 +393,10 @@ export const CASES: GoldenCase[] = [
   c('set_category_budget-unchanged', 'set_category_budget', { category: 'groceries', amount: 6000 }),
   c('add_fixed_expense', 'add_fixed_expense', { name: 'Gym', amount: 500, type: 'subscription', category: 'health' }),
   c('add_fixed_expense-debt', 'add_fixed_expense', { name: 'Card payoff', amount: 1000, destinationKind: 'debt', debtId: 'd2' }),
+  c('add_fixed_expense-follows-serial', 'add_fixed_expense', { name: 'Mortgage', destinationKind: 'mortgage', followsLoan: true }, {
+    note: 'a serial mortgage: the amount is worked out from the loan',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial' }; },
+  }),
   c('add_fixed_expense-mortgage', 'add_fixed_expense', { name: 'Extra mortgage', amount: 2000, destinationKind: 'mortgage', mortgagePaymentScope: 'whole' }),
   c('update_fixed_expense', 'update_fixed_expense', { id: 'f2', amount: 199, match: 'STREAMCO' }),
   c('update_fixed_expense-rollover', 'update_fixed_expense', { id: 'f4', rollover: true }),

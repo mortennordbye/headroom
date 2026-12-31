@@ -85,7 +85,8 @@ import type {
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
 import { birthYearFrom, type CivilStatus, type RiskProfile, type IncomeStability } from '../src/lib/profile';
-import { clearPaymentUnknown } from '../src/lib/debt';
+import { clearPaymentUnknown, keepSerialPrincipal } from '../src/lib/debt';
+import { currentMortgage } from '../src/lib/existingMortgage';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import {
@@ -113,6 +114,7 @@ import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { parseAccountNumber } from '../src/lib/transfers';
 import {
+  followedAmount,
   recordDepartedPaydowns,
   paydownStampOnSave,
   computeAutomationPostings,
@@ -297,6 +299,8 @@ export interface ExpenseLinkFields {
   debtId?: string;
   mortgagePaymentScope?: MortgagePaymentScope;
   automationPaused?: boolean;
+  /** The amount follows the serial loan the expense pays; false = a fixed amount. */
+  followsLoan?: boolean;
   /** Envelope rollover ("Overfør ubrukt"); false clears it. */
   rollover?: boolean;
 }
@@ -336,8 +340,11 @@ function applyExpenseLink(
     delete next.rollover;
   }
   const linkGiven = args.destinationKind !== undefined || args.debtId !== undefined
-    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined;
-  if (!linkGiven) return;
+    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined || args.followsLoan !== undefined;
+  if (!linkGiven) {
+    if (prev?.followsLoan && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
+    return;
+  }
 
   let kind = prev?.destinationKind;
   let debtId = prev?.debtId;
@@ -380,6 +387,27 @@ function applyExpenseLink(
   setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
   setOpt(next, 'moved', stamp.moved);
   setOpt(next, 'movedCharged', stamp.movedCharged);
+  applyFollowsLoan(blob, prev, next, args, monthKey);
+}
+
+/** The dialog's "Følger serielånet": the amount is the loan's payment, worked out here and at
+ *  each posting. It stays while the expense stays on the loan, and only one expense per loan has it. */
+function applyFollowsLoan(blob: ExportPayload, prev: FixedExpense | undefined, next: FixedExpense, args: ExpenseLinkFields, monthKey: string): void {
+  const sameLoan = prev?.destinationKind === next.destinationKind && prev?.debtId === next.debtId;
+  const wanted = args.followsLoan ?? (sameLoan && prev?.followsLoan === true);
+  const amount = wanted
+    ? followedAmount(next, currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), blob.debts ?? [], ownershipShares(blob.assets, monthKey).debt) : undefined;
+  if (args.followsLoan) {
+    if (amount === undefined) throw new Error('followsLoan needs a destinationKind whose loan has loanType "serial"');
+    if ((blob.fixedExpenses ?? []).some((e) => e.id !== next.id && e.followsLoan
+      && e.destinationKind === next.destinationKind && e.debtId === next.debtId)) throw new Error('another fixed expense already follows this loan');
+  }
+  const follows = amount !== undefined;
+  // Already following: the amount is this month's, as posted.
+  const kept = follows && sameLoan && prev?.followsLoan && prev.mortgagePaymentScope === next.mortgagePaymentScope;
+  if (follows && prev && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
+  if (follows && !kept) next.amount = amount;
+  setOpt(next, 'followsLoan', follows || undefined);
 }
 
 /** The other expenses of a shared category envelope whose rollover switch followed `id`. */
@@ -399,14 +427,15 @@ function requirePositiveAmount(amount: number): number {
 
 export function addFixedExpense(
   blob: ExportPayload,
-  args: { id: string; name: string; amount: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
+  args: { id: string; name: string; amount?: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
   monthKey = osloMonthKey(),
 ): FieldChange[] {
-  requirePositiveAmount(args.amount);
+  if (args.followsLoan && args.amount !== undefined) throw new Error('leave out amount with followsLoan: it is worked out from the loan');
+  if (!args.followsLoan && args.amount === undefined) throw new Error('amount is required');
   const expense: FixedExpense = {
     id: args.id,
     name: args.name,
-    amount: args.amount,
+    amount: args.followsLoan ? 0 : requirePositiveAmount(args.amount!),
     ...(args.type ? { type: args.type } : {}),
     ...(args.category ? { category: args.category } : {}),
   };
@@ -1717,6 +1746,11 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     const clearUnknown = current.rateUnknown === true
       && (rateUnknown === false || (rateUnknown === undefined && rest.rate !== undefined));
     const clearFree = interestFreeUntil === null && current.interestFreeUntil !== undefined;
+    // A serial debt's payment follows a new balance or rate, unless it is given too.
+    const kept = keepSerialPrincipal(current, {
+      ...current, balance: fields.balance ?? current.balance, rate: fields.rate ?? current.rate, loanType: fields.loanType ?? current.loanType,
+    }, osloMonthKey());
+    if (fields.minPayment === undefined && kept.minPayment !== current.minPayment) fields.minPayment = kept.minPayment;
     const patched = Object.values(fields).some((v) => v !== undefined)
       ? patchById(debts, id, fields, 'debts', 'debt')
       : { list: [...debts], changes: [] as FieldChange[] };

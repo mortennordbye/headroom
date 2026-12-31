@@ -477,6 +477,12 @@ export function assertPensionPostingsSettled(blob: ExportPayload, fields: object
 /** The fields of the housing and BSU tools that change what posts this month. */
 export const MORTGAGE_POSTING_FIELDS = ['rente', 'rateHistory', 'balance', 'balanceAsOf', 'houseDebt'] as const;
 
+/** The mortgage fields a due posting holds: also what a serial loan's payment is
+ *  worked out from, while a fixed expense follows it. */
+export const mortgagePostingFields = (blob: ExportPayload): readonly string[] =>
+  ((blob.fixedExpenses ?? []).some((e) => e.followsLoan && e.destinationKind === 'mortgage')
+    ? [...MORTGAGE_POSTING_FIELDS, 'loanType', 'termYears', 'termingebyr'] : MORTGAGE_POSTING_FIELDS);
+
 /**
  * The settings that change what posts this month, as the diff paths their
  * builders report: the region, the flat tax rate and the holiday-pay rate change

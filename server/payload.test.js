@@ -104,6 +104,11 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts followsLoan on a fixed expense as absent or a boolean', () => {
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', followsLoan: true }, { id: 'f' }]))).toBe(true);
+    for (const followsLoan of [null, 'true', 1]) expect(isValidFinancePayload(blob({}, [{ id: 'e', followsLoan }]))).toBe(false);
+  });
+
   it('accepts loan types and past rates as absent or well-formed, nothing else', () => {
     const ok = { homeowner: { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }, loan: { loanType: 'annuity' }, debts: [{ id: 'd', loanType: 'serial' }, { id: 'e' }] };
     expect(isValidFinancePayload({ ...blob(), ...ok })).toBe(true);

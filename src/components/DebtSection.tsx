@@ -8,7 +8,7 @@ import EditModal, { type ModalField } from './EditModal';
 import ConfirmModal from './ConfirmModal';
 import ChartTooltip from './ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, unknownRateDebtIds, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
+import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, keepSerialPrincipal, debtRateStatus, unknownRateDebtIds, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
@@ -201,7 +201,10 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     if (!id) setDebts([...liveDebts, { id: crypto.randomUUID(), ...parsed }]);
     else {
       const balanceOf = (x: Debt) => (changed('balance') ? parsed.balance : x.balance);
-      setDebts(liveDebts.map(x => x.id === id ? clearPaymentUnknown({ ...x, ...parsed, balance: balanceOf(x) }) : x));
+      const edited = (x: Debt): Debt => keepSerialPrincipal(x, {
+        ...x, ...parsed, balance: balanceOf(x), minPayment: changed('minPayment') ? parsed.minPayment : x.minPayment,
+      }, nowKey);
+      setDebts(liveDebts.map(x => x.id === id ? clearPaymentUnknown(edited(x)) : x));
       if (liveDebts.some(x => x.id === id && x.balance !== balanceOf(x))) markTouched(`debts.${id}.balance`);
     }
     setModal(null);

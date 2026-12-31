@@ -1605,6 +1605,37 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
 describe('fixed expenses: the loan link mirrors the edit dialog', () => {
   const fresh = () => structuredClone(fullFixture());
 
+  it('followsLoan works the amount out from a serial loan, keeps it, and gives way to a fixed amount', () => {
+    const blob = fresh();
+    blob.fixedExpenses = [];
+    blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }, { id: 'a', name: 'B', type: 'other', balance: 1_000, rate: 5, minPayment: 100 }];
+    const link = { destinationKind: 'debt', debtId: 's' } as const;
+    addFixedExpense(blob, { id: 'e', name: 'Car', ...link, followsLoan: true }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 1_120, followsLoan: true, lastPostedMonth: '2026-07' });
+    updateFixedExpense(blob, { id: 'e', name: 'Car loan' }, '2026-07');
+    updateFixedExpense(blob, { id: 'e', automationPaused: true }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 1_120, followsLoan: true });
+    for (const [args, message] of [
+      [{ id: 'e', amount: 900 }, /follows the serial loan/],
+      [{ id: 'e', amount: 900, automationPaused: false }, /follows the serial loan/],
+    ] as const) expect(() => updateFixedExpense(blob, args, '2026-07')).toThrow(message);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', ...link, followsLoan: true }, '2026-07')).toThrow(/already follows/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', amount: 5, ...link, followsLoan: true }, '2026-07')).toThrow(/leave out amount/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', destinationKind: 'debt', debtId: 'a', followsLoan: true }, '2026-07')).toThrow(/serial/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F' }, '2026-07')).toThrow(/amount is required/);
+    updateFixedExpense(blob, { id: 'e', amount: 900, followsLoan: false }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 900 });
+    expect(blob.fixedExpenses[0]).not.toHaveProperty('followsLoan');
+  });
+
+  it('a serial debt keeps its principal when only its balance is written', () => {
+    const blob = fresh();
+    blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }];
+    const changes = upsertDebt(blob, { id: 's', create: false, balance: 6_000 });
+    expect(blob.debts[0]).toMatchObject({ balance: 6_000, minPayment: 1_060 });
+    expect(changes).toContainEqual({ field: 'debts[s].minPayment', before: 1_120, after: 1_060 });
+  });
+
   it('an unchanged link keeps its stamp; a resume restamps to this month', () => {
     const blob = fresh();
     blob.fixedExpenses[0] = { ...blob.fixedExpenses[0], destinationKind: 'mortgage', lastPostedMonth: '2026-04', automationPaused: true };

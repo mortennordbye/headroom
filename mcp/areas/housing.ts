@@ -15,7 +15,7 @@ import { getData, getPolicyRate } from '../client';
 import * as derive from '../derive';
 import { jsonResult } from '../util';
 import { runReport } from '../tools/write';
-import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
+import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS, mortgagePostingFields } from '../monthlyWork';
 import {
   HOUSING_MODES, updateCurrentMortgage, updateLoan, setCapacityOverrides, setHousingMode, updateTransition, setCoOwners, setBsuUsed,
 } from '../mutations';
@@ -179,7 +179,7 @@ export const housingArea: Area = {
           },
           build: (blob, input) => {
             const month = osloMonthKey();
-            assertPostingsSettled(blob, input, MORTGAGE_POSTING_FIELDS, 'any', month);
+            assertPostingsSettled(blob, input, mortgagePostingFields(blob), 'any', month);
             return updateCurrentMortgage(blob, input, month);
           },
           example: { termingebyr: 65 },

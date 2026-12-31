@@ -140,6 +140,9 @@ function isValidFinancePayload(body) {
     // Optional per expense: envelope rollover switch.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.rollover === undefined
       || typeof e.rollover === 'boolean') &&
+    // Optional per expense: the amount follows a serial loan.
+    body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.followsLoan === undefined
+      || typeof e.followsLoan === 'boolean') &&
     Array.isArray(body.dailyTransactions) && body.dailyTransactions.every(isTransaction) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
     // Optional; older blobs don't carry it.

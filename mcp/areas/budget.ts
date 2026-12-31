@@ -33,6 +33,8 @@ const expenseLinkFields = {
     .describe('Mortgage with co-owners only: "whole" (default) = amount is the whole joint instalment, "myShare" = amount is only your share of it. Without co-owners carrying part of the loan it is ignored and the stored value is kept, as in the app.'),
   automationPaused: z.boolean().optional()
     .describe('true keeps the loan link but stops moving the balance. Setting it back to false resumes from next month; paused months are never back-posted.'),
+  followsLoan: z.boolean().optional()
+    .describe('Only when the linked loan has loanType "serial": true = the amount is the loan\'s payment (principal, interest and the mortgage\'s fee), worked out now and again at each monthly posting; leave out amount. false = a fixed amount. Absent on a new link = fixed.'),
   rollover: z.boolean().optional()
     .describe('Envelope only (with category or match): true rolls the room left at month end into next month ("Overfør ubrukt"). Overspending does not carry. false turns it off (the default).'),
 };
@@ -95,7 +97,7 @@ export const budgetArea: Area = {
             + 'A loan link (destinationKind) makes the payment bring that balance down; a new link, or automationPaused true to false, starts next month, so no month posts twice. On update null clears category, match or the loan link.',
           create: {
             name: z.string().min(1).describe('Required on create.'),
-            amount: amount.describe('Monthly amount in kr, above 0. Required on create.'),
+            amount: amount.optional().describe('Monthly amount in kr, above 0. Required on create, except with followsLoan.'),
             type: typeEnum.optional().describe('Default "fixed" on create. "subscription" is excluded from the emergency-fund runway.'),
             category: categoryEnum.optional().describe('Link to a spending category to make this an envelope; on update null removes the link.'),
             ...expenseLinkFields,
@@ -103,7 +105,7 @@ export const budgetArea: Area = {
           update: {
             id: z.string().min(1).describe('For update only: the expense\'s id (from get_assets view summary fixedExpenses).'),
             name: z.string().min(1).optional().describe('Required on create.'),
-            amount: amount.optional().describe('Monthly amount in kr, above 0. Required on create.'),
+            amount: amount.optional().describe('Monthly amount in kr, above 0. Required on create, except with followsLoan.'),
             type: typeEnum.optional().describe('Default "fixed" on create. "subscription" is excluded from the emergency-fund runway.'),
             category: categoryEnum.nullable().optional().describe('Link to a spending category to make this an envelope; on update null removes the link.'),
             ...expenseLinkFields,

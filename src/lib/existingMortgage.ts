@@ -18,6 +18,7 @@ export interface HomeownerLoanFields extends TermFields, NotifiedRateFields {
   loanType?: LoanType;
   startDate?: string;
   loanSince?: string;
+  termingebyr?: unknown;
 }
 
 /** The assets fields read here. */
@@ -51,6 +52,8 @@ export interface CurrentMortgage {
   amortises: boolean;
   /** 'serial' for a serial loan; absent = annuity. */
   loanType?: 'serial';
+  /** A serial loan's fee per payment (`homeowner.termingebyr`). */
+  serialFee?: number;
   /** The rates before today's, oldest first; absent when none is recorded. */
   rateHistory?: PastRate[];
   /** The interest on the whole loan in the calendar year of the month asked
@@ -117,7 +120,7 @@ export function currentMortgage(
     remainingMonths: effectiveRemainingMonths(h, monthKey),
     balanceAsOf: h?.currentMortgageBalanceAsOf ?? null,
     amortises: true,
-    ...(loanType ? { loanType } : {}),
+    ...(loanType ? { loanType, serialFee: Math.max(0, finiteOr0(h?.termingebyr)) } : {}),
     ...(rateHistory.length ? { rateHistory } : {}),
     ...(interest !== null ? { yearInterest: interest } : {}),
   };
