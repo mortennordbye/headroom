@@ -3,12 +3,13 @@ import { BarChart3, Pencil, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   calcCompany, hourWaterfall, breakEvenUtilization, utilizationCurve, applyLevers, ensureDeliverySelf, youEconomics,
-  NEUTRAL_LEVERS, LEVER_RANGES, BONUS_POOL_MAX_PCT, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT,
-  type CompanyModel, type CompanyContext, type CompanyResult, type CompanyGroup, type CompanyCostLine,
+  onCommission, DEFAULT_COMMISSION_PCT, NEUTRAL_LEVERS, LEVER_RANGES, BONUS_POOL_MAX_PCT, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT,
+  type CompanyModel, type CompanyContext, type CompanyResult, type CompanyGroup, type CompanyCostLine, type CompanyPayType, type CommissionCovers, type GroupResult,
   type CompanyLevers, type CostLinePer, type CompanyLeave, leaveRefundCap,
 } from '../lib/companyCost';
 import { clearAccountsFit, markQuickEdited } from '../lib/companySetup';
 import { weekdayHolidays, corporateTaxPct } from '../lib/norwegianCalendar';
+import { otpContributionCap } from '../lib/pension';
 import { SectionLabel } from './ui/SectionLabel';
 import { AddButton, Badge, FlexBar, IconButton, InlineNumber, Row, Stat, TextRow } from './companyPieces';
 import { SummaryTile } from './ui/SummaryTile';
@@ -394,7 +395,7 @@ export function CompanyModelPanel({
         id="whatIf"
         n={13}
         title={c.whatIfTitle}
-        summary={<>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero}{breakEven && <> · {fill(c.whatIfBreakEven, { pct: <Key>{nf(breakEven.utilizationPct)}</Key> })}</>}</>}
+        summary={<>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEven ? fill(c.whatIfBreakEven, { pct: <Key>{nf(breakEven.utilizationPct)}</Key> }) : c.whatIfNoBreakEven}</>}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <SectionLabel icon={<Settings2 />}>{c.leversTitle}</SectionLabel>
@@ -409,7 +410,7 @@ export function CompanyModelPanel({
         </div>
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-8 gap-y-6">
           <div>
-            <p className="text-[12px] mb-5" style={{ color: 'var(--text-3)' }}>{c.leversIntro}</p>
+            <p className="text-[12px] mb-5" style={{ color: 'var(--text-3)' }}>{c.leversIntro}{model.groups.some(onCommission) && ` ${c.leversCommission}`}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
               {LEVERS.map((l) => (
                 <SliderRow
@@ -522,6 +523,8 @@ function PeopleEditor({ model, setModel, ctx, result }: {
     <div className="space-y-2.5">
       {model.groups.map((g) => {
         const isSelf = g.id === model.selfGroupId;
+        const commission = onCommission(g);
+        const res = groupResult(g.id);
         return (
           <div key={g.id} className="rounded-[8px] px-3.5 py-3" style={{ background: 'var(--surface-2)' }}>
             <div className="flex items-start justify-between gap-2">
@@ -529,6 +532,7 @@ function PeopleEditor({ model, setModel, ctx, result }: {
                 <span className="text-[13px] font-semibold [overflow-wrap:anywhere]" style={{ color: 'var(--text-1)' }}>{g.name || '–'}</span>
                 {isSelf && <Badge tone="brass">{c.you}</Badge>}
                 <Badge>{g.kind === 'delivery' ? c.delivery : c.support}</Badge>
+                {commission && <Badge>{c.commissionBadge}</Badge>}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <span className="text-[13px] font-mono tabular-nums mr-1" style={{ color: 'var(--text-1)' }}>{g.count.toLocaleString(locale)}</span>
@@ -536,7 +540,9 @@ function PeopleEditor({ model, setModel, ctx, result }: {
               </div>
             </div>
             <div className="mt-1 text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>
-              {c.groupFixed.replace('{gross}', nf(g.avgGross)).replace('{billable}', String(g.billablePct))}
+              {(commission
+                ? c.groupCommission.replace('{pct}', (g.commissionPct ?? 0).toLocaleString(locale))
+                : c.groupFixed.replace('{gross}', nf(g.avgGross))).replace('{billable}', String(g.billablePct))}
               {g.hourlyRate > 0 && ` · ${c.groupRate.replace('{rate}', nf(g.hourlyRate)).replace('{real}', String(g.realizationPct))}`}
             </div>
             {editing === g.id && (
@@ -556,15 +562,35 @@ function PeopleEditor({ model, setModel, ctx, result }: {
                     </label>
                   )}
                 </div>
+                {g.kind === 'delivery' && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <FieldLabel>{c.fieldPayType}</FieldLabel>
+                    <SegmentedControl<CompanyPayType>
+                      ariaLabel={c.fieldPayType}
+                      value={commission ? 'commission' : 'fixed'}
+                      onChange={(payType) => patch(g.id, payType === 'commission'
+                        ? { payType, commissionPct: g.commissionPct ?? DEFAULT_COMMISSION_PCT, commissionCovers: g.commissionCovers ?? 'pay' }
+                        : { payType })}
+                      items={[{ value: 'fixed', label: c.payFixed }, { value: 'commission', label: c.payCommission }]}
+                    />
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
                   <NumberRow label={c.fieldCount} value={g.count} onCommit={(v) => patch(g.id, { count: Math.max(0, v) })} suffix={c.unitFte} />
-                  <div>
-                    <NumberRow label={c.fieldGross} value={g.avgGross} onCommit={(v) => patch(g.id, { avgGross: Math.max(0, v) })} suffix={t.common.krPerYear} />
-                    <Gives>{c.givesPrefix} {fill(c.givesGroupCost, { cost: <GivesNum>{kr(groupResult(g.id)?.costPerFte ?? 0)}</GivesNum> })}</Gives>
-                  </div>
+                  {commission ? (
+                    <div>
+                      <NumberRow label={c.fieldCommission} value={g.commissionPct ?? 0} onCommit={(v) => patch(g.id, { commissionPct: Math.min(100, Math.max(0, v)) })} suffix={c.unitPctInvoiced} />
+                      <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.commissionHint}</p>
+                    </div>
+                  ) : (
+                    <div>
+                      <NumberRow label={c.fieldGross} value={g.avgGross} onCommit={(v) => patch(g.id, { avgGross: Math.max(0, v) })} suffix={t.common.krPerYear} />
+                      <Gives>{c.givesPrefix} {fill(c.givesGroupCost, { cost: <GivesNum>{kr(res?.costPerFte ?? 0)}</GivesNum> })}</Gives>
+                    </div>
+                  )}
                   <div>
                     <NumberRow label={c.fieldBillable} value={g.billablePct} onCommit={(v) => patch(g.id, { billablePct: Math.min(100, Math.max(0, v)) })} suffix={c.unitPctAvailable} />
-                    <Gives>{c.givesPrefix} {fill(c.givesBillable, { hours: <GivesNum>{nf(groupResult(g.id)?.billableHours ?? 0)}</GivesNum> })}</Gives>
+                    <Gives>{c.givesPrefix} {fill(c.givesBillable, { hours: <GivesNum>{nf(res?.billableHours ?? 0)}</GivesNum> })}</Gives>
                   </div>
                   <NumberRow label={c.fieldRate} value={g.hourlyRate} onCommit={(v) => patch(g.id, { hourlyRate: Math.max(0, v) })} suffix={c.unitKrPerHourExVat} />
                   <div>
@@ -572,6 +598,9 @@ function PeopleEditor({ model, setModel, ctx, result }: {
                     <Gives>{c.givesPrefix} {fill(c.givesRealization, { pct: <GivesNum>{g.realizationPct.toLocaleString(locale)}</GivesNum> })}</Gives>
                   </div>
                 </div>
+                {commission && res && (
+                  <CommissionCost g={res} ctx={ctx} onCovers={(commissionCovers) => patch(g.id, { commissionCovers })} />
+                )}
                 <div className="flex justify-between gap-2">
                   <Button size="sm" variant="danger" leadingIcon={<Trash2 />} onClick={() => { remove(g.id); setEditing(null); }}>{c.remove}</Button>
                   <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>{c.done}</Button>
@@ -617,6 +646,61 @@ function PeopleEditor({ model, setModel, ctx, result }: {
         )}
       </div>
       <AddButton onClick={add}>{c.addGroup}</AddButton>
+    </div>
+  );
+}
+
+const FieldLabel = ({ children }: { children: ReactNode }) => (
+  <span className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{children}</span>
+);
+
+/** What a commission group's % covers, and one FTE's cost line by line. `g` is the result with the levers, as the "Gir" lines. */
+function CommissionCost({ g, ctx, onCovers }: { g: GroupResult; ctx: CompanyContext; onCovers: (v: CommissionCovers) => void }) {
+  const { t } = useFinance();
+  const c = t.companyModel;
+  const { locale, nf, kr, perHour } = useCompanyFormat();
+  const p = g.costParts;
+  if (!p) return null;
+  const covers = g.commissionCovers ?? 'pay';
+  const pct = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 2 });
+  const sub = (text: string, v: number) => text.replace('{pct}', pct(v));
+  // Above 12G the pension % no longer applies to the whole pay.
+  const pensionSub = ctx.otpCap && p.gross > otpContributionCap(ctx.year) ? c.groupPensionCapped : c.groupPctSub;
+  // From the rounded lines, so what is shown adds up.
+  const kept = Math.round(g.revenuePerFte) - Math.round(p.total);
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3">
+        <FieldLabel>{c.fieldCovers}</FieldLabel>
+        <SegmentedControl<CommissionCovers>
+          ariaLabel={c.fieldCovers}
+          value={covers}
+          onChange={onCovers}
+          items={[{ value: 'pay', label: c.coversPay }, { value: 'all', label: c.coversAll }]}
+        />
+      </div>
+      <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.coversHint}</p>
+      <div className="mt-4" data-testid="commission-cost">
+        <FieldLabel>{c.groupCostTitle}</FieldLabel>
+        <div className="mt-1">
+          <Row
+            label={c.groupInvoiced}
+            sub={c.groupInvoicedSub.replace('{hours}', nf(g.billableHours, 1)).replace('{rate}', nf(g.hourlyRate)).replace('{real}', pct(g.realizationPct))}
+            value={kr(g.revenuePerFte)}
+          />
+          <Row label={c.groupPay} sub={sub(covers === 'all' ? c.groupPaySubAll : c.groupPaySub, g.commissionPct ?? 0)} value={kr(p.gross)} />
+          <Row label={c.groupHoliday} sub={sub(c.groupHolidaySub, ctx.costConfig.feriepengesatsPct)} value={kr(p.holiday)} />
+          <Row label={c.groupPension} sub={sub(pensionSub, ctx.otpPct)} value={kr(p.pension)} />
+          <Row label={c.groupAga} sub={sub(c.groupPctSub, ctx.costConfig.payrollTaxPct)} value={kr(p.aga)} />
+          <Row label={c.groupCost} value={kr(p.total)} emphasis />
+        </div>
+        <Gives>{c.givesPrefix} {fill(c.givesGroupKept, { kept: <GivesNum>{kr(kept)}</GivesNum> })}</Gives>
+        {covers === 'pay' && p.total > g.revenuePerFte && (
+          <p className="mt-3 text-[12px] rounded-[6px] px-3 py-2" style={{ background: 'var(--warning-bg)', color: 'var(--brass)' }} role="status">
+            {c.commissionLoss.replace('{loss}', perHour((p.total - g.revenuePerFte) / g.billableHours))}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

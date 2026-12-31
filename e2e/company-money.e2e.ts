@@ -127,3 +127,35 @@ test('owner shares above 100 % in total get a warning, and the dividend is not o
   await page.getByText('Selskapet og eierne', { exact: true }).click();
   await expect(page.getByTestId('owners-over-100')).toContainText('120 %');
 });
+
+test('a group on commission shows its cost line by line, and the quick setup asks before it is replaced', async ({ page, request }) => {
+  await advanced(request, {
+    groups: [
+      { id: 'a', name: 'Seniorkonsulenter', kind: 'delivery', count: 6, avgGross: 950_000, billablePct: 80, hourlyRate: 1500, realizationPct: 95 },
+      { id: 'b', name: 'Ledelse', kind: 'support', count: 1, avgGross: 1_000_000, billablePct: 0, hourlyRate: 0, realizationPct: 95 },
+    ],
+    selfGroupId: 'a',
+  });
+  await page.goto('/employer-cost');
+  await page.getByText('Folk', { exact: true }).last().click();
+  await page.getByRole('button', { name: 'Endre', exact: true }).first().click();
+  await page.getByRole('radio', { name: 'Provisjon' }).click();
+
+  const lines = page.getByTestId('commission-cost');
+  await expect(lines).toContainText('47 % provisjon');
+  await expect(lines).toContainText('+ Feriepenger');
+  await page.getByRole('radio', { name: 'Alle lønnskostnader' }).click();
+  await expect(lines).toContainText('+ Feriepenger');
+  // 90 % as salary alone loses money on every hour.
+  await page.getByRole('radio', { name: 'Bare lønn' }).click();
+  await page.getByLabel('Provisjon', { exact: true }).fill('90');
+  await page.getByLabel('Provisjon', { exact: true }).blur();
+  await expect(lines.getByRole('status')).toContainText('ingen løsning');
+
+  await expect.poll(async () => ((await getBlob(request)).blob.companyModel as { groups: unknown[] }).groups[0])
+    .toMatchObject({ payType: 'commission', commissionPct: 90, commissionCovers: 'pay', avgGross: 950_000 });
+
+  await page.getByText('Hurtigoppsett', { exact: true }).last().click();
+  await page.getByRole('button', { name: 'Bruk svarene' }).click();
+  await expect(page.getByText('Bygge modellen på nytt?')).toBeVisible();
+});

@@ -72,6 +72,7 @@ export function CompanyGuessGuide({ rows }: { rows: GuideRow[] }) {
                     {c.guideNudge.replace('{step}', text.step).replace('{delta}', f.signed(Math.round(row.nudge.ebitDelta / 1000) * 1000, f.kr))}
                   </p>
                 )}
+                {row.commission && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.guideCommission}</p>}
                 {row.key === 'payout' && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.guideNoEffect}</p>}
                 {row.key === 'pension' && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.guideSettingsHint}</p>}
               </div>
