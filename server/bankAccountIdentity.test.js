@@ -60,7 +60,7 @@ function world({ iban = true } = {}) {
     bank.removeConnection(ID);
     if (!beforeUpgrade) return;
     const store = readStore();
-    for (const r of store.removed) delete r.accounts;
+    for (const r of store.removed) delete r.known_accounts;
     fs.writeFileSync(file('eb-session.json'), JSON.stringify(store));
   };
   w.sync = async () => {
