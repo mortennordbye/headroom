@@ -813,6 +813,25 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(unknown.otpBase).toBe(727000);           // every job's overtime
   });
 
+  it('pension: on-call can be left out, and last year\'s pay can be the base', () => {
+    const b = fullFixture();
+    b.jobs![0].onCallAnnual = 24000;
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j1', effectiveDate: '2026-01', grossAnnual: 780000, changeType: 'raise' }];
+    const of = (over: object) => {
+      b.pension = { otpBalance: 100000, ...over } as ExportPayload['pension'];
+      const p = derive.pensionSummary(b, MONTH);
+      if (!p.configured) throw new Error('expected a configured pension');
+      return p;
+    };
+    expect(of({})).toMatchObject({ otpBase: 804000, otpIncludesOnCall: true, otpUsesLastYearPay: false, otpJobsWithoutLastYear: [] });
+    expect(of({ otpIncludesOnCall: false })).toMatchObject({ otpBase: 780000, otpProjectionBase: 780000, pensionableIncome: 804000 });
+    const last = of({ otpUsesLastYearPay: true, otpIncludesBonuses: true });
+    expect(last).toMatchObject({ otpBase: 744000, otpProjectionBase: 804000, otpJobsWithoutLastYear: [] });
+    expect(last.autoPost.otp.monthly).toBe(3100);
+    b.salaries = [{ id: 'sal1', jobId: 'j1', effectiveDate: '2026-02', grossAnnual: 780000, changeType: 'initial' }];
+    expect(of({ otpUsesLastYearPay: true })).toMatchObject({ otpBase: 804000, otpJobsWithoutLastYear: ['j1'] });
+  });
+
   it('pension: headline income is in today\'s kroner and equals the inTodaysKroner block', () => {
     const real = derive.pensionSummary(blob, MONTH, 3);
     const flat = derive.pensionSummary(blob, MONTH, 0);

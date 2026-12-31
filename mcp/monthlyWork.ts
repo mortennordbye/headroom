@@ -23,7 +23,8 @@ import { bufferBuilderIdsToRemove } from '../src/lib/bufferBuilder';
 import { pendingGainReview } from '../src/lib/gainReview';
 import { stableStringify } from '../src/lib/stableStringify';
 import { translations } from '../src/i18n/translations';
-import { activeGrossAnnual, budgetIncomes, mortgageOwed, netMonthlyFor } from './derive';
+import { budgetIncomes, mortgageOwed, netMonthlyFor } from './derive';
+import { otpPayBasis } from '../src/lib/pension';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState } from '../src/lib/appDefaults';
 import { diff, type FieldChange } from './util';
 
@@ -48,7 +49,9 @@ export function automationInputs(blob: ExportPayload, month: string): { rules: A
     debts,
     housingMode,
     pension,
-    pensionableIncome: activeGrossAnnual(blob, month),
+    pensionableIncome: otpPayBasis({
+      salaries: blob.salaries ?? [], jobs: blob.jobs ?? [], bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [],
+    }, month),
     jobs: blob.jobs ?? [],
     bonuses: blob.bonuses ?? [],
     overtime: blob.overtime ?? [],
@@ -366,7 +369,8 @@ export function answerCatchUp(
 
 /** The edit_pension fields that change what the pension auto-post posts. */
 export const PENSION_POSTING_FIELDS = [
-  'otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId',
+  'otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpIncludesOnCall',
+  'otpUsesLastYearPay', 'otpJobId',
   'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults',
 ] as const;
 

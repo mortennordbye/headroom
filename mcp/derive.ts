@@ -76,7 +76,7 @@ import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
@@ -1135,8 +1135,10 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const otpIncludesOvertime = p.otpIncludesOvertime === true;
   const otpScheme = otpSchemeFor(p, blob.jobs ?? []);
   const otpCounted = otpCountedPay(blob.bonuses ?? [], blob.overtime ?? [], otpScheme);
-  const otpBase = otpPensionableIncome(pensionableIncome, otpCounted, currentYear);
-  const otpProjectionBase = otpProjectedPensionableIncome(pensionableIncome, otpCounted, currentYear);
+  const otpPay = { salaries: blob.salaries ?? [], jobs: blob.jobs ?? [], bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [] };
+  const { fixed: otpFixed, base: otpBase, lastYearJobs } = otpYearBase(otpPay, otpScheme, monthKey);
+  const otpProjectionBase = otpProjectedPensionableIncome(
+    otpFixedPay(otpPay.salaries, otpPay.jobs, otpScheme, monthKey), otpCounted, currentYear);
   const otpAnnualContribution = otpContribution(otpBase, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
   const otpProjectedContribution = otpContribution(otpProjectionBase, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
   const ipsAnnualContribution = Math.min(p.ipsAnnualContribution, ipsMaxDeduction(currentYear));
@@ -1191,7 +1193,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.netAnnual / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
-  const otpMonthly = otpContribution(pensionableIncome, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
+  const otpMonthly = otpContribution(otpFixed, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
   return {
     configured: true as const,
     settings: p,
@@ -1202,10 +1204,14 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     pensionableIncome: Math.round(pensionableIncome),
     otpIncludesBonuses,
     otpIncludesOvertime,
+    otpIncludesOnCall: p.otpIncludesOnCall !== false,
+    otpUsesLastYearPay: p.otpUsesLastYearPay === true,
+    // Jobs on this year's pay although the plan uses last year's: pay is not recorded for every month of last year.
+    otpJobsWithoutLastYear: lastYearJobs.missing,
     // Set when only this job's bonuses and overtime count toward the OTP base.
     otpJobId: otpScheme.otpJobId ?? null,
     // The pay the OTP contribution is taken on, before the 12G cap: this year's
-    // (fixed + this year's bonuses and overtime if counted) and the recurring one the projection uses.
+    // (fixed + this year's bonuses and overtime if counted, or last year's pay) and the recurring one the projection uses.
     otpBase: Math.round(otpBase),
     otpProjectionBase: Math.round(otpProjectionBase),
     otpAnnualContribution: Math.round(otpAnnualContribution),

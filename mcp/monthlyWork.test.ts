@@ -310,7 +310,7 @@ describe('savings plan buttons', () => {
 describe('assertPensionPostingsSettled (edit_pension)', () => {
   it('refuses the posting fields while a posting is due, allows plain fields, and allows both after the run', () => {
     const b = due(1);
-    for (const field of ['otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpJobId', 'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults']) {
+    for (const field of ['otpAutoPost', 'ipsAutoPost', 'otpIncludesBonuses', 'otpIncludesOvertime', 'otpIncludesOnCall', 'otpUsesLastYearPay', 'otpJobId', 'otpEmployerPct', 'otpEmployeePct', 'restoreAssumptionDefaults']) {
       expect(() => assertPensionPostingsSettled(b, { [field]: field === 'otpJobId' ? null : 1 }, M)).toThrow(/call monthly_work action run first/);
     }
     expect(() => assertPensionPostingsSettled(b, { otpBalance: 1, retirementAge: 70, folketrygdBeholdning: 1 }, M)).not.toThrow();

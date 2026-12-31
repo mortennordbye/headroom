@@ -20,7 +20,7 @@ import { NumberRow } from '../components/ui/NumberRow';
 import { SliderRow } from '../components/ui/SliderRow';
 import { ToggleRow } from '../components/ui/ToggleRow';
 import { provenanceOf } from '../lib/provenance';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpPensionableIncome, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpPayBasis, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, otpYearBase, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
 import { changeOtpScheme, switchAutoPostOn, OTP_RECORD_KEYS } from '../lib/pensionAccrual';
 import { latestInflationPct } from '../lib/inflation';
 import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
@@ -100,8 +100,9 @@ const PensionPage: React.FC = () => {
     [salaries, jobs, asOfMonth],
   );
 
-  // OTP base: the fixed pay above, plus the year's bonuses and overtime the scheme
-  // counts (from its job, when one is linked). The projection uses a recurring
+  // OTP base: the fixed pay above (with on-call when the scheme counts it), plus the
+  // year's bonuses and overtime the scheme counts (from its job, when one is linked),
+  // or last year's pay when the plan uses that. The projection uses a recurring
   // estimate instead (last year's, no signing bonus), and the monthly auto-post
   // moves the fixed part each month.
   const otpPct = pension.otpEmployerPct + pension.otpEmployeePct;
@@ -109,18 +110,29 @@ const PensionPage: React.FC = () => {
   // A job link that names no current job reads as unset (every job's pay).
   const otpScheme = useMemo(() => otpSchemeFor(pension, jobs), [pension, jobs]);
   const otpCounted = useMemo(() => otpCountedPay(bonuses, overtime, otpScheme), [bonuses, overtime, otpScheme]);
+  const otpPay = useMemo(() => ({ salaries, jobs, bonuses, overtime }), [salaries, jobs, bonuses, overtime]);
+  const otpYear = useMemo(() => otpYearBase(otpPay, otpScheme, asOfMonth), [otpPay, otpScheme, asOfMonth]);
   // A change to which pay counts applies from the next unposted month on, so
   // the auto-post record is rebased with it (see changeOtpScheme).
   const changeScheme = (patch: OtpBaseScheme) => {
-    const next = changeOtpScheme(livePension, patch, calcActiveGrossAnnual(salaries, jobs, today), bonuses, overtime, jobs, today);
+    const next = changeOtpScheme(livePension, patch, otpPayBasis(otpPay, today), bonuses, overtime, jobs, today);
     for (const key of Object.keys(patch) as (keyof OtpBaseScheme)[]) updatePension(key, next[key]);
     for (const key of OTP_RECORD_KEYS) if (next[key] !== livePension[key]) updatePension(key, next[key]);
   };
-  const otpAnnualContribution = otpContribution(
-    otpPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
+  const otpAnnualContribution = otpContribution(otpYear.base, otpPct, taxYearNow());
   const otpProjectedContribution = otpContribution(
-    otpProjectedPensionableIncome(pensionableIncome, otpCounted, asOfYear), otpPct, taxYearNow());
-  const otpFixedMonthly = otpContribution(pensionableIncome, otpPct, taxYearNow()) / 12;
+    otpProjectedPensionableIncome(otpFixedPay(salaries, jobs, otpScheme, asOfMonth), otpCounted, asOfYear), otpPct, taxYearNow());
+  const otpFixedMonthly = otpContribution(otpYear.fixed, otpPct, taxYearNow()) / 12;
+  const otpNoteParts = [
+    ...(pension.otpIncludesOnCall !== false ? [t.pensionPage.otpNoteOnCall] : []),
+    ...(pension.otpIncludesBonuses === true ? [t.pensionPage.otpNoteBonuses] : []),
+    ...(pension.otpIncludesOvertime === true ? [t.pensionPage.otpNoteOvertime] : []),
+  ];
+  const otpNoteGross = otpYear.lastYearJobs.used.length > 0 ? t.pensionPage.otpNoteGrossLastYear : t.pensionPage.otpNoteGross;
+  const otpNoteBase = otpNoteParts.length > 0
+    ? `${otpNoteGross} (${t.pensionPage.otpNoteIncl} ${new Intl.ListFormat(intlLocale(lang), { type: 'conjunction' }).format(otpNoteParts)})`
+    : otpNoteGross;
+  const otpMissingLastYear = otpYear.lastYearJobs.missing.map(id => jobs.find(j => j.id === id)?.employer || t.pensionPage.otpJobUnknown);
   const ipsAnnualContribution = Math.min(pension.ipsAnnualContribution, ipsMaxDeduction(asOfYear));
   // IPS lowers alminnelig inntekt, taxed at the alminnelig rate in Norway. Under the generic
   // region there's no fixed rate, so the saving is the user's own marginal rate.
@@ -369,6 +381,29 @@ const PensionPage: React.FC = () => {
               hint={t.pensionPage.otpIncludesOvertimeHint}
             />
           </div>
+          <div className="mt-5">
+            <ToggleRow
+              label={t.pensionPage.otpIncludesOnCallLabel}
+              checked={pension.otpIncludesOnCall !== false}
+              onChange={(on) => changeScheme({ otpIncludesOnCall: on })}
+              hint={t.pensionPage.otpIncludesOnCallHint}
+            />
+          </div>
+          <div className="mt-5">
+            <ToggleRow
+              label={t.pensionPage.otpUsesLastYearPayLabel}
+              checked={pension.otpUsesLastYearPay === true}
+              onChange={(on) => changeScheme({ otpUsesLastYearPay: on })}
+              hint={t.pensionPage.otpUsesLastYearPayHint}
+            />
+            {otpMissingLastYear.length > 0 && (
+              <p role="status" className="text-[11.5px] mt-2 leading-relaxed" style={{ color: 'var(--warning)' }}>
+                {t.pensionPage.otpLastYearMissing
+                  .replace('{year}', String(asOfYear - 1))
+                  .replace('{jobs}', () => new Intl.ListFormat(intlLocale(lang), { type: 'conjunction' }).format(otpMissingLastYear))}
+              </p>
+            )}
+          </div>
           {(jobs.length > 1 || otpScheme.otpJobId) && (
             <div className="mt-5">
               <label htmlFor="otp-job" className="block text-[13px] font-medium" style={{ color: 'var(--text-1)' }}>{t.pensionPage.otpJobLabel}</label>
@@ -386,11 +421,10 @@ const PensionPage: React.FC = () => {
             </div>
           )}
           <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>
-            {`${t.pensionPage.otpNotePre}${pension.otpEmployerPct}${
-              pension.otpIncludesBonuses === true
-                ? (pension.otpIncludesOvertime === true ? t.pensionPage.otpNoteMidBonusesOvertime : t.pensionPage.otpNoteMidBonuses)
-                : (pension.otpIncludesOvertime === true ? t.pensionPage.otpNoteMidOvertime : t.pensionPage.otpNoteMid)
-            }${formatCurrency(otpAnnualContribution)}.`}
+            {t.pensionPage.otpNote
+              .replace('{pct}', String(pension.otpEmployerPct))
+              .replace('{base}', otpNoteBase)
+              .replace('{amount}', () => formatCurrency(otpAnnualContribution))}
           </p>
           {hist.isLive && (
             <AutoPostToggle
@@ -402,7 +436,7 @@ const PensionPage: React.FC = () => {
                 // month) and counts the bonus share earned so far as already in the
                 // balance; the months it was off are not caught up.
                 if (on) {
-                  const next = switchAutoPostOn(otpSchemeFor(livePension, jobs), 'otp', pensionableIncome, bonuses, today, overtime);
+                  const next = switchAutoPostOn(otpSchemeFor(livePension, jobs), 'otp', otpPayBasis(otpPay, today), bonuses, today, overtime);
                   updatePension('otpLastPostedMonth', next.otpLastPostedMonth);
                   for (const key of OTP_RECORD_KEYS) updatePension(key, next[key]);
                 }

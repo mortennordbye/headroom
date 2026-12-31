@@ -7,8 +7,8 @@ import {
 import { catchupPosting, stampPension } from './automationPlan';
 import { computeAutomationPostings, type AutomationState } from './automation';
 import { addMonthsKey } from './date';
-import { otpSchemeFor } from './pension';
-import type { Pension } from '../context/FinanceContext';
+import { otpPayBasis, otpSchemeFor } from './pension';
+import type { JobEntry, Pension, SalaryEntry } from '../context/FinanceContext';
 
 const LABELS = { otp: 'OTP', ips: 'IPS' };
 
@@ -946,5 +946,75 @@ describe('the per-row OTP record: edits, deletes, moves, pay and rate changes', 
     const removed = pensionAfterJobRemoved(posted, 'a', salaries, jobs, [B], [], '2026-06');
     const later: Row = { id: 'g', date: '2026-08-25', amount: 40_000, type: 'annual', jobId: 'b' };
     expect(post(removed, '2026-08', [later], [], 900_000).bonus).toBe(2_800);
+  });
+});
+
+describe('OTP auto-post with on-call left out or last year\'s pay as the base', () => {
+  const jobs: JobEntry[] = [{ id: 'a', startDate: '2024-01', endDate: null, employer: 'Firma', role: 'r', contractedHoursPerWeek: 37.5, onCallAnnual: 24_000 }];
+  const salaries: SalaryEntry[] = [
+    { id: 's1', jobId: 'a', effectiveDate: '2024-01', grossAnnual: 600_000, changeType: 'initial' },
+    { id: 's2', jobId: 'a', effectiveDate: '2026-01', grossAnnual: 720_000, changeType: 'raise' },
+  ];
+  const bonuses = [
+    { id: 'b25', date: '2025-03-10', amount: 48_000, type: 'annual' as const, jobId: 'a' },
+    { id: 'b26', date: '2026-03-10', amount: 60_000, type: 'annual' as const, jobId: 'a' },
+  ];
+  const pay = { salaries, jobs, bonuses, overtime: [] };
+  const rule = (month: string, over: Partial<PensionAccrualInput>) => pensionAccrualRules(input({
+    ipsAutoPost: false, otpEmployeePct: 0, otpIncludesBonuses: true, currentMonth: month,
+    pensionableIncome: otpPayBasis(pay, month), bonuses, otpBonusPosted: {}, ...over,
+  }), LABELS)[0];
+  const amountIn = (r: ReturnType<typeof rule>, m: string) => r.amountByMonth?.[m] ?? r.amount;
+
+  it('posts the same as a plain amount with the default settings', () => {
+    const over = { otpLastPostedMonth: '2026-02' };
+    expect(rule('2026-03', over)).toEqual(rule('2026-03', { ...over, pensionableIncome: 744_000 }));
+  });
+
+  it('leaves on-call out of the monthly amount', () => {
+    expect(rule('2026-05', { otpIncludesOnCall: false, otpIncludesBonuses: false, otpLastPostedMonth: '2026-04' }).amount).toBe(3_000);
+  });
+
+  it('spreads last year\'s pay, bonus included, over twelve months and does not post this year\'s bonus', () => {
+    let total = 0;
+    for (let m = 1; m <= 12; m++) {
+      const month = `2026-${String(m).padStart(2, '0')}`;
+      const r = rule(month, { otpUsesLastYearPay: true, otpLastPostedMonth: addMonthsKey(month, -1) });
+      expect(r.otpBonusRecord?.set).toEqual({});
+      total += amountIn(r, month);
+    }
+    expect(total).toBeCloseTo((600_000 + 24_000 + 48_000) * 0.05, 6);
+  });
+
+  it('takes each month of a catch-up across New Year on its own year\'s base', () => {
+    const r = rule('2027-01', { otpUsesLastYearPay: true, otpLastPostedMonth: '2026-11' });
+    expect(amountIn(r, '2026-12')).toBeCloseTo(672_000 * 0.05 / 12, 6);
+    expect(amountIn(r, '2027-01')).toBeCloseTo((720_000 + 24_000 + 60_000) * 0.05 / 12, 6);
+  });
+
+  const pension = (over: Partial<Pension>): Pension => ({
+    otpEmployerPct: 5, otpEmployeePct: 0, otpAutoPost: true, otpIncludesBonuses: true, otpLastPostedMonth: '2026-06', ...over,
+    // The 2025 bonus posted in 2025.
+    otpBonusPosted: { 'bonus:b25': { kind: 'bonus', type: 'annual', date: '2025-03-10', jobId: 'a', pay: 48_000, otp: 2_400 } },
+  } as Pension);
+
+  it('switching last year\'s pay on pays a bonus the old setting still owed, and no later one', () => {
+    const p = changeOtpScheme(pension({}), { otpUsesLastYearPay: true }, otpPayBasis(pay, '2026-06'), bonuses, [], jobs, '2026-06');
+    expect(p.otpBonusPosted?.['bonus:b26']).toMatchObject({ pay: 60_000, otp: 0, owed: 3_000 });
+    const late = [...bonuses, { id: 'c', date: '2026-07-05', amount: 10_000, type: 'annual' as const, jobId: 'a' }];
+    const r = pensionAccrualRules(input({
+      ...p, ipsAutoPost: false, currentMonth: '2026-07', bonuses: late, pensionableIncome: otpPayBasis({ ...pay, bonuses: late }, '2026-07'),
+    }), LABELS)[0];
+    expect(amountIn(r, '2026-07')).toBeCloseTo(672_000 * 0.05 / 12 + 3_000, 6);
+  });
+
+  it('switching last year\'s pay off never back-posts a bonus dated through the stamp', () => {
+    const p = changeOtpScheme(pension({ otpUsesLastYearPay: true }), { otpUsesLastYearPay: false }, otpPayBasis(pay, '2026-06'), bonuses, [], jobs, '2026-06');
+    expect(p.otpBonusPosted?.['bonus:b26']).toMatchObject({ pay: 60_000, otp: 0 });
+    expect(p.otpBonusPosted?.['bonus:b26'].owed).toBeUndefined();
+    const r = pensionAccrualRules(input({
+      ...p, ipsAutoPost: false, currentMonth: '2026-07', bonuses, pensionableIncome: otpPayBasis(pay, '2026-07'),
+    }), LABELS)[0];
+    expect(amountIn(r, '2026-07')).toBeCloseTo(744_000 * 0.05 / 12, 6);
   });
 });

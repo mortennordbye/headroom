@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpSchemeFor, otpPensionableIncome, otpProjectedPensionableIncome, otpPotBalance, pensionFutureValue, privatePensionBalance, projectPensionWealth } from './pension';
+import type { BonusType, JobEntry, SalaryEntry } from '../context/FinanceContext';
+import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpFixedPay, otpPayBasis, otpSchemeFor, otpPensionableIncome, otpYearBase, otpProjectedPensionableIncome, otpPotBalance, pensionFutureValue, privatePensionBalance, projectPensionWealth } from './pension';
 
 describe('pensionFutureValue', () => {
   it('returns the starting balance for zero or negative years', () => {
@@ -249,5 +250,119 @@ describe('pensjonskapitalbevis (PKB)', () => {
     const base = { ipsBalance: 0, otpAnnualContribution: 0, ipsAnnualContribution: 0, otpGrowthRate: 5, ipsGrowthRate: 7, yearsToRetire: 10, startYear: 2026 };
     const withPkb = projectPensionWealth({ ...base, otpBalance: otpPotBalance({ otpBalance: 0, pkbBalance: 100000 }) });
     expect(withPkb[10].otp).toBe(Math.round(100000 * 1.05 ** 10));
+  });
+});
+
+describe('OTP base options: on-call and last year\'s pay', () => {
+  const job = (id: string, startDate: string, endDate: string | null = null, over: Partial<JobEntry> = {}): JobEntry =>
+    ({ id, startDate, endDate, employer: `Firma ${id}`, role: 'r', contractedHoursPerWeek: 37.5, ...over });
+  const sal = (jobId: string, effectiveDate: string, grossAnnual: number): SalaryEntry =>
+    ({ id: `${jobId}-${effectiveDate}`, jobId, effectiveDate, grossAnnual, changeType: 'initial' });
+  const bonus = (date: string, amount: number, jobId?: string, type: BonusType = 'annual') => ({ date, amount, type, jobId });
+  const lastYear = { otpUsesLastYearPay: true, otpIncludesBonuses: true, otpIncludesOvertime: true };
+
+  // One job with a raise in July 2025 and another in January 2026, and on-call.
+  const steady = {
+    jobs: [job('a', '2024-01', null, { onCallAnnual: 24_000 })],
+    salaries: [sal('a', '2024-01', 600_000), sal('a', '2025-07', 660_000), sal('a', '2026-01', 700_000)],
+    bonuses: [bonus('2025-03-10', 50_000, 'a'), bonus('2025-06-10', 9_000, 'a', 'holiday_pay'), bonus('2026-03-10', 70_000, 'a')],
+    overtime: [{ date: '2025-11-01', amount: 6_000, jobId: 'a' }],
+  };
+
+  it('counts on-call unless the scheme leaves it out', () => {
+    expect(otpFixedPay(steady.salaries, steady.jobs, {}, '2026-05')).toBe(724_000);
+    expect(otpFixedPay(steady.salaries, steady.jobs, { otpIncludesOnCall: true }, '2026-05')).toBe(724_000);
+    expect(otpFixedPay(steady.salaries, steady.jobs, { otpIncludesOnCall: false }, '2026-05')).toBe(700_000);
+  });
+
+  it('keeps this year\'s pay as the base by default', () => {
+    expect(otpYearBase(steady, { otpIncludesBonuses: true }, '2026-05'))
+      .toEqual({ fixed: 724_000, base: 794_000, lastYearJobs: { used: [], missing: [] } });
+  });
+
+  it('uses the pay of each month of last year, its counted bonuses and overtime, and none of this year\'s', () => {
+    const r = otpYearBase(steady, lastYear, '2026-05');
+    // 6 months at 600 000 and 6 at 660 000, on-call, bonus and overtime. Holiday pay is not extra.
+    expect(r.base).toBeCloseTo(630_000 + 24_000 + 50_000 + 6_000, 6);
+    expect(r.fixed).toBe(r.base);
+    expect(r.lastYearJobs).toEqual({ used: ['a'], missing: [] });
+  });
+
+  it('leaves on-call, bonuses and overtime out of last year\'s pay when the scheme does', () => {
+    expect(otpYearBase(steady, { otpUsesLastYearPay: true, otpIncludesOnCall: false }, '2026-05').base).toBeCloseTo(630_000, 6);
+  });
+
+  it('uses this year\'s pay in the first year, and in a year after a part year', () => {
+    const hired = { ...steady, jobs: [job('a', '2025-08')], salaries: [sal('a', '2025-08', 600_000)] };
+    for (const month of ['2025-10', '2026-05']) {
+      const r = otpYearBase(hired, lastYear, month);
+      expect(r.fixed, month).toBe(600_000);
+      expect(r.lastYearJobs, month).toEqual({ used: [], missing: ['a'] });
+    }
+    // The bonus of 2026 counts in 2026, as last year is not the base.
+    expect(otpYearBase(hired, lastYear, '2026-05').base).toBe(670_000);
+    // The first full year is 2026, so 2027 is based on it.
+    expect(otpYearBase(hired, lastYear, '2027-02').base).toBe(670_000);
+    expect(otpYearBase(hired, lastYear, '2027-02').lastYearJobs.missing).toEqual([]);
+  });
+
+  it('after a job change uses the new job\'s pay, never the old employer\'s and never zero', () => {
+    const moved = {
+      ...steady,
+      jobs: [job('a', '2024-01', '2026-02'), job('b', '2026-03')],
+      salaries: [sal('a', '2024-01', 600_000), sal('b', '2026-03', 800_000)],
+    };
+    expect(otpYearBase(moved, lastYear, '2026-02').fixed).toBeCloseTo(656_000, 6);
+    const after = otpYearBase(moved, lastYear, '2026-04');
+    expect(after.base).toBe(800_000);
+    expect(after.lastYearJobs).toEqual({ used: [], missing: ['b'] });
+  });
+
+  it('reads two roles at one employer as one employment', () => {
+    const promoted = {
+      jobs: [job('a', '2024-01', '2025-06', { employer: 'Firma' }), job('b', '2025-07', null, { employer: 'Firma' })],
+      salaries: [sal('a', '2024-01', 600_000), sal('b', '2025-07', 660_000)],
+      bonuses: [bonus('2025-03-10', 50_000, 'a')],
+      overtime: [],
+    };
+    const r = otpYearBase(promoted, lastYear, '2026-05');
+    expect(r.base).toBeCloseTo(680_000, 6);
+    expect(r.lastYearJobs).toEqual({ used: ['b'], missing: [] });
+  });
+
+  it('decides per job with two jobs, and an unlinked payment follows last year\'s pay when a job does', () => {
+    const two = {
+      jobs: [job('a', '2024-01'), job('b', '2026-01')],
+      salaries: [sal('a', '2024-01', 600_000), sal('b', '2026-01', 100_000)],
+      bonuses: [bonus('2025-03-10', 10_000), bonus('2026-03-10', 20_000), bonus('2026-04-10', 5_000, 'b')],
+      overtime: [],
+    };
+    const r = otpYearBase(two, lastYear, '2026-05');
+    expect(r.fixed).toBeCloseTo(710_000, 6);  // a's 2025 pay, b's pay now, the 2025 bonus
+    expect(r.base).toBeCloseTo(715_000, 6);   // b's own bonus of 2026
+    expect(r.lastYearJobs).toEqual({ used: ['a'], missing: ['b'] });
+  });
+
+  it('gives finite figures without salaries, or with a payment without a date', () => {
+    const none = { jobs: [], salaries: [], bonuses: [{ ...bonus('2025-01-01', 5_000), date: undefined as unknown as string }], overtime: [] };
+    expect(otpYearBase(none, lastYear, '2026-05')).toEqual({ fixed: 0, base: 0, lastYearJobs: { used: [], missing: [] } });
+    // A salary whose job record is gone still counts, as in the budget.
+    expect(otpYearBase({ ...none, salaries: [sal('gone', '2024-01', 500_000)] }, lastYear, '2026-05').base).toBeCloseTo(500_000, 6);
+  });
+
+  it('does not narrow fixed pay or on-call by the job link, also when the linked job has ended', () => {
+    const jobs = [job('a', '2024-01', '2026-02', { onCallAnnual: 24_000 }), job('b', '2026-03', null, { onCallAnnual: 12_000 })];
+    const salaries = [sal('a', '2024-01', 600_000), sal('b', '2026-03', 800_000)];
+    const linked = otpSchemeFor({ otpIncludesBonuses: true, otpJobId: 'a' }, jobs);
+    expect(linked.otpJobId).toBe('a');
+    expect(otpYearBase({ jobs, salaries, bonuses: [bonus('2026-04-01', 9_000, 'b')], overtime: [] }, linked, '2026-05').base).toBe(812_000);
+  });
+
+  it('puts a payment in exactly one year\'s base', () => {
+    const basis = otpPayBasis(steady, '2026-05');
+    expect(basis.onLastYear(lastYear, { date: '2026-03-10', jobId: 'a' })).toBe(true);
+    expect(basis.onLastYear(lastYear, { date: '2024-03-10', jobId: 'a' })).toBe(false); // first year: counted in 2024
+    expect(basis.onLastYear({}, { date: '2026-03-10', jobId: 'a' })).toBe(false);
+    expect(otpPayBasis(steady, '2027-01').fixed(lastYear, 2027)).toBeCloseTo(700_000 + 24_000 + 70_000, 6);
   });
 });

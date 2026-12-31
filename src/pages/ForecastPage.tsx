@@ -19,7 +19,7 @@ import { prepayVsInvestFor } from '../lib/prepayVsInvest';
 import { forecastBands } from '../lib/scenarioBands';
 import { fireFigures } from '../lib/fire';
 import { projectForecast, forecastMortgage, scenarioOver, type EffectiveScenario, type ForecastScenario, type ForecastInputs } from '../lib/forecastProjection';
-import { otpAnnualContribution, otpCountedPay, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, pensionFutureValue, privatePensionBalance } from '../lib/pension';
+import { otpAnnualContribution, otpCountedPay, otpFixedPay, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, pensionFutureValue, privatePensionBalance } from '../lib/pension';
 import { sumSavings } from '../lib/equity';
 import { myHouseValue, ownershipShares } from '../lib/ownership';
 import { currentMonthKey } from '../lib/date';
@@ -72,7 +72,9 @@ const ForecastPage: React.FC = () => {
       ? Math.max(0, pension.retirementAge - (currentYear - pension.birthYear))
       : 0;
     // Long-run OTP base: fixed pay plus the recurring bonus and overtime estimate the scheme counts.
-    const otpBase = otpProjectedPensionableIncome(currentGross, otpCountedPay(bonuses, overtime, otpSchemeFor(pension, jobs)), currentYear);
+    const otpScheme = otpSchemeFor(pension, jobs);
+    const otpFixed = salaryGross > 0 ? otpFixedPay(salaries, jobs, otpScheme, today) : currentGross;
+    const otpBase = otpProjectedPensionableIncome(otpFixed, otpCountedPay(bonuses, overtime, otpScheme), currentYear);
     const otpAnnual = otpAnnualContribution(otpBase, pension.otpEmployerPct + pension.otpEmployeePct, taxYear);
     const ipsAnnual = Math.min(pension.ipsAnnualContribution, ipsMaxDeduction(taxYear));
     const otpAtRetire = pensionFutureValue(otpPotBalance(pension), otpAnnual, pension.otpGrowthRate, yearsToRetire);
@@ -123,7 +125,7 @@ const ForecastPage: React.FC = () => {
       folketrygdAnnual: ft.annual,
       netPensionMonthly: netPensionAnnual / 12,
     };
-  }, [pension, jobs, currentGross, bonuses, overtime, region, customTaxRatePct, inflation, taxYear]);
+  }, [pension, salaries, jobs, today, salaryGross, currentGross, bonuses, overtime, region, customTaxRatePct, inflation, taxYear]);
 
   // Seeds from the user's real data — the sliders start from these instead of
   // magic numbers, and follow the data until the user overrides a slider.

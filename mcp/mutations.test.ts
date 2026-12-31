@@ -2196,6 +2196,17 @@ describe('salary page writes mirror the app', () => {
     expect(b.jobs![0].endDate).toBeNull();
   });
 
+  it('edit_pension stores the on-call and last-year settings, and only a real change', () => {
+    const b = fresh();
+    const { pension: _p, ...rest } = structuredClone(b);
+    expect(updatePension(b, { otpIncludesOnCall: true, otpUsesLastYearPay: false }, JUNE)).toEqual([]);
+    const changes = updatePension(b, { otpIncludesOnCall: false, otpUsesLastYearPay: true }, JUNE);
+    expect(changes.map((c) => c.field).sort()).toEqual(['pension.otpIncludesOnCall', 'pension.otpUsesLastYearPay']);
+    expect(b.pension).toMatchObject({ otpIncludesOnCall: false, otpUsesLastYearPay: true });
+    const { pension: _q, ...after } = b;
+    expect(after).toEqual(rest);
+  });
+
   it('delete_record kind job clears an OTP scheme linked to the job, as removeJob does', () => {
     const b = fresh();
     b.pension = { ...b.pension!, otpJobId: 'j1' };

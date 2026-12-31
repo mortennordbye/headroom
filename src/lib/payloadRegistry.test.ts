@@ -83,7 +83,7 @@ const canonicalLoan: LoanData = {
   termingebyr: 60, etableringsgebyr: 2, betingetLaan: 2000000, kjoepesum: 3000000, gyldigTil: '1. jan 2030',
 };
 const canonicalPension: Pension = {
-  otpBalance: 100, otpEmployerPct: 6, otpEmployeePct: 1, otpGrowthRate: 4, otpIncludesBonuses: true, otpIncludesOvertime: true, otpJobId: 'j1',
+  otpBalance: 100, otpEmployerPct: 6, otpEmployeePct: 1, otpGrowthRate: 4, otpIncludesBonuses: true, otpIncludesOvertime: true, otpIncludesOnCall: false, otpUsesLastYearPay: true, otpJobId: 'j1',
   ipsBalance: 200, pkbBalance: 400, ipsAnnualContribution: 300, ipsGrowthRate: 6, birthYear: 1988, retirementAge: 68,
   folketrygdBeholdning: 850000, folketrygdSingle: false, pensionPayoutYears: 12, afpEligible: true,
   otpAutoPost: true, ipsAutoPost: true, otpLastPostedMonth: '2026-05', ipsLastPostedMonth: '2026-05',

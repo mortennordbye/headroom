@@ -143,9 +143,9 @@ import { fitModelToAccounts, type CalibrateFailure } from '../src/lib/companyCal
 import { translations } from '../src/i18n/translations';
 import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
-import { otpAnnualContribution, otpCountedPay, otpPensionableIncome, otpSchemeFor, type OtpBaseScheme } from '../src/lib/pension';
+import { otpAnnualContribution, otpPayBasis, otpSchemeFor, otpYearBase, type OtpBaseScheme } from '../src/lib/pension';
 import { ipsMaxDeduction, taxYearNow } from '../src/lib/norwegianTax';
-import { activeJobBreakdown, splitJobRows } from '../src/lib/salary';
+import { splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
 } from '../src/lib/appDefaults';
@@ -2259,8 +2259,8 @@ function otpRecordPerRow(
   const pension = blob.pension;
   if (!pension) return [];
   const jobs = blob.jobs ?? [];
-  const fixedGross = activeJobBreakdown(blob.salaries ?? [], jobs, monthKey).reduce((s, c) => s + c.gross, 0);
-  const next = pensionBeforePayChange(pension, fixedGross, before.bonuses, before.overtime, jobs, monthKey);
+  const pay = otpPayBasis({ salaries: blob.salaries ?? [], jobs, ...before }, monthKey);
+  const next = pensionBeforePayChange(pension, pay, before.bonuses, before.overtime, jobs, monthKey);
   if (next === pension) return [];
   blob.pension = next;
   return pensionChanges(pension, next);
@@ -2545,6 +2545,8 @@ export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
   afpEligible?: boolean;
   otpIncludesBonuses?: boolean;
   otpIncludesOvertime?: boolean;
+  otpIncludesOnCall?: boolean;
+  otpUsesLastYearPay?: boolean;
   /** A job id, or null for every job's pay. */
   otpJobId?: string | null;
   otpAutoPost?: boolean;
@@ -2554,8 +2556,8 @@ export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
 
 /**
  * Change the Pension page's settings as the page does. Plain fields are stored
- * as given, in the page's ranges. The OTP base switches (bonuses, overtime, the
- * job link) go through changeOtpScheme one at a time, as the page's controls do,
+ * as given, in the page's ranges. The OTP base switches (bonuses, overtime,
+ * on-call, last year's pay, the job link) go through changeOtpScheme one at a time, as the page's controls do,
  * so the auto-post record is rebased. Switching an auto-post on stamps the month
  * (and, for OTP, the bonus baseline) as the page's toggle does, and is refused
  * when the page disables the toggle (nothing to post). Order: plain fields
@@ -2594,7 +2596,8 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   const jobs = blob.jobs ?? [];
   const bonuses = blob.bonuses ?? [];
   const overtime = blob.overtime ?? [];
-  const fixedGross = activeJobBreakdown(blob.salaries ?? [], jobs, monthKey).reduce((s, c) => s + c.gross, 0);
+  const pay = { salaries: blob.salaries ?? [], jobs, bonuses, overtime };
+  const basis = otpPayBasis(pay, monthKey);
   if (args.otpJobId && !jobs.some((j) => j.id === args.otpJobId)) throw new Error(`no job with id "${args.otpJobId}"`);
   const scheme: OtpBaseScheme[] = [];
   if (args.otpIncludesBonuses !== undefined && args.otpIncludesBonuses !== (p.otpIncludesBonuses === true)) {
@@ -2603,19 +2606,24 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   if (args.otpIncludesOvertime !== undefined && args.otpIncludesOvertime !== (p.otpIncludesOvertime === true)) {
     scheme.push({ otpIncludesOvertime: args.otpIncludesOvertime });
   }
+  if (args.otpIncludesOnCall !== undefined && args.otpIncludesOnCall !== (p.otpIncludesOnCall !== false)) {
+    scheme.push({ otpIncludesOnCall: args.otpIncludesOnCall });
+  }
+  if (args.otpUsesLastYearPay !== undefined && args.otpUsesLastYearPay !== (p.otpUsesLastYearPay === true)) {
+    scheme.push({ otpUsesLastYearPay: args.otpUsesLastYearPay });
+  }
   // The page's select shows the resolved link: a link to a job that is gone reads as every job.
   if (args.otpJobId !== undefined && (args.otpJobId || undefined) !== otpSchemeFor(p, jobs).otpJobId) {
     scheme.push({ otpJobId: args.otpJobId || undefined });
   }
-  for (const patch of scheme) p = changeOtpScheme(p, patch, fixedGross, bonuses, overtime, jobs, monthKey);
+  for (const patch of scheme) p = changeOtpScheme(p, patch, basis, bonuses, overtime, jobs, monthKey);
 
   if (args.otpAutoPost !== undefined && args.otpAutoPost !== p.otpAutoPost) {
     if (args.otpAutoPost) {
-      const pay = otpCountedPay(bonuses, overtime, otpSchemeFor(p, jobs));
       const yearly = otpAnnualContribution(
-        otpPensionableIncome(fixedGross, pay, Number(monthKey.slice(0, 4))), p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
+        otpYearBase(pay, otpSchemeFor(p, jobs), monthKey).base, p.otpEmployerPct + p.otpEmployeePct, taxYearNow());
       if (!(yearly > 0)) throw new Error('OTP auto-post needs a recorded salary and an OTP rate above 0');
-      const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', fixedGross, bonuses, monthKey, overtime);
+      const next = switchAutoPostOn(otpSchemeFor(p, jobs), 'otp', basis, bonuses, monthKey, overtime);
       p = {
         ...p, otpAutoPost: true, otpLastPostedMonth: next.otpLastPostedMonth,
         otpBonusPosted: next.otpBonusPosted, otpBonusPostedByYear: next.otpBonusPostedByYear,
@@ -2627,7 +2635,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   if (args.ipsAutoPost !== undefined && args.ipsAutoPost !== p.ipsAutoPost) {
     if (args.ipsAutoPost) {
       if (!(Math.min(p.ipsAnnualContribution, ipsMaxDeduction()) > 0)) throw new Error('IPS auto-post needs a yearly IPS contribution above 0');
-      p = { ...p, ipsAutoPost: true, ipsLastPostedMonth: switchAutoPostOn(p, 'ips', fixedGross, bonuses, monthKey).ipsLastPostedMonth };
+      p = { ...p, ipsAutoPost: true, ipsLastPostedMonth: switchAutoPostOn(p, 'ips', basis, bonuses, monthKey).ipsLastPostedMonth };
     } else {
       p = { ...p, ipsAutoPost: false };
     }
