@@ -36,28 +36,28 @@ export const assetsArea: Area = {
       kind: 'read',
       name: 'get_assets',
       title: 'Assets and debts with ids, projection and holdings',
-      about: 'Assets (Formue): every balance and record with its id (accounts, debts, savings transfers, the savings plan, fixed expenses), the recorded history per month, the growth projection, and the imported broker holdings. '
+      about: 'Assets (Formue): every balance and record with its id, the recorded history per month, the growth projection, and the imported broker holdings. '
         + 'Net worth at a glance is get_overview.',
       purpose: 'balances with ids, history, projection, holdings',
       views: [
         view({
           name: 'summary',
           line: 'every balance with its id: assets (savings accounts included), equity breakdown, debts, mortgage and loan settings, savingsTransfers, savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, lastPostedMonth), '
-            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures, assumed true while the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
+            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures; assumed: true = the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
             + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
-            + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
+            + '`holdings` (null without a broker import) has the imported positions (value, cost, gain, return %, fund fee %), the allocation by kind, the yearly fund fee and the change since the previous import, as of `importedAt`, not live prices. '
             + 'portfolioAccount: account type, deposits left (depositsSource "import" or "manual", up to depositsAsOf, null = an earlier import: say so, and that later withdrawals are not counted) and taxFreeRoom, what an ASK gives out with no tax (unused shieldingDeduction on top). '
             + 'changedSinceImport: the portfolio is not what the import wrote; taxFreeRoomIsMax: it is lower, so say "up to" and ask if money was taken out. roomUnknown (null is unknown, not 0): "deposits": ask, then edit_assets action set_portfolio_account; "severalAsks", "accountType" (one is unknown) and "askValue" (mixed accounts, changed) need a new import. '
-            + 'balanceCheck is the age of each balance the user types in; stale: true = the app asks if it is still right (edit_assets action confirm_balances). '
-            + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
+            + 'balanceCheck: the age of each typed-in balance; stale: true = the app asks if it is still right (edit_assets action confirm_balances). '
+            + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true = no payment entered or linked, so minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
           args: {},
           run: async () => jsonResult(assetsAndDebts((await getData()).blob)),
           example: {},
         }),
         view({
           name: 'projection',
-          line: 'the Assets page\'s growth projection, one row a year from this year: stocks (net of latent tax, plus the planned yearly saving), crypto, cash (savings accounts, BSU, buffer), homeEquity (the user\'s share, the mortgage amortised), non-mortgage debt, wealthTax and total (assets less all debt), '
-            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used (the Assets page settings), annualSavings the yearly saving added to stocks; wealthTaxSpouse, when married, the spouse the wealth tax counts (netWealth null = taken as equal to the user\'s). get_forecast is the separate salary-driven forecast.',
+          line: 'the Assets page\'s growth projection, one row a year from this year: stocks (net of latent tax, plus the planned yearly saving), crypto, cash (savings accounts, BSU, buffer), homeEquity (the user\'s share), non-mortgage debt, wealthTax and total (assets less all debt), '
+            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used, annualSavings the yearly saving added to stocks; wealthTaxSpouse (when married): netWealth null = taken as equal to the user\'s. get_forecast is the separate salary-driven forecast.',
           args: { years: z.number().int().min(1).max(40).optional().describe('Years ahead; defaults to 15, as the page.') },
           run: async ({ years }) => jsonResult(assetProjection((await getData()).blob, years)),
           example: { years: 10 },
