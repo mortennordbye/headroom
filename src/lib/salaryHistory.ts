@@ -8,6 +8,7 @@ import { hoursAt, nominalHourlyRate, salaryAt, WEEKS_PER_MONTH } from './salary'
 
 export interface SalaryMonthPoint {
   month: string;
+  jobId: string | null;       // the job of the salary in effect
   grossAnnual: number;        // base salary only
   totalAnnual: number;        // base + on-call (what affects the paycheck)
   monthlyGross: number;
@@ -52,7 +53,7 @@ export function salaryMonthSeries(
     const nominalHourly = nominalHourlyRate(monthlyGross, onCallMonthly, hours);
     const cpi = cpiByMonth.get(month) ?? null;
     const realHourly = cpi && baseCpi ? nominalHourly * (baseCpi / cpi) : null;
-    return { month, grossAnnual, totalAnnual, monthlyGross, onCallMonthly, hoursPerWeek: hours, nominalHourly, realHourly, cpiIndex: cpi };
+    return { month, jobId: salary?.jobId ?? null, grossAnnual, totalAnnual, monthlyGross, onCallMonthly, hoursPerWeek: hours, nominalHourly, realHourly, cpiIndex: cpi };
   });
 }
 
@@ -117,6 +118,32 @@ export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], ov
     .sort((a, b) => a.year - b.year)
     .map(r => ({ ...r, total: r.base + r.onCall + r.bonus + r.commission + r.overtime }));
 }
+
+/** A year's gross pay split per job. `byJob` is keyed by job id, '' for rows without a job; only jobs with pay that year. */
+export interface CompJobYearRow { year: number; byJob: Record<string, number>; total: number }
+
+/**
+ * `compByYear` split per job: the base and on-call of each month on the job
+ * whose salary is in effect, and each bonus, commission and overtime row on its
+ * own job. A year's jobs add up to its `compByYear` total.
+ */
+export function compByJobYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], overtime: OvertimeEntry[]): CompJobYearRow[] {
+  const map = new Map<number, CompJobYearRow>();
+  const add = (year: number, jobId: string | null | undefined, kr: number) => {
+    let row = map.get(year);
+    if (!row) map.set(year, row = { year, byJob: {}, total: 0 });
+    row.total += kr;
+    if (kr > 0) row.byJob[jobId || ''] = (row.byJob[jobId || ''] ?? 0) + kr;
+  };
+  series.forEach(p => add(yearOf(p.month), p.jobId, p.monthlyGross + p.onCallMonthly));
+  bonuses.forEach(b => add(yearOf(b.date), b.jobId, b.amount));
+  overtime.forEach(o => add(yearOf(o.date), o.jobId, o.amount));
+  return [...map.values()].sort((a, b) => a.year - b.year);
+}
+
+/** Whether any year has pay from more than one job (rows without a job do not count as one). */
+export const hasMultiJobYear = (rows: CompJobYearRow[]): boolean =>
+  rows.some(r => Object.keys(r.byJob).filter(id => id !== '').length > 1);
 
 /**
  * Average hours a week and the effective hourly pay (all comp over the hours)

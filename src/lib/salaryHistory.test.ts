@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { JobEntry, SalaryEntry } from '../context/FinanceContext';
-import { salaryMonthSeries, salaryYoyByYear, compByYear, hoursVsHourlyByYear } from './salaryHistory';
+import { salaryMonthSeries, salaryYoyByYear, compByYear, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from './salaryHistory';
 import { WEEKS_PER_MONTH } from './salary';
 
 const jobs: JobEntry[] = [
@@ -58,7 +58,7 @@ describe('per-year views', () => {
   });
 });
 
-describe('commission', () => {
+describe('commission and pay per job', () => {
   // j1 pays 50 000 a month to June 2025, j2 pays 60 000 a month from July.
   const twoJobs: JobEntry[] = [
     { id: 'j1', startDate: '2025-01', endDate: '2025-06', employer: 'First', role: 'Dev', contractedHoursPerWeek: 37.5 },
@@ -83,5 +83,17 @@ describe('commission', () => {
     expect(hoursVsHourlyByYear(compByYear(series, bonuses, overtime), series)[0].hourly).toBeGreaterThan(
       hoursVsHourlyByYear(compByYear(series, bonuses.slice(1), overtime), series)[0].hourly,
     );
+  });
+
+  it('splits the same total per job, with rows without a job apart', () => {
+    const rows = compByJobYear(series, bonuses, overtime);
+    // j1: 6 × 50 000 + 10 000. j2: 6 × 60 000 + 25 000 + 4 000.
+    expect(rows).toEqual([{ year: 2025, byJob: { j1: 310000, j2: 389000, '': 1000 }, total: 700000 }]);
+    expect(hasMultiJobYear(rows)).toBe(true);
+  });
+
+  it('is not a multi-job year with one job and rows without a job', () => {
+    const rows = compByJobYear(salaryMonthSeries([pay[0]], [twoJobs[0]], [], [], '2025-06'), bonuses.slice(1), []);
+    expect(hasMultiJobYear(rows)).toBe(false);
   });
 });

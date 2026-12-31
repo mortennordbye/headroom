@@ -47,6 +47,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import ChartTooltip from '../components/ChartTooltip';
 import { PaydayField } from '../components/PaydayField';
 import { BillingCard } from '../components/BillingCard';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { WageCalculator } from '../components/WageCalculator';
 import { TaxCardSection } from '../components/TaxCardSection';
 import { bonusTypeLabels } from '../components/bonusTypeLabels';
@@ -58,7 +59,7 @@ import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
 import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
-import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
+import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
 import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
 import { formatSignedPct, formatAxisInt } from '../lib/format';
@@ -160,6 +161,8 @@ const SalaryPage: React.FC = () => {
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
   const [timelineView, setTimelineView] = useState<'nominal' | 'real'>('nominal');
+  // Total comp card view, offered only when a year has more than one job.
+  const [compView, setCompView] = useState<'job' | 'type'>('job');
   const [refreshingInflation, setRefreshingInflation] = useState(false);
   const handleRefreshInflation = async () => {
     setRefreshingInflation(true);
@@ -289,6 +292,9 @@ const SalaryPage: React.FC = () => {
 
   // ── Total comp by year ─────────────────────────────────────────
   const compByYear = useMemo(() => compByYearOf(series, bonuses, overtime), [series, bonuses, overtime]);
+
+  const compByJob = useMemo(() => compByJobYear(series, bonuses, overtime), [series, bonuses, overtime]);
+  const compPerJob = hasMultiJobYear(compByJob);
 
   // ── Next-review context: current baseline + CPI baselines ──────
   // The "baseline" is whatever currently sets your salary: a recent raise,
@@ -610,6 +616,31 @@ const SalaryPage: React.FC = () => {
     { key: 'overtime', name: t.salary.overtime, fill: 'url(#compOtGradient)', legend: CHART.slate },
   ] as const;
   const activeCompSeries = compSeries.filter(s => compByYear.some(r => (r[s.key] ?? 0) > 0));
+  const showJobs = compPerJob && compView === 'job';
+  // One series per job, first job at the bottom. Four colours; older jobs and
+  // rows without a job share the neutral ones on top.
+  const jobIdsPaid = [...new Set(compByJob.flatMap(r => Object.keys(r.byJob)))].filter(id => id !== '')
+    .sort((a, b) => (jobsById.get(a)?.startDate ?? '').localeCompare(jobsById.get(b)?.startDate ?? '') || a.localeCompare(b));
+  const JOB_COLORS = [CHART.forest, CHART.forestLight, CHART.teal, CHART.brass];
+  const ownSeries = jobIdsPaid.slice(-JOB_COLORS.length);
+  const otherJobIds = jobIdsPaid.slice(0, -JOB_COLORS.length);
+  const jobSeries = !showJobs ? [] : [
+    ...ownSeries.map((id, i) => {
+      const j = jobsById.get(id);
+      return { key: `job${i}`, ids: [id], name: j ? [j.employer, j.role].filter(Boolean).join(' — ') : t.salaryPage.overlapUnknownJob, fill: JOB_COLORS[i] };
+    }),
+    ...(otherJobIds.length > 0 ? [{ key: 'others', ids: otherJobIds, name: t.salary.compOtherJobs, fill: CHART.slate as string }] : []),
+    ...(compByJob.some(r => r.byJob['']) ? [{ key: 'none', ids: [''], name: t.salary.unassigned, fill: CHART.textDim as string }] : []),
+  ];
+  // The year's total sits on the topmost job paid that year (`<key>Total`).
+  const compJobData = compByJob.map(r => {
+    const parts = jobSeries.map(s => [s.key, s.ids.reduce((sum, id) => sum + (r.byJob[id] ?? 0), 0)] as const);
+    const top = parts.findLast(([, kr]) => kr > 0)?.[0];
+    return { year: r.year, ...Object.fromEntries(parts), ...(top ? { [`${top}Total`]: r.total } : {}) };
+  });
+  const compBars = showJobs
+    ? jobSeries.map(s => ({ key: s.key, name: s.name, fill: s.fill, legend: s.fill }))
+    : activeCompSeries.map(s => ({ key: s.key, name: s.name, fill: s.fill, legend: s.legend }));
   // Hours-vs-rate only says anything when weekly hours actually change over time;
   // with constant hours the chart is flat, so hide it (still shows for variable hours).
   const hoursVary = new Set(hoursVsHourly.map(d => Math.round(d.hoursPerWeek))).size > 1;
@@ -1180,11 +1211,21 @@ const SalaryPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-[var(--border)]">
           <Gift size={14} strokeWidth={2} className="text-[var(--text-2)]" />
           <SectionLabel>{t.salary.totalCompChart}</SectionLabel>
+          {compPerJob && (
+            <SegmentedControl
+              className="sm:ml-auto"
+              ariaLabel={t.salary.compViewLabel}
+              value={compView}
+              onChange={setCompView}
+              items={[{ value: 'job', label: t.salary.compViewJob }, { value: 'type', label: t.salary.compViewType }]}
+            />
+          )}
         </div>
-        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.totalCompChartDesc}</p>
+        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{showJobs ? t.salary.totalCompChartDescJobs
+          : compByYear.some(r => r.commission > 0) ? t.salary.totalCompChartDescCommission : t.salary.totalCompChartDesc}</p>
         <div className="h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={compByYear} margin={{ top: 28, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
+            <BarChart data={showJobs ? compJobData : compByYear} margin={{ top: 28, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
               <defs>
                 <linearGradient id="compBaseGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={CHART.forest} stopOpacity={1} />
@@ -1207,15 +1248,19 @@ const SalaryPage: React.FC = () => {
               <XAxis dataKey="year" tick={{ fontSize: 12, fill: 'var(--text-2)', fontWeight: 600 }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={52} />
               <Tooltip
-                content={<ChartTooltip />}
+                // Per job: only the jobs paid that year.
+                content={showJobs ? ({ active, label, payload }) => (
+                  <ChartTooltip active={active} label={label} payload={payload?.filter(p => Number(p.value) > 0).map(p => ({ color: p.color, name: String(p.name ?? ''), value: Number(p.value) }))} />
+                ) : <ChartTooltip />}
                 cursor={{ fill: CHART.surface2 }}
               />
-              {activeCompSeries.map((s, i) => {
-                const isLast = i === activeCompSeries.length - 1;
+              {compBars.map((s, i) => {
+                const isLast = i === compBars.length - 1;
                 return (
-                  <Bar isAnimationActive={!reduced} key={s.key} dataKey={s.key} stackId="a" name={s.name} fill={s.fill} radius={isLast ? [6, 6, 0, 0] : undefined}>
-                    {isLast && (
-                      <LabelList dataKey="total" position="top" formatter={(v) => formatAxisInt(Number(v ?? 0))} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
+                  <Bar isAnimationActive={!reduced} key={s.key} dataKey={s.key} stackId="a" name={s.name} fill={s.fill} radius={isLast ? [6, 6, 0, 0] : undefined}
+                    {...(showJobs ? { stroke: CHART.bgCard, strokeWidth: 1 } : {})}>
+                    {(isLast || showJobs) && (
+                      <LabelList dataKey={showJobs ? `${s.key}Total` : 'total'} position="top" formatter={(v) => (v == null ? '' : formatAxisInt(Number(v)))} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
                     )}
                   </Bar>
                 );
@@ -1225,7 +1270,7 @@ const SalaryPage: React.FC = () => {
         </div>
         {/* Inline legend */}
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
-          {activeCompSeries.map(s => (
+          {compBars.map(s => (
             <div key={s.key} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.legend }} />{s.name}</div>
           ))}
         </div>
