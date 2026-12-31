@@ -71,11 +71,14 @@ export const TAX_PARAMS: Record<number, TaxParams> = {
     ],
     dividendUpwardFactor: 1.72,
   },
-  // Regjeringen, Skattesatser 2027: the 2027 rates after the budget agreement
-  // (https://www.regjeringen.no/no/tema/okonomi-og-budsjett/skatter-og-avgifter/skatte-og-avgiftssatser/skattesatser-2027/id3173438/).
-  // Stortinget votes on the 2027 tax decisions in mid-December 2026, which may
-  // still change them. The wage figures match Skatteetaten's 2027 trekkrutine
-  // (TREKK_PARAMS[2027] in forskuddstrekk.ts).
+  // Adopted by Stortinget 14 December 2026: Stortingets skattevedtak 2027
+  // (https://lovdata.no/dokument/STV/forskrift/2026-12-14-2922) and, for the
+  // trygdeavgift rates, https://lovdata.no/dokument/STV/forskrift/2026-12-14-2923.
+  // Set in law, not in the vote: the trygdeavgift lower limit (folketrygdloven
+  // § 23-3), the minstefradrag rate (skatteloven § 6-32) and the dividend factor
+  // (§ 10-11).
+  // The wage figures match Skatteetaten's 2027 trekkrutine (TREKK_PARAMS[2027]
+  // in forskuddstrekk.ts).
   2027: {
     skattAlminneligRate: 0.22,
     trygdeavgiftRate: 0.075,
@@ -323,7 +326,10 @@ export const PENSION_TAX_PARAMS: Record<number, PensionTaxParams> = {
     skattefradragT2From: 437_100,
     skattefradragT2Rate: 0.060,
   },
-  // Regjeringen, Skattesatser 2027 (after the budget agreement; see TAX_PARAMS[2027]).
+  // Stortingets skattevedtak 2027 §§ 6-1 and 6-5 (see TAX_PARAMS[2027]); reduction
+  // rates: skatteloven § 16-1; minstefradrag rate: § 6-32. On 31 December 2026 the
+  // Norwegian skatteetaten.no/satser page showed 305 250 for tier 1; the adopted
+  // text and Skatteetaten's English page say 306 250.
   2027: {
     minstefradragRate: 0.40,
     minstefradragMax: 77_950,
@@ -444,7 +450,7 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeHighRate: 0.70,
     sharesRate: 0.80,
   },
-  // Regjeringen, Skattesatser 2027 (after the budget agreement; see TAX_PARAMS[2027]):
+  // Stortingets skattevedtak 2027 §§ 2-1 and 2-3 (see TAX_PARAMS[2027]), skatteloven §§ 4-10 and 4-12:
   // innslagspunkt 1 990 000 kr (kommune 0.35 % + stat 0.65 %), stat trinn 2 from
   // 21.5 mill. kr (0.75 %); primary home 25 % up to 14 mill. kr, 70 % above.
   2027: {
