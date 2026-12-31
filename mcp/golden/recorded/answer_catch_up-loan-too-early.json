@@ -1,0 +1,15 @@
+{
+  "id": "answer_catch_up-loan-too-early",
+  "tool": "answer_catch_up",
+  "args": {
+    "ruleId": "f-extra",
+    "choice": "all"
+  },
+  "setup": {
+    "note": "a plan paydown and a smaller instalment on the mortgage last posted 2026-09: two catch-up questions on one loan"
+  },
+  "isError": true,
+  "result": "Error: answer rule \"f-inst\" (Instalment) first: it waits on the same loan, and the order changes the balance",
+  "saved": {},
+  "savedOutside": {}
+}

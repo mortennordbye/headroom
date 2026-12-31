@@ -12,7 +12,7 @@ import type { ExportPayload, Pension } from '../src/context/FinanceContext';
 import {
   buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue, liveBalanceSnapshot,
-  type PendingCatchup,
+  catchUpToAnswerFirst, type PendingCatchup,
 } from '../src/lib/automationPlan';
 import { pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
 import { finiteDebt } from '../src/lib/debt';
@@ -337,7 +337,8 @@ export function readFlags(
  * month (confirm), 'one' posts only the latest month (decline). Either way the
  * rule is then stamped with this month, so the skipped months don't ask again.
  * Several rules are answered one after another, each from the balances the
- * previous answer left, as clicking through the prompts does.
+ * previous answer left, as clicking through the prompts does. On one loan the
+ * questions are answered in the order they are asked; a later one is refused.
  */
 export function answerCatchUp(
   blob: ExportPayload,
@@ -356,6 +357,9 @@ export function answerCatchUp(
   for (const id of ids) {
     if (!run.pending.some((p) => p.expenseId === id)) throw new Error(`no catch-up question waits for rule "${id}" (see get_overview view questions)`);
   }
+  // The app asks one question at a time; on one loan the order changes the balance.
+  const earlier = args.all ? undefined : catchUpToAnswerFirst(run.pending, first.rules, args.ruleId!);
+  if (earlier) throw new Error(`answer rule "${earlier.expenseId}" (${earlier.name}) first: it waits on the same loan, and the order changes the balance`);
   const before = structuredClone(blob);
   const answered: PostingSummary[] = [];
   for (const id of ids) {

@@ -335,6 +335,47 @@ describe('assertPensionPostingsSettled (edit_pension)', () => {
   });
 });
 
+describe('catch-ups on one loan', () => {
+  /** A plan paydown P and an instalment R below the interest on one debt, and Q on another, all three months behind. */
+  function loansDue(): ExportPayload {
+    const b = fullFixture();
+    const row = { type: 'fixed' as const, destinationKind: 'debt' as const, lastPostedMonth: addMonthsKey(M, -3) };
+    const loan = { name: 'Loan', type: 'consumer' as const, balance: 100_000, rate: 12, minPayment: 2000 };
+    b.debts = [...(b.debts ?? []), { id: 'loan', ...loan }, { id: 'other', ...loan }];
+    b.savingsAllocations = [{ id: 'row', percent: 10, destinationKind: 'debt', debtId: 'loan' }];
+    b.fixedExpenses = [...b.fixedExpenses,
+      { id: 'P', name: 'Extra', amount: 1000, allocationId: 'row', debtId: 'loan', ...row },
+      { id: 'R', name: 'Instalment', amount: 600, debtId: 'loan', ...row },
+      { id: 'Q', name: 'Other', amount: 500, debtId: 'other', ...row }];
+    runMonthlyWork(b, M);
+    return b;
+  }
+  const owed = (b: ExportPayload) => b.debts!.find((d) => d.id === 'loan')!.balance;
+  const waiting = (b: ExportPayload) => monthlyWorkStatus(b, M).questions.catchUps.map((q) => q.ruleId);
+
+  it('are listed in the order to answer them, and a later one is refused with the one to answer first', () => {
+    const b = loansDue();
+    expect(waiting(b)).toEqual(['R', 'Q', 'P']);
+    const before = structuredClone(b);
+    expect(() => answerCatchUp(b, { ruleId: 'P', choice: 'all' }, M)).toThrow(/answer rule "R" \(Instalment\) first/);
+    expect(b).toEqual(before);
+    // The other loan does not wait, and a declined answer counts as one.
+    answerCatchUp(b, { ruleId: 'Q', choice: 'all' }, M);
+    answerCatchUp(b, { ruleId: 'R', choice: 'one' }, M);
+    answerCatchUp(b, { ruleId: 'P', choice: 'all' }, M);
+    expect(waiting(b)).toEqual([]);
+  });
+
+  it('answered all at once give what one at a time gives', () => {
+    const one = loansDue();
+    for (const ruleId of ['R', 'P']) answerCatchUp(one, { ruleId, choice: 'all' }, M);
+    const all = loansDue();
+    answerCatchUp(all, { all: true, choice: 'all' }, M);
+    expect(owed(one)).toBe(98_182); // 100 000 at 1 % a month, 1600 paid in each of three months
+    expect(owed(all)).toBe(98_182);
+  });
+});
+
 describe('assertPostingsSettled (mortgage, housing mode, BSU)', () => {
   /** The fixture with its mortgage expense paying the loan, last posted `back` months before M. */
   function mortgageDue(back: number): ExportPayload {

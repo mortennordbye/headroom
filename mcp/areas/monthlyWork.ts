@@ -62,7 +62,7 @@ export const monthlyWorkArea: Area = {
           name: 'answer_catch_up',
           object: 'catch_up',
           line: 'answer a transfer or loan paydown two months or more behind (get_overview view questions catchUps), as the app\'s prompt does: choice "all" posts every due month, "one" posts one month and skips the rest; either way the rule is then up to date. '
-            + 'Give ruleId for one question, or all: true for every waiting one. Needs action run first.',
+            + 'Give ruleId for one question, or all: true for every waiting one. Questions on one loan are answered in the order they are listed; a later one is refused until then. Needs action run first.',
           shape: {
             ruleId: z.string().min(1).optional().describe('RuleId from get_overview view questions catchUps.'),
             all: z.boolean().optional().describe('true = answer every waiting catch-up question with the same choice.'),
