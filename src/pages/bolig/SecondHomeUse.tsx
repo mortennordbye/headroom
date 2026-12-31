@@ -92,20 +92,21 @@ export function RentTaxNote({ tax }: { tax: ScenarioTax['rent'] }) {
   return <Note>{text}{net < 0 ? ` ${carried ? w.lossCarried : w.loss}` : ''}</Note>;
 }
 
-export function WealthTaxNote({ scenario: s, fromBalances }: { scenario: SecondHomeScenario; fromBalances: boolean }) {
+/** How the home is valued: `wealth.rule`, the same rule the figure uses. */
+export function WealthTaxNote({ scenario: s, wealth }: { scenario: SecondHomeScenario; wealth: ScenarioTax['wealth'] }) {
   const { t, region, profile } = useFinance();
   const w = t.boligPage.use.wealthWhy;
-  const use = s.homeUse === 'own' || s.homeUse === 'holiday' ? s.homeUse : 'let';
+  const onlyLet = s.homeUse !== 'own' && s.homeUse !== 'holiday';
   return (
     <Note>
-      {fromBalances ? `${region === 'no' && profile?.civilStatus === 'married' ? w.couple : w.single} ` : ''}
-      {w[use]}{use === 'own' && fromBalances ? ` ${w.oldHome}` : ''}
+      {wealth.fromBalances ? `${region === 'no' && profile?.civilStatus === 'married' ? w.couple : w.single} ` : ''}
+      {w[wealth.rule]}{onlyLet ? ` ${w.cabin}` : ''}{wealth.rule === 'primary' && wealth.fromBalances ? ` ${w.oldHome}` : ''}
     </Note>
   );
 }
 
 /** Why a gain is taxed or not, or whether a loss can be deducted. */
-export function SaleTaxNote({ sale }: { sale: ScenarioTax['sale'] }) {
+export function SaleTaxNote({ scenario: s, sale }: { scenario: SecondHomeScenario; sale: ScenarioTax['sale'] }) {
   const w = useFinance().t.boligPage.use.saleWhy;
   const loss = sale.gain < 0;
   const taxed = sale.exemptShare < 1;
@@ -113,6 +114,7 @@ export function SaleTaxNote({ sale }: { sale: ScenarioTax['sale'] }) {
     <Note>
       {sale.rule === 'livedShare' ? w.livedShare(Math.round(sale.exemptShare * 100)) : w[sale.rule]}
       {loss ? ` ${taxed ? w.lossDeductible : w.lossNotDeductible}` : ''}
+      {s.homeUse === 'own' && s.letScope === 'whole' ? ` ${w.absence}` : ''}
       {sale.rule === 'taxable' ? ` ${w.exceptions}` : ''}
     </Note>
   );

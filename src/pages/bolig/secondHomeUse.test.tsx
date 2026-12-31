@@ -19,11 +19,11 @@ let host: HTMLDivElement;
 let root: Root;
 const set = vi.fn();
 const scenario = (over: Partial<SecondHomeScenario> = {}): SecondHomeScenario => ({ id: 'a', name: 'A', ...DEFAULT_SECOND_HOME_SCENARIO, ...over });
-const show = (s: SecondHomeScenario, income?: number) => {
-  const tax = calcScenarioTax(s, income);
+const show = (s: SecondHomeScenario, gross?: number) => {
+  const tax = calcScenarioTax(s, gross === undefined ? undefined : { gross, interest: 0 });
   act(() => root.render(<>
     <HomeUseChoices scenario={s} set={set} /><HomeUseRentFields scenario={s} set={set} /><HomeUseSaleField scenario={s} set={set} />
-    <RentTaxNote tax={tax.rent} /><WealthTaxNote scenario={s} fromBalances /><SaleTaxNote sale={tax.sale} />
+    <RentTaxNote tax={tax.rent} /><WealthTaxNote scenario={s} wealth={{ ...tax.wealth, fromBalances: true }} /><SaleTaxNote scenario={s} sale={tax.sale} />
   </>));
   return host.textContent ?? '';
 };
@@ -57,6 +57,20 @@ describe('second home: own use', () => {
     expect(text).not.toContain(u.livedMonths);
     expect(text).toContain(u.rentWhy.flatTaxed('15000 kr', 85));
     expect(text).toContain(u.saleWhy.holidayUsed);
+  });
+
+  it('describes the value the calculation uses, also right after the choice and at 12 months', () => {
+    for (const over of [{ homeUse: 'holiday' }, { homeUse: 'holiday', letMonths: 12 }] as const) {
+      expect(show(scenario(over))).toContain(u.wealthWhy.holiday);
+    }
+    const whole = scenario({ homeUse: 'own', letScope: 'whole' });
+    expect(show(whole)).toContain(u.wealthWhy.primary);
+    expect(show(whole)).toContain(u.saleWhy.absence);
+    const allYear = show({ ...whole, letMonths: 12 });
+    expect(allYear).toContain(u.wealthWhy.secondary);
+    expect(allYear).not.toContain(u.wealthWhy.primary);
+    expect(allYear).not.toContain(u.wealthWhy.oldHome);
+    expect(show(scenario())).toContain(u.wealthWhy.cabin);
   });
 
   it('says what a loss is worth, and when the income cannot use it', () => {
