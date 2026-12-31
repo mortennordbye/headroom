@@ -74,7 +74,7 @@ export function activeJobBreakdown(
 }
 
 /** What says that two jobs are at the same employer: the name, without case or outer spaces. Empty = unknown. */
-export const employerKey = (job: JobEntry): string => job.employer.trim().toLowerCase();
+export const employerKey = (job: JobEntry): string => (job.employer ?? '').trim().toLowerCase();
 
 /**
  * Each job's gross that month with its end date, for the per-job holiday-pay

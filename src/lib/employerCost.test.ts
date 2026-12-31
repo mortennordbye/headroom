@@ -41,6 +41,22 @@ describe('calcEmployerCost', () => {
     expect(calcEmployerCost(10_000, 5, DEFAULT_EMPLOYER_COST_CONFIG, false, 2026, true, 24_000).employerPension).toBe(0);
   });
 
+  it('the fair salary at the rate solved from a salary is that salary, with pay left out of the pension', () => {
+    const cfg = DEFAULT_EMPLOYER_COST_CONFIG;
+    const hours = calcBillableHours(DEFAULT_BILLING_CONFIG);
+    for (const otpCap of [true, false]) {
+      for (const leftOut of [0, 100_000]) {
+        // Below the left-out pay, at it, normal, and on both sides of 12G (1 638 588) with and without it.
+        for (const gross of [60_000, 100_000, 800_000, 1_638_588, 1_700_000, 2_500_000]) {
+          const cost = calcEmployerCost(gross, 5, cfg, true, 2026, otpCap, leftOut).totalEmployerCost;
+          const rate = calcBillingRate(cost, DEFAULT_BILLING_CONFIG).targetHourly;
+          expect(calcFairGross(rate, hours, 5, cfg, 30, true, 2026, otpCap, leftOut), `${gross} ${leftOut} ${otpCap}`).toBeCloseTo(gross, 4);
+        }
+      }
+    }
+    expect(calcFairGross(0, hours, 5, cfg, 30, true, 2026, true, 100_000)).toBe(0);
+  });
+
   it('applies the pension % to the whole salary outside Norway (no 12G cap)', () => {
     const b = calcEmployerCost(2_000_000, 5, DEFAULT_EMPLOYER_COST_CONFIG, false, 2026, false);
     expect(b.employerPension).toBe(100_000);

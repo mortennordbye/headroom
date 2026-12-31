@@ -207,6 +207,7 @@ export function calcBilledRate(
  *   above it:      gross * k0 + cap * otp * (1 + aga) + overheadAnnual,
  *     k0 = k without the otp term,
  * so this solves cost = revenue * (1 - margin) on whichever piece the answer lands.
+ * `otpLeftOut` is as in `calcEmployerCost`: no OTP up to it, and the cap that much higher.
  */
 export function calcFairGross(
   billedHourly: number,
@@ -217,6 +218,7 @@ export function calcFairGross(
   holidayPayInSalary = false,
   year = taxYearNow(),
   otpCap = true,
+  otpLeftOut = 0,
 ): number {
   const revenue = Math.max(0, billedHourly) * Math.max(0, billableHoursPerYear);
   const margin = Math.min(0.95, Math.max(0, targetMarginPct / 100));
@@ -226,8 +228,11 @@ export function calcFairGross(
   const k0 = (1 + pct(holidayPayPct(costConfig.feriepengesatsPct, holidayPayInSalary))) * aga + pct(costConfig.overheadPct);
   const budget = revenue * (1 - margin) - Math.max(0, costConfig.overheadAnnual);
   const cap = otpCap ? otpContributionCap(year) : Infinity;
-  const belowCap = budget / (k0 + otp * aga);
-  const gross = belowCap <= cap ? belowCap : (budget - cap * otp * aga) / k0;
+  const leftOut = Math.max(0, otpLeftOut);
+  const withoutOtp = budget / k0;
+  if (withoutOtp <= leftOut) return Math.max(0, withoutOtp);
+  const belowCap = (budget + leftOut * otp * aga) / (k0 + otp * aga);
+  const gross = belowCap <= cap + leftOut ? belowCap : (budget - cap * otp * aga) / k0;
   return Math.max(0, gross);
 }
 

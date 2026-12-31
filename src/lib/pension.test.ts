@@ -349,6 +349,18 @@ describe('OTP base options: on-call and last year\'s pay', () => {
     expect(otpYearBase(unnamed, lastYear, '2026-05').base).toBeCloseTo(400_000, 6);
   });
 
+  it('takes jobs stored without an employer, each on its own', () => {
+    for (const employer of [undefined, null]) {
+      const none = { employer: employer as unknown as string };
+      const pay = {
+        jobs: [job('a', '2024-01', null, none), job('b', '2024-01', '2025-12', none)],
+        salaries: [sal('a', '2024-01', 400_000), sal('b', '2024-01', 200_000)], bonuses: [], overtime: [],
+      };
+      expect(otpYearBase(pay, {}, '2026-05').base).toBe(400_000);
+      expect(otpYearBase(pay, lastYear, '2026-05').base).toBeCloseTo(400_000, 6);
+    }
+  });
+
   it('a return to the employer after a break is a new employment', () => {
     const back = {
       jobs: [job('a', '2024-01', '2025-12', { employer: 'Firma' }), job('b', '2026-03', null, { employer: 'Firma' })],

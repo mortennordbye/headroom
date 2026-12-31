@@ -1325,10 +1325,21 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(without.cost.employerPension).toBe(36000);      // 720000 * 5%, as the Pension page
     expect(without.cost.gross).toBe(744000);
     expect(without.ctx.ownOtpLeftOut).toBe(24000);
-    // A typed or a solved salary has no known on-call part.
+    // A typed salary has no known on-call part.
     expect(of({ employerSalaryOverride: 744000 }, false)).toEqual(of({ employerSalaryOverride: 744000 }));
-    const solve = { billingConfig: { ...b.billingConfig!, solveFor: 'salary' as const, billedHourly: 1200 } };
-    expect(of(solve, false).cost).toEqual(of(solve).cost);
+    // Solving the rate, then the salary or the margin at that rate, gives the same salary back.
+    const at = (billing: object, over: Partial<ExportPayload> = {}) => derive.employerCost(
+      { ...b, ...over, billingConfig: { ...b.billingConfig!, targetMarginPct: 30, ...billing }, pension: { ...b.pension!, otpIncludesOnCall: false } }, MONTH);
+    for (const grossAnnual of [720000, 1000]) {
+      const salaries = [{ ...b.salaries![0], grossAnnual }];
+      const today = at({ solveFor: 'rate' }, { salaries });
+      const billedHourly = today.billing.targetHourly;
+      expect(at({ solveFor: 'salary', billedHourly }, { salaries }).grossAnnual).toBe(today.grossAnnual);
+      expect(at({ solveFor: 'margin', billedHourly }, { salaries }).fairGrossAtTargetMargin).toBe(today.grossAnnual);
+    }
+    const typed = { employerSalaryOverride: 800000 };
+    const typedRate = at({ solveFor: 'rate' }, typed).billing.targetHourly;
+    expect(at({ solveFor: 'salary', billedHourly: typedRate }, typed).grossAnnual).toBe(800000);
   });
 
   describe('company model', () => {

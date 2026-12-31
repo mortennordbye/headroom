@@ -1591,10 +1591,10 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
   const otpPct = blob.pension?.otpEmployerPct ?? 5;
   const isNo = (blob.region ?? 'no') === 'no';
   const hours = calcBillableHours(billing);
+  const otpLeftOut = ownOtpLeftOut(blob, monthKey);
   const gross = billing.solveFor === 'salary'
-    ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo)
+    ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo, otpLeftOut)
     : storedGross;
-  const otpLeftOut = billing.solveFor === 'salary' ? 0 : ownOtpLeftOut(blob, monthKey);
   const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, taxYearNow(), isNo, otpLeftOut);
   const breakEven = calcBillingRate(cost.totalEmployerCost, billing);
   const rate = billing.solveFor === 'rate' ? breakEven.targetHourly : storedRate;
@@ -1610,7 +1610,7 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginPct: billing.solveFor === 'margin' ? result.marginPct : billing.targetMarginPct,
     markupOverBreakEvenPct: breakEven.breakEvenHourly > 0 ? (rate / breakEven.breakEvenHourly - 1) * 100 : 0,
     fairGrossAtTargetMargin: billing.solveFor === 'margin'
-      ? Math.round(calcFairGross(rate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo))
+      ? Math.round(calcFairGross(rate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo, otpLeftOut))
       : null,
     employerCost: cost,
     billing: breakEven,

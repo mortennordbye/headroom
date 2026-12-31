@@ -971,6 +971,12 @@ describe('OTP auto-post with on-call left out or last year\'s pay as the base', 
     expect(rule('2026-03', over)).toEqual(rule('2026-03', { ...over, pensionableIncome: 744_000 }));
   });
 
+  it('stamps a loaded pension when a job has no employer', () => {
+    const { employer: _none, ...rest } = jobs[0];
+    const data = { pension: { otpAutoPost: true, otpEmployerPct: 5, otpEmployeePct: 0 } as Pension, salaries, jobs: [rest as JobEntry], bonuses, overtime: [] };
+    expect(stampLoadedPension(data, undefined, {} as Pension, '2026-05').pension?.otpLastPostedMonth).toBe('2026-05');
+  });
+
   it('leaves on-call out of the monthly amount', () => {
     expect(rule('2026-05', { otpIncludesOnCall: false, otpIncludesBonuses: false, otpLastPostedMonth: '2026-04' }).amount).toBe(3_000);
   });

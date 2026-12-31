@@ -54,7 +54,7 @@ const EmployerCostPage: React.FC = () => {
   const storedGross = salaryOverride ?? derivedGross;
   const isAuto = salaryOverride === null;
   // On-call the pension plan leaves out. Only the salary page knows that part of the gross.
-  const storedOtpLeftOut = useMemo(
+  const otpLeftOut = useMemo(
     () => (isAuto ? otpOnCallLeftOut(salaries, jobs, pension, today) : 0),
     [isAuto, salaries, jobs, pension, today],
   );
@@ -69,12 +69,12 @@ const EmployerCostPage: React.FC = () => {
     year: taxYear,
     hoursPerDay: billingConfig.hoursPerDay,
     ownGross: storedGross,
-    ownOtpLeftOut: storedOtpLeftOut,
+    ownOtpLeftOut: otpLeftOut,
     otpPct,
     costConfig: employerCostConfig,
     holidayPayInSalary: isNo,
     otpCap: isNo,
-  }), [taxYear, billingConfig.hoursPerDay, storedGross, storedOtpLeftOut, otpPct, employerCostConfig, isNo]);
+  }), [taxYear, billingConfig.hoursPerDay, storedGross, otpLeftOut, otpPct, employerCostConfig, isNo]);
   const company = useMemo(() => calcCompany(companyModel, companyCtx), [companyModel, companyCtx]);
 
   // The calculator runs on the simple settings in Enkel (unchanged), and on the
@@ -84,9 +84,8 @@ const EmployerCostPage: React.FC = () => {
 
   const hours = calcBillableHours(calcBilling);
   const gross = solveFor === 'salary'
-    ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo)
+    ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo, otpLeftOut)
     : storedGross;
-  const otpLeftOut = solveFor === 'salary' ? 0 : storedOtpLeftOut;
   const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, taxYear, isNo, otpLeftOut);
   const billing = calcBillingRate(cost.totalEmployerCost, calcBilling);
   const rate = solveFor === 'rate' ? billing.targetHourly : storedRate;
@@ -96,7 +95,7 @@ const EmployerCostPage: React.FC = () => {
   const markupPct = billing.breakEvenHourly > 0 ? (rate / billing.breakEvenHourly - 1) * 100 : 0;
   // From the margin angle, also say what a fair salary would be at the target margin.
   const fairGross = solveFor === 'margin'
-    ? calcFairGross(rate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo)
+    ? calcFairGross(rate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo, otpLeftOut)
     : null;
 
   // Freeze the value that was being solved for into stored state, so switching
