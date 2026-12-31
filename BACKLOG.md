@@ -6,9 +6,6 @@ in git and the CHANGELOG, not here.
 
 ## Income and salary
 
-- **Company model: items left out of scope.** New-hire ramp-up. **Why deferred**: it gets its own
-  picture first. **Unblock**: that picture is approved. **Where**: `src/lib/companyCost.ts`,
-  `src/lib/companyCash.ts`.
 - **2027 G and garantipensjon.** `FOLKETRYGD_PARAMS` has no 2027 entry, so 2027 uses the 2026
   figures. **Why deferred**: G and the garantipensjon change on 1 May 2027 and are not set before
   that. **Unblock**: NAV publishes the figures from 1 May 2027. **Where**:
