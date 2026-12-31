@@ -61,7 +61,7 @@ import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
-import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
+import { mainSalaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
 import { formatSignedPct, formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -302,7 +302,7 @@ const SalaryPage: React.FC = () => {
   const reviewContext = useMemo(() => {
     // The salary in effect today, not the last entry — a future-dated raise
     // isn't setting your pay yet and would skew the CPI-since-baseline maths.
-    const lastRaise = salaryAt(currentMonthKey, sortedSalaries);
+    const lastRaise = mainSalaryAt(currentMonthKey, sortedSalaries, jobs);
     if (!lastRaise) return null;
 
     const nowMonth = currentMonthKey;
@@ -346,7 +346,7 @@ const SalaryPage: React.FC = () => {
       cpiAsOf: cpiNowMonth,
       inflationOnlySalary,
     };
-  }, [sortedSalaries, cpiByMonth, inflation, currentMonthKey]);
+  }, [sortedSalaries, jobs, cpiByMonth, inflation, currentMonthKey]);
 
   // ── Per-entry % chips: salary vs prior entry, with CPI gap ─────
   const salaryChipsById = useMemo(() => {
@@ -549,7 +549,7 @@ const SalaryPage: React.FC = () => {
 
   // Clamp to the salary in effect *today* — the last entry may be a
   // future-dated raise, and the headline (`current`) is already clamped.
-  const activeSalary = salaryAt(currentMonthKey, sortedSalaries);
+  const activeSalary = mainSalaryAt(currentMonthKey, sortedSalaries, jobs);
   const currentJob = activeSalary ? jobsById.get(activeSalary.jobId) : undefined;
   const currentOnCallAnnual = currentJob?.onCallAnnual ?? 0;
 
@@ -1420,7 +1420,7 @@ const SalaryPage: React.FC = () => {
         const overtimeIds = overtime.filter(o => !o.jobId).map(o => o.id);
         const hoursMoves = hoursSnapshots
           .filter(h => !h.jobId)
-          .map(h => ({ id: h.id, jobId: jobIdForHoursSnapshot(h, sortedSalaries) }))
+          .map(h => ({ id: h.id, jobId: jobIdForHoursSnapshot(h, sortedSalaries, jobs) }))
           .filter((m): m is { id: string; jobId: string } => m.jobId != null);
         const count = bonusIds.length + overtimeIds.length + hoursMoves.length;
         const assignUnassigned = (job: JobEntry) => {

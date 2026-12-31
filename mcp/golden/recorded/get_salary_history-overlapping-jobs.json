@@ -142,9 +142,9 @@
             "total": 60000
           }
         ],
-        "salaryChangePct": -41.7,
+        "salaryChangePct": 0,
         "cpiChangePct": 2.4,
-        "realGapPct": -44.1,
+        "realGapPct": -2.4,
         "hoursPerWeek": 42.7,
         "effectiveHourly": 366
       }
@@ -202,51 +202,51 @@
         },
         {
           "month": "2026-07",
-          "baseAnnual": 120000,
-          "totalAnnual": 120000,
-          "hoursPerWeek": 7.5,
-          "nominalHourly": 307,
-          "realHourly": 263
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 295
         },
         {
           "month": "2026-08",
-          "baseAnnual": 120000,
-          "totalAnnual": 120000,
-          "hoursPerWeek": 7.5,
-          "nominalHourly": 307,
-          "realHourly": 262
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 295
         },
         {
           "month": "2026-09",
-          "baseAnnual": 120000,
-          "totalAnnual": 120000,
-          "hoursPerWeek": 7.5,
-          "nominalHourly": 307,
-          "realHourly": 262
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 294
         },
         {
           "month": "2026-10",
-          "baseAnnual": 120000,
-          "totalAnnual": 120000,
-          "hoursPerWeek": 7.5,
-          "nominalHourly": 307,
-          "realHourly": 261
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 294
         },
         {
           "month": "2026-11",
-          "baseAnnual": 120000,
-          "totalAnnual": 120000,
-          "hoursPerWeek": 7.5,
-          "nominalHourly": 307,
-          "realHourly": 260
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 293
         },
         {
           "month": "2026-12",
-          "baseAnnual": 120000,
-          "totalAnnual": 120000,
-          "hoursPerWeek": 7.5,
-          "nominalHourly": 307,
-          "realHourly": 260
+          "baseAnnual": 720000,
+          "totalAnnual": 720000,
+          "hoursPerWeek": 40,
+          "nominalHourly": 345,
+          "realHourly": 292
         }
       ],
       "salaryRows": [

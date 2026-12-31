@@ -4,14 +4,14 @@
 // figures.
 import type { BonusEntry, HoursSnapshot, InflationPoint, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 import { monthsBetween, yearOf } from './date';
-import { activeJobBreakdown, hoursAt, nominalHourlyRate, salaryAt, WEEKS_PER_MONTH } from './salary';
+import { activeJobBreakdown, hoursAt, mainSalaryAt, nominalHourlyRate, salaryAt, WEEKS_PER_MONTH } from './salary';
 
 export interface SalaryMonthPoint {
   month: string;
   /** Every job paid that month (`activeJobBreakdown`, as the budget counts it), kr for the month. */
   jobs: { jobId: string; base: number; onCall: number }[];
   workedHoursPerWeek: number; // hours in all those jobs; 0 without one
-  grossAnnual: number;        // base salary only, of the newest salary
+  grossAnnual: number;        // base salary only, of the month's main job (`mainSalaryAt`)
   totalAnnual: number;        // base + on-call (what affects the paycheck)
   monthlyGross: number;
   onCallMonthly: number;
@@ -25,11 +25,11 @@ export interface SalaryMonthPoint {
  * Hours a week in all the month's jobs. Actual hours entered without a job are
  * the whole week; else each job has its own actual or contracted hours.
  */
-function workedHours(month: string, active: { jobId: string }[], salaries: SalaryEntry[], jobs: JobEntry[], snapshots: HoursSnapshot[], newest: SalaryEntry | null): number {
+function workedHours(month: string, active: { jobId: string }[], salaries: SalaryEntry[], jobs: JobEntry[], snapshots: HoursSnapshot[], main: SalaryEntry | null): number {
   if (active.length === 0) return 0;
-  if (active.length === 1 && active[0].jobId === newest?.jobId) return hoursAt(month, snapshots, jobs, newest);
+  if (active.length === 1) return hoursAt(month, snapshots, jobs, main);
   const shared = snapshots.filter(h => h.jobId == null);
-  if (shared.some(h => h.periodMonth <= month)) return hoursAt(month, shared, jobs, newest);
+  if (shared.some(h => h.periodMonth <= month)) return hoursAt(month, shared, jobs, main);
   return active.reduce((sum, a) => sum + hoursAt(month, snapshots, jobs, salaryAt(month, salaries.filter(s => s.jobId === a.jobId))), 0);
 }
 
@@ -56,7 +56,7 @@ export function salaryMonthSeries(
   const baseCpi = cpiByMonth.get(startMonth) ?? null;
 
   return monthsBetween(startMonth, endMonth).map(month => {
-    const salary = salaryAt(month, sorted);
+    const salary = mainSalaryAt(month, sorted, jobs);
     const grossAnnual = salary?.grossAnnual ?? 0;
     const active = activeJobBreakdown(salaries, jobs, month);
     const hours = hoursAt(month, hoursSnapshots, jobs, salary);

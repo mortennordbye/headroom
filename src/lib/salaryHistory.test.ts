@@ -132,3 +132,19 @@ describe('jobs at the same time, and a gap between jobs', () => {
   });
 });
 
+describe('the salary of the month with a side job', () => {
+  const job = (id: string, startDate: string, endDate: string | null, hours: number): JobEntry => ({ id, startDate, endDate, employer: id, role: 'R', contractedHoursPerWeek: hours });
+  const sal = (id: string, jobId: string, effectiveDate: string, grossAnnual: number): SalaryEntry => ({ id, jobId, effectiveDate, grossAnnual, changeType: 'initial' });
+
+  it('follows the active job with the highest base, during the side job and after it', () => {
+    const jobs = [job('A', '2024-01', null, 37.5), job('B', '2025-07', '2025-10', 7.5)];
+    const series = salaryMonthSeries([sal('a', 'A', '2024-01', 600000), sal('b', 'B', '2025-07', 120000)], jobs, [], [], '2025-12');
+    expect(new Set(series.map((p) => `${p.grossAnnual}/${p.hoursPerWeek}`))).toEqual(new Set(['600000/37.5']));
+    expect(salaryYoyByYear(series)).toMatchObject([{ year: 2025, salaryPct: 0 }]);
+  });
+
+  it('keeps the newest salary in a month with no active job', () => {
+    const series = salaryMonthSeries([sal('a', 'A', '2025-01', 600000)], [job('A', '2025-01', '2025-06', 37.5)], [], [], '2025-12');
+    expect(series[11].grossAnnual).toBe(600000);
+  });
+});

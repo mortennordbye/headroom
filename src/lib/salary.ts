@@ -281,12 +281,12 @@ export function hoursAt(
 }
 
 /**
- * The job an unassigned hours snapshot belongs to: the job of the salary active
- * at its month (the same salary `hoursAt` is evaluated against). Undefined when
+ * The job an unassigned hours snapshot belongs to: the main job of its month
+ * (`mainSalaryAt`, the same salary `hoursAt` is evaluated against). Undefined when
  * no salary was active then, so the snapshot stays unassigned.
  */
-export function jobIdForHoursSnapshot(snapshot: HoursSnapshot, salaries: SalaryEntry[]): string | undefined {
-  return salaryAt(snapshot.periodMonth, salaries)?.jobId || undefined;
+export function jobIdForHoursSnapshot(snapshot: HoursSnapshot, salaries: SalaryEntry[], jobs: JobEntry[]): string | undefined {
+  return mainSalaryAt(snapshot.periodMonth, salaries, jobs)?.jobId || undefined;
 }
 
 /**
