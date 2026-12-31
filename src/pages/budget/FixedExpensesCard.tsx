@@ -249,7 +249,7 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
                       <button
                         onClick={() => setPendingDelete(expense)}
                         aria-label={`${t.delete} — ${expense.name}`}
-                        className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                        className="text-[var(--text-2)] hover:text-[var(--negative)] row-action"
                       >
                         <Trash2 size={14} />
                       </button>

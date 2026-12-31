@@ -1147,7 +1147,8 @@ const SalaryPage: React.FC = () => {
           <SectionLabel>{t.salary.yoyChart}</SectionLabel>
         </div>
         <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.yoyChartDesc}</p>
-        <div className="h-[300px] w-full">
+        {/* No labels on the phone: they collide, and the table below has the same figures. */}
+        <div className="h-[300px] w-full max-md:[&_.recharts-label-list]:hidden">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={yoyByYear} margin={{ top: 28, right: 12, left: 0, bottom: 0 }} barGap={4} barCategoryGap="22%">
               <CartesianGrid {...GRID_PROPS} />
@@ -1161,12 +1162,12 @@ const SalaryPage: React.FC = () => {
               <Bar isAnimationActive={!reduced} dataKey="salaryPct" name={t.salaryPage.salaryIncrease} fill="var(--accent)" radius={[4, 4, 0, 0]}>
                 <LabelList dataKey="salaryPct" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(1)}%`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--accent)' }} />
               </Bar>
-              <Bar isAnimationActive={!reduced} dataKey="cpiPct" name={t.salaryPage.cpi} fill="var(--violet)" radius={[4, 4, 0, 0]}>
+              <Bar isAnimationActive={!reduced} dataKey="cpiPct" name={t.salaryPage.cpi} fill="var(--teal)" radius={[4, 4, 0, 0]}>
                 <LabelList dataKey="cpiPct" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(1)}%`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--violet)' }} />
               </Bar>
               <Bar isAnimationActive={!reduced} dataKey="gap" name={t.salaryPage.gap} radius={[4, 4, 0, 0]}>
                 {yoyByYear.map((row) => (
-                  <Cell key={row.year} fill={row.gap >= 0 ? 'var(--positive)' : 'var(--negative)'} />
+                  <Cell key={row.year} fill={row.gap >= 0 ? 'var(--positive)' : 'var(--rust)'} />
                 ))}
                 <LabelList dataKey="gap" position="top" formatter={(v) => formatSignedPct(Number(v ?? 0), 1, 'pp')} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
               </Bar>
@@ -1176,9 +1177,9 @@ const SalaryPage: React.FC = () => {
         {/* Inline series legend */}
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)' }} />{t.salaryPage.salaryIncrease}</div>
-          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--violet)' }} />{t.salaryPage.cpi}</div>
+          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--teal)' }} />{t.salaryPage.cpi}</div>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--positive)' }} />{t.salaryPage.beatsCpiLegend}</div>
-          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--negative)' }} />{t.salaryPage.belowCpi}</div>
+          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--rust)' }} />{t.salaryPage.belowCpi}</div>
         </div>
 
         {/* Numeric summary row */}
@@ -1504,10 +1505,10 @@ const SalaryPage: React.FC = () => {
           const spark = sortedSalaries.filter(s => s.jobId === job.id).map(s => s.grossAnnual);
           return (
             <div key={job.id} className="rounded-[8px] border p-4" style={{ borderColor: isCurrent ? 'color-mix(in srgb, var(--accent) 35%, transparent)' : 'var(--border)' }}>
-              <div className="flex items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
-                <div className="min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
+                <div className="min-w-0 max-sm:basis-full">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Briefcase size={14} className="text-[var(--text-3)] shrink-0" />
+                    <Briefcase size={14} className="text-[var(--text-3)] shrink-0 max-sm:hidden" />
                     <span className="text-[14px] font-semibold text-[var(--text-1)]">{job.employer} — {job.role}</span>
                     {isCurrent && (
                       <span className="text-[10px] font-semibold uppercase tracking-[0.08em] px-1.5 py-0.5 rounded-[4px]" style={{ color: 'var(--accent)', border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)' }}>{t.salary.currentJob}</span>
@@ -1522,15 +1523,15 @@ const SalaryPage: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  <Sparkline values={spark} />
+                <div className="flex items-center gap-3 shrink-0 max-sm:w-full">
+                  <span className="max-sm:hidden"><Sparkline values={spark} /></span>
                   {latest && (
-                    <div className="text-right">
+                    <div className="sm:text-right max-sm:flex-1">
                       <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-3)' }}>{isCurrent ? t.salary.nowLabel : t.salary.endLabel}</div>
                       <div className="text-[17px] font-mono font-semibold text-[var(--text-1)]">{formatCurrency(latest.grossAnnual)}</div>
                     </div>
                   )}
-                  <div className="flex flex-col gap-1">
+                  <div className="flex sm:flex-col gap-1">
                     <button aria-label={`${t.edit} — ${job.employer}`} onClick={() => openJobModal(job)} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--bg-elev)] transition-colors"><Edit2 size={13} /></button>
                     <button aria-label={`${t.delete} — ${job.employer}`} onClick={() => confirmDelete(job.employer, () => removeJob(job.id))} className="p-1.5 rounded-md text-[var(--text-2)] hover:text-[var(--negative)] hover:bg-[var(--bg-elev)] transition-colors"><Trash2 size={13} /></button>
                   </div>
@@ -1647,7 +1648,7 @@ interface SummaryTileProps {
 const SummaryTile: React.FC<SummaryTileProps> = ({ label, value, sub, chip, color }) => (
   <Card padding="none" className="p-4 md:p-5 space-y-1.5">
     <SectionLabel>{label}</SectionLabel>
-    <FitText className="text-[14px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
+    <FitText className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
       {value}
     </FitText>
     {chip && <div>{chip}</div>}
@@ -1929,7 +1930,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
       )}
 
       {/* Reference tiles */}
-      <div className="grid grid-cols-3 gap-3 md:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <SummaryTile
           label={t.salary.lastRaiseLabel}
           value={formatCurrency(base)}

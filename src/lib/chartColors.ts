@@ -6,10 +6,10 @@ export const CHART = {
   forestLight: '#7FCBA0',  // --forest-light / --positive
   teal: '#3F7373',         // --teal
   slate: '#5B7280',        // --slate
-  rust: '#B5533A',         // --rust / --negative
+  rust: '#B5533A',         // --rust
   brass: '#C9A24A',        // --brass / --warning
   text1: '#ECE7D8',        // --text / --text-1
-  textDim: '#767C6B',      // --text-dim / --text-3
+  textDim: '#868C7B',      // --text-dim / --text-3
   textSoft: '#9A9C8C',     // --text-soft / --text-2
   bgCard: '#141712',       // --bg-2 / --bg-card
   bg3: '#191D16',          // --bg-3

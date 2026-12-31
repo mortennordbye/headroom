@@ -41,6 +41,8 @@ const Layout: React.FC = () => {
   const { t, lang, currentMonth, setCurrentMonth, projectionIncludeGrowth, setProjectionIncludeGrowth, dataLoadFailed, saveFailed, justSaved, retrySave, dataReloaded, dismissDataReloaded, dataMerged, dismissDataMerged, hiddenNavItems, demoMode, toggleDemoMode, demoLocked, startOnboarding } = useFinanceSettings();
   const hist = useBalanceHistory();
   const dateLocale = dateFnsLocale(lang);
+  // Screen readers and the browser's translation read the language from here.
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();

@@ -1344,7 +1344,7 @@ function SavingsAccountRow({
           type="button"
           onClick={onRemove}
           aria-label={removeLabel}
-          className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
+          className="text-[var(--text-2)] hover:text-[var(--negative)] row-action shrink-0"
         >
           <Trash2 size={13} />
         </button>

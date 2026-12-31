@@ -89,7 +89,12 @@ export function ModalShell({
             )}
           </div>
           {children}
-          {footer}
+          {/* On the phone the panel is often taller than the screen: the buttons stay in view. */}
+          {footer && (
+            <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:-mb-6 max-sm:px-6 max-sm:pt-1 max-sm:pb-6 max-sm:bg-[var(--bg-card)]">
+              {footer}
+            </div>
+          )}
         </div>
       </div>
     </div>

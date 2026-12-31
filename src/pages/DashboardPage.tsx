@@ -462,7 +462,7 @@ const DashboardPage: React.FC = () => {
         <BalanceCheckCard />
 
         {/* ─── HERO: Net Equity (span 7, row 1) ─── */}
-        <Card variant="hero" padding="lg" className="md:col-span-7 md:row-span-2 flex flex-col">
+        <Card variant="hero" padding="lg" className="md:col-span-12 lg:col-span-7 lg:row-span-2 flex flex-col">
           <div className="flex items-start justify-between gap-3">
             <SectionLabel icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
             {netEquityDelta !== null && (
@@ -558,7 +558,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* ─── Monthly Residual ─── */}
-        <Card padding="md" className="md:col-span-5 flex flex-col" glow="positive">
+        <Card padding="md" className="md:col-span-6 lg:col-span-5 flex flex-col" glow="positive">
           <div className="flex items-start justify-between gap-3">
             <SectionLabel icon={<Receipt />}>{t.dashboardPage.monthlyResidual}</SectionLabel>
             {incomeDelta !== null && (
@@ -576,7 +576,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* ─── Can Spend with burn-rate chart ─── */}
-        <Card padding="md" className="md:col-span-5" glow="accent">
+        <Card padding="md" className="md:col-span-6 lg:col-span-5" glow="accent">
           <div className="flex items-start justify-between gap-3">
             <SectionLabel icon={<Wallet />}>{t.canSpend}</SectionLabel>
             <DeltaChip tone="accent" size="sm">{formatCurrency(Math.round(dailyBudget))}/d</DeltaChip>
@@ -619,7 +619,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* ─── Budget Health (span 7, row 3) ─── */}
-        <Card padding="lg" className="md:col-span-7">
+        <Card padding="lg" className="md:col-span-12 lg:col-span-7">
           <div className="flex items-center justify-between gap-3 mb-5">
             <SectionLabel icon={<Wallet />}>{t.budgetHealth}</SectionLabel>
             {conservativeMode && <DeltaChip tone="warning" size="sm">{t.dashboardPage.conservative}</DeltaChip>}
@@ -682,7 +682,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* ─── Asset Allocation (span 5, row 3) ─── */}
-        <Card padding="lg" className="md:col-span-5">
+        <Card padding="lg" className="md:col-span-12 lg:col-span-5">
           <div className="flex items-center justify-between gap-3 mb-5">
             <SectionLabel icon={<Home />}>{t.assetAllocation}</SectionLabel>
             <DeltaChip tone="muted" size="sm">{assetRows.length} {t.dashboardPage.holdings}</DeltaChip>
@@ -752,7 +752,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Insight cards row (4 + 4 + 4) ─── */}
 
         {/* Insight 1 — Monthly investment bars */}
-        <Card padding="md" className="md:col-span-4" glow="positive">
+        <Card padding="md" className="md:col-span-6 lg:col-span-4" glow="positive">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div
@@ -780,7 +780,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* Insight 2 — Top categories MoM */}
-        <Card padding="md" className="md:col-span-4" glow="warning">
+        <Card padding="md" className="md:col-span-6 lg:col-span-4" glow="warning">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div
@@ -827,7 +827,7 @@ const DashboardPage: React.FC = () => {
         </Card>
 
         {/* Insight 3 — 15-year projection */}
-        <Card padding="md" className="md:col-span-4" glow="violet">
+        <Card padding="md" className="md:col-span-12 lg:col-span-4" glow="violet">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div
@@ -1074,13 +1074,13 @@ const DashboardPage: React.FC = () => {
                     <div className="min-w-0">
                       <div className="text-[14px] font-medium truncate">{txDisplayName(tx, labelRules)}</div>
                       <div className="text-[11px] flex items-center gap-2" style={{ color: 'var(--text-3)' }}>
-                        {format(date, 'EEEE, dd MMM', { locale: dateLocale })}
+                        {format(date, 'EEE d. MMM', { locale: dateLocale })}
                         <AccountBadge tx={tx} size="xs" />
                       </div>
                     </div>
                     {tx.category && (
                       <DeltaChip tone={isIncome ? 'positive' : 'muted'} size="sm">
-                        {tx.category}
+                        {isCategoryKey(tx.category) ? t.categoryLabels[tx.category] : tx.category}
                       </DeltaChip>
                     )}
                     <span className="text-[14px] font-semibold tabular-nums shrink-0" style={{ color: isIncome ? 'var(--positive)' : 'var(--negative)' }}>

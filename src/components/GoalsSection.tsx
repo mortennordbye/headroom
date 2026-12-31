@@ -203,16 +203,16 @@ const GoalsSection: React.FC = () => {
                     <span className="text-[12px] font-mono font-semibold tabular-nums" style={{ color: barColor }}>
                       {progress.toFixed(0)}%
                     </span>
-                    <button aria-label={`${t.edit} — ${g.name}`} onClick={() => openModal(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--text-1)] opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button aria-label={`${t.edit} — ${g.name}`} onClick={() => openModal(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--text-1)] row-action">
                       <Edit2 size={12} />
                     </button>
-                    <button aria-label={`${t.delete} — ${g.name}`} onClick={() => confirmDelete(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--negative)] opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button aria-label={`${t.delete} — ${g.name}`} onClick={() => confirmDelete(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--negative)] row-action">
                       <Trash2 size={12} />
                     </button>
                   </div>
                 </div>
                 <ProgressBar pct={progress} square color={barColor} />
-                <div className="flex justify-between text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
+                <div className="flex flex-wrap justify-between gap-x-3 text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
                   <span>{formatCurrency(current)}</span>
                   <span>
                     {isComplete

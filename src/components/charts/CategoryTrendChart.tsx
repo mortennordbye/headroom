@@ -40,7 +40,7 @@ export default function CategoryTrendChart() {
   return (
     <div role="img" aria-label={t.charts.aria.categoryTrend} className="w-full h-[220px]">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
+        <BarChart data={data} margin={{ top: 18, right: 16, left: 4, bottom: 4 }}>
           <CartesianGrid {...GRID_PROPS} vertical={false} />
           <XAxis dataKey="label" {...AXIS_PROPS} />
           {/* Compact axis ticks (e.g. "80k") so long values like "80 000 kr"

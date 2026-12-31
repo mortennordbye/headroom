@@ -338,7 +338,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                         {formatCurrency(debt.balance)}
                       </button>
                       {!readOnly && (
-                        <button onClick={() => setPendingDelete(debt)} className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all" aria-label={`${t.delete} — ${debt.name}`}>
+                        <button onClick={() => setPendingDelete(debt)} className="text-[var(--text-2)] hover:text-[var(--negative)] row-action" aria-label={`${t.delete} — ${debt.name}`}>
                           <Trash2 size={14} />
                         </button>
                       )}

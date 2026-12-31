@@ -151,7 +151,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
                     <button
                       onClick={() => setPendingDelete(sv)}
                       aria-label={`${t.delete} — ${sv.name}`}
-                      className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                      className="text-[var(--text-2)] hover:text-[var(--negative)] row-action"
                     >
                       <Trash2 size={14} />
                     </button>

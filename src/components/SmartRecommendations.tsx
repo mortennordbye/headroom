@@ -286,7 +286,7 @@ export default function SmartRecommendations() {
           ) : (
             <button onClick={() => setEditingPct(true)} className="flex items-center gap-1 group">
               <span className="text-[13px] font-bold font-mono text-[var(--forest-light)]">{Math.round(savingsTargetPercent)}%</span>
-              <Edit2 size={11} className="text-[var(--text-2)] opacity-0 group-hover:opacity-100 transition-opacity" />
+              <Edit2 size={11} className="text-[var(--text-2)] row-action" />
             </button>
           )}
         </div>
