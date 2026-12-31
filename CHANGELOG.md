@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.70.0](https://github.com/mortennordbye/headroom/compare/v3.69.0...v3.70.0) (2026-12-31)
+
+
+### Features
+
+* money in the bank month by month in the company model ([#722](https://github.com/mortennordbye/headroom/issues/722)) ([b4a7199](https://github.com/mortennordbye/headroom/commit/b4a71991ed96b69cb212f065661a813e26668999))
+
 ## [3.69.0](https://github.com/mortennordbye/headroom/compare/v3.68.0...v3.69.0) (2026-12-31)
 
 
