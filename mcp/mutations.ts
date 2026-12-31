@@ -2532,7 +2532,7 @@ export function setPayslip(
     });
   }
   const suggested = result.unmatched.flatMap(({ ref, amount }) => {
-    const row = suggestedPartialRefund(txs, { ref, amount }, payDate, args.month);
+    const row = suggestedPartialRefund(txs, { ref, amount }, payDate, args.month, lines ?? []);
     return row ? [{ ref, amount, id: row.id }] : [];
   });
   return { changes, report: { refunds: lines ? { ...result, ...(suggested.length ? { suggested } : {}) } : null, reopened } };

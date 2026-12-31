@@ -164,7 +164,7 @@ export const transactionsArea: Area = {
           shape: {
             ids: z.array(z.string().min(1)).min(1).describe('The outlays\' ids.'),
             month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
-            amount: z.number().min(0.01).optional().describe('Kr paid back, for one outlay refunded in part; at most what is open on it. Leave out for all that is open.'),
+            amount: z.number().min(0.01).optional().describe('Kr paid back, for one outlay refunded in part; at most what is open on it. Leave out for all that is open. Check refunded on the row first, so the same money is not recorded twice, and send ref when the refund is a payslip line.'),
             ref: z.string().min(1).max(100).optional().describe('The payslip line the refund came on, e.g. «318-2026», so that line counts as matched. A refund with the same ref and month on the outlay is replaced. Without ref, a refund that equals a free line of the month\'s stored payslip is that line.'),
             settle: z.boolean().optional().describe('true = the employer pays no more: what is still open becomes ordinary spending in the month of the purchase. With amount, that refund is recorded first; without it no refund is recorded and month is not used. An outlay with no refund becomes an ordinary expense.'),
             clear: z.boolean().optional().describe('true = the outlays are open again, without any refund.'),

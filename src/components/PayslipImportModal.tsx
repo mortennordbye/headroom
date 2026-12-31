@@ -251,17 +251,15 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     const b = t.budgetPage;
     const byId = new Map(dailyTransactions.map((tx) => [tx.id, tx]));
     const linkable = new Map(refunds.txs.map((tx) => [tx.id, tx]));
-    const suggested = ids.length ? null : suggestedPartialRefund(refunds.txs, line, res.payDate, month);
+    const suggested = ids.length ? null : suggestedPartialRefund(refunds.txs, line, res.payDate, month, res.lines);
     return (
       <div key={line.ref}>
-        <div className="flex items-center gap-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]">
+        <div className="flex flex-wrap items-center gap-x-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]">
           <span className="font-mono text-[11.5px] tabular-nums" style={{ color: 'var(--text-3)' }}>{line.ref}</span>
-          <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5">
-            <span style={{ color: 'var(--text-1)' }}>{b.outlayLinkLine}</span>
-            {suggested && !open && (
-              <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{b.outlayLinkSuggested.replace('{name}', txDisplayName(suggested, labelRules))}</span>
-            )}
-          </span>
+          <span style={{ color: 'var(--text-1)' }}>{b.outlayLinkLine}</span>
+          {suggested && !open && (
+            <span className="order-last w-full text-[11px]" style={{ color: 'var(--text-3)' }}>{b.outlayLinkSuggested.replace('{name}', txDisplayName(suggested, labelRules))}</span>
+          )}
           {ids.length > 0 && !open && (
             <span style={{ color: 'var(--positive)' }}>{b.outlayLinkLinked.replace('{n}', String(ids.length))}</span>
           )}

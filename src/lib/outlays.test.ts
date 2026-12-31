@@ -659,16 +659,16 @@ describe('partial refunds and payslip lines', () => {
     const { txs, result } = applyPayslipRefunds(rows, [line('1', 600)], '2026-11', '2026-11-20');
     expect(txs).toBe(rows);
     expect(result.unmatched).toEqual([line('1', 600)]);
-    expect(suggestedPartialRefund(rows, line('1', 600), '2026-11-20', '2026-11')?.id).toBe('a');
+    expect(suggestedPartialRefund(rows, line('1', 600), '2026-11-20', '2026-11', [line('1', 600)])?.id).toBe('a');
   });
 
   it('suggests nothing when it is ambiguous', () => {
     const l = line('1', 600);
-    expect(suggestedPartialRefund([open('a', 1000), open('b', 700)], l, '2026-11-20', '2026-11')).toBeNull();
-    expect(suggestedPartialRefund([open('a', 1000), tx({ id: 'plain', amount: 600, date: '2026-11-11' })], l, '2026-11-20', '2026-11')).toBeNull();
-    expect(suggestedPartialRefund([open('a', 1000, { date: '2026-11-21' })], l, '2026-11-20', '2026-11')).toBeNull();
-    expect(suggestedPartialRefund([open('a', 600)], l, '2026-11-20', '2026-11')).toBeNull();
-    expect(suggestedPartialRefund([open('a', 1000)], line('1', NaN), '2026-11-20', '2026-11')).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000), open('b', 700)], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000), tx({ id: 'plain', amount: 600, date: '2026-11-11' })], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000, { date: '2026-11-21' })], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 600)], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000)], line('1', NaN), '2026-11-20', '2026-11', [line('1', NaN)])).toBeNull();
   });
 
   it('a linked smaller line refunds a part, survives a re-import, and the rest matches the next slip', () => {
@@ -752,7 +752,7 @@ describe('a part refund typed by hand and the payslip line it came on', () => {
     expect(result).toEqual({ matched: [], unmatched: [line('1', 500)] });
     expect(unlinkedPayslipLines(rows, [line('1', 500)], '2026-11')).toHaveLength(1);
     const two = hand(hand([open('a', 1000)], 'a', 300), 'a', 300);
-    expect(suggestedPartialRefund(two, line('1', 300), '2026-11-20', '2026-11')).toBeNull();
+    expect(suggestedPartialRefund(two, line('1', 300), '2026-11-20', '2026-11', [line('1', 300)])).toBeNull();
     // Picking one of them links that part; it does not add 500.
     const picked = linkPayslipLine(rows, ['b'], '2026-11', '1', 500);
     expect(total(picked)).toBe(1000);
@@ -800,5 +800,45 @@ describe('a settled rest', () => {
     const linked = linkPayslipLine(rows, ['a'], '2026-12', '9', 400);
     expect(refundedOutlaysByMonth(linked)).toEqual({ '2026-09': 600, '2026-12': 400 });
     expect(outlayOwnShare(linked[0])).toBe(0);
+  });
+});
+
+describe('money typed in that the slip does not name the same way', () => {
+  const open = (id: string, amount: number) => tx({ id, amount, segment: 'outlay', date: '2026-10-03' });
+  const line = (ref: string, amount: number) => ({ ref, amount });
+  const typed = (month: string, amount: number, ref?: string) => markOutlaysRefunded([open('a', 1000)], ['a'], month, 'manual', ref, amount);
+  const november = (rows: DailyTransaction[], ...lines: { ref: string; amount: number }[]) => applyPayslipRefunds(rows, lines, '2026-11', '2026-11-20');
+
+  it.each([
+    ['in another month', typed('2026-10', 500)],
+    ['with another claim number', typed('2026-11', 500, '1')],
+    ['with the claim number in another month', typed('2026-10', 500, '1-2026')],
+  ])('%s: a line of that amount does not close the outlay', (_name, rows) => {
+    const out = november(rows, line('1-2026', 500));
+    expect(out.txs).toBe(rows);
+    expect(out.result).toEqual({ matched: [], unmatched: [line('1-2026', 500)] });
+    // The user can still say it is one more refund.
+    expect(isOpenOutlay(linkPayslipLine(rows, ['a'], '2026-12', '9', 500)[0])).toBe(false);
+  });
+
+  it('nor as one of several outlays that add up to the line', () => {
+    const rows = [...markOutlaysRefunded([open('a', 700)], ['a'], '2026-10', 'manual', undefined, 500), open('b', 300)];
+    expect(november(rows, line('1', 500)).txs).toBe(rows);
+  });
+
+  it('a line of another amount still pays the rest', () => {
+    expect(november(typed('2026-10', 600), line('1', 400)).result.matched).toHaveLength(1);
+  });
+
+  it('is not suggested again', () => {
+    const suggest = (rows: DailyTransaction[], l: { ref: string; amount: number }, lines = [l]) =>
+      suggestedPartialRefund(rows, l, '2026-11-20', '2026-11', lines)?.id;
+    const split = [line('1', 200), line('2', 300)];
+    for (const l of split) expect(suggest(typed('2026-11', 500), l, split)).toBeUndefined();
+    expect(suggest(typed('2026-10', 300), line('1', 300))).toBeUndefined();
+    expect(suggest(typed('2026-11', 300, '1'), line('1-2026', 300))).toBeUndefined();
+    // Known money does not stand in the way: another amount, or a line of this slip.
+    expect(suggest(typed('2026-10', 300), line('1', 200))).toBe('a');
+    expect(suggest(typed('2026-11', 300, '1'), line('2', 300), [line('1', 300), line('2', 300)])).toBe('a');
   });
 });

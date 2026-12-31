@@ -164,6 +164,15 @@ const isHandPart = (month: string, amount: number) => (p: OutlayRefundPart & { a
   p.month === month && p.source === 'manual' && !p.ref && ore(p.amount) === ore(amount);
 
 /**
+ * Whether `line` may be money the user recorded on the row already: a refund by
+ * hand of the same amount that is not one of the slip's own lines (typed in
+ * without a claim number, with another one, or in another month).
+ */
+const mayBeRecorded = (tx: DailyTransaction, line: PayslipReimbursement, slip: { month: string; lines: PayslipReimbursement[] }) =>
+  refundParts(tx).some((p) => p.source === 'manual' && ore(p.amount) === ore(line.amount)
+    && !(p.month === slip.month && slip.lines.some((l) => l.ref === p.ref)));
+
+/**
  * The place among a row's refunds of claim `ref` in `month`, or -1. With the
  * claim's `amount`, a refund typed in without a number counts as the claim.
  */
@@ -590,12 +599,15 @@ export const MAX_COMBO_CANDIDATES = 20;
  * of the same amount (to the øre), oldest first. A line still without one then takes the smallest set of the
  * rows left whose amounts add up to it exactly: rows of one merchant first,
  * then the oldest. With more than MAX_COMBO_CANDIDATES rows that could fit,
- * the line is left unmatched. Lines with no match come back in `unmatched`.
+ * the line is left unmatched. A line never pays the rest of a row it may have
+ * paid already (`mayBeRecorded`; `slip` is the whole payslip). Lines with no
+ * match come back in `unmatched`.
  */
 export function matchPayslipRefunds(
   txs: DailyTransaction[],
   lines: PayslipReimbursement[],
   payDate: string,
+  slip: { month: string; lines: PayslipReimbursement[] } = { month: '', lines: [] },
 ): PayslipRefundResult {
   const pool = openOutlays(txs).filter((tx) => typeof tx.date === 'string' && tx.date.slice(0, 10) <= payDate && outlayRemainder(tx) > 0);
   const used = new Set<string>();
@@ -604,7 +616,7 @@ export function matchPayslipRefunds(
 
   lines.forEach((line, i) => {
     if (!valid(line)) return;
-    const hit = pool.find((tx) => !used.has(tx.id) && ore(outlayRemainder(tx)) === ore(line.amount));
+    const hit = pool.find((tx) => !used.has(tx.id) && ore(outlayRemainder(tx)) === ore(line.amount) && !mayBeRecorded(tx, line, slip));
     if (!hit) return;
     used.add(hit.id);
     ids[i] = [hit.id];
@@ -613,7 +625,7 @@ export function matchPayslipRefunds(
   lines.forEach((line, i) => {
     if (ids[i] || !valid(line)) return;
     const target = ore(line.amount);
-    const fits = pool.filter((tx) => !used.has(tx.id) && ore(outlayRemainder(tx)) < target);
+    const fits = pool.filter((tx) => !used.has(tx.id) && ore(outlayRemainder(tx)) < target && !mayBeRecorded(tx, line, slip));
     if (fits.length < 2 || fits.length > MAX_COMBO_CANDIDATES) return;
     const set = smallestExactSet(fits, target);
     if (!set) return;
@@ -635,21 +647,24 @@ export function matchPayslipRefunds(
  * The open outlay an unmatched payslip line may pay back in part: the only one
  * dated on or before `payDate` with more open than the line. Null when more
  * than one fits, when an ordinary purchase in the link window has exactly the
- * line's amount (then that is the likelier one), or when the user typed in a
- * refund of that amount for `month` (the slip's month) that may be this line.
- * A suggestion only.
+ * line's amount (then that is the likelier one), when the line may be on the
+ * outlay already (`mayBeRecorded`), or while a refund typed in for `month` (the
+ * slip's month) has no claim number: it may be this line, or this line and
+ * others together. `lines` are all the slip's lines. A suggestion only.
  */
 export function suggestedPartialRefund(
   txs: DailyTransaction[],
   line: PayslipReimbursement,
   payDate: string,
   month: string,
+  lines: PayslipReimbursement[],
 ): DailyTransaction | null {
   const target = ore(line.amount);
-  if (!(target > 0) || txs.some((tx) => refundParts(tx).some(isHandPart(month, line.amount)))) return null;
+  if (!(target > 0)) return null;
+  if (txs.some((tx) => refundParts(tx).some((p) => p.month === month && p.source === 'manual' && !p.ref))) return null;
   const inTime = txs.filter((tx) => typeof tx.date === 'string' && tx.date.slice(0, 10) <= payDate);
   const fits = openOutlays(inTime).filter((tx) => ore(outlayRemainder(tx)) > target);
-  if (fits.length !== 1) return null;
+  if (fits.length !== 1 || mayBeRecorded(fits[0], line, { month, lines })) return null;
   const since = linkSince(payDate);
   const exact = inTime.some((tx) => isSpend(tx) && !isOutlay(tx) && tx.segment !== 'transfer'
     && tx.date.slice(0, 10) >= since && ore(amountOf(tx)) === target);
@@ -724,7 +739,7 @@ export function applyPayslipRefunds(
   const handLinked = new Set(claimed.txs.flatMap((tx) => (
     refundParts(tx).flatMap((p) => (p.month === month && p.source === 'manual' && p.ref ? [p.ref] : [])))));
   const free = lines.filter((l) => !handLinked.has(l.ref));
-  const { matched, unmatched } = matchPayslipRefunds(cleared, free.filter((l) => !claimed.unclear.has(l)), payDate);
+  const { matched, unmatched } = matchPayslipRefunds(cleared, free.filter((l) => !claimed.unclear.has(l)), payDate, { month, lines });
   const result = { matched, unmatched: free.filter((l) => claimed.unclear.has(l) || unmatched.includes(l)) };
   const marked = result.matched.reduce((acc, m) => markOutlaysRefunded(acc, m.ids, month, 'payslip', m.ref), cleared);
   const again = new Set(result.matched.flatMap((m) => m.ids));
