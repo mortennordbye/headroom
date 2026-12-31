@@ -1165,6 +1165,24 @@ const cases: {
     },
   },
   {
+    name: 'edit_income create and update bonus (holidayPay stored only when it is not the type default)',
+    touched: ['bonuses'],
+    mutate: (b) => [
+      ...addBonus(b, { id: 'h1', date: '2026-12-15', amount: 100, type: 'performance', holidayPay: true }),
+      ...addBonus(b, { id: 'h2', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', holidayPay: true }),
+      ...addBonus(b, { id: 'h3', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', holidayPay: false }),
+    ],
+    assertChange: (b) => {
+      const choice = (id: string) => b.bonuses?.find((x) => x.id === id)?.holidayPay;
+      expect(['h1', 'h2', 'h3'].map(choice)).toEqual([true, undefined, false]);
+      updateBonus(b, { id: 'h1', holidayPay: false });
+      updateBonus(b, { id: 'h3', type: 'annual' });
+      expect(['h1', 'h3'].map(choice)).toEqual([undefined, undefined]);
+      updateBonus(b, { id: 'h3', amount: 5 });
+      expect('holidayPay' in b.bonuses!.find((x) => x.id === 'h3')!).toBe(false);
+    },
+  },
+  {
     name: 'edit_income update job, create, update and delete billed_hours',
     touched: ['jobs', 'billedHours'],
     mutate: (b) => {

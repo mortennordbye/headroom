@@ -52,7 +52,7 @@ import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepa
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
 import { goalCurrentValue, goalSourceSeries } from '../src/lib/goalProgress';
-import { activeJobBreakdown, jobCommissions, jobGrossFor } from '../src/lib/salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { withoutOneOffs } from '../src/lib/segments';
@@ -253,7 +253,7 @@ function cardMonthsFor(blob: ExportPayload, year: number) {
 export function holidayPay(blob: ExportPayload, year: number): HolidayPayYear | null {
   if ((blob.region ?? 'no') !== 'no') return null;
   const sats = blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT;
-  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats, jobCommissions(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? []));
+  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats, jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []));
 }
 
 /** Holiday pay above salary for an income year. Mirrors FinanceContext `holidaySurplusFor`. */
@@ -1428,7 +1428,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       startHolidaySurplus,
       feriepengesatsPct,
       jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
-      commissions: fromSalaries ? jobCommissions(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? []) : undefined,
+      extraPay: fromSalaries ? jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []) : undefined,
       companies: blob.assets.companies,
       dividends: forecastDividends(sanitizeCompanies(blob.companies), monthKey),
     },

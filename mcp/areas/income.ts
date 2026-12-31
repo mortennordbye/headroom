@@ -42,7 +42,8 @@ const jobFields = {
 
 const billingRateHelp = 'Kr per hour the client pays, ex. VAT: the default rate of new billed_hours rows. On update null = none.';
 const commissionPctHelp = 'Commission as percent of the invoiced amount, for commissionAtPct in get_income view billing. On update null = none.';
-const bonusTypeHelp = 'Required on create. "commission" = provisjon: needs jobId, gives holiday pay the year after, and follows the OTP bonus choice.';
+const bonusTypeHelp = 'Required on create. "commission" = provisjon: needs jobId, and follows the OTP bonus choice.';
+const bonusHolidayHelp = 'Gives holiday pay (feriepenger). Default: true for a commission, else false. true when the bonus comes from the user\'s own work, false when it follows the company\'s result or is a fixed amount. Overtime always does.';
 const bonusInBudgetHelp = `${inBudgetHelp} Default on create: true for a commission, else false. Give false when the month's payslip or income override already holds it.`;
 
 const overtimeHours = z.number().min(0).max(10_000).describe('Overtime hours worked. Required on create.');
@@ -171,6 +172,7 @@ export const incomeArea: Area = {
             type: bonusTypeEnum.describe(bonusTypeHelp),
             jobId: z.string().min(1).optional().describe(`${rowJobIdHelp} Must exist when given.`),
             includeInBudget: z.boolean().optional().describe(bonusInBudgetHelp),
+            holidayPay: z.boolean().optional().describe(bonusHolidayHelp),
             notes: z.string().optional().describe(notesHelp),
           },
           update: {
@@ -180,6 +182,7 @@ export const incomeArea: Area = {
             type: bonusTypeEnum.optional().describe(bonusTypeHelp),
             jobId: z.string().min(1).nullable().optional().describe(`${rowJobIdHelp} Must exist when given.`),
             includeInBudget: z.boolean().optional().describe(bonusInBudgetHelp),
+            holidayPay: z.boolean().optional().describe(bonusHolidayHelp),
             notes: z.string().max(1000).optional().describe(notesHelp),
           },
           // An app-made id holds the time the row was made, which the OTP record reads (pensionAccrual otpRecordOf).

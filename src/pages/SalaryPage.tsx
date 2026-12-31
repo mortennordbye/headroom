@@ -107,7 +107,7 @@ interface ConfirmConfig {
 
 const assignBtn = 'inline-flex items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
 
-// Holiday pay on a commission paid in a month after the job's last one.
+// Holiday pay on commission, overtime or bonus paid in a month after the job's last one.
 const paidAfterExit = (jobs: JobEntry[], p: { jobId: string; month: string }): boolean => {
   const end = jobs.find(j => j.id === p.jobId)?.endDate;
   return !!end && end < p.month;
@@ -212,7 +212,7 @@ const SalaryPage: React.FC = () => {
       const hp = holidayPayFor(y);
       if (!hp || (!hp.jobChange && hp.exitPayouts.length === 0)) return [];
       // After a switch last year, the old job's exit payout is what covers the gap.
-      // Holiday pay on a commission paid after the job ended is on top of those.
+      // Holiday pay on pay made after the job ended is on top of those.
       const atExit = hp.exitPayouts.some(p => !paidAfterExit(jobs, p));
       const exits = atExit || !hp.jobChange ? hp.exitPayouts : [...(holidayPayFor(y - 1)?.exitPayouts ?? []), ...hp.exitPayouts];
       return [{ year: y, hp, exits }];

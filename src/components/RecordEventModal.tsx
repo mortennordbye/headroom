@@ -10,7 +10,7 @@ import {
   type BonusEntry, type BonusType,
   type OvertimeEntry, type HoursSnapshot, type BilledHoursEntry,
 } from '../context/FinanceContext';
-import { computeNewGross, priorSalaryForJob, type SalaryEntryMode } from '../lib/salary';
+import { computeNewGross, givesHolidayPay, priorSalaryForJob, type SalaryEntryMode } from '../lib/salary';
 import { billingByMonth, commissionOf } from '../lib/billing';
 import { isValidYearMonth, isValidYearMonthDay, isNonNegativeNumber, parseLocaleNumber } from '../lib/validators';
 
@@ -51,7 +51,7 @@ interface Props {
  */
 export default function RecordEventModal({ target, initialType, onClose, onNewJob }: Props) {
   const {
-    t, lang, formatCurrency, formatCurrencyShort, jobs, salaries,
+    t, lang, region, formatCurrency, formatCurrencyShort, jobs, salaries,
     addSalary, updateSalary,
     addBonus, updateBonus,
     addOvertime, updateOvertime,
@@ -101,6 +101,9 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const [bonusIncludeSet, setBonusInclude] = useState<boolean | null>(bTarget ? !!bTarget.includeInBudget : null);
   const isCommission = entity === 'bonus' && (editing ? bonusType === 'commission' : selType === 'commission');
   const bonusInclude = bonusIncludeSet ?? isCommission;
+  // No choice stored = the type's default, so a new type brings its own.
+  const [bonusHoliday, setBonusHoliday] = useState<boolean | undefined>(bTarget?.holidayPay);
+  const savedBonusType: BonusType = editing ? bonusType : isCommission ? 'commission' : bonusType;
   // Commission worked out from the invoiced amount
   const [fromMonth, setFromMonth] = useState('');
   const [fromPct, setFromPct] = useState<string | null>(null);
@@ -198,8 +201,9 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
         jobId: jobId || undefined,
         date: bd,
         amount: parseLocaleNumber(bonusAmount, lang),
-        type: editing ? bonusType : isCommission ? 'commission' : bonusType,
+        type: savedBonusType,
         includeInBudget: bonusInclude || undefined,
+        holidayPay: savedBonusType === 'holiday_pay' || bonusHoliday === givesHolidayPay({ type: savedBonusType }) ? undefined : bonusHoliday,
         notes: notes.trim() || undefined,
       };
       if (bTarget) updateBonus(bTarget.id, payload); else addBonus(payload);
@@ -270,13 +274,15 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     </div>
   );
 
-  const includeToggle = (value: boolean, onChange: (v: boolean) => void) => (
-    <div className="space-y-1.5" role="group" aria-labelledby="re-inc">
-      <span id="re-inc" className={labelClass}>{t.salary.includeInBudget}</span>
+  const yesNo = (id: string, label: string, value: boolean, onChange: (v: boolean) => void, hint?: string) => (
+    <div className="space-y-1.5" role="group" aria-labelledby={id}>
+      <span id={id} className={labelClass}>{label}</span>
       {toggle([{ value: 'no', label: t.salary.includeInBudgetNo }, { value: 'yes', label: t.salary.includeInBudgetYes }],
         value ? 'yes' : 'no', v => onChange(v === 'yes'))}
+      {hint && <p className="text-[11px] leading-snug text-[var(--text-2)]">{hint}</p>}
     </div>
   );
+  const includeToggle = (value: boolean, onChange: (v: boolean) => void) => yesNo('re-inc', t.salary.includeInBudget, value, onChange);
 
   return (
     <ModalShell
@@ -425,6 +431,9 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
           </div>}
           {isCommission && <p className="text-[11px] leading-snug text-[var(--text-2)]">{t.salary.commissionHint}</p>}
           {includeToggle(bonusInclude, setBonusInclude)}
+          {region === 'no' && savedBonusType !== 'holiday_pay' && yesNo('re-hol', t.salary.givesHolidayPay,
+            givesHolidayPay({ type: savedBonusType, holidayPay: bonusHoliday }), setBonusHoliday,
+            isCommission ? t.salary.commissionHolidayHint : t.salary.bonusHolidayHint)}
         </>)}
 
         {/* ── OVERTIME ── */}

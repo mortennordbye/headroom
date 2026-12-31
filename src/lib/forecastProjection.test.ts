@@ -51,8 +51,8 @@ describe('projectForecast — holiday pay above salary', () => {
   });
   it("adds next year's holiday pay on this year's commission", () => {
     const jobsFor = () => [{ jobId: 'a', gross: 600_000, endDate: null }];
-    const commissions = [{ jobId: 'a', month: `${inputs.startYear}-03`, amount: 100_000 }];
-    const rows = projectForecast({ ...no, feriepengesatsPct: 12, jobsFor, commissions }, scenario({ years: 2, raisePct: 0 }));
+    const extraPay = [{ jobId: 'a', month: `${inputs.startYear}-03`, amount: 100_000 }];
+    const rows = projectForecast({ ...no, feriepengesatsPct: 12, jobsFor, extraPay }, scenario({ years: 2, raisePct: 0 }));
     const surplus = 0.12 * 600_000 - (600_000 * 5) / 52;
     const net = (gross: number) => Math.round(calcTaxByRegion(gross, 'no', 30, 0, 0, 0, inputs.startYear).netAnnual);
     // 12 % of 100 000 in year 1, nothing in year 2.

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { feriepengerMonthlyNet, feriepengerSurplus, holidayPayYear, type FeriepengerConfig } from './feriepenger';
-import { activeJobBreakdown, jobCommissions, jobGrossFor } from './salary';
-import type { JobEntry, SalaryEntry } from '../context/FinanceContext';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from './salary';
+import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 import { calcNorwegianTax } from './norwegianTax';
 import { parseTableNumber, withholdingByMonth } from './forskuddstrekk';
 
@@ -282,7 +282,7 @@ describe('holidayPayYear with commission (ferieloven § 10)', () => {
   const year = (y: number, endDate: string | null, rows: ReturnType<typeof commission>[]) => {
     const js = jobs(endDate);
     return {
-      with: holidayPayYear(y, jobGrossFor(salaries, js), 12, jobCommissions(salaries, js, rows)),
+      with: holidayPayYear(y, jobGrossFor(salaries, js), 12, jobExtraPay(salaries, js, rows, [])),
       without: holidayPayYear(y, jobGrossFor(salaries, js), 12),
     };
   };
@@ -321,8 +321,38 @@ describe('holidayPayYear with commission (ferieloven § 10)', () => {
   it('reads only commission rows, and nothing from a negative or broken amount', () => {
     const js = jobs(null);
     const bonus = { id: 'b', date: '2025-10-15', amount: 50000, type: 'performance' as const, jobId: 'j' };
-    expect(jobCommissions(salaries, js, [bonus])).toEqual([]);
+    expect(jobExtraPay(salaries, js, [bonus], [])).toEqual([]);
     const r = year(2026, null, [commission('2025-10-15', NaN, 'j'), commission('2025-11-15', -5000, 'j')]);
     expect(r.with).toEqual(r.without);
+  });
+});
+
+describe('overtime and bonus in the holiday-pay basis (ferieloven § 10)', () => {
+  const salaries: SalaryEntry[] = [{ id: 's', jobId: 'j', effectiveDate: '2024-01', grossAnnual: 600000, changeType: 'initial' }];
+  const jobs = (endDate: string | null): JobEntry[] => [{ id: 'j', startDate: '2024-01', endDate, employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 }];
+  const bonus = (over: Partial<BonusEntry>): BonusEntry => ({ id: 'b', date: '2025-03-20', amount: 50000, type: 'performance', jobId: 'j', ...over });
+  const overtime: OvertimeEntry[] = [{ id: 'o', date: '2025-05-10', hours: 20, amount: 10000, jobId: 'j' }];
+  const added = (y: number, bonuses: BonusEntry[], ot: OvertimeEntry[], endDate: string | null = null) => {
+    const js = jobs(endDate);
+    return holidayPayYear(y, jobGrossFor(salaries, js), 12, jobExtraPay(salaries, js, bonuses, ot)).surplus
+      - holidayPayYear(y, jobGrossFor(salaries, js), 12).surplus;
+  };
+
+  it('counts overtime, paid the June after or at exit', () => {
+    expect(added(2026, [], overtime)).toBeCloseTo(1200, 6);
+    expect(added(2025, [], overtime)).toBe(0);
+    expect(added(2025, [], overtime, '2025-08')).toBeCloseTo(1200, 6);
+    expect(added(2026, [], overtime, '2025-08')).toBe(0);
+  });
+
+  it('counts a bonus only when the user says it gives holiday pay', () => {
+    expect(added(2026, [bonus({})], [])).toBe(0);
+    expect(added(2026, [bonus({ holidayPay: true })], [])).toBeCloseTo(6000, 6);
+  });
+
+  it('counts a commission unless the user says it does not, and never holiday pay itself', () => {
+    expect(added(2026, [bonus({ type: 'commission' })], [])).toBeCloseTo(6000, 6);
+    expect(added(2026, [bonus({ type: 'commission', holidayPay: false })], [])).toBe(0);
+    expect(added(2026, [bonus({ type: 'holiday_pay', holidayPay: true })], [])).toBe(0);
   });
 });

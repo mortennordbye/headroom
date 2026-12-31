@@ -69,7 +69,7 @@ import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
-import { activeJobBreakdown, jobCommissions, jobGrossFor, splitJobRows } from '../lib/salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
 import { mergeBlob } from '../lib/mergeBlob';
 import { sanitizePayload } from '../lib/sanitizePayload';
@@ -718,6 +718,7 @@ export interface BonusEntry {
   type: BonusType;
   jobId?: string;                 // optional FK to JobEntry — undefined = unassigned
   includeInBudget?: boolean;      // count this gross toward the month's budget income
+  holidayPay?: boolean;           // gives holiday pay (feriepenger); undefined = yes for a commission, no for the rest
   notes?: string;
 }
 
@@ -2486,9 +2487,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // old employer's holiday pay at exit.
   const holidayPayFor = useCallback((year: number): HolidayPayYear | null => (
     region === 'no'
-      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct, jobCommissions(salaries, jobs, bonuses))
+      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct, jobExtraPay(salaries, jobs, bonuses, overtime))
       : null
-  ), [region, salaries, jobs, bonuses, employerCostConfig.feriepengesatsPct]);
+  ), [region, salaries, jobs, bonuses, overtime, employerCostConfig.feriepengesatsPct]);
   const holidaySurplusFor = useCallback((year: number): number => holidayPayFor(year)?.surplus ?? 0, [holidayPayFor]);
 
   // Net monthly income derived from the salary system for an arbitrary month

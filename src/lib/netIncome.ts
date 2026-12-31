@@ -1,5 +1,5 @@
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
-import { activeJobBreakdown, jobCommissions, jobGrossFor } from './salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from './salary';
 import { calcTaxByRegion, type NorwegianTaxBreakdown, type Region } from './norwegianTax';
 import { cardAppliesTo, cardNetForMonth } from './forskuddstrekk';
 import { feriepengerMonthlyNet, holidayPayYear, type FeriepengerConfig } from './feriepenger';
@@ -61,7 +61,7 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   if (totalAnnual === 0) return i.income;
   // The year's holiday pay above salary is income too, taxed with the salary.
   const year = Number(mKey.slice(0, 4));
-  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct, jobCommissions(i.salaries, i.jobs, i.bonuses)) : null;
+  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct, jobExtraPay(i.salaries, i.jobs, i.bonuses, i.overtime)) : null;
   const surplus = hp?.surplus ?? 0;
   // Taxed with the month's own year, so a past month keeps its year's figures.
   const tax = (annual: number) => budgetTax(i, annual, year).netAnnual;
@@ -150,18 +150,20 @@ export function estimatedMonthIncome(
  * year at this month's own pay, with the holiday pay of a full year at that pay.
  * June and December are not a normal month, and a raise or a job start earlier
  * in the year must not pull the year's mean down. Bonuses and overtime are left
- * out, but not the holiday pay on last year's commission. `null` off the card or with no salary: the caller keeps the month's income.
+ * out, but not the holiday pay on what was paid last year (`jobExtraPay`).
+ * `null` off the card or with no salary: the caller keeps the month's income.
  */
 export function cardYearMeanNet(i: NetIncomeInput, mKey: string): number | null {
   if (!cardAppliesTo(i.taxCard, i.region, mKey)) return null;
   const annual = activeJobBreakdown(i.salaries, i.jobs, mKey).reduce((sum, c) => sum + c.gross, 0);
   if (!(annual > 0)) return null;
   const year = mKey.slice(0, 4);
-  // Last year's commission gives holiday pay this year; a job that ended before the year paid its own then.
-  const commissions = jobCommissions(i.salaries, i.jobs, i.bonuses)
+  // Last year's overtime, commission and bonus give holiday pay this year; a job
+  // that ended before the year paid its own then.
+  const extraPay = jobExtraPay(i.salaries, i.jobs, i.bonuses, i.overtime)
     .filter(c => c.month < `${year}-01` && !(c.endDate && c.endDate < `${year}-01`))
     .map(c => ({ ...c, jobId: 'steady', endDate: null }));
-  const hp = holidayPayYear(Number(year), () => [{ jobId: 'steady', gross: annual, endDate: null }], i.feriepengesatsPct, commissions);
+  const hp = holidayPayYear(Number(year), () => [{ jobId: 'steady', gross: annual, endDate: null }], i.feriepengesatsPct, extraPay);
   let sum = 0;
   for (let m = 1; m <= 12; m++) {
     const net = cardNetForMonth(i.taxCard, i.region, `${year}-${String(m).padStart(2, '0')}`, annual, 0,

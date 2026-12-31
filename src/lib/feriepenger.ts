@@ -93,8 +93,8 @@ export interface JobGross {
   endDate?: string | null;
 }
 
-/** One commission payment, for the holiday-pay split. */
-export interface JobCommission {
+/** One payment outside the salary that gives holiday pay (overtime, commission, bonus), for the holiday-pay split. */
+export interface JobExtraPay {
   /** The employment, as `JobGross.jobId`. */
   jobId: string;
   /** The month it was paid ('YYYY-MM'). */
@@ -165,17 +165,23 @@ export interface HolidayPayYear {
  * gets the new job's salary. A job that started this year after another ended
  * gets none.
  *
- * `commissions` are the commission payments. Commission is pay for work, so it
- * is in the feriepengegrunnlag of the year it is paid (§ 10 (1); Virke lists
- * provisjon in it, https://www.virke.no/arbeidsgiverstotte/ferie/feriepenger/).
- * What § 10 (1) b leaves out is a share of the net profit («andel av
- * nettoutbytte»), not a share of the turnover. It earns holiday pay like salary,
- * but takes no part in the feriefratrekk, which comes off the fixed monthly pay.
- * Commission paid after the job ended has its holiday pay paid with it.
- * Bonus and overtime in the feriepengegrunnlag aren't counted. All zeros for a
- * non-positive sats.
+ * `extraPay` is what an employer paid outside the salary and that gives holiday
+ * pay (`jobExtraPay`). The basis is all pay for work (arbeidsvederlag) paid in
+ * the year (§ 10 (1)), so:
+ *  - Overtime is in it (Virke lists overtidstillegg, bonus and provisjon,
+ *    https://www.virke.no/arbeidsgiverstotte/ferie/feriepenger/).
+ *  - Commission and bonus are in it when they come from the employee's own work:
+ *    "Det skal beregnes feriepenger av bonus og provisjonsbasert lønn" that "er
+ *    et resultat av personlig arbeidsinnsats" (Arbeidstilsynet,
+ *    https://www.arbeidstilsynet.no/arbeidsforhold/ferie/feriepenger/).
+ *  - A share of the net profit («andel av nettoutbytte», § 10 (1) b) and fixed
+ *    pay that is earned whether or not you take holiday (c) are not. The app
+ *    cannot tell these apart, so the user can choose per bonus row.
+ * It earns holiday pay like salary, but takes no part in the feriefratrekk,
+ * which comes off the fixed monthly pay. Paid after the job ended, its holiday
+ * pay is paid with it. All zeros for a non-positive sats.
  */
-export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number, commissions: readonly JobCommission[] = []): HolidayPayYear {
+export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number, extraPay: readonly JobExtraPay[] = []): HolidayPayYear {
   const none: HolidayPayYear = { surplus: 0, junePay: 0, juneDeduction: 0, exitPayouts: [], exitTotal: 0, deductionGap: 0, jobChange: false };
   if (!Number.isFinite(satsPct) || satsPct <= 0) return none;
   const sats = Math.min(100, satsPct) / 100;
@@ -253,7 +259,7 @@ export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobG
     p[part] += kr;
     p.amount += kr;
   };
-  for (const c of commissions) {
+  for (const c of extraPay) {
     const kr = safe(c.amount) * sats;
     const end = c.endDate ?? null;
     const paidThisYear = c.month.startsWith(`${year}-`);

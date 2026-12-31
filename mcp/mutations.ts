@@ -150,7 +150,7 @@ import { isValidYearMonth, isValidYearMonthDay } from '../src/lib/validators';
 import { pensionAfterJobRemoved, pensionBeforePayChange, changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpAnnualContribution, otpPayBasis, otpSchemeFor, otpYearBase, type OtpBaseScheme } from '../src/lib/pension';
 import { ipsMaxDeduction, taxYearNow } from '../src/lib/norwegianTax';
-import { splitJobRows } from '../src/lib/salary';
+import { givesHolidayPay, splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
   DEFAULT_TAX_RATES,
@@ -2172,6 +2172,10 @@ export function addSalary(blob: ExportPayload, args: SalaryEntry): FieldChange[]
   return [diff(`salaries[${salary.id}]`, null, salary)];
 }
 
+/** The holiday-pay choice as the record dialog stores it: left out when it is the type's default. */
+const holidayPayChoice = (type: BonusType, holidayPay: boolean | undefined): { holidayPay?: boolean } =>
+  (holidayPay === undefined || type === 'holiday_pay' || holidayPay === givesHolidayPay({ type }) ? {} : { holidayPay });
+
 const COMMISSION_NEEDS_JOB = 'a commission needs jobId: the job that pays it';
 
 /** Add a bonus or a commission as the record dialog does: a commission needs its job, and counts in the budget unless told not to. */
@@ -2187,6 +2191,7 @@ export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
     type: args.type,
     ...(args.jobId ? { jobId: args.jobId } : {}),
     ...(args.includeInBudget ?? commission ? { includeInBudget: true } : {}),
+    ...holidayPayChoice(args.type, args.holidayPay),
     ...(args.notes ? { notes: args.notes } : {}),
   };
   blob.bonuses = [...(blob.bonuses ?? []), bonus];
@@ -2435,7 +2440,7 @@ function applyJobLink<T extends { jobId?: string }>(blob: ExportPayload, row: T,
 /** Change a bonus as the record dialog does. jobId null makes it unassigned. Only given fields change. */
 export function updateBonus(
   blob: ExportPayload,
-  args: { id: string; date?: string; amount?: number; type?: BonusType; jobId?: string | null; includeInBudget?: boolean; notes?: string },
+  args: { id: string; date?: string; amount?: number; type?: BonusType; jobId?: string | null; includeInBudget?: boolean; holidayPay?: boolean; notes?: string },
   monthKey = osloMonthKey(),
 ): FieldChange[] {
   requireFields(args, 'bonus');
@@ -2449,6 +2454,7 @@ export function updateBonus(
     // Only a change of type or job can make one; a payslip can store a commission with no job.
     if (b.type === 'commission' && !b.jobId && (args.type !== undefined || args.jobId !== undefined)) throw new Error(COMMISSION_NEEDS_JOB);
     if (args.includeInBudget !== undefined) setOpt(b, 'includeInBudget', args.includeInBudget || undefined);
+    if (args.type !== undefined || args.holidayPay !== undefined) setOpt(b, 'holidayPay', holidayPayChoice(b.type, args.holidayPay ?? b.holidayPay).holidayPay);
     if (args.notes !== undefined) setOpt(b, 'notes', cleanNotes(args.notes));
     return b;
   });

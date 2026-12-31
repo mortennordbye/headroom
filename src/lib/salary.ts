@@ -1,6 +1,6 @@
-import type { BonusEntry, SalaryEntry, JobEntry, HoursSnapshot } from '../context/FinanceContext';
+import type { BonusEntry, SalaryEntry, JobEntry, HoursSnapshot, OvertimeEntry } from '../context/FinanceContext';
 import { addMonthsKey } from './date';
-import type { JobCommission } from './feriepenger';
+import type { JobExtraPay } from './feriepenger';
 
 /** Average weeks in a month (52 / 12), for converting weekly hours to monthly. */
 export const WEEKS_PER_MONTH = 4.345;
@@ -98,22 +98,28 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
     });
 }
 
+/** Whether a bonus row gives holiday pay: the user's choice, else yes for a commission and no for the rest. Holiday pay itself never does. */
+export const givesHolidayPay = (b: Pick<BonusEntry, 'type' | 'holidayPay'>): boolean =>
+  b.type !== 'holiday_pay' && (b.holidayPay ?? b.type === 'commission');
+
 /**
- * The commission rows (bonus type `commission`) for the holiday-pay split, on
- * the employment that paid them, as `jobGrossFor` names it. A row without a job
- * belongs to the job of the salary in effect that month.
+ * Overtime and the bonus rows that give holiday pay (`givesHolidayPay`), for the
+ * holiday-pay split, on the employment that paid them, as `jobGrossFor` names
+ * it. A row without a job belongs to the job of the salary in effect that month.
  */
-export function jobCommissions(salaries: SalaryEntry[], jobs: JobEntry[], bonuses: readonly BonusEntry[]): JobCommission[] {
-  const rows = bonuses.filter(b => b.type === 'commission' && typeof b.date === 'string');
+export function jobExtraPay(
+  salaries: SalaryEntry[], jobs: JobEntry[], bonuses: readonly BonusEntry[], overtime: readonly OvertimeEntry[],
+): JobExtraPay[] {
+  const rows = [...bonuses.filter(givesHolidayPay), ...overtime].filter(r => typeof r.date === 'string');
   if (rows.length === 0) return [];
   const { employment, lastMonth } = employmentsOf(salaries, jobs);
-  return rows.flatMap(b => {
-    const month = b.date.slice(0, 7);
-    const jobId = b.jobId || salaryAt(month, salaries)?.jobId;
+  return rows.flatMap(r => {
+    const month = r.date.slice(0, 7);
+    const jobId = r.jobId || salaryAt(month, salaries)?.jobId;
     if (!jobId) return [];
     const own = jobs.find(j => j.id === jobId);
     const job = own && employment(own);
-    return [{ jobId: job?.id ?? jobId, month, amount: b.amount, endDate: lastMonth(job) }];
+    return [{ jobId: job?.id ?? jobId, month, amount: r.amount, endDate: lastMonth(job) }];
   });
 }
 

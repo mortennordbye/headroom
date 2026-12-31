@@ -29,7 +29,7 @@ import { otpSchemeFor } from './pension';
 import { calcTaxByRegion, ipsMaxDeduction } from './norwegianTax';
 import { cardNetForMonth } from './forskuddstrekk';
 import { holidayPayYear } from './feriepenger';
-import { activeJobBreakdown, jobGrossFor } from './salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from './salary';
 import { markGainReview } from './gainReview';
 import { bsuDepositedAfterPosting, calcBsuTaxCredit } from './bsu';
 import { computeEquityBreakdown } from './equity';
@@ -63,9 +63,9 @@ const oldGross = (salaries: SalaryEntry[], jobs: JobEntry[], m: string) =>
 function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
   const { salaries, jobs, income, region, customTaxRatePct, bonuses, overtime, taxCard } = i;
   // Holiday pay follows the per-job split (holidayPayYear) that replaced the
-  // one-employer base after this copy was frozen.
+  // one-employer base after this copy was frozen, overtime in it since.
   const holidaySurplusFor = (year: number): number => (
-    region === 'no' ? holidayPayYear(year, jobGrossFor(salaries, jobs), i.feriepengesatsPct).surplus : 0
+    region === 'no' ? holidayPayYear(year, jobGrossFor(salaries, jobs), i.feriepengesatsPct, jobExtraPay(salaries, jobs, bonuses, overtime)).surplus : 0
   );
   if (salaries.length === 0) return income;
   const totalAnnual = oldGross(salaries, jobs, mKey);
@@ -81,7 +81,7 @@ function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
   // The card path takes the holiday pay year since the card became month by
   // month; the demo and seed data carry no card, so it returns null here.
   const onCard = cardNetForMonth(taxCard, region, mKey, totalAnnual, extraGross, i.ipsAnnualContribution,
-    region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(salaries, jobs), i.feriepengesatsPct) : null);
+    region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(salaries, jobs), i.feriepengesatsPct, jobExtraPay(salaries, jobs, bonuses, overtime)) : null);
   if (onCard != null) return onCard;
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit, year).netAnnual;
