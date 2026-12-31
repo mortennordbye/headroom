@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.66.0](https://github.com/mortennordbye/headroom/compare/v3.65.0...v3.66.0) (2026-12-31)
+
+
+### Features
+
+* tax rules for living in, letting and selling a second home ([#709](https://github.com/mortennordbye/headroom/issues/709)) ([b1f6f1e](https://github.com/mortennordbye/headroom/commit/b1f6f1e14c255b274edbeb7d8d4e9189eb9f419d))
+
 ## [3.65.0](https://github.com/mortennordbye/headroom/compare/v3.64.0...v3.65.0) (2026-12-31)
 
 
