@@ -57,6 +57,25 @@ describe('norwegianCalendar', () => {
   });
 });
 
+describe('on-call the pension plan leaves out', () => {
+  const m = model();
+  const less = { ...ctx, ownOtpLeftOut: 24_000 };
+  // 5 % OTP and 14.1 % AGA on it.
+  const saved = 24_000 * 0.05 * 1.141;
+
+  it('lowers only your own cost, and by the same amount at any salary', () => {
+    const all = calcCompany(m, ctx), part = calcCompany(m, less);
+    expect(all.you.ownCost - part.you.ownCost).toBeCloseTo(saved, 6);
+    expect(part.groups).toEqual(all.groups);
+    expect(part.ebit).toBe(all.ebit);
+    const a = youEconomics(m, ctx, all), b = youEconomics(m, less, part);
+    expect(b.keep - a.keep).toBeCloseTo(saved, 6);
+    expect(b.raise.cost).toBeCloseTo(a.raise.cost, 6);
+    // The ceiling is still the salary where nothing is kept.
+    expect(youEconomics(m, less, part, b.ceilingGross!).keep).toBeCloseTo(0, 0);
+  });
+});
+
 describe('companyHours', () => {
   it('derives paid and available hours from the 2026 calendar', () => {
     const h = companyHours(model(), 2026, 7.5);

@@ -813,6 +813,25 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(unknown.otpBase).toBe(727000);           // every job's overtime
   });
 
+  it('pension: on-call can be left out, and last year\'s pay can be the base', () => {
+    const b = fullFixture();
+    b.jobs![0].onCallAnnual = 24000;
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j1', effectiveDate: '2026-01', grossAnnual: 780000, changeType: 'raise' }];
+    const of = (over: object) => {
+      b.pension = { otpBalance: 100000, ...over } as ExportPayload['pension'];
+      const p = derive.pensionSummary(b, MONTH);
+      if (!p.configured) throw new Error('expected a configured pension');
+      return p;
+    };
+    expect(of({})).toMatchObject({ otpBase: 804000, otpIncludesOnCall: true, otpUsesLastYearPay: false, otpJobsWithoutLastYear: [] });
+    expect(of({ otpIncludesOnCall: false })).toMatchObject({ otpBase: 780000, otpProjectionBase: 780000, pensionableIncome: 804000 });
+    const last = of({ otpUsesLastYearPay: true, otpIncludesBonuses: true });
+    expect(last).toMatchObject({ otpBase: 744000, otpProjectionBase: 804000, otpJobsWithoutLastYear: [] });
+    expect(last.autoPost.otp.monthly).toBe(3100);
+    b.salaries = [{ id: 'sal1', jobId: 'j1', effectiveDate: '2026-02', grossAnnual: 780000, changeType: 'initial' }];
+    expect(of({ otpUsesLastYearPay: true })).toMatchObject({ otpBase: 804000, otpJobsWithoutLastYear: ['j1'] });
+  });
+
   it('pension: headline income is in today\'s kroner and equals the inTodaysKroner block', () => {
     const real = derive.pensionSummary(blob, MONTH, 3);
     const flat = derive.pensionSummary(blob, MONTH, 0);
@@ -1293,6 +1312,36 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(e.billed.marginPct).toBeCloseTo(20, 0);
   });
 
+  it('employer cost: on-call the plan leaves out has no OTP when the salary comes from the salary page', () => {
+    const b = fullFixture();
+    b.jobs![0].onCallAnnual = 24000;
+    const of = (over: Partial<ExportPayload>, otpIncludesOnCall?: boolean) => {
+      const next = { ...b, ...over, pension: { ...b.pension!, otpIncludesOnCall } };
+      return { cost: derive.employerCost(next, MONTH).employerCost, ctx: derive.companyContext(next, MONTH) };
+    };
+    expect(of({}).cost.employerPension).toBe(37200);       // 744000 * 5%
+    expect(of({}, true)).toEqual(of({}));
+    const without = of({}, false);
+    expect(without.cost.employerPension).toBe(36000);      // 720000 * 5%, as the Pension page
+    expect(without.cost.gross).toBe(744000);
+    expect(without.ctx.ownOtpLeftOut).toBe(24000);
+    // A typed salary has no known on-call part.
+    expect(of({ employerSalaryOverride: 744000 }, false)).toEqual(of({ employerSalaryOverride: 744000 }));
+    // Solving the rate, then the salary or the margin at that rate, gives the same salary back.
+    const at = (billing: object, over: Partial<ExportPayload> = {}) => derive.employerCost(
+      { ...b, ...over, billingConfig: { ...b.billingConfig!, targetMarginPct: 30, ...billing }, pension: { ...b.pension!, otpIncludesOnCall: false } }, MONTH);
+    for (const grossAnnual of [720000, 1000]) {
+      const salaries = [{ ...b.salaries![0], grossAnnual }];
+      const today = at({ solveFor: 'rate' }, { salaries });
+      const billedHourly = today.billing.targetHourly;
+      expect(at({ solveFor: 'salary', billedHourly }, { salaries }).grossAnnual).toBe(today.grossAnnual);
+      expect(at({ solveFor: 'margin', billedHourly }, { salaries }).fairGrossAtTargetMargin).toBe(today.grossAnnual);
+    }
+    const typed = { employerSalaryOverride: 800000 };
+    const typedRate = at({ solveFor: 'rate' }, typed).billing.targetHourly;
+    expect(at({ solveFor: 'salary', billedHourly: typedRate }, typed).grossAnnual).toBe(800000);
+  });
+
   describe('company model', () => {
     const ctx: CompanyContext = {
       year: taxYearNow(), hoursPerDay: 7.5, ownGross: 720000, otpPct: 5,
@@ -1301,7 +1350,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     };
 
     it('builds the page\'s inputs: gross from the salary system, else the page override', () => {
-      expect(derive.companyContext(blob, MONTH)).toEqual(ctx);
+      expect(derive.companyContext(blob, MONTH)).toEqual({ ...ctx, ownOtpLeftOut: 0 });
       expect(derive.companyContext({ ...blob, employerSalaryOverride: 900000 }, MONTH).ownGross).toBe(900000);
     });
 

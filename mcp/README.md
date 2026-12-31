@@ -298,8 +298,11 @@ Notes on a few of them:
   month end then adds to next month (from recorded months only; overspending
   does not carry). `get_budget` view `summary` shows it as the envelope's `carried`.
 - `edit_pension` takes the Pension page's ranges (rates in percent, IPS up to
-  the yearly cap). A change to which pay the OTP counts applies from the next
-  unposted month, so the auto-post record is rebased, as on the page. Switching
+  the yearly cap). A change to which pay the OTP counts (bonuses, overtime,
+  on-call, the job link, last year's pay as the base) applies from the next
+  unposted month, so the auto-post record is rebased, as on the page. Last year's
+  pay (`otpUsesLastYearPay`) moves bonuses and overtime to the year after, so a
+  switch in the middle of a year can count one in two years or in none. Switching
   an auto-post on stamps this month: the first contribution posts next month and
   the months it was off are not caught up. It is refused when the page disables
   the switch (no salary or OTP rate, no IPS contribution). The birth year is

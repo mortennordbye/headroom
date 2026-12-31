@@ -59,6 +59,7 @@ import {
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
 } from '../lib/automationPlan';
 import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
+import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
@@ -504,6 +505,12 @@ export interface Pension {
    *  (§ 5-5 første ledd) unless the plan leaves it out, but this is off by default
    *  so turning it on is the user's call and no saved figure changes on its own. */
   otpIncludesOvertime: boolean;
+  /** False = the scheme leaves on-call pay out of the OTP base, as a plan may for
+   *  varying supplements (§ 5-5 annet ledd a). Absent = it counts. */
+  otpIncludesOnCall?: boolean;
+  /** The plan takes the contribution on last year's pay (§ 5-5 annet ledd b)
+   *  instead of the contribution year's. Absent = off. See `otpPayBasis`. */
+  otpUsesLastYearPay?: boolean;
   /** The job whose employer runs the scheme: only its bonuses and overtime count.
    *  Unset = every job's. */
   otpJobId?: string;
@@ -3184,7 +3191,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // was posted (see pensionBeforePayChange).
   const otpRecordPerRow = useCallback(() => {
     const month = currentMonthKey();
-    setPension(prev => pensionBeforePayChange(prev, calcActiveGrossAnnual(salaries, jobs, month), bonuses, overtime, jobs, month));
+    setPension(prev => pensionBeforePayChange(prev, otpPayBasis({ salaries, jobs, bonuses, overtime }, month), bonuses, overtime, jobs, month));
   }, [salaries, jobs, bonuses, overtime]);
 
   const addBonus = bonusesCrud.add;
@@ -3243,7 +3250,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       debts,
       housingMode,
       pension,
-      pensionableIncome: calcActiveGrossAnnual(salaries, jobs, nowKey),
+      pensionableIncome: otpPayBasis({ salaries, jobs, bonuses, overtime }, nowKey),
       jobs,
       bonuses,
       overtime,

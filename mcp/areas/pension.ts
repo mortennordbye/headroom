@@ -30,6 +30,7 @@ export const pensionArea: Area = {
           line: 'pkbBalance is the pensjonskapitalbevis, counted in balanceNow and grown with the OTP pot; pkbHoldings lists its imported positions as of `importedAt` (the last broker import, not live prices) or is null. '
             + 'All retirement income (retirementIncomeAnnual, netPensionMonthly, replacementRatePct) is in today\'s kroner, as the Pension page shows it: OTP/IPS payouts are discounted by the current CPI rate, folketrygd and AFP are at today\'s G; inTodaysKroner repeats them. Balances and the projection are nominal. '
             + 'settings holds every stored pension field (what edit_pension changes). folketrygd gives the NAV beholdning used (stored or estimated), the estimate the page offers, and the delingstall. '
+            + 'otpBase is the pay this year\'s OTP is taken on; otpJobsWithoutLastYear lists the job ids that use this year\'s pay although otpUsesLastYearPay is on. '
             + 'autoPost gives each auto-post switch, what it posts a month, the last posted month and why it cannot be switched on (blockedReason). balanceHistory lists the recorded OTP/IPS/PKB balances per month.',
           args: {},
           run: async () => {
@@ -50,10 +51,11 @@ export const pensionArea: Area = {
       about: 'Change pension (Pensjon): OTP, IPS and PKB balances, the OTP rates and what pay the OTP counts, the IPS contribution, the auto-posts, folketrygd, AFP, payout years, birth year and retirement age, as the Pension page edits them. '
         + 'Only given fields change; ranges are the page\'s own. The current values are in get_pension settings.',
       purpose: 'pension settings',
-      notes: 'Rates are percent (5 = 5 %). A change to the OTP rates or to which pay the OTP counts applies from the next unposted month: bonus and overtime OTP already posted is neither posted again nor held back. '
+      notes: 'Rates are percent (5 = 5 %). A change to the OTP rates or to which pay the OTP counts applies from the next unposted month. For the rates, bonuses, overtime, on-call and the job link, bonus and overtime OTP already posted is neither posted again nor held back. '
+        + 'otpUsesLastYearPay moves bonuses and overtime to the base of the year after they are paid, so a switch in the middle of a year can count one in two years or in none; full years after it are right. '
         + 'An auto-post switched on starts this month (the first contribution posts next month; months it was off are not caught up) and is refused when there is nothing to post (get_pension autoPost); switched off, the balances stay. '
         + 'Order in one call: plain fields (rates included), then the OTP base, then the auto-posts, so a new IPS contribution and ipsAutoPost can go together. '
-        + 'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused only while a monthly posting is due or a pension catch-up question waits (the refusal says so); balances, ages, folketrygd and the other fields always save.',
+        + 'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpIncludesOnCall, otpUsesLastYearPay, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused only while a monthly posting is due or a pension catch-up question waits (the refusal says so); balances, ages, folketrygd and the other fields always save.',
       shape: {
         otpBalance: z.number().optional().describe('OTP (employer pension) balance today, kr.'),
         pkbBalance: kr.optional().describe('Pensjonskapitalbevis (paid-up OTP from earlier jobs), kr.'),
@@ -62,8 +64,11 @@ export const pensionArea: Area = {
         otpGrowthRate: pensionRange('otpGrowthRate').optional().describe('Expected yearly OTP return, % (0-12). Default 5.'),
         otpIncludesBonuses: z.boolean().optional().describe('The scheme counts bonuses in the OTP base.'),
         otpIncludesOvertime: z.boolean().optional().describe('The scheme counts overtime in the OTP base.'),
+        otpIncludesOnCall: z.boolean().optional().describe('The scheme counts on-call pay in the OTP base. Default true.'),
+        otpUsesLastYearPay: z.boolean().optional()
+          .describe('The plan takes the contribution on last year\'s pay instead of this year\'s. A job without pay in every month of last year uses this year\'s (get_pension otpJobsWithoutLastYear). Default false.'),
         otpJobId: z.string().min(1).nullable().optional()
-          .describe('The job whose employer runs the scheme: only its bonuses and overtime count. Job id from get_income view summary jobs. null = every job.'),
+          .describe('The job whose employer runs the scheme: only its bonuses and overtime count; fixed pay and on-call from every job still do. Job id from get_income view summary jobs. null = every job.'),
         otpAutoPost: z.boolean().optional().describe('Post the OTP contribution into otpBalance each month.'),
         ipsBalance: z.number().optional().describe('IPS balance today, kr.'),
         ipsAnnualContribution: pensionRange('ipsAnnualContribution').optional()

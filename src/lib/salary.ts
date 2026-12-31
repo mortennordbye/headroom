@@ -73,6 +73,9 @@ export function activeJobBreakdown(
   ));
 }
 
+/** What says that two jobs are at the same employer: the name, without case or outer spaces. Empty = unknown. */
+export const employerKey = (job: JobEntry): string => (job.employer ?? '').trim().toLowerCase();
+
 /**
  * Each job's gross that month with its end date, for the per-job holiday-pay
  * split (`holidayPayYear`). Reads the same jobs as `activeJobBreakdown`. An old
@@ -93,11 +96,10 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
       o.id !== job.id && o.startDate === end && o.endDate !== end && salaries.some(s => s.jobId === o.id && s.effectiveDate <= end));
     return handedOver ? addMonthsKey(end, -1) : end;
   };
-  const employer = (job: JobEntry) => job.employer.trim().toLowerCase();
   const nextRole = (job: JobEntry): JobEntry | undefined => {
     const end = job.endDate;
-    if (!end || !employer(job)) return undefined;
-    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employer(o) === employer(job)
+    if (!end || !employerKey(job)) return undefined;
+    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employerKey(o) === employerKey(job)
       && (o.startDate === end || o.startDate === addMonthsKey(end, 1)) && salaries.some(s => s.jobId === o.id));
   };
   const employment = (job: JobEntry): JobEntry => {

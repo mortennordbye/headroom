@@ -14,14 +14,6 @@ in git and the CHANGELOG, not here.
   app models one person. **Unblock**: an issue covering a marital-status field. **Where**:
   `src/lib/norwegianTax.ts`, `annualMortgageInterest` in `src/context/FinanceContext.tsx` and
   `mcp/derive.ts`.
-- **OTP base, remaining gaps.** Bonuses and overtime are per-user settings and the scheme can
-  be linked to one job, but on-call is always counted, the § 5-5 annet ledd bokstav b variant
-  (last year's pay as the base) is not modelled, and the job link only narrows bonuses and
-  overtime, not fixed salary. Deferred to keep the overtime and job-link fix small. **Unblock**:
-  an issue deciding whether to expose on-call and a last-year base as plan options, and whether
-  the job link should narrow fixed pay (it would zero the base after a job change unless
-  relinked). **Where**: `otpCountedPay` and `otpPensionableIncome` in `src/lib/pension.ts`,
-  `src/pages/PensionPage.tsx`, `pensionSummary` in `mcp/derive.ts`.
 
 ## Income and salary
 

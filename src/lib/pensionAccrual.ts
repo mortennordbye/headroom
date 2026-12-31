@@ -15,9 +15,8 @@
 // Growth stays where it belongs: in the projection on the Pension page.
 import { addMonthsKey } from './date';
 import type { AutomationRule } from './automation';
-import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpSchemeFor, type OtpBaseScheme } from './pension';
+import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpPayBasis, otpSchemeFor, type OtpBaseScheme, type OtpPayBasis } from './pension';
 import type { BonusEntry, ExportPayload, JobEntry, OvertimeEntry, Pension, SalaryEntry } from '../context/FinanceContext';
-import { activeJobBreakdown } from './salary';
 
 type OtpBonus = Pick<BonusEntry, 'date' | 'amount' | 'type' | 'jobId'> & { id?: string };
 type OtpOvertime = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId'> & { id?: string };
@@ -41,6 +40,16 @@ export interface OtpPostedEntry {
   owed?: number;
 }
 
+/**
+ * The fixed pay OTP is taken on: a plain yearly amount, or the pay basis that
+ * gives it per year and says which rows belong to next year's base instead (a
+ * plan that uses last year's pay). The app always passes the basis.
+ */
+export type OtpFixedPay = number | OtpPayBasis;
+
+const fixedIn = (pay: OtpFixedPay, scheme: OtpBaseScheme, year: number): number =>
+  (typeof pay === 'number' ? pay : pay.fixed(scheme, year));
+
 export type OtpPostedRecord = Record<string, OtpPostedEntry>;
 
 export const PENSION_OTP_RULE_ID = 'pension:otp';
@@ -61,12 +70,16 @@ export interface PensionAccrualInput {
   ipsAnnualContribution: number;
   otpLastPostedMonth?: string;
   ipsLastPostedMonth?: string;
-  /** Gross annual fixed pay (salary + on-call) across active jobs. */
-  pensionableIncome: number;
+  /** The fixed pay across active jobs (`otpPayBasis`). */
+  pensionableIncome: OtpFixedPay;
   /** The scheme counts bonuses in the OTP base (`Pension.otpIncludesBonuses`). */
   otpIncludesBonuses?: boolean;
   /** The scheme counts overtime in the OTP base (`Pension.otpIncludesOvertime`). */
   otpIncludesOvertime?: boolean;
+  /** False when the scheme leaves on-call out (`Pension.otpIncludesOnCall`). */
+  otpIncludesOnCall?: boolean;
+  /** The scheme's base is last year's pay (`Pension.otpUsesLastYearPay`). */
+  otpUsesLastYearPay?: boolean;
   /** The scheme's job (`Pension.otpJobId`): only its bonuses and overtime count. */
   otpJobId?: string;
   /** Bonus entries; their OTP share posts once the month they are dated is due. */
@@ -110,7 +123,8 @@ export function pensionAccrualRules(
   // record (`settleOtpPay`): the newest due month carries the share of every
   // row not yet posted. The caller resolves the job link (`otpSchemeFor`).
   const otpPct = input.otpEmployerPct + input.otpEmployeePct;
-  const fixedMonthly = (m: string) => otpAnnualContribution(input.pensionableIncome, otpPct, Number(m.slice(0, 4))) / 12;
+  const fixedMonthly = (m: string) =>
+    otpAnnualContribution(fixedIn(input.pensionableIncome, input, yearOf(m)), otpPct, yearOf(m)) / 12;
   const otpMonthly = fixedMonthly(input.currentMonth);
   const otpByMonth: Record<string, number> = {};
   const from = input.otpLastPostedMonth ? addMonthsKey(input.otpLastPostedMonth, 1) : startMonth;
@@ -188,9 +202,13 @@ function otpRows(bonuses: readonly OtpBonus[], overtime: readonly OtpOvertime[])
   ].filter(r => typeof r.date === 'string');
 }
 
-/** True when `scheme` counts the row in the OTP base (see `otpCountedPay`). */
-const counts = (scheme: OtpBaseScheme, r: OtpRow): boolean =>
-  otpCountedPay(r.bonus ? [r.bonus] : [], r.overtime ? [r.overtime] : [], scheme).length > 0;
+/**
+ * True when `scheme` counts the row in the OTP base of the year it is dated in
+ * (see `otpCountedPay`). A row in next year's base posts there, with the fixed pay.
+ */
+const counts = (scheme: OtpBaseScheme, r: OtpRow, fixedPay: OtpFixedPay): boolean =>
+  otpCountedPay(r.bonus ? [r.bonus] : [], r.overtime ? [r.overtime] : [], scheme).length > 0
+  && !(typeof fixedPay !== 'number' && fixedPay.onLastYear(scheme, r));
 
 const yearOf = (key: string) => Number(key.slice(0, 4));
 
@@ -216,12 +234,13 @@ function rowsIn(rows: readonly OtpRow[], y: number, through: string): OtpRow[] {
  * pay, with the room left under that year's 12G once the full year's fixed pay
  * is in handed out in date order. Only rows `scheme` counts get a share.
  */
-function rowShares(rows: readonly OtpRow[], scheme: OtpBaseScheme, fixedGross: number, pct: number, y: number, through: string) {
+function rowShares(rows: readonly OtpRow[], scheme: OtpBaseScheme, fixedPay: OtpFixedPay, pct: number, y: number, through: string) {
   const out = new Map<string, number>();
+  const fixedGross = fixedIn(fixedPay, scheme, y);
   const prefix: { date: string; amount: number; type?: string }[] = [];
   let before = 0;
   for (const r of rowsIn(rows, y, through)) {
-    if (!counts(scheme, r)) continue;
+    if (!counts(scheme, r, fixedPay)) continue;
     prefix.push({ date: r.date, amount: r.amount, type: r.type });
     const share = otpBonusShareToDate(fixedGross, prefix, pct, `${y}-12`);
     out.set(r.key, Math.max(0, share - before));
@@ -276,7 +295,7 @@ function settleOtpPay(
   record: OtpPostedRecord,
   rows: readonly OtpRow[],
   scheme: OtpBaseScheme,
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   pct: number,
   month: string,
   stamp: string | undefined,
@@ -311,7 +330,7 @@ function settleOtpPay(
   };
   for (let y = firstSettlingYear(stamp, month); y <= year; y++) {
     const through = y === year ? month : `${y}-12`;
-    const shares = rowShares(rows, scheme, fixedGross, pct, y, through);
+    const shares = rowShares(rows, scheme, fixedPay, pct, y, through);
     const inYear = rowsIn(rows, y, through);
     const entries = new Map<string, OtpPostedEntry>();
     for (const r of inYear) {
@@ -325,7 +344,7 @@ function settleOtpPay(
     const counted = inYear.filter(r => shares.has(r.key));
     const settled = counted.map(r => ({ date: r.date, type: r.type, amount: Math.min(r.amount, entries.get(r.key)?.pay ?? 0) }));
     let room = Math.max(0, [...shares.values()].reduce((a, b) => a + b, 0)
-      - otpBonusShareToDate(fixedGross, settled, pct, `${y}-12`));
+      - otpBonusShareToDate(fixedIn(fixedPay, scheme, y), settled, pct, `${y}-12`));
     let added = 0;
     for (const r of inYear) {
       const e = entries.get(r.key);
@@ -389,7 +408,7 @@ function otpRecordOf(
   pension: { otpLastPostedMonth?: string; otpBonusPosted?: OtpPostedRecord; otpBonusPostedByYear?: Record<string, number> },
   rows: readonly OtpRow[],
   scheme: OtpBaseScheme & { otpEmployerPct: number; otpEmployeePct: number },
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   month: string,
 ): OtpPostedRecord {
   if (pension.otpBonusPosted) return pension.otpBonusPosted;
@@ -405,7 +424,7 @@ function otpRecordOf(
     if (!through) continue;
     const v = pension.otpBonusPostedByYear?.[String(y)];
     const total = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : (y === year ? 0 : undefined);
-    const shares = rowShares(rows, scheme, fixedGross, pct, y, through);
+    const shares = rowShares(rows, scheme, fixedPay, pct, y, through);
     const counted = rowsIn(rows, y, through).filter(r => shares.has(r.key));
     const shareOf = (r: OtpRow) => shares.get(r.key) ?? 0;
     if (total === undefined) {
@@ -454,7 +473,7 @@ export function applyOtpRecordChange(
  * `scheme` carries the counted pay settings and the rate.
  */
 export function otpBonusBaseline(
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   bonuses: readonly OtpBonus[],
   overtime: readonly OtpOvertime[],
   scheme: OtpBaseScheme & { otpEmployerPct: number; otpEmployeePct: number },
@@ -466,7 +485,7 @@ export function otpBonusBaseline(
   const out: OtpPostedRecord = {};
   for (const y of [year - 1, year]) {
     const through = y === year ? month : `${y}-12`;
-    const shares = rowShares(rows, scheme, fixedGross, pct, y, through);
+    const shares = rowShares(rows, scheme, fixedPay, pct, y, through);
     for (const r of rowsIn(rows, y, through)) {
       const share = shares.get(r.key);
       if (share !== undefined) out[r.key] = entryFor(r, r.amount, share);
@@ -502,7 +521,7 @@ const withRecord = <P extends OtpRecordPension>(pension: P, record: OtpPostedRec
  */
 export function stampUnstampedAutoPost<P extends OtpRecordPension>(
   pension: P,
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   bonuses: readonly OtpBonus[],
   month: string,
   overtime: readonly OtpOvertime[] = [],
@@ -511,7 +530,7 @@ export function stampUnstampedAutoPost<P extends OtpRecordPension>(
   const ips = pension.ipsAutoPost === true && !pension.ipsLastPostedMonth;
   if (!otp && !ips) return pension;
   const stamped = otp
-    ? withRecord({ ...pension, otpLastPostedMonth: month }, otpBonusBaseline(fixedGross, bonuses, overtime, pension, month))
+    ? withRecord({ ...pension, otpLastPostedMonth: month }, otpBonusBaseline(fixedPay, bonuses, overtime, pension, month))
     : pension;
   return { ...stamped, ...(ips ? { ipsLastPostedMonth: month } : {}) };
 }
@@ -527,7 +546,7 @@ export function stampUnstampedAutoPost<P extends OtpRecordPension>(
 export function switchAutoPostOn<P extends OtpRecordPension>(
   pension: P,
   target: 'otp' | 'ips',
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   bonuses: readonly OtpBonus[],
   month: string,
   overtime: readonly OtpOvertime[] = [],
@@ -535,16 +554,16 @@ export function switchAutoPostOn<P extends OtpRecordPension>(
   if (target === 'otp') {
     const on = { ...pension, otpAutoPost: true };
     if (pension.otpLastPostedMonth === month) return on;
-    return stampUnstampedAutoPost({ ...on, otpLastPostedMonth: undefined }, fixedGross, bonuses, month, overtime);
+    return stampUnstampedAutoPost({ ...on, otpLastPostedMonth: undefined }, fixedPay, bonuses, month, overtime);
   }
   const on = { ...pension, ipsAutoPost: true };
   if (pension.ipsLastPostedMonth === month) return on;
-  return stampUnstampedAutoPost({ ...on, ipsLastPostedMonth: undefined }, fixedGross, bonuses, month, overtime);
+  return stampUnstampedAutoPost({ ...on, ipsLastPostedMonth: undefined }, fixedPay, bonuses, month, overtime);
 }
 
 /**
  * The pension after changing its OTP base settings (`patch`: bonuses, overtime,
- * the job link) in `month`. The change applies from the next unposted month on,
+ * on-call, last year's pay, the job link) in `month`. The change applies from the next unposted month on,
  * so pay dated through the stamp (`otpLastPostedMonth`) stays settled under the
  * OLD settings, and pay dated after it follows the new ones. Whenever there is
  * a stamp, with auto-post on or off, each row dated through the stamp with pay
@@ -560,12 +579,16 @@ export function switchAutoPostOn<P extends OtpRecordPension>(
  * because switching it back on within the stamp's month keeps the record.
  * Bonuses and overtime share the 12G room above fixed pay as one pool: pay
  * settled through the stamp keeps the room it takes, in date order.
+ * On-call and last year's pay also change the fixed twelfth, from the next one on.
+ * Last year's pay moves a payment to the year after, so switching it on mid-year
+ * can count a payment in two years, and switching it off in none. Full years
+ * after the switch are what the plan gives.
  * `jobs` resolves the job link before and after (see `otpSchemeFor`).
  */
 export function changeOtpScheme<P extends OtpRecordPension>(
   pension: P,
   patch: OtpBaseScheme,
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   bonuses: readonly OtpBonus[],
   overtime: readonly OtpOvertime[],
   jobs: readonly { id: string }[],
@@ -577,17 +600,17 @@ export function changeOtpScheme<P extends OtpRecordPension>(
   const oldScheme = otpSchemeFor(pension, jobs);
   const newScheme = otpSchemeFor(next, jobs);
   const rows = otpRows(bonuses, overtime);
-  const record = { ...otpRecordOf(pension, rows, oldScheme, fixedGross, month) };
+  const record = { ...otpRecordOf(pension, rows, oldScheme, fixedPay, month) };
   const pct = pension.otpEmployerPct + pension.otpEmployeePct;
   for (let y = firstSettlingYear(stamp, month); y <= yearOf(month); y++) {
     const through = postedThrough(stamp, y);
     if (!through) continue;
-    const oldShares = rowShares(rows, oldScheme, fixedGross, pct, y, through);
+    const oldShares = rowShares(rows, oldScheme, fixedPay, pct, y, through);
     for (const r of rowsIn(rows, y, through)) {
       const e = record[r.key];
       if (e && r.amount <= e.pay) continue;
       const oldShare = oldShares.get(r.key);
-      const inNew = counts(newScheme, r);
+      const inNew = counts(newScheme, r, fixedPay);
       if (inNew === (oldShare !== undefined)) continue;
       // The pay not yet settled: the whole row, or the part above what is recorded.
       const owed = oldShare === undefined ? 0
@@ -609,14 +632,14 @@ export function changeOtpScheme<P extends OtpRecordPension>(
  */
 export function pensionBeforePayChange<P extends OtpRecordPension>(
   pension: P,
-  fixedGross: number,
+  fixedPay: OtpFixedPay,
   bonuses: readonly OtpBonus[],
   overtime: readonly OtpOvertime[],
   jobs: readonly { id: string }[],
   month: string,
 ): P {
   if (pension.otpBonusPosted || !pension.otpLastPostedMonth || !pension.otpBonusPostedByYear) return pension;
-  return withRecord(pension, otpRecordOf(pension, otpRows(bonuses, overtime), otpSchemeFor(pension, jobs), fixedGross, month));
+  return withRecord(pension, otpRecordOf(pension, otpRows(bonuses, overtime), otpSchemeFor(pension, jobs), fixedPay, month));
 }
 
 /**
@@ -641,15 +664,16 @@ export function pensionAfterJobRemoved<P extends OtpRecordPension>(
   month: string,
 ): P {
   const before = [...jobs.filter(j => j.id !== jobId), { id: jobId }];
-  const fixedBefore = activeJobBreakdown([...salaries], [...jobs], month).reduce((s, c) => s + c.gross, 0);
+  const fixedBefore = otpPayBasis({ salaries, jobs, bonuses, overtime }, month);
   const perRow = pensionBeforePayChange(pension, fixedBefore, bonuses, overtime, before, month);
   if (pension.otpJobId !== jobId) return perRow;
   const remaining = jobs.filter(j => j.id !== jobId);
-  const fixedGross = activeJobBreakdown(salaries.filter(s => s.jobId !== jobId), remaining, month)
-    .reduce((s, c) => s + c.gross, 0);
+  const rest = {
+    salaries: salaries.filter(s => s.jobId !== jobId), jobs: remaining,
+    bonuses: bonuses.filter(b => b.jobId !== jobId), overtime: overtime.filter(o => o.jobId !== jobId),
+  };
   return changeOtpScheme(
-    perRow, { otpJobId: undefined }, fixedGross,
-    bonuses.filter(b => b.jobId !== jobId), overtime.filter(o => o.jobId !== jobId), before, month,
+    perRow, { otpJobId: undefined }, otpPayBasis(rest, month), rest.bonuses, rest.overtime, before, month,
   );
 }
 
@@ -672,11 +696,12 @@ export function rebaseImportedJobLink<D extends Partial<LoadSlice>>(
   const link = pension?.otpJobId;
   if (!pension || !link || data.pension || !data.jobs) return data;
   if (data.jobs.some(j => j.id === link) || !(current.jobs ?? []).some(j => j.id === link)) return data;
-  const salaries = data.salaries ?? current.salaries ?? [];
-  const fixedGross = activeJobBreakdown(salaries, data.jobs, month).reduce((s, c) => s + c.gross, 0);
+  const pay = {
+    salaries: data.salaries ?? current.salaries ?? [], jobs: data.jobs,
+    bonuses: data.bonuses ?? current.bonuses ?? [], overtime: data.overtime ?? current.overtime ?? [],
+  };
   const rebased = changeOtpScheme(
-    pension, { otpJobId: undefined }, fixedGross,
-    data.bonuses ?? current.bonuses ?? [], data.overtime ?? current.overtime ?? [], current.jobs ?? [], month,
+    pension, { otpJobId: undefined }, otpPayBasis(pay, month), pay.bonuses, pay.overtime, current.jobs ?? [], month,
   );
   return { ...data, pension: rebased };
 }
@@ -700,9 +725,8 @@ export function stampLoadedPension<D extends Partial<LoadSlice>>(
   const jobs = data.jobs ?? current?.jobs ?? [];
   const bonuses = data.bonuses ?? current?.bonuses ?? [];
   const overtime = data.overtime ?? current?.overtime ?? [];
-  const fixedGross = activeJobBreakdown(salaries, jobs, month).reduce((s, c) => s + c.gross, 0);
   const resolved = otpSchemeFor(merged, jobs);
-  const stamped = stampUnstampedAutoPost(resolved, fixedGross, bonuses, month, overtime);
+  const stamped = stampUnstampedAutoPost(resolved, otpPayBasis({ salaries, jobs, bonuses, overtime }, month), bonuses, month, overtime);
   if (stamped === resolved) return data;
   const { otpLastPostedMonth, ipsLastPostedMonth, otpBonusPosted, otpBonusPostedByYear } = stamped;
   return {

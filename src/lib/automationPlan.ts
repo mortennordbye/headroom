@@ -18,7 +18,7 @@ import { savingsBase, resolveSavingsAmounts, resolveSavingsForMonth } from './sa
 import { isPlanPaydown, planPaydownTotal, type SavingsAllocation } from './savingsAllocation';
 import {
   pensionAccrualRules, isPensionRuleId, applyOtpRecordChange, PENSION_OTP_RULE_ID, PENSION_IPS_RULE_ID,
-  type PensionAccrualLabels,
+  type OtpFixedPay, type PensionAccrualLabels,
 } from './pensionAccrual';
 import { otpSchemeFor } from './pension';
 import { ipsMaxDeduction } from './norwegianTax';
@@ -58,8 +58,8 @@ export interface AutomationRulesInput {
   debts: Debt[];
   housingMode: HousingMode;
   pension: Pension;
-  /** Gross annual fixed pay of the active jobs in `currentMonth`. */
-  pensionableIncome: number;
+  /** The fixed pay the OTP is taken on, as of `currentMonth` (`otpPayBasis`). */
+  pensionableIncome: OtpFixedPay;
   jobs: JobEntry[];
   bonuses: BonusEntry[];
   overtime: OvertimeEntry[];
@@ -152,6 +152,8 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       pensionableIncome: i.pensionableIncome,
       otpIncludesBonuses: p.otpIncludesBonuses,
       otpIncludesOvertime: p.otpIncludesOvertime,
+      otpIncludesOnCall: p.otpIncludesOnCall,
+      otpUsesLastYearPay: p.otpUsesLastYearPay,
       otpJobId: otpSchemeFor(p, i.jobs).otpJobId,
       otpBonusPosted: p.otpBonusPosted,
       otpBonusPostedByYear: p.otpBonusPostedByYear,
