@@ -36,6 +36,7 @@ import {
   type BonusEntry,
   type OvertimeEntry,
   type HoursSnapshot,
+  type BilledHoursEntry,
   type SalaryChangeType,
   type BonusType,
 } from '../context/FinanceContext';
@@ -45,6 +46,8 @@ import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
 import ChartTooltip from '../components/ChartTooltip';
 import { PaydayField } from '../components/PaydayField';
+import { BillingCard } from '../components/BillingCard';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { WageCalculator } from '../components/WageCalculator';
 import { TaxCardSection } from '../components/TaxCardSection';
 import { bonusTypeLabels } from '../components/bonusTypeLabels';
@@ -56,8 +59,9 @@ import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
 import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
-import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
-import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
+import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
+import { invoicedOf } from '../lib/billing';
+import { mainSalaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
 import { formatSignedPct, formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -103,6 +107,12 @@ interface ConfirmConfig {
 
 const assignBtn = 'inline-flex items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
 
+// Holiday pay on commission, overtime or bonus paid in a month after the job's last one.
+const paidAfterExit = (jobs: JobEntry[], p: { jobId: string; month: string }): boolean => {
+  const end = jobs.find(j => j.id === p.jobId)?.endDate;
+  return !!end && end < p.month;
+};
+
 const SalaryPage: React.FC = () => {
   const {
     t,
@@ -112,6 +122,7 @@ const SalaryPage: React.FC = () => {
     bonuses, updateBonus, removeBonus,
     overtime, updateOvertime, removeOvertime,
     hoursSnapshots, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, removeBilledHours,
     inflation, inflationStale, refreshInflation,
     wageStats, wageStatsStale, payslips,
     region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
@@ -150,6 +161,8 @@ const SalaryPage: React.FC = () => {
   const [recordEvent, setRecordEvent] = useState<{ target?: RecordEditTarget; initialType?: RecordType } | null>(null);
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
   const [timelineView, setTimelineView] = useState<'nominal' | 'real'>('nominal');
+  // Total comp card view, offered only when a year has more than one job.
+  const [compView, setCompView] = useState<'job' | 'type'>('type');
   const [refreshingInflation, setRefreshingInflation] = useState(false);
   const handleRefreshInflation = async () => {
     setRefreshingInflation(true);
@@ -199,10 +212,12 @@ const SalaryPage: React.FC = () => {
       const hp = holidayPayFor(y);
       if (!hp || (!hp.jobChange && hp.exitPayouts.length === 0)) return [];
       // After a switch last year, the old job's exit payout is what covers the gap.
-      const exits = hp.exitPayouts.length > 0 || !hp.jobChange ? hp.exitPayouts : holidayPayFor(y - 1)?.exitPayouts ?? [];
+      // Holiday pay on pay made after the job ended is on top of those.
+      const atExit = hp.exitPayouts.some(p => !paidAfterExit(jobs, p));
+      const exits = atExit || !hp.jobChange ? hp.exitPayouts : [...(holidayPayFor(y - 1)?.exitPayouts ?? []), ...hp.exitPayouts];
       return [{ year: y, hp, exits }];
     });
-  }, [holidayPayFor, currentMonthKey]);
+  }, [holidayPayFor, currentMonthKey, jobs]);
   const jobName = (id: string) => {
     const job = jobs.find(j => j.id === id);
     return job?.employer || job?.role || t.salaryPage.overlapUnknownJob;
@@ -253,10 +268,9 @@ const SalaryPage: React.FC = () => {
   const trailingHourly = useMemo(() => {
     if (!current) return 0;
     const fromMonth = addMonthsKey(current.month, -11);
-    const window = series.filter(p => p.month >= fromMonth);
+    const window = series.filter(p => p.month >= fromMonth && p.jobs.length > 0);
     if (window.length === 0) return 0;
-    const baseGross = window.reduce((s, p) => s + p.monthlyGross, 0);
-    const onCallGross = window.reduce((s, p) => s + p.onCallMonthly, 0);
+    const jobGross = window.reduce((s, p) => s + p.jobs.reduce((x, j) => x + j.base + j.onCall, 0), 0);
     const bonusGross = bonuses
       .filter(b => b.date.slice(0, 7) >= fromMonth && b.date.slice(0, 7) <= current.month)
       .reduce((s, b) => s + b.amount, 0);
@@ -266,8 +280,8 @@ const SalaryPage: React.FC = () => {
     const otHours = overtime
       .filter(o => o.date.slice(0, 7) >= fromMonth && o.date.slice(0, 7) <= current.month)
       .reduce((s, o) => s + o.hours, 0);
-    const totalGross = baseGross + onCallGross + bonusGross + otGross;
-    const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.hoursPerWeek, 0) + otHours;
+    const totalGross = jobGross + bonusGross + otGross;
+    const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.workedHoursPerWeek, 0) + otHours;
     return totalHours > 0 ? totalGross / totalHours : 0;
   }, [current, series, bonuses, overtime]);
 
@@ -278,6 +292,9 @@ const SalaryPage: React.FC = () => {
   // ── Total comp by year ─────────────────────────────────────────
   const compByYear = useMemo(() => compByYearOf(series, bonuses, overtime), [series, bonuses, overtime]);
 
+  const compByJob = useMemo(() => compByJobYear(series, bonuses, overtime), [series, bonuses, overtime]);
+  const compPerJob = hasMultiJobYear(compByJob);
+
   // ── Next-review context: current baseline + CPI baselines ──────
   // The "baseline" is whatever currently sets your salary: a recent raise,
   // a promotion, or — after a job change — the starting salary of the new
@@ -285,7 +302,7 @@ const SalaryPage: React.FC = () => {
   const reviewContext = useMemo(() => {
     // The salary in effect today, not the last entry — a future-dated raise
     // isn't setting your pay yet and would skew the CPI-since-baseline maths.
-    const lastRaise = salaryAt(currentMonthKey, sortedSalaries);
+    const lastRaise = mainSalaryAt(currentMonthKey, sortedSalaries, jobs);
     if (!lastRaise) return null;
 
     const nowMonth = currentMonthKey;
@@ -329,7 +346,7 @@ const SalaryPage: React.FC = () => {
       cpiAsOf: cpiNowMonth,
       inflationOnlySalary,
     };
-  }, [sortedSalaries, cpiByMonth, inflation, currentMonthKey]);
+  }, [sortedSalaries, jobs, cpiByMonth, inflation, currentMonthKey]);
 
   // ── Per-entry % chips: salary vs prior entry, with CPI gap ─────
   const salaryChipsById = useMemo(() => {
@@ -411,6 +428,8 @@ const SalaryPage: React.FC = () => {
       { key: 'endDate', label: t.salary.endDate, type: 'monthpicker', pickerMode: 'month', value: existing?.endDate ?? '', placeholder: '2024-09' },
       { key: 'contractedHoursPerWeek', label: t.salary.contractedHours, type: 'number', value: (existing?.contractedHoursPerWeek ?? 37.5).toString() },
       { key: 'onCallAnnual', label: t.salary.onCallAnnual, type: 'number', value: (existing?.onCallAnnual ?? '').toString(), placeholder: '0' },
+      { key: 'billingRate', label: t.salary.billingRate, type: 'number', value: (existing?.billingRate ?? '').toString() },
+      { key: 'commissionPct', label: t.salary.commissionPct, type: 'number', value: (existing?.commissionPct ?? '').toString() },
     ];
     if (!existing) {
       fields.push({ key: 'initialSalary', label: t.salary.initialSalary, type: 'number', value: '', placeholder: '600000' });
@@ -452,6 +471,17 @@ const SalaryPage: React.FC = () => {
           setModal(prev => prev && { ...prev, error: t.salaryPage.errOnCallPositive });
           return;
         }
+        const optional = (raw: string | undefined) => ((raw ?? '').trim() === '' ? undefined : parseLocaleNumber(raw!, lang));
+        const billingRate = optional(vals.billingRate);
+        if (billingRate !== undefined && !(billingRate >= 0)) {
+          setModal(prev => prev && { ...prev, error: t.salaryPage.errBillingRatePositive });
+          return;
+        }
+        const commissionPct = optional(vals.commissionPct);
+        if (commissionPct !== undefined && !(commissionPct >= 0 && commissionPct <= 100)) {
+          setModal(prev => prev && { ...prev, error: t.salaryPage.errCommissionPct });
+          return;
+        }
         const initialSalaryRaw = vals.initialSalary?.trim() ?? '';
         let initialSalaryNum: number | null = null;
         if (!existing && initialSalaryRaw !== '') {
@@ -469,6 +499,8 @@ const SalaryPage: React.FC = () => {
           endDate: isValidYearMonth(vals.endDate) ? vals.endDate : null,
           contractedHoursPerWeek: parseLocaleNumber(vals.contractedHoursPerWeek, lang),
           onCallAnnual: onCallNum,
+          billingRate,
+          commissionPct,
         };
         if (existing) {
           updateJob(existing.id, payload);
@@ -517,7 +549,7 @@ const SalaryPage: React.FC = () => {
 
   // Clamp to the salary in effect *today* — the last entry may be a
   // future-dated raise, and the headline (`current`) is already clamped.
-  const activeSalary = salaryAt(currentMonthKey, sortedSalaries);
+  const activeSalary = mainSalaryAt(currentMonthKey, sortedSalaries, jobs);
   const currentJob = activeSalary ? jobsById.get(activeSalary.jobId) : undefined;
   const currentOnCallAnnual = currentJob?.onCallAnnual ?? 0;
 
@@ -579,9 +611,35 @@ const SalaryPage: React.FC = () => {
     { key: 'base', name: t.salaryPage.baseSalary, fill: 'url(#compBaseGradient)', legend: CHART.forest },
     { key: 'onCall', name: t.salary.onCallLabel, fill: 'url(#compOnCallGradient)', legend: CHART.forestLight },
     { key: 'bonus', name: t.salary.bonuses, fill: 'url(#compBonusGradient)', legend: CHART.teal },
+    { key: 'commission', name: t.salary.bonusTypeCommission, fill: CHART.brass, legend: CHART.brass },
     { key: 'overtime', name: t.salary.overtime, fill: 'url(#compOtGradient)', legend: CHART.slate },
   ] as const;
   const activeCompSeries = compSeries.filter(s => compByYear.some(r => (r[s.key] ?? 0) > 0));
+  const showJobs = compPerJob && compView === 'job';
+  // One series per job, first job at the bottom. Four colours; older jobs and
+  // rows without a job share the neutral ones on top.
+  const jobIdsPaid = [...new Set(compByJob.flatMap(r => Object.keys(r.byJob)))].filter(id => id !== '')
+    .sort((a, b) => (jobsById.get(a)?.startDate ?? '').localeCompare(jobsById.get(b)?.startDate ?? '') || a.localeCompare(b));
+  const JOB_COLORS = [CHART.forest, CHART.forestLight, CHART.teal, CHART.brass];
+  const ownSeries = jobIdsPaid.slice(-JOB_COLORS.length);
+  const otherJobIds = jobIdsPaid.slice(0, -JOB_COLORS.length);
+  const jobSeries = !showJobs ? [] : [
+    ...ownSeries.map((id, i) => {
+      const j = jobsById.get(id);
+      return { key: `job${i}`, ids: [id], name: j ? [j.employer, j.role].filter(Boolean).join(' — ') : t.salaryPage.overlapUnknownJob, fill: JOB_COLORS[i] };
+    }),
+    ...(otherJobIds.length > 0 ? [{ key: 'others', ids: otherJobIds, name: t.salary.compOtherJobs, fill: CHART.slate as string }] : []),
+    ...(compByJob.some(r => r.byJob['']) ? [{ key: 'none', ids: [''], name: t.salary.unassigned, fill: CHART.textDim as string }] : []),
+  ];
+  // The year's total sits on the topmost job paid that year (`<key>Total`).
+  const compJobData = compByJob.map(r => {
+    const parts = jobSeries.map(s => [s.key, s.ids.reduce((sum, id) => sum + (r.byJob[id] ?? 0), 0)] as const);
+    const top = parts.findLast(([, kr]) => kr > 0)?.[0];
+    return { year: r.year, ...Object.fromEntries(parts), ...(top ? { [`${top}Total`]: r.total } : {}) };
+  });
+  const compBars = showJobs
+    ? jobSeries.map(s => ({ key: s.key, name: s.name, fill: s.fill, legend: s.fill }))
+    : activeCompSeries.map(s => ({ key: s.key, name: s.name, fill: s.fill, legend: s.legend }));
   // Hours-vs-rate only says anything when weekly hours actually change over time;
   // with constant hours the chart is flat, so hide it (still shows for variable hours).
   const hoursVary = new Set(hoursVsHourly.map(d => Math.round(d.hoursPerWeek))).size > 1;
@@ -723,8 +781,8 @@ const SalaryPage: React.FC = () => {
                 <div key={year} className="space-y-1 text-[12px]" style={{ color: 'var(--text-2)' }}>
                   <SectionLabel>{year}</SectionLabel>
                   {exits.map((p) => (
-                    <p key={p.jobId}>
-                      {(p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
+                    <p key={`${p.jobId}:${p.month}`}>
+                      {(paidAfterExit(jobs, p) ? t.salaryPage.holidayAfterExit : p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
                         .replace('{job}', jobName(p.jobId))
                         .replace('{amount}', formatCurrency(Math.round(p.amount)))
                         .replace('{month}', p.month)}
@@ -1149,14 +1207,24 @@ const SalaryPage: React.FC = () => {
 
       {/* Total comp by year */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
-        <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
+        <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-[var(--border)]">
           <Gift size={14} strokeWidth={2} className="text-[var(--text-2)]" />
           <SectionLabel>{t.salary.totalCompChart}</SectionLabel>
+          {compPerJob && (
+            <SegmentedControl
+              className="sm:ml-auto"
+              ariaLabel={t.salary.compViewLabel}
+              value={compView}
+              onChange={setCompView}
+              items={[{ value: 'type', label: t.salary.compViewType }, { value: 'job', label: t.salary.compViewJob }]}
+            />
+          )}
         </div>
-        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.totalCompChartDesc}</p>
+        <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{showJobs ? t.salary.totalCompChartDescJobs
+          : compByYear.some(r => r.commission > 0) ? t.salary.totalCompChartDescCommission : t.salary.totalCompChartDesc}</p>
         <div className="h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={compByYear} margin={{ top: 28, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
+            <BarChart data={showJobs ? compJobData : compByYear} margin={{ top: 28, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
               <defs>
                 <linearGradient id="compBaseGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={CHART.forest} stopOpacity={1} />
@@ -1179,15 +1247,19 @@ const SalaryPage: React.FC = () => {
               <XAxis dataKey="year" tick={{ fontSize: 12, fill: 'var(--text-2)', fontWeight: 600 }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={52} />
               <Tooltip
-                content={<ChartTooltip />}
+                // Per job: only the jobs paid that year.
+                content={showJobs ? ({ active, label, payload }) => (
+                  <ChartTooltip active={active} label={label} payload={payload?.filter(p => Number(p.value) > 0).map(p => ({ color: p.color, name: String(p.name ?? ''), value: Number(p.value) }))} />
+                ) : <ChartTooltip />}
                 cursor={{ fill: CHART.surface2 }}
               />
-              {activeCompSeries.map((s, i) => {
-                const isLast = i === activeCompSeries.length - 1;
+              {compBars.map((s, i) => {
+                const isLast = i === compBars.length - 1;
                 return (
-                  <Bar isAnimationActive={!reduced} key={s.key} dataKey={s.key} stackId="a" name={s.name} fill={s.fill} radius={isLast ? [6, 6, 0, 0] : undefined}>
-                    {isLast && (
-                      <LabelList dataKey="total" position="top" formatter={(v) => formatAxisInt(Number(v ?? 0))} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
+                  <Bar isAnimationActive={!reduced} key={s.key} dataKey={s.key} stackId="a" name={s.name} fill={s.fill} radius={isLast ? [6, 6, 0, 0] : undefined}
+                    {...(showJobs ? { stroke: CHART.bgCard, strokeWidth: 1 } : {})}>
+                    {(isLast || showJobs) && (
+                      <LabelList dataKey={showJobs ? `${s.key}Total` : 'total'} position="top" formatter={(v) => (v == null ? '' : formatAxisInt(Number(v)))} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
                     )}
                   </Bar>
                 );
@@ -1197,11 +1269,13 @@ const SalaryPage: React.FC = () => {
         </div>
         {/* Inline legend */}
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
-          {activeCompSeries.map(s => (
+          {compBars.map(s => (
             <div key={s.key} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: s.legend }} />{s.name}</div>
           ))}
         </div>
       </Card>
+
+      <BillingCard />
 
       {/* Hours vs effective hourly — only meaningful when weekly hours vary. */}
       {hoursVary && (
@@ -1296,7 +1370,7 @@ const SalaryPage: React.FC = () => {
           onDelete: () => confirmDelete(s.effectiveDate, () => removeSalary(s.id)),
         });
         const bonusEv = (b: BonusEntry): TimelineEvent => ({
-          id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: 'var(--teal)',
+          id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: b.type === 'commission' ? 'var(--brass)' : 'var(--teal)',
           title: bonusTypeLabel(b.type), date: b.date, notes: b.notes,
           amount: formatCurrency(b.amount),
           onEdit: () => openRecordEvent({ kind: 'bonus', entry: b }),
@@ -1317,12 +1391,21 @@ const SalaryPage: React.FC = () => {
           onDelete: () => confirmDelete(h.periodMonth, () => removeHoursSnapshot(h.id)),
         });
 
+        const billedEv = (h: BilledHoursEntry): TimelineEvent => ({
+          id: h.id, sortKey: norm(h.periodMonth), year: h.periodMonth.slice(0, 4), accent: 'var(--accent)',
+          title: `${t.salary.billedHours} · ${h.hours.toLocaleString(intlLocale(lang))} ${t.common.hourUnit}`, date: h.periodMonth, notes: h.notes,
+          amount: formatCurrency(invoicedOf(h)),
+          onEdit: () => openRecordEvent({ kind: 'billed', entry: h }),
+          onDelete: () => confirmDelete(h.periodMonth, () => removeBilledHours(h.id)),
+        });
+
         const byDateDesc = (a: TimelineEvent, b: TimelineEvent) => b.sortKey.localeCompare(a.sortKey);
         const jobEvents = (jobId: string): TimelineEvent[] => [
           ...sortedSalaries.filter(s => s.jobId === jobId).map(salaryEv),
           ...bonuses.filter(b => b.jobId === jobId).map(bonusEv),
           ...overtime.filter(o => o.jobId === jobId).map(overtimeEv),
           ...hoursSnapshots.filter(h => h.jobId === jobId).map(hoursEv),
+          ...billedHours.filter(h => h.jobId === jobId).map(billedEv),
         ].sort(byDateDesc);
         const unassignedEvents = [
           ...bonuses.filter(b => !b.jobId).map(bonusEv),
@@ -1337,7 +1420,7 @@ const SalaryPage: React.FC = () => {
         const overtimeIds = overtime.filter(o => !o.jobId).map(o => o.id);
         const hoursMoves = hoursSnapshots
           .filter(h => !h.jobId)
-          .map(h => ({ id: h.id, jobId: jobIdForHoursSnapshot(h, sortedSalaries) }))
+          .map(h => ({ id: h.id, jobId: jobIdForHoursSnapshot(h, sortedSalaries, jobs) }))
           .filter((m): m is { id: string; jobId: string } => m.jobId != null);
         const count = bonusIds.length + overtimeIds.length + hoursMoves.length;
         const assignUnassigned = (job: JobEntry) => {
@@ -1559,7 +1642,7 @@ const SummaryTile: React.FC<SummaryTileProps> = ({ label, value, sub, chip, colo
   </Card>
 );
 
-// One event on a job's timeline spine (salary change, bonus, overtime, hours).
+// One event on a job's timeline spine (salary change, bonus, overtime, hours, billed hours).
 interface TimelineEvent {
   id: string;
   sortKey: string;

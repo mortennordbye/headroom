@@ -230,6 +230,12 @@ function withAccounts(b: ExportPayload): ExportPayload {
   return b;
 }
 
+/** A billed-hours row, which most users do not have. */
+function withBilledHours(b: ExportPayload): ExportPayload {
+  b.billedHours = [{ id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 }];
+  return b;
+}
+
 /** A gain review waits (after a posting into the portfolio). */
 function withInsuranceSpend(b: ExportPayload): ExportPayload {
   b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' });
@@ -685,6 +691,8 @@ describe('guards stay per action', () => {
       'monthly_work action resolve_gain_review': withGainReview,
       'monthly_work action sync_plan_amounts': withPlanTransfers,
       'delete_record kind history_month': withManualMay,
+      'edit_income action update': withBilledHours,
+      'delete_record kind billed_hours': withBilledHours,
       'edit_residences action complete_move': (b) => ({ ...b, housingMode: 'transitioning' }),
       'edit_budget action dismiss_suggestion': withInsuranceSpend,
     };

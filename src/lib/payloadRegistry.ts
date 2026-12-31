@@ -14,6 +14,7 @@
 // Pure and React-free on purpose (CLAUDE.md "pure logic in src/lib with tests"):
 // FinanceContext binds the React state setters to the keys, and the round-trip
 // tests exercise this module directly.
+import { sanitizeBilledHours } from './billing';
 import { sanitizeBufferEarmarks } from './bufferEarmarks';
 import type { ExportPayload } from '../context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
@@ -315,6 +316,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     bonuses: { group: 'preserve', demo: 'personal', read: whenArray('bonuses') },
     overtime: { group: 'preserve', demo: 'personal', read: whenArray('overtime') },
     hoursSnapshots: { group: 'preserve', demo: 'personal', read: whenArray('hoursSnapshots') },
+    billedHours: { group: 'preserve', demo: 'personal', read: (data) => (Array.isArray(data.billedHours) ? sanitizeBilledHours(data.billedHours) : ABSENT) },
     goals: { group: 'preserve', demo: 'personal', read: whenArray('goals') },
     savingsAllocations: { group: 'preserve', demo: 'personal', read: whenArray('savingsAllocations') },
     region: { group: 'preserve', demo: 'preference', read: whenOneOf('region', ['no', 'generic']) },

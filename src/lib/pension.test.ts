@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { BonusType, JobEntry, SalaryEntry } from '../context/FinanceContext';
+import type { BonusEntry, BonusType, JobEntry, SalaryEntry } from '../context/FinanceContext';
 import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPayBasis, otpSchemeFor, otpPensionableIncome, otpYearBase, otpProjectedPensionableIncome, otpPotBalance, pensionFutureValue, privatePensionBalance, projectPensionWealth } from './pension';
 
 describe('pensionFutureValue', () => {
@@ -409,5 +409,14 @@ describe('OTP base options: on-call and last year\'s pay', () => {
     expect(basis.onLastYear(lastYear, { date: '2024-03-10', jobId: 'a' })).toBe(false); // first year: counted in 2024
     expect(basis.onLastYear({}, { date: '2026-03-10', jobId: 'a' })).toBe(false);
     expect(otpPayBasis(steady, '2027-01').fixed(lastYear, 2027)).toBeCloseTo(700_000 + 24_000 + 70_000, 6);
+  });
+});
+
+describe('commission in the OTP basis', () => {
+  const rows: BonusEntry[] = [{ id: 'c', date: '2026-03-15', amount: 40_000, type: 'commission', jobId: 'a' }];
+
+  it('follows the bonus choice', () => {
+    expect(otpPensionableIncome(600_000, otpCountedPay(rows, [], { otpIncludesBonuses: false }), 2026)).toBe(600_000);
+    expect(otpPensionableIncome(600_000, otpCountedPay(rows, [], { otpIncludesBonuses: true }), 2026)).toBe(640_000);
   });
 });

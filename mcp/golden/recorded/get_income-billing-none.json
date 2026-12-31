@@ -1,0 +1,24 @@
+{
+  "id": "get_income-billing-none",
+  "tool": "get_income",
+  "args": {
+    "view": "billing"
+  },
+  "isError": false,
+  "result": {
+    "jobs": [
+      {
+        "id": "j1",
+        "employer": "Acme",
+        "role": "Engineer",
+        "billingRate": null,
+        "commissionPct": null
+      }
+    ],
+    "rows": [],
+    "months": [],
+    "years": []
+  },
+  "saved": {},
+  "savedOutside": {}
+}

@@ -29,7 +29,7 @@ import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
 import { formatAxisInt } from '../lib/format';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import { budgetTax } from '../lib/netIncome';
-import { allSalariedJobsEnded, jobGrossFor } from '../lib/salary';
+import { allSalariedJobsEnded, jobExtraPay, jobGrossFor } from '../lib/salary';
 import { withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { forecastDividends } from '../lib/companyDividends';
@@ -64,6 +64,9 @@ const ForecastPage: React.FC = () => {
   const feriepengesatsPct = salaryGross > 0 ? employerCostConfig.feriepengesatsPct : 0;
   // Per-job pay, so later years split holiday pay per employer after a job change.
   const jobsFor = useMemo(() => (salaryGross > 0 ? jobGrossFor(salaries, jobs) : undefined), [salaryGross, salaries, jobs]);
+
+  // Commission, overtime and bonus with holiday pay give it next year.
+  const extraPay = useMemo(() => (salaryGross > 0 ? jobExtraPay(salaries, jobs, bonuses, overtime) : undefined), [salaryGross, salaries, jobs, bonuses, overtime]);
 
   // Retirement readiness: years to retirement + projected pension wealth.
   const retirement = useMemo(() => {
@@ -193,6 +196,7 @@ const ForecastPage: React.FC = () => {
     startHolidaySurplus,
     feriepengesatsPct,
     jobsFor,
+    extraPay,
     // Balance sheet, split as the Dashboard's net worth: the home (and its
     // mortgage, as the Dashboard projects it), financial assets, other debt.
     startHomeValue: myHouseValue(assets),
@@ -206,7 +210,7 @@ const ForecastPage: React.FC = () => {
     monthKey: today,
     companies: assets.companies,
     dividends: forecastDividends(companies, today),
-  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies, projectionSavingsSplit, spouseWealth]);
+  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, extraPay, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies, projectionSavingsSplit, spouseWealth]);
 
   // Forecast series — scenario A always, scenario B only while comparing.
   const projection = useMemo(() => projectForecast(inputs, effA),

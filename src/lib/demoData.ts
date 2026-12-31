@@ -471,6 +471,7 @@ export function getDemoData(): Partial<ExportPayload> {
       { id: 'demo-ot-4', date: dayMonthsAgo(6, 9), hours: 6, amount: 3900, jobId: 'demo-job-3' },
       { id: 'demo-ot-5', date: dayMonthsAgo(9, 25), hours: 10, amount: 6500, jobId: 'demo-job-3' },
     ],
+    billedHours: [],
     // Actual hours worked against the 37.5 contracted, so the hours-vs-contract
     // comparison has a real spread instead of a single flat month.
     hoursSnapshots: [

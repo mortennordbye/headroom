@@ -37,7 +37,7 @@ import {
   setCoOwners,
   setMonthlyIncome,
   addSalary,
-  addBonus,
+  addBonus, addBilledHours, updateBilledHours, deleteBilledHours,
   upsertCompanyGroup,
   deleteCompanyGroup,
   upsertCompanyCostLine,
@@ -1146,6 +1146,68 @@ const cases: {
     touched: ['hoursSnapshots'],
     mutate: (b) => deleteHoursSnapshot(b, { id: 'hs1' }),
     assertChange: (b) => expect(b.hoursSnapshots).toEqual([]),
+  },
+  {
+    name: 'edit_income create bonus (a commission counts in the budget unless told not to)',
+    touched: ['bonuses'],
+    mutate: (b) => [
+      ...addBonus(b, { id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1' }),
+      ...addBonus(b, { id: 'c2', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', includeInBudget: false }),
+    ],
+    assertChange: (b) => {
+      expect(b.bonuses?.at(-2)).toEqual({ id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1', includeInBudget: true });
+      expect(b.bonuses?.at(-1)?.includeInBudget).toBeFalsy();
+      expect(() => updateBonus(b, { id: 'c1', jobId: null })).toThrow(/needs jobId/);
+      expect(() => updateBonus(b, { id: 'c1', type: 'annual', jobId: null })).not.toThrow();
+      expect(() => updateBonus(b, { id: 'c1', type: 'commission' })).toThrow(/needs jobId/);
+      expect(b.bonuses?.at(-2)).toMatchObject({ type: 'annual' });
+      expect(() => addBonus(b, { id: 'c3', date: '2026-12-15', amount: 1, type: 'commission' })).toThrow(/needs jobId/);
+    },
+  },
+  {
+    name: 'edit_income create and update bonus (holidayPay stored only when it is not the type default)',
+    touched: ['bonuses'],
+    mutate: (b) => [
+      ...addBonus(b, { id: 'h1', date: '2026-12-15', amount: 100, type: 'performance', holidayPay: true }),
+      ...addBonus(b, { id: 'h2', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', holidayPay: true }),
+      ...addBonus(b, { id: 'h3', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', holidayPay: false }),
+    ],
+    assertChange: (b) => {
+      const choice = (id: string) => b.bonuses?.find((x) => x.id === id)?.holidayPay;
+      expect(['h1', 'h2', 'h3'].map(choice)).toEqual([true, undefined, false]);
+      updateBonus(b, { id: 'h1', holidayPay: false });
+      updateBonus(b, { id: 'h3', type: 'annual' });
+      expect(['h1', 'h3'].map(choice)).toEqual([undefined, undefined]);
+      updateBonus(b, { id: 'h3', amount: 5 });
+      expect('holidayPay' in b.bonuses!.find((x) => x.id === 'h3')!).toBe(false);
+    },
+  },
+  {
+    name: 'edit_income update job, create, update and delete billed_hours',
+    touched: ['jobs', 'billedHours'],
+    mutate: (b) => {
+      expect(() => addBilledHours(b, { id: 'x', jobId: 'j1', periodMonth: '2026-11', hours: 1 })).toThrow(/rate is required/);
+      return [
+        ...updateJob(b, { id: 'j1', billingRate: 1200, commissionPct: 5 }),
+        ...addBilledHours(b, { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120 }),
+        ...updateJob(b, { id: 'j1', billingRate: 1300, commissionPct: null }),
+        ...addBilledHours(b, { id: 'bh2', jobId: 'j1', periodMonth: '2026-12', hours: 100 }),
+        ...addBilledHours(b, { id: 'bh3', jobId: 'j1', periodMonth: '2026-12', hours: 5, rate: 900, notes: 'x' }),
+        ...updateBilledHours(b, { id: 'bh2', hours: 110 }),
+        ...deleteBilledHours(b, { id: 'bh3' }),
+      ];
+    },
+    assertChange: (b) => {
+      // A new rate on the job leaves the stored month's rate alone.
+      expect(b.billedHours).toEqual([
+        { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 },
+        { id: 'bh2', jobId: 'j1', periodMonth: '2026-12', hours: 110, rate: 1300 },
+      ]);
+      expect(b.jobs?.[0].billingRate).toBe(1300);
+      expect('commissionPct' in b.jobs![0]).toBe(false);
+      deleteJob(b, { id: 'j1' }, JUNE);
+      expect(b.billedHours).toEqual([]);
+    },
   },
   {
     name: 'edit_income action set_tax_card (table, monthly pay by default)',

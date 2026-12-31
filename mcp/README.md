@@ -114,8 +114,8 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Sparing | `edit_savings` | write | goals, transfers, savings plan, accounts, buffer earmarks | `create`, `update` of `goal`, `savings_transfer`, `savings_allocation`, `savings_account`; `set_month_override` (`month_override`); `set_buffer_earmarks` (`buffer_earmarks`) | `goal`, `savings_transfer`, `savings_allocation`, `savings_account` |
 | Gjeld | `get_debts` | read | debts, payoff plan | one view |  |
 | Gjeld | `edit_debts` | write | debts other than the mortgage | `create`, `update` of `debt` | `debt` |
-| Lønn | `get_income` | read | salary, tax, history, payslips | `summary`, `history`, `payslips` |  |
-| Lønn | `edit_income` | write | jobs, salary, bonus, overtime, hours, payslips, tax card, payday | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`; `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` |
+| Lønn | `get_income` | read | salary, tax, history, payslips, billed hours | `summary`, `history`, `payslips`, `billing` |  |
+| Lønn | `edit_income` | write | jobs, salary, bonus, commission, overtime, hours, billed hours, payslips, tax card, payday | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `billed_hours`; `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `billed_hours`, `payslip` |
 | Bolig | `get_housing` | read | mortgage, borrowing capacity, residences | `mortgage`, `home` (default), `residences` |  |
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
 | Bolig | `edit_residences` | write | residences, completed move, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario`; `complete_move` (`move`) | `residence`, `second_home_scenario` |
@@ -156,11 +156,12 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | `savings_allocation` | `id` | a savings-plan row; transfers already made from it stay. |
 | `savings_account` | `id` | a savings account. |
 | `debt` | `id` | a debt that is not the mortgage. |
-| `job` | `id` | a job with its salary, bonus, overtime and hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job's pay. To record that you left a job, use edit_income update with its endDate instead. |
+| `job` | `id` | a job with its salary, bonus, overtime, hours and billed-hours rows (OTP already posted for them stays); an OTP scheme linked to it falls back to every job's pay. To record that you left a job, use edit_income update with its endDate instead. |
 | `salary` | `id` | a salary entry. |
 | `bonus` | `id` | a bonus; OTP already posted for it stays, and the same row typed in again takes over what was posted for it. |
 | `overtime` | `id` | an overtime row; OTP as for a bonus. |
 | `hours_snapshot` | `id` | an hours row. |
+| `billed_hours` | `id` | a billed-hours row. |
 | `payslip` | `month` | one month's stored payslip; the month's income override stays (edit_budget action set_month_income with clear: true removes it). |
 | `residence` | `id` | a home in the residence history. |
 | `second_home_scenario` | `id` | a second-home scenario. |
@@ -281,12 +282,12 @@ Notes on a few of them:
 - `edit_savings` action `set_month_override` takes only the current or a later month. For the
   current month it also corrects the balances of transfers that already posted.
 - `edit_income` `create` of a `salary` requires an existing `jobId`; a `bonus`,
-  `overtime` or `hours_snapshot` checks it when given. On their `update`
+  `overtime` or `hours_snapshot` checks it when given, and a `bonus` of type `commission` and `billed_hours` require it. On the `update` of a `bonus`, `overtime` or `hours_snapshot`
   `jobId: null` makes a row unassigned, and a job id assigns it.
 - `edit_income` `create` of a `job` mirrors the job dialog: a new current job ends every earlier current
   job the month before it starts (`endPreviousJobs: false` keeps them), and
   `initialSalary` also records a salary entry. `delete_record` kind `job` also deletes the
-  job's salary, bonus, overtime and hours rows and moves an OTP scheme linked to
+  job's salary, bonus, overtime, hours and billed-hours rows and moves an OTP scheme linked to
   it to every job's pay, as the app does.
 - `edit_income` action `set_payslip` stores one month's payslip figures and sets that month's income
   override to the net pay, as the payslip import does. `delete_record` kind `payslip` leaves

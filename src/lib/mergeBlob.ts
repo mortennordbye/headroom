@@ -118,7 +118,7 @@ function mergeByMatch(base: unknown, mine: unknown, server: unknown, conflict: (
  * deleted here) or a posting stamped without its balances. When both sides
  * changed a group, the server's version of the whole group wins and my changed
  * keys in it are conflicts. The writers that join them (app and MCP):
- * - removeJob / deleteJob: jobs, salaries, bonuses, overtime, hoursSnapshots, pension (otpJobId); addJob: jobs, salaries.
+ * - removeJob / deleteJob: jobs, salaries, bonuses, overtime, hoursSnapshots, billedHours, pension (otpJobId); addJob: jobs, salaries.
  * - automation posting (applyPostingBalances, stampPosted, MCP monthly work): assets, debts, homeowner, pension,
  *   fixedExpenses and savings (lastPostedMonth), balanceSnapshots, netWorthHistory.
  * - setSavingsMonthOverride: savings, savingsMonthOverrides, assets. createPlanTransfers / syncPlanAmounts: the plan
@@ -137,7 +137,7 @@ function mergeByMatch(base: unknown, mine: unknown, server: unknown, conflict: (
  */
 export const LINKED_KEYS: readonly (readonly string[])[] = [
   [
-    'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'pension', 'profile', 'holdings',
+    'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'billedHours', 'pension', 'profile', 'holdings',
     'assets', 'debts', 'homeowner', 'transition', 'housingMode', 'fixedExpenses',
     'savings', 'savingsAllocations', 'savingsMonthOverrides', 'balanceSnapshots', 'netWorthHistory',
   ],

@@ -77,6 +77,7 @@ const ARRAY_ITEM_SCHEMAS: Record<string, object> = {
   dailyTransactions: { amount: 0 },
   bonuses: { amount: 0 },
   overtime: { amount: 0 },
+  jobs: { billingRate: 0, commissionPct: 0 },
   // A percentage row carries its share here; an imported "50" as a string must
   // coerce, or the resolver reads it as absent and the row silently freezes.
   savingsAllocations: { percent: 0, amount: 0 },

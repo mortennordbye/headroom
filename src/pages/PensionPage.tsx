@@ -370,7 +370,7 @@ const PensionPage: React.FC = () => {
               label={t.pensionPage.otpIncludesBonusesLabel}
               checked={pension.otpIncludesBonuses === true}
               onChange={(on) => changeScheme({ otpIncludesBonuses: on })}
-              hint={t.pensionPage.otpIncludesBonusesHint}
+              hint={bonuses.some(b => b.type === 'commission') ? `${t.pensionPage.otpIncludesBonusesHint} ${t.pensionPage.otpCommissionHint}` : t.pensionPage.otpIncludesBonusesHint}
             />
           </div>
           <div className="mt-5">

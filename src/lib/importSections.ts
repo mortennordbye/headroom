@@ -20,7 +20,7 @@ export const IMPORT_SECTIONS: ImportSectionKey[] = ['incomeWork', 'budget', 'ass
 export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
   incomeWork: [
     'income', 'monthlyIncomes', 'payslips',
-    'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'taxCard', 'skatteetaten',
+    'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'billedHours', 'taxCard', 'skatteetaten',
   ],
   budget: [
     'fixedExpenses', 'savings', 'savingsMonthOverrides', 'dailyTransactions', 'deletedBankIds', 'deletedBankTombstones',

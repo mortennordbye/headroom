@@ -64,6 +64,12 @@ const isProfile = (v) => isPlainObject(v)
 // The co-owner marked as the spouse. The app only stores true.
 const isSpouseMark = (c) => !isPlainObject(c) || c.spouse === undefined || typeof c.spouse === 'boolean';
 
+// Hours billed to a client per job and month: { id, jobId, periodMonth, hours ≥ 0, rate ≥ 0 }.
+const isAmount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const isBilledHours = (v) => Array.isArray(v) && v.every((r) => isPlainObject(r)
+  && typeof r.id === 'string' && typeof r.jobId === 'string' && isMonthKey(r.periodMonth)
+  && isAmount(r.hours) && isAmount(r.rate));
+
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   // Expect the core domain keys the client always persists.
@@ -108,6 +114,11 @@ function isValidFinancePayload(body) {
       || typeof e.rollover === 'boolean') &&
     Array.isArray(body.dailyTransactions) && body.dailyTransactions.every(isTransaction) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
+    // Optional; older blobs don't carry it.
+    (body.billedHours === undefined || isBilledHours(body.billedHours)) &&
+    // Optional per job: the client's hourly rate and the commission percent.
+    (!Array.isArray(body.jobs) || body.jobs.every((j) => !isPlainObject(j)
+      || ['billingRate', 'commissionPct'].every((k) => j[k] === undefined || typeof j[k] === 'number'))) &&
     (body.reminders === undefined || isReminders(body.reminders)) &&
     (body.companies === undefined || isCompanies(body.companies)) &&
     // Optional; older blobs don't carry it. Field path → month the user set it.

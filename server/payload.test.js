@@ -166,4 +166,16 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload(blob({}, [{ id: 'e', rollover: true }]))).toBe(true);
     expect(isValidFinancePayload(blob({}, [{ id: 'e', rollover: 'yes' }]))).toBe(false);
   });
+
+  it('checks billed hours and a job\'s billing fields', () => {
+    const row = { id: 'b', jobId: 'j', periodMonth: '2026-10', hours: 120, rate: 1200 };
+    const ok = (billedHours, jobs = []) => isValidFinancePayload({ ...blob({}, []), billedHours, jobs });
+    expect(ok(undefined)).toBe(true);
+    expect(ok([row])).toBe(true);
+    for (const bad of ['x', [null], [{ ...row, hours: -1 }], [{ ...row, rate: '1200' }], [{ ...row, hours: null }], [{ ...row, periodMonth: '2026-13' }], [{ ...row, jobId: undefined }]]) {
+      expect(ok(bad)).toBe(false);
+    }
+    expect(ok([], [{ id: 'j', billingRate: 1200, commissionPct: 5 }])).toBe(true);
+    expect(ok([], [{ id: 'j', billingRate: '1200' }])).toBe(false);
+  });
 });

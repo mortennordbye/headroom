@@ -46,11 +46,11 @@
         "yearIndex": 1,
         "yearLabel": 2027,
         "gross": 741600,
-        "net": 568606,
-        "contribution": 142151,
-        "netWorth": 4380270,
-        "financial": 930348,
-        "netWorthReal": 4252689,
+        "net": 568946,
+        "contribution": 142236,
+        "netWorth": 4380355,
+        "financial": 930433,
+        "netWorthReal": 4252771,
         "mortgage": 2452078,
         "homeDebt": 2452078,
         "wealthTax": 1866
@@ -61,9 +61,9 @@
         "gross": 763848,
         "net": 580974,
         "contribution": 145244,
-        "netWorth": 4785877,
-        "financial": 1137729,
-        "netWorthReal": 4511149,
+        "netWorth": 4785968,
+        "financial": 1137820,
+        "netWorthReal": 4511234,
         "mortgage": 2401452,
         "homeDebt": 2401452,
         "wealthTax": 2986
@@ -74,9 +74,9 @@
         "gross": 786763,
         "net": 593701,
         "contribution": 148425,
-        "netWorth": 5214395,
-        "financial": 1361458,
-        "netWorthReal": 4771910,
+        "netWorth": 5214491,
+        "financial": 1361554,
+        "netWorthReal": 4771998,
         "mortgage": 2347971,
         "homeDebt": 2347971,
         "wealthTax": 4338
@@ -107,18 +107,18 @@
       },
       {
         "yearLabel": 2027,
-        "low": 4358118,
-        "high": 4402421
+        "low": 4358203,
+        "high": 4402506
       },
       {
         "yearLabel": 2028,
-        "low": 4734930,
-        "high": 4838154
+        "low": 4735018,
+        "high": 4838248
       },
       {
         "yearLabel": 2029,
-        "low": 5127277,
-        "high": 5306031
+        "low": 5127369,
+        "high": 5306134
       }
     ],
     "scenarioB": {
@@ -142,27 +142,27 @@
         {
           "yearLabel": 2027,
           "gross": 741600,
-          "net": 568606,
-          "netWorth": 4380270,
-          "netWorthReal": 4252689
+          "net": 568946,
+          "netWorth": 4380355,
+          "netWorthReal": 4252771
         },
         {
           "yearLabel": 2028,
           "gross": 763848,
           "net": 580974,
-          "netWorth": 4785877,
-          "netWorthReal": 4511149
+          "netWorth": 4785968,
+          "netWorthReal": 4511234
         },
         {
           "yearLabel": 2029,
           "gross": 786763,
           "net": 593701,
-          "netWorth": 5214395,
-          "netWorthReal": 4771910
+          "netWorth": 5214491,
+          "netWorthReal": 4771998
         }
       ],
-      "finalNetWorthA": 5214395,
-      "finalNetWorthB": 5214395,
+      "finalNetWorthA": 5214491,
+      "finalNetWorthB": 5214491,
       "aMinusB": 0
     },
     "fire": {

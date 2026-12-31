@@ -1,5 +1,5 @@
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
-import { activeJobBreakdown, jobGrossFor } from './salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from './salary';
 import { calcTaxByRegion, type NorwegianTaxBreakdown, type Region } from './norwegianTax';
 import { cardAppliesTo, cardNetForMonth } from './forskuddstrekk';
 import { feriepengerMonthlyNet, holidayPayYear, type FeriepengerConfig } from './feriepenger';
@@ -61,7 +61,7 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   if (totalAnnual === 0) return i.income;
   // The year's holiday pay above salary is income too, taxed with the salary.
   const year = Number(mKey.slice(0, 4));
-  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct) : null;
+  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct, jobExtraPay(i.salaries, i.jobs, i.bonuses, i.overtime)) : null;
   const surplus = hp?.surplus ?? 0;
   // Taxed with the month's own year, so a past month keeps its year's figures.
   const tax = (annual: number) => budgetTax(i, annual, year).netAnnual;
@@ -81,6 +81,25 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = tax(totalAnnual + surplus + extraGross);
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
+}
+
+/** Whether a commission paid in `mKey` counts in that month's budget income. */
+export function commissionInBudget(bonuses: readonly BonusEntry[], mKey: string): boolean {
+  return bonuses.some(b => b.type === 'commission' && b.includeInBudget === true && b.date.startsWith(mKey));
+}
+
+/**
+ * `recurringNetMonthlyIncome` for a view that multiplies the month by 12. A
+ * commission paid that month is left out: next month's is another amount, and a
+ * large one would count twelve times. Its holiday pay the year after stays, as
+ * that is spread over the year. Only for a derived month: a net typed or taken
+ * from a payslip is used as it is, with any commission in it, because the net
+ * alone does not tell what tax was withheld on that part (nor if it is in it).
+ */
+export function projectionNetMonthlyIncome(i: NetIncomeInput, mKey: string): number {
+  if (!commissionInBudget(i.bonuses, mKey)) return recurringNetMonthlyIncome(i, mKey);
+  const bonuses = i.bonuses.map(b => (b.type === 'commission' ? { ...b, includeInBudget: false } : b));
+  return recurringNetMonthlyIncome({ ...i, bonuses }, mKey);
 }
 
 /**
@@ -131,14 +150,20 @@ export function estimatedMonthIncome(
  * year at this month's own pay, with the holiday pay of a full year at that pay.
  * June and December are not a normal month, and a raise or a job start earlier
  * in the year must not pull the year's mean down. Bonuses and overtime are left
- * out. `null` off the card or with no salary: the caller keeps the month's income.
+ * out, but not the holiday pay on what was paid last year (`jobExtraPay`).
+ * `null` off the card or with no salary: the caller keeps the month's income.
  */
 export function cardYearMeanNet(i: NetIncomeInput, mKey: string): number | null {
   if (!cardAppliesTo(i.taxCard, i.region, mKey)) return null;
   const annual = activeJobBreakdown(i.salaries, i.jobs, mKey).reduce((sum, c) => sum + c.gross, 0);
   if (!(annual > 0)) return null;
   const year = mKey.slice(0, 4);
-  const hp = holidayPayYear(Number(year), () => [{ jobId: 'steady', gross: annual, endDate: null }], i.feriepengesatsPct);
+  // Last year's overtime, commission and bonus give holiday pay this year; a job
+  // that ended before the year paid its own then.
+  const extraPay = jobExtraPay(i.salaries, i.jobs, i.bonuses, i.overtime)
+    .filter(c => c.month < `${year}-01` && !(c.endDate && c.endDate < `${year}-01`))
+    .map(c => ({ ...c, jobId: 'steady', endDate: null }));
+  const hp = holidayPayYear(Number(year), () => [{ jobId: 'steady', gross: annual, endDate: null }], i.feriepengesatsPct, extraPay);
   let sum = 0;
   for (let m = 1; m <= 12; m++) {
     const net = cardNetForMonth(i.taxCard, i.region, `${year}-${String(m).padStart(2, '0')}`, annual, 0,

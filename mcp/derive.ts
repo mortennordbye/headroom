@@ -52,7 +52,7 @@ import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepa
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
 import { goalCurrentValue, goalSourceSeries } from '../src/lib/goalProgress';
-import { activeJobBreakdown, jobGrossFor } from '../src/lib/salary';
+import { activeJobBreakdown, jobExtraPay, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { withoutOneOffs } from '../src/lib/segments';
@@ -77,7 +77,7 @@ import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
 import { osloDay, osloWall } from './holdings';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
-import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
+import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
@@ -253,7 +253,7 @@ function cardMonthsFor(blob: ExportPayload, year: number) {
 export function holidayPay(blob: ExportPayload, year: number): HolidayPayYear | null {
   if ((blob.region ?? 'no') !== 'no') return null;
   const sats = blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT;
-  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats);
+  return holidayPayYear(year, jobGrossFor(blob.salaries ?? [], blob.jobs ?? []), sats, jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []));
 }
 
 /** Holiday pay above salary for an income year. Mirrors FinanceContext `holidaySurplusFor`. */
@@ -410,13 +410,14 @@ export function incomeStats(blob: ExportPayload, monthKey: string) {
 /**
  * The income a yearly view (one month's saving × 12) uses: the month's income
  * set by hand, else the card year's mean when the skattekort sets the month,
- * else the month's own net. Mirrors FinanceContext `projectionMonthlySaving`
+ * else the month's own net without a commission paid in it. An income set by
+ * hand or from a payslip keeps any commission in it. Mirrors FinanceContext `projectionMonthlySaving`
  * and `currentPlanMonthlySaving`.
  */
 export function projectionIncome(blob: ExportPayload, monthKey: string): number {
   return budgetIncomes(blob)[monthKey]
     ?? cardYearMeanNet(netIncomeInputOf(blob), monthKey)
-    ?? recurringNetMonthlyIncome(netIncomeInputOf(blob), monthKey);
+    ?? projectionNetMonthlyIncome(netIncomeInputOf(blob), monthKey);
 }
 
 /**
@@ -1427,6 +1428,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       startHolidaySurplus,
       feriepengesatsPct,
       jobsFor: fromSalaries ? jobGrossFor(blob.salaries ?? [], blob.jobs ?? []) : undefined,
+      extraPay: fromSalaries ? jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []) : undefined,
       companies: blob.assets.companies,
       dividends: forecastDividends(sanitizeCompanies(blob.companies), monthKey),
     },
