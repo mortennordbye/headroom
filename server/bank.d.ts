@@ -25,7 +25,10 @@ export interface MappedTransaction {
   // Set client-side too (src/lib/segments.ts); carried forward the same way.
   segment?: 'transfer' | 'oneOff' | 'outlay' | 'notTransfer';
   // On an outlay: refunded month and source (src/lib/outlays.ts); carried forward the same way.
-  outlayRefund?: { month: string; source: 'manual' | 'payslip' };
+  outlayRefund?: {
+    month: string; source: 'manual' | 'payslip'; ref?: string; amount?: number; settled?: string;
+    earlier?: { month: string; source: 'manual' | 'payslip'; ref?: string; amount: number }[];
+  };
   // The user set this row back from outlay; rules never mark it again.
   outlayOptOut?: true;
   // Provisional (not yet booked). Present only when pending import is enabled;

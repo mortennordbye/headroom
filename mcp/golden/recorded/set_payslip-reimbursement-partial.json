@@ -1,0 +1,87 @@
+{
+  "id": "set_payslip-reimbursement-partial",
+  "tool": "set_payslip",
+  "args": {
+    "month": "2026-12",
+    "net": 53000,
+    "reimbursements": [
+      {
+        "ref": "18",
+        "amount": 200
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "payslips",
+      "monthlyIncomes"
+    ],
+    "refunds": {
+      "matched": [],
+      "unmatched": [
+        {
+          "ref": "18",
+          "amount": 200
+        }
+      ],
+      "suggested": [
+        {
+          "ref": "18",
+          "amount": 200,
+          "id": "t6"
+        }
+      ]
+    },
+    "reopened": [],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "monthlyIncomes": {
+      "before": {
+        "2026-05": 61000,
+        "2026-06": 60000
+      },
+      "after": {
+        "2026-05": 61000,
+        "2026-06": 60000,
+        "2026-12": 53000
+      }
+    },
+    "payslips": {
+      "before": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        }
+      },
+      "after": {
+        "2026-06": {
+          "gross": 78000,
+          "net": 52000,
+          "tax": 26000,
+          "base": 78000,
+          "holidayPay": 0
+        },
+        "2026-12": {
+          "gross": 0,
+          "net": 53000,
+          "tax": 0,
+          "base": 0,
+          "reimbursements": [
+            {
+              "ref": "18",
+              "amount": 200
+            }
+          ]
+        }
+      }
+    }
+  },
+  "savedOutside": {}
+}

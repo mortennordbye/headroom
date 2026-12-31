@@ -183,6 +183,23 @@ describe('derive (pure, no server)', () => {
     });
   });
 
+  it('spending: a part refund leaves the rest in openOutlays; a settled rest is spending everywhere', () => {
+    const refund = { month: '2026-06', source: 'manual' as const, amount: 150 };
+    const blobWith = (settled: boolean): ExportPayload => ({
+      ...blob,
+      dailyTransactions: [
+        { id: 'o1', date: '2026-06-24', description: 'Hotell', amount: 400, category: 'travel', kind: 'expense', segment: 'outlay', outlayRefund: settled ? { ...refund, settled: '2026-06' } : refund },
+      ],
+    });
+    const open = derive.spendingAnalysis(blobWith(false), MONTH);
+    expect(open.openOutlays).toMatchObject({ total: 250, rows: [{ id: 'o1', amount: 400, refunded: 150, remaining: 250 }] });
+    expect(open.byCategory).toEqual([]);
+    const settled = derive.spendingAnalysis(blobWith(true), MONTH);
+    expect(settled.openOutlays).toEqual({ total: 0, rows: [] });
+    expect(settled.byCategory).toMatchObject([{ category: 'travel', amount: 250 }]);
+    expect(derive.queryTransactions(blobWith(true), {})).toMatchObject({ totalExpenses: 250, transactions: [{ id: 'o1', amount: 250 }] });
+  });
+
   it('income: a payslip month is reduced by the outlays refunded in it, a typed month is not', () => {
     const refunded = (month: string) => ({
       id: `r-${month}`, date: '2026-04-02', description: 'Lunsj', amount: 1500, kind: 'expense' as const,

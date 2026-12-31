@@ -4,10 +4,11 @@ import {
   applyOutlayRule, clearOutlayRefund, isOpenOutlay, isPayslipIncome, markOutlaysRefunded,
   openOutlays, outlayAdjustedIncomes, outlayRuleApplies, outlayTotal, refundedOutlays, refundedOutlaysByMonth, withSegment,
   clearOutlaySegment, incomeEditValue, outlayBackApplySince, outlayIncomeCut, outlayRefundMonth, outlayRuleTargets,
-  sanitizeOutlayFields, applyPayslipRefunds, matchPayslipRefunds, MAX_COMBO_CANDIDATES, payslipReimbursementTotal,
-  withPayslipIncomes, linkPayslipLine, unlinkedPayslipLines, outlayLinkCandidates, isOutlayRefund,
+  outlayOwnShare, outlayRefunded, outlayRemainder, refundParts, settleOutlays, shareClaim, suggestedPartialRefund, undoLatestRefund,
+  linkableAmount, sanitizeOutlayFields, applyPayslipRefunds, matchPayslipRefunds, MAX_COMBO_CANDIDATES, payslipReimbursementTotal,
+  withPayslipIncomes, withoutOutlays, linkPayslipLine, unlinkedPayslipLines, outlayLinkCandidates, isOutlayRefund,
 } from './outlays';
-import { resolveSegment, withoutOutlays } from './segments';
+import { resolveSegment } from './segments';
 import { excludedTransferIds } from './transferRules';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction =>
@@ -449,13 +450,19 @@ describe('applyPayslipRefunds', () => {
   });
 
   it('leaves manual marks and other months alone', () => {
+    const other = tx({ id: 'o', amount: 300, segment: 'outlay', outlayRefund: { month: '2026-10', source: 'manual' } });
+    expect(applyPayslipRefunds([other], [{ ref: 'X', amount: 300 }], '2026-11', '2026-11-20').txs[0]).toBe(other);
+  });
+
+  it('a manual mark of the month with the same amount is the line, and gets its claim number', () => {
     const rows = [
       tx({ id: 'm', amount: 300, segment: 'outlay', outlayRefund: { month: '2026-11', source: 'manual' } }),
       tx({ id: 'o', amount: 300, segment: 'outlay', outlayRefund: { month: '2026-10', source: 'payslip' } }),
     ];
     const { txs, result } = applyPayslipRefunds(rows, [{ ref: 'X', amount: 300 }], '2026-11', '2026-11-20');
-    expect(txs).toBe(rows);
-    expect(result.unmatched).toHaveLength(1);
+    expect(txs[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', ref: 'X' });
+    expect(txs[1]).toBe(rows[1]);
+    expect(result).toEqual({ matched: [], unmatched: [] });
   });
 });
 
@@ -557,5 +564,281 @@ describe('outlayLinkCandidates', () => {
       tx({ id: 'open', date: '2026-12-01', amount: 50, segment: 'outlay' }),
     ];
     expect(outlayLinkCandidates(rows, opts).map((r) => r.id)).toEqual(['open', 'mine', 'nov', 'edge']);
+  });
+});
+
+describe('partial refunds', () => {
+  const open = (id: string, amount: number, over: Partial<DailyTransaction> = {}) => tx({ id, amount, segment: 'outlay', ...over });
+  const part = (rows: DailyTransaction[], month: string, amount?: number, ref?: string) => markOutlaysRefunded(rows, ['a'], month, 'manual', ref, amount);
+
+  it('a mark without an amount is a full refund', () => {
+    const row = open('a', 812.4, { outlayRefund: { month: '2026-11', source: 'manual' } });
+    expect(isOpenOutlay(row)).toBe(false);
+    expect([outlayRefunded(row), outlayRemainder(row), outlayOwnShare(row)]).toEqual([812.4, 0, 0]);
+  });
+
+  it('keeps the rest open, and only the refunded kroner leave the payslip income', () => {
+    const rows = part([open('a', 1000.3)], '2026-11', 600.1);
+    expect(rows[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', amount: 600.1 });
+    expect(openOutlays(rows)).toHaveLength(1);
+    expect(outlayTotal(rows)).toBe(400.2);
+    expect(withoutOutlays(rows)).toEqual([]);
+    expect(outlayAdjustedIncomes({ '2026-11': 50_000 }, { '2026-11': slip(50_000) }, rows)['2026-11']).toBeCloseTo(49_399.9);
+  });
+
+  it('a later refund counts in its own month and closes the row', () => {
+    const rows = part(part([open('a', 1000)], '2026-11', 600), '2026-12');
+    expect(rows[0].outlayRefund).toEqual({ month: '2026-12', source: 'manual', earlier: [{ month: '2026-11', source: 'manual', amount: 600 }] });
+    expect(isOpenOutlay(rows[0])).toBe(false);
+    expect(refundedOutlaysByMonth(rows)).toEqual({ '2026-11': 600, '2026-12': 400 });
+    expect(refundedOutlays(rows, ['2026-11'])).toHaveLength(1);
+    // One step back: the rest waits again.
+    const back = undoLatestRefund(rows, 'a');
+    expect(back[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', amount: 600 });
+    expect('outlayRefund' in undoLatestRefund(back, 'a')[0]).toBe(false);
+  });
+
+  it('an amount that covers what is open is a full refund, and a broken one does nothing', () => {
+    const rows = [open('a', 1000)];
+    expect(part(rows, '2026-11', 1500)[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual' });
+    for (const bad of [0, -5, NaN, 0.001]) expect(part(rows, '2026-11', bad)).toBe(rows);
+  });
+
+  it('a settled rest is ordinary spending of that amount, and can be opened again', () => {
+    const rows = settleOutlays(part([open('a', 1000, { category: 'travel' }), open('b', 50)], '2026-11', 600), ['a'], '2026-12');
+    expect(rows[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', amount: 600, settled: '2026-12' });
+    expect(openOutlays(rows).map((r) => r.id)).toEqual(['b']);
+    const own = withoutOutlays(rows);
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ id: 'a', amount: 400, category: 'travel' });
+    expect('segment' in own[0]).toBe(false);
+    expect(refundedOutlaysByMonth(rows)).toEqual({ '2026-11': 600 });
+    expect(undoLatestRefund(rows, 'a')[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', amount: 600 });
+  });
+
+  it('settling an outlay with no refund makes it an ordinary row no rule marks again', () => {
+    const [row] = settleOutlays([open('a', 1000)], ['a'], '2026-12');
+    expect(row.segment).toBeUndefined();
+    expect(row.outlayOptOut).toBe(true);
+    expect(withoutOutlays([row])).toEqual([row]);
+  });
+
+  it('settling a closed or ordinary row changes nothing', () => {
+    const rows = [...part([open('a', 1000)], '2026-11'), tx({ id: 'b' })];
+    expect(settleOutlays(rows, ['a', 'b'], '2026-12')).toBe(rows);
+  });
+
+  it('never pays back more than the row, also when its amount was lowered or is broken', () => {
+    const lowered = { ...part([open('a', 1000)], '2026-11', 600)[0], amount: 500 };
+    expect([outlayRefunded(lowered), outlayRemainder(lowered), isOpenOutlay(lowered)]).toEqual([500, 0, false]);
+    const broken = { ...lowered, amount: NaN };
+    expect([outlayRefunded(broken), outlayRemainder(broken), outlayOwnShare(broken)]).toEqual([0, 0, 0]);
+  });
+
+  it('a mark with a broken amount, settled or earlier part is dropped on load', () => {
+    const mark = { month: '2026-11', source: 'manual' as const };
+    for (const bad of [{ amount: 0 }, { amount: NaN }, { amount: '5' }, { settled: 'yes' }, { earlier: {} }, { earlier: [mark] }, { earlier: [{ ...mark, month: 'x', amount: 1 }] }]) {
+      expect(isOutlayRefund({ ...mark, ...bad })).toBe(false);
+    }
+    const fine = part(part([open('a', 1000)], '2026-10', 100), '2026-11', 200);
+    expect(sanitizeOutlayFields(fine)).toBe(fine);
+  });
+
+  it('undo of a rule back-apply leaves a partly refunded row alone', () => {
+    const rows = part([open('a', 1000)], '2026-11', 600);
+    expect(clearOutlaySegment(rows, ['a'])).toBe(rows);
+  });
+});
+
+describe('partial refunds and payslip lines', () => {
+  const open = (id: string, amount: number, over: Partial<DailyTransaction> = {}) => tx({ id, amount, segment: 'outlay', date: '2026-11-10', ...over });
+  const line = (ref: string, amount: number) => ({ ref, amount });
+
+  it('a line smaller than the outlay is not matched on its own, only suggested', () => {
+    const rows = [open('a', 1000)];
+    const { txs, result } = applyPayslipRefunds(rows, [line('1', 600)], '2026-11', '2026-11-20');
+    expect(txs).toBe(rows);
+    expect(result.unmatched).toEqual([line('1', 600)]);
+    expect(suggestedPartialRefund(rows, line('1', 600), '2026-11-20', '2026-11', [line('1', 600)])?.id).toBe('a');
+  });
+
+  it('suggests nothing when it is ambiguous', () => {
+    const l = line('1', 600);
+    expect(suggestedPartialRefund([open('a', 1000), open('b', 700)], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000), tx({ id: 'plain', amount: 600, date: '2026-11-11' })], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000, { date: '2026-11-21' })], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 600)], l, '2026-11-20', '2026-11', [l])).toBeNull();
+    expect(suggestedPartialRefund([open('a', 1000)], line('1', NaN), '2026-11-20', '2026-11', [line('1', NaN)])).toBeNull();
+  });
+
+  it('a linked smaller line refunds a part, survives a re-import, and the rest matches the next slip', () => {
+    const linked = linkPayslipLine([open('a', 1000)], ['a'], '2026-11', '1', 600);
+    expect(linked[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', ref: '1', amount: 600 });
+    expect(unlinkedPayslipLines(linked, [line('1', 600)], '2026-11')).toEqual([]);
+    expect(linkPayslipLine(linked, ['a'], '2026-11', '1', 600)).toBe(linked);
+    expect(applyPayslipRefunds(linked, [line('1', 600)], '2026-11', '2026-11-20').txs).toBe(linked);
+
+    const dec = applyPayslipRefunds(linked, [line('2', 400)], '2026-12', '2026-12-20');
+    expect(dec.result.matched).toEqual([{ ref: '2', amount: 400, ids: ['a'] }]);
+    expect(refundParts(dec.txs[0]).map((p) => [p.month, p.ref, p.amount])).toEqual([['2026-11', '1', 600], ['2026-12', '2', 400]]);
+    expect(applyPayslipRefunds(dec.txs, [line('2', 400)], '2026-12', '2026-12-20').txs).toBe(dec.txs);
+    expect(applyPayslipRefunds(dec.txs, [line('1', 600)], '2026-11', '2026-11-20').txs).toBe(dec.txs);
+    // The December slip loses its line: only that part opens again.
+    const none = applyPayslipRefunds(dec.txs, [], '2026-12', '2026-12-20');
+    expect(none.reopened).toEqual(['a']);
+    expect(none.txs[0].outlayRefund).toEqual(linked[0].outlayRefund);
+    // The November link goes: December keeps its own 400.
+    const unlinked = linkPayslipLine(dec.txs, [], '2026-11', '1');
+    expect(outlayRemainder(unlinked[0])).toBe(600);
+    expect(refundedOutlaysByMonth(unlinked)).toEqual({ '2026-12': 400 });
+  });
+
+  it('linking the same rows again keeps a settled rest', () => {
+    const settled = settleOutlays(linkPayslipLine([open('a', 1000)], ['a'], '2026-11', '1', 600), ['a'], '2026-12');
+    expect(linkPayslipLine(settled, ['a'], '2026-11', '1', 600)).toBe(settled);
+    expect(isOpenOutlay(linkPayslipLine(settled, ['a'], '2026-11', '1', 500)[0])).toBe(true);
+  });
+
+  it('a short claim over more rows pays the largest in part, or is refused when a row gets nothing', () => {
+    expect(shareClaim([100, 700, 200.5], 900.5)).toEqual([100, 600, 200.5]);
+    expect(shareClaim([100, 200], 300)).toEqual([100, 200]);
+    expect(shareClaim([100, 200], 350)).toEqual([100, 200]);
+    expect(shareClaim([100, 200], 100)).toBeNull();
+    const rows = [open('a', 100), open('b', 200)];
+    expect(linkPayslipLine(rows, ['a', 'b'], '2026-11', '1', 100)).toBe(rows);
+    expect(linkPayslipLine(rows, ['a', 'b'], '2026-11', '1', 250).map(outlayRemainder)).toEqual([0, 50]);
+  });
+
+  it('offers a partly refunded outlay with what is open on it', () => {
+    const rows = linkPayslipLine([open('a', 1000)], ['a'], '2026-11', '1', 600);
+    const opts = { month: '2026-12', ref: '2', until: '2026-12-20', transferIds: new Set<string>() };
+    expect(outlayLinkCandidates(rows, opts).map((r) => r.id)).toEqual(['a']);
+    expect(linkableAmount(rows[0], '2026-12', '2')).toBe(400);
+    expect(linkableAmount(rows[0], '2026-11', '1')).toBe(1000);
+  });
+});
+
+describe('a part refund typed by hand and the payslip line it came on', () => {
+  const open = (id: string, amount: number, over: Partial<DailyTransaction> = {}) => tx({ id, amount, segment: 'outlay', date: '2026-11-03', ...over });
+  const hand = (rows: DailyTransaction[], id: string, amount: number) => markOutlaysRefunded(rows, [id], '2026-11', 'manual', undefined, amount);
+  const line = (ref: string, amount: number) => ({ ref, amount });
+  const total = (rows: DailyTransaction[]) => refundedOutlaysByMonth(rows)['2026-11'] ?? 0;
+  const imported = (rows: DailyTransaction[], ...lines: { ref: string; amount: number }[]) => applyPayslipRefunds(rows, lines, '2026-11', '2026-11-20');
+
+  it('an import does not pay the open rest with the line already typed in', () => {
+    const { txs, result } = imported(hand([open('a', 1000)], 'a', 500), line('1', 500));
+    expect(total(txs)).toBe(500);
+    expect(txs[0].outlayRefund).toEqual({ month: '2026-11', source: 'manual', ref: '1', amount: 500 });
+    expect(isOpenOutlay(txs[0])).toBe(true);
+    expect(result).toEqual({ matched: [], unmatched: [] });
+    expect(imported(txs, line('1', 500)).txs).toBe(txs);
+  });
+
+  it('a second line of the same amount still pays the rest', () => {
+    const { txs, result } = imported(hand([open('a', 1000)], 'a', 500), line('1', 500), line('2', 500));
+    expect(total(txs)).toBe(1000);
+    expect(result.matched.map((m) => m.ref)).toEqual(['2']);
+  });
+
+  it('the line is not listed as unlinked', () => {
+    expect(unlinkedPayslipLines(hand([open('a', 1000)], 'a', 300), [line('1', 300), line('2', 80)], '2026-11').map((l) => l.ref)).toEqual(['2']);
+    expect(unlinkedPayslipLines(hand([open('a', 1000)], 'a', 300), [line('1', 300)], '2026-12')).toHaveLength(1);
+  });
+
+  it('two parts that could be the line: nothing is guessed, and the user can say which', () => {
+    const rows = hand(hand([open('a', 1000), open('b', 900), open('c', 500)], 'a', 500), 'b', 500);
+    const { txs, result } = imported(rows, line('1', 500));
+    expect(txs).toBe(rows);
+    expect(result).toEqual({ matched: [], unmatched: [line('1', 500)] });
+    expect(unlinkedPayslipLines(rows, [line('1', 500)], '2026-11')).toHaveLength(1);
+    const two = hand(hand([open('a', 1000)], 'a', 300), 'a', 300);
+    expect(suggestedPartialRefund(two, line('1', 300), '2026-11-20', '2026-11', [line('1', 300)])).toBeNull();
+    // Picking one of them links that part; it does not add 500.
+    const picked = linkPayslipLine(rows, ['b'], '2026-11', '1', 500);
+    expect(total(picked)).toBe(1000);
+    expect(picked[1].outlayRefund?.ref).toBe('1');
+    expect(linkableAmount(rows[1], '2026-11', '1', 500)).toBe(900);
+  });
+
+  it('a row closed by such a part can be picked', () => {
+    const rows = hand(hand([open('a', 500), open('b', 500)], 'a', 500), 'b', 500);
+    const opts = { month: '2026-11', ref: '1', amount: 500, until: '2026-11-20', transferIds: new Set<string>() };
+    expect(outlayLinkCandidates(rows, opts)).toHaveLength(2);
+  });
+
+  it('the line first, then the same amount by hand: both count, and a re-import keeps both', () => {
+    for (const first of [linkPayslipLine([open('a', 1000)], ['a'], '2026-11', '1', 300), imported([open('b', 300), open('a', 1000)], line('1', 300)).txs]) {
+      const rows = hand(first, 'a', 300);
+      expect(total(rows)).toBe(600);
+      expect(imported(rows, line('1', 300)).txs).toBe(rows);
+      expect(unlinkedPayslipLines(rows, [line('1', 300)], '2026-11')).toEqual([]);
+    }
+  });
+
+  it('marking the same claim again replaces it', () => {
+    const once = markOutlaysRefunded([open('a', 1000)], ['a'], '2026-11', 'manual', '1', 300);
+    expect(markOutlaysRefunded(once, ['a'], '2026-11', 'manual', '1', 300)).toBe(once);
+    expect(total(markOutlaysRefunded(once, ['a'], '2026-11', 'manual', '1', 400))).toBe(400);
+  });
+});
+
+describe('a settled rest', () => {
+  const part = tx({ id: 'a', amount: 1000, segment: 'outlay', date: '2026-09-01', outlayRefund: { month: '2026-09', source: 'manual', amount: 600 } });
+
+  it('keeps the month it was settled in, and is listed by it', () => {
+    const rows = settleOutlays([part], ['a'], '2026-12');
+    expect(rows[0].outlayRefund?.settled).toBe('2026-12');
+    expect(refundedOutlays(rows, ['2026-12'])).toEqual([]);
+    expect(refundedOutlays(rows, [], ['2026-12'])).toHaveLength(1);
+    expect(isOutlayRefund({ month: '2026-09', source: 'manual', amount: 600, settled: 'x' })).toBe(false);
+  });
+
+  it('can be paid by a later payslip line the user links', () => {
+    const rows = settleOutlays([part], ['a'], '2026-10');
+    const opts = { month: '2026-12', ref: '9', amount: 400, until: '2026-12-20', transferIds: new Set<string>() };
+    expect(outlayLinkCandidates(rows, opts)).toHaveLength(1);
+    const linked = linkPayslipLine(rows, ['a'], '2026-12', '9', 400);
+    expect(refundedOutlaysByMonth(linked)).toEqual({ '2026-09': 600, '2026-12': 400 });
+    expect(outlayOwnShare(linked[0])).toBe(0);
+  });
+});
+
+describe('money typed in that the slip does not name the same way', () => {
+  const open = (id: string, amount: number) => tx({ id, amount, segment: 'outlay', date: '2026-10-03' });
+  const line = (ref: string, amount: number) => ({ ref, amount });
+  const typed = (month: string, amount: number, ref?: string) => markOutlaysRefunded([open('a', 1000)], ['a'], month, 'manual', ref, amount);
+  const november = (rows: DailyTransaction[], ...lines: { ref: string; amount: number }[]) => applyPayslipRefunds(rows, lines, '2026-11', '2026-11-20');
+
+  it.each([
+    ['in another month', typed('2026-10', 500)],
+    ['with another claim number', typed('2026-11', 500, '1')],
+    ['with the claim number in another month', typed('2026-10', 500, '1-2026')],
+  ])('%s: a line of that amount does not close the outlay', (_name, rows) => {
+    const out = november(rows, line('1-2026', 500));
+    expect(out.txs).toBe(rows);
+    expect(out.result).toEqual({ matched: [], unmatched: [line('1-2026', 500)] });
+    // The user can still say it is one more refund.
+    expect(isOpenOutlay(linkPayslipLine(rows, ['a'], '2026-12', '9', 500)[0])).toBe(false);
+  });
+
+  it('nor as one of several outlays that add up to the line', () => {
+    const rows = [...markOutlaysRefunded([open('a', 700)], ['a'], '2026-10', 'manual', undefined, 500), open('b', 300)];
+    expect(november(rows, line('1', 500)).txs).toBe(rows);
+  });
+
+  it('a line of another amount still pays the rest', () => {
+    expect(november(typed('2026-10', 600), line('1', 400)).result.matched).toHaveLength(1);
+  });
+
+  it('is not suggested again', () => {
+    const suggest = (rows: DailyTransaction[], l: { ref: string; amount: number }, lines = [l]) =>
+      suggestedPartialRefund(rows, l, '2026-11-20', '2026-11', lines)?.id;
+    const split = [line('1', 200), line('2', 300)];
+    for (const l of split) expect(suggest(typed('2026-11', 500), l, split)).toBeUndefined();
+    expect(suggest(typed('2026-10', 300), line('1', 300))).toBeUndefined();
+    expect(suggest(typed('2026-11', 300, '1'), line('1-2026', 300))).toBeUndefined();
+    // Known money does not stand in the way: another amount, or a line of this slip.
+    expect(suggest(typed('2026-10', 300), line('1', 200))).toBe('a');
+    expect(suggest(typed('2026-11', 300, '1'), line('2', 300), [line('1', 300), line('2', 300)])).toBe('a');
   });
 });

@@ -84,7 +84,7 @@ import { diff, type FieldChange } from './util';
 import { birthYearFrom, type RiskProfile, type IncomeStability } from '../src/lib/profile';
 import { clearPaymentUnknown } from '../src/lib/debt';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
-import { osloMonthKey, addMonthsKey, lastPayday } from '../src/lib/date';
+import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import {
   resolveSavingsAmounts, resolveSavingsForMonth, savingsBase, percentOfSavingsBase, draftSavingsRows, savingsForMonth,
 } from '../src/lib/savingsRate';
@@ -96,7 +96,7 @@ import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
 import {
-  applyOutlayRule, applyPayslipRefunds, clearOutlayRefund, markOutlaysRefunded as markRefunded, outlayBackApplySince, outlayRuleTargets,
+  applyOutlayRule, applyPayslipRefunds, claimHandRefunds, clearOutlayRefund, hasClaim, linkableAmount, payslipPayDate, isOpenOutlay, markOutlaysRefunded as markRefunded, outlayRemainder, settleOutlays, suggestedPartialRefund, undoLatestRefund, outlayBackApplySince, outlayRuleTargets,
   type PayslipRefundResult,
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
@@ -929,26 +929,55 @@ export function updateTransaction(
 /**
  * Mark outlays as refunded in `month` (the month the refund counts in), or with
  * `clear` make them open again. Every id must be an outlay of money out; marking
- * one already refunded moves it to the new month. Same helpers as the Budget
- * page's «Utlegg» box (src/lib/outlays.ts).
+ * one with nothing open moves its latest refund to the new month (a settled one
+ * gets the rest refunded). `amount` refunds a part of one outlay. `settle` says
+ * the employer pays no more: after the refund when `amount` is given, else at
+ * once; what is still open becomes ordinary spending. A refund with the same
+ * `ref` and month as one on the row replaces it, and one without `ref` that
+ * equals a line of the month's payslip gets that line's number, so neither
+ * counts twice. Same helpers as the Budget page's «Utlegg» box (src/lib/outlays.ts).
  */
 export function markOutlaysRefunded(
   blob: ExportPayload,
-  args: { ids: string[]; month: string; clear?: boolean },
+  args: { ids: string[]; month: string; amount?: number; ref?: string; settle?: boolean; clear?: boolean; nowKey?: string },
 ): FieldChange[] {
   if (!args.ids.length) throw new Error('ids must not be empty');
+  if (args.clear && (args.amount !== undefined || args.ref !== undefined || args.settle)) throw new Error('clear takes no amount, ref or settle');
+  const ids = [...new Set(args.ids)];
+  const nowKey = args.nowKey ?? osloMonthKey();
+  if (args.amount !== undefined && !(args.amount >= 0.01)) throw new Error('amount must be at least 0.01');
+  if (args.amount !== undefined && ids.length > 1) throw new Error('amount is for one outlay: give one id');
+  const settleOnly = args.settle === true && args.amount === undefined;
+  if (settleOnly && args.ref !== undefined) throw new Error('ref belongs to a refund: give amount too');
   const before = blob.dailyTransactions ?? [];
   const byId = new Map(before.map((t) => [t.id, t]));
-  for (const id of args.ids) {
+  for (const id of ids) {
     const tx = byId.get(id);
     if (!tx) throw new Error(`no transaction with id "${id}"`);
     if (!isOutlay(tx) || tx.kind === 'income') throw new Error(`transaction "${id}" is not an outlay (segment "outlay" on an expense)`);
   }
-  const cleared = clearOutlayRefund(before, args.ids);
-  const after = args.clear ? cleared : markRefunded(cleared, args.ids, args.month, 'manual');
+  const isOpen = (id: string) => isOpenOutlay(byId.get(id)!);
+  let after: DailyTransaction[];
+  if (args.clear) after = clearOutlayRefund(before, ids);
+  else if (settleOnly) {
+    const closed = ids.find((id) => !isOpen(id));
+    if (closed) throw new Error(`outlay "${closed}" has nothing open to settle`);
+    after = settleOutlays(before, ids, nowKey);
+  } else {
+    // A row with nothing open gives up its latest refund, or the one this call replaces.
+    const holds = (id: string) => args.ref !== undefined && hasClaim(byId.get(id)!, args.month, args.ref, args.amount);
+    const reopened = ids.filter((id) => !isOpen(id) && !holds(id)).reduce(undoLatestRefund, before);
+    if (args.amount !== undefined) {
+      const row = reopened.find((t) => t.id === ids[0])!;
+      const open = args.ref === undefined ? outlayRemainder(row) : linkableAmount(row, args.month, args.ref, args.amount);
+      if (args.amount > open) throw new Error(`amount is more than the ${open} kr open on the outlay`);
+    }
+    after = markRefunded(reopened, ids, args.month, 'manual', args.ref, args.amount);
+    after = claimHandRefunds(after, blob.payslips?.[args.month]?.reimbursements ?? [], args.month).txs;
+    if (args.settle) after = settleOutlays(after, ids, nowKey);
+  }
   blob.dailyTransactions = after;
-  const afterById = new Map(after.map((t) => [t.id, t]));
-  return args.ids.flatMap((id) => rowChanges('dailyTransactions', id, byId.get(id)!, afterById.get(id)!));
+  return after.flatMap((tx, i) => (tx === before[i] ? [] : rowChanges('dailyTransactions', tx.id, before[i], tx)));
 }
 
 /**
@@ -2461,12 +2490,13 @@ export function setPayday(blob: ExportPayload, args: { day: number }): FieldChan
  * `reimbursements` (the slip's expense refund lines) are stored on the payslip
  * and matched to open outlays paid on or before the month's payday, which are
  * marked refunded with source 'payslip', as the import does. The payday is the
- * nominal day the app shows (a day past the month's length lands on its last
+ * slip's own pay date when the app's import stored it, else the nominal day the app shows (a day past the month's length lands on its last
  * day; no weekend shift), or the month's end without a payday. Omitted, the
  * lines already stored for the month stay and nothing is matched again; [] or
  * null replaces or removes them. When lines are replaced or removed, the
  * month's earlier payslip matches are opened first. The report lists matched
- * and unmatched lines and the earlier matches opened again.
+ * and unmatched lines, the outlay an unmatched line may pay back in part
+ * (`suggested`, nothing is saved for it) and the earlier matches opened again.
  */
 export function setPayslip(
   blob: ExportPayload,
@@ -2474,7 +2504,7 @@ export function setPayslip(
     month: string; net: number; gross?: number; tax?: number; base?: number; holidayPay?: number;
     reimbursements?: { ref: string; amount: number }[] | null;
   },
-): { changes: FieldChange[]; report: { refunds: PayslipRefundResult | null; reopened: string[] } } {
+): { changes: FieldChange[]; report: { refunds: (PayslipRefundResult & { suggested?: { ref: string; amount: number; id: string }[] }) | null; reopened: string[] } } {
   requireMonth(args.month, 'month');
   const before = blob.payslips?.[args.month] ?? null;
   const lines = args.reimbursements === undefined
@@ -2484,6 +2514,7 @@ export function setPayslip(
     gross: args.gross ?? 0, net: args.net, tax: args.tax ?? 0, base: args.base ?? 0,
     ...(args.holidayPay !== undefined ? { holidayPay: args.holidayPay } : {}),
     ...(lines ? { reimbursements: lines } : {}),
+    ...(before?.payDate ? { payDate: before.payDate } : {}),
   };
   blob.payslips = { ...(blob.payslips ?? {}), [args.month]: payslip };
   const incomeBefore = blob.monthlyIncomes?.[args.month] ?? null;
@@ -2491,9 +2522,7 @@ export function setPayslip(
   const changes = [diff(`payslips.${args.month}`, before, payslip), diff(`monthlyIncomes.${args.month}`, incomeBefore, args.net)];
   if (args.reimbursements === undefined) return { changes, report: { refunds: null, reopened: [] } };
 
-  const [y, m] = args.month.split('-').map(Number);
-  const payday = lastPayday(blob.payday ?? 0, new Date(y, m, 0));
-  const payDate = `${args.month}-${payday ? String(payday.getDate()).padStart(2, '0') : '31'}`;
+  const payDate = payslipPayDate(before, args.month, blob.payday ?? 0);
   const txBefore = blob.dailyTransactions ?? [];
   const { txs, result, reopened } = applyPayslipRefunds(txBefore, lines ?? [], args.month, payDate);
   if (txs !== txBefore) {
@@ -2502,7 +2531,11 @@ export function setPayslip(
       if (tx !== txBefore[i]) changes.push(...rowChanges('dailyTransactions', tx.id, txBefore[i], tx));
     });
   }
-  return { changes, report: { refunds: lines ? result : null, reopened } };
+  const suggested = result.unmatched.flatMap(({ ref, amount }) => {
+    const row = suggestedPartialRefund(txs, { ref, amount }, payDate, args.month, lines ?? []);
+    return row ? [{ ref, amount, id: row.id }] : [];
+  });
+  return { changes, report: { refunds: lines ? { ...result, ...(suggested.length ? { suggested } : {}) } : null, reopened } };
 }
 
 /** Remove one month's payslip, as the Budget page does. The month's income override stays. */

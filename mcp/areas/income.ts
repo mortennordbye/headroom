@@ -232,9 +232,9 @@ export const incomeArea: Area = {
               amount: z.number().positive().describe('Kr paid back on the line.'),
             })).max(100).nullable().optional().describe(
               'Expense refund lines on the payslip (Tripletex «Ansattutlegg nummer …»), all part of net. Stored on the payslip; the budget then takes exactly their total out of the month\'s income. '
-              + 'Each line is matched to open outlays paid on or before the month\'s payday (nominal day, no weekend shift; month end without a payday): one of the same amount, else the smallest set that adds up. Those are marked refunded. '
+              + 'A refund marked by hand that month without ref, of the same amount, is that line (it gets the ref and is in neither list). Each other line is matched to open outlays paid on or before the slip\'s pay date (as the app\'s import stored it, else the nominal payday, no weekend shift; month end without a payday): one of the same amount, else the smallest set that adds up; never the rest of an outlay that has a refund by hand of the line\'s amount under another ref or month (the line stays in unmatched). Those are marked refunded. '
               + 'Leave out to keep the lines already stored for the month (nothing is matched again). [] says the slip has none; null removes the lines so the month falls back to the outlays marked by hand. When lines are replaced or removed, the month\'s earlier payslip matches are opened first. '
-              + 'The result has refunds { matched, unmatched } (null when no lines were given) and reopened (ids of earlier matches open again).',
+              + 'The result has refunds { matched, unmatched, suggested } (null when no lines were given; suggested, when present, names the one open outlay an unmatched line may pay back in part: ask the user, then edit_transactions action mark_refunded with that id, amount, ref and this month) and reopened (ids of earlier matches open again).',
             ),
           },
           call: (input) => runReport((blob) => setPayslip(blob, input)),

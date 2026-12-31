@@ -70,13 +70,6 @@ in git and the CHANGELOG, not here.
 
 ## Budget and savings UI
 
-- **Outlays: no partial refund.** An outlay is open or refunded as a whole. When the employer
-  refuses part of it, the user sets the row back to «Vanlig» (or splits it by hand into two rows).
-  **Why deferred**: v1 of outlays keeps one refunded mark per row. **Unblock**: a refunded amount
-  on the mark (`outlayRefund.amount`), with the open remainder in the box and in
-  `outlayAdjustedIncomes`. A payslip refund line smaller than the outlay it pays back is not
-  matched either; it shows as a line without a match. **Where**: `src/lib/outlays.ts`
-  (`matchPayslipRefunds`), `src/components/OutlayBox.tsx`.
 - **Only Tripletex payslips close outlays.** A Tripletex import reads the «Ansattutlegg» lines
   and marks the matched outlays refunded; the Visma parser reads no refund lines
   (`reimbursements: null`), so those months keep the hand-marked flow. **Why deferred**: no Visma

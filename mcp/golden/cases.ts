@@ -348,6 +348,9 @@ export const CASES: GoldenCase[] = [
   c('mark_outlays_refunded', 'mark_outlays_refunded', { ids: ['t6'] }),
   c('mark_outlays_refunded-month', 'mark_outlays_refunded', { ids: ['t6'], month: '2026-11' }),
   c('mark_outlays_refunded-clear', 'mark_outlays_refunded', { ids: ['t6'], clear: true }, { note: 't6 marked refunded first', calls: [{ tool: 'mark_outlays_refunded', args: { ids: ['t6'] } }] }),
+  c('mark_outlays_refunded-partial', 'mark_outlays_refunded', { ids: ['t6'], amount: 200, month: '2026-11', ref: '17-2026' }),
+  c('mark_outlays_refunded-too-much', 'mark_outlays_refunded', { ids: ['t6'], amount: 451 }),
+  c('mark_outlays_refunded-settle', 'mark_outlays_refunded', { ids: ['t6'], settle: true }, { note: 't6 refunded in part first', calls: [{ tool: 'mark_outlays_refunded', args: { ids: ['t6'], amount: 200 } }] }),
   c('mark_outlays_refunded-not-outlay', 'mark_outlays_refunded', { ids: ['t1'] }),
   c('add_rule-category', 'add_rule', { type: 'category', match: 'KIWI', category: 'groceries' }),
   c('add_rule-label', 'add_rule', { type: 'label', match: 'VIPPS', label: 'Vipps' }),
@@ -451,6 +454,7 @@ export const CASES: GoldenCase[] = [
   // Payslips, tax card, payday
   c('set_payslip', 'set_payslip', { month: '2026-11', net: 53000, gross: 79000, tax: 26000, base: 78000, holidayPay: 0 }),
   c('set_payslip-net-only', 'set_payslip', { month: '2026-06', net: 52500 }),
+  c('set_payslip-reimbursement-partial', 'set_payslip', { month: '2026-12', net: 53000, reimbursements: [{ ref: '18', amount: 200 }] }),
   c('set_payslip-reimbursement', 'set_payslip', { month: '2026-12', net: 53000, reimbursements: [{ ref: '17', amount: 450 }] }),
   c('delete_payslip', 'delete_payslip', { month: '2026-06' }),
   c('delete_payslip-unknown', 'delete_payslip', { month: '2020-01' }),

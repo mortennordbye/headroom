@@ -41,11 +41,6 @@ export function isOutlay(tx: Pick<DailyTransaction, 'segment'>): boolean {
   return tx.segment === 'outlay';
 }
 
-/** The rows without outlays and their refunds: the user's own money flow. */
-export function withoutOutlays<T extends Pick<DailyTransaction, 'segment'>>(txs: T[]): T[] {
-  return txs.some(isOutlay) ? txs.filter((tx) => !isOutlay(tx)) : txs;
-}
-
 /**
  * The segment a row keeps after an edit. A one-off is only for money going out.
  * An 'outlay' means "outlay" on an expense and "refund of an outlay" on income,

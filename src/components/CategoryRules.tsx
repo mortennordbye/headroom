@@ -4,7 +4,7 @@ import { useFinance } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { recategorizeAuto } from '../lib/categorize';
 import { suggestTransferRules, type TransferSignal } from '../lib/transferSuggestions';
-import { withoutOutlays } from '../lib/segments';
+import { withoutOutlays } from '../lib/outlays';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
