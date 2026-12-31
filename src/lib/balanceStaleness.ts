@@ -3,6 +3,7 @@
 // drift from the truth until the user enters them again. The age of a balance
 // is the time since it last changed in the monthly snapshots, or since the user
 // last set or confirmed it (the touched set), whichever is later.
+import { readForeignPensions } from './foreignPension';
 import { isLinkedCard } from './cardBills';
 import type { Assets, BalanceSnapshot, Debt, Pension } from '../context/FinanceContext';
 import { lastChangedMonth } from './snapshots';
@@ -30,6 +31,7 @@ export type BalanceRef =
   | { type: 'asset'; key: 'portfolio' | 'crypto' | 'bsu' | 'bufferAccount' | 'houseValue' | 'houseDebt' }
   | { type: 'savingsAccount'; id: string; name: string }
   | { type: 'pension'; key: 'otpBalance' | 'ipsBalance' | 'pkbBalance' }
+  | { type: 'foreignPension'; id: string; name: string }
   | { type: 'debt'; id: string; name: string };
 
 export interface TrackedBalance {
@@ -91,6 +93,17 @@ export function trackedBalances(
   pensionBal('otpBalance', pension.otpGrowthRate);
   pensionBal('ipsBalance', pension.ipsGrowthRate);
   pensionBal('pkbBalance', pension.otpGrowthRate);
+  for (const f of readForeignPensions(pension.foreignPensions)) {
+    if (f.kind !== 'account') continue;
+    out.push({
+      path: `pension.foreignPensions.${f.id}.amount`,
+      ref: { type: 'foreignPension', id: f.id, name: f.name },
+      kind: 'pension',
+      value: f.amount,
+      growthPct: f.growthRate,
+      read: s => num(s.pension?.foreignPensions?.find(x => x.id === f.id)?.amount),
+    });
+  }
   for (const d of debts) {
     // Worked out from the synced rows, so there is nothing to check by hand.
     if (isLinkedCard(d)) continue;

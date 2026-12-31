@@ -5,6 +5,7 @@
 
 import { folketrygdParamsFor } from './folketrygd';
 import { addMonthsKey } from './date';
+import { foreignAccountsBalance, foreignAccountsTotal, type ForeignPension, type ForeignPensionPerson } from './foreignPension';
 import { activeJobBreakdown, employerKey } from './salary';
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 
@@ -362,9 +363,9 @@ export function otpPotBalance(p: { otpBalance: number; pkbBalance?: number }): n
   return p.otpBalance + (typeof pkb === 'number' && Number.isFinite(pkb) && pkb > 0 ? pkb : 0);
 }
 
-/** All private pension balances today: OTP, PKB and IPS. */
-export function privatePensionBalance(p: { otpBalance: number; ipsBalance: number; pkbBalance?: number }): number {
-  return otpPotBalance(p) + p.ipsBalance;
+/** All private pension balances today: OTP, PKB, IPS and pension accounts abroad. */
+export function privatePensionBalance(p: { otpBalance: number; ipsBalance: number; pkbBalance?: number; foreignPensions?: ForeignPension[] }): number {
+  return otpPotBalance(p) + p.ipsBalance + foreignAccountsBalance(p.foreignPensions);
 }
 
 export interface PensionProjectionParams {
@@ -376,26 +377,36 @@ export interface PensionProjectionParams {
   ipsGrowthRate: number; // percent
   yearsToRetire: number;
   startYear: number;
+  /** Pension accounts abroad and the person who has them. */
+  foreign?: ForeignPensionPerson;
 }
 
 export interface PensionYear {
   year: number;
   otp: number;
   ips: number;
+  /** Only with a pension account abroad. */
+  foreign?: number;
   total: number;
 }
 
 /**
- * Year-by-year OTP + IPS balances from now (year 0 = today's balances) through
+ * Year-by-year OTP + IPS balances, plus accounts abroad, from now (year 0 = today's balances) through
  * retirement, inclusive. Rounded at the output edge; `total` is rounded from the
  * unrounded sum so it always equals what the chart's stacked bars display.
  */
 export function projectPensionWealth(p: PensionProjectionParams): PensionYear[] {
   const out: PensionYear[] = [];
+  const hasForeign = foreignAccountsBalance(p.foreign?.foreignPensions) > 0;
   for (let y = 0; y <= p.yearsToRetire; y++) {
     const otp = pensionFutureValue(p.otpBalance, p.otpAnnualContribution, p.otpGrowthRate, y);
     const ips = pensionFutureValue(p.ipsBalance, p.ipsAnnualContribution, p.ipsGrowthRate, y);
-    out.push({ year: p.startYear + y, otp: Math.round(otp), ips: Math.round(ips), total: Math.round(otp + ips) });
+    const foreign = hasForeign ? foreignAccountsTotal(p.foreign!, p.startYear, y) : 0;
+    out.push({
+      year: p.startYear + y, otp: Math.round(otp), ips: Math.round(ips),
+      ...(hasForeign ? { foreign: Math.round(foreign) } : {}),
+      total: Math.round(otp + ips + foreign),
+    });
   }
   return out;
 }

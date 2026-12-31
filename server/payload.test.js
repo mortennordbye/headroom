@@ -68,6 +68,18 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows })).toBe(true);
   });
 
+  it('accepts pension.foreignPensions as absent or a list of well-formed rows', () => {
+    const row = { id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100, startAge: 67, growthRate: 5, payoutYears: 10, tax: 'pension' };
+    const ok = (foreignPensions) => isValidFinancePayload({ ...blob(), pension: { otpBalance: 0, foreignPensions } });
+    expect(ok(undefined)).toBe(true);
+    expect(ok([])).toBe(true);
+    expect(ok([row, { id: 'i', name: 'P', country: 'UK', kind: 'income', amount: 5, per: 'month', startAge: 68, tax: 'percent', taxPct: 15, currency: 'GBP', foreignAmount: 1 }])).toBe(true);
+    for (const bad of [
+      {}, [null], [{ ...row, id: '' }], [{ ...row, amount: -1 }], [{ ...row, amount: '1' }], [{ ...row, startAge: 200 }], [{ ...row, tax: 'none' }],
+      [{ ...row, kind: 'x' }], [{ ...row, payoutYears: 0 }], [{ ...row, taxPct: 101 }], [{ ...row, inWealthTax: 'yes' }], Array(51).fill(row),
+    ]) expect(ok(bad)).toBe(false);
+  });
+
   it('accepts assets.bufferEarmarks as absent or a list of well-formed rows', () => {
     expect(isValidFinancePayload(blob({ bufferEarmarks: [] }))).toBe(true);
     expect(isValidFinancePayload(blob({ bufferEarmarks: [{ id: 'e', label: 'Ferie', amount: 100, until: '2027-06' }] }))).toBe(true);

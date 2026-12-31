@@ -3,6 +3,7 @@ import { ClipboardCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { useBalanceAges } from '../hooks/useBalanceAges';
 import { growthSuggestion, type BalanceAge, type BalanceRef } from '../lib/balanceStaleness';
+import { withForeignAmount } from '../lib/foreignPension';
 import { parseLocaleNumber } from '../lib/validators';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
@@ -18,7 +19,7 @@ import { intlLocale } from '../i18n/locale';
 // never posts by itself. Hidden when nothing is stale.
 export default function BalanceCheckCard() {
   const {
-    t, lang, formatCurrency, debts, setDebts, updateAsset, updateSavingsAccount, updatePension, markTouched,
+    t, lang, formatCurrency, debts, setDebts, updateAsset, updateSavingsAccount, pension, updatePension, markTouched,
   } = useFinance();
   const bc = t.balanceCheck;
   const ages = useBalanceAges();
@@ -50,6 +51,7 @@ export default function BalanceCheckCard() {
     if (ref.type === 'asset') updateAsset(ref.key, value);
     else if (ref.type === 'savingsAccount') updateSavingsAccount(ref.id, { balance: value });
     else if (ref.type === 'pension') updatePension(ref.key, value);
+    else if (ref.type === 'foreignPension') updatePension('foreignPensions', withForeignAmount(pension.foreignPensions, ref.id, value));
     else setDebts(debts.map(d => (d.id === ref.id ? { ...d, balance: value } : d)));
     markTouched(b.path);
   };

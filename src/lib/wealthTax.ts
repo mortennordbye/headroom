@@ -7,16 +7,18 @@ import { calcWealthTax, taxYearNow, type SpouseWealth, type WealthTaxBreakdown }
 import { myHouseDebt, myHouseValue, ownershipShares } from './ownership';
 
 /** `otherDebt` is the non-mortgage debt; `month` picks the co-owners in force (default: now).
+ *  `foreignPension` is the pension accounts abroad that count (`foreignTaxedWealth`).
  *  Unlisted shares count at their formuesverdi as shares, an ENK at full value (Selskaper). */
 export function wealthTaxFor(
   assets: Assets, otherDebt: number, spouse?: SpouseWealth, year: number = taxYearNow(), month?: string,
+  foreignPension = 0,
 ): WealthTaxBreakdown {
   const co = readCompaniesSummary(assets.companies);
   return calcWealthTax({
     primaryHomeValue: myHouseValue(assets, month),
     primaryHomeShare: ownershipShares(assets, month).own,
     shares: assets.portfolio + co.wealthShares,
-    otherAssets: assets.crypto + sumSavings(assets) + assets.bsu + assets.bufferAccount + co.wealthOther,
+    otherAssets: assets.crypto + sumSavings(assets) + assets.bsu + assets.bufferAccount + co.wealthOther + foreignPension,
     debt: myHouseDebt(assets, month) + otherDebt,
     spouse,
   }, year);

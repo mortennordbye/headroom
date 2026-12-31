@@ -16,7 +16,8 @@
 // tests exercise this module directly.
 import { sanitizeBilledHours } from './billing';
 import { sanitizeBufferEarmarks } from './bufferEarmarks';
-import type { ExportPayload } from '../context/FinanceContext';
+import { readForeignPensions } from './foreignPension';
+import type { ExportPayload, Pension } from '../context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_FORECAST_ASSUMPTIONS } from './forecastProjection';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
@@ -119,6 +120,14 @@ function readBsuTotalDeposited(v: unknown): { bsuTotalDeposited?: number } {
   const n = coerceNumber(v);
   return n !== undefined && n >= 0 ? { bsuTotalDeposited: n } : {};
 }
+
+/** The pension merged over its default. A row of pension from abroad the server would
+ *  refuse (`isForeignPensions` in server/payload.js) is repaired or dropped here. */
+const readPension = (base: Pension): FieldRead<'pension'> => (data) => {
+  const p = mergedWith('pension', base)(data);
+  return p === ABSENT || p.foreignPensions === undefined
+    ? p : { ...p, foreignPensions: readForeignPensions(p.foreignPensions) };
+};
 
 /** The profile with its spouse fields (src/lib/spouse.ts) as the server accepts
  *  them (`isProfile` in server/payload.js), or left out: a bad one from a
@@ -224,7 +233,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       },
     },
     loan: { group: 'reset', demo: 'personal', read: whenTruthy('loan'), default: d.loan },
-    pension: { group: 'reset', demo: 'personal', read: mergedWith('pension', d.pension), default: d.pension },
+    pension: { group: 'reset', demo: 'personal', read: readPension(d.pension), default: d.pension },
     recurringTemplates: { group: 'reset', demo: 'personal', read: whenDefined('recurringTemplates'), default: [] },
     housingMode: { group: 'reset', demo: 'personal', read: whenOneOf('housingMode', ['first_buyer', 'homeowner', 'transitioning']), default: 'first_buyer' },
     homeowner: { group: 'reset', demo: 'personal', read: mergedWith('homeowner', d.homeowner), default: d.homeowner },

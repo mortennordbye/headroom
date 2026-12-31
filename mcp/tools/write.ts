@@ -18,15 +18,15 @@ function guarded<R>(blob: ExportPayload, build: (blob: ExportPayload) => R): R {
   return out;
 }
 
-/** `warn` reads the data after the write: something the user must still do for the change to count. */
-export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: (blob: ExportPayload) => string | undefined) {
+/** `warn` reads the data after the write and the changes: something the user must still do, or should know. */
+export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: (blob: ExportPayload, changes: FieldChange[]) => string | undefined) {
   try {
     let changes: FieldChange[] = [];
     let warning: string | undefined;
     const { rev, unchanged } = await applyMutation(
       (blob) => {
         changes = guarded(blob, build);
-        warning = warn?.(blob);
+        warning = warn?.(blob, changes);
         return blob;
       },
       // The changed fields without row ids (debts[<uuid>].balance → debts.balance):

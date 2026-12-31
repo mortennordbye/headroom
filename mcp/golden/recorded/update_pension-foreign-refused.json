@@ -1,0 +1,20 @@
+{
+  "id": "update_pension-foreign-refused",
+  "tool": "update_pension",
+  "args": {
+    "foreignPensions": [
+      {
+        "name": "State pension",
+        "country": "UK",
+        "kind": "income",
+        "amount": 6000,
+        "startAge": 67,
+        "tax": "pension"
+      }
+    ]
+  },
+  "isError": true,
+  "result": "Error: foreignPensions \"State pension\": an income needs per (month or year)",
+  "saved": {},
+  "savedOutside": {}
+}

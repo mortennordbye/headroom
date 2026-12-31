@@ -34,6 +34,8 @@ export interface AssetProjectionInput {
   ownShare: number;
   /** A spouse taxed together with the user (`spouseWealthOf`). Unset: single. */
   spouse?: SpouseWealth;
+  /** Pension accounts abroad in the wealth tax per year. */
+  foreignWealthByYear?: number[];
   years: number;
 }
 
@@ -58,7 +60,7 @@ export function assetGrowthProjection(i: AssetProjectionInput): AssetProjection 
     houseByYear,
     debtByYear,
     // Wealth tax on the figures of the start month's year.
-    { mortgageByYear, region: i.region, ownShare: i.ownShare, spouse: i.spouse, year: Number(i.monthKey.slice(0, 4)) },
+    { mortgageByYear, region: i.region, ownShare: i.ownShare, spouse: i.spouse, foreignWealthByYear: i.foreignWealthByYear, year: Number(i.monthKey.slice(0, 4)) },
   );
   // A bear/bull band around the total (the Forecast's ±3 pp spread, rerun
   // through this chart's own model per leg).

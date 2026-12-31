@@ -11,7 +11,7 @@ import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColo
 import { dateFnsLocale } from '../../i18n/locale';
 
 /**
- * OTP/IPS/PKB pension balance over recorded months (HISTORY_PLAN §6.5), so "projected
+ * OTP/IPS/PKB (and accounts abroad) pension balance over recorded months (HISTORY_PLAN §6.5), so "projected
  * vs actually grew" is visible next to the projection. Hidden until ≥2 months.
  */
 export default function PensionHistoryChart() {
@@ -23,16 +23,17 @@ export default function PensionHistoryChart() {
   const rows = useMemo(() => pensionSeriesFrom(balanceSnapshots), [balanceSnapshots]);
   const data = useMemo(() => {
     // Gap months (otp/ips/pkb null) break the lines at unrecorded months.
-    const filled = fillMonthGaps<{ month: string; otp: number | null; ips: number | null; pkb: number | null }>(
-      rows, r => r.month, k => ({ month: k, otp: null, ips: null, pkb: null }),
+    const filled = fillMonthGaps<{ month: string; otp: number | null; ips: number | null; pkb: number | null; foreign?: number | null }>(
+      rows, r => r.month, k => ({ month: k, otp: null, ips: null, pkb: null, foreign: null }),
     );
     return filled.map(r => ({ ...r, month: format(parse(r.month, 'yyyy-MM', new Date()), 'MMM yy', { locale: dateLocale }) }));
   }, [rows, dateLocale]);
 
   // Need at least two months with any pension balance to show a trend.
-  if (rows.length < 2 || rows.every(r => r.otp === 0 && r.ips === 0 && r.pkb === 0)) return null;
+  if (rows.length < 2 || rows.every(r => r.otp === 0 && r.ips === 0 && r.pkb === 0 && !r.foreign)) return null;
   // PKB is optional; draw its line only once a month recorded one.
   const hasPkb = rows.some(r => r.pkb > 0);
+  const hasForeign = rows.some(r => (r.foreign ?? 0) > 0);
 
   return (
     <div className={`bg-[var(--bg-card)] rounded-[8px] border border-[var(--border)] p-5 md:p-7`}>
@@ -51,6 +52,7 @@ export default function PensionHistoryChart() {
             <Line isAnimationActive={!reduced} name={c.otpLine} type="monotone" dataKey="otp" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} />
             <Line isAnimationActive={!reduced} name={c.ipsLine} type="monotone" dataKey="ips" stroke={CHART.brass} strokeWidth={2} dot={{ r: 2 }} />
             {hasPkb && <Line isAnimationActive={!reduced} name={c.pkbLine} type="monotone" dataKey="pkb" stroke={CHART.slate} strokeWidth={2} dot={{ r: 2 }} />}
+            {hasForeign && <Line isAnimationActive={!reduced} name={t.foreignPension.short} type="monotone" dataKey="foreign" stroke={CHART.forestLight} strokeWidth={2} dot={{ r: 2 }} />}
           </LineChart>
         </ResponsiveContainer>
       </div>

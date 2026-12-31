@@ -13,7 +13,7 @@ import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import { AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { calcTaxByRegion, calcPensionIncomeTax, ipsMaxDeduction, taxYearNow } from '../lib/norwegianTax';
+import { ipsMaxDeduction, taxYearNow } from '../lib/norwegianTax';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
 import { prepayVsInvestFor } from '../lib/prepayVsInvest';
@@ -25,7 +25,8 @@ import { sumSavings } from '../lib/equity';
 import { myHouseValue, ownershipShares } from '../lib/ownership';
 import { currentMonthKey } from '../lib/date';
 import { latestInflationPct } from '../lib/inflation';
-import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
+import { retirementIncomeInTodaysKroner, retirementIncomeTax } from '../lib/retirementIncome';
+import { foreignAccountsTotal, foreignPayouts } from '../lib/foreignPension';
 import { formatAxisInt } from '../lib/format';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import { budgetTax } from '../lib/netIncome';
@@ -104,6 +105,8 @@ const ForecastPage: React.FC = () => {
           retirementAge: pension.retirementAge,
         })
       : 0;
+    const inflationPct = latestInflationPct(inflation);
+    const foreign = foreignPayouts(pension, currentYear, inflationPct);
     // In today's kroner, as on the Pension page: folketrygd/AFP are at today's G,
     // OTP/IPS payouts are discounted from the retirement year by current CPI.
     const grossPensionAnnual = retirementIncomeInTodaysKroner({
@@ -112,18 +115,17 @@ const ForecastPage: React.FC = () => {
       otpAnnualPayout: otpAtRetire / payoutYears,
       ipsAnnualPayout: ipsAtRetire / payoutYears,
       yearsToRetire,
-      inflationPct: latestInflationPct(inflation),
+      inflationPct,
+      foreign,
     }).gross;
-    const netPensionAnnual = region === 'no'
-      ? calcPensionIncomeTax(grossPensionAnnual, taxYear).netAnnual
-      : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct, 0, 0, 0, taxYear).netAnnual;
+    const netPensionAnnual = retirementIncomeTax(grossPensionAnnual, foreign, region, customTaxRatePct, taxYear).net;
 
     return {
       hasBirthYear,
       yearsToRetire,
       otpAtRetire,
       ipsAtRetire,
-      total: otpAtRetire + ipsAtRetire,
+      total: otpAtRetire + ipsAtRetire + foreignAccountsTotal(pension, currentYear, yearsToRetire),
       otpAnnual,
       ipsAnnual,
       folketrygdAnnual: ft.annual,
@@ -210,7 +212,8 @@ const ForecastPage: React.FC = () => {
     monthKey: today,
     companies: assets.companies,
     dividends: forecastDividends(companies, today),
-  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, extraPay, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies, projectionSavingsSplit, spouseWealth]);
+    foreignPension: pension,
+  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, extraPay, mortgage, region, customTaxRatePct, pension, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies, projectionSavingsSplit, spouseWealth]);
 
   // Forecast series — scenario A always, scenario B only while comparing.
   const projection = useMemo(() => projectForecast(inputs, effA),

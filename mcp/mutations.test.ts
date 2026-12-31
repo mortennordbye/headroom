@@ -1256,6 +1256,15 @@ const cases: {
     },
   },
   {
+    name: 'edit_pension (pension from abroad)',
+    touched: ['pension'],
+    mutate: (b) => updatePension(b, { foreignPensions: [{ name: ' IRA ', country: 'USA', kind: 'account', amount: 100, startAge: 65, growthRate: 5, payoutYears: 10, tax: 'free', inWealthTax: true }] }, JUNE),
+    assertChange: (b, changes) => {
+      expect(b.pension?.foreignPensions).toEqual([{ id: expect.any(String), name: 'IRA', country: 'USA', kind: 'account', amount: 100, startAge: 65, growthRate: 5, payoutYears: 10, tax: 'free', inWealthTax: true }]);
+      expect(changes.map((c) => c.field)).toEqual(['pension.foreignPensions']);
+    },
+  },
+  {
     name: 'edit_pension (auto-post on stamps the month)',
     touched: ['pension'],
     mutate: (b) => updatePension(b, { otpAutoPost: true, ipsAutoPost: true }, JUNE),
@@ -2931,10 +2940,14 @@ describe('balance history mirrors the history manager', () => {
     expect(b.balanceSnapshots?.['2026-06']).toMatchObject({ source: 'manual', assets: { houseValue: 4100000 }, transition: { currentHouseValue: 4100000 } });
   });
 
-  it('with no snapshots at all the month starts from today\'s state', () => {
+  it('with no snapshots at all the month starts from today\'s state, without the companies and the pension from abroad', () => {
     const b = fresh();
     b.balanceSnapshots = {};
+    b.assets.companies = { value: 900000, wealthShares: 0, wealthOther: 0 };
+    b.pension!.foreignPensions = [{ id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100000, startAge: 67, growthRate: 5, payoutYears: 10, tax: 'free' }];
     setHistoryMonth(b, { month: '2026-01' }, NOW);
+    expect(b.balanceSnapshots['2026-01'].assets).not.toHaveProperty('companies');
+    expect(b.balanceSnapshots['2026-01'].pension).not.toHaveProperty('foreignPensions');
     expect(b.balanceSnapshots['2026-01']).toMatchObject({ source: 'manual', v: 2, assets: { portfolio: 500000, houseDebt: 2500000 } });
   });
 
@@ -3118,5 +3131,31 @@ describe('restore defaults takes the "set by you" mark away, as the pages do', (
     const cost = marked(['employerCostConfig.payrollTaxPct', 'billingConfig.utilizationPct']);
     updateEmployerCost(cost, { restoreDefaults: true }, SOLVED);
     expect(cost.touched).toEqual(LEFT);
+  });
+});
+
+describe('edit_pension foreignPensions', () => {
+  const income = { name: 'State pension', country: 'UK', kind: 'income' as const, amount: 5000, per: 'month' as const, startAge: 68, tax: 'pension' as const };
+  it('keeps a row given with its id, deletes one left out, and [] drops the field', () => {
+    const b = fullFixture();
+    updatePension(b, { foreignPensions: [income, { ...income, name: 'Other' }] }, JUNE);
+    const [first] = b.pension!.foreignPensions!;
+    updatePension(b, { foreignPensions: [{ ...first, amount: 6000 }] }, JUNE);
+    expect(b.pension!.foreignPensions).toEqual([{ ...first, amount: 6000 }]);
+    updatePension(b, { foreignPensions: [] }, JUNE);
+    expect(b.pension).not.toHaveProperty('foreignPensions');
+  });
+  it('refuses a row whose fields do not go together, and saves nothing', () => {
+    const b = fullFixture();
+    const before = JSON.stringify(b);
+    const refused = (row: object, msg: RegExp) => expect(() => updatePension(b, { foreignPensions: [{ ...income, ...row }] }, JUNE)).toThrow(msg);
+    refused({ id: 'nope' }, /no row with id/);
+    refused({ per: undefined }, /needs per/);
+    refused({ growthRate: 5 }, /only for kind account/);
+    refused({ kind: 'account', per: undefined }, /needs growthRate and payoutYears/);
+    refused({ tax: 'percent' }, /taxPct/);
+    refused({ taxPct: 10 }, /taxPct/);
+    refused({ country: ' ' }, /name and country/);
+    expect(JSON.stringify(b)).toBe(before);
   });
 });

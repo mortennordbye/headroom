@@ -453,6 +453,17 @@ describe('payloadRegistry — special-case reads preserved', () => {
     expect(state.pension).toEqual({ ...defPension, otpBalance: 500 });
   });
 
+  it('pension.foreignPensions round-trips, a broken row is repaired, and absent stays absent', () => {
+    const rows = [
+      { id: 'a', name: '401(k)', country: 'USA', kind: 'account', amount: 500_000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'free', inWealthTax: true, currency: 'USD', foreignAmount: 48_000 },
+      { id: 'i', name: 'State pension', country: 'UK', kind: 'income', amount: 6_000, per: 'month', startAge: 68, tax: 'percent', taxPct: 15 },
+    ] as Pension['foreignPensions'];
+    expect((roundTrip({ pension: { ...defPension, foreignPensions: rows } }, false).pension as Pension).foreignPensions).toEqual(rows);
+    expect('foreignPensions' in (roundTrip({ pension: defPension }, true).pension as Pension)).toBe(false);
+    const broken = [{ ...rows![0], amount: '1 000', startAge: 200 }] as unknown as Pension['foreignPensions'];
+    expect((roundTrip({ pension: { ...defPension, foreignPensions: broken } }, true).pension as Pension).foreignPensions).toEqual([{ ...rows![0], amount: 1000, startAge: 80 }]);
+  });
+
   it('pension.pkbBalance round-trips, and an older pension without it gets the default', () => {
     expect((roundTrip({ pension: { ...defPension, pkbBalance: 74300 } }, false).pension as Pension).pkbBalance).toBe(74300);
     const { pkbBalance: _omit, ...older } = defPension;

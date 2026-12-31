@@ -92,6 +92,7 @@ import {
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
 import { formatMoney } from '../lib/format';
+import type { ForeignPension } from '../lib/foreignPension';
 import { comparableThroughDay } from '../lib/categoryStats';
 import { IS_DESKTOP } from '../lib/platform';
 import { isServerReplacing, registerSaveSettle, reloadApp, settleSaves as settleSavesBeforeReload } from '../lib/appReload';
@@ -550,6 +551,8 @@ export interface Pension {
   /** Pensjonskapitalbevis (paid-up OTP from earlier jobs) in kr. Grows with the
    *  OTP rate, takes no contributions, and is paid out with the OTP. Absent = 0. */
   pkbBalance?: number;
+  /** Pension earned in another country (src/lib/foreignPension.ts). Absent = none. */
+  foreignPensions?: ForeignPension[];
   ipsAnnualContribution: number;       // kr/year (deduction cap per year: ipsMaxDeduction)
   ipsGrowthRate: number;               // annual return % (default 7%)
   birthYear: number;                   // 0 = unset
@@ -3036,10 +3039,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTouched(prev => pruneTouched(prev, {
       'assets.savingsAccounts': (assets.savingsAccounts ?? []).map(a => a.id),
+      'pension.foreignPensions': (pension.foreignPensions ?? []).map(f => f.id),
       debts: debts.map(d => d.id),
       fixedExpenses: fixedExpenses.map(e => e.id),
     }));
-  }, [assets.savingsAccounts, debts, fixedExpenses]);
+  }, [assets.savingsAccounts, pension.foreignPensions, debts, fixedExpenses]);
 
   // The mortgage balance is stored once, in assets.houseDebt; writing it stamps
   // the month on the homeowner slice. The house value is still held twice

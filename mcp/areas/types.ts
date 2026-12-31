@@ -118,6 +118,8 @@ export interface SingleWriteTool extends ToolBase {
   shape: Shape;
   /** One revision-checked write. */
   build?(blob: ExportPayload, input: Args): FieldChange[];
+  /** With build: a warning in the result, from the changes of the write. */
+  warn?(changes: FieldChange[]): string | undefined;
   /** For a tool that does not write the finance data (a server action). */
   call?(input: Args): Promise<ToolResult>;
   /** The arguments of a working call. */

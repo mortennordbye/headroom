@@ -58,6 +58,7 @@ import { budgetTax } from '../lib/netIncome';
 import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
 import { wealthTaxFor } from '../lib/wealthTax';
+import { foreignTaxedWealth } from '../lib/foreignPension';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
@@ -132,7 +133,7 @@ const SalaryPage: React.FC = () => {
   const reduced = useReducedMotion();
   const isGeneric = region === 'generic';
   // Today's wealth at the figures of the month on screen's year, as the money flow taxes the salary.
-  const wealthTaxAnnual = isGeneric ? 0 : wealthTaxFor(assets, totalDebt, spouseWealth, currentMonth.getFullYear()).tax;
+  const wealthTaxAnnual = isGeneric ? 0 : wealthTaxFor(assets, totalDebt, spouseWealth, currentMonth.getFullYear(), undefined, foreignTaxedWealth(pension.foreignPensions)).tax;
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);

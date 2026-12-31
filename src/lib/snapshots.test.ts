@@ -129,6 +129,13 @@ describe('buildManualSnapshot', () => {
     expect(s.v).toBe(2);
   });
 
+  it('a borrowed base drops pension from abroad; the month\'s own snapshot keeps it', () => {
+    const foreignPensions = [{ id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 1, startAge: 67, growthRate: 5, payoutYears: 10, tax: 'free' }];
+    const withForeign = { ...base, pension: { ...base.pension, foreignPensions } } as BalanceSnapshot;
+    expect(buildManualSnapshot(withForeign, balances, '2026-03').pension.foreignPensions).toEqual(foreignPensions);
+    expect(borrowedSnapshotBase(withForeign).pension).not.toHaveProperty('foreignPensions');
+  });
+
   it('a borrowed base drops the companies summary; the month\'s own snapshot keeps it', () => {
     const withCo = { ...base, assets: { ...base.assets, companies: { value: 2_000_000, wealthShares: 0, wealthOther: 0 } } } as BalanceSnapshot;
     expect(buildManualSnapshot(withCo, balances, '2026-03').assets.companies).toEqual({ value: 2_000_000, wealthShares: 0, wealthOther: 0 });

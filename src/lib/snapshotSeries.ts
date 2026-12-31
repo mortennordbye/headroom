@@ -1,4 +1,5 @@
 import type { BalanceSnapshot } from '../context/FinanceContext';
+import { foreignAccountsBalance } from './foreignPension';
 
 // Per-account savings and pension balance trends over recorded months
 // (HISTORY_PLAN §6.5). Derived from snapshots; nothing stored twice. All values
@@ -41,15 +42,21 @@ export interface PensionSeriesRow {
   otp: number;
   ips: number;
   pkb: number;
+  /** Pension accounts abroad. Only in months that recorded one. */
+  foreign?: number;
 }
 
 export function pensionSeriesFrom(snapshots: Record<string, BalanceSnapshot>): PensionSeriesRow[] {
   return Object.keys(snapshots)
     .sort()
-    .map(m => ({
-      month: m,
-      otp: finite(snapshots[m].pension?.otpBalance),
-      ips: finite(snapshots[m].pension?.ipsBalance),
-      pkb: finite(snapshots[m].pension?.pkbBalance),
-    }));
+    .map(m => {
+      const foreign = foreignAccountsBalance(snapshots[m].pension?.foreignPensions);
+      return {
+        month: m,
+        otp: finite(snapshots[m].pension?.otpBalance),
+        ips: finite(snapshots[m].pension?.ipsBalance),
+        pkb: finite(snapshots[m].pension?.pkbBalance),
+        ...(foreign > 0 ? { foreign } : {}),
+      };
+    });
 }
