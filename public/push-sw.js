@@ -3,7 +3,7 @@
 // { title, body, url, tag } (server/push.js); a tap opens or focuses the app and
 // asks it to open the import (the bell reads `#reminder=<id>`).
 self.addEventListener('push', (event) => {
-  let data = {};
+  let data;
   try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
   const title = typeof data.title === 'string' && data.title ? data.title : 'Headroom';
   event.waitUntil(self.registration.showNotification(title, {
