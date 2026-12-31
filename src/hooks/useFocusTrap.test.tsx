@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // Parents pass a new onClose on each render. That must not move the focus: a
 // dialog under another one would take it back.
-import { it, expect, vi } from 'vitest';
-import { act } from 'react';
-import { createRoot } from 'react-dom/client';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import { useFocusTrap } from './useFocusTrap';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,4 +27,101 @@ it('a render with a new onClose keeps the focus, and Escape calls the new one', 
   expect(before).not.toHaveBeenCalled();
   expect(after).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
+});
+
+describe('the focus after a dialog closes', () => {
+  let root: Root;
+  let host: HTMLElement;
+  const render = (node: ReactNode) => act(() => root.render(node));
+  const get = (id: string) => document.getElementById(id)!;
+
+  beforeEach(() => {
+    host = document.body.appendChild(document.createElement('main'));
+    host.tabIndex = -1;
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  function Auto() {
+    const ref = useFocusTrap<HTMLDivElement>(() => {});
+    return createPortal(<div ref={ref}><button>X</button><input id="auto" autoFocus /></div>, document.body);
+  }
+  const Rows = ({ ids, children }: { ids: string[]; children?: ReactNode }) => (
+    <>
+      <button id="add">Add</button>
+      <ul>{ids.map(id => <li key={id}><button id={id}>{id}</button><button id={`del-${id}`}>x</button></li>)}</ul>
+      {children}
+    </>
+  );
+
+  it('goes back to the opener when a field in the dialog has autoFocus', () => {
+    render(<Rows ids={['a']} />);
+    get('a').focus();
+    render(<Rows ids={['a']}><Auto /></Rows>);
+    expect(document.activeElement).not.toBe(get('a'));
+    render(<Rows ids={['a']} />);
+    expect(document.activeElement).toBe(get('a'));
+  });
+
+  it('goes back to the dialog under it, then to the opener of that one', () => {
+    function Outer({ inner }: { inner: boolean }) {
+      const ref = useFocusTrap<HTMLDivElement>(() => {});
+      return <div ref={ref}><button>X</button><button id="ask">Ask</button>{inner && <Auto />}</div>;
+    }
+    render(<Rows ids={['a']} />);
+    get('a').focus();
+    render(<Rows ids={['a']}><Outer inner={false} /></Rows>);
+    get('ask').focus();
+    render(<Rows ids={['a']}><Outer inner /></Rows>);
+    render(<Rows ids={['a']}><Outer inner={false} /></Rows>);
+    expect(document.activeElement).toBe(get('ask'));
+    // Both closed at once.
+    render(<Rows ids={['a']}><Outer inner /></Rows>);
+    render(<Rows ids={['a']} />);
+    expect(document.activeElement).toBe(get('a'));
+  });
+
+  it.each([
+    ['the next row', ['a', 'b', 'c'], 'b', 'c'],
+    ['the row before, for the last one', ['a', 'b'], 'b', 'a'],
+    ['the control nearest the list, for the only one', ['a'], 'a', 'add'],
+  ])('goes to %s when the row it was opened from is deleted', (_name, ids, gone, focused) => {
+    render(<Rows ids={ids} />);
+    get(`del-${gone}`).focus();
+    render(<Rows ids={ids}><Dialog onClose={() => {}} /></Rows>);
+    render(<Rows ids={ids.filter(id => id !== gone)} />);
+    expect(document.activeElement).toBe(get(focused));
+  });
+
+  it('goes to the page when nothing around the opener is left', () => {
+    render(<div key="old"><button id="a">a</button></div>);
+    get('a').focus();
+    render(<div key="old"><button id="a">a</button><Auto /></div>);
+    render(<p>Other page</p>);
+    expect(document.activeElement).toBe(host);
+  });
+
+  // From the document, the next Tab would start where the dialog was and leave the page.
+  it('goes to the page when nothing had the focus', () => {
+    render(<Rows ids={['a']}><Auto /></Rows>);
+    render(<Rows ids={['a']} />);
+    expect(document.activeElement).toBe(host);
+  });
+
+  it('goes back to the opener of a dialog that is switched on, not mounted', () => {
+    function Sheet({ open }: { open: boolean }) {
+      const ref = useFocusTrap<HTMLDivElement>(() => {}, undefined, open);
+      return open ? <div ref={ref}><button>X</button><input autoFocus /></div> : null;
+    }
+    render(<Rows ids={['a', 'b']}><Sheet open={false} /></Rows>);
+    for (const id of ['a', 'b']) {
+      get(id).focus();
+      render(<Rows ids={['a', 'b']}><Sheet open /></Rows>);
+      render(<Rows ids={['a', 'b']}><Sheet open={false} /></Rows>);
+      expect(document.activeElement).toBe(get(id));
+    }
+  });
 });

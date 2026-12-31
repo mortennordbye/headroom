@@ -164,12 +164,14 @@ describe('the fixed-expenses card', () => {
     expect('fixedExpenses.rent.amount' in latest!.touched).toBe(true);
   });
 
-  it('closes the dialog without a change', () => {
-    click(`${t.edit} — Husleie`, expenses());
+  it('closes the dialog without a change, and gives the focus back to the row', () => {
+    const name = button(`${t.edit} — Husleie`, expenses());
+    act(() => { name.focus(); name.click(); });
     type(input(0), 'Noe annet');
     click(t.cancel, dialog()!);
     expect(dialog()).toBeNull();
     expect(latest!.fixedExpenses).toEqual(EXPENSES);
+    expect(document.activeElement).toBe(name);
   });
 
   it('saves on the live list, not on the one from when the dialog opened', () => {
@@ -324,6 +326,7 @@ describe('the savings card', () => {
   it('deletes only after the confirm, and gives the focus back on cancel', () => {
     const del = button(`${t.delete} — Tur`, savings());
     act(() => { del.focus(); del.click(); });
+    expect(text(dialog()!)).toContain(t.budgetPage.confirmDeleteSaving);
     click(t.cancel, dialog()!);
     expect(latest!.savings).toHaveLength(4);
     expect(document.activeElement).toBe(del);
