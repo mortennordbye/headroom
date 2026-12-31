@@ -83,9 +83,10 @@ export interface BackfilledRow { id: string; fields: BackfillField[] }
 export function backfillRows(existing: MappedTransaction[], incoming: MappedTransaction[], opts?: {
   deletedIds?: string[]; tombstones?: DeletedRowFingerprint[]; prefixes?: string[]; linkedAccounts?: string[]; unanswered?: string[];
   cardAccounts?: Set<string>; cardState?: (txs: MappedTransaction[]) => string;
-}): { rows: MappedTransaction[]; filled: BackfilledRow[]; uncertain: number; cards: number };
+}): { rows: MappedTransaction[]; filled: BackfilledRow[]; uncertain: number; held: string[] };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function linkedCardAccounts(blob: Record<string, any>): Set<string>;
+export function holdForCards(ids: string[], cardAccounts: Set<string>): void;
 export type BackfillState = 'ready' | 'relink' | 'waiting' | 'tooOld';
 export function backfillStatus(txs: MappedTransaction[], cardAccounts: Set<string>): {
   missing: number; banks: { id: string; bank: string | null; state: BackfillState; from: string | null; older: number; retryAt: string | null }[];

@@ -213,6 +213,14 @@ export async function restoreRevision(
   return (await res.json()) as { rev: number; restoredFrom: number };
 }
 
+export interface UndoResult {
+  rev: number;
+  undid: number;
+  keys: string[];
+  /** Ids of transactions the undo left out: deleted since, so they stay deleted. */
+  skipped?: string[];
+}
+
 /**
  * Undo just what one revision changed, keeping everything saved after it. The
  * server refuses (conflict) if a touched value was changed again since.
@@ -220,7 +228,7 @@ export async function restoreRevision(
 export async function undoRevision(
   rev: number,
   retryOnAuth = true,
-): Promise<{ rev: number; undid: number; keys: string[] }> {
+): Promise<UndoResult> {
   const res = await fetch(`${BASE_URL}/api/history/${rev}/undo`, {
     method: 'POST',
     headers: authHeaders({ 'x-headroom-source': 'mcp' }),
@@ -237,7 +245,7 @@ export async function undoRevision(
     );
   }
   if (!res.ok) throw new Error(body.error ?? `undo of revision ${rev} failed (${res.status})`);
-  return body as unknown as { rev: number; undid: number; keys: string[] };
+  return body as unknown as UndoResult;
 }
 
 /**

@@ -1193,7 +1193,7 @@ const prefixReader = (prefixes) => {
  *
  * Returns `rows`, `filled` (each row's id and the fields it got), `uncertain`: how
  * many rows were left alone although the bank sent a row that can be theirs, and
- * `cards`: how many were left alone because of a linked card. Pure.
+ * `held`: the ids of those left alone because of a linked card. Pure.
  */
 function backfillRows(existing, incoming, { deletedIds = [], tombstones = [], prefixes = [], linkedAccounts = [], unanswered = [], cardAccounts = new Set(), cardState = () => '' } = {}) {
   const sent = separateAccountIds(existing, incoming.filter((t) => !t.cancelled), deletedIds, tombstones, linkedAccounts);
@@ -1256,7 +1256,7 @@ function backfillRows(existing, incoming, { deletedIds = [], tombstones = [], pr
   const untypedLoan = (t) => t.accountType === 'LOAN' && !typedLoans.has(t.account);
 
   let uncertain = 0;
-  let cards = 0;
+  const held = [];
   const filled = new Map();
   const rows = existing.map((x) => {
     const missing = isBankRow(x) ? missingFields(x) : [];
@@ -1270,7 +1270,7 @@ function backfillRows(existing, incoming, { deletedIds = [], tombstones = [], pr
     }
     const fields = missing.filter((f) => t[f]);
     if (fields.length === 0) return x;
-    if (cardAccounts.has(t.account) || cardAccounts.has(x.account)) { cards += 1; return x; }
+    if (cardAccounts.has(t.account) || cardAccounts.has(x.account)) { held.push(x.id); return x; }
     filled.set(x.id, fields);
     return { ...x, ...Object.fromEntries(fields.map((f) => [f, t[f]])) };
   });
@@ -1308,10 +1308,13 @@ function backfillRows(existing, incoming, { deletedIds = [], tombstones = [], pr
   if (cardState(out) !== state) {
     add([...filled.keys()]);
     out = withFills(good);
-    cards += filled.size - good.size;
-    for (const id of filled.keys()) if (!good.has(id)) filled.delete(id);
+    for (const id of filled.keys()) {
+      if (good.has(id)) continue;
+      filled.delete(id);
+      held.push(id);
+    }
   }
-  return { rows: out, filled: [...filled].map(([id, fields]) => ({ id, fields })), uncertain, cards };
+  return { rows: out, filled: [...filled].map(([id, fields]) => ({ id, fields })), uncertain, held };
 }
 
 // "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
@@ -1561,6 +1564,7 @@ async function finishLink(code, state) {
   if (idx >= 0) store.connections[idx] = connection;
   else store.connections.push(connection);
   if (store.removed) store.removed = store.removed.filter((c) => c.id !== connection.id);
+  delete store.card_held;
   writeStore(store);
   try {
     fs.unlinkSync(PENDING_PATH);
@@ -1762,8 +1766,10 @@ async function fetchMappedTransactions() {
 
 // After a bank was asked for its older rows it is not asked again for this long: many
 // banks answer only about four requests a day for an account, and the daily sync
-// needs its own. A new link of the bank starts afresh (finishLink drops `backfill`).
+// needs its own. After an error at the bank the wait is short. A new link of the bank
+// starts afresh (finishLink drops `backfill`).
 const BACKFILL_WAIT_MS = 24 * 3600_000;
+const BACKFILL_ERROR_WAIT_MS = 3600_000;
 
 /** The keys of the accounts that are a linked credit card (src/lib/cardBills.ts `cardRows`). */
 function linkedCardAccounts({ debts, accountLabels, dailyTransactions }) {
@@ -1782,19 +1788,33 @@ function linkedCardAccounts({ debts, accountLabels, dailyTransactions }) {
 }
 
 /**
+ * Remember the rows that backfillRows held back because of a linked card: asking the
+ * bank for them again would change nothing. They count again when one of these cards
+ * is no longer linked, or a bank is linked again (finishLink drops `card_held`).
+ */
+function holdForCards(ids, cardAccounts) {
+  if (ids.length === 0) return;
+  const store = readStore();
+  writeStore({ ...store, card_held: { ids: [...new Set([...heldForCards(store, cardAccounts), ...ids])], cards: [...cardAccounts] } });
+}
+const heldForCards = ({ card_held: h }, cardAccounts) => new Set(h && h.cards.every((k) => cardAccounts.has(k)) ? h.ids : []);
+
+/**
  * Which stored bank rows miss their account or its number, and which banks can be
  * asked for them. Returns `missing`, the count of those a linked account can own,
  * and `banks`, one for each connection that can own one:
- *   - state: 'ready'; 'relink' (no valid consent); 'waiting' (asked less than
- *     BACKFILL_WAIT_MS ago, `retryAt` says when it is over); 'tooOld' (all of its
+ *   - state: 'ready'; 'relink' (no valid consent); 'waiting' (asked a
+ *     short time ago, `retryAt` says when it is over); 'tooOld' (all of its
  *     rows are older than what it sent the last time);
  *   - from: the oldest day it sent the last time; older: its rows from before that;
  *   - ask: the accounts to ask, each with the day to ask from.
- * Not missing: rows of a loan, of a linked card (`cardAccounts`), and of an account
- * whose bank gives no number.
+ * Not missing: rows of a loan, of a linked card (`cardAccounts`), rows held back
+ * because of one (holdForCards), and rows of an account whose bank gives no number.
  */
 function backfillPlan(txs, cardAccounts, now = Date.now()) {
-  const { connections } = readStore();
+  const store = readStore();
+  const { connections } = store;
+  const held = heldForCards(store, cardAccounts);
   const prefixOf = prefixReader(connectionPrefixes());
   const accounts = connections.flatMap((c) => (c.accounts || []).map((acc) => ({ c, acc, key: accountKey(c, acc), number: normalizeAccountNumber(ownAccountNumber(acc)) })));
   const linked = new Set(accounts.map((a) => a.key));
@@ -1816,7 +1836,7 @@ function backfillPlan(txs, cardAccounts, now = Date.now()) {
   let missing = 0;
   const work = new Map(connections.map((c) => [c, { rows: 0, older: 0, ask: new Map() }]));
   for (const x of txs) {
-    if (!isBankRow(x) || x.accountType === 'LOAN' || (x.account && (x.accountNumber || settled.has(x.account)))) continue;
+    if (!isBankRow(x) || held.has(x.id) || x.accountType === 'LOAN' || (x.account && (x.accountNumber || settled.has(x.account)))) continue;
     const day = String(x.date).slice(0, 10);
     const owners = /^\d{4}-\d{2}-\d{2}$/.test(day) ? accounts.filter((a) => canOwn(a, x)) : [];
     if (owners.length) missing += 1;
@@ -1830,12 +1850,12 @@ function backfillPlan(txs, cardAccounts, now = Date.now()) {
   }
   const banks = [...work].filter(([, w]) => w.rows > 0).map(([c, w]) => {
     const asked = c.backfill ? Date.parse(c.backfill.askedAt) : NaN;
-    const waiting = asked <= now && now < asked + BACKFILL_WAIT_MS;
+    const waiting = asked <= now && now < Date.parse(c.backfill.retryAt);
     const oldest = Object.values((c.backfill && c.backfill.accounts) || {}).map((a) => a.oldest).filter(Boolean).sort()[0] || null;
     const state = w.older === w.rows ? 'tooOld' : !sessionValid(c) ? 'relink' : waiting ? 'waiting' : 'ready';
     return {
       connection: c, bank: c.aspsp || null, state, from: oldest, older: w.older, ask: w.ask,
-      retryAt: state === 'waiting' ? new Date(asked + BACKFILL_WAIT_MS).toISOString() : null,
+      retryAt: state === 'waiting' ? c.backfill.retryAt : null,
     };
   });
   return { missing, banks };
@@ -1902,7 +1922,9 @@ async function fetchHistory(txs, cardAccounts) {
     // A bank that could not be reached used no request, so it can be tried again at once.
     if (answered) {
       const accounts = { ...((c.backfill && c.backfill.accounts) || {}), ...reached };
-      updateConnection(c.id, c.session_id, { backfill: { askedAt: new Date().toISOString(), accounts } });
+      const askedAt = new Date();
+      const retryAt = new Date(askedAt.getTime() + (status === 'failed' ? BACKFILL_ERROR_WAIT_MS : BACKFILL_WAIT_MS));
+      updateConnection(c.id, c.session_id, { backfill: { askedAt: askedAt.toISOString(), retryAt: retryAt.toISOString(), accounts } });
     }
     if (status !== 'ok' && status !== 'tooOld') unanswered.push(c.idPrefix);
     asked.push({ id: c.id, bank: b.bank, status, from });
@@ -2015,6 +2037,7 @@ module.exports = {
   backfillRows,
   linkedCardAccounts,
   backfillStatus,
+  holdForCards,
   applyOutlayRules,
   dropRelinkFormatTwins,
   dropMixedFormatTwins,

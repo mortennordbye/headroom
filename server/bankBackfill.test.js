@@ -80,7 +80,7 @@ const backfill = async () => {
 /** As a day later: the banks can be asked again. */
 const nextDay = () => {
   const s = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
-  for (const c of s.connections) if (c.backfill) c.backfill.askedAt = new Date(Date.parse(c.backfill.askedAt) - 25 * 3600_000).toISOString();
+  for (const c of s.connections) if (c.backfill) for (const k of ['askedAt', 'retryAt']) c.backfill[k] = new Date(Date.parse(c.backfill[k]) - 25 * 3600_000).toISOString();
   fs.writeFileSync(storeFile(), JSON.stringify(s));
 };
 const olderRows = async () => (await (await realFetch(`${base}/api/bank/status`)).json()).olderRows;
@@ -304,6 +304,16 @@ describe('a bank that does not answer in full', () => {
     expect(r.filled.map((f) => f.id)).toEqual(['eb-aaaa1111-r2', 'eb-2025-1-0']);
   });
 
+  it('waits an hour after an error at the bank, and a day after a refusal for too many requests', async () => {
+    for (const [code, hours] of [[500, 1], [429, 24]]) {
+      link(connection(), other());
+      feeds.daily = code;
+      const r = await backfill();
+      expect((Date.parse(r.banks[0].retryAt) - Date.now()) / 3600_000).toBeCloseTo(hours, 1);
+      expect((await olderRows()).banks[0]).toMatchObject({ state: 'waiting', retryAt: r.banks[0].retryAt });
+    }
+  });
+
   it('stops asking a bank that is rate limited or has no consent, and goes on after another error', async () => {
     for (const [code, status, uids] of [[429, 'rateLimited', ['daily', 'other']], [403, 'relink', ['daily', 'other']], [500, 'failed', ['daily', 'save', 'other']]]) {
       asked = [];
@@ -370,7 +380,12 @@ describe('the undo of a fill', () => {
   const bare = row('eb-aaaa1111-r2', 299, 200, 'B');
   const third = row('eb-aaaa1111-r3', 298, 300, 'C');
   const loan = { uid: 'loan', name: 'Loan', currency: 'NOK', iban: '12345678938', cash_account_type: 'LOAN' };
-  const undo = async (rev) => (await post(`/api/history/${rev}/undo`)).status;
+  let skipped;
+  const undo = async (rev) => {
+    const res = await post(`/api/history/${rev}/undo`);
+    ({ skipped } = await res.json());
+    return res.status;
+  };
   const rowsNow = async () => (await load()).blob.dailyTransactions;
   const change = async (edit, over) => {
     const { blob } = await load();
@@ -398,6 +413,7 @@ describe('the undo of a fill', () => {
     await change((txs) => txs.filter((t) => t.id !== third.id).map((t) => (t.id === bare.id ? { ...t, category: 'travel', categorySource: 'manual' } : t)), { deletedBankIds: [third.id] });
     expect(await undo(rev)).toBe(200);
     expect(await rowsNow()).toEqual([old, { ...bare, category: 'travel', categorySource: 'manual' }]);
+    expect(skipped).toEqual([third.id]);
   });
 
   it('is refused when a filled number was changed since', async () => {
@@ -436,13 +452,29 @@ describe('a linked credit card', () => {
     expect([r.filled, r.cards]).toEqual([[], 2]);
   });
 
+  it('does not ask again for a row that was held back, until the card or the bank is linked again', async () => {
+    const rows = [row('eb-aaaa1111-c1', 100, 900, 'Shop'), recent];
+    feeds = { card: [raw('c1', 100, 900, 'Shop')] };
+    const r = await run(rows);
+    expect([r.filled, r.cards, r.olderRows.missing]).toEqual([[], 1, 0]);
+    nextDay();
+    expect(await olderRows()).toBeUndefined();
+    const { blob } = await load();
+    await save({ ...blob, debts: [] });
+    expect((await olderRows()).missing).toBe(1);
+    await save({ ...blob, debts: [debt] });
+    expect(await olderRows()).toBeUndefined();
+    cardStore(); // as finishLink leaves it
+    expect((await olderRows()).missing).toBe(1);
+  });
+
   it('gets no rows from an older key or without a number', async () => {
     const rows = [row('eb-aaaa1111-c1', 100, 900, 'Shop'), row('eb-aaaa1111-c3', 99, 50, 'Shop', { account: 'aaaa1111:card' }), recent];
     feeds = { card: [raw('c1', 100, 900, 'Shop'), raw('c3', 99, 50, 'Shop', { to: SAVINGS })] };
     const r = await run(rows);
     expect(r.filled).toEqual([]);
-    // A row known to be on the card does not count as missing anything, so only the first is left.
-    expect(r.olderRows.missing).toBe(1);
+    // One was held back, and a row known to be on the card does not count as missing anything.
+    expect(r.olderRows.missing).toBe(0);
   });
 
   it('keeps its balance when the payment to it is on another account, and fills in the rest', async () => {
@@ -488,7 +520,7 @@ describe('a linked credit card', () => {
         prefixes: ['eb-aaaa1111-'], linkedAccounts: ['aaaa1111:card', 'aaaa1111:daily'], cardAccounts: new Set(['aaaa1111:card']), cardState: (txs) => JSON.stringify(state(txs)),
       });
       expect(state(r.rows)).toEqual(state(existing));
-      cards += r.cards;
+      cards += r.held.length;
       filled += r.filled.length;
     }
     expect(cards).toBeGreaterThan(300);

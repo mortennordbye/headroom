@@ -710,6 +710,10 @@ export const CASES: GoldenCase[] = [
     note: 'transport budget set twice, then the first write undone',
     calls: [...oneWrite.calls, { tool: 'set_category_budget', args: { category: 'transport', amount: 1800 } }],
   }),
+  c('undo_change-skipped', 'undo_change', { rev: 2 }, {
+    note: 'two transactions given a category, then one of them deleted',
+    calls: [{ tool: 'set_transactions_category', args: { ids: ['t1', 't2'], category: 'travel' } }, { tool: 'delete_transaction', args: { id: 't1' } }],
+  }),
   c('undo_change-missing', 'undo_change', { rev: 999 }),
   c('restore_revision', 'restore_revision', { rev: 1 }, oneWrite),
   c('restore_revision-missing', 'restore_revision', { rev: 999 }),

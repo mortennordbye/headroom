@@ -881,7 +881,8 @@ app.post('/api/history/:rev/restore', requireAppHeader, (req, res) => {
 // POST /api/history/:rev/undo → revert only what that revision changed, keeping
 // everything saved after it. A three-way merge (server/revert.js): each touched
 // value goes back only if it still equals what that revision wrote; otherwise
-// 409 with the conflicting paths and nothing is written. Recorded as a new
+// 409 with the conflicting paths and nothing is written. `skipped`: the ids of
+// transactions it left out because they were deleted since. Recorded as a new
 // revision, so the undo itself can be undone.
 app.post('/api/history/:rev/undo', requireAppHeader, (req, res) => {
   const row = historyGetStmt.get(Number(req.params.rev));
@@ -913,7 +914,7 @@ app.post('/api/history/:rev/undo', requireAppHeader, (req, res) => {
   }
   const rev = writeBlob('headroom', JSON.stringify(result.blob), current.rev, { source: 'undo', label: `#${row.rev}` });
   res.set('X-Data-Rev', String(rev));
-  res.json({ ok: true, rev, undid: row.rev, keys: change.keys });
+  res.json({ ok: true, rev, undid: row.rev, keys: change.keys, skipped: result.skipped });
 });
 
 // In-app restore from a SQLite backup file (what `make backup` copies out), so
@@ -1601,7 +1602,7 @@ async function runBankBackfillUnlocked() {
   const cardState = cardStateReader(blob);
   const cardAccounts = bank.linkedCardAccounts(blob);
   const loans = Object.fromEntries(Object.entries(history.accountTypes).filter(([, type]) => type === 'LOAN'));
-  const { rows, filled, uncertain, cards } = bank.backfillRows(bank.stampAccountTypes(rowsOf(blob), loans), history.rows, {
+  const { rows, filled, uncertain, held } = bank.backfillRows(bank.stampAccountTypes(rowsOf(blob), loans), history.rows, {
     deletedIds: Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [],
     tombstones: Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [],
     prefixes: bank.connectionPrefixes(),
@@ -1614,10 +1615,11 @@ async function runBankBackfillUnlocked() {
   const rev = filled.length === 0
     ? stored.rev
     : writeBlob('headroom', JSON.stringify({ ...blob, dailyTransactions }), stored.rev, { source: 'bank-sync', label: null });
+  bank.holdForCards(held, cardAccounts);
   const olderRows = bank.backfillStatus(dailyTransactions, cardAccounts);
   const now = new Map(olderRows.banks.map((b) => [b.id, b]));
   const banks = history.asked.map(({ id, ...b }) => ({ ...b, older: now.get(id)?.older ?? 0, retryAt: now.get(id)?.retryAt ?? null }));
-  return { filled, uncertain, cards, banks, olderRows, dailyTransactions, rev, prevRev: stored.rev };
+  return { filled, uncertain, cards: held.length, banks, olderRows, dailyTransactions, rev, prevRev: stored.rev };
 }
 // What the linked cards of a blob say today with other bank rows, as one text to
 // compare, or undefined when no card is linked.
