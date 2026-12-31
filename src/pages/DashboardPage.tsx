@@ -726,7 +726,7 @@ const DashboardPage: React.FC = () => {
                 {formatCurrency(plannedMonthlySaving + planPaydown)}
               </div>
               <div className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
-                {format(currentMonth, 'MMM', { locale: dateLocale })} · {fmtPct(monthSavingsTargetPercent, 0)} {t.dashboardPage.savingsRate}
+                {format(currentMonth, 'MMM', { locale: dateLocale })} · {fmtPct(monthSavingsTargetPercent, 0)} {t.dashboardPage.savingsTarget}
               </div>
             </div>
           </div>
