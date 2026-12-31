@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Globe, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  FOREIGN_PENSION_DEFAULTS, FOREIGN_PENSION_RANGES, MAX_FOREIGN_PENSIONS, foreignAmountPath,
+  FOREIGN_PENSION_DEFAULTS, FOREIGN_PENSION_RANGES, MAX_FOREIGN_PENSIONS, foreignAmountPath, payoutPeriodOver,
   type ForeignPension, type ForeignPensionTax,
 } from '../lib/foreignPension';
 import { parseLocaleNumber } from '../lib/validators';
@@ -28,6 +28,8 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
 
   const row = editing === 'new' ? null : editing;
   const isAccount = (v: Values) => v.kind === 'account';
+  // In Norway an account the user controls is taxed as an investment account, not as pension.
+  const ownAccount = (v: Values) => region === 'no' && isAccount(v) && (v.tax === 'free' || v.inWealthTax === 'true');
   const text = (n: number | undefined) => (n === undefined ? '' : String(n));
   const range = ([min, max]: readonly [number, number]) => `${min}–${max}`;
   const fields: ModalField[] = [
@@ -37,12 +39,15 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
     { key: 'amount', label: f.amount, type: 'number', value: text(row?.amount), hintFor: v => (isAccount(v) ? f.balanceHint : f.incomeHint) },
     { key: 'per', label: f.per, type: 'select', value: row?.per ?? 'month', options: [{ value: 'month', label: f.perMonth }, { value: 'year', label: f.perYear }], showWhen: v => !isAccount(v) },
     { key: 'startAge', label: f.startAge, type: 'number', value: text(row?.startAge ?? FOREIGN_PENSION_DEFAULTS.startAge), hint: range(FOREIGN_PENSION_RANGES.startAge) },
-    { key: 'growthRate', label: f.growthRate, type: 'number', value: text(row?.growthRate ?? FOREIGN_PENSION_DEFAULTS.growthRate), hint: range(FOREIGN_PENSION_RANGES.growthRate), showWhen: isAccount },
+    { key: 'growthRate', label: f.growthRate, type: 'number', value: text(row?.growthRate ?? FOREIGN_PENSION_DEFAULTS.growthRate), hintFor: v => (ownAccount(v) ? `${range(FOREIGN_PENSION_RANGES.growthRate)}. ${f.growthAfterTaxHint}` : range(FOREIGN_PENSION_RANGES.growthRate)), showWhen: isAccount },
     { key: 'payoutYears', label: f.payoutYears, type: 'number', value: text(row?.payoutYears ?? FOREIGN_PENSION_DEFAULTS.payoutYears), hint: range(FOREIGN_PENSION_RANGES.payoutYears), showWhen: isAccount },
     {
       key: 'tax', label: f.tax, type: 'select', value: row?.tax ?? 'pension',
-      options: [{ value: 'pension', label: f.taxPension }, { value: 'free', label: f.taxFree }, { value: 'percent', label: f.taxPercent }],
-      hintFor: v => (isAccount(v) && region === 'no' ? f.taxHintAccount : f.taxHint),
+      optionsFor: v => [{ value: 'pension', label: f.taxPension }, { value: 'free', label: isAccount(v) && region === 'no' ? f.taxFreeAccount : f.taxFree }, { value: 'percent', label: f.taxPercent }],
+      hintFor: v => (region !== 'no' ? f.taxHint
+        : v.tax === 'percent' ? f.taxHintPercent
+          : isAccount(v) ? (v.tax === 'free' ? f.taxHintAccountFree : f.taxHintAccount)
+            : v.tax === 'free' ? f.taxHintFree : f.taxHint),
     },
     { key: 'taxPct', label: f.taxPct, type: 'number', value: text(row?.taxPct), hint: range(FOREIGN_PENSION_RANGES.taxPct), showWhen: v => v.tax === 'percent' },
     ...(region === 'no' ? [{ key: 'inWealthTax', label: f.inWealthTax, type: 'checkbox' as const, value: String(row?.inWealthTax === true), hint: f.inWealthTaxHint, showWhen: isAccount }] : []),
@@ -50,8 +55,20 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
     { key: 'foreignAmount', label: f.foreignAmount, type: 'number', value: text(row?.foreignAmount) },
   ];
 
-  const save = (v: Values) => {
-    const num = (key: string, [min, max]: readonly [number, number] = [0, Infinity], whole = false): number | null => {
+  const save = (dialog: Values, changed: (key: string) => boolean) => {
+    // The list as it is now: another client can have changed it while the dialog was open.
+    const list = pension.foreignPensions ?? [];
+    const live = row && list.find(r => r.id === row.id);
+    // A row deleted meanwhile stays deleted.
+    if (row && !live) { setEditing(null); return; }
+    // A field the user left alone keeps the live value.
+    const v = { ...dialog };
+    for (const key of ['kind', 'name', 'country', 'per', 'tax', 'currency'] as const) {
+      if (live && !changed(key)) v[key] = live[key] ?? (key === 'currency' ? '' : v[key]);
+    }
+    const num = (key: 'amount' | 'startAge' | 'growthRate' | 'payoutYears' | 'taxPct' | 'foreignAmount', [min, max]: readonly [number, number] = [0, Infinity], whole = false): number | null => {
+      const kept = changed(key) ? undefined : live?.[key];
+      if (kept !== undefined) return kept;
       const n = parseLocaleNumber(v[key], lang);
       return Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n)) ? n : null;
     };
@@ -62,7 +79,7 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
     const growthRate = account ? num('growthRate', FOREIGN_PENSION_RANGES.growthRate) : 0;
     const payoutYears = account ? num('payoutYears', FOREIGN_PENSION_RANGES.payoutYears, true) : 0;
     const taxPct = tax === 'percent' ? num('taxPct', FOREIGN_PENSION_RANGES.taxPct) : 0;
-    const foreignAmount = v.foreignAmount.trim() ? num('foreignAmount') : undefined;
+    const foreignAmount = live && !changed('foreignAmount') ? live.foreignAmount : v.foreignAmount.trim() ? num('foreignAmount') : undefined;
     const name = v.name.trim();
     const country = v.country.trim();
     const bad = !name ? f.name : !country ? f.country : amount === null ? f.amount : startAge === null ? f.startAge
@@ -74,17 +91,16 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
     }
     const currency = v.currency.trim();
     // The checkbox is hidden outside Norway: keep what is stored there.
-    const inWealthTax = region === 'no' ? v.inWealthTax === 'true' : row?.inWealthTax === true;
+    const inWealthTax = live && (region !== 'no' || !changed('inWealthTax')) ? live.inWealthTax === true : v.inWealthTax === 'true';
     const next: ForeignPension = {
-      id: row?.id ?? crypto.randomUUID(), name, country, kind: account ? 'account' : 'income', amount, startAge, tax,
+      id: live?.id ?? crypto.randomUUID(), name, country, kind: account ? 'account' : 'income', amount, startAge, tax,
       ...(account ? { growthRate, payoutYears, ...(inWealthTax ? { inWealthTax } : {}) } : { per: v.per === 'year' ? 'year' : 'month' }),
       ...(tax === 'percent' ? { taxPct } : {}),
       ...(currency ? { currency } : {}),
       ...(foreignAmount !== undefined ? { foreignAmount } : {}),
     };
-    const list = pension.foreignPensions ?? [];
-    updatePension('foreignPensions', row ? list.map(r => (r.id === row.id ? next : r)) : [...list, next]);
-    if (account && amount !== row?.amount) markTouched(foreignAmountPath(next.id));
+    updatePension('foreignPensions', live ? list.map(r => (r.id === next.id ? next : r)) : [...list, next]);
+    if (account && amount !== live?.amount) markTouched(foreignAmountPath(next.id));
     setEditing(null);
   };
 
@@ -99,7 +115,7 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
     r.country,
     f.fromAge.replace('{age}', String(r.startAge)),
     r.kind === 'account' ? f.overYears.replace('{years}', String(r.payoutYears)) : f.lifelong,
-    r.tax === 'percent' ? f.taxPctShort.replace('{pct}', number(r.taxPct ?? 0)) : r.tax === 'free' ? f.taxFree : f.taxPension,
+    r.tax === 'percent' ? f.taxPctShort.replace('{pct}', number(r.taxPct ?? 0)) : r.tax === 'free' ? (r.kind === 'account' && region === 'no' ? f.taxFreeAccount : f.taxFree) : f.taxPension,
     ...(r.inWealthTax && region === 'no' ? [f.inWealthTaxShort] : []),
     ...(r.foreignAmount !== undefined || r.currency ? [[r.currency, r.foreignAmount !== undefined ? number(r.foreignAmount) : ''].filter(Boolean).join(' ')] : []),
   ].join(' · ');
@@ -127,6 +143,9 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
                 <div className="min-w-0 flex-1 basis-[220px]">
                   <div className="text-[13px] font-medium [overflow-wrap:anywhere]" style={{ color: 'var(--text-1)' }}>{r.name}</div>
                   <div className="text-[11.5px] mt-0.5 leading-relaxed [overflow-wrap:anywhere]" style={{ color: 'var(--text-3)' }}>{detail(r)}</div>
+                  {!readOnly && payoutPeriodOver(r, pension.birthYear, new Date().getFullYear()) && (
+                    <div className="text-[11.5px] mt-0.5 leading-relaxed" style={{ color: 'var(--warning)' }}>{f.periodOver}</div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <span className="text-[13px] font-mono whitespace-nowrap" style={{ color: 'var(--text-1)' }}>
@@ -142,7 +161,7 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-[11px]" style={{ color: 'var(--text-3)' }}>{f.note}</p>
+          <p className="mt-3 text-[11px]" style={{ color: 'var(--text-3)' }}>{f.note}{region === 'no' && rows.some(r => r.tax !== 'pension' && !(r.kind === 'account' && r.tax === 'free')) ? ` ${f.noteTrygd}` : ''}</p>
         </Card>
       )}
       {editing && (

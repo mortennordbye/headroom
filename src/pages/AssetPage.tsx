@@ -274,10 +274,12 @@ const AssetPage: React.FC = () => {
     openModal({
       title: name,
       fields: [{ key: 'value', label: t.foreignPension.amount, type: 'number', value: currentVal.toString(), hint: t.foreignPension.balanceHint }],
-      onSave: (vals) => {
+      onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (!isNaN(n) && n >= 0) {
-          updatePension('foreignPensions', withForeignAmount(livePension.foreignPensions, id, n));
+        const row = live.pension.foreignPensions?.find(r => r.id === id);
+        // A row deleted meanwhile stays deleted.
+        if (row && !isNaN(n) && n >= 0) {
+          updatePension('foreignPensions', withForeignAmount(live.pension.foreignPensions, id, changed('value') ? n : row.amount));
           markTouched(foreignAmountPath(id));
         }
         closeModal();

@@ -345,7 +345,7 @@ const DashboardPage: React.FC = () => {
   const projection15y = useMemo(() => {
     const debtByYear = calcDebtBalanceByYear(withLinkedPayments(debts, fixedExpenses, savingsAllocations), 15, currentMonthKey());
     const mortgageByYear = calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra);
-    const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare, spouse: spouseWealth, foreignWealthByYear: foreignWealthByYear(pension, taxYear, 15), year: taxYear });
+    const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare, spouse: spouseWealth, foreignWealthByYear: foreignWealthByYear(pension, new Date().getFullYear(), 15), year: taxYear });
     return withTotalBand(run(projectionRates), projectionRates, BAND_DELTA_PP, run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region, taxYear, spouseWealth, pension]);

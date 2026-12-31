@@ -326,7 +326,8 @@ const PensionPage: React.FC = () => {
                 {foreign.map(f => (
                   <LineRow
                     key={f.id}
-                    label={f.status === 'later' ? t.foreignPension.laterRow.replace('{age}', String(f.startAge)).replace('{name}', () => f.name) : f.name}
+                    label={f.status === 'later' ? t.foreignPension.laterRow.replace('{age}', String(f.startAge)).replace('{name}', () => f.name)
+                      : f.status === 'ended' ? t.foreignPension.endedRow.replace('{age}', String(f.endAge)).replace('{name}', () => f.name) : f.name}
                     value={`${formatCurrency(f.annual)}/${t.pensionPage.yrUnit}`}
                     muted={f.status !== 'paid'}
                   />
