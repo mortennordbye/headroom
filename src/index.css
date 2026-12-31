@@ -280,6 +280,8 @@ textarea,
     --text-dim: #666666;
     --rust-light: var(--rust);
     --teal-light: var(--teal);
+    --forest-light: #2D7C5A;  /* 5:1 on white, still lighter than --forest in charts */
+    --chart-6: #666666;
     --border-strong: #999999;
   }
   body {

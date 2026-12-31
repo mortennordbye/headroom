@@ -1648,7 +1648,7 @@ interface SummaryTileProps {
 const SummaryTile: React.FC<SummaryTileProps> = ({ label, value, sub, chip, color }) => (
   <Card padding="none" className="p-4 md:p-5 space-y-1.5">
     <SectionLabel>{label}</SectionLabel>
-    <FitText className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
+    <FitText min={0.55} className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
       {value}
     </FitText>
     {chip && <div>{chip}</div>}
@@ -1914,7 +1914,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
       {refCpi != null && (
         <div className="space-y-1.5">
           <div className="relative h-3.5 rounded-full overflow-hidden border border-[var(--border)]" style={{ background: 'var(--bg-raised)' }}>
-            <div className="absolute inset-y-0 left-0" style={{ width: `${loseW}%`, background: 'color-mix(in srgb, var(--negative) 30%, transparent)' }} />
+            <div className="absolute inset-y-0 left-0" style={{ width: `${loseW}%`, background: 'color-mix(in srgb, var(--rust) 30%, transparent)' }} />
             <div className="absolute inset-y-0" style={{ left: `${loseW}%`, width: `${keepW}%`, background: 'color-mix(in srgb, var(--warning) 28%, transparent)' }} />
             <div className="absolute inset-y-0 right-0" style={{ left: `${loseW + keepW}%`, background: 'color-mix(in srgb, var(--positive) 30%, transparent)' }} />
             {real != null && (

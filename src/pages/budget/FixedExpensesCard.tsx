@@ -43,7 +43,7 @@ function EnvelopeBar({ envelope, formatCurrency, labels }: {
 
   return (
     <div className="mt-2 pl-[15px] space-y-1">
-      <ProgressBar pct={pct} heightClass="h-[3px]" color={color} />
+      <ProgressBar pct={pct} heightClass="h-[3px]" color={envelope.status === 'over' ? 'var(--rust)' : color} />
       <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-2)]">
         <span>{formatCurrency(envelope.actual)} / {formatCurrency(room)}</span>
         <span

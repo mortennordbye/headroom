@@ -157,6 +157,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
       closeLabel={t.cancel}
       preventBackdropClose
       panelClassName="sm:min-w-[420px] sm:max-w-[460px] w-full"
+      error={error}
       footer={
         <div className="flex gap-2.5 pt-4 mt-1">
           <button onClick={onClose} className="flex-1 py-3 rounded-[10px] text-[14px] font-medium text-[var(--text-2)] bg-[var(--bg-elev)] hover:bg-[var(--bg-raised)] transition-colors">{t.cancel}</button>
@@ -355,8 +356,6 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
             </div>
           )}
         </div>
-
-        {error && <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>}
       </div>
     </ModalShell>
   );

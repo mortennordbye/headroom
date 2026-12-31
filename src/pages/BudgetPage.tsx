@@ -380,7 +380,7 @@ const BudgetPage: React.FC = () => {
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-[var(--border)]">
             <div className="flex items-center gap-2">
               <FileUp size={14} className="text-[var(--text-2)]" />
-              <h3 className="text-[13px] font-semibold text-[var(--text-1)]">{t.salary.importPayslip.savedTitle}</h3>
+              <h2 className="text-[13px] font-semibold text-[var(--text-1)]">{t.salary.importPayslip.savedTitle}</h2>
             </div>
             <button
               onClick={() => removePayslipWithUndo(monthKey)}

@@ -23,7 +23,7 @@ export function SummaryTile({
   return (
     <Card padding="md">
       <div className="text-[11px] font-medium uppercase tracking-[0.1em] [overflow-wrap:anywhere]" style={{ color: 'var(--text-2)' }}>{label}</div>
-      <FitText className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums mt-1.5" style={{ color: color ?? 'var(--text-1)' }}>
+      <FitText min={0.55} className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums mt-1.5" style={{ color: color ?? 'var(--text-1)' }}>
         {value}
       </FitText>
       {sub && <div className="text-[11px] font-mono mt-1" style={{ color: subColor ?? 'var(--text-3)' }}>{sub}</div>}

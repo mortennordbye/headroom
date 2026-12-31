@@ -617,7 +617,7 @@ const SummaryTile: React.FC<SummaryTileProps> = ({ label, now, then, thenLabel, 
   return (
     <Card padding="none" className="p-4 md:p-5 space-y-1.5">
       <SectionLabel>{label}</SectionLabel>
-      <FitText className="text-[14px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
+      <FitText min={0.55} className="text-[18px] md:text-[24px] leading-tight font-semibold font-mono tabular-nums" style={{ color: color ?? 'var(--text-1)' }}>
         {then}
       </FitText>
       <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>{thenLabel}</div>

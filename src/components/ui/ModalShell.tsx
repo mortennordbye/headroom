@@ -25,6 +25,8 @@ interface ModalShellProps {
   children: ReactNode;
   /** Optional action row rendered after the body (outside any scrollable child). */
   footer?: ReactNode;
+  /** Why the save was refused. In the footer above the buttons, so it is in view when they are. */
+  error?: ReactNode;
   /** When true, a backdrop click is ignored so a mis-tap can't discard unsaved
    *  edits; Escape / X / the footer buttons still close. */
   preventBackdropClose?: boolean;
@@ -39,7 +41,7 @@ interface ModalShellProps {
  * Escape-to-close, Tab trapping and focus restore from `useFocusTrap`.
  */
 export function ModalShell({
-  title, onClose, closeLabel, icon, panelClassName, describedBy, initialFocus, children, footer,
+  title, onClose, closeLabel, icon, panelClassName, describedBy, initialFocus, children, footer, error,
   preventBackdropClose, holdsMonthWork = true,
 }: ModalShellProps) {
   const dialogRef = useFocusTrap<HTMLDivElement>(onClose, initialFocus);
@@ -63,7 +65,7 @@ export function ModalShell({
   // EditModal form) stays reachable top to bottom instead of being clipped by a
   // fixed, vertically centred flex box. Short panels still sit centred.
   const content = (
-    <div role="presentation" className="fixed inset-0 bg-black/60 z-50 overflow-y-auto overscroll-contain" onClick={onBackdrop}>
+    <div role="presentation" className="fixed inset-0 bg-black/60 z-50 overflow-y-auto overscroll-contain max-sm:scroll-pt-8 max-sm:scroll-pb-[calc(8rem+env(safe-area-inset-bottom))]" onClick={onBackdrop}>
       <div role="presentation" className="flex min-h-full items-end sm:items-center justify-center sm:p-4" onClick={onBackdrop}>
         <div
           ref={dialogRef}
@@ -89,9 +91,11 @@ export function ModalShell({
             )}
           </div>
           {children}
-          {/* On the phone the panel is often taller than the screen: the buttons stay in view. */}
+          {/* On the phone the panel is often taller than the screen: the buttons stay in view.
+              The overlay's scroll padding keeps a focused field above them. */}
           {footer && (
-            <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:-mb-6 max-sm:px-6 max-sm:pt-1 max-sm:pb-6 max-sm:bg-[var(--bg-card)]">
+            <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:-mb-6 max-sm:px-6 max-sm:pt-1 max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-sm:bg-[var(--bg-card)]">
+              {error && <p role="alert" className="pt-2 text-[12px] font-medium text-[var(--negative)]">{error}</p>}
               {footer}
             </div>
           )}

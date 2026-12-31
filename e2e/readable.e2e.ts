@@ -49,3 +49,20 @@ test('the page says which language it is in, and the forecast sliders have names
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await putBlob(request, seedBlob());
 });
+
+test('an amount above 1 million is not cut on a tile at 320 px', async ({ page, request }) => {
+  const blob = seedBlob();
+  for (const salary of blob.salaries as { grossAnnual: number }[]) salary.grossAnnual = 1_234_567;
+  await putBlob(request, blob);
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const route of ['/salary', '/employer-cost', '/forecast']) {
+    await page.goto(route);
+    // The tiles shrink an amount to one line (FitText); one that still does not fit is clipped.
+    const amounts = page.getByRole('main').locator('span.overflow-hidden.md\\:text-\\[24px\\] > span');
+    await expect(amounts.filter({ hasText: /\d\s\d{3}\s\d{3}/ }).first()).toBeVisible();
+    expect(await amounts.evaluateAll((els) => els
+      .filter((e) => e.getBoundingClientRect().width > e.parentElement!.clientWidth + 0.5)
+      .map((e) => e.textContent)), route).toEqual([]);
+  }
+  await putBlob(request, seedBlob());
+});

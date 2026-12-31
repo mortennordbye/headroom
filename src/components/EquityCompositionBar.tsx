@@ -25,8 +25,8 @@ export function EquityCompositionBar(props: EquityCompositionBarProps = {}) {
   const pct = (v: number) => `${Math.max(0, (v / total) * 100)}%`;
   const segments = [
     { key: 'eq', label: t.dashboardPage.compNetEquity, value: netWorth, color: 'var(--accent)' },
-    ...(studentDebt > 0 ? [{ key: 'stud', label: t.dashboardPage.compStudentDebt, value: studentDebt, color: 'var(--text-3)' }] : []),
-    ...(otherDebt > 0 ? [{ key: 'oth', label: t.dashboardPage.compOtherDebt, value: otherDebt, color: 'var(--negative)' }] : []),
+    ...(studentDebt > 0 ? [{ key: 'stud', label: t.dashboardPage.compStudentDebt, value: studentDebt, color: 'var(--chart-6)' }] : []),
+    ...(otherDebt > 0 ? [{ key: 'oth', label: t.dashboardPage.compOtherDebt, value: otherDebt, color: 'var(--rust)' }] : []),
   ];
 
   return (
