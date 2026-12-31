@@ -19,6 +19,16 @@ describe('dedupeBankTransactions', () => {
     expect(out[0].account).toBe('dddd4444:acc');
   });
 
+  it('keeps a legacy row when another bank only reuses its reference', () => {
+    const rows = [
+      tx({ id: 'eb-2026-06-28-0', amount: 500, account: 'legacy:a', category: 'housing', categorySource: 'manual' }),
+      tx({ id: 'eb-dddd4444-2026-06-28-0', amount: 77.3, account: 'dddd4444:b' }),
+      tx({ id: 'eb-2026-06-29-0', amount: 90, kind: 'income', account: 'legacy:a' }),
+      tx({ id: 'eb-dddd4444-2026-06-29-0', amount: 90, account: 'dddd4444:b' }),
+    ];
+    expect(dedupeBankTransactions(rows)).toEqual(rows);
+  });
+
   it('NEVER merges two different prefixed connections that reuse an entry_reference', () => {
     const out = dedupeBankTransactions([
       tx({ id: 'eb-aaaa1111-ref-1', account: 'aaaa1111:a' }),

@@ -11,6 +11,8 @@ import type { TransactionSegment } from './segments';
 // entry_reference exists — but never merge two different prefixed connections,
 // since separate banks may reuse an entry_reference (the prefix is what keeps
 // those distinct). Manual (non-eb) rows are untouched.
+// The two rows must also agree on amount and direction: another bank can
+// reuse the reference for a payment of its own.
 //
 // TWIN: `dropStaleBareTwins` in server/bank.js (CJS) is a byte-equivalent copy of
 // this logic, including the regexes below. The server can't import from src/,
@@ -78,12 +80,15 @@ function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransac
   return out;
 }
 
+const twinKey = (ref: string | null, t: DailyTransaction) =>
+  (ref == null ? null : JSON.stringify([ref, t.kind || 'expense', Math.round(t.amount * 100)]));
+
 // Idempotent: with no legacy twins it returns the list unchanged.
 export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefixes: string[] = []): DailyTransaction[] {
   const known = knownPrefixes(txs, connectionPrefixes);
   const prefixedRefs = new Set<string>();
   for (const t of txs) {
-    const r = prefixedRef(t.id, known);
+    const r = twinKey(prefixedRef(t.id, known), t);
     if (r) prefixedRefs.add(r);
   }
   // A manual category or segment on a dropped bare twin is rescued onto its prefixed
@@ -92,7 +97,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
   const segmentRescue = new Map<string, SegmentMark>();
   const out: DailyTransaction[] = [];
   for (const t of txs) {
-    const br = bareRef(t.id, known);
+    const br = twinKey(bareRef(t.id, known), t);
     if (br && prefixedRefs.has(br)) {
       if (t.categorySource === 'manual' && t.category != null) {
         rescue.set(br, { category: t.category, categorySource: t.categorySource });
@@ -104,7 +109,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
   }
   if (rescue.size === 0 && segmentRescue.size === 0) return out;
   return out.map((t) => {
-    const r = prefixedRef(t.id, known);
+    const r = twinKey(prefixedRef(t.id, known), t);
     const resc = r ? rescue.get(r) : undefined;
     const seg = r ? segmentRescue.get(r) : undefined;
     let row = resc && t.categorySource !== 'manual' ? { ...t, ...resc } : t;

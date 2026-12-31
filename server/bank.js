@@ -492,6 +492,9 @@ function mapEBTransactions(txs, opts = {}) {
 // with a prefixed twin is removed. A manual category on the dropped row is
 // rescued onto its survivor.
 //
+// The two rows must also agree on amount and direction: another bank can
+// reuse the reference for a payment of its own.
+//
 // TWIN: `dedupeBankTransactions` in src/lib/bankDedup.ts (TS/ESM) is a
 // byte-equivalent copy of this logic, including the regexes below. This CJS
 // server can't import from src/, so the two are hand-maintained and MUST stay
@@ -546,16 +549,17 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     const m = typeof id === 'string' ? BARE.exec(id) : null;
     return m && prefixedRef(id) == null ? m[1] : null;
   };
+  const twinKey = (ref, t) => (ref == null ? null : JSON.stringify([ref, t.kind || 'expense', Math.round(t.amount * 100)]));
   const prefixedRefs = new Set();
   for (const t of txs) {
-    const r = prefixedRef(t.id);
+    const r = twinKey(prefixedRef(t.id), t);
     if (r) prefixedRefs.add(r);
   }
   const rescue = new Map();
   const segmentRescue = new Map();
   const out = [];
   for (const t of txs) {
-    const br = bareRef(t.id);
+    const br = twinKey(bareRef(t.id), t);
     if (br && prefixedRefs.has(br)) {
       if (t.categorySource === 'manual' && t.category != null) rescue.set(br, { category: t.category, categorySource: t.categorySource });
       if (t.segment || t.outlayOptOut) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
@@ -565,7 +569,7 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
   }
   if (rescue.size === 0 && segmentRescue.size === 0) return out;
   return out.map((t) => {
-    const r = prefixedRef(t.id);
+    const r = twinKey(prefixedRef(t.id), t);
     const resc = r && rescue.get(r);
     const s = r && segmentRescue.get(r);
     let row = resc && t.categorySource !== 'manual' ? { ...t, ...resc } : t;

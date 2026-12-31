@@ -649,6 +649,16 @@ describe('dropStaleBareTwins', () => {
     expect(out[0].id).toBe('eb-dddd4444-3600000001');
   });
 
+  it('keeps a legacy row when another bank only reuses its reference', () => {
+    const rows = [
+      row({ id: 'eb-2026-06-28-0', amount: 500, account: 'legacy:a', category: 'housing', categorySource: 'manual' }),
+      row({ id: 'eb-dddd4444-2026-06-28-0', amount: 77.3, account: 'dddd4444:b' }),
+      row({ id: 'eb-2026-06-29-0', amount: 90, kind: 'income', account: 'legacy:a' }),
+      row({ id: 'eb-dddd4444-2026-06-29-0', amount: 90, account: 'dddd4444:b' }),
+    ];
+    expect(dropStaleBareTwins(rows)).toEqual(rows);
+  });
+
   it('NEVER merges two different prefixed connections that reuse an entry_reference', () => {
     const out = dropStaleBareTwins([
       row({ id: 'eb-aaaa1111-ref-1', account: 'aaaa1111:a' }),
