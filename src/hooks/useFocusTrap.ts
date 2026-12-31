@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useInsertionEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE = [
   'a[href]',
@@ -9,9 +9,39 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+const focusablesIn = (root: Element) =>
+  Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => el.offsetParent !== null);
+
+/** The elements around `el`, nearest first: at each level the next one, the one
+ *  before, then the parent. Read while `el` is on the page, for when it is gone. */
+function surroundings(el: Element | null): Element[] {
+  const around: Element[] = [];
+  for (let at = el; at && !at.matches('main, body'); at = at.parentElement) {
+    for (const near of [at.nextElementSibling, at.previousElementSibling, at.parentElement]) {
+      if (near && !near.matches('main, body')) around.push(near);
+    }
+  }
+  return around;
+}
+
+/** Focus the opener; when it is gone (a deleted row) or can't take the focus, the
+ *  control nearest to where it was, else the page itself. */
+function restoreFocus(opener: HTMLElement | null, around: Element[]) {
+  opener?.focus?.();
+  if (document.activeElement && document.activeElement !== document.body) return;
+  for (const near of around) {
+    if (!near.isConnected) continue;
+    const control = near.matches(FOCUSABLE) ? near as HTMLElement : focusablesIn(near)[0];
+    control?.focus({ preventScroll: true });
+    if (control && document.activeElement === control) return;
+  }
+  document.querySelector('main')?.focus({ preventScroll: true });
+}
+
 /**
  * Modal accessibility for portal-based dialogs: traps Tab within the container,
- * closes on Escape, moves focus in on mount, and restores it on unmount. Attach
+ * closes on Escape, moves focus in on mount, and restores it on unmount
+ * (see restoreFocus). Attach
  * the returned ref to the dialog element (which should also carry
  * role="dialog" aria-modal="true" and a label).
  *
@@ -31,16 +61,24 @@ export function useFocusTrap<T extends HTMLElement>(
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; });
 
+  // What had the focus before the dialog. An insertion effect, because React
+  // applies `autoFocus` before the effect below runs.
+  const beforeRef = useRef<Element | null>(null);
+  useInsertionEffect(() => {
+    if (active) beforeRef.current = document.activeElement;
+  }, [active]);
+
   useEffect(() => {
     if (!active) return;
     const node = ref.current;
     if (!node) return;
-    const prevActive = document.activeElement as HTMLElement | null;
+    // Outside the dialog it is newer than `beforeRef`: a dialog that this one
+    // replaces has just given its focus back.
+    const current = document.activeElement;
+    const opener = (node.contains(current) ? beforeRef.current : current) as HTMLElement | null;
+    const around = surroundings(opener);
 
-    const focusables = () =>
-      Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        el => el.offsetParent !== null,
-      );
+    const focusables = () => focusablesIn(node);
 
     const target = initialFocus?.current ?? focusables()[0] ?? node;
     if (target === node) node.setAttribute('tabindex', '-1');
@@ -74,7 +112,7 @@ export function useFocusTrap<T extends HTMLElement>(
     node.addEventListener('keydown', onKey);
     return () => {
       node.removeEventListener('keydown', onKey);
-      prevActive?.focus?.();
+      restoreFocus(opener, around);
     };
   }, [initialFocus, active]);
 
