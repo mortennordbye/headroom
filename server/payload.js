@@ -48,11 +48,13 @@ const isBufferEarmarks = (v) => Array.isArray(v) && v.every((e) => isPlainObject
   && typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount >= 0
   && (e.until === undefined || isMonthKey(e.until)));
 
-// Optional on a bank row in another currency: what the bank sent.
+// Optional on a bank row: what the bank sent in another currency, and which
+// pending row it replaced.
 const isTransaction = (t) => !isPlainObject(t) || (
   (t.originalAmount === undefined) === (t.originalCurrency === undefined)
   && (t.originalAmount === undefined || (Number.isFinite(t.originalAmount) && t.originalAmount >= 0))
-  && (t.originalCurrency === undefined || (typeof t.originalCurrency === 'string' && /^[A-Z]{3}$/.test(t.originalCurrency))));
+  && (t.originalCurrency === undefined || (typeof t.originalCurrency === 'string' && /^[A-Z]{3}$/.test(t.originalCurrency)))
+  && (t.replacedPending === undefined || typeof t.replacedPending === 'string'));
 
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;

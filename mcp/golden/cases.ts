@@ -243,7 +243,7 @@ export const CASES: GoldenCase[] = [
   c('query_transactions-all-rows', 'query_transactions', { excludeTransfers: false, kind: 'expense', minAmount: 100, maxAmount: 3000 }),
   c('query_transactions-foreign', 'query_transactions', { text: 'hotel' }, {
     note: 'a bank row in euro, converted to kr by the sync',
-    blob: (b) => { b.dailyTransactions.push({ id: 'eb-a1b2c3d4-9', date: '2026-12-09', description: 'Hotel', amount: 1062.5, originalAmount: 100, originalCurrency: 'EUR', category: 'travel', kind: 'expense', account: BANK_ACCOUNT_KEY }); },
+    blob: (b) => { b.dailyTransactions.push({ id: 'eb-a1b2c3d4-9', date: '2026-12-09', description: 'Hotel', amount: 1062.5, originalAmount: 100, originalCurrency: 'EUR', category: 'travel', kind: 'expense', account: BANK_ACCOUNT_KEY, replacedPending: '' }); },
   }),
   c('query_transactions-rules', 'query_transactions', { view: 'rules' }),
   c('list_transaction_templates', 'list_transaction_templates'),

@@ -53,12 +53,13 @@ function bareRef(id: string, known: Set<string>): string | null {
   return m && prefixedRef(id, known) == null ? m[1] : null;
 }
 
-// A dropped twin's segment, its refunded mark when it is an outlay, and its
-// outlay opt-out (the user set it back from outlay).
+// A dropped twin's segment, its refunded mark when it is an outlay, its outlay
+// opt-out (the user set it back from outlay), and which pending row it replaced.
 interface SegmentMark {
   segment?: TransactionSegment;
   outlayRefund?: DailyTransaction['outlayRefund'];
   outlayOptOut?: true;
+  replacedPending?: string;
 }
 
 // The survivor keeps a segment of its own; it takes the dropped twin's segment
@@ -78,6 +79,7 @@ function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransac
   if (mark.outlayRefund && !out.outlayRefund && out.segment === 'outlay' && mark.segment === 'outlay') {
     out = { ...out, outlayRefund: mark.outlayRefund };
   }
+  if (mark.replacedPending !== undefined && !out.replacedPending) out = { ...out, replacedPending: mark.replacedPending };
   return out;
 }
 
@@ -127,7 +129,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
       if (t.categorySource === 'manual' && t.category != null) {
         rescue.set(twin.id, { category: t.category, categorySource: t.categorySource });
       }
-      if (t.segment || t.outlayOptOut) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
+      if (t.segment || t.outlayOptOut || t.replacedPending !== undefined) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut, replacedPending: t.replacedPending });
       continue; // stale legacy twin — its prefixed row survives
     }
     out.push(t);
@@ -147,27 +149,55 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
 // BOOKED twin arrives, so the two ids for the same transaction don't double-count.
 // Match is conservative (same account, |amount|, direction, within a few days);
 // a manual category or segment on the dropped pending row is rescued onto the survivor.
+//
+// One booked row replaces one pending row, and says which in `replacedPending`, so
+// a later equal payment (the same bus ticket the next day) stays visible:
+//   1. a pending row a booked row already replaced, sent again, goes again;
+//   2. a booked row with no `replacedPending` takes one: with the same text if
+//      there is one, the oldest first. The empty string means that it was stored
+//      with no pending row to replace; rows from before the field have none;
+//   3. a pending row whose equal booked rows are all taken is kept for as long as
+//      its own booking can still come, then dropped. It never booked, or it was a
+//      second copy, and must not count for ever. Its marks go nowhere.
 const PENDING_SUPERSEDE_DAYS = 6;
-export function evictSupersededPending(txs: DailyTransaction[]): DailyTransaction[] {
+export function evictSupersededPending(txs: DailyTransaction[], now = Date.now()): DailyTransaction[] {
   const pendings = txs.filter((t) => t.pending);
   if (pendings.length === 0) return txs;
   const booked = txs.filter((t) => !t.pending);
+  const byDate = (x: DailyTransaction, y: DailyTransaction) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+  const sameText = (p: DailyTransaction, b: DailyTransaction) => p.description === b.description || (!!p.merchant && p.merchant === b.merchant);
+  const taken = new Set<string>(booked.filter((b) => b.replacedPending !== undefined).map((b) => b.id));
   const dropped = new Set<string>();
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
   const segmentRescue = new Map<string, SegmentMark>();
-  for (const p of pendings) {
-    const match = booked.find(
+  const replace = (p: DailyTransaction, b: DailyTransaction) => {
+    taken.add(b.id);
+    dropped.add(p.id);
+    if (p.categorySource === 'manual' && p.category != null) rescue.set(b.id, { category: p.category, categorySource: p.categorySource });
+    segmentRescue.set(b.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut, replacedPending: p.id });
+  };
+  const waiting: [DailyTransaction, DailyTransaction[]][] = [];
+  for (const p of [...pendings].sort(byDate)) {
+    const equal = booked.filter(
       (b) => (b.account || '') === (p.account || '')
         && (b.kind || 'expense') === (p.kind || 'expense')
         && sameMoney(p, b)
         && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS,
-    );
-    if (match) {
-      dropped.add(p.id);
-      if (p.categorySource === 'manual' && p.category != null) rescue.set(match.id, { category: p.category, categorySource: p.categorySource });
-      if (p.segment || p.outlayOptOut) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut });
+    ).sort(byDate);
+    const again = equal.find((b) => b.replacedPending === p.id);
+    if (again) replace(p, again);
+    else if (equal.length) waiting.push([p, equal]);
+  }
+  for (const fits of [sameText, () => true]) {
+    for (const [p, equal] of waiting) {
+      if (dropped.has(p.id)) continue;
+      const free = equal.filter((b) => !taken.has(b.id) && fits(p, b));
+      const match = free.find((b) => b.date >= p.date) || free[free.length - 1];
+      if (match) replace(p, match);
     }
   }
+  // Its booking can be dated the last day of the window and come with a sync the day after.
+  for (const [p] of waiting) if ((now - Date.parse(p.date)) / 864e5 >= PENDING_SUPERSEDE_DAYS + 2) dropped.add(p.id);
   if (dropped.size === 0) return txs;
   return txs
     .filter((t) => !dropped.has(t.id))
@@ -258,7 +288,7 @@ export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[
     if (a && a !== e.counterpartyAccountNumber) continue;
     dropped.add(n.id);
     if (n.categorySource === 'manual' && n.category != null) rescue.set(e.id, { category: n.category, categorySource: n.categorySource });
-    if (n.segment || n.outlayOptOut) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut });
+    if (n.segment || n.outlayOptOut || n.replacedPending !== undefined) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut, replacedPending: n.replacedPending });
   }
   if (dropped.size === 0) return txs;
   return txs

@@ -41,6 +41,9 @@ export interface MappedTransaction {
   // Provisional (not yet booked). Present only when pending import is enabled;
   // a booked twin later evicts it (see evictSupersededPending).
   pending?: boolean;
+  // On a booked row: the id of the pending row it replaced, '' for none (see
+  // evictSupersededPending). Absent on rows from before it was stored.
+  replacedPending?: string;
   // Sync-only: a cancelled or rejected payment. Never stored (mergeTransactions).
   cancelled?: true;
   // Sync-only: the connection's id prefix, on rows from the first sync after a
@@ -73,7 +76,7 @@ export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[]
 export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];
 export function dropMixedFormatTwins(txs: MappedTransaction[]): MappedTransaction[];
-export function evictSupersededPending(txs: MappedTransaction[]): MappedTransaction[];
+export function evictSupersededPending(txs: MappedTransaction[], now?: number): MappedTransaction[];
 export function dropStaleBareTwins(txs: MappedTransaction[], connectionPrefixes?: string[]): MappedTransaction[];
 export function connectionPrefixes(): string[];
 export function lastSyncAgeMs(nowMs?: number): number;

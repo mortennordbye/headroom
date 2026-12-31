@@ -150,8 +150,8 @@ describe('POST /api/bank/sync with a euro account', () => {
         body: JSON.stringify({ ...blob, dailyTransactions: [{ id: 'eb-ffff6666-s', date: iso(2), description: 'x', amount: 1, account: 'ffff6666:u1', ...row }] }),
       })).status;
     };
-    expect(await save({ originalAmount: 0.1, originalCurrency: 'EUR' })).toBe(200);
-    for (const bad of [{ originalAmount: 1 }, { originalCurrency: 'EUR' }, { originalAmount: -1, originalCurrency: 'EUR' }, { originalAmount: '1', originalCurrency: 'EUR' }, { originalAmount: 1, originalCurrency: '<b>' }]) {
+    expect(await save({ originalAmount: 0.1, originalCurrency: 'EUR', replacedPending: '' })).toBe(200);
+    for (const bad of [{ originalAmount: 1 }, { originalCurrency: 'EUR' }, { originalAmount: -1, originalCurrency: 'EUR' }, { originalAmount: '1', originalCurrency: 'EUR' }, { originalAmount: 1, originalCurrency: '<b>' }, { replacedPending: 1 }]) {
       expect(await save(bad), JSON.stringify(bad)).toBe(400);
     }
   });

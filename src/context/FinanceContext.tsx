@@ -376,6 +376,12 @@ export interface DailyTransaction {
    */
   pending?: boolean;
   /**
+   * On a booked bank row: the id of the pending row it replaced, or '' when it had
+   * none, so it never hides a later equal payment (`evictSupersededPending`).
+   * Absent on rows from before it was stored.
+   */
+  replacedPending?: string;
+  /**
    * The user's override for how this row counts (src/lib/segments.ts):
    * 'transfer' = own-account move, 'oneOff' = spending outside the normal month,
    * 'outlay' = paid for the employer and paid back (on income: the refund),

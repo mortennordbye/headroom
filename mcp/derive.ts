@@ -1768,7 +1768,8 @@ export function queryTransactions(blob: ExportPayload, q: TransactionQuery) {
     totalExpenses: Math.round(expenses),
     totalIncome: Math.round(income),
     expensesByCategory: Object.fromEntries(Object.entries(byCategory).map(([k, v]) => [k, Math.round(v)])),
-    transactions: matches.slice(0, limit),
+    // Bookkeeping of the bank sync, of no use to a reader.
+    transactions: matches.slice(0, limit).map(({ replacedPending: _r, ...tx }) => tx),
   };
 }
 

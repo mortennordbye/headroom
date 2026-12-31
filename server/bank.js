@@ -590,6 +590,7 @@ function mapEBTransactions(txs, opts = {}) {
 // when it has none, and the twin's refunded mark when both are open outlays.
 // The twin's opt-out (the user set it back from outlay) wins over an open
 // outlay a rule set on the survivor.
+// It also takes over which pending row the twin replaced (`replacedPending`).
 // TWIN: `withSegmentMark` in src/lib/bankDedup.ts.
 function withSegmentMark(row, mark) {
   let out = row;
@@ -604,6 +605,7 @@ function withSegmentMark(row, mark) {
   if (mark.outlayRefund && !out.outlayRefund && out.segment === 'outlay' && mark.segment === 'outlay') {
     out = { ...out, outlayRefund: mark.outlayRefund };
   }
+  if (mark.replacedPending !== undefined && !out.replacedPending) out = { ...out, replacedPending: mark.replacedPending };
   return out;
 }
 
@@ -676,7 +678,7 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     if (twin) {
       taken.add(twin.id);
       if (t.categorySource === 'manual' && t.category != null) rescue.set(twin.id, { category: t.category, categorySource: t.categorySource });
-      if (t.segment || t.outlayOptOut) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
+      if (t.segment || t.outlayOptOut || t.replacedPending !== undefined) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut, replacedPending: t.replacedPending });
       continue;
     }
     out.push(t);
@@ -709,30 +711,58 @@ function connectionPrefixes() {
 // row then lingers until manually removed, which is safer than fuzzy matching in
 // a money app.
 //
+// One booked row replaces one pending row, and says which in `replacedPending`, so
+// a later equal payment (the same bus ticket the next day) stays visible:
+//   1. a pending row a booked row already replaced, sent again, goes again;
+//   2. a booked row with no `replacedPending` takes one: with the same text if
+//      there is one, the oldest first. The empty string means that it was stored
+//      with no pending row to replace; rows from before the field have none;
+//   3. a pending row whose equal booked rows are all taken is kept for as long as
+//      its own booking can still come, then dropped. It never booked, or it was a
+//      second copy, and must not count for ever. Its marks go nowhere.
+//
 // TWIN: `evictSupersededPending` in src/lib/bankDedup.ts (TS/ESM) is a
 // byte-equivalent copy — the server can't import from src/, so change both or
 // neither.
 const PENDING_SUPERSEDE_DAYS = 6;
-function evictSupersededPending(txs) {
+function evictSupersededPending(txs, now = Date.now()) {
   const pendings = txs.filter((t) => t.pending);
   if (pendings.length === 0) return txs;
   const booked = txs.filter((t) => !t.pending);
+  const byDate = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+  const sameText = (p, b) => p.description === b.description || (!!p.merchant && p.merchant === b.merchant);
+  const taken = new Set(booked.filter((b) => b.replacedPending !== undefined).map((b) => b.id));
   const dropped = new Set();
   const rescue = new Map();
   const segmentRescue = new Map();
-  for (const p of pendings) {
-    const match = booked.find(
+  const replace = (p, b) => {
+    taken.add(b.id);
+    dropped.add(p.id);
+    if (p.categorySource === 'manual' && p.category != null) rescue.set(b.id, { category: p.category, categorySource: p.categorySource });
+    segmentRescue.set(b.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut, replacedPending: p.id });
+  };
+  const waiting = [];
+  for (const p of [...pendings].sort(byDate)) {
+    const equal = booked.filter(
       (b) => (b.account || '') === (p.account || '')
         && (b.kind || 'expense') === (p.kind || 'expense')
         && sameMoney(p, b)
         && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS,
-    );
-    if (match) {
-      dropped.add(p.id);
-      if (p.categorySource === 'manual' && p.category != null) rescue.set(match.id, { category: p.category, categorySource: p.categorySource });
-      if (p.segment || p.outlayOptOut) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut });
+    ).sort(byDate);
+    const again = equal.find((b) => b.replacedPending === p.id);
+    if (again) replace(p, again);
+    else if (equal.length) waiting.push([p, equal]);
+  }
+  for (const fits of [sameText, () => true]) {
+    for (const [p, equal] of waiting) {
+      if (dropped.has(p.id)) continue;
+      const free = equal.filter((b) => !taken.has(b.id) && fits(p, b));
+      const match = free.find((b) => b.date >= p.date) || free[free.length - 1];
+      if (match) replace(p, match);
     }
   }
+  // Its booking can be dated the last day of the window and come with a sync the day after.
+  for (const [p] of waiting) if ((now - Date.parse(p.date)) / 864e5 >= PENDING_SUPERSEDE_DAYS + 2) dropped.add(p.id);
   if (dropped.size === 0) return txs;
   return txs
     .filter((t) => !dropped.has(t.id))
@@ -834,7 +864,7 @@ function dropMixedFormatTwins(txs) {
     if (a && a !== e.counterpartyAccountNumber) continue;
     dropped.add(n.id);
     if (n.categorySource === 'manual' && n.category != null) rescue.set(e.id, { category: n.category, categorySource: n.categorySource });
-    if (n.segment || n.outlayOptOut) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut });
+    if (n.segment || n.outlayOptOut || n.replacedPending !== undefined) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut, replacedPending: n.replacedPending });
   }
   if (dropped.size === 0) return txs;
   return txs
@@ -1004,6 +1034,7 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
       delete row.relinkPrefix;
       return row;
     });
+  const firstSeen = new Set(); // booked rows the ledger did not have
   for (const t of incoming) {
     if (deleted.has(t.id)) continue; // honor client-side soft-deletes
     const prior = byId.get(t.id);
@@ -1021,13 +1052,20 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
       row = { ...t, amount };
       delete row.fx;
     }
+    if (!prior && !t.pending) firstSeen.add(t.id);
+    // Booked under the id of its own pending row: it has replaced that one.
+    const replaced = prior && !t.pending ? (prior.pending ? prior.id : prior.replacedPending) : undefined;
+    if (replaced !== undefined) row = { ...row, replacedPending: replaced };
     if (prior && prior.category != null) row = { ...row, category: prior.category, categorySource: prior.categorySource };
     if (prior && prior.segment) row = { ...row, segment: prior.segment };
     if (prior && prior.outlayRefund) row = { ...row, outlayRefund: prior.outlayRefund };
     if (prior && prior.outlayOptOut) row = { ...row, outlayOptOut: true };
     byId.set(t.id, row);
   }
-  return evictSupersededPending(dropMixedFormatTwins(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes)));
+  // A booked row stored with no pending row to replace says so: a pending row that
+  // turns up on a later sync is another payment.
+  return evictSupersededPending(dropMixedFormatTwins(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes)))
+    .map((t) => (firstSeen.has(t.id) && t.replacedPending === undefined ? { ...t, replacedPending: '' } : t));
 }
 
 // "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
