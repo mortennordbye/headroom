@@ -1,6 +1,6 @@
 // The skattekort note names the year of the withholding tables the card is
 // computed with: a 2027 card uses the 2027 tables, so the note says 2027.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { translations } from '../i18n/translations';
 import type { JobEntry, SalaryEntry } from '../context/FinanceContext';
@@ -17,12 +17,15 @@ vi.mock('../context/FinanceContext', () => ({ useFinance: () => mockCtx }));
 
 afterEach(() => { vi.useRealTimers(); });
 
+// The component reads the date at render, not at import, so the slow import of
+// its graph happens here, under the hook's own timeout rather than the test's.
+let TaxCardSection: typeof import('./TaxCardSection').TaxCardSection;
+beforeAll(async () => { ({ TaxCardSection } = await import('./TaxCardSection')); }, 30_000);
+
 describe('TaxCardSection note', () => {
-  it('names the 2027 withholding tables for a 2027 card', async () => {
+  it('names the 2027 withholding tables for a 2027 card', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2027-01-15T12:00:00'));
-    vi.resetModules();
-    const { TaxCardSection } = await import('./TaxCardSection');
     const html = renderToStaticMarkup(<TaxCardSection />);
     expect(html).toContain('trekktabeller for 2027');
   });
