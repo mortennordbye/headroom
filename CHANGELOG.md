@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.72.0](https://github.com/mortennordbye/headroom/compare/v3.71.0...v3.72.0) (2026-12-31)
+
+
+### Features
+
+* a new hire in the start-up period in the company model ([#727](https://github.com/mortennordbye/headroom/issues/727)) ([ad6c9b1](https://github.com/mortennordbye/headroom/commit/ad6c9b1c472b513536c856109ae5e183db19964e))
+
 ## [3.71.0](https://github.com/mortennordbye/headroom/compare/v3.70.0...v3.71.0) (2026-12-31)
 
 
