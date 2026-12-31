@@ -564,9 +564,9 @@ describe('payloadRegistry — companyModel', () => {
     expect(fixed).not.toBe(ABSENT);
     expect(fixed).toMatchObject({ mode: 'advanced', groups: [], selfGroupId: null, costs: DEFAULT_COMPANY_MODEL.costs });
   });
-  it('keeps a group\'s commission through save, export and import', () => {
+  it('keeps a group\'s commission and the client loss through save, export and import', () => {
     const [first, ...rest] = DEFAULT_COMPANY_MODEL.groups;
-    const stored = { ...DEFAULT_COMPANY_MODEL, groups: [{ ...first, payType: 'commission' as const, commissionPct: 47, commissionCovers: 'all' as const }, ...rest] };
+    const stored = { ...DEFAULT_COMPANY_MODEL, groups: [{ ...first, payType: 'commission' as const, commissionPct: 47, commissionCovers: 'all' as const }, ...rest], clientLoss: { active: true, sharePct: 20, months: 4, fromMonth: 3 } };
     expect(registry.companyModel.read(JSON.parse(JSON.stringify({ companyModel: stored })))).toEqual(stored);
   });
 });
