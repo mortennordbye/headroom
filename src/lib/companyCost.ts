@@ -360,6 +360,16 @@ export function personCostParts(gross: number, ctx: CompanyContext, otpLeftOut =
 }
 
 /** A commission group's cost per FTE from what one FTE invoices. With "all" the salary is the one whose whole cost is the commission. */
+/**
+ * The cost lines in whole kroner, so that what is shown adds up to the shown
+ * total. The employer tax takes the rounding rest (the pay when there is no tax).
+ */
+export function shownCostParts(p: PersonCostParts): PersonCostParts {
+  const s = { gross: Math.round(p.gross), holiday: Math.round(p.holiday), pension: Math.round(p.pension), aga: Math.round(p.aga), total: Math.round(p.total) };
+  s[p.aga > 0 ? 'aga' : 'gross'] += s.total - s.gross - s.holiday - s.pension - s.aga;
+  return s;
+}
+
 function commissionCostParts(g: CompanyGroup, revenuePerFte: number, ctx: CompanyContext): PersonCostParts {
   const commission = revenuePerFte * clamp(g.commissionPct ?? 0, 0, 100) / 100;
   if (g.commissionCovers !== 'all') return personCostParts(commission, ctx, 0, false);
@@ -401,7 +411,8 @@ export const leaveGroupOf = (groups: GroupResult[], selfGroupId: string | null) 
 function leveredGroup(g: CompanyGroup, l: CompanyLevers): CompanyGroup {
   return {
     ...g,
-    avgGross: Math.max(0, fin(g.avgGross) * (1 + fin(l.salaryPct) / 100)),
+    // On commission the fixed salary only waits, so the salary lever leaves it.
+    avgGross: Math.max(0, fin(g.avgGross) * (onCommission(g) ? 1 : 1 + fin(l.salaryPct) / 100)),
     hourlyRate: Math.max(0, fin(g.hourlyRate) * (1 + fin(l.ratePct) / 100)),
     realizationPct: clamp(fin(g.realizationPct) + fin(l.realizationPp), 0, 100),
     billablePct: g.kind === 'delivery'
@@ -677,6 +688,20 @@ export function hourWaterfall(r: CompanyResult): HourWaterfall {
   };
 }
 
+export interface BreakEven {
+  /** The delivery groups' mean billable share from which there is a profit; null when the profit has a maximum only. */
+  utilizationPct: number | null;
+  /** The utilization shift (lever) that gives it. */
+  shiftPp: number | null;
+  /** The mean billable share where the profit ends again, on commission that costs more than the hour brings in. */
+  maxUtilizationPct?: number;
+  /** There is a profit in another range too; this one holds the current utilization, or is the nearest to it. */
+  severalRanges?: true;
+}
+
+/** A result this close to 0 kr is 0: rounding noise is not a loss, and no work is not a profit. */
+const ZERO_KR = 0.005;
+
 /**
  * The delivery groups' mean billable share at which EBIT is 0, on top of the
  * current levers. Fixed pay makes the result before bonus rise with utilization,
@@ -685,34 +710,62 @@ export function hourWaterfall(r: CompanyResult): HourWaterfall {
  * group or the company loses money even at 100 %.
  *
  * A commission that costs more than the hour brings in makes the result fall
- * with utilization instead, so with a commission group the search first steps
- * through the shifts for the lowest point where a loss becomes a profit. Null
- * when there is none and the company loses money at 100 %.
+ * with utilization, so with a commission group the search steps through the
+ * shifts for the ranges with a profit. A range can have a minimum, a maximum or
+ * both. With more than one range it gives the one the company is in now, or the
+ * nearest one. Null when there is no profit at any utilization.
  */
 export function breakEvenUtilization(
   model: CompanyModel,
   ctx: CompanyContext,
   levers: CompanyLevers = model.levers,
-): { utilizationPct: number; shiftPp: number } | null {
+): BreakEven | null {
   const at = (shift: number) => calcCompany(model, ctx, { ...levers, utilizationPp: shift });
-  if (at(0).deliveryFte <= 0) return null;
-  let lo = -100;
-  let hi = 100;
-  if (model.groups.some(onCommission)) {
-    let prev = at(lo).preBonus;
-    for (let s = lo + 1; s <= 100; s++) {
-      const next = at(s).preBonus;
-      if (prev < 0 && next >= 0) { lo = s - 1; hi = s; break; }
-      prev = next;
+  /** Between a loss and no loss: the edge on the side with no loss. */
+  const edge = (loss: number, ok: number) => {
+    for (let i = 0; i < 60; i++) {
+      const mid = (loss + ok) / 2;
+      if (at(mid).preBonus < 0) loss = mid; else ok = mid;
     }
+    return ok;
+  };
+  const min = (shiftPp: number) => ({ utilizationPct: at(shiftPp).meanUtilizationPct, shiftPp });
+  if (at(0).deliveryFte <= 0) return null;
+  if (!model.groups.some(onCommission)) {
+    if (at(100).preBonus < 0) return null;
+    return min(at(-100).preBonus >= 0 ? -100 : edge(-100, 100));
   }
-  if (at(hi).preBonus < 0) return null;
-  if (at(lo).preBonus >= 0) return { utilizationPct: at(lo).meanUtilizationPct, shiftPp: lo };
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (at(mid).preBonus < 0) lo = mid; else hi = mid;
-  }
-  return { utilizationPct: at(hi).meanUtilizationPct, shiftPp: hi };
+
+  const now = clamp(levers.utilizationPp, -100, 100);
+  const steps = [...new Set([...Array.from({ length: 201 }, (_, i) => i - 100), now])].sort((a, b) => a - b)
+    .map((shift) => ({ shift, result: at(shift).preBonus }));
+  if (steps.every((s) => s.result >= -ZERO_KR)) return min(-100);
+  // The ranges with no loss, as step numbers; one that only touches 0 has no profit.
+  const ranges: { from: number; to: number; profit: boolean }[] = [];
+  steps.forEach(({ result }, i) => {
+    if (result < -ZERO_KR) return;
+    const last = ranges.at(-1);
+    const range = last?.to === i - 1 ? last : { from: i, to: i, profit: false };
+    if (range !== last) ranges.push(range);
+    range.to = i;
+    range.profit ||= result > ZERO_KR;
+  });
+  const profits = ranges.filter((r) => r.profit);
+  if (profits.length === 0) return null;
+  const away = (r: { from: number; to: number }) => Math.max(steps[r.from].shift - now, now - steps[r.to].shift, 0);
+  const { from, to } = profits.reduce((best, r) => (away(r) < away(best) ? r : best));
+  return {
+    ...(from === 0 ? { utilizationPct: null, shiftPp: null } : min(edge(steps[from - 1].shift, steps[from].shift))),
+    ...(to < steps.length - 1 ? { maxUtilizationPct: at(edge(steps[to + 1].shift, steps[to].shift)).meanUtilizationPct } : {}),
+    ...(profits.length > 1 ? { severalRanges: true as const } : {}),
+  };
+}
+
+/** The break-even of one group by itself: what it invoices against its own pay and employer costs. */
+export function groupBreakEven(model: CompanyModel, ctx: CompanyContext, groupId: string): BreakEven | null {
+  return breakEvenUtilization({
+    ...model, groups: model.groups.filter((g) => g.id === groupId).map((g) => ({ ...g, count: 1 })), costs: [], leave: undefined, resale: undefined, depreciation: undefined,
+  }, ctx);
 }
 
 export interface CurvePoint {

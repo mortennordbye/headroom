@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  applyLevers, breakEvenUtilization, calcCompany, onCommission, quickReplacesHandEdits, sanitizeCompanyModel, utilizationCurve, youEconomics,
+  applyLevers, breakEvenUtilization, calcCompany, groupBreakEven, onCommission, quickReplacesHandEdits, sanitizeCompanyModel, shownCostParts, utilizationCurve, youEconomics,
   DEFAULT_COMPANY_MODEL, NEUTRAL_LEVERS,
   type CommissionCovers, type CompanyContext, type CompanyGroup, type CompanyModel, type CompanyResult,
 } from './companyCost';
@@ -191,7 +191,9 @@ describe('commission: the levers', () => {
   it('saving the levers as the baseline does not change the results', () => {
     const moved = { ...m, levers: { utilizationPp: -8, ratePct: 5, salaryPct: 4, realizationPp: -2 } };
     const applied = applyLevers(moved);
-    expect(applied.groups[1]).toMatchObject(commission(47));
+    // The resting fixed salary is not in use, so the salary lever leaves it as it is stored.
+    expect(applied.groups[1]).toMatchObject({ ...commission(47), avgGross: 950_000 });
+    expect(applied.groups[0].avgGross).toBeCloseTo(820_000 * 1.04, 6);
     expect(calcCompany(applied, ctx).ebit).toBeCloseTo(calcCompany(moved, ctx).ebit, 4);
   });
 });
@@ -200,8 +202,9 @@ describe('commission: break-even', () => {
   it('a company with fixed pay beside the commission keeps a break-even where the result is 0', () => {
     const m = example(commission(47));
     const be = breakEvenUtilization(m, ctx)!;
-    expect(calcCompany(m, ctx, { ...NEUTRAL_LEVERS, utilizationPp: be.shiftPp }).preBonus).toBeCloseTo(0, 2);
+    expect(calcCompany(m, ctx, { ...NEUTRAL_LEVERS, utilizationPp: be.shiftPp! }).preBonus).toBeCloseTo(0, 2);
     expect(be.utilizationPct).toBeGreaterThan(0);
+    expect(be.maxUtilizationPct).toBeUndefined();
   });
 
   it('commission that loses money on each hour has no solution, also with a cost line to earn back', () => {
@@ -232,9 +235,79 @@ describe('commission: break-even', () => {
     const at = (s: number) => calcCompany(m, ctx, { ...NEUTRAL_LEVERS, utilizationPp: s }).preBonus;
     const be = breakEvenUtilization(m, ctx)!;
     expect(at(100)).toBeLessThan(0);
-    expect(at(be.shiftPp)).toBeCloseTo(0, 2);
-    expect(at(be.shiftPp - 1)).toBeLessThan(0);
+    expect(at(be.shiftPp!)).toBeCloseTo(0, 2);
+    expect(at(be.shiftPp! - 1)).toBeLessThan(0);
+    // The profit ends again further up.
+    expect(be.maxUtilizationPct).toBeGreaterThan(be.utilizationPct!);
     expect(utilizationCurve(m, ctx).flatMap(numbers).every(Number.isFinite)).toBe(true);
+  });
+
+  // Resale gives a fixed profit, and the commission loses money on every hour: profit at low utilization only.
+  const resale = (pay: Partial<CompanyGroup> = {}, patch: Partial<CompanyModel> = {}): CompanyModel => ({
+    ...example(), costs: [], levers: { ...NEUTRAL_LEVERS }, resale: { cost: 5_000_000, markupPct: 12 }, selfGroupId: 'a',
+    groups: [group({ id: 'a', kind: 'delivery', count: 5, avgGross: 800_000, billablePct: 80, hourlyRate: 1500, ...commission(80), ...pay })],
+    ...patch,
+  });
+  const profitAt = (m: CompanyModel, utilizationPct: number) =>
+    calcCompany(m, ctx, { ...NEUTRAL_LEVERS, utilizationPp: utilizationPct - m.groups[0].billablePct }).preBonus;
+
+  it('a result that falls with utilization gives a maximum, from both sides of it', () => {
+    for (const billablePct of [40, 76, 80, 95]) {
+      const m = resale({ billablePct });
+      const be = breakEvenUtilization(m, ctx)!;
+      expect(be).toMatchObject({ utilizationPct: null, shiftPp: null });
+      expect(be.maxUtilizationPct!).toBeGreaterThan(76);
+      expect(be.maxUtilizationPct!).toBeLessThan(80);
+      expect(profitAt(m, be.maxUtilizationPct! - 0.1)).toBeGreaterThan(0);
+      expect(profitAt(m, be.maxUtilizationPct! + 0.1)).toBeLessThan(0);
+      expect(be.severalRanges).toBeUndefined();
+    }
+  });
+
+  it('with several profit ranges it gives the one the company is in, or the nearest one', () => {
+    // Above 12G the pension stops, and 86 % then earns on the hours it lost on before: profit, loss, profit.
+    const m = (billablePct: number) => resale({ hourlyRate: 6000, realizationPct: 100, billablePct, commissionPct: 76.5 }, { resale: { cost: 2_000_000, markupPct: 5 } });
+    const low = breakEvenUtilization(m(3), ctx)!;
+    const high = breakEvenUtilization(m(95), ctx)!;
+    expect(low).toMatchObject({ utilizationPct: null, severalRanges: true });
+    expect(high.severalRanges).toBe(true);
+    expect(high.maxUtilizationPct).toBeUndefined();
+    expect(high.utilizationPct!).toBeGreaterThan(low.maxUtilizationPct!);
+    const [a, b] = [low.maxUtilizationPct!, high.utilizationPct!];
+    expect(profitAt(m(95), (a + b) / 2)).toBeLessThan(0);
+    expect(breakEvenUtilization(m(a + (b - a) * 0.2), ctx)!.maxUtilizationPct).toBeCloseTo(a, 4);
+    expect(breakEvenUtilization(m(a + (b - a) * 0.8), ctx)!.utilizationPct).toBeCloseTo(b, 4);
+  });
+
+  it('the group alone: no solution when each hour loses, a solution when the pay passes 12G', () => {
+    const loss = example(commission(80));
+    expect(groupBreakEven(loss, ctx, 'prov')).toBeNull();
+    // The company around it still has one.
+    expect(breakEvenUtilization(loss, ctx)).not.toBeNull();
+    const high = example({ ...commission(76), hourlyRate: 3000, realizationPct: 100, billablePct: 60 });
+    const g = of(calcCompany(high, ctx));
+    expect(g.costPerFte).toBeGreaterThan(g.revenuePerFte);
+    expect(groupBreakEven(high, ctx, 'prov')!.utilizationPct).toBeCloseTo(69, 0);
+    expect(groupBreakEven(high, ctx, 'nope')).toBeNull();
+  });
+});
+
+describe('commission: the shown lines', () => {
+  it('add up to the shown cost, and the approved picture stays to the krone', () => {
+    const shown = shownCostParts(of(calcCompany(example(commission(47)), ctx)).costParts!);
+    expect(shown).toEqual({ gross: 845_693, holiday: 101_483, pension: 42_285, aga: 139_514, total: 1_128_975 });
+    for (const covers of ['pay', 'all'] as const) {
+      for (const payrollTaxPct of [14.1, 0]) {
+        for (let hourlyRate = 1000; hourlyRate < 3000; hourlyRate += 37) {
+          const p = of(calcCompany(example({ ...commission(47, covers), hourlyRate }), { ...ctx, costConfig: { ...ctx.costConfig, payrollTaxPct } })).costParts!;
+          const s = shownCostParts(p);
+          expect(s.gross + s.holiday + s.pension + s.aga).toBe(s.total);
+          expect(s.total).toBe(Math.round(p.total));
+          for (const k of ['gross', 'holiday', 'pension', 'aga'] as const) expect(Math.abs(s[k] - p[k])).toBeLessThan(2.01);
+          if (payrollTaxPct === 0) expect(s.aga).toBe(0);
+        }
+      }
+    }
   });
 });
 
