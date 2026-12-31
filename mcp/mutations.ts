@@ -129,6 +129,8 @@ import {
   ensureDeliverySelf,
   applyLevers,
   onCommission,
+  calcCompany,
+  NEUTRAL_LEVERS,
   DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel,
   type CompanyContext,
@@ -3070,22 +3072,31 @@ function checkCostLine(line: { per: CostLinePer; amount: number }) {
   }
 }
 
-/** Commission needs a delivery group and a %; a group that goes to fixed pay needs a salary, or its people would be free. */
-function checkGroupPay(g: CompanyGroup, fields: CompanyGroupFields, wasCommission: boolean) {
-  if (fields.payType === 'commission' && g.kind !== 'delivery') throw new Error('only a delivery group can be on commission: a support group has fixed pay');
+/**
+ * Commission needs a delivery group and a %; a group that goes to fixed pay needs
+ * a salary, or its people would be free. A new commission % on a group with fixed
+ * pay would change nothing, so it is refused; the stored one may be sent back.
+ */
+function checkGroupPay(g: CompanyGroup, fields: CompanyGroupFields, prev?: CompanyGroup) {
+  const changed = (['commissionPct', 'commissionCovers'] as const).filter((k) => fields[k] !== undefined && fields[k] !== prev?.[k]);
+  if (g.kind !== 'delivery' && (fields.payType === 'commission' || changed.length > 0)) throw new Error('only a delivery group can be on commission: a support group has fixed pay');
+  if (!onCommission(g) && changed.length > 0) throw new Error(`${changed.join(' and ')} is used only for a group on commission: send payType "commission" too`);
   if (onCommission(g) && g.commissionPct === undefined) throw new Error('commissionPct is required for payType "commission"');
-  if (wasCommission && !onCommission(g) && fields.avgGross === undefined && g.avgGross <= 0) throw new Error('avgGross is required when the group goes from commission to fixed pay');
+  if (prev && onCommission(prev) && !onCommission(g) && fields.avgGross === undefined && g.avgGross <= 0) throw new Error('avgGross is required when the group goes from commission to fixed pay');
 }
 
 /**
  * Create (create=true, caller supplies a fresh id) or update a role group. On
  * create, name/kind/count/avgGross are required, and billablePct/hourlyRate too
  * for a delivery group (a support group defaults to 0 for both). A delivery
- * group on commission needs commissionPct in place of avgGross.
+ * group on commission needs commissionPct in place of avgGross: the pay worked
+ * out now (`ctx`, the levers at 0) is then stored as its resting fixed salary, so
+ * its people are not free if it goes to fixed pay.
  */
 export function upsertCompanyGroup(
   blob: ExportPayload,
   args: { id: string; create: boolean } & CompanyGroupFields,
+  ctx?: CompanyContext,
 ): FieldChange[] {
   const { id, create, ...fields } = args;
   return writeCompany(blob, (m) => {
@@ -3097,7 +3108,7 @@ export function upsertCompanyGroup(
         throw new Error('billablePct and hourlyRate are required for a delivery group');
       }
       const { list } = patchById(m.groups, id, fields, 'companyModel.groups', 'company group');
-      checkGroupPay(list.find((g) => g.id === id)!, fields, !!prev && onCommission(prev));
+      checkGroupPay(list.find((g) => g.id === id)!, fields, prev);
       return { ...m, groups: list };
     }
     if (m.groups.some((g) => g.id === id)) throw new Error(`a company group with id "${id}" already exists`);
@@ -3115,7 +3126,11 @@ export function upsertCompanyGroup(
       realizationPct: realizationPct ?? 100,
       ...definedOnly<CompanyGroup>({ payType, commissionPct, commissionCovers }),
     };
-    checkGroupPay(group, fields, false);
+    checkGroupPay(group, fields);
+    if (avgGross === undefined) {
+      group.avgGross = ctx ? Math.round(calcCompany({ ...m, groups: [group] }, ctx, NEUTRAL_LEVERS).groups[0].avgGross) : 0;
+      if (group.avgGross <= 0) throw new Error('avgGross is required: the commission pay works out to 0 kr');
+    }
     return { ...m, groups: [...m.groups, group] };
   });
 }

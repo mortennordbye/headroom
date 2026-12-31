@@ -1534,6 +1534,28 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(sim.ranges.simulatedUnavailable).toMatch(/changed by hand/);
     });
 
+
+    it('get_company_model and simulate: a profit that ends further up is a maximum, not a missing solution', () => {
+      const group = { id: 'cg1', name: 'A', kind: 'delivery' as const, count: 5, avgGross: 800_000, billablePct: 80, hourlyRate: 1500, realizationPct: 95 };
+      const companyModel = { ...blob.companyModel!, groups: [group], selfGroupId: 'cg1', costs: [], levers: { ...NEUTRAL_LEVERS }, resale: { cost: 5_000_000, markupPct: 12 } };
+      const pay = { payType: 'commission' as const, commissionPct: 80, commissionCovers: 'pay' as const };
+      const s = derive.companyModelSummary({ ...blob, companyModel: { ...companyModel, groups: [{ ...group, ...pay }] } }, MONTH);
+      expect(s.summary.breakEvenUtilizationPct).toBeNull();
+      expect(s.summary.breakEvenMaxUtilizationPct).toBeCloseTo(s.breakEvenUtilization!.maxUtilizationPct!, 9);
+      expect(s.summary.breakEvenMaxUtilizationPct!).toBeGreaterThan(70);
+      expect(s.summary.breakEvenMaxUtilizationPct!).toBeLessThan(80);
+
+      const sim = derive.simulateCompany({ ...blob, companyModel }, { groups: [{ id: 'cg1', ...pay }] }, MONTH);
+      expect('breakEvenMaxUtilizationPct' in sim.current).toBe(false);
+      expect(sim.simulated.breakEvenMaxUtilizationPct).toBeCloseTo(s.summary.breakEvenMaxUtilizationPct!, 9);
+      expect(() => derive.simulateCompany({ ...blob, companyModel }, { groups: [{ id: 'cg1', commissionPct: 80 }] }, MONTH)).toThrow(/send payType "commission" too/);
+      // A new group with no avgGross rests on the commission pay worked out now.
+      const added = derive.simulateCompany(blob, { groups: [{ name: 'B', kind: 'delivery', count: 1, billablePct: 80, hourlyRate: 1000, payType: 'commission', commissionPct: 50 }] }, MONTH);
+      const g = added.simulatedModel.groups.at(-1)!;
+      expect(g.avgGross).toBe(Math.round(calcCompany({ ...added.simulatedModel, levers: { ...NEUTRAL_LEVERS } }, ctx).groups.at(-1)!.avgGross));
+      expect(g.avgGross).toBeGreaterThan(0);
+    });
+
     it('simulate view company: no changes give a zero delta, and a bad id errors', () => {
       const sim = derive.simulateCompany(blob, {}, MONTH);
       expect(sim.simulated).toEqual(sim.current);

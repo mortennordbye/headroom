@@ -24,7 +24,7 @@
           "name": "Freelancers",
           "kind": "delivery",
           "count": 2,
-          "avgGross": 0,
+          "avgGross": 652761,
           "billablePct": 80,
           "hourlyRate": 1400,
           "realizationPct": 100,
@@ -34,6 +34,7 @@
         }
       }
     ],
+    "warning": "avgGross was not given, so the commission pay as it is now, 652761 kr a year per FTE, is stored as the resting fixed salary. It is used only if the group goes to fixed pay; send avgGross to change it.",
     "undo": "undo action undo with rev <rev+1>"
   },
   "saved": {
@@ -148,7 +149,7 @@
             "name": "Freelancers",
             "kind": "delivery",
             "count": 2,
-            "avgGross": 0,
+            "avgGross": 652761,
             "billablePct": 80,
             "hourlyRate": 1400,
             "realizationPct": 100,
