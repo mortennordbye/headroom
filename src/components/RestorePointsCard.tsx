@@ -154,7 +154,7 @@ export function RestorePointsCard() {
             return (
               <div
                 key={r.rev}
-                className="rounded-[8px] border p-3 flex items-center gap-3"
+                className="rounded-[8px] border p-3 flex flex-wrap items-center gap-3"
                 style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
               >
                 <div
@@ -198,7 +198,7 @@ export function RestorePointsCard() {
                 </div>
 
                 {!action && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
                     {canUndo && (
                       <Button
                         variant="secondary"
@@ -231,7 +231,7 @@ export function RestorePointsCard() {
                 )}
 
                 {action && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
                     <span className="text-[12px] hidden sm:block" style={{ color: 'var(--text-2)' }}>
                       {action === 'undo' ? rp.undoConfirmQuestion : rp.confirmQuestion}
                     </span>
