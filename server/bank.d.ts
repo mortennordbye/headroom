@@ -31,6 +31,8 @@ export interface MappedTransaction {
   // Provisional (not yet booked). Present only when pending import is enabled;
   // a booked twin later evicts it (see evictSupersededPending).
   pending?: boolean;
+  // Sync-only: a cancelled or rejected payment. Never stored (mergeTransactions).
+  cancelled?: true;
   // Sync-only: the connection's id prefix, on rows from the first sync after a
   // re-link (see dropRelinkFormatTwins). Stripped before the row is stored.
   relinkPrefix?: string;

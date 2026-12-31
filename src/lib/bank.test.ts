@@ -9,7 +9,7 @@ interface EBTransaction {
   entry_reference?: string;
   transaction_amount: { currency: string; amount: string };
   credit_debit_indicator: 'DBIT' | 'CRDT';
-  status: 'BOOK' | 'PDNG';
+  status: 'BOOK' | 'PDNG' | 'CNCL' | 'RJCT';
   booking_date?: string;
   value_date?: string;
   transaction_date?: string;
@@ -281,6 +281,30 @@ describe('mergeTransactions', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].id).toBe('eb-ref-9');
     expect(merged[0].pending).toBeUndefined();
+  });
+});
+
+describe('mergeTransactions with cancelled and rejected payments', () => {
+  const sync = (stored: MappedTransaction[], ...txs: EBTransaction[]) =>
+    mergeTransactions(stored, mapEBTransactions(txs, { includePending: true }));
+
+  it('never stores one', () => {
+    expect(sync([], tx({ status: 'CNCL' }), tx({ entry_reference: 'ref-2', status: 'RJCT' }))).toEqual([]);
+  });
+
+  it('removes the stored pending row it cancels, and leaves a booked row alone', () => {
+    const pending = sync([], tx({ status: 'PDNG' }));
+    expect(pending).toHaveLength(1);
+    expect(sync(pending, tx({ status: 'CNCL' }))).toEqual([]);
+    const booked = sync([], tx());
+    expect(sync(booked, tx({ status: 'RJCT' }))).toEqual(booked);
+  });
+
+  it('keeps an identical payment that did go through, with no reference on either', () => {
+    const noRef = { entry_reference: undefined };
+    const out = sync([], tx({ ...noRef, status: 'RJCT' }), tx(noRef));
+    expect(out).toHaveLength(1);
+    expect(sync(out, tx(noRef)).map((t) => t.id)).toEqual(out.map((t) => t.id));
   });
 });
 

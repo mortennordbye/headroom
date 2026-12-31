@@ -457,6 +457,9 @@ function mapEBTransaction(tx, opts = {}) {
     // Provisional until the bank books it (only present when includePending let
     // this row through). A booked twin later evicts it — see evictSupersededPending.
     ...(tx.status && tx.status !== 'BOOK' ? { pending: true } : {}),
+    // A cancelled or rejected payment moved no money. Sync-only marker:
+    // mergeTransactions drops the row, and the pending row stored under its id.
+    ...(tx.status === 'CNCL' || tx.status === 'RJCT' ? { cancelled: true } : {}),
   };
 }
 
@@ -472,7 +475,7 @@ function mapEBTransactions(txs, opts = {}) {
     if (!opts.includePending && tx.status !== 'BOOK') continue;
     try {
       const row = mapEBTransaction(tx, opts);
-      if (!tx.entry_reference) {
+      if (!tx.entry_reference && !row.cancelled) {
         const n = (fallbackSeen.get(row.id) || 0) + 1;
         fallbackSeen.set(row.id, n);
         if (n > 1) row.id = `${row.id}#${n}`;
@@ -830,6 +833,10 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
   for (const t of incoming) {
     if (deleted.has(t.id)) continue; // honor client-side soft-deletes
     const prior = byId.get(t.id);
+    if (t.cancelled) {
+      if (prior && prior.pending) byId.delete(t.id);
+      continue;
+    }
     // Re-synced rows come back category-less from the bank. Carry forward any
     // label and segment the client already assigned (auto or manual) so a re-sync
     // never wipes them; the fresh bank fields (amount, etc.) still win.
