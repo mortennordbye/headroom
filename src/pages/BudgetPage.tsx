@@ -44,8 +44,7 @@ import { estimatedMonthIncome } from '../lib/netIncome';
 import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
-import { incomeEditValue, outlayIncomeCut, withPayslipIncomes } from '../lib/outlays';
-import { withoutOutlays } from '../lib/segments';
+import { incomeEditValue, outlayIncomeCut, withPayslipIncomes, withoutOutlays } from '../lib/outlays';
 import { savingRow, balanceAssetsForMonth, goalNamesLabel, type SavingRow, type SavingRowKind } from '../lib/savingRow';
 import { CHART } from '../lib/chartColors';
 import { CategoryBreakdown } from '../components/CategoryBreakdown';
@@ -1164,7 +1163,8 @@ const BudgetPage: React.FC = () => {
               <SectionLabel>{t.spendingByCategory}</SectionLabel>
               {accountFilterSelect}
             </div>
-            <CategoryBreakdown onEditTransaction={(tx) => setEditingTx(tx)} />
+            {/* A settled outlay shows only the user's own share there: edit the stored row. */}
+            <CategoryBreakdown onEditTransaction={(tx) => setEditingTx(allTransactions.find((x) => x.id === tx.id) ?? tx)} />
             {/* Outlays for the employer, waiting for their refund (src/lib/outlays.ts) */}
             <OutlayBox setUndo={setUndo} />
 

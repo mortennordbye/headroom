@@ -36,9 +36,9 @@ import { autoCategorizeRows, type CategoryRule } from '../lib/categorize';
 import { syncCardBalances } from '../lib/cardBills';
 import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
-import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
+import { isOneOff, withoutOneOffs, type TransactionSegment } from '../lib/segments';
 import type { PayslipReimbursement } from '../lib/payslip/types';
-import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslipIncomes, outlayBackApplySince, outlayRuleTargets, type OutlayRefund, type OutlayRule } from '../lib/outlays';
+import { applyOutlayRule, clearOutlaySegment, outlayAdjustedIncomes, withPayslipIncomes, outlayBackApplySince, outlayRuleTargets, withoutOutlays, type OutlayRefund, type OutlayRule } from '../lib/outlays';
 import type { CategoryKey } from '../lib/categories';
 import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discretionarySpendFromReconciliation, envelopeCarryIn, type Reconciliation } from '../lib/envelopes';
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
@@ -374,7 +374,7 @@ export interface DailyTransaction {
    */
   segment?: TransactionSegment;
   /**
-   * On an outlay: the month it was refunded and where that mark came from
+   * On an outlay: the month it was refunded, how much, and where that mark came from
    * (src/lib/outlays.ts). Absent = still open. Carried across bank re-sync.
    */
   outlayRefund?: OutlayRefund;
@@ -2700,9 +2700,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [debts, dailyTransactions, internalTransferIds, accountLabels]);
   // All accounts, internal transfers removed — for whole-finance surfaces (e.g.
   // the savings rate) that shouldn't be narrowed to one account. Outlays for the
-  // employer and their refunds leave too: that money is not the user's own.
+  // employer and their refunds leave too: that money is not the user's own (what
+  // the employer refused to pay back is, and stays).
   const nonTransferTransactions = useMemo(
-    () => dailyTransactions.filter((tx) => !internalTransferIds.has(tx.id) && !isOutlay(tx)),
+    () => withoutOutlays(dailyTransactions.filter((tx) => !internalTransferIds.has(tx.id))),
     [dailyTransactions, internalTransferIds],
   );
   // The normal month's spending: also without the rows marked as one-offs. The
@@ -2724,7 +2725,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // figure is measured on, so the running balance agrees with the category/trend
   // surfaces (which use `budgetTransactions`).
   const spendTransactionsForMonth = useMemo(
-    () => transactionsForMonth.filter((tx) => !internalTransferIds.has(tx.id) && !isOneOff(tx) && !isOutlay(tx)),
+    () => withoutOutlays(transactionsForMonth.filter((tx) => !internalTransferIds.has(tx.id) && !isOneOff(tx))),
     [transactionsForMonth, internalTransferIds],
   );
 

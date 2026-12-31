@@ -1617,6 +1617,34 @@ describe('transactions: outlays', () => {
     expect('outlayRefund' in row(blob, 't2')).toBe(false);
   });
 
+  it('refunds a part, adds the rest later, and settles what the employer refuses', () => {
+    const blob = withOutlay();
+    const full = row(blob, 't2').amount;
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06', amount: 100, ref: '7-2026' });
+    expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-06', source: 'manual', ref: '7-2026', amount: 100 });
+    expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: full })).toThrow(/more than the/);
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: 50, settle: true });
+    expect(row(blob, 't2').outlayRefund).toEqual({
+      month: '2026-07', source: 'manual', amount: 50, settled: true,
+      earlier: [{ month: '2026-06', source: 'manual', ref: '7-2026', amount: 100 }],
+    });
+    expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', settle: true })).toThrow(/nothing open/);
+    // The employer pays the rest after all.
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08' });
+    expect(row(blob, 't2').outlayRefund?.earlier).toHaveLength(2);
+    expect(row(blob, 't2').outlayRefund?.amount).toBeUndefined();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08', clear: true });
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08', settle: true });
+    expect(row(blob, 't2')).toEqual({ ...row(fresh(), 't2'), outlayOptOut: true });
+  });
+
+  it('refuses arguments that do not go together', () => {
+    const mark = (args: object) => () => markOutlaysRefunded(withOutlay(), { ids: ['t2'], month: '2026-06', ...args });
+    expect(mark({ clear: true, amount: 1 })).toThrow(/clear takes no/);
+    expect(mark({ ids: ['t2', 't1'], amount: 1 })).toThrow(/one outlay/);
+    expect(mark({ settle: true, ref: '1' })).toThrow(/ref belongs/);
+  });
+
   it('refuses an unknown id or a row that is not an outlay expense', () => {
     expect(() => markOutlaysRefunded(withOutlay(), { ids: ['nope'], month: '2026-06' })).toThrow(/no transaction/);
     expect(() => markOutlaysRefunded(withOutlay(), { ids: ['t1'], month: '2026-06' })).toThrow(/not an outlay/);

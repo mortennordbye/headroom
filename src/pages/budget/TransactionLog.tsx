@@ -18,6 +18,7 @@ import { envelopeKeyForTx } from '../../lib/envelopes';
 import { sumLedgerSpent, endPeriodBalance } from '../../lib/spentTotals';
 import { downloadBlob } from '../../lib/download';
 import { isOneOff, isOutlay, oneOffSpend } from '../../lib/segments';
+import { outlayOwnShare } from '../../lib/outlays';
 import { CHART } from '../../lib/chartColors';
 
 // Old-money category roles, sourced from the shared CHART token mirror (recharts
@@ -243,6 +244,14 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
     return env.name ?? fixedExpenses.find(e => e.id === env.expenseIds[0])?.name;
   };
 
+  // What an outlay row counts as: nothing, or the part the employer did not pay back.
+  const outlayTitleFor = (tx: DailyTransaction): string | undefined => {
+    if (!isOutlay(tx)) return undefined;
+    if (tx.kind === 'income') return t.budgetPage.outlayRefundLedger;
+    const own = outlayOwnShare(tx);
+    return own > 0 ? t.budgetPage.outlayOwnShareLedger.replace('{amount}', formatCurrency(own)) : t.budgetPage.outlayLedger;
+  };
+
   // Ledger honors the account filter (transfers stay visible but marked, so the
   // log remains a faithful record of what moved).
   const accountMatch = (tx: DailyTransaction) =>
@@ -424,7 +433,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                     const isTransfer = internalTransferIds.has(tx.id);
                     const onCard = cardRowFor(tx);
                     const isOneOffRow = isOneOff(tx);
-                    const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
+                    const outlayTitle = outlayTitleFor(tx);
                     const isPending = Boolean(tx.pending);
                     const isSelected = selected.has(tx.id);
                     return (
@@ -509,7 +518,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                         const isTransfer = internalTransferIds.has(tx.id);
                         const onCard = cardRowFor(tx);
                         const isOneOffRow = isOneOff(tx);
-                        const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
+                        const outlayTitle = outlayTitleFor(tx);
                         const isPending = Boolean(tx.pending);
                         const isSelected = selected.has(tx.id);
                         return (

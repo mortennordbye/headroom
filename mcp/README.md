@@ -251,7 +251,10 @@ Notes on a few of them:
 - Outlays: `segment: "outlay"` on an expense is money paid for the employer, open
   until `edit_transactions` action `mark_refunded`; on income it is the refund of one. Both leave
   spending, cashflow and the savings rate. `get_budget` view `spending` lists the open
-  ones (`openOutlays`). A refund counts in its `month` (default: the month of the
+  ones (`openOutlays`). `amount` refunds a part of one outlay and the rest stays
+  open (`refunded` and `remaining` on the row); `settle: true` says the employer
+  pays no more, and the rest becomes ordinary spending in the month of the
+  purchase. A refund counts in its `month` (default: the month of the
   last payday): when that month's income is an imported payslip's net (the stored
   income equals the payslip net), the refunded total, less refunds that came as
   their own deposit that month, is taken out of it, because the payslip includes
@@ -278,12 +281,14 @@ Notes on a few of them:
   of the month's income, and are matched to open outlays paid on or before the
   month's payday (the nominal day the app shows, no weekend shift; the month's
   end without a payday): same amount first, else the smallest set that adds
-  up. The matched outlays are marked refunded (source `payslip`). Omitted, the
+  up. The matched outlays are marked refunded (source `payslip`). A line that
+  may be a part refund is never matched on its own: `suggested` names the outlay
+  when only one fits, and `mark_refunded` with `amount`, `ref` and `month` records it. Omitted, the
   lines already stored for the month stay and nothing is matched again; `[]`
   says the slip has none and `null` removes them. When lines are replaced or
   removed, the month's earlier payslip matches are opened first. The result
   is `{ ok, rev, changedFields, refunds, reopened, undo }`: `refunds` is
-  `{ matched, unmatched }` (null when no lines were given) and `reopened` the
+  `{ matched, unmatched, suggested? }` (null when no lines were given) and `reopened` the
   ids of earlier matches open again. It no longer has the before/after
   `changed` list that other write tools return.
 - `edit_income` action `set_tax_card` takes a table number Skatteetaten publishes or a percent; the

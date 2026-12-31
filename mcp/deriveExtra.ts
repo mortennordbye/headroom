@@ -11,7 +11,8 @@ import { withLinkedPayments } from '../src/lib/debt';
 import { DEFAULT_GROWTH_RATES } from '../src/lib/appDefaults';
 import { osloMonthKey, yearOf } from '../src/lib/date';
 import { excludedTransferIds } from '../src/lib/transferRules';
-import { isOutlay, withoutOneOffs } from '../src/lib/segments';
+import { withoutOneOffs } from '../src/lib/segments';
+import { withoutOutlays } from '../src/lib/outlays';
 import { discretionarySpendForMonth, envelopeCarryIn, reconcile } from '../src/lib/envelopes';
 import { recordedFixedExpenses } from '../src/lib/snapshots';
 import { postingStatus } from '../src/lib/postingStatus';
@@ -72,7 +73,7 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   // The spend set: transfers netted out, outlays and one-offs left out (FinanceContext `budgetTransactions`).
   const txs = blob.dailyTransactions ?? [];
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
-  const budgetTx = withoutOneOffs(txs.filter((tx) => !excluded.has(tx.id) && !isOutlay(tx)));
+  const budgetTx = withoutOneOffs(withoutOutlays(txs.filter((tx) => !excluded.has(tx.id))));
   const snapshots = blob.balanceSnapshots ?? {};
   const { carry } = envelopeCarryIn(budgetTx, viewFixed, monthKey, (m) => recordedFixedExpenses(snapshots, m, nowKey, live));
   const spent = discretionarySpendForMonth(budgetTx, viewFixed, monthKey, carry);

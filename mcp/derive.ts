@@ -50,8 +50,8 @@ import { goalCurrentValue, goalSourceSeries } from '../src/lib/goalProgress';
 import { activeJobBreakdown, jobGrossFor } from '../src/lib/salary';
 import { isSpend } from '../src/lib/spend';
 import { excludedTransferIds } from '../src/lib/transferRules';
-import { isOutlay, withoutOneOffs } from '../src/lib/segments';
-import { openOutlays, outlayAdjustedIncomes, outlayTotal, withPayslipIncomes } from '../src/lib/outlays';
+import { withoutOneOffs } from '../src/lib/segments';
+import { openOutlays, outlayAdjustedIncomes, outlayRefunded, outlayRemainder, outlayTotal, withoutOutlays, withPayslipIncomes } from '../src/lib/outlays';
 import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
@@ -635,18 +635,22 @@ function perMonthFixed(blob: ExportPayload, nowKey: string) {
 
 /** Transactions with internal (own-account) transfers netted out, mirroring the
  *  app's `nonTransferTransactions` (two-legged pairs + transferRule matches).
- *  Outlays for the employer and their refunds are left out too. */
+ *  Outlays for the employer and their refunds are left out too; of a settled
+ *  outlay the part that was not refunded stays. */
 function nonTransferTransactions(blob: ExportPayload) {
   const txs = blob.dailyTransactions ?? [];
   const excluded = excludedTransferIds(txs, blob.transferRules ?? []);
-  return txs.filter((tx) => !excluded.has(tx.id) && !isOutlay(tx));
+  return withoutOutlays(txs.filter((tx) => !excluded.has(tx.id)));
 }
 
 function openOutlaysSummary(blob: ExportPayload) {
   const open = openOutlays(blob.dailyTransactions ?? []);
   return {
     total: Math.round(outlayTotal(open) * 100) / 100,
-    rows: open.map((tx) => ({ id: tx.id, date: tx.date, description: tx.description, merchant: tx.merchant, amount: tx.amount })),
+    rows: open.map((tx) => ({
+      id: tx.id, date: tx.date, description: tx.description, merchant: tx.merchant, amount: tx.amount,
+      ...(outlayRefunded(tx) > 0 ? { refunded: outlayRefunded(tx), remaining: outlayRemainder(tx) } : {}),
+    })),
   };
 }
 

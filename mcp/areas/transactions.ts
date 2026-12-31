@@ -50,7 +50,7 @@ export const transactionsArea: Area = {
         view({
           name: 'transactions',
           line: 'the transactions that match every filter given (all optional). Amounts are positive; direction is `kind` (rows categorised income count as income). Totals and per-category sums cover every match, not only the returned rows. '
-            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false.',
+            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false. An outlay settled after a part refund is then an ordinary row with only the part not refunded as amount; excludeTransfers=false shows its full amount.',
           args: {
             from: monthOrDay.optional().describe("Inclusive start, 'YYYY-MM' or 'YYYY-MM-DD'."),
             to: monthOrDay.optional().describe("Inclusive end, 'YYYY-MM' or 'YYYY-MM-DD'."),
@@ -159,15 +159,19 @@ export const transactionsArea: Area = {
         action({
           name: 'mark_refunded',
           object: 'refund',
-          line: 'mark outlays (segment "outlay", money out) refunded by the employer, or with clear: true open again. ids from get_budget view spending openOutlays, or query_transactions with excludeTransfers=false. '
+          line: 'mark outlays (segment "outlay", money out) refunded by the employer, in full or one in part (amount; the rest stays open), settle what the employer will not pay (settle: true), or with clear: true open again. ids from get_budget view spending openOutlays, or query_transactions with excludeTransfers=false. '
             + 'The refund counts in month (default: the month of the last payday, since the refund came with that salary); when that month\'s income is an imported payslip\'s net, the refunded total is taken out of it.',
           shape: {
             ids: z.array(z.string().min(1)).min(1).describe('The outlays\' ids.'),
             month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("'YYYY-MM' the refund came in. Default: the month of the last payday (payday setting), else the current month."),
-            clear: z.boolean().optional().describe('true = the outlays are open again.'),
+            amount: z.number().positive().optional().describe('Kr paid back, for one outlay refunded in part; at most what is open on it. Leave out for all that is open.'),
+            ref: z.string().min(1).max(100).optional().describe('The payslip line the refund came on, e.g. «318-2026», so that line counts as matched.'),
+            settle: z.boolean().optional().describe('true = the employer pays no more: what is still open becomes ordinary spending in the month of the purchase. With amount, that refund is recorded first; without it no refund is recorded and month is not used. An outlay with no refund becomes an ordinary expense.'),
+            clear: z.boolean().optional().describe('true = the outlays are open again, without any refund.'),
           },
           build: (blob, input) => markOutlaysRefunded(blob, {
-            ids: input.ids, month: input.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()), clear: input.clear,
+            ids: input.ids, month: input.month ?? outlayRefundMonth(blob.payday ?? 0, new Date()),
+            amount: input.amount, ref: input.ref, settle: input.settle, clear: input.clear,
           }),
           example: { ids: ['t6'] },
         }),
