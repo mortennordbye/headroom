@@ -39,6 +39,8 @@ interface SyncLogEntry {
   added?: number;
   fetched?: number;
   total?: number;
+  /** Rows in another currency held back because no exchange rate was found. */
+  held?: number;
   error?: string;
   items?: { date: string; description: string; amount: number }[];
 }
@@ -278,7 +280,7 @@ export function BankSyncCard() {
       // sync as an external change (the "data changed elsewhere" reload), or
       // reload the blob when another write landed before the sync (prevRev).
       if (Array.isArray(data.dailyTransactions)) await applyBankSync(data.dailyTransactions, data.rev, data.prevRev);
-      setMessage(b.synced.replace('{n}', String(data.added ?? 0)));
+      setMessage([b.synced.replace('{n}', String(data.added ?? 0)), ...(data.held ? [b.heldRows.replace('{n}', String(data.held))] : [])].join(' '));
       await loadStatus();
     } catch {
       setMessage(b.syncError);
@@ -652,6 +654,7 @@ export function BankSyncCard() {
                           {e.ok ? b.syncOkEntry.replace('{added}', String(e.added ?? 0)) : b.syncErrEntry}
                         </span>
                       )}
+                      {!!e.held && <span style={{ color: 'var(--warning)' }}>{b.heldRows.replace('{n}', String(e.held))}</span>}
                     </div>
                     {hasItems && isOpen && (
                       <ul className="mt-1 mb-1.5 ml-4 flex flex-col gap-0.5">

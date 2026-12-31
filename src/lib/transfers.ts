@@ -108,6 +108,13 @@ function withinWindow(a: DailyTransaction, b: DailyTransaction): boolean {
   return Number.isFinite(da) && Number.isFinite(db) && Math.abs(da - db) <= WINDOW_DAYS;
 }
 
+// Two legs of one move: the same kroner, or the same amount in one other currency
+// (the legs can book on different days and so get different rates).
+function sameSum(a: DailyTransaction, b: DailyTransaction): boolean {
+  return a.amount === b.amount
+    || (a.originalCurrency !== undefined && a.originalCurrency === b.originalCurrency && a.originalAmount === b.originalAmount);
+}
+
 // Loan accounts (ISO 20022 type LOAN) as the rows know them: the row keys of
 // accounts with any LOAN-typed row, and the account numbers seen on rows of
 // those accounts (a loan row synced before the type was known can still carry
@@ -139,7 +146,7 @@ export function findLoanPaymentIds(txs: DailyTransaction[]): Set<string> {
   for (const t of txs) {
     if (!isCandidate(t) || t.kind === 'income' || loan.keys.has(t.account as string)) continue;
     const cp = normalizeAccountNumber(t.counterpartyAccountNumber);
-    if ((cp && loan.numbers.has(cp)) || loanIncomes.some((i) => i.amount === t.amount && withinWindow(t, i))) {
+    if ((cp && loan.numbers.has(cp)) || loanIncomes.some((i) => sameSum(i, t) && withinWindow(t, i))) {
       out.add(t.id);
     }
   }
@@ -227,7 +234,7 @@ export function findInternalTransfers(
           !usedPool.has(p.id) &&
           fits(normalizeAccountNumber(p.counterpartyAccountNumber), mine) &&
           (pn ? pn === cp : own.get(cp)?.has(p.account as string) === true) &&
-          p.amount === t.amount &&
+          sameSum(p, t) &&
           withinWindow(t, p)
         );
       },
@@ -260,7 +267,7 @@ export function findInternalTransfers(
         !usedIncome.has(i.id) &&
         !matched.has(i.id) &&
         i.account !== e.account &&
-        i.amount === e.amount &&
+        sameSum(i, e) &&
         withinWindow(e, i),
     );
   for (const e of expenses) {
@@ -278,7 +285,7 @@ export function findInternalTransfers(
     // guess: two payments, one deposit, and no way to tell which one moved.
     // Cheap checks first, so the candidate scan runs only for near twins.
     const rival = expenses.some((x) => {
-      if (x.id === e.id || matched.has(x.id) || x.amount !== i.amount || x.account === i.account || !withinWindow(x, i)) return false;
+      if (x.id === e.id || matched.has(x.id) || !sameSum(x, i) || x.account === i.account || !withinWindow(x, i)) return false;
       const c = candidatesFor(x);
       return c.length === 1 && c[0].id === i.id;
     });

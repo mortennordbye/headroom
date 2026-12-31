@@ -321,6 +321,14 @@ export interface DailyTransaction {
   date: string; // ISO string
   description: string;
   amount: number;
+  /**
+   * On a bank row in another currency: the amount and currency (ISO 4217) the
+   * bank sent. `amount` is then the kroner it was converted to when it was first
+   * stored. Set by bank sync. Absent on rows in kroner, manual rows, and rows
+   * from before the currency was stored (their `amount` was never converted).
+   */
+  originalAmount?: number;
+  originalCurrency?: string;
   category?: string;
   /**
    * Whether this row is money out ('expense') or money in ('income'). Income is
@@ -1295,6 +1303,9 @@ export interface DeletedBankTombstone {
   description: string;
   kind?: 'income' | 'expense';
   pending?: boolean;
+  /** On a row in another currency: what the bank sent, which rows are matched on. */
+  originalAmount?: number;
+  originalCurrency?: string;
 }
 
 export interface ExportPayload {

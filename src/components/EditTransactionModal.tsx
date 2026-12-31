@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import EditModal, { type ModalField } from './EditModal';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
+import { intlLocale } from '../i18n/locale';
 import { parseLocaleNumber } from '../lib/validators';
 import { isCategoryKey, CATEGORIES } from '../lib/categories';
 import { matchesTransferRule } from '../lib/transferRules';
@@ -67,7 +68,10 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
 
   const fields: ModalField[] = [
     { key: 'description', label: t.editDescription, type: 'text', value: description },
-    { key: 'amount', label: t.editAmount, type: 'number', value: amount.toString() },
+    { key: 'amount', label: t.editAmount, type: 'number', value: amount.toString(),
+      hint: typeof tx.originalAmount === 'number' && tx.originalCurrency
+        ? t.budgetPage.originalAmount.replace('{amount}', `${tx.originalAmount.toLocaleString(intlLocale(lang), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${tx.originalCurrency}`)
+        : undefined },
     { key: 'category', label: t.category, type: 'select', value: category ?? '', options: categoryOptions },
     { key: 'kind', label: t.txKind, type: 'select', value: kind === 'income' ? 'income' : 'expense', options: [
       { value: 'expense', label: t.txExpense },

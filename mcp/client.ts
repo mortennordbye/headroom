@@ -385,6 +385,7 @@ export interface BankStatus {
     added?: number;
     fetched?: number;
     total?: number;
+    held?: number;
     error?: string;
     items?: { date: string; description: string; amount: number }[];
   }[];
@@ -405,9 +406,9 @@ export function setBankAutoSync(enabled: boolean): Promise<BankStatus> {
  * daily sync takes), so nothing is written from here. Returns the counts, not
  * the whole transaction list the route also sends.
  */
-export async function syncBank(): Promise<{ added: number; fetched: number; total: number; rev: number }> {
-  const r = await requestJson<{ added: number; fetched: number; total: number; rev: number }>('POST', '/api/bank/sync', {});
-  return { added: r.added, fetched: r.fetched, total: r.total, rev: r.rev };
+export async function syncBank(): Promise<{ added: number; fetched: number; total: number; held?: number; rev: number }> {
+  const r = await requestJson<{ added: number; fetched: number; total: number; held?: number; rev: number }>('POST', '/api/bank/sync', {});
+  return { added: r.added, fetched: r.fetched, total: r.total, ...(r.held ? { held: r.held } : {}), rev: r.rev };
 }
 
 /**

@@ -4,7 +4,14 @@ export interface MappedTransaction {
   id: string;
   date: string;
   description: string;
+  // In kroner. For a row in another currency, `originalAmount` and
+  // `originalCurrency` are what the bank sent.
   amount: number;
+  originalAmount?: number;
+  originalCurrency?: string;
+  // Sync-only: the bank's own kroner figure (mapEBTransaction), then the kroner
+  // amount to store (withNokAmounts). Stripped before the row is stored.
+  fx?: { bank?: number; certain?: boolean; nok?: number };
   kind: 'income' | 'expense';
   merchant?: string;
   mcc?: string;
@@ -49,6 +56,7 @@ export interface MapOptions {
   accountName?: string;
   accountNumber?: string;
   accountType?: string;
+  currency?: string;
 }
 
 export const EB_ID_PREFIX: string;
@@ -57,10 +65,11 @@ export const EB_ID_PREFIX: string;
 export function mapEBTransaction(tx: any, opts?: MapOptions): MappedTransaction;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapEBTransactions(txs: any[], opts?: MapOptions): MappedTransaction[];
+export function withNokAmounts(rows: MappedTransaction[], rates: Map<string, number>): MappedTransaction[];
 // A deleted row's fingerprint (DeletedBankTombstone in src/context/FinanceContext.tsx).
 export type DeletedRowFingerprint = Pick<MappedTransaction, 'id' | 'date' | 'amount' | 'description'>
-  & Partial<Pick<MappedTransaction, 'account' | 'accountNumber' | 'kind' | 'pending'>>;
-export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[]): MappedTransaction[];
+  & Partial<Pick<MappedTransaction, 'account' | 'accountNumber' | 'kind' | 'pending' | 'originalAmount' | 'originalCurrency'>>;
+export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[], held?: MappedTransaction[]): MappedTransaction[];
 export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];
 export function dropMixedFormatTwins(txs: MappedTransaction[]): MappedTransaction[];

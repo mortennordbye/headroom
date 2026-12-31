@@ -50,7 +50,8 @@ export const transactionsArea: Area = {
         view({
           name: 'transactions',
           line: 'the transactions that match every filter given (all optional). Amounts are positive; direction is `kind` (rows categorised income count as income). Totals and per-category sums cover every match, not only the returned rows. '
-            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false. An outlay settled after a part refund is then an ordinary row with only the part not refunded as amount; excludeTransfers=false shows its full amount.',
+            + 'Own-account transfers, outlays for the employer and their refunds are left out unless excludeTransfers=false. An outlay settled after a part refund is then an ordinary row with only the part not refunded as amount; excludeTransfers=false shows its full amount. '
+            + 'A bank row in another currency has originalAmount and originalCurrency, what the bank sent; its amount is converted to kr.',
           args: {
             from: monthOrDay.optional().describe("Inclusive start, 'YYYY-MM' or 'YYYY-MM-DD'."),
             to: monthOrDay.optional().describe("Inclusive end, 'YYYY-MM' or 'YYYY-MM-DD'."),

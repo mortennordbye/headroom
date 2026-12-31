@@ -81,9 +81,23 @@ function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransac
   return out;
 }
 
+// The amount as the bank sent it. The kroner amount of a row in another currency
+// depends on the rate it got, so rows are always matched on this one.
+// TWIN: `bankAmount` and `sameMoney` in server/bank.js, keep them equal.
+function bankAmount(t: DailyTransaction): number {
+  return t.originalCurrency ? t.originalAmount as number : t.amount;
+}
+
+// Whether `next` can be a later version of the row `prev`. A `prev` with no
+// currency can be in kroner, or from before the currency was stored.
+function sameMoney(prev: DailyTransaction, next: DailyTransaction): boolean {
+  return Math.abs(bankAmount(prev) - bankAmount(next)) < 0.005
+    && (!prev.originalCurrency || prev.originalCurrency === next.originalCurrency);
+}
+
 // An id can end in the digits of its account (separateAccountIds in server/bank.js).
 const twinKey = (ref: string, t: DailyTransaction) =>
-  JSON.stringify([ref.replace(/--\d{10}$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
+  JSON.stringify([ref.replace(/--\d{10}$/, ''), t.kind || 'expense', Math.round(bankAmount(t) * 100)]);
 
 // Idempotent: with no legacy twins it returns the list unchanged.
 export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefixes: string[] = []): DailyTransaction[] {
@@ -145,7 +159,7 @@ export function evictSupersededPending(txs: DailyTransaction[]): DailyTransactio
     const match = booked.find(
       (b) => (b.account || '') === (p.account || '')
         && (b.kind || 'expense') === (p.kind || 'expense')
-        && Math.abs(b.amount - p.amount) < 0.005
+        && sameMoney(p, b)
         && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS,
     );
     if (match) {
@@ -188,7 +202,7 @@ export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[
   const TAGGED_REF = /^[A-Za-z]+!!/;
   const PAID_ON = /Betalt: (\d\d)\.(\d\d)\.(\d\d)\b/;
   const MAX_PAID_LAG_DAYS = 5;
-  const keyOf = (t: DailyTransaction, date: string) => JSON.stringify([t.account, date, t.kind || 'expense', Math.round(t.amount * 100)]);
+  const keyOf = (t: DailyTransaction, date: string) => JSON.stringify([t.account, date, t.kind || 'expense', Math.round(bankAmount(t) * 100)]);
   const groups = new Map<string, { t: DailyTransaction; numeric: boolean; tagged: boolean }[]>();
   for (const t of txs) {
     if (t.pending || typeof t.id !== 'string' || !Number.isFinite(t.amount)) continue;
@@ -239,7 +253,7 @@ export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
   const segmentRescue = new Map<string, SegmentMark>();
   for (const [n, e] of pairs) {
-    if (n.description === e.description) continue;
+    if (n.description === e.description || !sameMoney(n, e)) continue;
     const a = n.counterpartyAccountNumber;
     if (a && a !== e.counterpartyAccountNumber) continue;
     dropped.add(n.id);
@@ -273,6 +287,7 @@ export function addDeletedBankTombstones(prev: DeletedBankTombstone[], removed: 
       id: t.id, date: t.date, amount: t.amount, account: t.account, description: t.description, kind: t.kind,
       ...(t.accountNumber ? { accountNumber: t.accountNumber } : {}),
       ...(t.pending ? { pending: true } : {}),
+      ...(t.originalCurrency ? { originalAmount: t.originalAmount, originalCurrency: t.originalCurrency } : {}),
     });
   }
   return added.length ? [...prev, ...added] : prev;

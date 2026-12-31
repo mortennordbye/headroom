@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 // The Enable Banking mapping lives in the CommonJS server engine (server/bank.js)
 // so it ships in the production image; it's tested here via Vitest.
-import { mapEBTransaction, mapEBTransactions, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, dropMixedFormatTwins, normalizeAccount, carryAccountKeys, stampAccountTypes } from '../../server/bank.js';
+import { mapEBTransaction, mapEBTransactions, withNokAmounts, mergeTransactions, evictSupersededPending, applyOutlayRules, dropStaleBareTwins, dropMixedFormatTwins, normalizeAccount, carryAccountKeys, stampAccountTypes } from '../../server/bank.js';
 import type { MappedTransaction } from '../../server/bank';
-import { dedupeBankTransactions, dropMixedFormatTwins as clientDropMixedFormatTwins } from './bankDedup';
+import { dedupeBankTransactions, evictSupersededPending as clientEvictSupersededPending, dropMixedFormatTwins as clientDropMixedFormatTwins } from './bankDedup';
 
 interface EBTransaction {
   entry_reference?: string;
@@ -942,5 +942,109 @@ describe('stampAccountTypes', () => {
     const rows = [row({ account: 'k:1' })];
     expect(stampAccountTypes(rows, {})).toBe(rows);
     expect(stampAccountTypes(rows, undefined as unknown as Record<string, string>)).toBe(rows);
+  });
+});
+
+describe('rows in another currency', () => {
+  const opts = { idPrefix: 'eb-eeee5555-', account: 'eeee5555:1', includePending: true };
+  type Raw = Partial<Omit<EBTransaction, 'transaction_amount'>> & Record<string, unknown>;
+  const eur = (amount: string, over: Raw = {}) => tx({ transaction_amount: { currency: 'EUR', amount }, ...over });
+  const day = '2026-04-06';
+  const mapped = (raw: EBTransaction[], rate?: number, o = {}) => withNokAmounts(
+    mapEBTransactions(raw, { ...opts, ...o }), new Map(rate ? raw.map((t) => [`EUR|${t.booking_date}`, rate]) : []),
+  );
+  const at = (over: Raw) => eur('100.00', { booking_date: day, entry_reference: 'r1', ...over });
+
+  it('stores the kroner amount, and what the bank sent', () => {
+    const [row] = mergeTransactions([], mapped([at({})], 10.625));
+    expect(row).toMatchObject({ amount: 1062.5, originalAmount: 100, originalCurrency: 'EUR' });
+    expect(row).not.toHaveProperty('fx');
+  });
+
+  it('leaves a row in kroner as it was', () => {
+    const [row] = mapped([tx({})], 10);
+    expect(Object.keys(row).filter((k) => /original|fx/.test(k))).toEqual([]);
+  });
+
+  it("uses the account's currency when the row names none, and holds a currency that can't be read", () => {
+    const bare = (currency?: string) => tx({ booking_date: day, transaction_amount: { amount: '100.00', ...(currency ? { currency } : {}) } } as Partial<EBTransaction>);
+    expect(mapped([bare()], 10, { currency: 'EUR' })[0].fx).toEqual({ nok: 1000 });
+    expect(mapped([bare(' eur ')], 10)[0].fx).toEqual({ nok: 1000 });
+    expect(mapped([bare()], 10, { currency: 'XXX' })[0]).not.toHaveProperty('originalCurrency');
+    const held: MappedTransaction[] = [];
+    expect(mergeTransactions([], mapped([bare('E?')], 10), [], [], [], [], held)).toEqual([]);
+    expect(held).toHaveLength(1);
+  });
+
+  it.each([
+    ['its kroner amount', { instructed_amount: { currency: 'NOK', amount: '1080.00' } }, 1080],
+    ['its rate per unit', { unit_currency: 'EUR', exchange_rate: '10.80' }, 1080],
+    ['its rate per krone', { unit_currency: 'NOK', exchange_rate: '0.0925925926' }, 1080],
+    ['not a rate per 100 units', { unit_currency: 'EUR', exchange_rate: '1080' }, 1062.5],
+    ['not a rate to a third currency', { unit_currency: 'EUR', exchange_rate: '1.08', instructed_amount: { currency: 'USD', amount: '108' } }, 1062.5],
+    ['not a rate to a currency it does not name', { unit_currency: 'EUR', exchange_rate: '1.08' }, 1062.5],
+    ['not junk', { unit_currency: {}, exchange_rate: 'x', instructed_amount: { currency: 'NOK', amount: '0' } }, 1062.5],
+  ])("takes the bank's own figure: %s", (_n, exchange_rate, nok) => {
+    expect(mapped([at({ exchange_rate })], 10.625)[0].fx).toEqual({ nok });
+  });
+
+  it("trusts only the bank's kroner amount when there is no official rate", () => {
+    expect(mapped([at({ exchange_rate: { instructed_amount: { currency: 'NOK', amount: '1080' } } })])[0].fx).toEqual({ nok: 1080 });
+    expect(mapped([at({ exchange_rate: { unit_currency: 'EUR', exchange_rate: '1.08' } })])[0].fx).toEqual({});
+  });
+
+  it('keeps the kroner amount when the rate changes or is missing, until the payment books', () => {
+    const pending = mergeTransactions([], mapped([at({ status: 'PDNG' })], 10));
+    expect(mergeTransactions(pending, mapped([at({ status: 'PDNG' })], 11))).toEqual(pending);
+    expect(mergeTransactions(pending, mapped([at({})]))).toMatchObject([{ amount: 1000 }]);
+    const booked = mergeTransactions(pending, mapped([at({})], 11));
+    expect(booked).toMatchObject([{ amount: 1100 }]);
+    expect(mergeTransactions(booked, mapped([at({})], 12))).toEqual(booked);
+    expect(mergeTransactions(booked, mapped([at({})]))).toEqual(booked);
+  });
+
+  it('holds back a row with no rate, and stores it when there is one', () => {
+    const held: MappedTransaction[] = [];
+    expect(mergeTransactions([], mapped([at({})]), [], [], [], [], held)).toEqual([]);
+    expect(held.map((t) => t.id)).toEqual(['eb-eeee5555-r1']);
+    expect(mergeTransactions([], mapped([at({})], 10))).toHaveLength(1);
+  });
+
+  const marks = { category: 'travel', categorySource: 'manual' as const, segment: 'oneOff' as const };
+  const old = (over = {}): MappedTransaction => ({ id: 'eb-eeee5555-r1', date: day, description: 'REMA 1000', amount: 100, kind: 'expense', account: opts.account, ...marks, ...over });
+
+  it('corrects a row stored at face value when the bank sends it again, with its marks', () => {
+    expect(mergeTransactions([old()], mapped([at({})], 10))).toMatchObject([{ id: old().id, amount: 1000, originalAmount: 100, ...marks }]);
+    const held: MappedTransaction[] = [];
+    expect(mergeTransactions([old()], mapped([at({})]), [], [], [], [], held)).toEqual([old()]);
+    expect(held).toHaveLength(1);
+  });
+
+  it('replaces a pending row, converted at another rate or stored at face value, with its booked one', () => {
+    const next = mapped([at({ entry_reference: 'r2' })], 11);
+    const converted = { ...old({ id: 'eb-eeee5555-p', pending: true, amount: 1000 }), originalAmount: 100, originalCurrency: 'EUR' };
+    for (const pending of [converted, old({ id: 'eb-eeee5555-p', pending: true })]) {
+      const out = mergeTransactions([pending], next);
+      expect(out).toMatchObject([{ id: 'eb-eeee5555-r2', amount: 1100, ...marks }]);
+      expect(clientEvictSupersededPending([pending, { ...next[0], amount: 1100 }] as never)).toEqual(evictSupersededPending([pending, { ...next[0], amount: 1100 }]));
+    }
+  });
+
+  it('does not take 100 euro for 100 kroner', () => {
+    const pending = { ...old({ id: 'eb-eeee5555-p', pending: true, amount: 1000 }), originalAmount: 100, originalCurrency: 'EUR' };
+    const rows = [pending, old({ id: 'eb-eeee5555-b' }), old({ id: 'eb-eeee5555-c', amount: 1000 })];
+    expect(evictSupersededPending(rows)).toHaveLength(3);
+    expect(clientEvictSupersededPending(rows)).toHaveLength(3);
+  });
+
+  it('finds the numeric twin of a tagged row, and the row of a new account key, by the bank amount', () => {
+    const tagged = mapped([at({ entry_reference: 'enc!!QQ', creditor: { name: 'Long text' } })], 11);
+    const stored = { ...old({ id: 'eb-eeee5555-2026-04-06-0', amount: 1000 }), originalAmount: 100, originalCurrency: 'EUR' };
+    const out = mergeTransactions([stored], tagged);
+    expect(out).toMatchObject([{ id: 'eb-eeee5555-enc!!QQ', ...marks }]);
+    const both = [stored, { ...tagged[0], amount: 1100 }];
+    expect(clientDropMixedFormatTwins(both)).toEqual(dropMixedFormatTwins(both));
+    const moved = mapped([at({})], 11).map((t) => ({ ...t, account: 'eeee5555:new' }));
+    expect(mergeTransactions([{ ...stored, id: 'eb-eeee5555-r1' }], moved)).toMatchObject([{ id: 'eb-eeee5555-r1', amount: 1000, ...marks }]);
   });
 });

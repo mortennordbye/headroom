@@ -312,6 +312,11 @@ describe('addDeletedBankTombstones', () => {
     expect(t.accountNumber).toBe('11112222333');
   });
 
+  it('keeps what the bank sent for a row in another currency', () => {
+    const fx = { originalAmount: 100, originalCurrency: 'EUR' };
+    expect(addDeletedBankTombstones([], [tx({ id: 'eb-1', amount: 1050, ...fx })])[0]).toMatchObject(fx);
+  });
+
   it('keeps the pending flag so a pending tombstone never matches', () => {
     expect(addDeletedBankTombstones([], [tx({ id: 'eb-p', pending: true })])[0].pending).toBe(true);
   });

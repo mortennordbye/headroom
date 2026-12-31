@@ -27,15 +27,16 @@ afterEach(() => { vi.unstubAllGlobals(); fs.rmSync(file('eb-session.json'), { fo
 const ID = 'aaaa1111-x';
 const IBAN = { a: 'NO1211112222333', b: 'NO3444445555666', c: 'NO5677778888999' };
 
-function world({ iban = true } = {}) {
+// `euro`: that account's payments are in EUR; `rate`: today's rate, or null when it can't be had.
+function world({ iban = true, euro = null } = {}) {
   let uidNo = 0;
   let sessionNo = 0;
   let shared = {}; // uid -> account name, for the current session
-  const w = { payments: [], silent: new Set(), ledger: [], deletedIds: [], tombstones: [] };
+  const w = { rate: null, held: [], payments: [], silent: new Set(), ledger: [], deletedIds: [], tombstones: [] };
   const inline = () => Object.entries(shared).map(([uid, name]) => ({ uid, ...(iban ? { account_id: { iban: IBAN[name] } } : {}) }));
   const ebTx = (p) => ({
     entry_reference: p.ref, status: 'BOOK', booking_date: p.date, credit_debit_indicator: 'DBIT',
-    transaction_amount: { currency: 'NOK', amount: String(p.amount) }, creditor: { name: 'Shop' },
+    transaction_amount: { currency: p.account === euro ? 'EUR' : 'NOK', amount: String(p.amount) }, creditor: { name: 'Shop' },
   });
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     const [, kind, uid, what] = new URL(url).pathname.split('/');
@@ -65,7 +66,9 @@ function world({ iban = true } = {}) {
   };
   w.sync = async () => {
     const { rows, linkedAccounts } = await bank.fetchMappedTransactions();
-    w.ledger = bank.mergeTransactions(w.ledger, rows, w.deletedIds, w.tombstones, bank.connectionPrefixes(), linkedAccounts);
+    const priced = bank.withNokAmounts(rows, new Map(w.rate ? [['EUR|2026-04-06', w.rate]] : []));
+    w.held = [];
+    w.ledger = bank.mergeTransactions(w.ledger, priced, w.deletedIds, w.tombstones, bank.connectionPrefixes(), linkedAccounts, w.held);
   };
   w.pay = (account, ref, amount) => w.payments.push({ account, ref, amount, date: '2026-04-06' });
   w.mark = (amount) => { w.ledger = w.ledger.map((t) => (t.amount === amount ? { ...t, category: `mine-${amount}`, categorySource: 'manual' } : t)); };
@@ -178,6 +181,50 @@ describe('random histories', () => {
           if (w.shared.includes(p.account) && !w.silent.has(p.account) && !deleted.has(p.amount) && !seen.has(p.amount)) seen.set(p.amount, undefined);
         }
         expect(w.view(), `seed ${seed}: ${log.join(', ')}`).toEqual([...seen].sort((x, y) => x[0] - y[0]));
+      }
+    }
+  }, 30_000);
+
+  // Account c is in euro and the rate changes or is missing on every sync. A
+  // payment is stored the first time it has a rate, and keeps those kroner.
+  it('keeps the kroner of a payment in euro, whatever the rate does', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    for (let seed = 1; seed <= 100; seed += 1) {
+      fs.rmSync(file('eb-session.json'), { force: true });
+      const rand = rng(seed);
+      const some = (list) => list.filter(() => rand() < 0.5).sort(() => rand() - 0.5);
+      const pick = (list) => list[Math.floor(rand() * list.length)];
+      const w = world({ iban: seed % 2 === 0, euro: 'c' });
+      const mine = (t) => t.originalAmount ?? t.amount;
+      const expected = new Map(); // bank amount -> [kroner, category]
+      const log = [];
+      let amount = 0;
+      await w.link(['a', 'b', 'c']);
+      for (let step = 0; step < 14; step += 1) {
+        const op = pick(['pay', 'pay', 'pay', 'mark', 'relink', 'silent']);
+        w.rate = pick([null, 10, 11.5, 12]);
+        log.push(`${op}@${w.rate}`);
+        if (op === 'pay') {
+          const [account, ref] = [pick(['a', 'b', 'c', 'c']), pick(['1', '2', 'enc!!A'])];
+          if (!w.payments.some((p) => p.account === account && p.ref === ref)) w.pay(account, ref, amount += 10);
+        } else if (op === 'mark' && expected.size) {
+          const n = pick([...expected.keys()]);
+          w.ledger = w.ledger.map((t) => (mine(t) === n ? { ...t, category: `mine-${n}`, categorySource: 'manual' } : t));
+          expected.set(n, [expected.get(n)[0], `mine-${n}`]);
+        } else if (op === 'relink') await w.link(some(['a', 'b', 'c']));
+        w.silent = new Set(op === 'silent' ? some(['a', 'b', 'c']) : []);
+        await w.sync();
+        const waiting = [];
+        for (const p of w.payments) {
+          if (!w.shared.includes(p.account) || w.silent.has(p.account) || expected.has(p.amount)) continue;
+          if (p.account !== 'c') expected.set(p.amount, [p.amount, undefined]);
+          else if (w.rate) expected.set(p.amount, [p.amount * w.rate, undefined]);
+          else waiting.push(p.amount);
+        }
+        const at = `seed ${seed}: ${log.join(', ')}`;
+        const byAmount = (x, y) => x[0] - y[0];
+        expect(w.ledger.map((t) => [mine(t), [t.amount, t.category]]).sort(byAmount), at).toEqual([...expected].sort(byAmount));
+        expect(w.held.map(mine).sort(), at).toEqual(waiting.sort());
       }
     }
   }, 30_000);
