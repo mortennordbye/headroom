@@ -164,6 +164,17 @@ describe('second-home scenarios', () => {
     expect(blob.secondHomeScenarios).toEqual([]);
   });
 
+  it('stores the own-use fields; a given wealth-tax rate turns the household figure off', () => {
+    const use = { homeUse: 'own', letTerm: 'short', letScope: 'whole', ownSharePct: 60, letMonths: 3, livedMonths: 24, holidayYears: 5 } as const;
+    const blob = only(['secondHomeScenarios'], (b) => updateSecondHomeScenario(b, { id: 'sh1', ...use, wealthTaxFromBalances: true }));
+    expect(blob.secondHomeScenarios?.[0]).toEqual({ ...fullFixture().secondHomeScenarios![0], ...use, wealthTaxFromBalances: true });
+    updateSecondHomeScenario(blob, { id: 'sh1', marginalWealthTaxPct: 1.1 });
+    expect(blob.secondHomeScenarios?.[0]).toMatchObject({ marginalWealthTaxPct: 1.1, wealthTaxFromBalances: false });
+    addSecondHomeScenario(blob, { marginalWealthTaxPct: 0.5 }, null, 'sh-z');
+    expect(blob.secondHomeScenarios?.at(-1)?.wealthTaxFromBalances).toBe(false);
+    expect(() => updateSecondHomeScenario(blob, { id: 'sh1', letMonths: 13 })).toThrow(/letMonths must be 12 or less/);
+  });
+
   it('refuses negative inputs, a blank name, an unknown id and an empty update', () => {
     expect(() => updateSecondHomeScenario(fullFixture(), { id: 'sh1', monthlyRent: -1 })).toThrow(/monthlyRent/);
     expect(() => updateSecondHomeScenario(fullFixture(), { id: 'sh1', name: ' ' })).toThrow(/name/);

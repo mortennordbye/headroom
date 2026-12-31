@@ -1,0 +1,19 @@
+{
+  "id": "update_second_home_scenario-over-range",
+  "tool": "update_second_home_scenario",
+  "args": {
+    "id": "sh1",
+    "letMonths": 13
+  },
+  "isError": true,
+  "result": {
+    "protocolError": true,
+    "code": -32602,
+    "paths": [
+      "letMonths",
+      "letMonths"
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

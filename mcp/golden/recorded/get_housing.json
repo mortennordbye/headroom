@@ -72,6 +72,27 @@
             "grossYieldPct": 6,
             "netYieldPct": 4.756381073486088,
             "ltvPct": 75
+          },
+          "tax": {
+            "rent": {
+              "rule": "net",
+              "taxableRent": 159000,
+              "interest": 133910.50228435663,
+              "tax": 5519.689497441543
+            },
+            "wealth": {
+              "tax": 7500,
+              "fromBalances": false
+            },
+            "sale": {
+              "rule": "taxable",
+              "exemptShare": 0,
+              "salePrice": 4031749.1380323665,
+              "saleCosts": 60476.2370704855,
+              "gain": 880687.900961881,
+              "tax": 193751.33821161382,
+              "netProceeds": 3777521.5627502673
+            }
           }
         }
       ]

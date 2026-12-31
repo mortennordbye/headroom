@@ -275,6 +275,13 @@ export const CASES: GoldenCase[] = [
   }),
   c('get_mortgage-first-buyer', 'get_mortgage', {}, { note: 'housing mode first_buyer (planned loan)', blob: (b) => { b.housingMode = 'first_buyer'; } }),
   c('get_housing', 'get_housing'),
+  c('get_housing-own-use', 'get_housing', {}, {
+    note: 'the owner lives in the second home and lets most of it; married, with the household\'s wealth tax',
+    calls: [
+      { tool: 'set_profile', args: { civilStatus: 'married', spouseNetWealth: 5_000_000 } },
+      { tool: 'update_second_home_scenario', args: { id: 'sh1', homeUse: 'own', ownSharePct: 40, letMonths: 10, wealthTaxFromBalances: true } },
+    ],
+  }),
   c('get_residences_and_scenarios', 'get_residences_and_scenarios'),
 
   // Employer cost and company model
@@ -629,6 +636,8 @@ export const CASES: GoldenCase[] = [
   c('add_second_home_scenario-brrr', 'add_second_home_scenario', { name: 'BRRR test', strategy: 'brrr', mortgageRatePct: 5.5, renovationCost: 300000, afterRepairValue: 3600000 }),
   c('update_second_home_scenario', 'update_second_home_scenario', { id: 'sh1', monthlyRent: 16000, committed: false }),
   c('update_second_home_scenario-serial', 'update_second_home_scenario', { id: 'sh1', loanType: 'serial' }),
+  c('update_second_home_scenario-own-use', 'update_second_home_scenario', { id: 'sh1', homeUse: 'holiday', letMonths: 3, holidayYears: 6, wealthTaxFromBalances: true }),
+  c('update_second_home_scenario-over-range', 'update_second_home_scenario', { id: 'sh1', letMonths: 13 }),
   c('update_second_home_scenario-unknown', 'update_second_home_scenario', { id: 'nope', monthlyRent: 1 }),
   c('delete_second_home_scenario', 'delete_second_home_scenario', { id: 'sh1' }),
 

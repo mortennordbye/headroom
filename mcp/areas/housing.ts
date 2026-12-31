@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 import type { ExportPayload, HousingMode, PropertyType, DwellingType } from '../../src/context/FinanceContext';
-import { DEFAULT_BOLIG_ASSUMPTIONS, type SecondHomeStrategy } from '../../src/lib/secondHome';
+import { DEFAULT_BOLIG_ASSUMPTIONS, HOME_USE_MAX, HOME_USE_VALUES, type SecondHomeStrategy } from '../../src/lib/secondHome';
 import { osloMonthKey } from '../../src/lib/date';
 import { makeId } from '../../src/lib/savingsMigration';
 import { computeEquityBreakdown, sumSavings } from '../../src/lib/equity';
@@ -94,7 +94,15 @@ const scenarioFields = {
   annualAppreciationPct: z.number().optional().describe('Yearly price change, % (may be negative). Default on create: the house growth assumption.'),
   saleAgentFeePct: kr.optional(),
   documentedImprovements: kr.optional(),
-  marginalWealthTaxPct: kr.optional(),
+  marginalWealthTaxPct: kr.optional().describe('The user\'s own marginal wealth-tax rate, %. Giving it sets wealthTaxFromBalances false.'),
+  wealthTaxFromBalances: z.boolean().optional().describe('true = wealth tax worked out from the household\'s balances (a married user: jointly). Default true on create; a stored scenario without it uses marginalWealthTaxPct.'),
+  homeUse: z.enum(HOME_USE_VALUES.homeUse).optional().describe('"let" = only let out (never set = this); "own" = the user\'s permanent home, partly or at times let (not a commuter home); "holiday" = the user\'s own holiday home. Decides how rent, wealth and a sale are taxed.'),
+  letTerm: z.enum(HOME_USE_VALUES.letTerm).optional().describe('homeUse own: each tenancy is "long" (30 days or more; default) or "short".'),
+  letScope: z.enum(HOME_USE_VALUES.letScope).optional().describe('homeUse own: "part" of the home is let (default), or the "whole" home while the user is away.'),
+  ownSharePct: kr.max(HOME_USE_MAX.ownSharePct).optional().describe('homeUse own, letScope part: the part the user lives in, % of the home\'s rental value. Default 50.'),
+  letMonths: kr.max(HOME_USE_MAX.letMonths).optional().describe('homeUse own or holiday: months a year it is let; monthlyRent counts for these. Default 12; a whole or holiday home let 12 months is taxed as only let.'),
+  livedMonths: kr.max(HOME_USE_MAX.livedMonths).optional().describe('homeUse let or own: months the user lives there in the last 24 before the sale. Default 24 for own, 0 for let.'),
+  holidayYears: kr.max(HOME_USE_MAX.holidayYears).optional().describe('homeUse holiday: years of own use in the last 8 before the sale. Default 8, or the years owned.'),
 };
 
 export const housingArea: Area = {
@@ -123,7 +131,7 @@ export const housingArea: Area = {
           name: 'home',
           line: 'the borrowing capacity for a purchase, as the Bolig page\'s calculator (5x income and 15 % equity rules, stress test, the planned loan\'s rate and term), from live data with the user\'s overrides (borrowingCapacity.overrides, null = derived; edit_mortgage action set_capacity_overrides). '
             + 'Existing debt here is non-mortgage debt only: it sizes a purchase that replaces the current home; room to borrow on top of the current mortgage is get_overview debt.debtToIncome.borrowingHeadroom. '
-            + 'Also housingMode, the planned purchase, and the second-home and rental scenarios\' results with their portfolio aggregate.',
+            + 'Also housingMode, the planned purchase, and the second-home and rental scenarios\' results with their portfolio aggregate. Each scenario has tax: the yearly tax on the rent after interest, the wealth tax and the tax on the sale, each with the rule used (negative = tax saved by a deductible loss).',
           args: {},
           run: async () => jsonResult(derive.housing((await getData()).blob)),
           example: {},
