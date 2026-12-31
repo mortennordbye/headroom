@@ -63,7 +63,7 @@ import { foreignTaxedWealth } from '../lib/foreignPension';
 import { currentMonthKey as localMonthKey, addMonthsKey, monthKeyFromDate, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
-import { mainSalaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
+import { mainSalaryAt, salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
 import { formatSignedPct, formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -1500,8 +1500,15 @@ const SalaryPage: React.FC = () => {
         };
 
         const renderLane = (job: JobEntry) => {
-          const isCurrent = !job.endDate;
-          const latest = latestSalaryFor(job.id);
+          const nowKey = localMonthKey();
+          const isCurrent = !job.endDate && job.startDate.slice(0, 7) <= nowKey;
+          // The salary in effect today; one registered for later is shown as the next one.
+          const jobSalaries = sortedSalaries.filter(s => s.jobId === job.id);
+          const inEffect = salaryAt(nowKey, jobSalaries);
+          const latest = (job.endDate ? null : inEffect) ?? latestSalaryFor(job.id);
+          const next = !job.endDate && inEffect ? jobSalaries.find(s => s.effectiveDate > nowKey) : undefined;
+          const salaryLabel = job.endDate ? t.salary.endLabel
+            : inEffect || !latest ? t.salary.nowLabel : t.salary.fromMonth.replace('{month}', latest.effectiveDate);
           const spark = sortedSalaries.filter(s => s.jobId === job.id).map(s => s.grossAnnual);
           return (
             <div key={job.id} className="rounded-[8px] border p-4" style={{ borderColor: isCurrent ? 'color-mix(in srgb, var(--accent) 35%, transparent)' : 'var(--border)' }}>
@@ -1527,8 +1534,13 @@ const SalaryPage: React.FC = () => {
                   <span className="max-sm:hidden"><Sparkline values={spark} /></span>
                   {latest && (
                     <div className="sm:text-right max-sm:flex-1">
-                      <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-3)' }}>{isCurrent ? t.salary.nowLabel : t.salary.endLabel}</div>
+                      <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-3)' }}>{salaryLabel}</div>
                       <div className="text-[17px] font-mono font-semibold text-[var(--text-1)]">{formatCurrency(latest.grossAnnual)}</div>
+                      {next && (
+                        <div className="text-[12px]" style={{ color: 'var(--text-2)' }}>
+                          {t.salary.nextSalary.replace('{amount}', formatCurrency(next.grossAnnual)).replace('{month}', next.effectiveDate)}
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="flex sm:flex-col gap-1">
