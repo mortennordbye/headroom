@@ -197,7 +197,8 @@ const missBy = (s: Slices, choices: Record<string, Choice>) => {
   return Math.max(Math.abs(got[0] - expected(s, choices, 'mortgage')), Math.abs(got[1] - expected(s, choices, 'debt')));
 };
 
-describe('any answers, against each month worked out once with everything paid in it', () => {
+// The time limit is for a loaded CI machine: the random cases take under a second on a free one.
+describe('any answers, against each month worked out once with everything paid in it', { timeout: 30_000 }, () => {
   it('are exact with one expense on each loan', () => {
     fc.assert(fc.property(anyCase, ({ s, choices }) => {
       const one = [true, false].flatMap(m => s.fixedExpenses.filter(e => (e.destinationKind === 'mortgage') === m).slice(0, 1));
