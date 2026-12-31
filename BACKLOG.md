@@ -102,10 +102,6 @@ in git and the CHANGELOG, not here.
   **Unblock**: phase 1 accepted. **Where**: `mcp/areas/market.ts`, `server/market.js`,
   `src/pages/bolig/MarketPanel.tsx`.
 
-## Pension
-
-- **Foreign pension / IRA / 401k** buckets for users who worked abroad.
-
 ## Holdings import
 
 - **More providers.** Only Nordnet is supported; the picker shows "Annen leverandør" as coming.

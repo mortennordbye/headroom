@@ -6,7 +6,7 @@ import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { Briefcase, TrendingUp, Lock, Calculator, Landmark } from 'lucide-react';
 import { useFinance, calcActiveGrossAnnual, DEFAULT_PENSION, type Pension } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { calcPensionIncomeTax, calcTaxByRegion, ipsMaxDeduction, rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
+import { ipsMaxDeduction, rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { budgetTax } from '../lib/netIncome';
 import { projectBeholdning, estimateBeholdning, annualFolketrygdPension } from '../lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../lib/afp';
@@ -23,11 +23,13 @@ import { provenanceOf } from '../lib/provenance';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpPayBasis, otpPotBalance, otpProjectedPensionableIncome, otpSchemeFor, otpYearBase, privatePensionBalance, projectPensionWealth, type OtpBaseScheme } from '../lib/pension';
 import { changeOtpScheme, switchAutoPostOn, OTP_RECORD_KEYS } from '../lib/pensionAccrual';
 import { latestInflationPct } from '../lib/inflation';
-import { retirementIncomeInTodaysKroner } from '../lib/retirementIncome';
+import { retirementIncomeInTodaysKroner, retirementIncomeTax } from '../lib/retirementIncome';
+import { foreignAccountsBalance, foreignPayouts, readForeignPensions } from '../lib/foreignPension';
 import { currentMonthKey } from '../lib/date';
 import { formatAxisInt } from '../lib/format';
 import { useBalanceHistory } from '../hooks/useBalanceHistory';
 import ChartTooltip from '../components/ChartTooltip';
+import ForeignPensionCard from '../components/ForeignPensionCard';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { intlLocale } from '../i18n/locale';
 
@@ -35,9 +37,9 @@ const PensionHistoryChart = lazy(() => import('../components/charts/PensionHisto
 
 // One row of the "pension income at withdrawal" breakdown.
 const LineRow: React.FC<{ label: string; value: string; strong?: boolean; muted?: boolean; accent?: boolean }> = ({ label, value, strong, muted, accent }) => (
-  <div className="flex items-center justify-between">
+  <div className="flex items-center justify-between gap-3">
     <span style={{ color: muted ? 'var(--text-3)' : 'var(--text-2)', fontWeight: strong ? 600 : 400 }}>{label}</span>
-    <span className="font-mono" style={{ color: accent ? 'var(--positive)' : muted ? 'var(--text-3)' : 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
+    <span className="font-mono whitespace-nowrap" style={{ color: accent ? 'var(--positive)' : muted ? 'var(--text-3)' : 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
   </div>
 );
 
@@ -149,10 +151,12 @@ const PensionPage: React.FC = () => {
     ipsGrowthRate: pension.ipsGrowthRate,
     yearsToRetire,
     startYear: currentYear,
+    foreign: pension,
   }), [pension, yearsToRetire, otpProjectedContribution, ipsAnnualContribution, currentYear]);
 
   const atRetirement = projection.length > 0 ? projection[projection.length - 1] : null;
   const totalNow = privatePensionBalance(pension);
+  const foreignNow = foreignAccountsBalance(pension.foreignPensions);
   const totalAtRetire = atRetirement?.total ?? totalNow;
 
   // Folketrygd (state pension) — engine in src/lib/folketrygd.ts. Uses the user's
@@ -185,6 +189,7 @@ const PensionPage: React.FC = () => {
   // Forecast page uses) over the years to retirement. Net drawdown taxes the
   // whole stream with the pension-income rules.
   const inflationPct = latestInflationPct(inflation);
+  const foreign = foreignPayouts(pension, currentYear, inflationPct);
   const income = retirementIncomeInTodaysKroner({
     folketrygdAnnual: folketrygd.annual,
     afpAnnual,
@@ -192,12 +197,11 @@ const PensionPage: React.FC = () => {
     ipsAnnualPayout: (atRetirement?.ips ?? pension.ipsBalance) / payoutYears,
     yearsToRetire,
     inflationPct,
+    foreign,
   });
   const grossPensionAnnual = income.gross;
-  const pensionTax = region === 'no'
-    ? calcPensionIncomeTax(grossPensionAnnual, taxYearNow())
-    : calcTaxByRegion(grossPensionAnnual, region, customTaxRatePct, 0, 0, 0, taxYearNow());
-  const netPensionAnnual = pensionTax.netAnnual;
+  const pensionTax = retirementIncomeTax(grossPensionAnnual, foreign, region, customTaxRatePct, taxYearNow());
+  const netPensionAnnual = pensionTax.net;
   const netPensionMonthly = netPensionAnnual / 12;
 
   // Replacement ratio vs current net salary.
@@ -234,7 +238,7 @@ const PensionPage: React.FC = () => {
         <SummaryTile
           label={t.pensionWealth}
           value={formatCurrency(totalNow)}
-          sub={`OTP ${formatCurrency(pension.otpBalance)} · IPS ${formatCurrency(pension.ipsBalance)}${(pension.pkbBalance ?? 0) > 0 ? ` · ${t.pkbShort} ${formatCurrency(pension.pkbBalance ?? 0)}` : ''}`}
+          sub={`OTP ${formatCurrency(pension.otpBalance)} · IPS ${formatCurrency(pension.ipsBalance)}${(pension.pkbBalance ?? 0) > 0 ? ` · ${t.pkbShort} ${formatCurrency(pension.pkbBalance ?? 0)}` : ''}${foreignNow > 0 ? ` · ${t.foreignPension.short} ${formatCurrency(foreignNow)}` : ''}`}
         />
         <SummaryTile
           label={t.pensionAtRetirement}
@@ -290,12 +294,14 @@ const PensionPage: React.FC = () => {
                   <Tooltip content={<ChartTooltip />} />
                   <Area isAnimationActive={!reduced} type="monotone" dataKey="ips" stackId="1" name="IPS" stroke={CHART.teal} fill="url(#ipsGrad)" />
                   <Area isAnimationActive={!reduced} type="monotone" dataKey="otp" stackId="1" name="OTP" stroke={CHART.forestLight} fill="url(#otpGrad)" />
+                  {foreignNow > 0 && <Area isAnimationActive={!reduced} type="monotone" dataKey="foreign" stackId="1" name={t.foreignPension.short} stroke={CHART.slate} fill={CHART.slate} fillOpacity={0.85} />}
                 </AreaChart>
               </ResponsiveContainer>
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] mt-3" style={{ color: 'var(--text-2)' }}>
               <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: CHART.forestLight }} />OTP</div>
               <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: CHART.teal }} />IPS</div>
+              {foreignNow > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: CHART.slate }} />{t.foreignPension.short}</div>}
             </div>
           </>
         )}
@@ -317,10 +323,18 @@ const PensionPage: React.FC = () => {
                 )}
                 <LineRow label={`OTP · ${payoutYears} ${t.pensionPage.yrUnit}`} value={`${formatCurrency(income.otp)}/${t.pensionPage.yrUnit}`} />
                 <LineRow label={`IPS · ${payoutYears} ${t.pensionPage.yrUnit}`} value={`${formatCurrency(income.ips)}/${t.pensionPage.yrUnit}`} />
+                {foreign.map(f => (
+                  <LineRow
+                    key={f.id}
+                    label={f.status === 'later' ? t.foreignPension.laterRow.replace('{age}', String(f.startAge)).replace('{name}', () => f.name) : f.name}
+                    value={`${formatCurrency(f.annual)}/${t.pensionPage.yrUnit}`}
+                    muted={f.status !== 'paid'}
+                  />
+                ))}
               </div>
               <div className="space-y-2 md:border-l md:pl-8" style={{ borderColor: 'var(--border)' }}>
                 <LineRow label={t.pensionPage.grossPerYear} value={formatCurrency(grossPensionAnnual)} strong />
-                <LineRow label={t.pensionPage.taxDrawdown} value={`− ${formatCurrency(pensionTax.totalTax)}`} muted />
+                <LineRow label={t.pensionPage.taxDrawdown} value={`− ${formatCurrency(pensionTax.tax)}`} muted />
                 <LineRow label={t.pensionPage.netPerYear} value={formatCurrency(netPensionAnnual)} strong accent />
               </div>
             </div>
@@ -549,6 +563,9 @@ const PensionPage: React.FC = () => {
             : t.pensionPage.payoutYearsHint}
         </p>
       </Card>
+
+      {/* Settings — pension from abroad */}
+      <ForeignPensionCard rows={readForeignPensions(pension.foreignPensions)} readOnly={!hist.isLive} />
 
       {/* Retirement target */}
       <Card padding="lg">

@@ -73,6 +73,7 @@ import { isPortfolioAccountType, portfolioAccount, taxFreeRoomNotes } from '../l
 import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
 import { useImportHash } from '../hooks/useImportHash';
 import { privatePensionBalance } from '../lib/pension';
+import { foreignAmountPath, foreignTaxedWealth, foreignWealthByYear, readForeignPensions, withForeignAmount } from '../lib/foreignPension';
 
 interface ModalConfig {
   title: string;
@@ -119,6 +120,7 @@ const AssetPage: React.FC = () => {
     currentPlanMonthlySaving,
     pension: livePension,
     updatePension,
+    markTouched,
     currentMortgage: liveMortgage,
     spouseWealth,
     restoreAssetTaxDefaults,
@@ -204,9 +206,10 @@ const AssetPage: React.FC = () => {
   const myDebt = myHouseDebt(assets);
   // Norwegian wealth tax (formuesskatt): primary home at 25%/70%, shares at 80%,
   // deposits/crypto/BSU/buffer at full value, minus debt after gjeldsreduksjon. Norway region only.
+  const foreignWealth = foreignTaxedWealth(pension.foreignPensions);
   const wealthTax = useMemo(
-    () => wealthTaxFor(assets, totalDebt, spouseWealth, taxYear),
-    [assets, totalDebt, spouseWealth, taxYear],
+    () => wealthTaxFor(assets, totalDebt, spouseWealth, taxYear, undefined, foreignWealth),
+    [assets, totalDebt, spouseWealth, taxYear, foreignWealth],
   );
   // Summary "liabilities" figure: mortgage + other debt + net latent tax. Latent
   // tax can be negative (an unrealized-loss tax shield), so this can flip sign.
@@ -262,6 +265,21 @@ const AssetPage: React.FC = () => {
       onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) updatePension(key, changed('value') ? n : live.pension[key] ?? n);
+        closeModal();
+      },
+    });
+    };
+
+    const openForeignPensionEdit = (id: string, name: string, currentVal: number) => {
+    openModal({
+      title: name,
+      fields: [{ key: 'value', label: t.foreignPension.amount, type: 'number', value: currentVal.toString(), hint: t.foreignPension.balanceHint }],
+      onSave: (vals) => {
+        const n = parseLocaleNumber(vals.value, lang);
+        if (!isNaN(n) && n >= 0) {
+          updatePension('foreignPensions', withForeignAmount(livePension.foreignPensions, id, n));
+          markTouched(foreignAmountPath(id));
+        }
         closeModal();
       },
     });
@@ -412,9 +430,10 @@ const AssetPage: React.FC = () => {
       region,
       ownShare: shares.own,
       spouse: spouseWealth,
+      foreignWealthByYear: foreignWealthByYear(pension, Number(projectionMonth.slice(0, 4)), 15),
       years: 15,
     }),
-    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, spouseWealth, projectionMonth]
+    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, spouseWealth, pension, projectionMonth]
   );
   const projectionData = growth.points;
   const mortgageBalances = growth.mortgageByYear;
@@ -662,6 +681,16 @@ const AssetPage: React.FC = () => {
                   ))}
                 </>
               )}
+              {readForeignPensions(pension.foreignPensions).filter(f => f.kind === 'account').map(f => (
+                <AssetRow
+                  key={f.id}
+                  label={f.name}
+                  value={f.amount}
+                  onEdit={() => openForeignPensionEdit(f.id, f.name, f.amount)}
+                  formatCurrency={formatCurrency}
+                  badge={staleBadge(foreignAmountPath(f.id))}
+                />
+              ))}
               <div className="flex justify-between py-3 text-[14px] font-semibold text-[var(--text-1)] border-t border-[var(--border)] mt-1">
                 <span>{t.pensionWealth}</span>
                 <span className="font-mono text-[var(--positive)]">{formatCurrency(pensionTotal)}</span>
@@ -987,6 +1016,7 @@ const AssetPage: React.FC = () => {
           <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>
             {t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}
             {' '}{wealthTax.couple ? t.wealthTax.noteCouple : t.wealthTax.noteSingle}
+            {foreignWealth > 0 && ` ${t.foreignPension.wealthNote}`}
           </p>
         </Card>
         )}
