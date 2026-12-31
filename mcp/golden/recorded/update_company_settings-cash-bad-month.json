@@ -1,0 +1,19 @@
+{
+  "id": "update_company_settings-cash-bad-month",
+  "tool": "update_company_settings",
+  "args": {
+    "cash": {
+      "bonusMonth": 13
+    }
+  },
+  "isError": true,
+  "result": {
+    "protocolError": true,
+    "code": -32602,
+    "paths": [
+      "cash.bonusMonth"
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

@@ -741,6 +741,20 @@ const cases: {
     },
   },
   {
+    name: 'edit_company_model update_model_settings (the monthly cash fields: set, one changed, all removed)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      updateCompanySettings(b, { cash: { opening: 500_000, payDays: 30, bonusMonth: 4 } });
+      expect(b.companyModel?.cash).toEqual({ opening: 500_000, payDays: 30, bonusMonth: 4 });
+      return updateCompanySettings(b, { cash: { payDays: 45 } });
+    },
+    assertChange: (b, changes) => {
+      expect(changes).toEqual([{ field: 'companyModel.cash', before: { opening: 500_000, payDays: 30, bonusMonth: 4 }, after: { opening: 500_000, payDays: 45, bonusMonth: 4 } }]);
+      updateCompanySettings(b, { cash: null });
+      expect('cash' in b.companyModel!).toBe(false);
+    },
+  },
+  {
     name: 'edit_company_model_rows company_group (to commission; the fixed pay is kept)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 }),

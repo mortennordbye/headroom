@@ -20,6 +20,7 @@ import { isValidOrgnr } from '../../src/lib/validators';
 import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
 import type { SolveFor } from '../../src/lib/employerCost';
 import { CLIENT_LOSS_MAX_MONTHS } from '../../src/lib/companyClientLoss';
+import { CASH_RANGES, type CompanyCashFields } from '../../src/lib/companyCashFields';
 import { SCENARIO_KEYS, type CompanyScenarioKey } from '../../src/lib/companyScenarios';
 import {
   LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT, MAX_OWNERS, MAX_MARKET_FIGURES, COMPANY_KR_MAX,
@@ -57,7 +58,7 @@ export const companyCostLineFields = {
 export const companyLeversSchema = z.strictObject({
   utilizationPp: z.number().optional().describe(`Delivery groups' billable share, percentage points (${LEVER_RANGES.utilizationPp.min} to ${LEVER_RANGES.utilizationPp.max}; clamped).`),
   ratePct: z.number().optional().describe(`All hourly rates, % (${LEVER_RANGES.ratePct.min} to ${LEVER_RANGES.ratePct.max}; clamped).`),
-  salaryPct: z.number().optional().describe(`The groups' fixed salaries, % (${LEVER_RANGES.salaryPct.min} to ${LEVER_RANGES.salaryPct.max}; clamped). Commission pay does not move with it; it follows the rate, billable share and realization. Your own salary comes from the salary page.`),
+  salaryPct: z.number().optional().describe(`The groups' fixed salaries, % (${LEVER_RANGES.salaryPct.min} to ${LEVER_RANGES.salaryPct.max}; clamped). Commission pay does not move with it. Your own salary comes from the salary page.`),
   realizationPp: z.number().optional().describe(`All realization, percentage points (${LEVER_RANGES.realizationPp.min} to ${LEVER_RANGES.realizationPp.max}; clamped).`),
 });
 
@@ -81,9 +82,23 @@ export const companyMoneyFields = {
   }).nullable().optional()
     .describe(`Subcontractors billed on to clients (videresalg): revenue = cost x (1 + mark-up), the cost is a cost before bonus. Only given fields change (a new one starts at mark-up ${DEFAULT_RESALE_MARKUP_PCT}); null removes it. A change drops a fit to the accounts.`),
   depreciation: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Depreciation (avskrivninger), kr per year: a cost before bonus. null removes it. A change drops a fit to the accounts.'),
-  financeNet: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Net finance cost (interest paid less earned), kr per year, after the operating result and before tax. null removes it.'),
+  financeNet: z.number().min(0).max(COMPANY_KR_MAX).nullable().optional().describe('Net finance cost, kr per year, after the operating result and before tax. null removes it.'),
   payoutPct: z.number().min(0).max(100).nullable().optional().describe('Share of the result after tax paid out as dividend, %. null removes it (0).'),
 };
+
+const cashField = (key: keyof CompanyCashFields) => {
+  const { min, max, whole } = CASH_RANGES[key];
+  return (whole ? z.number().int() : z.number()).min(min).max(max).optional();
+};
+/** "Penger på konto, måned for måned". */
+const companyCashShape = z.strictObject({
+  opening: cashField('opening'),
+  payDays: cashField('payDays'),
+  bufferMonths: cashField('bufferMonths'),
+  holidayMonth: cashField('holidayMonth'),
+  bonusMonth: cashField('bonusMonth'),
+  dividendMonth: cashField('dividendMonth'),
+}).nullable().optional().describe('For get_company_model view cash; moves no yearly result. opening: kr in the bank on 1 January; payDays: from invoice to payment; bufferMonths: the goal, in months of costs; the others: the month (1-12) it is paid. Only given fields change; null = all at the default.');
 
 const pageRange = ([min, max]: readonly [number, number]) => (max === Infinity ? z.number().min(min) : z.number().min(min).max(max));
 const guessKey = z.enum(QUICK_GUESS_KEYS as unknown as [QuickGuessKey, ...QuickGuessKey[]]);
@@ -102,20 +117,21 @@ const modelSettingsShape = {
   }).optional(),
   levers: companyLeversSchema.optional().describe('Stored as the page sliders, clamped to their range.'),
   ...companyScenarioFields,
+  cash: companyCashShape,
   targetMarginPct: z.number().min(TARGET_MARGIN_RANGE.min).max(TARGET_MARGIN_RANGE.max).nullable().optional()
     .describe(`Target margin on you for the fair salary ("Rimelig lønn"), % (${TARGET_MARGIN_RANGE.min}-${TARGET_MARGIN_RANGE.max}). null = the consulting margin before bonus, without resale and depreciation (the default).`),
   self: z.strictObject({
     billablePct: pct.optional().describe('Your own billable share, % of available hours.'),
     hourlyRate: z.number().min(0).max(100_000).optional().describe('Your own list rate, kr/hour.'),
   }).nullable().optional()
-    .describe('Your own billable share and rate where they differ from your group. Only given fields change; null clears both, so you use your group\'s values.'),
+    .describe('Your own billable share and rate where they differ from your group. Only given fields change; null clears both.'),
   market: z.strictObject({
-    styrk: z.enum(STYRK_CODES).describe('STYRK-08 code: 25 IKT-rådgivere (all), 2511 system analysts/architects, 2512 software developers, 2513 web and multimedia developers, 2514 application programmers, 2519 other software developers, 2521 database designers/administrators, 2522 system administrators, 2529 security analysts etc.'),
+    styrk: z.enum(STYRK_CODES).describe('STYRK-08 code: 25 all IKT-rådgivere, 2511 system analysts/architects, 2512 software, 2513 web and multimedia, 2514 application programmers, 2519 other developers, 2521 database, 2522 system administrators, 2529 security etc.'),
   }).nullable().optional()
     .describe('Your occupation for the SSB market pay marker ("Marked"). null = the default, 2512.'),
   leave: z.strictObject({
-    count: z.number().min(0).max(100_000).optional().describe('FTE on parental leave over the year (they bill nothing and count as heads). 1 person for 49 weeks is about 1 FTE.'),
-    fullPay: z.boolean().optional().describe('true (default): the company pays full salary and gets NAV\'s refund up to 6G, plus the holiday pay on it for the first 12 weeks (each leave FTE counts as one parent who takes them). false: NAV pays the person and their holiday pay, salary cost 0.'),
+    count: z.number().min(0).max(100_000).optional().describe('FTE on parental leave over the year (they bill nothing and count as heads). 49 weeks is about 1 FTE.'),
+    fullPay: z.boolean().optional().describe('true (default): the company pays full salary and gets NAV\'s refund up to 6G, and the holiday pay on it for the first 12 weeks. false: NAV pays the person, salary cost 0.'),
   }).nullable().optional().describe('Parental leave (foreldrepermisjon). Only given fields change; null removes it. A change counts as a hand edit (quick.edited).'),
   applyLevers: z.boolean().optional().describe('true is "Lagre som utgangspunkt": write the levers (after any given here) into the groups and set them to 0, so the results stay the same. A client loss is never written into them. Counts as a hand edit (quick.edited).'),
   ...companyMoneyFields,
@@ -126,7 +142,7 @@ const modelSettingsShape = {
     holdings: z.array(z.strictObject({ name: z.string().max(120), pct: z.number().min(0).max(100) })).max(MAX_OWNERS).optional()
       .describe('Other companies a company owner holds (sister companies), with its share in each.'),
   })).max(MAX_OWNERS).nullable().optional()
-    .describe('Who owns the company, for the dividend split and the ownership tree. Replaces the list; null removes it. Shares above 100 % in total are scaled down to 100 % in the split. Owner names can identify the employer.'),
+    .describe('Who owns the company, for the dividend split and the ownership tree. Replaces the list; null removes it. Shares above 100 % in total are scaled down. Owner names can identify the employer.'),
   salaryTarget: z.strictObject({
     gross: z.number().min(0).max(COMPANY_KR_MAX).optional().describe('A yearly salary to compare with today\'s.'),
     monthsOnAssignment: z.number().min(0).max(12).nullable().optional().describe('Months on assignment so far this year, for "billed so far"; null clears it.'),
@@ -138,21 +154,21 @@ const modelSettingsShape = {
 
 const employerCostShape = {
   feriepengesatsPct: pageRange(EMPLOYER_COST_RANGES.feriepengesatsPct).optional()
-    .describe('Holiday pay (feriepenger), % of gross (0-16). In region "generic": benefits and leave %. Default 12. Also the holiday-pay rate of the budget\'s net income, so a change is refused while an automatic posting is due this month or a catch-up question waits: call monthly_work action run (and monthly_work action answer_catch_up) first.'),
+    .describe('Holiday pay (feriepenger), % of gross (0-16). In region "generic": benefits and leave %. Default 12. The budget\'s net income uses it too, so a change is refused while an automatic posting is due or a catch-up question waits: call monthly_work action run (and monthly_work action answer_catch_up) first.'),
   payrollTaxPct: pageRange(EMPLOYER_COST_RANGES.payrollTaxPct).optional().describe('Employer tax (arbeidsgiveravgift), % (0-20). Default 14.1.'),
-  overheadAnnual: pageRange(EMPLOYER_COST_RANGES.overheadAnnual).optional().describe('Flat overhead (equipment, software, office, insurance), kr per year, 0 or more. Default 90000.'),
+  overheadAnnual: pageRange(EMPLOYER_COST_RANGES.overheadAnnual).optional().describe('Flat overhead, kr per year. Default 90000.'),
   overheadPct: pageRange(EMPLOYER_COST_RANGES.overheadPct).optional().describe('Extra overhead, % of gross (0-50). Default 0.'),
   workHoursPerYear: pageRange(BILLING_RANGES.workHoursPerYear).optional().describe('Contracted work hours per year, 0 or more. Default 1950.'),
   utilizationPct: pageRange(BILLING_RANGES.utilizationPct).optional().describe('Billable share of the work hours, % (0-100). Default 80.'),
-  billableHoursOverride: z.number().positive().nullable().optional().describe('Billable hours per year in place of work hours x utilization, above 0. null = derived.'),
+  billableHoursOverride: z.number().positive().nullable().optional().describe('Billable hours per year in place of work hours x utilization. null = derived.'),
   targetMarginPct: pageRange(BILLING_RANGES.targetMarginPct).optional().describe('Target margin, % of revenue (0-95). Default 30.'),
   hoursPerDay: pageRange(BILLING_RANGES.hoursPerDay).optional().describe('Hours per day, for the day rate, 0 or more. Default 7.5.'),
   billedHourly: kr.nullable().optional().describe('What the client is billed per hour for the user, kr. null = not known.'),
   solveFor: z.enum(SOLVE_FOR as unknown as [SolveFor, ...SolveFor[]]).optional()
-    .describe('What the calculator derives from the other two: "rate" (default), "salary" or "margin". A switch first stores the value that was solved for, as the page does in Enkel: from "rate" the hourly rate goes into billedHourly, from "salary" the salary into salaryOverride, from "margin" the margin into targetMarginPct; then the given fields apply, so a value given in the same call wins. In Avansert (companyModel.mode "advanced") the switch stores nothing.'),
+    .describe('What the calculator derives from the other two: "rate" (default), "salary" or "margin". In Enkel a switch first stores the value that was solved for: "rate" in billedHourly, "salary" in salaryOverride, "margin" in targetMarginPct; a value given in the same call wins. In Avansert (companyModel.mode "advanced") it stores nothing.'),
   salaryOverride: kr.nullable().optional().describe('Gross salary per year for this page and the company model in place of the salary page\'s. null = follow the salary page.'),
   restoreDefaults: z.boolean().optional()
-    .describe('true = the assumptions card\'s "restore defaults" button: every cost and billing setting (solveFor and billedHourly too) goes back to the default; the salary override stays. Not together with those fields.'),
+    .describe('true = the assumptions card\'s "restore defaults" button: every cost and billing setting goes back to the default; the salary override stays. Not together with those fields.'),
 };
 
 const quickSetupShape = {
@@ -161,7 +177,7 @@ const quickSetupShape = {
     nonBilling: z.number().min(0).max(100_000).optional().describe('FTE that never bill: leadership, HR, marketing.'),
     onBench: z.number().min(0).max(100_000).optional().describe('Consultants without a client (the bench), average over the year.'),
     onLeave: z.number().min(0).max(100_000).optional().describe('FTE on parental leave over the year. They come out of the consultants and bill nothing.'),
-    leaveFullPay: z.boolean().optional().describe('The company pays full salary on leave and gets NAV\'s refund up to 6G, plus the holiday pay on it for the first 12 weeks (each leave FTE counts as one parent who takes them) (default true).'),
+    leaveFullPay: z.boolean().optional().describe('As leave.fullPay in edit_company_model action update_model_settings (default true).'),
     salaryLow: kr.max(100_000_000).optional().describe('Consultants\' gross salary, low end, kr per year. The model uses the midpoint of low and high.'),
     salaryHigh: kr.max(100_000_000).optional().describe('Consultants\' gross salary, high end, kr per year (not below salaryLow).'),
     rateAverage: kr.max(100_000).optional().describe('Average list rate in the company, kr per hour.'),
@@ -175,10 +191,10 @@ const quickSetupShape = {
     annualRent: kr.max(1_000_000_000).optional().describe('Office rent, kr per year (officeMode "rent").'),
     tripsPerYear: z.number().min(0).max(52).optional().describe('Company trips per year.'),
     resaleSharePct: z.number().min(0).max(QUICK_RESALE_MAX_PCT).optional()
-      .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in edit_company_model action calibrate and the accounts check, and is ignored once the model holds the resale itself (edit_company_model action update_model_settings, resale with a cost); the model is unchanged.`),
-  }).optional().describe('Every answer is optional: a missing one keeps the stored answer (on a first setup: an industry default, your rate from the billing settings, and the parental leave already in the model).'),
+      .describe(`Share of revenue that is resold subcontractors (videresalg), % (0-${QUICK_RESALE_MAX_PCT}). Only lowers the accounts' revenue in edit_company_model action calibrate and the accounts check; ignored once the model has a resale cost. The model is unchanged.`),
+  }).optional().describe('Every answer is optional: a missing one keeps the stored answer (first setup: an industry default, your rate from the billing settings, the leave in the model).'),
   uncertain: z.array(guessKey).max(QUICK_GUESS_KEYS.length).optional()
-    .describe('Answers that are a guess ("usikker"); get_company_model and simulate then give ranges and the "what matters most" list. salary ±10 %, rateAverage ±5 %, ownBillablePct and typicalBillablePct ±5 pp, realizationPct ±3 pp, office ±20 %. Omitted: the stored list.'),
+    .describe('Answers that are a guess ("usikker"); get_company_model and simulate then give ranges. salary ±10 %, rateAverage ±5 %, ownBillablePct and typicalBillablePct ±5 pp, realizationPct ±3 pp, office ±20 %. Omitted: the stored list.'),
   dontKnow: z.array(guessKey).max(QUICK_GUESS_KEYS.length).optional()
     .describe('Answers the user does not know ("vet ikke"): the industry value even when a number is given, with twice the "uncertain" swing. Omitted: the stored list, without keys answered in this call.'),
   confirmReplace: z.boolean().optional().describe('true: replace groups and cost lines that were changed by hand (quick.edited). Only after the user said yes.'),
@@ -186,7 +202,7 @@ const quickSetupShape = {
 
 const calibrateShape = {
   orgnr: z.string().regex(/^\d{9}$/).optional()
-    .describe('9-digit organisation number to fetch the newest accounts for (through the app, cached 24 h); stored with the fit. It names the user\'s employer: pass it only when the user gave it. Omitted, or no calibrate object at all: the accounts stored on the model (get_company_model model.accounts).'),
+    .describe('9-digit organisation number to fetch the newest accounts for (cached 24 h); stored with the fit. It names the user\'s employer: pass it only when the user gave it. Omitted: the accounts stored on the model (get_company_model model.accounts).'),
 };
 
 /** The calibration: the accounts from Brønnøysund when orgnr is given, then one write. */
@@ -220,7 +236,7 @@ export const companyModelArea: Area = {
         view({
           name: 'model',
           line: 'the model behind the page\'s Avansert mode: role groups, cost lines, hours, bonus and levers (ids for edit_company_model_rows), and its results. '
-            + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; breakEvenUtilizationPct: the billable share from which there is a profit. breakEvenMaxUtilizationPct is there only when commission costs more than the hour brings in: the profit ends above it (alone with breakEvenUtilizationPct null = a profit only below it). Both missing or null = no solution. breakEvenUtilization has the same as utilizationPct and maxUtilizationPct; severalRanges = there is a profit in another range too, and this is the nearest one. result has every line; result.groups avgGross is the pay used, for a commission group the worked-out pay with its cost line by line in costParts. '
+            + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; breakEvenUtilizationPct: the billable share from which there is a profit. breakEvenMaxUtilizationPct is there only when commission costs more than the hour brings in: the profit ends above it (alone with breakEvenUtilizationPct null = a profit only below it). Both missing or null = no solution. breakEvenUtilization has the same as utilizationPct and maxUtilizationPct; severalRanges = there is a profit in another range too, and this is the nearest one. result.groups avgGross is the pay used, for a commission group the worked-out pay (its cost in costParts). '
             + 'scenarios: the operating result (ebit) of each ready scenario and its change against the baseline; scenario: the one that is on (null = levers of your own); every result here is with it, except money.guide, money.pay and accountsMatch. exampleFields = no client loss is set, so its fields are the page\'s start values. '
             + 'vsBaseline: the change against the levers at 0 and no client loss. forYou: keep and keepPct (what the company keeps on you), fairGross (gross where keepPct = targetMarginPct) and ceilingGross (keep = 0), null with no solution; '
             + 'salarySharePct, companySalarySharePct (lønnsandel); raise (employer cost of +100 000 kr gross and the bonus-pool drop). Your gross is the salary page\'s (or its override), as in get_company_model view employer_cost. '
@@ -228,7 +244,7 @@ export const companyModelArea: Area = {
             + 'market: SSB table 11418 for model.market.styrk (default 2512): year, median, projected (moved to the model year at 4 % a year); a median for all ages, not your own market pay; null when not loaded yet or the region is not Norway. '
             + 'model.accounts (once fetched): the newest public accounts from Brønnøysund (year, type SELSKAP or KONSERN, revenue, operatingResult, netFinance, resultBeforeTax, annualResult, equity, employees as persons, fittedAt and fitMoves after a fit). '
             + 'accountsMatch: the model (levers at 0) against the accounts, mismatch above 10 % of revenue, unknown without them. basis: "accounts" when fitted and still matching, else "guesses". '
-            + 'model.resale, depreciation, financeNet, payoutPct, owners, salaryTarget: the company-level settings; money: where the revenue goes, the guess guide and your pay against what you bring in (see notes).',
+            + 'model.resale, depreciation, financeNet, payoutPct, owners, salaryTarget: the company-level settings; money: see notes.',
           args: {},
           run: async () => {
             const { blob } = await getData();
@@ -241,6 +257,13 @@ export const companyModelArea: Area = {
             return jsonResult({ ...summary, market });
           },
           example: {},
+        }),
+        view({
+          name: 'cash',
+          line: 'money in the bank, month by month ("Penger på konto"): what comes in and goes out, the balance and what clients owe; lowest balance, buffer goal, change in the year, due dates. With the scenario that is on; baseline is without it. Set its fields with edit_company_model model_settings.cash.',
+          args: {},
+          run: async () => jsonResult(derive.companyCashSummary((await getData()).blob)),
+          example: { view: 'cash' },
         }),
         view({
           name: 'employer_cost',
@@ -263,7 +286,7 @@ export const companyModelArea: Area = {
         action({
           name: 'update_model_settings',
           object: 'model_settings',
-          line: 'mode, your group, hours, bonus, levers, a ready scenario or the loss of the largest client, target margin, your own share and rate, occupation, parental leave and the company-level money settings, owners and salary target. Only given fields change. Try changes first with simulate view company.',
+          line: 'mode, your group, hours, bonus, levers, a ready scenario or the loss of the largest client, the fields of the monthly cash view, target margin, your own share and rate, occupation, parental leave and the company-level money settings, owners and salary target. Only given fields change. Try changes first with simulate view company.',
           shape: modelSettingsShape,
           build: (blob, input) => updateCompanySettings(blob, input),
           example: { hours: { sickPct: 5 }, targetMarginPct: 15 },

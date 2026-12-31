@@ -1535,6 +1535,25 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     });
 
 
+    it('get_company_model view cash and simulate: the months, and the lowest balance', () => {
+      const m = { ...blob.companyModel!, levers: { ...NEUTRAL_LEVERS }, cash: { opening: 1_000_000 } };
+      const at = { ...blob, companyModel: m };
+      const s = derive.companyCashSummary(at, MONTH);
+      expect(s.months).toHaveLength(12);
+      expect(s).toMatchObject({ scenario: 'baseline', opening: 1_000_000, fields: { opening: 1_000_000, payDays: 30 }, defaultFields: ['payDays', 'bufferMonths', 'holidayMonth', 'bonusMonth', 'dividendMonth'] });
+      expect(s.lowest.balance).toBe(Math.min(...s.months.map((x) => x.balance)));
+      expect(s.baseline).toEqual({ lowest: s.lowest, change: s.change });
+      const r = derive.companyModelSummary(at, MONTH).result;
+      expect(s.change).toBe(Math.round(r.kept + r.depreciation));
+
+      const sim = derive.simulateCompany(at, { scenario: 'clientLoss', clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } }, MONTH);
+      expect(sim.current).toMatchObject({ lowestBalance: s.lowest.balance, lowestBalanceMonth: s.lowest.month });
+      expect(sim.simulated.lowestBalance).toBeLessThan(s.lowest.balance);
+      expect(sim.delta.lowestBalance).toBe(sim.simulated.lowestBalance - s.lowest.balance);
+      const lost = derive.companyCashSummary({ ...blob, companyModel: sim.simulatedModel }, MONTH);
+      expect(lost).toMatchObject({ scenario: 'clientLoss', lowest: { balance: sim.simulated.lowestBalance, month: sim.simulated.lowestBalanceMonth }, baseline: { lowest: s.lowest } });
+    });
+
     it('get_company_model and simulate: the ready scenarios, and every result with the one that is on', () => {
       const read = (m: Partial<NonNullable<ExportPayload['companyModel']>>) => derive.companyModelSummary({ ...blob, companyModel: { ...blob.companyModel!, ...m } }, MONTH);
       const s = read({});
