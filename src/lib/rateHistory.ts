@@ -46,13 +46,14 @@ export function priorLoanInterestOf(h: { priorLoanInterest?: unknown } | null | 
 }
 
 /** A loan slice or debt with a malformed `loanType`, `rateHistory` or
- *  `priorLoanInterest` repaired (the server refuses to save one). Returns its
- *  input when all are fine. */
-export function repairLoanFields<T>(loan: T): T {
+ *  `priorLoanInterest` repaired (the server refuses to save one), and without a past
+ *  rate that says it still applies in `month`, today's month: that would replace
+ *  today's rate. Returns its input when all are fine. */
+export function repairLoanFields<T>(loan: T, month?: string): T {
   if (!loan || typeof loan !== 'object' || Array.isArray(loan)) return loan;
   const { loanType, rateHistory, priorLoanInterest, ...rest } = loan as Record<string, unknown>;
   const typeOk = loanType === undefined || loanType === 'annuity' || loanType === 'serial';
-  const history = sanitizeRateHistory(rateHistory);
+  const history = sanitizeRateHistory(rateHistory).filter(r => month === undefined || r.until < month);
   const historyOk = rateHistory === undefined || JSON.stringify(history) === JSON.stringify(rateHistory);
   const priorOk = priorLoanInterest === undefined || isPriorLoanInterest(priorLoanInterest);
   if (typeOk && historyOk && priorOk) return loan;
