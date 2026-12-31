@@ -95,6 +95,10 @@ describe('exchange rates', () => {
     ], days))).toEqual([]);
   });
 
+  it.each(['1e308', '1e-300', '1001', '0.000001'])('leaves out a rate of %s, which no currency has', (v) => {
+    expect(parseExchangeRates(exr([{ cur: 'EUR', mult: '0', values: [v] }], ['2026-12-22']))).toEqual([]);
+  });
+
   it.each([null, {}, { data: { dataSets: [{ series: {} }], structure: {} } }, { data: 'x' }])('refuses %j', (body) => {
     expect(() => parseExchangeRates(body)).toThrow(/Norges Bank/);
   });

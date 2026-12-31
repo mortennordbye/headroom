@@ -1524,7 +1524,7 @@ async function nokRatesFor(rows) {
 // throws `.noBlob` (the app was never opened) and is not logged as a failure.
 async function runBankSyncUnlocked() {
   try {
-    const { rows, synced, accountTypes, linkedAccounts } = await bank.fetchMappedTransactions();
+    const { rows, synced, accountTypes, linkedAccounts, windows } = await bank.fetchMappedTransactions();
     const mapped = bank.withNokAmounts(rows, await nokRatesFor(rows));
     const stored = readBlob();
     if (!stored) { const e = new Error('no finance data yet — open the app first'); e.noBlob = true; throw e; }
@@ -1539,7 +1539,7 @@ async function runBankSyncUnlocked() {
     // list, so payments into loan accounts stop pairing as transfers.
     const held = [];
     const merged = bank.stampAccountTypes(
-      bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes(), linkedAccounts, held), accountTypes,
+      bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes(), linkedAccounts, held, windows), accountTypes,
     );
     // New rows to a merchant the user marked "always outlay" become outlays.
     blob.dailyTransactions = bank.applyOutlayRules(

@@ -20,9 +20,14 @@ const mark = (rows, ref) => rows.map((t) => (t.id.endsWith(`-${ref}`) ? { ...t, 
 const categoryOf = (rows, ref) => rows.find((t) => t.id.endsWith(`-${ref}`))?.category;
 
 let ledger;
-const sync = (n, feed) => {
+// A daily sync asks for the seven days before the last one; `fetched: false` is an
+// account that failed or was not asked.
+const windowsOn = (n) => ({ [opts.account]: { from: iso(n - 8), overlapFrom: iso(n - 8) } });
+const merge = (n, rows, fetched = true) => bank.mergeTransactions(ledger, rows, [], [], [], [opts.account], [], fetched ? windowsOn(n) : {});
+const sync = (n, feed, { fetched = true, rate } = {}) => {
   vi.setSystemTime(START + n * DAY);
-  ledger = bank.mergeTransactions(ledger, bank.mapEBTransactions(feed, opts));
+  const rates = new Map(rate ? feed.map((t) => [`EUR|${t.booking_date}`, rate]) : []);
+  ledger = merge(n, bank.withNokAmounts(bank.mapEBTransactions(feed, opts), rates), fetched);
   return ids(ledger);
 };
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); ledger = []; });
@@ -76,10 +81,78 @@ describe('a pending row that never books', () => {
     expect(categoryOf(ledger, 'b1')).toBeUndefined();
   });
 
+  it('goes at once when its account sends other rows and not that one', () => {
+    sync(0, [P(1, 0)]);
+    sync(1, [B(1, 1), P(2, 1)]);
+    expect(sync(2, [], { fetched: true })).toEqual(['b1', 'p2']); // the account sent nothing
+    expect(sync(2, [B(1, 1)], { fetched: false })).toEqual(['b1', 'p2']); // not all of it was fetched
+    const elsewhere = bank.mapEBTransactions([B(9, 2)], { ...opts, account: 'abab1212:2' });
+    expect(bank.mergeTransactions(ledger, elsewhere, [], [], [], [], [], { 'abab1212:2': windowsOn(2)[opts.account] }).filter((t) => t.pending)).toHaveLength(1);
+    expect(sync(2, [B(1, 1)])).toEqual(['b1']);
+    expect(sync(3, [B(1, 1), B(2, 3)])).toEqual(['b1', 'b2']);
+  });
+
+  it('stays without an equal booked row, and when the sync did not ask for its day', () => {
+    sync(0, [P(1, 0)]);
+    expect(sync(1, [B(5, 1, { transaction_amount: { currency: 'NOK', amount: '9' } })])).toEqual(['b5', 'p1']);
+    ledger = [];
+    sync(0, [P(1, 0)]);
+    sync(1, [B(1, 1), P(2, 1)]);
+    const later = bank.mapEBTransactions([B(1, 1)], opts);
+    expect(ids(bank.mergeTransactions(ledger, later, [], [], [], [], [], { [opts.account]: { from: iso(2), overlapFrom: iso(2) } }))).toEqual(['b1', 'p2']);
+  });
+
   it('goes at once when the bank cancels it', () => {
     sync(0, [P(1, 0)]);
     sync(1, [B(1, 1), P(2, 1)]);
     expect(sync(2, [B(1, 1), raw('p2', 1, 'CNCL')])).toEqual(['b1']);
+  });
+});
+
+describe('a pending payment in euro that books in kroner', () => {
+  const eur = { transaction_amount: { currency: 'EUR', amount: '100' } };
+  const paid = (nok) => ({ transaction_amount: { currency: 'NOK', amount: nok }, exchange_rate: { instructed_amount: { currency: 'EUR', amount: '100.00' } } });
+
+  it('is replaced by the booked row that names its euro amount, with its category', () => {
+    sync(0, [P(1, 0, eur), P(2, 0, { transaction_amount: { currency: 'NOK', amount: '100' } })], { rate: 11 });
+    ledger = mark(ledger, 'p1');
+    const feed = [B(1, 1, paid('1112.40')), P(1, 0, eur), P(2, 0, { transaction_amount: { currency: 'NOK', amount: '100' } })];
+    for (const n of [1, 2]) expect(sync(n, feed, { rate: 11 })).toEqual(['b1', 'p2']);
+    const b1 = ledger.find((t) => t.id.endsWith('b1'));
+    expect(b1).toMatchObject({ amount: 1112.4, category: 'mine-p1' });
+    expect(Object.keys(b1)).not.toContain('instructed');
+    // A tab that still holds the pending row saves it again.
+    const stale = [...ledger, { ...b1, id: 'eb-abab1212-p1', date: iso(0), amount: 1100, originalAmount: 100, originalCurrency: 'EUR', pending: true, replacedPending: undefined }];
+    expect(ids(bank.evictSupersededPending(stale))).toEqual(['b1', 'p2']);
+    expect(ids(client.evictSupersededPending(stale))).toEqual(['b1', 'p2']);
+  });
+
+  it('replaces one pending row for each booked row', () => {
+    sync(0, [P(1, 0, eur), P(2, 0, eur)], { rate: 11 });
+    expect(sync(1, [B(1, 1, paid('1112.40')), P(2, 0, eur)], { rate: 11 })).toEqual(['b1', 'p2']);
+    expect(sync(2, [B(1, 1, paid('1112.40')), B(2, 2, paid('1115'))], { rate: 11 })).toEqual(['b1', 'b2']);
+  });
+
+  it('goes after eight days when nothing connects the two, but not while the bank sends it', () => {
+    sync(0, [P(1, 0, eur)], { rate: 11 });
+    const drift = B(1, 1, { transaction_amount: { currency: 'NOK', amount: '1112.40' } });
+    expect(sync(1, [drift], { rate: 11 })).toEqual(['b1', 'p1']);
+    expect(sync(9, [P(1, 0, eur)], { rate: 11 })).toEqual(['b1', 'p1']);
+    expect(sync(9, [], { fetched: false })).toEqual(['b1', 'p1']);
+    expect(sync(9, [])).toEqual(['b1']);
+  });
+
+  it('comes back when it books after all', () => {
+    sync(0, [P(1, 0, eur)], { rate: 11 });
+    expect(sync(9, [])).toEqual([]);
+    expect(sync(20, [B(1, 20, eur)], { rate: 12 })).toEqual(['b1']);
+    expect(ledger[0].amount).toBe(1200);
+    // Under the id of its pending row too, and later when there is no rate at first.
+    ledger = [];
+    sync(0, [P(1, 0, eur)], { rate: 11 });
+    sync(9, []);
+    expect(sync(20, [raw('p1', 20, 'BOOK', eur)])).toEqual([]);
+    expect(sync(21, [raw('p1', 20, 'BOOK', eur)], { rate: 12 })).toEqual(['p1']);
   });
 });
 
@@ -132,7 +205,7 @@ describe('random weeks', () => {
         const priced = bank.withNokAmounts(bank.mapEBTransactions(feed, opts), new Map(euro ? payments.flatMap((p) => [[`EUR|${iso(p.made)}`, 10 + p.made / 10], [`EUR|${iso(p.books ?? 0)}`, 10 + (p.books ?? 0) / 10]]) : []));
         const input = [...ledger, ...priced.filter((t) => !ledger.some((x) => x.id === t.id)).map((t) => ({ ...t, fx: undefined }))];
         expect(bank.evictSupersededPending(input)).toEqual(client.evictSupersededPending(input));
-        ledger = bank.mergeTransactions(ledger, priced);
+        ledger = merge(n, priced);
 
         const at = `seed ${seed}, day ${n}`;
         const have = ids(ledger);
@@ -151,12 +224,34 @@ describe('random weeks', () => {
         // Saving and loading runs the same clean-up again and must change nothing.
         expect(client.evictSupersededPending(ledger), at).toEqual(ledger);
       }
-      // As before: a pending row only stays when no equal booked row is near it.
+      // As before: a pending row in kroner only stays when no equal booked row is near it.
       const near = (p) => payments.some((q) => q.books !== null && Math.abs(q.books - p.made) <= 6);
       expect(ids(ledger), `seed ${seed}`).toEqual([
         ...payments.filter((p) => p.books !== null).map((p) => `b${p.k}`),
-        ...payments.filter((p) => p.books === null && !near(p)).map((p) => `p${p.k}`),
+        ...payments.filter((p) => p.books === null && !euro && !near(p)).map((p) => `p${p.k}`),
       ].sort());
+    }
+  }, 30_000);
+
+  // Some banks give a pending payment a new id on every sync.
+  it('leaves no copy behind when the pending ids change on every sync', () => {
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const rand = rng(seed);
+      const lag = 1 + Math.floor(rand() * 3);
+      const payments = [];
+      ledger = [];
+      for (let n = 0; n < 24; n += 1) {
+        if (n < 14 && rand() < 0.6) payments.push({ k: payments.length, made: n, books: n + lag });
+        const feed = payments.map((p) => (p.books <= n ? B(p.k, p.books) : raw(`p${p.k}-${n}`, p.made, 'PDNG')));
+        const have = sync(n, feed);
+        const at = `seed ${seed}, day ${n}`;
+        const booked = payments.filter((p) => p.books <= n);
+        expect(have.filter((id) => id.startsWith('b')), at).toEqual(booked.map((p) => `b${p.k}`).sort());
+        // Once an equal booked row is there, only what the bank still sends stays.
+        const near = (id) => booked.some((p) => Math.abs(p.books - payments[+/p(\d+)/.exec(id)[1]].made) <= 6);
+        expect(have.filter((id) => id.startsWith('p') && !id.endsWith(`-${n}`) && near(id)), at).toEqual([]);
+      }
+      expect(ids(ledger), `seed ${seed}`).toEqual(payments.map((p) => `b${p.k}`).sort());
     }
   }, 30_000);
 });

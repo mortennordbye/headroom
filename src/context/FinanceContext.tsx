@@ -3563,7 +3563,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const deleted = new Set(deletedIds);
       const synced = new Map(txs.map((t) => [t.id, t]));
       const have = new Set(current.map((t) => t.id));
-      const kept = current.map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+      const kept = current
+        // A pending row the sync dropped is gone here too, or the next save puts it back.
+        .filter((t) => !(t.pending && !synced.has(t.id) && known.get(t.id) === stableStringify(t)))
+        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
       setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))));
       applied = true;

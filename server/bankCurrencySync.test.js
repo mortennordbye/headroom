@@ -141,6 +141,43 @@ describe('POST /api/bank/sync with a euro account', () => {
     expect(store.syncLog.at(-1)).not.toHaveProperty('held');
   });
 
+  // A currency with no rate holds its row back at every sync, 40 days on, so each
+  // one asks for all the days since.
+  it('changes no stored row before the normal overlap while it asks for a held one', async () => {
+    rates = { [iso(35)]: 10, [iso(32)]: 10, [iso(3)]: 10 };
+    const nok = (ref, day, amount, name = 'Shop') => euro(ref, day, { transaction_amount: { currency: 'NOK', amount }, creditor: { name } });
+    bankRows = [
+      euro('held', iso(40), { transaction_amount: { currency: 'AED', amount: '70' } }),
+      nok('edited', iso(30), '900'), nok('deleted', iso(30), '901'), nok('missing', iso(29), '902'), nok('recent', iso(2), '903', 'New text'),
+      euro('face', iso(31)), euro('faceEdited', iso(31)), euro('fresh', iso(2)),
+    ];
+    const row = (ref, day, over) => ({ id: `eb-ffff6666-${ref}`, date: day, description: 'My part', amount: 300, kind: 'expense', account: 'ffff6666:u1', accountType: 'CACC', category: 'travel', categorySource: 'manual', ...over });
+    const edited = row('edited', iso(28));
+    const face = row('face', iso(31), { amount: 100 });
+    const faceEdited = row('faceEdited', iso(31), { amount: 1170 });
+    const cur = await realFetch(`${base}/api/data`);
+    const blob = await cur.json();
+    expect((await realFetch(`${base}/api/data`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Data-Rev': cur.headers.get('X-Data-Rev') },
+      body: JSON.stringify({ ...blob, dailyTransactions: [edited, face, faceEdited, row('recent', iso(2))], deletedBankIds: [...blob.deletedBankIds, 'eb-ffff6666-deleted'] }),
+    })).status).toBe(200);
+    const store = readStore();
+    store.connections[0].held_from = iso(40);
+    fs.writeFileSync(path.join(dir, 'eb-session.json'), JSON.stringify(store));
+
+    for (let i = 0; i < 2; i += 1) {
+      const r = await sync();
+      expect(asked.bank.at(-1)).toBe(iso(40));
+      const by = Object.fromEntries(r.bank.map((t) => [t.id.replace('eb-ffff6666-', ''), t]));
+      expect(Object.keys(by).sort()).toEqual(['edited', 'face', 'faceEdited', 'fresh', 'missing', 'recent']);
+      expect(by.edited).toEqual(edited);
+      expect(by.faceEdited).toEqual(faceEdited);
+      expect(by.face).toEqual({ ...face, amount: 1000, originalAmount: 100, originalCurrency: 'EUR' });
+      expect(by.recent).toMatchObject({ amount: 903, description: 'New text', category: 'travel' });
+      expect(r.held).toBe(1); // the unknown currency holds back only itself
+    }
+  });
+
   it('saves the converted rows through POST /api/data, and refuses half a pair or junk', async () => {
     const save = async (row) => {
       const cur = await realFetch(`${base}/api/data`);

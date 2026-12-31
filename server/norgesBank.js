@@ -71,12 +71,18 @@ async function fetchPolicyRate(lastN = 10) {
 // Dataflow EXR, series key B.<currency>.NOK.SP (business day, spot): the
 // official rate, published about 16:00 on each business day. Several currencies
 // are joined with '+'. No authentication. Only currency codes and dates go out.
+// A code it does not know, or no longer publishes, is left out of the answer and
+// the others still come; the answer is 404 only when it has none of them.
 //   https://data.norges-bank.no/api/data/EXR/B.EUR+SEK.NOK.SP?format=sdmx-json&startPeriod=…&endPeriod=…
 
 const FX_BASE = 'https://data.norges-bank.no/api/data/EXR';
 // The longest run of days without a rate (Easter, Christmas) is well inside
 // this. An older rate belongs to a series that has ended, so it is not used.
 const RATE_MAX_AGE_DAYS = 14;
+// NOK for one unit. The lowest rate published since 1990 is 0.00035 (VND) and the
+// highest 15.5 (XDR); outside this the response is broken.
+const RATE_MIN = 0.00001;
+const RATE_MAX = 1000;
 const isIsoDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v));
 const isCurrency = (v) => typeof v === 'string' && /^[A-Z]{3}$/.test(v);
 
@@ -115,7 +121,7 @@ function parseExchangeRates(data) {
     for (const [i, obs] of Object.entries(s?.observations || {})) {
       const date = days[Number(i)]?.id;
       const rate = Number(Array.isArray(obs) && obs[0] != null ? obs[0] : NaN) / 10 ** Number(unit);
-      if (isIsoDay(date) && Number.isFinite(rate) && rate > 0) points.push({ currency, date, rate });
+      if (isIsoDay(date) && rate >= RATE_MIN && rate <= RATE_MAX) points.push({ currency, date, rate });
     }
   }
   return points;

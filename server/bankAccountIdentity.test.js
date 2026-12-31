@@ -65,10 +65,10 @@ function world({ iban = true, euro = null } = {}) {
     fs.writeFileSync(file('eb-session.json'), JSON.stringify(store));
   };
   w.sync = async () => {
-    const { rows, linkedAccounts } = await bank.fetchMappedTransactions();
+    const { rows, linkedAccounts, windows } = await bank.fetchMappedTransactions();
     const priced = bank.withNokAmounts(rows, new Map(w.rate ? [['EUR|2026-04-06', w.rate]] : []));
     w.held = [];
-    w.ledger = bank.mergeTransactions(w.ledger, priced, w.deletedIds, w.tombstones, bank.connectionPrefixes(), linkedAccounts, w.held);
+    w.ledger = bank.mergeTransactions(w.ledger, priced, w.deletedIds, w.tombstones, bank.connectionPrefixes(), linkedAccounts, w.held, windows);
   };
   w.pay = (account, ref, amount) => w.payments.push({ account, ref, amount, date: '2026-04-06' });
   w.mark = (amount) => { w.ledger = w.ledger.map((t) => (t.amount === amount ? { ...t, category: `mine-${amount}`, categorySource: 'manual' } : t)); };

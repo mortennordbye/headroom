@@ -160,6 +160,14 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
 //      its own booking can still come, then dropped. It never booked, or it was a
 //      second copy, and must not count for ever. Its marks go nowhere.
 const PENDING_SUPERSEDE_DAYS = 6;
+
+// Whether `b` can be the booking of `p`, the amount aside.
+function canBook(p: DailyTransaction, b: DailyTransaction): boolean {
+  return (b.account || '') === (p.account || '')
+    && (b.kind || 'expense') === (p.kind || 'expense')
+    && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS;
+}
+
 export function evictSupersededPending(txs: DailyTransaction[], now = Date.now()): DailyTransaction[] {
   const pendings = txs.filter((t) => t.pending);
   if (pendings.length === 0) return txs;
@@ -178,13 +186,11 @@ export function evictSupersededPending(txs: DailyTransaction[], now = Date.now()
   };
   const waiting: [DailyTransaction, DailyTransaction[]][] = [];
   for (const p of [...pendings].sort(byDate)) {
-    const equal = booked.filter(
-      (b) => (b.account || '') === (p.account || '')
-        && (b.kind || 'expense') === (p.kind || 'expense')
-        && sameMoney(p, b)
-        && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS,
-    ).sort(byDate);
-    const again = equal.find((b) => b.replacedPending === p.id);
+    const near = booked.filter((b) => canBook(p, b));
+    const equal = near.filter((b) => sameMoney(p, b)).sort(byDate);
+    // A booking in another currency has another amount: there the id is enough.
+    const again = near.find((b) => b.replacedPending === p.id
+      && (sameMoney(p, b) || (p.originalCurrency || 'NOK') !== (b.originalCurrency || 'NOK')));
     if (again) replace(p, again);
     else if (equal.length) waiting.push([p, equal]);
   }

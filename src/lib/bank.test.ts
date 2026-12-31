@@ -988,6 +988,19 @@ describe('rows in another currency', () => {
     expect(mapped([at({ exchange_rate })], 10.625)[0].fx).toEqual({ nok });
   });
 
+  it("takes the official rate when the bank's own fits both ways round", () => {
+    const sek = (exchange_rate: string, unit_currency = 'SEK') => withNokAmounts(
+      mapEBTransactions([at({ transaction_amount: { currency: 'SEK', amount: '100.00' }, exchange_rate: { unit_currency, exchange_rate } })], opts), new Map([[`SEK|${day}`, 0.93]]),
+    )[0].fx;
+    expect(sek('1.0753')).toEqual({ nok: 93 });
+    expect(sek('0.94')).toEqual({ nok: 93 });
+    expect(sek('0.94', 'NOK')).toEqual({ nok: 93 });
+  });
+
+  it.each([1e308, 1e-300])('treats a rate of %s as no rate', (rate) => {
+    expect(mapped([at({})], rate)[0].fx).toEqual({});
+  });
+
   it("trusts only the bank's kroner amount when there is no official rate", () => {
     expect(mapped([at({ exchange_rate: { instructed_amount: { currency: 'NOK', amount: '1080' } } })])[0].fx).toEqual({ nok: 1080 });
     expect(mapped([at({ exchange_rate: { unit_currency: 'EUR', exchange_rate: '1.08' } })])[0].fx).toEqual({});

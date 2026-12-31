@@ -154,6 +154,23 @@ describe('bank sync result', () => {
   });
 });
 
+describe('a pending row the bank sync dropped', () => {
+  it('is gone in this tab too, and the next save does not put it back', async () => {
+    const before = server.blob.dailyTransactions as DailyTransaction[];
+    const pending = { ...row(7), pending: true };
+    await act(async () => { await latest!.applyBankSync([...before, pending], server.rev, server.rev); });
+    await settle();
+    expect(latest!.dailyTransactions.some((t) => t.id === 'eb-7')).toBe(true);
+    const prevRev = server.rev;
+    remoteWrite({ dailyTransactions: before });
+    await act(async () => { await latest!.applyBankSync(before, server.rev, prevRev); });
+    act(() => latest!.setPayday(27));
+    await settle();
+    expect(server.blob.payday).toBe(27);
+    expect((server.blob.dailyTransactions as DailyTransaction[]).some((t) => t.id === 'eb-7')).toBe(false);
+  });
+});
+
 describe('saves in a row', () => {
   it('waits for the save in flight and sends the newest edit on top of it', async () => {
     hold = true;

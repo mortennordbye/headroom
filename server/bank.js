@@ -448,14 +448,25 @@ function pickBankNok(tx, amount, currency) {
     return nok ? { bank: nok, certain: true } : {};
   }
   const rate = positive(fx.exchange_rate);
-  if (rate && fx.unit_currency === currency) return { bank: amount * rate };
-  if (rate && fx.unit_currency === 'NOK') return { bank: amount / rate };
+  if (rate && fx.unit_currency === currency) return { bank: amount * rate, inverse: amount / rate };
+  if (rate && fx.unit_currency === 'NOK') return { bank: amount / rate, inverse: amount * rate };
   return {};
+}
+
+// The amount the payment was made in, when that is another currency than the
+// row's: a card payment is often pending in it and booked in the account's.
+function pickInstructed(tx, currency) {
+  const paid = tx.exchange_rate && tx.exchange_rate.instructed_amount;
+  const amount = Math.abs(Number(paid && paid.amount));
+  if (!(amount > 0) || !/^[A-Z]{3}$/.test(paid.currency) || paid.currency === currency) return {};
+  return { instructed: { amount, currency: paid.currency } };
 }
 
 // How far the bank's own kroner amount may be from the official rate (card
 // markup, a rate from another day) before it is read as something else.
 const BANK_RATE_TOLERANCE = 1.25;
+// No payment is this large: above it, the bank's figure or the rate is broken.
+const MAX_NOK = 1e12;
 
 /**
  * Give each row in another currency its kroner amount (`fx.nok`), from the bank's
@@ -466,14 +477,17 @@ const BANK_RATE_TOLERANCE = 1.25;
 function withNokAmounts(rows, rates) {
   return rows.map((t) => {
     if (!t.originalCurrency) return t;
-    const { bank, certain } = t.fx || {};
+    const { bank, inverse, certain } = t.fx || {};
     const rate = rates.get(`${t.originalCurrency}|${t.date.slice(0, 10)}`);
     const official = rate > 0 ? t.originalAmount * rate : undefined;
-    const believable = bank !== undefined && (official === undefined
-      ? certain
-      : bank <= official * BANK_RATE_TOLERANCE && bank >= official / BANK_RATE_TOLERANCE);
-    const nok = believable ? bank : official;
-    return { ...t, fx: nok === undefined ? {} : { nok: Math.round(nok * 100) / 100 } };
+    const near = (v) => v <= official * BANK_RATE_TOLERANCE && v >= official / BANK_RATE_TOLERANCE;
+    // For a currency close to one krone, a rate read the wrong way round passes
+    // too. Then nothing says which way is right.
+    const believable = bank !== undefined && (official === undefined ? certain : near(bank) && !near(inverse));
+    const nok = Math.round((believable ? bank : official) * 100) / 100;
+    // A payment of nothing, or of more than there is, comes from a broken figure.
+    const usable = nok <= MAX_NOK && (nok > 0 || t.originalAmount === 0);
+    return { ...t, fx: usable ? { nok } : {} };
   });
 }
 
@@ -513,6 +527,8 @@ function mapEBTransaction(tx, opts = {}) {
     ...(currency === 'NOK' ? {} : {
       originalAmount: Math.abs(parsed), originalCurrency: currency, fx: pickBankNok(tx, Math.abs(parsed), currency),
     }),
+    // Sync-only too: finds the pending row of a payment that books in another currency.
+    ...pickInstructed(tx, currency),
     // Richer bank-feed fields the client categorizer consumes. Categorization
     // itself is client-side; the server never assigns a category.
     ...(merchant ? { merchant } : {}),
@@ -725,6 +741,14 @@ function connectionPrefixes() {
 // byte-equivalent copy — the server can't import from src/, so change both or
 // neither.
 const PENDING_SUPERSEDE_DAYS = 6;
+
+// Whether `b` can be the booking of `p`, the amount aside.
+function canBook(p, b) {
+  return (b.account || '') === (p.account || '')
+    && (b.kind || 'expense') === (p.kind || 'expense')
+    && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS;
+}
+
 function evictSupersededPending(txs, now = Date.now()) {
   const pendings = txs.filter((t) => t.pending);
   if (pendings.length === 0) return txs;
@@ -743,13 +767,11 @@ function evictSupersededPending(txs, now = Date.now()) {
   };
   const waiting = [];
   for (const p of [...pendings].sort(byDate)) {
-    const equal = booked.filter(
-      (b) => (b.account || '') === (p.account || '')
-        && (b.kind || 'expense') === (p.kind || 'expense')
-        && sameMoney(p, b)
-        && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS,
-    ).sort(byDate);
-    const again = equal.find((b) => b.replacedPending === p.id);
+    const near = booked.filter((b) => canBook(p, b));
+    const equal = near.filter((b) => sameMoney(p, b)).sort(byDate);
+    // A booking in another currency has another amount: there the id is enough.
+    const again = near.find((b) => b.replacedPending === p.id
+      && (sameMoney(p, b) || (p.originalCurrency || 'NOK') !== (b.originalCurrency || 'NOK')));
     if (again) replace(p, again);
     else if (equal.length) waiting.push([p, equal]);
   }
@@ -1011,9 +1033,52 @@ function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAc
   });
 }
 
+// A payment can be pending in the currency it was made in and book in the
+// account's own: 100 EUR, then 1 112.40 NOK that names the 100 EUR. Give such a
+// booked row the pending row it replaces (the same text first, then the oldest),
+// for evictSupersededPending to drop.
+function markPaidInPending(byId, paidIn) {
+  const used = new Set();
+  for (const [id, paid] of paidIn) {
+    const b = byId.get(id);
+    if (b.replacedPending !== undefined) continue;
+    const fits = [...byId.values()].filter((p) => p.pending && !used.has(p.id) && canBook(p, b)
+      && (p.originalCurrency || 'NOK') === paid.currency && Math.abs(bankAmount(p) - paid.amount) < 0.005)
+      .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+    const p = fits.find((x) => x.description === b.description) || fits[0];
+    if (!p) continue;
+    used.add(p.id);
+    byId.set(id, { ...b, replacedPending: p.id });
+  }
+}
+
+// Pending rows that this sync shows are gone, where the bank no longer sends them:
+//   - one that waits beside an equal booked row (evictSupersededPending kept it),
+//     when its account sent other rows and was asked for its day. A bank that gives
+//     a pending payment a new id on every sync leaves such copies;
+//   - one in another currency whose booking can no longer be matched. It can have
+//     booked in the account's currency for an amount that nothing connects to it.
+// One that books later all the same is a new row then, so it is never lost.
+function dropGonePending(txs, sent, senders, windows, now = Date.now()) {
+  const booked = txs.filter((t) => !t.pending);
+  return txs.filter((p) => {
+    const w = p.pending ? windows[p.account] : undefined;
+    if (!w || sent.has(p.id)) return true;
+    if (p.originalCurrency && (now - Date.parse(p.date)) / 864e5 >= PENDING_SUPERSEDE_DAYS + 2) return false;
+    return !(senders.has(p.account) && p.date >= w.from && booked.some((b) => canBook(p, b) && sameMoney(p, b)));
+  });
+}
+
 // `held` collects the rows that can't be stored: in another currency, with no
 // kroner amount to be had. A row already stored under the id stays as it is.
-function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [], knownConnectionPrefixes = [], linkedAccounts = [], held = []) {
+//
+// `windows` says what was asked for, by account key: `from`, the first day, and
+// `overlapFrom`, the first day a normal sync asks for. An account is in it only
+// when all its rows were fetched. A held row makes `from` earlier. The rows before
+// the overlap are there for the held row alone: they add what is missing, and
+// never change a stored row, which can have edits of the user. The one exception
+// is a row still stored at face value, which gets its kroner and nothing else.
+function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [], knownConnectionPrefixes = [], linkedAccounts = [], held = [], windows = {}) {
   incoming = separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAccounts);
   const deleted = new Set(deletedIds);
   // A row the user soft-deleted in the UI must not come back on the next sync.
@@ -1034,10 +1099,18 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
       delete row.relinkPrefix;
       return row;
     });
+  const sent = new Set(incoming.map((t) => t.id));
+  const isOld = (t) => windows[t.account] !== undefined
+    && windows[t.account].from < windows[t.account].overlapFrom && t.date < windows[t.account].overlapFrom;
+  const replacedIds = new Set([...byId.values()].map((t) => t.replacedPending).filter(Boolean));
+  const paidIn = new Map(); // booked row id -> the amount it was paid in, in another currency
   const firstSeen = new Set(); // booked rows the ledger did not have
   for (const t of incoming) {
     if (deleted.has(t.id)) continue; // honor client-side soft-deletes
     const prior = byId.get(t.id);
+    const old = isOld(t);
+    if (old && !prior && t.pending && replacedIds.has(t.id)) continue;
+    if (old && prior && !(t.originalCurrency && !prior.originalCurrency && Math.abs(prior.amount - t.originalAmount) < 0.005)) continue;
     // Re-synced rows come back category-less from the bank. Carry forward any
     // label and segment the client already assigned (auto or manual) so a re-sync
     // never wipes them; the fresh bank fields (amount, etc.) still win.
@@ -1049,8 +1122,17 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
       const nok = t.fx && t.fx.nok;
       const amount = same && !(prior.pending && !t.pending && nok !== undefined) ? prior.amount : nok;
       if (amount === undefined) { held.push(t); continue; }
+      if (old && prior && !(prior.pending && !t.pending)) {
+        byId.set(t.id, { ...prior, amount, originalAmount: t.originalAmount, originalCurrency: t.originalCurrency });
+        continue;
+      }
       row = { ...t, amount };
       delete row.fx;
+    }
+    if (t.instructed) {
+      row = { ...row };
+      delete row.instructed;
+      if (!t.pending) paidIn.set(t.id, t.instructed);
     }
     if (!prior && !t.pending) firstSeen.add(t.id);
     // Booked under the id of its own pending row: it has replaced that one.
@@ -1062,9 +1144,11 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
     if (prior && prior.outlayOptOut) row = { ...row, outlayOptOut: true };
     byId.set(t.id, row);
   }
+  markPaidInPending(byId, paidIn);
   // A booked row stored with no pending row to replace says so: a pending row that
   // turns up on a later sync is another payment.
-  return evictSupersededPending(dropMixedFormatTwins(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes)))
+  const merged = evictSupersededPending(dropMixedFormatTwins(dropStaleBareTwins([...byId.values()], knownConnectionPrefixes)));
+  return dropGonePending(merged, sent, new Set(incoming.map((t) => t.account)), windows)
     .map((t) => (firstSeen.has(t.id) && t.replacedPending === undefined ? { ...t, replacedPending: '' } : t));
 }
 
@@ -1392,6 +1476,7 @@ async function fetchMappedTransactions() {
   let mapped = [];
   let anyValid = false;
   const synced = [];
+  const windows = {}; // what was asked for, by the key of each account that answered in full
   for (const c of store.connections) {
     // A single expired bank flags itself for re-link but doesn't block the
     // others — we still sync every bank whose consent is live.
@@ -1452,13 +1537,15 @@ async function fetchMappedTransactions() {
     // keeps its old last_sync, and an ever-growing window would end in an error
     // the bank returns for too old a date_from, failing every bank's sync.
     const oldest = Date.now() - DAYS * 864e5;
-    const fromMs = lastSync ? Math.max(Math.min(lastSync - RESYNC_OVERLAP_DAYS * 864e5, heldFromMs(c)), oldest) : oldest;
-    const from = new Date(fromMs).toISOString().slice(0, 10);
+    const isoDay = (ms) => new Date(Math.max(ms, oldest)).toISOString().slice(0, 10);
+    const overlapFrom = isoDay(lastSync ? lastSync - RESYNC_OVERLAP_DAYS * 864e5 : oldest);
+    const from = isoDay(Math.min(Date.parse(overlapFrom), heldFromMs(c)));
     const sync = { connectionId: c.id, sessionId: c.session_id, complete: false };
     synced.push(sync);
     try {
       for (const acc of c.accounts || []) {
         const raw = await fetchTransactions(acc.uid, from);
+        windows[accountKey(c, acc)] = { from, overlapFrom };
         mapped = mapped.concat(
           mapEBTransactions(raw, {
             includePending: INCLUDE_PENDING,
@@ -1496,7 +1583,7 @@ async function fetchMappedTransactions() {
     }
   }
   const linkedAccounts = store.connections.flatMap((c) => (c.accounts || []).map((acc) => accountKey(c, acc)));
-  return { rows: mapped, synced, accountTypes, linkedAccounts };
+  return { rows: mapped, synced, accountTypes, linkedAccounts, windows };
 }
 
 // How many recent sync outcomes to keep in the rolling log (oldest pruned).
