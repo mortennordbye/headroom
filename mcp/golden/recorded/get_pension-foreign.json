@@ -1,0 +1,373 @@
+{
+  "id": "get_pension-foreign",
+  "tool": "get_pension",
+  "args": {},
+  "setup": {
+    "note": "pension from abroad"
+  },
+  "isError": false,
+  "result": {
+    "configured": true,
+    "settings": {
+      "otpBalance": 250000,
+      "otpEmployerPct": 5,
+      "otpEmployeePct": 0,
+      "otpGrowthRate": 5,
+      "otpIncludesBonuses": false,
+      "otpIncludesOvertime": false,
+      "ipsBalance": 40000,
+      "pkbBalance": 0,
+      "ipsAnnualContribution": 15000,
+      "ipsGrowthRate": 5,
+      "birthYear": 1990,
+      "retirementAge": 67,
+      "folketrygdBeholdning": 0,
+      "folketrygdSingle": true,
+      "pensionPayoutYears": 10,
+      "afpEligible": false,
+      "otpAutoPost": false,
+      "ipsAutoPost": false,
+      "otpBonusPostedByYear": {},
+      "foreignPensions": [
+        {
+          "id": "fp-1",
+          "name": "IRA",
+          "country": "USA",
+          "kind": "account",
+          "amount": 500000,
+          "startAge": 65,
+          "growthRate": 5,
+          "payoutYears": 20,
+          "tax": "free",
+          "inWealthTax": true
+        },
+        {
+          "id": "fp-2",
+          "name": "State pension",
+          "country": "UK",
+          "kind": "income",
+          "amount": 6000,
+          "per": "month",
+          "startAge": 68,
+          "tax": "pension"
+        }
+      ]
+    },
+    "birthYearFromProfile": true,
+    "hasBirthYear": true,
+    "yearsToRetire": 31,
+    "pensionableIncome": 720000,
+    "otpIncludesBonuses": false,
+    "otpIncludesOvertime": false,
+    "otpIncludesOnCall": true,
+    "otpUsesLastYearPay": false,
+    "otpJobsWithoutLastYear": [],
+    "otpJobId": null,
+    "otpBase": 720000,
+    "otpProjectionBase": 720000,
+    "otpAnnualContribution": 36000,
+    "ipsAnnualContribution": 15000,
+    "ipsAnnualTaxSaving": 3300,
+    "balanceNow": 790000,
+    "pkbBalance": 0,
+    "pkbHoldings": null,
+    "balanceAtRetirement": 6777093,
+    "projection": [
+      {
+        "year": 2026,
+        "otp": 250000,
+        "ips": 40000,
+        "foreign": 500000,
+        "total": 790000
+      },
+      {
+        "year": 2027,
+        "otp": 298500,
+        "ips": 57000,
+        "foreign": 525000,
+        "total": 880500
+      },
+      {
+        "year": 2028,
+        "otp": 349425,
+        "ips": 74850,
+        "foreign": 551250,
+        "total": 975525
+      },
+      {
+        "year": 2029,
+        "otp": 402896,
+        "ips": 93593,
+        "foreign": 578813,
+        "total": 1075301
+      },
+      {
+        "year": 2030,
+        "otp": 459041,
+        "ips": 113272,
+        "foreign": 607753,
+        "total": 1180066
+      },
+      {
+        "year": 2031,
+        "otp": 517993,
+        "ips": 133936,
+        "foreign": 638141,
+        "total": 1290070
+      },
+      {
+        "year": 2032,
+        "otp": 579893,
+        "ips": 155633,
+        "foreign": 670048,
+        "total": 1405573
+      },
+      {
+        "year": 2033,
+        "otp": 644887,
+        "ips": 178414,
+        "foreign": 703550,
+        "total": 1526852
+      },
+      {
+        "year": 2034,
+        "otp": 713132,
+        "ips": 202335,
+        "foreign": 738728,
+        "total": 1654194
+      },
+      {
+        "year": 2035,
+        "otp": 784788,
+        "ips": 227452,
+        "foreign": 775664,
+        "total": 1787904
+      },
+      {
+        "year": 2036,
+        "otp": 860028,
+        "ips": 253824,
+        "foreign": 814447,
+        "total": 1928299
+      },
+      {
+        "year": 2037,
+        "otp": 939029,
+        "ips": 281515,
+        "foreign": 855170,
+        "total": 2075714
+      },
+      {
+        "year": 2038,
+        "otp": 1021981,
+        "ips": 310591,
+        "foreign": 897928,
+        "total": 2230500
+      },
+      {
+        "year": 2039,
+        "otp": 1109080,
+        "ips": 341121,
+        "foreign": 942825,
+        "total": 2393025
+      },
+      {
+        "year": 2040,
+        "otp": 1200534,
+        "ips": 373177,
+        "foreign": 989966,
+        "total": 2563676
+      },
+      {
+        "year": 2041,
+        "otp": 1296560,
+        "ips": 406836,
+        "foreign": 1039464,
+        "total": 2742860
+      },
+      {
+        "year": 2042,
+        "otp": 1397388,
+        "ips": 442177,
+        "foreign": 1091437,
+        "total": 2931003
+      },
+      {
+        "year": 2043,
+        "otp": 1503258,
+        "ips": 479286,
+        "foreign": 1146009,
+        "total": 3128553
+      },
+      {
+        "year": 2044,
+        "otp": 1614421,
+        "ips": 518251,
+        "foreign": 1203310,
+        "total": 3335981
+      },
+      {
+        "year": 2045,
+        "otp": 1731142,
+        "ips": 559163,
+        "foreign": 1263475,
+        "total": 3553780
+      },
+      {
+        "year": 2046,
+        "otp": 1853699,
+        "ips": 602121,
+        "foreign": 1326649,
+        "total": 3782469
+      },
+      {
+        "year": 2047,
+        "otp": 1982384,
+        "ips": 647227,
+        "foreign": 1392981,
+        "total": 4022592
+      },
+      {
+        "year": 2048,
+        "otp": 2117503,
+        "ips": 694589,
+        "foreign": 1462630,
+        "total": 4274722
+      },
+      {
+        "year": 2049,
+        "otp": 2259378,
+        "ips": 744318,
+        "foreign": 1535762,
+        "total": 4539458
+      },
+      {
+        "year": 2050,
+        "otp": 2408347,
+        "ips": 796534,
+        "foreign": 1612550,
+        "total": 4817431
+      },
+      {
+        "year": 2051,
+        "otp": 2564764,
+        "ips": 851361,
+        "foreign": 1693177,
+        "total": 5109302
+      },
+      {
+        "year": 2052,
+        "otp": 2729003,
+        "ips": 908929,
+        "foreign": 1777836,
+        "total": 5415768
+      },
+      {
+        "year": 2053,
+        "otp": 2901453,
+        "ips": 969375,
+        "foreign": 1866728,
+        "total": 5737556
+      },
+      {
+        "year": 2054,
+        "otp": 3082525,
+        "ips": 1032844,
+        "foreign": 1960065,
+        "total": 6075434
+      },
+      {
+        "year": 2055,
+        "otp": 3272652,
+        "ips": 1099486,
+        "foreign": 2058068,
+        "total": 6430205
+      },
+      {
+        "year": 2056,
+        "otp": 3472284,
+        "ips": 1169460,
+        "foreign": 1955164,
+        "total": 6596909
+      },
+      {
+        "year": 2057,
+        "otp": 3681898,
+        "ips": 1242933,
+        "foreign": 1852261,
+        "total": 6777093
+      }
+    ],
+    "foreignPayouts": [
+      {
+        "id": "fp-1",
+        "name": "IRA",
+        "kind": "account",
+        "startAge": 65,
+        "tax": "free",
+        "annual": 49332,
+        "status": "paid"
+      },
+      {
+        "id": "fp-2",
+        "name": "State pension",
+        "kind": "income",
+        "startAge": 68,
+        "tax": "pension",
+        "annual": 72000,
+        "status": "later"
+      }
+    ],
+    "retirementIncomeAnnual": {
+      "folketrygd": 316009,
+      "afp": 0,
+      "otp": 176512,
+      "ips": 59587,
+      "foreign": 49332,
+      "gross": 601439,
+      "net": 487591
+    },
+    "netPensionMonthly": 40633,
+    "pensionTaxAnnual": 113848,
+    "replacementRatePct": 86.5,
+    "folketrygd": {
+      "beholdningNow": 1824480,
+      "beholdningIsEstimate": true,
+      "beholdningEstimate": 1824480,
+      "beholdningAtRetirement": 5864400,
+      "annual": 316009,
+      "delingstall": 18.85
+    },
+    "autoPost": {
+      "automationEnabled": true,
+      "otp": {
+        "on": false,
+        "lastPostedMonth": null,
+        "monthly": 3000,
+        "blockedReason": null
+      },
+      "ips": {
+        "on": false,
+        "lastPostedMonth": null,
+        "monthly": 1250,
+        "blockedReason": null
+      }
+    },
+    "balanceHistory": [
+      {
+        "month": "2026-06",
+        "otp": 250000,
+        "ips": 40000,
+        "pkb": 0
+      }
+    ],
+    "inTodaysKroner": {
+      "inflationPct": 2.4,
+      "grossAnnual": 601439,
+      "netMonthly": 40633,
+      "replacementRatePct": 86.5
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

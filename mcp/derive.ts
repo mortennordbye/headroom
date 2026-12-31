@@ -63,9 +63,7 @@ import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonth
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
-  calcTaxByRegion,
   calcMarginalTaxRate,
-  calcPensionIncomeTax,
   ipsMaxDeduction,
   rentefradragRatePct,
   taxYearNow,
@@ -85,7 +83,8 @@ import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
 import { portfolioAccount } from '../src/lib/holdings/askRoom';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
-import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
+import { retirementIncomeInTodaysKroner, retirementIncomeTax } from '../src/lib/retirementIncome';
+import { foreignPayouts, foreignTaxedWealth, readForeignPensions } from '../src/lib/foreignPension';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
 import { estimateAfpGrunnlag, annualAfp } from '../src/lib/afp';
 import { projectForecast, forecastMortgage, DEFAULT_FORECAST_ASSUMPTIONS } from '../src/lib/forecastProjection';
@@ -1196,6 +1195,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     ipsGrowthRate: p.ipsGrowthRate,
     yearsToRetire,
     startYear: currentYear,
+    foreign: p,
   });
   const atRetirement = projection.length > 0 ? projection[projection.length - 1] : null;
   const currentBeholdning = p.folketrygdBeholdning > 0
@@ -1221,6 +1221,8 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     : 0;
   // Everything in today's kroner, as the Pension page: folketrygd and AFP are at
   // today's G, and the OTP/IPS payouts are discounted by inflation to retirement.
+  const foreignRows = readForeignPensions(p.foreignPensions);
+  const foreign = foreignPayouts(p, currentYear, inflationPct);
   const income = retirementIncomeInTodaysKroner({
     folketrygdAnnual: folketrygd.annual,
     afpAnnual: afpAnnualAmount,
@@ -1228,13 +1230,12 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     ipsAnnualPayout,
     yearsToRetire,
     inflationPct,
+    foreign,
   });
-  const pensionTax = region === 'no'
-    ? calcPensionIncomeTax(income.gross, taxYearNow())
-    : calcTaxByRegion(income.gross, region, customRate, 0, 0, 0, taxYearNow());
+  const pensionTax = retirementIncomeTax(income.gross, foreign, region, customRate, taxYearNow());
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
   const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey)).netAnnual;
-  const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.netAnnual / currentNetAnnual) * 1000) / 10 : 0;
+  const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.net / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
   const otpMonthly = otpContribution(otpFixed, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
@@ -1268,17 +1269,20 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     pkbHoldings: pkbHoldings(blob),
     balanceAtRetirement: Math.round(atRetirement?.total ?? privatePensionBalance(p)),
     projection,
+    // Pension from abroad, when there is any: what each row pays (settings.foreignPensions has the stored rows).
+    ...(foreignRows.length > 0 ? { foreignPayouts: foreign.map((f) => ({ ...f, annual: Math.round(f.annual) })) } : {}),
     // Retirement income in today's kroner (OTP/IPS discounted at `inflationPct`).
     retirementIncomeAnnual: {
       folketrygd: Math.round(income.folketrygd),
       afp: Math.round(income.afp),
       otp: Math.round(income.otp),
       ips: Math.round(income.ips),
+      ...(foreignRows.length > 0 ? { foreign: Math.round(income.foreign) } : {}),
       gross: Math.round(income.gross),
-      net: Math.round(pensionTax.netAnnual),
+      net: Math.round(pensionTax.net),
     },
-    netPensionMonthly: Math.round(pensionTax.netAnnual / 12),
-    pensionTaxAnnual: Math.round(pensionTax.totalTax),
+    netPensionMonthly: Math.round(pensionTax.net / 12),
+    pensionTaxAnnual: Math.round(pensionTax.tax),
     replacementRatePct,
     folketrygd: {
       // The NAV beholdning used today: the stored one, else the estimate.
@@ -1312,7 +1316,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
     inTodaysKroner: {
       inflationPct,
       grossAnnual: Math.round(income.gross),
-      netMonthly: Math.round(pensionTax.netAnnual / 12),
+      netMonthly: Math.round(pensionTax.net / 12),
       replacementRatePct,
     },
   };
@@ -1431,6 +1435,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       extraPay: fromSalaries ? jobExtraPay(blob.salaries ?? [], blob.jobs ?? [], blob.bonuses ?? [], blob.overtime ?? []) : undefined,
       companies: blob.assets.companies,
       dividends: forecastDividends(sanitizeCompanies(blob.companies), monthKey),
+      foreignPension: blob.pension,
     },
     scenario,
   );
@@ -1791,7 +1796,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     fixedExpenses: blob.fixedExpenses ?? [],
     // Formuesskatt estimate as AssetPage shows it (Norway only).
     wealthTax: (blob.region ?? 'no') === 'no'
-      ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey)
+      ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions))
       : null,
     balanceCheck: balanceCheck(blob, monthKey),
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),

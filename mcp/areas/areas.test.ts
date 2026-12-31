@@ -430,6 +430,19 @@ describe('rows a read returns are taken back by the write', () => {
     expect(blob.assets.bufferEarmarks).toEqual(stored);
   });
 
+  it('get_pension settings.foreignPensions back into edit_pension', async () => {
+    blob = startData();
+    blob.pension!.foreignPensions = [
+      { id: 'fp-1', name: '401(k)', country: 'USA', kind: 'account', amount: 400000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'percent', taxPct: 15, inWealthTax: true, currency: 'USD', foreignAmount: 40000 },
+      { id: 'fp-2', name: 'State pension', country: 'UK', kind: 'income', amount: 6000, per: 'month', startAge: 67, tax: 'pension' },
+    ];
+    const stored = structuredClone(blob.pension!.foreignPensions);
+    const read = JSON.parse((await call('get_pension', {})).text) as { settings: { foreignPensions: Record<string, unknown>[] } };
+    const r = await call('edit_pension', { foreignPensions: read.settings.foreignPensions, retirementAge: 68 });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.pension!.foreignPensions).toEqual(stored);
+  });
+
   it('get_company_model model.owners and model.salaryTarget back into edit_company_model action update_model_settings', async () => {
     blob = startData();
     blob.companyModel!.owners = [

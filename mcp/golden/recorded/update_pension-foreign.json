@@ -1,0 +1,220 @@
+{
+  "id": "update_pension-foreign",
+  "tool": "update_pension",
+  "args": {
+    "foreignPensions": [
+      {
+        "id": "fp-1",
+        "name": "IRA",
+        "country": "USA",
+        "kind": "account",
+        "amount": 700000,
+        "startAge": 65,
+        "growthRate": 5,
+        "payoutYears": 20,
+        "tax": "free",
+        "inWealthTax": true
+      },
+      {
+        "id": "fp-2",
+        "name": "State pension",
+        "country": "UK",
+        "kind": "income",
+        "amount": 700000,
+        "per": "month",
+        "startAge": 68,
+        "tax": "pension"
+      },
+      {
+        "name": "Workplace pension",
+        "country": "Sweden",
+        "kind": "account",
+        "amount": 90000,
+        "startAge": 65,
+        "growthRate": 4,
+        "payoutYears": 15,
+        "tax": "percent",
+        "taxPct": 15
+      }
+    ]
+  },
+  "setup": {
+    "note": "two rows kept with their id, one new"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "pension.foreignPensions",
+        "before": [
+          {
+            "id": "fp-1",
+            "name": "IRA",
+            "country": "USA",
+            "kind": "account",
+            "amount": 500000,
+            "startAge": 65,
+            "growthRate": 5,
+            "payoutYears": 20,
+            "tax": "free",
+            "inWealthTax": true
+          },
+          {
+            "id": "fp-2",
+            "name": "State pension",
+            "country": "UK",
+            "kind": "income",
+            "amount": 6000,
+            "per": "month",
+            "startAge": 68,
+            "tax": "pension"
+          }
+        ],
+        "after": [
+          {
+            "id": "fp-1",
+            "name": "IRA",
+            "country": "USA",
+            "kind": "account",
+            "amount": 700000,
+            "startAge": 65,
+            "tax": "free",
+            "growthRate": 5,
+            "payoutYears": 20,
+            "inWealthTax": true
+          },
+          {
+            "id": "fp-2",
+            "name": "State pension",
+            "country": "UK",
+            "kind": "income",
+            "amount": 700000,
+            "startAge": 68,
+            "tax": "pension",
+            "per": "month"
+          },
+          {
+            "id": "<new-1>",
+            "name": "Workplace pension",
+            "country": "Sweden",
+            "kind": "account",
+            "amount": 90000,
+            "startAge": 65,
+            "tax": "percent",
+            "taxPct": 15,
+            "growthRate": 4,
+            "payoutYears": 15
+          }
+        ]
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "pension": {
+      "before": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {},
+        "foreignPensions": [
+          {
+            "id": "fp-1",
+            "name": "IRA",
+            "country": "USA",
+            "kind": "account",
+            "amount": 500000,
+            "startAge": 65,
+            "growthRate": 5,
+            "payoutYears": 20,
+            "tax": "free",
+            "inWealthTax": true
+          },
+          {
+            "id": "fp-2",
+            "name": "State pension",
+            "country": "UK",
+            "kind": "income",
+            "amount": 6000,
+            "per": "month",
+            "startAge": 68,
+            "tax": "pension"
+          }
+        ]
+      },
+      "after": {
+        "otpBalance": 250000,
+        "otpEmployerPct": 5,
+        "otpEmployeePct": 0,
+        "otpGrowthRate": 5,
+        "otpIncludesBonuses": false,
+        "otpIncludesOvertime": false,
+        "ipsBalance": 40000,
+        "ipsAnnualContribution": 15000,
+        "ipsGrowthRate": 5,
+        "birthYear": 1990,
+        "retirementAge": 67,
+        "folketrygdBeholdning": 0,
+        "folketrygdSingle": true,
+        "pensionPayoutYears": 10,
+        "afpEligible": false,
+        "otpAutoPost": false,
+        "ipsAutoPost": false,
+        "otpBonusPostedByYear": {},
+        "foreignPensions": [
+          {
+            "id": "fp-1",
+            "name": "IRA",
+            "country": "USA",
+            "kind": "account",
+            "amount": 700000,
+            "startAge": 65,
+            "tax": "free",
+            "growthRate": 5,
+            "payoutYears": 20,
+            "inWealthTax": true
+          },
+          {
+            "id": "fp-2",
+            "name": "State pension",
+            "country": "UK",
+            "kind": "income",
+            "amount": 700000,
+            "startAge": 68,
+            "tax": "pension",
+            "per": "month"
+          },
+          {
+            "id": "<new-1>",
+            "name": "Workplace pension",
+            "country": "Sweden",
+            "kind": "account",
+            "amount": 90000,
+            "startAge": 65,
+            "tax": "percent",
+            "taxPct": 15,
+            "growthRate": 4,
+            "payoutYears": 15
+          }
+        ]
+      }
+    }
+  },
+  "savedOutside": {}
+}

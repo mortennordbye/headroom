@@ -17,6 +17,7 @@ import { discretionarySpendForMonth, envelopeCarryIn, reconcile } from '../src/l
 import { recordedFixedExpenses } from '../src/lib/snapshots';
 import { postingStatus } from '../src/lib/postingStatus';
 import { assetGrowthProjection } from '../src/lib/assetProjection';
+import { foreignWealthByYear } from '../src/lib/foreignPension';
 import { forecastBands } from '../src/lib/scenarioBands';
 import { fireFigures } from '../src/lib/fire';
 import { EMPTY_SCENARIO, scenarioOver } from '../src/lib/forecastProjection';
@@ -153,6 +154,7 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
     region: blob.region ?? 'no',
     ownShare: ownershipShares(assets, nowKey).own,
     spouse: spouseWealth(blob),
+    foreignWealthByYear: foreignWealthByYear(blob.pension, Number(nowKey.slice(0, 4)), years),
     years,
   });
   const spouse = spouseWealth(blob);

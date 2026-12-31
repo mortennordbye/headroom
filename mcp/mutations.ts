@@ -156,6 +156,7 @@ import {
   DEFAULT_TAX_RATES,
 } from '../src/lib/appDefaults';
 import { untouchPaths } from '../src/lib/provenance';
+import { readForeignPensions, type ForeignPension } from '../src/lib/foreignPension';
 import { DEFAULT_CAPACITY_OVERRIDES, type CapacityOverrides } from '../src/lib/capacityOverrides';
 import {
   nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
@@ -2736,7 +2737,31 @@ export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
   otpAutoPost?: boolean;
   ipsAutoPost?: boolean;
   restoreAssumptionDefaults?: boolean;
+  /** The whole list of pension from abroad; a row without an id is new. */
+  foreignPensions?: (Omit<ForeignPension, 'id'> & { id?: string })[];
 };
+
+/**
+ * The given rows as the page's dialog stores them. A field the row's kind or tax
+ * does not use, and one that is missing, is refused rather than dropped or guessed.
+ */
+function foreignPensionList(before: ForeignPension[], rows: NonNullable<PensionFields['foreignPensions']>): ForeignPension[] | undefined {
+  const known = new Set(before.map((r) => r.id));
+  const ids = rows.map((r) => r.id).filter((id) => id !== undefined);
+  if (new Set(ids).size !== ids.length) throw new Error('foreignPensions has the same id twice');
+  const list = rows.map((r) => {
+    const refuse = (msg: string): never => { throw new Error(`foreignPensions "${r.name}": ${msg}`); };
+    if (r.id !== undefined && !known.has(r.id)) refuse(`no row with id "${r.id}"; leave id out for a new row`);
+    if (!r.name.trim() || !r.country.trim()) refuse('name and country are required');
+    if (r.kind === 'account' && (r.growthRate === undefined || r.payoutYears === undefined)) refuse('an account needs growthRate and payoutYears');
+    if (r.kind === 'account' && r.per !== undefined) refuse('per is only for kind income');
+    if (r.kind === 'income' && r.per === undefined) refuse('an income needs per (month or year)');
+    if (r.kind === 'income' && (r.growthRate !== undefined || r.payoutYears !== undefined || r.inWealthTax)) refuse('growthRate, payoutYears and inWealthTax are only for kind account');
+    if ((r.tax === 'percent') !== (r.taxPct !== undefined)) refuse('taxPct goes with tax percent, and only then');
+    return { ...r, id: r.id ?? crypto.randomUUID(), name: r.name.trim(), country: r.country.trim() };
+  });
+  return list.length > 0 ? readForeignPensions(list) : undefined;
+}
 
 /**
  * Change the Pension page's settings as the page does. Plain fields are stored
@@ -2777,6 +2802,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   }
   if (args.folketrygdSingle !== undefined) p = { ...p, folketrygdSingle: args.folketrygdSingle };
   if (args.afpEligible !== undefined) p = { ...p, afpEligible: args.afpEligible };
+  if (args.foreignPensions !== undefined) p = { ...p, foreignPensions: foreignPensionList(readForeignPensions(cur.foreignPensions), args.foreignPensions) };
 
   const jobs = blob.jobs ?? [];
   const bonuses = blob.bonuses ?? [];

@@ -9,6 +9,7 @@
 
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { sanitizeCompanies, withCompaniesSummary, type CompaniesState } from '../../src/lib/companies';
+import type { ForeignPension } from '../../src/lib/foreignPension';
 import { fullFixture } from '../fixture';
 
 /** The frozen "now" of the test process (12 December 2026, 10:00 in Oslo). */
@@ -207,6 +208,10 @@ const MANY_IDS = Array.from({ length: 21 }, (_, i) => `x${i + 1}`);
 
 // ── The cases ────────────────────────────────────────────────────────────────
 
+const foreignPensions: ForeignPension[] = [
+  { id: 'fp-1', name: 'IRA', country: 'USA', kind: 'account', amount: 500000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'free', inWealthTax: true },
+  { id: 'fp-2', name: 'State pension', country: 'UK', kind: 'income', amount: 6000, per: 'month', startAge: 68, tax: 'pension' },
+];
 const c = (id: string, tool: string, args: Args = {}, setup?: GoldenCase['setup']): GoldenCase => ({ id, tool, args, ...(setup ? { setup } : {}) });
 
 export const CASES: GoldenCase[] = [
@@ -246,6 +251,7 @@ export const CASES: GoldenCase[] = [
   c('get_income-billing', 'get_income', { view: 'billing' }, billedHours),
   c('get_income-billing-none', 'get_income', { view: 'billing' }),
   c('get_pension', 'get_pension'),
+  c('get_pension-foreign', 'get_pension', {}, { note: 'pension from abroad', blob: (b) => { b.pension!.foreignPensions = foreignPensions; } }),
   c('get_forecast', 'get_forecast'),
   c('get_forecast-levers', 'get_forecast', { years: 10, raisePct: 2, savingsPct: 30, returnPct: 5, inflationPct: 2.5 }),
   c('get_forecast-cpi', 'get_forecast', { years: 5 }, {
@@ -544,6 +550,9 @@ export const CASES: GoldenCase[] = [
   c('update_pension-ips-over-limit', 'update_pension', { ipsAnnualContribution: 25001 }),
   c('update_pension-defaults', 'update_pension', { restoreAssumptionDefaults: true }),
   c('update_pension-base', 'update_pension', { otpIncludesOnCall: false, otpUsesLastYearPay: true }),
+  c('update_pension-foreign', 'update_pension', { foreignPensions: [...foreignPensions.map((f) => ({ ...f, amount: 700000 })), { name: 'Workplace pension', country: 'Sweden', kind: 'account', amount: 90000, startAge: 65, growthRate: 4, payoutYears: 15, tax: 'percent', taxPct: 15 }] },
+    { note: 'two rows kept with their id, one new', blob: (b) => { b.pension!.foreignPensions = foreignPensions; } }),
+  c('update_pension-foreign-refused', 'update_pension', { foreignPensions: [{ name: 'State pension', country: 'UK', kind: 'income', amount: 6000, startAge: 67, tax: 'pension' }] }),
   c('update_pension-auto-post', 'update_pension', { otpAutoPost: true, otpJobId: 'j1' }),
 
   // Mortgage and housing writes

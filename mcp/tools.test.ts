@@ -1219,6 +1219,25 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(derive.assetsAndDebts(b).holdings).toBeNull();
     });
 
+    it('pension: rows from abroad count in the balances and the income, and add no key without them', () => {
+      const b = fullFixture();
+      const none = derive.pensionSummary(b, MONTH);
+      if (!none.configured) throw new Error('no pension');
+      expect(none).not.toHaveProperty('foreignPayouts');
+      expect(none.retirementIncomeAnnual).not.toHaveProperty('foreign');
+      b.pension = { ...b.pension!, foreignPensions: [
+        { id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100_000, startAge: 70, growthRate: 0, payoutYears: 10, tax: 'free', inWealthTax: true },
+        { id: 'i', name: 'State pension', country: 'UK', kind: 'income', amount: 5_000, per: 'month', startAge: 60, tax: 'free' },
+      ] };
+      const p = derive.pensionSummary(b, MONTH);
+      if (!p.configured) throw new Error('no pension');
+      expect(p.balanceNow).toBe(none.balanceNow + 100_000);
+      expect(p.balanceAtRetirement).toBe(none.balanceAtRetirement + 100_000);
+      expect(p.retirementIncomeAnnual).toMatchObject({ foreign: 60_000, gross: none.retirementIncomeAnnual.gross + 60_000, net: none.retirementIncomeAnnual.net + 60_000 });
+      expect(p.foreignPayouts?.map((f) => [f.id, f.status])).toEqual([['a', 'later'], ['i', 'paid']]);
+      expect(derive.balanceAgesOf(b, MONTH).map((x) => x.path)).toContain('pension.foreignPensions.a.amount');
+    });
+
     it('pension: pkbBalance counts in balanceNow, and the PKB positions are listed as of the import', () => {
       const b = fullFixture();
       const none = derive.pensionSummary(b, MONTH);
