@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 import { applyMutation, backfillBank, disconnectBank, getBankStatus, getData, RevConflictError, setBankAutoSync, syncBank, type BankStatus } from '../client';
-import { newTransferCount, numberlessAccounts, rowsMissingAccount } from '../../src/lib/bankBackfill';
+import { newTransferCount } from '../../src/lib/bankBackfill';
 import { categorizeRows } from '../monthlyWork';
 import { renameBankAccount } from '../mutations';
 import { removeAccountData } from '../restMutations';
@@ -29,6 +29,7 @@ function bankSummary(s: BankStatus, labels: Record<string, string>, includeItems
       consentDaysLeft: c.daysLeft,
       needsRelink: c.needsRelink,
     })),
+    ...(s.olderRows ? { olderRows: { missing: s.olderRows.missing, banks: s.olderRows.banks.map(({ id: _id, ...b }) => b) } } : {}),
     // The whole log the server keeps (its newest 20), newest first. The Settings
     // card shows the first five and opens an entry's rows on a click.
     syncLog: s.syncLog.map((e) => ({
@@ -103,14 +104,15 @@ async function fillOlderRows() {
   } catch (e) {
     return errorResult(String((e as Error).message));
   }
-  const [{ blob }, { connections }] = await Promise.all([getData(), getBankStatus()]);
+  const { blob } = await getData();
   const filled = r.filled.length;
   return jsonResult({
     ok: true,
     filled,
     nowTransfers: newTransferCount(r, blob.transferRules ?? []),
     uncertain: r.uncertain,
-    stillMissing: rowsMissingAccount(r.dailyTransactions, numberlessAccounts(connections)).length,
+    leftForCard: r.cards,
+    stillMissing: r.olderRows.missing,
     banks: r.banks,
     rev: r.rev,
     undo: filled > 0 ? `undo action undo with rev ${r.rev} takes all of it back` : 'no row changed: nothing to undo',
@@ -130,7 +132,8 @@ export const bankArea: Area = {
         view({
           name: 'status',
           line: 'syncLog: every sync the server keeps, newest first, up to 20: at, ok, added = new rows, fetched = rows the banks sent, total = rows stored after, held = rows in another currency held back because no exchange rate was found (only when there are any; the next sync tries again), error. autoSyncDaily: whether the app syncs by itself once a day. '
-            + 'Each account has key, label (the user\'s own name, set with bank action rename_account; null when none) and name (the bank\'s own); the app shows label when set, else name.',
+            + 'Each account has key, label (the user\'s own name, set with bank action rename_account; null when none) and name (the bank\'s own); the app shows label when set, else name. '
+            + 'olderRows (only when there are any): missing = stored bank rows with no account or number, and per bank whether bank action fill_older_rows can ask it: state ready, relink, waiting (until retryAt) or tooOld (only a re-link helps).',
           args: { includeItems: z.boolean().optional().describe('Add the rows each sync added (date, description, amount; at most 50 an entry); default false.') },
           run: async ({ includeItems }) => {
             const [status, labels] = await Promise.all([getBankStatus(), accountLabels()]);
@@ -159,7 +162,8 @@ export const bankArea: Area = {
           name: 'fill_older_rows',
           line: 'ask the banks once for as old rows as they give, as «Fyll inn fra banken», and fill in what stored bank rows miss of account, bank, accountNumber and counterpartyAccountNumber. Nothing else changes and no row is added. '
             + 'Rows can then count as own-account transfers (out of spending and income) or as saving, in past months too. Run it only when the user asks. Most banks give more than 90 days only in the first hour after a re-link with BankID. '
-            + 'Returns filled, nowTransfers, uncertain (left alone: more than one payment fits), stillMissing (rows with no account or number), and per bank status (ok, relink, rateLimited: try again in some hours, failed) and from, the oldest day it sent. One revision.',
+            + 'Returns filled, nowTransfers, uncertain (left alone: more than one payment fits), leftForCard (left alone: they would change what a linked credit card owes), stillMissing (rows with no account or number), and per bank: status, from (the oldest day it sent), older (rows still missing that are older than that; a move to that bank can still count on one side) and retryAt. '
+            + 'status: ok, relink, rateLimited, failed, waiting (asked less than a day ago: not asked again before retryAt), tooOld (all its rows are older than what it sends: only a re-link helps). A re-link ends the wait. One revision.',
           shape: {},
           call: fillOlderRows,
         }),

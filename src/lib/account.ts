@@ -51,26 +51,25 @@ export function connectedAccountNamed(
 }
 
 /**
- * The user's own savings accounts with a known number, to pick from on a manual
- * transaction: the account of each saving that has a number, and each savings
- * account that is also a connected bank account. One row a number, the saving's
- * first, since that is the number a saving is matched on (`savingsMatch.ts`).
+ * The accounts of the user's savings that have a number, to pick from on a manual
+ * transaction: a saving is matched on that number (`savingsMatch.ts`), so another
+ * savings account would have no effect. One row a number.
  */
-export function savingsAccountNumbers(
-  savings: Saving[],
-  accounts: SavingsAccount[],
-  txs: DailyTransaction[],
-  accountLabels: Record<string, string>,
-): { accountNumber: string; label: string }[] {
+export function savingsAccountNumbers(savings: Saving[], accounts: SavingsAccount[]): { accountNumber: string; label: string }[] {
   const found = new Map<string, string>();
   for (const s of savings) {
     const n = parseAccountNumber(s.accountNumber);
     const account = s.destinationKind === 'savingsAccount' ? accounts.find((a) => a.id === s.savingsAccountId) : undefined;
     if (n && !found.has(n)) found.set(n, account?.name ?? s.name);
   }
-  for (const a of accounts) {
-    const n = connectedAccountNamed(txs, accountLabels, a.name)?.accountNumber;
-    if (n && !found.has(n)) found.set(n, a.name);
-  }
   return [...found].map(([accountNumber, label]) => ({ accountNumber, label }));
+}
+
+/** `row` with the account fields it has none of, taken from `from`, a newer copy of the same bank row. */
+export function withAccountOf(row: DailyTransaction, from: DailyTransaction | undefined): DailyTransaction {
+  if (!from) return row;
+  const { account, bank, accountNumber, counterpartyAccountNumber } = from;
+  const missing = Object.entries({ account, bank, accountNumber, counterpartyAccountNumber })
+    .filter(([f, v]) => v && !row[f as keyof DailyTransaction]);
+  return missing.length ? { ...row, ...Object.fromEntries(missing) } : row;
 }

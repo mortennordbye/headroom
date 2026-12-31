@@ -7,7 +7,8 @@
 // refuses rather than overwrite the newer edit. Arrays of uniquely-id'd rows,
 // arrays of plain values (sets like deletedBankIds) and plain objects are merged
 // per row / element / field, so undoing one transaction edit survives a later
-// bank sync adding other rows. Pure: no DB, no Express — tested in revert.test.js.
+// bank sync adding other rows. In the lists of ROW_LINKS a row that was edited is
+// merged per field too, so it keeps what was changed in its other fields since. Pure: no DB, no Express — tested in revert.test.js.
 
 const { isMonthKey, migrateMortgageBalance } = require('./mortgageSlices');
 
@@ -43,10 +44,79 @@ const isIdRows = (v) =>
 const isScalarSet = (v) => Array.isArray(v) && v.every(isScalar) && new Set(v).size === v.length;
 
 /**
- * Three-way revert of one value. Returns { value, absent, conflicts } where
+ * The lists whose edited rows are merged per field, with the fields that belong
+ * together: when the save changed one of a `groups` entry, all of it is compared
+ * and goes back. `follow` names fields that describe another one: they go back
+ * with it, whatever they are now. A row in any other list is one value.
+ */
+const ROW_LINKS = {
+  dailyTransactions: {
+    groups: [
+      ['amount', 'originalAmount', 'originalCurrency'], // the kroner of an amount in another currency
+      ['pending', 'replacedPending'],
+      ['category', 'categorySource'],
+      ['kind', 'segment', 'outlayRefund', 'outlayOptOut'],
+    ],
+    // A sync stamps these for the row's account (bank.stampAccountTypes).
+    follow: { account: ['accountType', 'accountName', 'bank', 'accountNumber'] },
+  },
+  fixedExpenses: {
+    groups: [
+      ['category', 'match', 'rollover'],
+      // The loan it pays, and which months it has paid.
+      ['destinationKind', 'debtId', 'mortgagePaymentScope', 'automationPaused', 'lastPostedMonth', 'uncoveredMonths', 'moved', 'movedCharged'],
+    ],
+  },
+  savings: {
+    groups: [
+      ['mode', 'percent', 'amount'],
+      ['destinationKind', 'savingsAccountId', 'accountNumber', 'bufferTargetAmount', 'paused', 'lastPostedMonth', 'postedAmount'],
+    ],
+  },
+  debts: {
+    groups: [
+      ['type', 'revolving', 'bankAccount', 'balance'], // a linked card's balance follows its rows
+      ['rate', 'rateUnknown', 'interestFreeUntil'],
+      ['minPayment', 'minPaymentUnknown'],
+    ],
+  },
+  jobs: { groups: [['startDate', 'endDate']] },
+  salaries: { groups: [['jobId', 'effectiveDate', 'changeType']] },
+  bonuses: { groups: [['type', 'jobId', 'holidayPay']] }, // a commission always has a job
+  overtime: { groups: [['hours', 'amount']] },
+  billedHours: { groups: [['jobId', 'rate']] }, // the rate is the job's to start with
+  residences: { groups: [['moveInDate', 'moveOutDate', 'salePrice']] },
+  goals: { groups: [['source', 'manualCurrent', 'savingsAccountId']] },
+  savingsAllocations: { groups: [['mode', 'percent', 'amount'], ['destinationKind', 'savingsAccountId', 'debtId']] },
+};
+
+// Balances and the rows that move them, written together by a monthly posting, a
+// job or a plan. A row of these deleted since has left its part of the others
+// behind, so its change can't be undone in the others alone.
+const LINKED_LISTS = ['assets', 'debts', 'homeowner', 'pension', 'fixedExpenses', 'savings', 'savingsAllocations', 'savingsMonthOverrides', 'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'billedHours'];
+
+/** One edited row with the save's change taken back, or null when that part changed since. */
+function revertRow(links, current, after, before) {
+  if (deepEqual(current, after)) return before;
+  if (!links) return null;
+  const fields = new Set(changedKeys(before, after));
+  for (const g of links.groups) if (g.some((f) => fields.has(f))) g.forEach((f) => fields.add(f));
+  if ([...fields].some((f) => !deepEqual(current[f], after[f]))) return null;
+  for (const [f, followers] of Object.entries(links.follow || {})) if (fields.has(f)) followers.forEach((x) => fields.add(x));
+  const row = { ...current };
+  for (const f of fields) {
+    if (before[f] === undefined) delete row[f];
+    else row[f] = before[f];
+  }
+  return row;
+}
+
+/**
+ * Three-way revert of one value. `linked`: the save also changed another list of
+ * LINKED_LISTS. Returns { value, absent, conflicts } where
  * `conflicts` lists the paths that changed since the save (empty = clean).
  */
-function revertValue(path, current, after, before) {
+function revertValue(path, current, after, before, linked) {
   if (deepEqual(current, after)) return { value: before, absent: before === undefined, conflicts: [] };
   // The value is gone now but the save left one: something deleted it since.
   // Rebuilding it from a partial merge would resurrect half an object.
@@ -62,13 +132,23 @@ function revertValue(path, current, after, before) {
     const aftM = byId(aft);
     const befM = byId(bef);
     const touched = [...new Set([...aftM.keys(), ...befM.keys()])].filter((id) => !deepEqual(aftM.get(id), befM.get(id)));
-    const conflicts = touched.filter((id) => !deepEqual(curM.get(id), aftM.get(id))).map((id) => `${path}[${id}]`);
+    // A row the save left and that was deleted since stays deleted, beside others to undo.
+    const gone = new Set(linked ? [] : touched.filter((id) => aftM.has(id) && !curM.has(id)));
+    if (gone.size === touched.length) gone.clear();
+    const reverted = new Map(); // id -> the row, or undefined for one the save added
+    const conflicts = [];
+    for (const id of touched) {
+      if (gone.has(id)) continue;
+      const [cur, a, b] = [curM.get(id), aftM.get(id), befM.get(id)];
+      const row = cur && a && b ? revertRow(ROW_LINKS[path], cur, a, b) : deepEqual(cur, a) ? b : null;
+      if (row === null) conflicts.push(`${path}[${id}]`);
+      else reverted.set(id, row);
+    }
     if (conflicts.length) return { conflicts };
-    const touchedSet = new Set(touched);
-    const value = current.flatMap((r) => (touchedSet.has(r.id) ? (befM.has(r.id) ? [befM.get(r.id)] : []) : [r]));
+    const value = current.flatMap((r) => (reverted.has(r.id) ? (reverted.get(r.id) ? [reverted.get(r.id)] : []) : [r]));
     // Rows the save deleted come back at their old position (clamped).
     for (const id of touched) {
-      if (befM.has(id) && !curM.has(id)) {
+      if (befM.has(id) && !curM.has(id) && !gone.has(id)) {
         value.splice(Math.min(bef.findIndex((r) => r.id === id), value.length), 0, befM.get(id));
       }
     }
@@ -149,8 +229,9 @@ function revertChange(currentBlob, afterBlob, beforeBlob, keys) {
   const allKeys = [...new Set([...keys, ...changedKeys(before, after)])];
   const out = { ...current };
   const conflicts = [];
+  const linked = allKeys.filter((k) => LINKED_LISTS.includes(k)).length > 1;
   for (const k of allKeys) {
-    const r = revertValue(k, current[k], after[k], before[k]);
+    const r = revertValue(k, current[k], after[k], before[k], linked && LINKED_LISTS.includes(k));
     if (r.conflicts.length) {
       conflicts.push(...r.conflicts);
       continue;

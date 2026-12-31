@@ -13,7 +13,7 @@ import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import type { ComparableSale } from '../src/lib/marketValuation';
 import { parseBrregResponse, type BrregLookup } from '../src/lib/companyAccounts';
 import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/companies';
-import type { BackfillResult } from '../src/lib/bankBackfill';
+import type { BackfillResult, OlderRows } from '../src/lib/bankBackfill';
 
 /** The app this server talks to, fixed when the module loads (exported for the golden test's guard). */
 export const BASE_URL = (process.env.HEADROOM_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -369,6 +369,8 @@ export async function getBrreg(orgnr: string): Promise<BrregLookup> {
 
 /** The bank-sync status the Settings card shows (GET /api/bank/status). */
 export interface BankStatus {
+  /** Only when a stored bank row misses its account. */
+  olderRows?: OlderRows;
   linked: boolean;
   autoSyncDaily: boolean;
   connections: {

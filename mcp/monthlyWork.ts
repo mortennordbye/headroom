@@ -17,7 +17,7 @@ import {
 import { loanOf, pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
 import { finiteDebt } from '../src/lib/debt';
 import { autoCategorizeRows } from '../src/lib/categorize';
-import { syncCardBalances } from '../src/lib/cardBills';
+import { cardStatus, isLinkedCard, syncCardBalances } from '../src/lib/cardBills';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { bufferBuilderIdsToRemove } from '../src/lib/bufferBuilder';
 import { pendingGainReview } from '../src/lib/gainReview';
@@ -523,4 +523,11 @@ export function assertPostingsSettled(
 export function assertSettingsSettled(before: ExportPayload, changes: FieldChange[], month: string): void {
   const changed = Object.fromEntries(changes.map((c) => [c.field, true]));
   assertPostingsSettled(before, changed, SETTINGS_POSTING_FIELDS, 'any', month);
+}
+
+/** What each linked card owes and its bills on `today`, for the server's fill of older bank rows (it must not change them). */
+export function linkedCardStates(blob: ExportPayload, today: string) {
+  const txs = blob.dailyTransactions;
+  const ids = excludedTransferIds(txs, blob.transferRules ?? []);
+  return (blob.debts ?? []).filter(isLinkedCard).map((d) => cardStatus(d, txs, ids, blob.accountLabels ?? {}, today));
 }

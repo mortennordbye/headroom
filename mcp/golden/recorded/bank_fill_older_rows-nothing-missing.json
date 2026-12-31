@@ -10,6 +10,7 @@
     "filled": 0,
     "nowTransfers": 0,
     "uncertain": 0,
+    "leftForCard": 0,
     "stillMissing": 0,
     "banks": [],
     "rev": "<rev>",

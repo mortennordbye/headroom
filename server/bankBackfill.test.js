@@ -3,9 +3,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fullFixture } from '../mcp/fixture';
 import { excludedTransferIds } from '../src/lib/transferRules';
+import { cardStatus } from '../src/lib/cardBills';
 
 // The re-fetch of older bank rows (POST /api/bank/backfill) on the real app, with a
 // throwaway DATA_DIR and a stubbed bank: from the bank's feed to the stored rows.
@@ -22,6 +24,7 @@ let base;
 let bank;
 let feeds; // account uid -> rows, or a status code to fail with
 let asked;
+let details; // account uid -> its type from the details call
 let beforeAnswer; // runs before the bank answers
 
 const connection = (over = {}) => ({
@@ -74,12 +77,31 @@ const backfill = async () => {
   return res.json();
 };
 
+/** As a day later: the banks can be asked again. */
+const nextDay = () => {
+  const s = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
+  for (const c of s.connections) if (c.backfill) c.backfill.askedAt = new Date(Date.parse(c.backfill.askedAt) - 25 * 3600_000).toISOString();
+  fs.writeFileSync(storeFile(), JSON.stringify(s));
+};
+const olderRows = async () => (await (await realFetch(`${base}/api/bank/status`)).json()).olderRows;
+
+// The card check runs the app's own code from the server bundle. Built under another
+// name first: a test beside this one builds the same file.
+const bundle = path.join(import.meta.dirname, 'monthlyWork.bundle.js');
+const loadBundle = () => {
+  const made = path.join(dir, 'bundle.js');
+  execFileSync('npx', ['esbuild', 'mcp/monthlyWork.ts', '--bundle', '--platform=node', '--format=cjs', `--outfile=${made}`, '--log-level=error'], { cwd: path.join(import.meta.dirname, '..') });
+  if (!fs.existsSync(bundle)) fs.copyFileSync(made, bundle);
+  require.cache[bundle] = { id: bundle, filename: bundle, loaded: true, exports: require(made) };
+};
+
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hr-backfill-'));
   Object.assign(process.env, { DATA_DIR: dir, EB_APP_ID: '00000000-0000-4000-8000-000000000000' });
   delete require.cache[require.resolve('./bank.js')];
   delete require.cache[require.resolve('./index.js')];
   fs.writeFileSync(path.join(dir, 'eb-key.pem'), crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  loadBundle();
   bank = require('./bank.js');
   const app = require('./index.js');
   server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -89,6 +111,8 @@ beforeAll(async () => {
     const u = new URL(url);
     if (u.hostname === '127.0.0.1') return realFetch(url, init);
     if (u.hostname !== 'api.enablebanking.com') throw new Error(`unexpected host ${u.hostname}`);
+    const typed = /^\/accounts\/([^/]+)\/details$/.exec(u.pathname)?.[1];
+    if (typed) return { ok: true, status: 200, text: async () => JSON.stringify({ cash_account_type: details[typed] }) };
     const uid = /^\/accounts\/([^/]+)\/transactions$/.exec(u.pathname)?.[1];
     if (!uid) throw new Error(`unexpected path ${u.pathname}`);
     asked.push([uid, u.searchParams.get('date_from'), u.searchParams.get('strategy')]);
@@ -102,7 +126,7 @@ beforeAll(async () => {
     if (feed.failAfter !== undefined && from >= feed.failAfter) return { ok: false, status: 429, text: async () => '{}' };
     return { ok: true, status: 200, text: async () => JSON.stringify({ transactions: feed.slice(from, from + 3), continuation_key: from + 3 < feed.length ? String(from + 3) : null }) };
   }));
-});
+}, 60_000);
 afterAll(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -116,6 +140,7 @@ afterAll(async () => {
 beforeEach(() => {
   asked = [];
   feeds = {};
+  details = {};
   beforeAnswer = undefined;
   link(connection());
 });
@@ -137,7 +162,7 @@ describe('POST /api/bank/backfill', () => {
         raw('r3', 200, 80, 'Shop'), raw('never-stored', 250, 999, 'Not in the app'),
       ],
     };
-    const before = fs.readFileSync(storeFile(), 'utf8');
+    const linkedAs = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
     const r = await backfill();
     expect(asked[0]).toEqual(['daily', iso(300), 'longest']);
     const own = { account: 'aaaa1111:daily', bank: 'Bank A', accountNumber: DAILY, counterpartyAccountNumber: SAVINGS };
@@ -145,10 +170,12 @@ describe('POST /api/bank/backfill', () => {
     expect(r.filled).toEqual([
       { id: rows[1].id, fields: ['bank', 'accountNumber', 'counterpartyAccountNumber'] }, { id: rows[2].id, fields: FIELDS },
     ]);
-    expect([r.uncertain, r.rev - r.prevRev, r.banks]).toEqual([0, 1, [{ bank: 'Bank A', status: 'ok', from: iso(300) }]]);
+    expect([r.uncertain, r.rev - r.prevRev, r.banks]).toEqual([0, 1, [{ bank: 'Bank A', status: 'ok', from: iso(300), older: 0, retryAt: null }]]);
     expect((await load()).blob.dailyTransactions).toEqual(r.dailyTransactions);
-    // The connection store and the sync log are only read.
-    expect(fs.readFileSync(storeFile(), 'utf8')).toBe(before);
+    // Of the connection store only the time and the reach of this question are new.
+    const { connections: [{ backfill: kept, ...c }], ...rest } = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
+    expect({ connections: [c], ...rest }).toEqual(linkedAs);
+    expect(kept.accounts).toEqual({ 'aaaa1111:daily': { from: iso(300), oldest: iso(300) }, 'aaaa1111:save': { from: iso(299), oldest: null } });
 
     // A second run finds nothing more and writes nothing.
     const again = await backfill();
@@ -228,11 +255,13 @@ describe('POST /api/bank/backfill', () => {
 
   it('leaves a loan row without the account key until the account is known as a loan', async () => {
     const loan = { uid: 'loan', name: 'Loan', currency: 'NOK', iban: '12345678938', cash_account_type: 'LOAN' };
-    link(connection({ accounts: [...connection().accounts, loan] }));
+    const loans = () => link(connection({ accounts: [...connection().accounts, loan] }));
+    loans();
     const payment = row('eb-aaaa1111-l1', 300, 9000, 'Payment', { kind: 'income' });
     await store([payment]);
     feeds = { loan: [raw('l1', 300, 9000, 'Payment', { income: true })] };
     expect((await backfill()).filled).toEqual([]);
+    loans();
     await store([payment, row('eb-aaaa1111-l2', 5, 9000, 'Payment', { kind: 'income', account: 'aaaa1111:loan', accountType: 'LOAN', bank: 'Bank A' })]);
     expect((await backfill()).filled).toEqual([{ id: payment.id, fields: ['account', 'bank'] }]);
   });
@@ -267,8 +296,9 @@ describe('a bank that does not answer in full', () => {
     let r = await backfill();
     expect(r.filled.map((f) => f.id)).toEqual(['eb-aaaa1111-r1', 'eb-bbbb2222-r3']);
     expect(r.uncertain).toBe(1);
-    expect(r.banks).toEqual([{ bank: 'Bank A', status: 'rateLimited', from: iso(300) }, { bank: 'Bank B', status: 'ok', from: iso(298) }]);
-    // The next run takes the rest.
+    expect(r.banks).toMatchObject([{ bank: 'Bank A', status: 'rateLimited', from: iso(300) }, { bank: 'Bank B', status: 'ok', from: iso(298) }]);
+    // The next day takes the rest.
+    nextDay();
     feeds.save = [raw('r2', 299, 200, 'B')];
     r = await backfill();
     expect(r.filled.map((f) => f.id)).toEqual(['eb-aaaa1111-r2', 'eb-2025-1-0']);
@@ -277,6 +307,7 @@ describe('a bank that does not answer in full', () => {
   it('stops asking a bank that is rate limited or has no consent, and goes on after another error', async () => {
     for (const [code, status, uids] of [[429, 'rateLimited', ['daily', 'other']], [403, 'relink', ['daily', 'other']], [500, 'failed', ['daily', 'save', 'other']]]) {
       asked = [];
+      link(connection(), other());
       feeds.daily = code;
       const r = await backfill();
       expect(r.banks[0].status).toBe(status);
@@ -329,8 +360,213 @@ describe('beside other work', () => {
     expect(b).toEqual(a);
     const order = asked.map(([, , strategy]) => strategy ?? 'sync');
     expect(order).toEqual([...order].sort()); // 'longest' before 'sync', never mixed
-    expect(order.filter((x) => x === 'longest').length).toBe(4); // two accounts, two pages each, once
+    expect(order.filter((x) => x === 'longest').length).toBe(2); // one account, two pages, once
     expect(s.prevRev).toBe(a.rev);
+  });
+});
+
+describe('the undo of a fill', () => {
+  const old = row('eb-aaaa1111-r1', 300, 100, 'A', { account: 'aaaa1111:daily' });
+  const bare = row('eb-aaaa1111-r2', 299, 200, 'B');
+  const third = row('eb-aaaa1111-r3', 298, 300, 'C');
+  const loan = { uid: 'loan', name: 'Loan', currency: 'NOK', iban: '12345678938', cash_account_type: 'LOAN' };
+  const undo = async (rev) => (await post(`/api/history/${rev}/undo`)).status;
+  const rowsNow = async () => (await load()).blob.dailyTransactions;
+  const change = async (edit, over) => {
+    const { blob } = await load();
+    await save({ ...blob, ...over, dailyTransactions: edit(blob.dailyTransactions) });
+  };
+  beforeEach(async () => {
+    link(connection({ accounts: [...connection().accounts, loan] }));
+    await store([old, bare, third]);
+    feeds = { daily: [raw('r1', 300, 100, 'A', { to: SAVINGS }), raw('r2', 299, 200, 'B'), raw('r3', 298, 300, 'C')] };
+  });
+
+  it('works after a sync stamped the account type on the filled rows', async () => {
+    const { rev } = await backfill();
+    feeds.daily = [raw('new', 2, 5, 'New')];
+    expect((await post('/api/bank/sync')).status).toBe(200);
+    expect((await rowsNow()).map((t) => t.accountType)).toEqual(['CACC', 'CACC', 'CACC', 'CACC']);
+    expect(await undo(rev)).toBe(200);
+    // r1 had its account before the fill, so it keeps the type of it.
+    expect((await rowsNow()).slice(0, 3)).toEqual([{ ...old, accountType: 'CACC' }, bare, third]);
+    expect((await rowsNow())[3].id).toBe('eb-aaaa1111-new');
+  });
+
+  it('keeps a category set since, and leaves a deleted row deleted', async () => {
+    const { rev } = await backfill();
+    await change((txs) => txs.filter((t) => t.id !== third.id).map((t) => (t.id === bare.id ? { ...t, category: 'travel', categorySource: 'manual' } : t)), { deletedBankIds: [third.id] });
+    expect(await undo(rev)).toBe(200);
+    expect(await rowsNow()).toEqual([old, { ...bare, category: 'travel', categorySource: 'manual' }]);
+  });
+
+  it('is refused when a filled number was changed since', async () => {
+    const { rev } = await backfill();
+    await change((txs) => txs.map((t) => (t.id === bare.id ? { ...t, accountNumber: '12345678954' } : t)));
+    const now = await rowsNow();
+    const res = await post(`/api/history/${rev}/undo`);
+    expect([res.status, (await res.json()).conflicts]).toEqual([409, [`dailyTransactions[${bare.id}]`]]);
+    expect(await rowsNow()).toEqual(now);
+  });
+});
+
+describe('a linked credit card', () => {
+  const CARD = '12345678938';
+  const onCard = { account: 'aaaa1111:card', bank: 'Bank A', accountNumber: CARD, accountType: 'CARD' };
+  const debt = { id: 'card', name: 'Card', type: 'credit_card', balance: 400, rate: 0, minPayment: 0, revolving: true, bankAccount: 'aaaa1111:card', paymentDay: 15 };
+  const state = (txs) => cardStatus(debt, txs, excludedTransferIds(txs, []), {}, iso(0));
+  const cardStore = () => link(connection({ accounts: [...connection().accounts, { uid: 'card', name: 'Card', currency: 'NOK', iban: CARD, cash_account_type: 'CARD' }] }));
+  const recent = row('eb-aaaa1111-c9', 1, 400, 'Shop', onCard);
+  /** Fill, and expect that the card says the same as before. */
+  const run = async (rows, over) => {
+    await store(rows, { debts: [debt], ...over });
+    const before = state(rows);
+    const r = await backfill();
+    expect(state(r.dailyTransactions)).toEqual(before);
+    return r;
+  };
+  beforeEach(cardStore);
+
+  it('keeps its balance when a payment on it was deleted before', async () => {
+    const gone = { id: 'eb-aaaa1111-c2', date: iso(75), amount: 3100, description: 'Innbetaling', kind: 'income' };
+    const rows = [row('eb-aaaa1111-c0', 170, 10, 'Shop'), row('eb-aaaa1111-c1', 100, 3100, 'Shop'), recent];
+    feeds = { card: [raw('c0', 170, 10, 'Shop'), raw('c1', 100, 3100, 'Shop'), raw('c2', 75, 3100, 'Innbetaling', { income: true }), raw('c9', 1, 400, 'Shop')] };
+    expect(state(rows.map((t) => ({ ...t, ...onCard }))).used).toBe(3500);
+    const r = await run(rows, { deletedBankIds: [gone.id], deletedBankTombstones: [gone] });
+    expect([r.filled, r.cards]).toEqual([[], 2]);
+  });
+
+  it('gets no rows from an older key or without a number', async () => {
+    const rows = [row('eb-aaaa1111-c1', 100, 900, 'Shop'), row('eb-aaaa1111-c3', 99, 50, 'Shop', { account: 'aaaa1111:card' }), recent];
+    feeds = { card: [raw('c1', 100, 900, 'Shop'), raw('c3', 99, 50, 'Shop', { to: SAVINGS })] };
+    const r = await run(rows);
+    expect(r.filled).toEqual([]);
+    // A row known to be on the card does not count as missing anything, so only the first is left.
+    expect(r.olderRows.missing).toBe(1);
+  });
+
+  it('keeps its balance when the payment to it is on another account, and fills in the rest', async () => {
+    // The bank dates the two sides a day apart. As a transfer, the money in pays a bill; as
+    // now, it is a refund.
+    const paid = row('eb-aaaa1111-c5', 40, 400, 'Innbetaling', { ...onCard, kind: 'income' });
+    const rows = [
+      row('eb-aaaa1111-c4', 100, 700, 'Shop', onCard), paid, recent,
+      row('eb-aaaa1111-p1', 41, 400, 'Kort'), row('eb-aaaa1111-p2', 90, 80, 'Shop'), row('eb-aaaa1111-p3', 89, 60, 'Shop'),
+    ];
+    feeds = { daily: [raw('p1', 41, 400, 'Kort'), raw('p2', 90, 80, 'Shop'), raw('p3', 89, 60, 'Shop')] };
+    const filledIn = rows.map((t) => (t.id.includes('-p') ? { ...t, account: 'aaaa1111:daily', accountNumber: DAILY } : t));
+    expect(state(filledIn)).not.toEqual(state(rows));
+    const r = await run(rows);
+    expect(r.filled.map((f) => f.id)).toEqual(['eb-aaaa1111-p2', 'eb-aaaa1111-p3']);
+    expect(r.cards).toBe(1);
+  });
+
+  it('never moves in random histories', { timeout: 30_000 }, () => {
+    let cards = 0;
+    let filled = 0;
+    let seed = 1;
+    const rand = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+    const pick = (list) => list[Math.floor(rand() * list.length)];
+    for (let i = 0; i < 300; i += 1) {
+      const incoming = [];
+      const existing = [];
+      for (let n = 0; n < 14; n += 1) {
+        const card = rand() < 0.5;
+        const income = rand() < (card ? 0.35 : 0.1);
+        const own = card ? onCard : { account: 'aaaa1111:daily', bank: 'Bank A', accountNumber: DAILY, accountType: 'CACC' };
+        const full = row(`eb-aaaa1111-x${n}`, Math.floor(rand() * 120), pick([100, 200, 300]), pick(['Shop', 'Innbetaling']), {
+          kind: income ? 'income' : 'expense', ...own, ...(rand() < 0.3 ? { counterpartyAccountNumber: card ? DAILY : CARD } : {}),
+        });
+        incoming.push(full);
+        if (rand() < 0.15) continue;
+        const kind = rand();
+        const { account, bank: name, accountNumber, accountType, counterpartyAccountNumber, ...none } = full;
+        existing.push(kind < 0.4 ? full : kind < 0.6 ? { ...none, account } : none);
+        void [name, accountNumber, accountType, counterpartyAccountNumber];
+      }
+      const r = bank.backfillRows(existing, incoming, {
+        prefixes: ['eb-aaaa1111-'], linkedAccounts: ['aaaa1111:card', 'aaaa1111:daily'], cardAccounts: new Set(['aaaa1111:card']), cardState: (txs) => JSON.stringify(state(txs)),
+      });
+      expect(state(r.rows)).toEqual(state(existing));
+      cards += r.cards;
+      filled += r.filled.length;
+    }
+    expect(cards).toBeGreaterThan(300);
+    expect(filled).toBeGreaterThan(300);
+  });
+});
+
+describe('what a bank is asked for', () => {
+  const missing = row('eb-aaaa1111-r1', 300, 100, 'A', { account: 'aaaa1111:daily' });
+  const uids = () => [...new Set(asked.map((a) => a[0]))];
+
+  it('only the accounts that can own a row that misses its account, from its day', async () => {
+    link(connection(), other());
+    // The savings row is complete but for the other side, which most payments do not have.
+    await store([missing, row('eb-aaaa1111-r2', 400, 5, 'B', { account: 'aaaa1111:save', bank: 'Bank A', accountNumber: SAVINGS })]);
+    feeds = { daily: [raw('r1', 300, 100, 'A')] };
+    const r = await backfill();
+    expect([uids(), asked[0][1], r.banks.map((b) => b.bank)]).toEqual([['daily'], iso(300), ['Bank A']]);
+    expect(await olderRows()).toBeUndefined();
+  });
+
+  it('once a day for each bank, also for clicks after each other, until the bank is linked again', async () => {
+    await store([missing, row('eb-aaaa1111-r2', 299, 200, 'B', { account: 'aaaa1111:daily' })]);
+    feeds = { daily: [raw('r1', 300, 100, 'A')] }; // r2 is not there
+    expect((await backfill()).filled.length).toBe(1);
+    const count = asked.length;
+    for (let i = 0; i < 5; i += 1) {
+      const r = await backfill();
+      expect(r.banks).toMatchObject([{ status: 'waiting' }]);
+      expect(Date.parse(r.banks[0].retryAt) - Date.now()).toBeGreaterThan(23 * 3600_000);
+    }
+    expect(asked.length).toBe(count);
+    expect((await olderRows()).banks).toMatchObject([{ state: 'waiting' }]);
+    // The daily sync is not held back.
+    expect((await post('/api/bank/sync')).status).toBe(200);
+    expect(asked.length).toBeGreaterThan(count);
+    nextDay();
+    expect((await olderRows()).banks).toMatchObject([{ state: 'ready' }]);
+    await backfill();
+    expect((await olderRows()).banks).toMatchObject([{ state: 'waiting' }]);
+    link(connection()); // as finishLink leaves it
+    expect((await olderRows()).banks).toMatchObject([{ state: 'ready' }]);
+  });
+
+  it('nothing more when all its rows are older than what it sends, until the bank is linked again', async () => {
+    await store([missing]);
+    feeds = { daily: [raw('z', 80, 1, 'Newer')] };
+    const r = await backfill();
+    expect(r.banks).toEqual([{ bank: 'Bank A', status: 'ok', from: iso(80), older: 1, retryAt: null }]);
+    nextDay();
+    expect(await olderRows()).toMatchObject({ missing: 1, banks: [{ bank: 'Bank A', state: 'tooOld', from: iso(80), older: 1 }] });
+    const count = asked.length;
+    expect((await backfill()).banks).toMatchObject([{ status: 'tooOld' }]);
+    expect(asked.length).toBe(count);
+  });
+
+  it('says how many rows are older when another bank gave a shorter history', async () => {
+    link(connection(), other());
+    await store([row('eb-aaaa1111-o', 300, 500, 'Move', {}), row('eb-bbbb2222-i', 300, 500, 'Move', { kind: 'income' })]);
+    feeds = { daily: [raw('o', 300, 500, 'Move', { to: '12345678938' })], other: [raw('z', 80, 1, 'Newer')] };
+    const r = await backfill();
+    expect(r.filled.map((f) => f.id)).toEqual(['eb-aaaa1111-o']);
+    expect(r.banks).toMatchObject([{ bank: 'Bank A', older: 0 }, { bank: 'Bank B', status: 'ok', from: iso(80), older: 1 }]);
+  });
+
+  it('the account types first, so that a loan never counts as an own account', async () => {
+    const loan = { uid: 'loan', name: 'Loan', currency: 'NOK', iban: '12345678938' };
+    const [daily, savings] = connection().accounts;
+    link(connection({ accounts_typed: undefined, accounts: [daily, savings, loan] }));
+    details = { loan: 'LOAN' };
+    // The loan's own row is from a sync before the type was known, with its number.
+    const onLoan = row('eb-aaaa1111-l1', 5, 9000, 'Payment', { kind: 'income', account: 'aaaa1111:loan', bank: 'Bank A', accountNumber: '12345678938' });
+    await store([row('eb-aaaa1111-p1', 300, 9000, 'Payment', { account: 'aaaa1111:daily' }), row('eb-aaaa1111-l0', 300, 9000, 'Payment', { kind: 'income' }), onLoan]);
+    feeds = { daily: [raw('p1', 300, 9000, 'Payment', { to: '12345678938' })], loan: [raw('l0', 300, 9000, 'Payment', { income: true })] };
+    const r = await backfill();
+    expect(r.filled.map((f) => f.id)).toEqual(['eb-aaaa1111-p1', 'eb-aaaa1111-l0']);
+    expect(r.dailyTransactions[1]).not.toHaveProperty('accountNumber');
+    expect([...excludedTransferIds(r.dailyTransactions, [])]).toEqual([]);
   });
 });
 

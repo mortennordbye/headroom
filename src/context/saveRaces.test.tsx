@@ -156,6 +156,24 @@ describe('bank sync result', () => {
   });
 });
 
+describe('account fields filled in on older rows', () => {
+  it('reach a row that is edited here when the answer arrives, and stay after the save', async () => {
+    const old = row(5);
+    const rows = [...(server.blob.dailyTransactions as DailyTransaction[]), old];
+    await act(async () => { await latest!.applyBankSync(rows, server.rev, server.rev); });
+    await settle();
+    const prevRev = server.rev;
+    const own = { bank: 'Bank A', accountNumber: '12345678903', counterpartyAccountNumber: '12345678911' };
+    const filled = (server.blob.dailyTransactions as DailyTransaction[]).map((t) => (t.id === old.id ? { ...t, ...own } : t));
+    remoteWrite({ dailyTransactions: filled });
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions.map((t) => (t.id === old.id ? { ...t, category: 'travel', categorySource: 'manual' } : t))));
+    await act(async () => { await latest!.applyBankSync(filled, server.rev, prevRev); });
+    await settle();
+    const saved = (server.blob.dailyTransactions as DailyTransaction[]).find((t) => t.id === old.id);
+    expect(saved).toMatchObject({ ...own, category: 'travel', categorySource: 'manual' });
+  });
+});
+
 describe('a pending row the bank sync dropped', () => {
   it('is gone in this tab too, and the next save does not put it back', async () => {
     const before = server.blob.dailyTransactions as DailyTransaction[];

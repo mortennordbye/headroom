@@ -66,7 +66,7 @@ import { cardYearMeanNet, commissionInBudget, netMonthlyIncome, projectionNetMon
 import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
-import { accountGroupLabel, accountGroupKey } from '../lib/account';
+import { accountGroupLabel, accountGroupKey, withAccountOf } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
 import { activeJobBreakdown, jobExtraPay, jobGrossFor, splitJobRows } from '../lib/salary';
@@ -3678,7 +3678,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const kept = current
         // A pending row the sync dropped is gone here too, or the next save puts it back.
         .filter((t) => !(t.pending && !synced.has(t.id) && known.get(t.id) === stableStringify(t)))
-        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+        // A row edited here since the last save stays as it is, but takes the account
+        // fields it has none of: they are filled in once, and a save would drop them.
+        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : withAccountOf(t, synced.get(t.id))));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
       setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))), true);
       applied = true;

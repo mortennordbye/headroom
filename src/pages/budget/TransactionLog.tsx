@@ -151,7 +151,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
         { key: 'amount', label: t.impact, type: 'number', value: prefill?.amount?.toString() ?? '', placeholder: '0' },
         { key: 'category', label: t.category, type: 'select', value: defaultCategory, options: categoryOptions },
         kindField(defaultKind),
-        ...counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? [], txRef.current, accountLabels)),
+        ...counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? [])),
         { key: 'saveTemplate', label: t.budgetPage.saveAsTemplate, type: 'checkbox', value: 'false', hint: t.budgetPage.saveAsTemplateHint },
       ],
       onSave: (vals) => {

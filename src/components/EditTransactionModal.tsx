@@ -27,7 +27,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
   const {
     t, lang, fixedExpenses, setFixedExpenses, dailyTransactions, setDailyTransactions,
     addCategoryRule, addLabelRule, transferRules, addTransferRule, removeTransferRule,
-    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, internalTransferIds, savings, assets, accountLabels,
+    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, internalTransferIds, savings, assets,
   } = useFinance();
   const [error, setError] = useState<string | undefined>();
 
@@ -82,7 +82,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
       { value: 'expense', label: t.txExpense },
       { value: 'income', label: t.txIncome },
     ] },
-    ...(isManual ? counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? [], dailyTransactions, accountLabels), tx.counterpartyAccountNumber) : []),
+    ...(isManual ? counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? []), tx.counterpartyAccountNumber) : []),
     // Per-row override; a one-off only makes sense for money going out. An
     // outlay on money in is the refund of one (src/lib/segments.ts). Options and
     // hint follow the kind chosen in the form.

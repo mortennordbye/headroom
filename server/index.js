@@ -1413,8 +1413,15 @@ function bankRoute(status, handler) {
   };
 }
 
+const rowsOf = (blob) => (Array.isArray(blob.dailyTransactions) ? blob.dailyTransactions : []);
+// With which older rows miss their account, when there are any, and which banks can be asked for them.
+const bankStatus = () => {
+  const content = readBlob()?.content ?? {};
+  const olderRows = bank.backfillStatus(rowsOf(content), bank.linkedCardAccounts(content));
+  return { ...bank.getStatus(), ...(olderRows.missing > 0 ? { olderRows } : {}) };
+};
 app.get('/api/bank/status', (_req, res) => {
-  res.json(bank.getStatus());
+  res.json(bankStatus());
 });
 
 // The connectable banks for the picker (proxied so the client never needs the key).
@@ -1424,7 +1431,7 @@ app.get('/api/bank/aspsps', bankRoute(500, async (_req, res) => {
 
 // Disconnect one bank. Its already-imported rows stay in the ledger.
 app.delete('/api/bank/connection/:id', bankRoute(400, (req, res) => {
-  res.json({ ok: true, ...bank.removeConnection(String(req.params.id)), ...bank.getStatus() });
+  res.json({ ok: true, ...bank.removeConnection(String(req.params.id)), ...bankStatus() });
 }));
 
 // Upload the app's private key (write-only — never read back). Validates the
@@ -1436,7 +1443,7 @@ app.post('/api/bank/key', bankRoute(400, async (req, res) => {
     return res.status(400).json({ error: 'expected a PEM private key' });
   }
   const { verified, encrypted } = await bank.saveKey(pem);
-  res.json({ ok: true, verified, encrypted, ...bank.getStatus() });
+  res.json({ ok: true, verified, encrypted, ...bankStatus() });
 }));
 
 // Set non-secret bank settings stored server-side: the redirect (callback)
@@ -1455,7 +1462,7 @@ app.post('/api/bank/config', bankRoute(400, (req, res) => {
     bank.setAutoSyncDaily(body.autoSyncDaily);
     applyBankSyncSchedule();
   }
-  res.json({ ok: true, ...bank.getStatus() });
+  res.json({ ok: true, ...bankStatus() });
 }));
 
 // Start BankID for the chosen bank: returns the redirect url the client sends the browser to.
@@ -1578,29 +1585,48 @@ async function runBankSyncUnlocked() {
 const bankQueue = oneAtATime();
 const runBankSync = singleFlight(() => bankQueue(runBankSyncUnlocked));
 
-// The re-fetch of older bank rows (bank.backfillRows): ask for the history from the
-// oldest stored row that misses an account field, and fill those fields in. The data
+// The re-fetch of older bank rows (bank.backfillRows): ask the banks that can have
+// them for the history of the rows that miss their account, and fill it in. The data
 // is read again after the fetch, so an edit made meanwhile is kept. All of it is one
 // revision, so one undo takes it back. Nothing to fill in: no request, no write.
+// The stored rows of a loan account also get its type, as a sync gives them: without
+// it a payment to the loan would count as a transfer.
 async function runBankBackfillUnlocked() {
-  const rowsOf = (blob) => (Array.isArray(blob.dailyTransactions) ? blob.dailyTransactions : []);
   const start = readBlob();
   if (!start) { const e = new Error('no finance data yet — open the app first'); e.noBlob = true; throw e; }
-  const from = bank.backfillFrom(rowsOf(start.content));
-  const history = from ? await bank.fetchHistory(from) : { rows: [], banks: [] };
+  cardStateReader(start.content); // a server without the bundle stops here, before it asks a bank
+  const history = await bank.fetchHistory(rowsOf(start.content), bank.linkedCardAccounts(start.content));
   const stored = readBlob();
   const blob = stored.content;
-  const { rows, filled, uncertain } = bank.backfillRows(rowsOf(blob), history.rows, {
+  const cardState = cardStateReader(blob);
+  const cardAccounts = bank.linkedCardAccounts(blob);
+  const loans = Object.fromEntries(Object.entries(history.accountTypes).filter(([, type]) => type === 'LOAN'));
+  const { rows, filled, uncertain, cards } = bank.backfillRows(bank.stampAccountTypes(rowsOf(blob), loans), history.rows, {
     deletedIds: Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [],
     tombstones: Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [],
     prefixes: bank.connectionPrefixes(),
     linkedAccounts: history.linkedAccounts,
     unanswered: history.unanswered,
+    cardAccounts,
+    cardState,
   });
+  const dailyTransactions = filled.length === 0 ? rowsOf(blob) : rows;
   const rev = filled.length === 0
     ? stored.rev
-    : writeBlob('headroom', JSON.stringify({ ...blob, dailyTransactions: rows }), stored.rev, { source: 'bank-sync', label: null });
-  return { filled, uncertain, banks: history.banks, dailyTransactions: rows, rev, prevRev: stored.rev };
+    : writeBlob('headroom', JSON.stringify({ ...blob, dailyTransactions }), stored.rev, { source: 'bank-sync', label: null });
+  const olderRows = bank.backfillStatus(dailyTransactions, cardAccounts);
+  const now = new Map(olderRows.banks.map((b) => [b.id, b]));
+  const banks = history.asked.map(({ id, ...b }) => ({ ...b, older: now.get(id)?.older ?? 0, retryAt: now.get(id)?.retryAt ?? null }));
+  return { filled, uncertain, cards, banks, olderRows, dailyTransactions, rev, prevRev: stored.rev };
+}
+// What the linked cards of a blob say today with other bank rows, as one text to
+// compare, or undefined when no card is linked.
+function cardStateReader(content) {
+  if (!Array.isArray(content.debts) || !content.debts.some((d) => d && d.revolving === true && d.bankAccount)) return undefined;
+  const { linkedCardStates } = require(MONTHLY_WORK_BUNDLE);
+  const today = new Date();
+  const day = `${localMonthKey(today)}-${String(today.getDate()).padStart(2, '0')}`;
+  return (txs) => JSON.stringify(linkedCardStates({ ...content, dailyTransactions: txs }, day));
 }
 const runBankBackfill = singleFlight(() => bankQueue(runBankBackfillUnlocked));
 

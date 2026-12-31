@@ -7,6 +7,7 @@ import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
 import { ToggleRow } from './ui/ToggleRow';
 import { BankBackfill } from './BankBackfill';
+import type { OlderRows } from '../lib/bankBackfill';
 import { accountToken } from '../lib/accountColor';
 import { callbackQuery } from '../lib/bankCallback';
 import { DESKTOP_RELAY_URL } from '../lib/bankReturn';
@@ -47,6 +48,8 @@ interface SyncLogEntry {
 }
 
 interface BankStatus {
+  /** Only when a stored bank row misses its account. */
+  olderRows?: OlderRows;
   linked: boolean;
   configured: boolean;
   connections?: BankConnection[];
@@ -627,7 +630,7 @@ export function BankSyncCard() {
               />
             </div>
           )}
-          {connections.length > 0 && <BankBackfill connections={connections} disabled={busy !== 'idle'} />}
+          {connections.length > 0 && status?.olderRows && <BankBackfill olderRows={status.olderRows} disabled={busy !== 'idle'} />}
           {syncLog.length > 0 && (
             <div className="pt-1">
               <div className="text-[12px] font-medium mb-1" style={muted}>{b.syncHistory}</div>

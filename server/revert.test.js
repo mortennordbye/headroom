@@ -149,6 +149,76 @@ describe('revertChange', () => {
     expect(r.conflicts).toEqual(['dailyTransactions[t1]']);
   });
 
+  describe('a row the change edited', () => {
+    const row = (over) => ({ id: 'a', date: '2026-01-01', description: 'x', amount: 100, ...over });
+    const rows = (before, after, current, key = 'dailyTransactions') => undoKey(key, [before], [after], current);
+
+    it('gets back only the fields that change wrote', () => {
+      const r = rows(row(), row({ bank: 'A', accountNumber: '1' }), [row({ bank: 'A', accountNumber: '1', category: 'travel', categorySource: 'manual' })]);
+      expect(r.blob.dailyTransactions).toEqual([row({ category: 'travel', categorySource: 'manual' })]);
+    });
+
+    it('conflicts when one of those fields changed again or was removed', () => {
+      for (const accountNumber of ['2', undefined]) {
+        expect(rows(row(), row({ bank: 'A', accountNumber: '1' }), [row({ bank: 'A', accountNumber })]).conflicts).toEqual(['dailyTransactions[a]']);
+      }
+    });
+
+    it('loses what a sync stamped for an account it no longer has', () => {
+      const filled = row({ account: 'k', bank: 'A', accountNumber: '1' });
+      expect(rows(row(), filled, [{ ...filled, accountType: 'LOAN', accountName: 'Loan' }]).blob.dailyTransactions).toEqual([row()]);
+      // The account stays: so does its type.
+      const had = row({ account: 'k' });
+      expect(rows(had, { ...had, bank: 'A' }, [{ ...had, bank: 'A', accountType: 'CARD' }]).blob.dailyTransactions).toEqual([{ ...had, accountType: 'CARD' }]);
+    });
+
+    it('stays deleted when it was deleted since, with the other rows undone', () => {
+      const b = { ...row(), id: 'b' };
+      const r = undoKey('dailyTransactions', [row(), b], [row({ bank: 'A' }), { ...b, bank: 'A' }], [{ ...b, bank: 'A' }]);
+      expect(r.blob.dailyTransactions).toEqual([b]);
+      // Every one is gone: nothing to undo.
+      expect(undoKey('dailyTransactions', [row()], [row({ bank: 'A' })], []).conflicts).toEqual(['dailyTransactions[a]']);
+    });
+
+    it.each([
+      ['dailyTransactions', { amount: 100 }, { amount: 110 }, { originalAmount: 10, originalCurrency: 'EUR' }],
+      ['dailyTransactions', { category: 'dining' }, { category: 'travel' }, { categorySource: 'manual' }],
+      ['dailyTransactions', { segment: 'outlay' }, { segment: 'oneOff' }, { kind: 'income' }],
+      ['dailyTransactions', { segment: undefined }, { segment: 'outlay' }, { outlayRefund: { month: '2026-01', source: 'manual' } }],
+      ['fixedExpenses', { destinationKind: 'debt', debtId: 'd1' }, { debtId: 'd2' }, { lastPostedMonth: '2026-02' }],
+      ['fixedExpenses', { lastPostedMonth: '2026-01' }, { lastPostedMonth: '2026-02' }, { automationPaused: true }],
+      ['savings', { mode: 'amount', amount: 5 }, { amount: 6 }, { mode: 'percent', percent: 10 }],
+      ['savings', { savingsAccountId: 's1' }, { savingsAccountId: 's2' }, { postedAmount: 50 }],
+      ['debts', { bankAccount: undefined, balance: 5 }, { bankAccount: 'k' }, { balance: 9 }],
+      ['debts', { rate: 5 }, { rate: 6 }, { rateUnknown: true }],
+      ['debts', { minPayment: 5 }, { minPayment: 6 }, { minPaymentUnknown: true }],
+      ['salaries', { effectiveDate: '2026-01' }, { effectiveDate: '2026-02' }, { jobId: 'j2' }],
+      ['bonuses', { type: 'other', jobId: undefined }, { jobId: 'j1' }, { type: 'commission' }],
+      ['billedHours', { jobId: 'j1' }, { jobId: 'j2' }, { rate: 900 }],
+      ['jobs', { startDate: '2026-01' }, { startDate: '2026-02' }, { endDate: '2026-02' }],
+    ])('%s: does not split fields that belong together (%o)', (key, before, change, later) => {
+      const b = { id: 'a', ...before };
+      const a = { ...b, ...change };
+      expect(undoKey(key, [b], [a], [{ ...a, ...later }]).conflicts).toEqual([`${key}[a]`]);
+      expect(undoKey(key, [b], [a], [{ ...a, name: 'Renamed' }]).blob[key]).toEqual([{ ...b, name: 'Renamed' }]);
+    });
+
+    it('is one value in a list with no known groups', () => {
+      expect(rows({ id: 'a', x: 1 }, { id: 'a', x: 2 }, [{ id: 'a', x: 2, y: 1 }], 'secondHomeScenarios').conflicts).toEqual(['secondHomeScenarios[a]']);
+    });
+
+    it('keeps a posting whole: an expense deleted since blocks the undo of its loan balance', () => {
+      const before = { fixedExpenses: [{ id: 'e', lastPostedMonth: '2026-01' }, { id: 'f', lastPostedMonth: '2026-01' }], debts: [{ id: 'd', balance: 100 }] };
+      const after = { fixedExpenses: [{ id: 'e', lastPostedMonth: '2026-02' }, { id: 'f', lastPostedMonth: '2026-02' }], debts: [{ id: 'd', balance: 90 }] };
+      const current = { fixedExpenses: [after.fixedExpenses[1]], debts: [{ id: 'd', balance: 90, name: 'Renamed' }] };
+      expect(revertChange(current, after, before, ['fixedExpenses', 'debts']).conflicts).toEqual(['fixedExpenses[e]']);
+      const renamed = { ...current, fixedExpenses: [{ ...after.fixedExpenses[0], name: 'New' }, after.fixedExpenses[1]] };
+      expect(revertChange(renamed, after, before, ['fixedExpenses', 'debts']).blob).toEqual({
+        fixedExpenses: [{ id: 'e', lastPostedMonth: '2026-01', name: 'New' }, before.fixedExpenses[1]], debts: [{ id: 'd', balance: 100, name: 'Renamed' }],
+      });
+    });
+  });
+
   it('never merges rows by id when ids repeat: whole-value or conflict', () => {
     const dupBefore = [{ id: 'x', a: 1 }, { id: 'x', a: 2 }];
     const after = [{ id: 'x', a: 1 }];

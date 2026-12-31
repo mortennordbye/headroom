@@ -31,7 +31,7 @@ let serverRev = 1;
 const nothingNew = (): { added: number; fetched: number; total: number; rev: number } => ({ added: 0, fetched: 0, total: 0, rev: serverRev });
 let bankSync = nothingNew;
 /** What the server's re-fetch of older rows does: by default nothing is missing. */
-const nothingMissing = (): BackfillResult => ({ filled: [], uncertain: 0, banks: [], dailyTransactions: blob.dailyTransactions, rev: serverRev, prevRev: serverRev });
+const nothingMissing = (): BackfillResult => ({ filled: [], uncertain: 0, cards: 0, banks: [], olderRows: { missing: 0, banks: [] }, dailyTransactions: blob.dailyTransactions, rev: serverRev, prevRev: serverRev });
 let backfill = nothingMissing;
 /** The bank status the server would give: one connection with one account (the golden start data's). */
 const bankStatus = () => ({
@@ -605,11 +605,11 @@ describe('bank action fill_older_rows', () => {
       { id: 'eb-demo-old', date: '2024-02-01', description: 'Shop', amount: 90, kind: 'expense' },
     );
     backfill = () => ({
-      filled: [{ id: 'eb-demo-m', fields: ['account', 'accountNumber', 'counterpartyAccountNumber'] }], uncertain: 2,
-      banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02' }], dailyTransactions: blob.dailyTransactions, rev: 51, prevRev: 50,
+      filled: [{ id: 'eb-demo-m', fields: ['account', 'accountNumber', 'counterpartyAccountNumber'] }], uncertain: 2, cards: 3,
+      banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02', older: 1, retryAt: null }], olderRows: { missing: 1, banks: [] }, dailyTransactions: blob.dailyTransactions, rev: 51, prevRev: 50,
     });
     expect(JSON.parse((await call('bank', { action: 'fill_older_rows' })).text)).toEqual({
-      ok: true, filled: 1, nowTransfers: 1, uncertain: 2, stillMissing: 1, banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02' }],
+      ok: true, filled: 1, nowTransfers: 1, uncertain: 2, leftForCard: 3, stillMissing: 1, banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02', older: 1, retryAt: null }],
       rev: 51, undo: 'undo action undo with rev 51 takes all of it back',
     });
   });

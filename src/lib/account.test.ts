@@ -57,15 +57,14 @@ describe('connectedAccountNamed', () => {
 
 describe('savingsAccountNumbers', () => {
   const saving = (id: string, over: Partial<Saving>): Saving => ({ id, name: id, amount: 1, destinationKind: 'bufferAccount', ...over });
-  it('lists the accounts of the savings, then the connected savings accounts, each number once', () => {
+  it('lists the accounts of the savings that have a number, each number once', () => {
     const accounts = [{ id: 'a1', name: 'Ferie', balance: 0 }, { id: 'a2', name: 'Hytte', balance: 0 }, { id: 'a3', name: 'Uten nummer', balance: 0 }];
     const savings = [
       saving('Buffer', { accountNumber: '12345678903' }), saving('Tur', { destinationKind: 'savingsAccount', savingsAccountId: 'a1', accountNumber: '12345678911' }),
       saving('Dobbel', { accountNumber: '12345678903' }), saving('Uten', {}),
     ];
-    const rows = [tx({ account: 'k1', accountName: 'Hytte', accountNumber: '97100512347' }), tx({ account: 'k2', accountName: 'Ferie', accountNumber: '12345678911' })];
-    expect(savingsAccountNumbers(savings, accounts, rows, {})).toEqual([
-      { accountNumber: '12345678903', label: 'Buffer' }, { accountNumber: '12345678911', label: 'Ferie' }, { accountNumber: '97100512347', label: 'Hytte' },
+    expect(savingsAccountNumbers(savings, accounts)).toEqual([
+      { accountNumber: '12345678903', label: 'Buffer' }, { accountNumber: '12345678911', label: 'Ferie' },
     ]);
   });
 });

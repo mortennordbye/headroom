@@ -11,7 +11,7 @@ import type { DailyTransaction } from '../context/FinanceContext';
 const t = translations.nb;
 const ctx = {
   t, lang: 'nb', fixedExpenses: [], dailyTransactions: [] as DailyTransaction[], transferRules: [], outlayRules: [], internalTransferIds: new Set<string>(),
-  savings: [{ id: 's1', name: 'Buffer', amount: 3000, destinationKind: 'bufferAccount', accountNumber: '12345678903' }], assets: {}, accountLabels: {},
+  savings: [{ id: 's1', name: 'Buffer', amount: 3000, destinationKind: 'bufferAccount', accountNumber: '12345678903' }], assets: {},
   setDailyTransactions: vi.fn(),
 };
 vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
