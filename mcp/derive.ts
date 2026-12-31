@@ -187,10 +187,10 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
 export function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
   const h = blob.homeowner;
   const homeowner = { ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 };
-  return currentMortgage(blob.housingMode, blob.assets, homeowner, blob.transition, monthKey);
+  return currentMortgage(blob.housingMode, blob.assets, homeowner, blob.transition, monthKey, blob.balanceSnapshots);
 }
 
-/** Year-one mortgage interest on the loan owed today. Mirrors FinanceContext `annualMortgageInterest`. */
+/** This year's mortgage interest on the loan owed today. Mirrors FinanceContext `annualMortgageInterest`. */
 export function annualMortgageInterest(blob: ExportPayload): number {
   return yearOneMortgageInterest(mortgageOwed(blob), interestSplit(blob));
 }

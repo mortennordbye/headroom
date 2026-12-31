@@ -2688,7 +2688,7 @@ export const translations = {
       pastRateHint: 'Rentefradraget, betalte renter og nedbetalingsplanen bruker renten som gjaldt hver måned.',
       pastRateInvalid: 'Oppgi en rente på 0 eller mer og en måned før denne.',
       pastRateRemove: 'Fjern rente til og med {month}',
-      yearInterestNote: 'Renten er endret i år: hver måned regnes med renten som gjaldt da',
+      yearInterestNote: 'Rentene fra januar til desember i år, med renten som gjaldt hver måned',
       balanceAsOf: 'Saldo per',
       currentLoanNote: 'Lånet du har nå, til boligen er solgt',
       // Property card + residence history
@@ -6445,7 +6445,7 @@ export const translations = {
       pastRateHint: 'The interest deduction, the interest paid and the paydown plan use the rate that applied each month.',
       pastRateInvalid: 'Enter a rate of 0 or more and a month before this one.',
       pastRateRemove: 'Remove rate through {month}',
-      yearInterestNote: 'The rate changed this year: each month counts at the rate that applied then',
+      yearInterestNote: 'The interest from January to December this year, at the rate that applied each month',
       balanceAsOf: 'Balance as of',
       currentLoanNote: 'The loan you have now, until the home is sold',
       // Property card + residence history

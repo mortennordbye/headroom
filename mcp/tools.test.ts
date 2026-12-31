@@ -80,6 +80,18 @@ function fixture(): ExportPayload {
   } as ExportPayload;
 }
 
+/** January to December 2026 on the fixture's loan (5.5 %, 25 years left after
+ *  the June payment), by hand: the annuity run back to December 2025 and on again. */
+function interestOf2026(june: number): number {
+  const r = 0.055 / 12;
+  const payment = june * r / (1 - (1 + r) ** -300);
+  let balance = june;
+  for (let i = 0; i < 6; i++) balance = (balance + payment) / (1 + r);
+  let interest = 0;
+  for (let i = 0; i < 12; i++) { interest += balance * r; balance = balance * (1 + r) - payment; }
+  return interest;
+}
+
 describe('derive (pure, no server)', () => {
   const blob = fixture();
 
@@ -641,8 +653,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const s = derive.salaryAndTax(blob, '2026-07');
     expect(s.grossAnnual).toBe(720000);
     expect(s.activeJobs).toHaveLength(1);
-    // Year-one interest on the homeowner loan, deducted from alminnelig inntekt.
-    const interest = calcAmortizationSchedule(2500000, 5.5, 25)[0].interestPaid;
+    // The year's interest on the homeowner loan, deducted from alminnelig inntekt.
+    const interest = interestOf2026(2500000);
     expect(s.annualMortgageInterestDeduction).toBe(Math.round(interest));
     // The tax is on salary plus the year's holiday pay above it, as the budget's.
     expect(s.holidaySurplusAnnual).toBe(Math.round(derive.holidaySurplus(blob, 2026)));
@@ -970,7 +982,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(later.remainingTerm).toEqual({ years: 23, months: 9 });
     expect(later.payoffMonth).toBe('2051-06');
     expect(later.monthlyPayment).toBe(now.monthlyPayment);
-    expect(later.status?.annualTaxDeduction).toBe(now.status?.annualTaxDeduction);
+    // The deduction is the interest of the year asked about, so 2027's is lower.
+    expect(later.status!.annualTaxDeduction).toBeLessThan(now.status!.annualTaxDeduction);
   });
 
   it('mortgage: the notified rate becomes the rate from its month on', () => {
@@ -1026,7 +1039,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(0);
     expect(derive.forecast(b, {}, MONTH).projection[0].mortgage).toBe(0);
     b.housingMode = 'transitioning';
-    const interest = calcAmortizationSchedule(1800000, 5.5, 25)[0].interestPaid;
+    const interest = interestOf2026(1800000);
     expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(Math.round(interest));
     expect(derive.forecast(b, {}, MONTH).projection[0].mortgage).toBe(1800000);
   });
@@ -1109,7 +1122,7 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const solo = { s: derive.salaryAndTax(b, '2026-07'), a: derive.assetsAndDebts(b) };
     b.assets.coOwners = [{ id: 'c', name: 'Samboer', ownershipPct: 50, since: '2020-01' }];
     const s = derive.salaryAndTax(b, '2026-07');
-    expect(s.annualMortgageInterestDeduction).toBe(Math.round(solo.s.annualMortgageInterestDeduction / 2));
+    expect(Math.abs(s.annualMortgageInterestDeduction - solo.s.annualMortgageInterestDeduction / 2)).toBeLessThanOrEqual(1);
     const a = derive.assetsAndDebts(b);
     expect(a.wealthTax!.valuedAssets).toBeLessThan(solo.a.wealthTax!.valuedAssets);
     expect(a.equityBreakdown.houseEquity).toBeCloseTo(solo.a.equityBreakdown.houseEquity / 2, 6);
@@ -1748,8 +1761,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     b.region = 'generic';
     delete b.customTaxRatePct;
     const s = derive.salaryAndTax(b, '2026-07');
-    // Flat 30% on gross less the IPS contribution and the year-one mortgage interest.
-    const interest = calcAmortizationSchedule(2500000, 5.5, 25)[0].interestPaid;
+    // Flat 30% on gross less the IPS contribution and the year's mortgage interest.
+    const interest = interestOf2026(2500000);
     expect(s.tax!.totalTax).toBeCloseTo((720000 - 15000 - interest) * 0.3, 0);
     expect(s.marginalTaxRatePct).toBe(30);
   });

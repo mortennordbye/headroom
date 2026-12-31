@@ -2480,11 +2480,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (homeowner rate and term, also while transitioning), a first buyer's Assets
   // debt held flat. Every projection and the rentefradrag read it.
   const currentMortgageNow = useMemo(
-    () => currentMortgage(housingMode, assets, homeowner, transition, currentMonthKey()),
-    [housingMode, assets, homeowner, transition],
+    () => currentMortgage(housingMode, assets, homeowner, transition, currentMonthKey(), balanceSnapshots),
+    [housingMode, assets, homeowner, transition, balanceSnapshots],
   );
 
-  // Year-one mortgage interest (rentefradrag): reduces alminnelig inntekt at 22%,
+  // The year's mortgage interest (rentefradrag): reduces alminnelig inntekt at 22%,
   // so it's fed into every income-tax calc as an interest deduction.
   const interestSplit = useMemo(
     () => interestSplitOf(profile, region, assets, currentMonthKey()),

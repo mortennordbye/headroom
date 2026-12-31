@@ -140,7 +140,7 @@ const BoligPage: React.FC = () => {
     : undefined);
   // The whole loan on the current home (assets.houseDebt; a past month's
   // snapshot may still hold it in its older homeowner/transition copies).
-  const owedMortgage = currentMortgage(housingMode, assets, homeowner, transition, hist.activeKey);
+  const owedMortgage = currentMortgage(housingMode, assets, homeowner, transition, hist.activeKey, balanceSnapshots);
   const mortgageBalance = owedMortgage.fullBalance;
   // The plan's mortgage paydown on the whole loan, from the viewed month's
   // fixed expenses (allocations are not snapshotted, so the live ones): extra

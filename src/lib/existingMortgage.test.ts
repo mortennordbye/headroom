@@ -13,12 +13,18 @@ const HOMEOWNER = {
 const TRANSITION = { currentMortgageBalance: 2_000_000 };
 const yearOne = (balance: number, rate: number, years: number) =>
   calcAmortizationSchedule(balance, rate, years)[0].interestPaid;
+// January to December 2026: the January payment came before the balance, so its
+// interest is worked out backwards, and the next 11 months follow.
+const r = 0.05 / 12;
+const payment = 2_000_000 * r / (1 - (1 + r) ** -300);
+const yearOf2026 = yearOne(2_000_000, 5, 25) + (2_000_000 + payment) / (1 + r) * r
+  - (2_000_000 * (1 + r) ** 11 - payment * ((1 + r) ** 11 - 1) / r) * r;
 
 describe('currentMortgage', () => {
   it('homeowner: the current loan, priced over the term as of the balance date', () => {
     expect(currentMortgage('homeowner', ASSETS, HOMEOWNER, TRANSITION, NOW)).toEqual({
       fullBalance: 2_000_000, balance: 2_000_000, ratePct: 5,
-      paymentTermMonths: 300, remainingMonths: 291, balanceAsOf: '2026-01', amortises: true,
+      paymentTermMonths: 300, remainingMonths: 291, balanceAsOf: '2026-01', amortises: true, yearInterest: expect.closeTo(yearOf2026, 6),
     });
   });
 
@@ -118,14 +124,22 @@ describe('currentMortgage', () => {
 });
 
 describe('annualMortgageInterest', () => {
-  it('year-one interest on the share, in both owner modes', () => {
+  it('the calendar year\'s interest on the share, in both owner modes', () => {
     for (const mode of ['homeowner', 'transitioning'] as const) {
       expect(annualMortgageInterest(currentMortgage(mode, ASSETS, HOMEOWNER, TRANSITION, NOW)))
-        .toBeCloseTo(yearOne(2_000_000, 5, 25), 6);
+        .toBeCloseTo(yearOf2026, 6);
     }
     const half = { ...ASSETS, coOwners: [{ id: 'c', name: 'S', ownershipPct: 50 }] };
     expect(annualMortgageInterest(currentMortgage('homeowner', half, HOMEOWNER, TRANSITION, NOW)))
-      .toBeCloseTo(yearOne(2_000_000, 5, 25) / 2, 6);
+      .toBeCloseTo(yearOf2026 / 2, 6);
+  });
+
+  it('a missing balance date is this month, as after a load; without one the first 12 months stand', () => {
+    const { currentMortgageBalanceAsOf: _unknown, ...h } = HOMEOWNER;
+    const at = (homeowner: object) => currentMortgage('homeowner', ASSETS, homeowner, null, NOW);
+    expect(at(h).yearInterest).toBe(at({ ...h, currentMortgageBalanceAsOf: NOW }).yearInterest);
+    const { yearInterest: _none, ...unknown } = at(h);
+    expect(annualMortgageInterest(unknown)).toBeCloseTo(yearOne(2_000_000, 5, at(h).paymentTermMonths / 12), 6);
   });
 
   it('none for a first buyer, even with debt on Assets', () => {

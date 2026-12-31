@@ -95,6 +95,8 @@ export function calcAmortizationSchedule(
   years: number,
   extraMonthly = 0,
   loanType?: LoanType,
+  /** Payments in the first row, 0 to 12: fewer than 12 makes the later rows calendar years. */
+  firstYearMonths = 12,
 ): AmortizationYear[] {
   const monthlyRate = annualRate / 100 / 12;
   const monthlyPayment = calcMonthlyPayment(principal, annualRate, years);
@@ -106,10 +108,10 @@ export function calcAmortizationSchedule(
   const extra = Number.isFinite(extraMonthly) && extraMonthly > 0 ? extraMonthly : 0;
   const serial = loanType === 'serial';
 
-  for (let y = 1; (y - 1) * 12 < n; y++) {
+  for (let y = 1, paid = 0; paid < n; y++) {
     let yearPrincipal = 0;
     let yearInterest = 0;
-    for (let m = 0; m < 12 && (y - 1) * 12 + m < n; m++) {
+    for (const end = Math.min(n, (y - 1) * 12 + firstYearMonths); paid < end; paid++) {
       if (balance < 0.01) break;
       const interest = balance * monthlyRate;
       const principalPaid = Math.min((serial ? principal / n : monthlyPayment - interest) + extra, balance);
@@ -433,7 +435,7 @@ export function calcHomeownerMortgageStatus(
   skattefradragssats: number,
   loanType?: LoanType,
   /** The year's interest when it is known better than the first 12 months from
-   *  now (`CurrentMortgage.yearInterest`: the rate changed this year). */
+   *  now (`CurrentMortgage.yearInterest`: January to December). */
   yearInterest?: number,
 ): HomeownerStatus {
   const monthlyRate = annualRate / 100 / 12;

@@ -79,6 +79,8 @@ export interface YearInterestLoan {
   loanType?: LoanType;
   /** Month the loan was paid out; the first payment is the month after. */
   startDate?: string;
+  /** The balance recorded after the payment of an earlier month, when there is one. */
+  recorded?: (month: string) => number | undefined;
 }
 
 /** The part of a balance of 1 that the next payment takes, with `monthsLeft` payments left. */
@@ -91,17 +93,17 @@ export function balanceAfterPayment(balance: number, ratePct: number, monthsLeft
 }
 
 /**
- * The interest paid January to December of `year`, each month at the rate that
- * applied then. The balance is followed from `balanceAsOf` both ways, one
- * payment a month. Null when no month of the year had another rate than
- * today's: then the first 12 months from now stand for the year, as before.
+ * The interest paid January to December of `year`, the year it is deducted in,
+ * each month at the rate that applied then. The balance is followed from
+ * `balanceAsOf` both ways, one payment a month; a recorded balance of an
+ * earlier month is used as it is, so an extra paydown counts from when it was
+ * made. Null when nothing is owed or the balance date is not known.
  */
 export function yearInterest(loan: YearInterestLoan, year: number): number | null {
-  const { balance, balanceAsOf, monthsLeft, ratePct, rateHistory, loanType, startDate } = loan;
+  const { balance, balanceAsOf, monthsLeft, ratePct, rateHistory, loanType, startDate, recorded } = loan;
   const jan = `${year}-01`;
   const dec = `${year}-12`;
   const rate = (m: string) => rateAt(rateHistory, ratePct, m);
-  if (!Array.from({ length: 12 }, (_, i) => addMonthsKey(jan, i)).some(m => rate(m) !== ratePct)) return null;
   if (!(balance > 0) || !(monthsLeft > 0) || !isMonth(balanceAsOf)) return null;
   let total = 0;
   const add = (m: string, before: number) => {
@@ -111,7 +113,7 @@ export function yearInterest(loan: YearInterestLoan, year: number): number | nul
   let left = monthsLeft;
   for (let m = balanceAsOf; m >= jan; m = addMonthsKey(m, -1)) {
     left += 1;
-    const before = after / (1 - principalShare(rate(m), left, loanType));
+    const before = recorded?.(addMonthsKey(m, -1)) ?? after / (1 - principalShare(rate(m), left, loanType));
     add(m, before);
     after = before;
   }

@@ -14,7 +14,7 @@ export interface NetIncomeInput {
   region: Region;
   customTaxRatePct: number;
   ipsAnnualContribution: number;
-  /** Year-one mortgage interest (rentefradrag). */
+  /** The year's mortgage interest (rentefradrag). */
   annualMortgageInterest: number;
   bsuCredit: number;
   bonuses: BonusEntry[];

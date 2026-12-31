@@ -8,6 +8,14 @@ import { ownershipShares } from './ownership';
 import type { InterestSplit } from './spouse';
 import { sanitizeRateHistory, yearInterest, type PastRate } from './rateHistory';
 
+/** Stored months, as far as the mortgage is read from them. */
+export type MortgageSnapshots = Record<string, {
+  housingMode?: MortgageHousingMode;
+  assets?: MortgageAssetFields;
+  homeowner?: HomeownerLoanFields;
+  transition?: MortgageSliceFields['transition'];
+}>;
+
 export type MortgageHousingMode = 'first_buyer' | 'homeowner' | 'transitioning';
 
 /** The homeowner fields read here. Loose: imported blobs may lack any of them.
@@ -57,7 +65,8 @@ export interface CurrentMortgage {
   /** The rates before today's, oldest first; absent when none is recorded. */
   rateHistory?: PastRate[];
   /** The interest on the whole loan in the calendar year of the month asked
-   *  about, set only when the rate changed in that year. */
+   *  about. Absent when nothing is owed or there is no balance date (a load
+   *  gives a balance without one this month's date, mortgageSlices.ts). */
   yearInterest?: number;
 }
 
@@ -77,6 +86,8 @@ const finiteOr0 = (v: unknown): number => (typeof v === 'number' && Number.isFin
  * snapshot, which may still carry the homeowner and transition copies) is
  * migrated first (mortgageSlices.ts), so it gives the balance the app would
  * show after loading it. `transition` is read only for that.
+ * `snapshots` (`balanceSnapshots`) gives the year's interest the balances
+ * recorded earlier in the year.
  */
 export function currentMortgage(
   mode: MortgageHousingMode | undefined,
@@ -84,6 +95,7 @@ export function currentMortgage(
   homeowner: HomeownerLoanFields | null | undefined,
   transition: MortgageSliceFields['transition'] | null | undefined,
   monthKey: string,
+  snapshots?: MortgageSnapshots,
 ): CurrentMortgage {
   const housingMode = validHousingMode(mode) ?? 'first_buyer';
   const r = migrateMortgageBalance({
@@ -102,23 +114,26 @@ export function currentMortgage(
   const termMonths = paymentTermMonths(h);
   const loanType = h?.loanType === 'serial' ? h.loanType : undefined;
   const rateHistory = sanitizeRateHistory(h?.rateHistory);
-  const year = monthKey.slice(0, 4);
-  // A loan that replaced another one this year (a completed move): the first
-  // loan's interest is not known, so the usual 12 months stand for the year.
-  const interest = rateHistory.length && !(h?.loanSince && h.loanSince >= `${year}-01`)
-    ? yearInterest({
-      balance: fullBalance, balanceAsOf: h?.currentMortgageBalanceAsOf ?? monthKey, monthsLeft: termMonths,
-      ratePct, rateHistory, loanType,
-      startDate: typeof h?.startDate === 'string' ? h.startDate : undefined,
-    }, Number(year))
-    : null;
+  const balanceAsOf = h?.currentMortgageBalanceAsOf ?? null;
+  // A loan that replaced another one (a completed move) counts from that month.
+  const since = [h?.startDate, h?.loanSince].filter(d => typeof d === 'string').map(d => d.slice(0, 7)).sort().pop();
+  const interest = balanceAsOf === null ? null : yearInterest({
+    balance: fullBalance, balanceAsOf, monthsLeft: termMonths, ratePct, rateHistory, loanType, startDate: since,
+    // A month counts when its balance was written in that month, on this loan.
+    recorded: (m) => {
+      const snap = snapshots?.[m];
+      if (!snap || (since && m < since)) return undefined;
+      const then = currentMortgage(snap.housingMode, snap.assets, snap.homeowner, snap.transition, m);
+      return then.amortises && then.balanceAsOf === m && then.fullBalance > 0 ? then.fullBalance : undefined;
+    },
+  }, Number(monthKey.slice(0, 4)));
   return {
     fullBalance,
     balance,
     ratePct,
     paymentTermMonths: termMonths,
     remainingMonths: effectiveRemainingMonths(h, monthKey),
-    balanceAsOf: h?.currentMortgageBalanceAsOf ?? null,
+    balanceAsOf,
     amortises: true,
     ...(loanType ? { loanType, serialFee: Math.max(0, finiteOr0(h?.termingebyr)) } : {}),
     ...(rateHistory.length ? { rateHistory } : {}),
@@ -126,9 +141,9 @@ export function currentMortgage(
   };
 }
 
-/** Year-one interest on the user's share of the mortgage owed today: the
- *  rentefradrag base. In a year the rate changed, the calendar year's interest
- *  instead (`yearInterest`). 0 for a first buyer's flat Assets debt. With `split`
+/** The year's interest on the user's share of the mortgage: the rentefradrag
+ *  base. January to December (`yearInterest`), or the first 12 months from now
+ *  when the balance date is not known. 0 for a first buyer's flat Assets debt. With `split`
  *  (spouses, src/lib/spouse.ts) it is the user's chosen part of the couple's
  *  interest instead. */
 export function annualMortgageInterest(m: CurrentMortgage, split?: InterestSplit | null): number {
@@ -136,7 +151,7 @@ export function annualMortgageInterest(m: CurrentMortgage, split?: InterestSplit
   return yearOneInterest(m, m.balance);
 }
 
-/** Year-one interest the couple pays on the mortgage: the user's share and the
+/** The year's interest the couple pays on the mortgage: the user's share and the
  *  spouse's (`spouseShare`, 0..1 of the whole loan). Other co-owners' part is not in it. */
 export function coupleMortgageInterest(m: CurrentMortgage, spouseShare: number): number {
   return yearOneInterest(m, m.balance) + yearOneInterest(m, m.fullBalance * spouseShare);

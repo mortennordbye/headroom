@@ -13,6 +13,7 @@ import { forecastMortgage, projectForecast } from './forecastProjection';
 import { paydownVsPlan } from './paydown';
 import { withNotifiedRate } from './notifiedRate';
 import { rateAt, repairLoanFields, sanitizeRateHistory, withDebtRateChange, withRateChange, yearInterest, type PastRate } from './rateHistory';
+import { calcTaxByRegion } from './norwegianTax';
 import { sanitizePayload } from './sanitizePayload';
 import { addMonthsKey } from './date';
 
@@ -128,7 +129,7 @@ describe('past rates', () => {
   });
 });
 
-describe('interest of a year with a rate change', () => {
+describe('interest of a calendar year', () => {
   // Serial, 120 000 after the December payment, 12 months left. 12 % to June,
   // 24 % from July: 1 % of 120..70 thousand + 2 % of 60..10 thousand = 5 700 + 4 200.
   const loan = { ratePct: 24, rateHistory: [{ ratePct: 12, until: '2026-06' }], loanType: 'serial' as const };
@@ -142,10 +143,23 @@ describe('interest of a year with a rate change', () => {
     expect(yearInterest({ ...loan, balance: 30_000, balanceAsOf: '2026-09', monthsLeft: 3, startDate: '2026-04' }, 2026)).toBeCloseTo(800 + 700 + 4_200, 6);
   });
 
-  it('is null in a year without a change, and with nothing owed', () => {
-    expect(yearInterest({ ...loan, balance: 120_000, balanceAsOf: '2026-12', monthsLeft: 12 }, 2027)).toBeNull();
+  it('is the same without a rate change, and null with nothing owed', () => {
+    // 12 % all year: 1 % of 120..10 thousand = 7 800.
+    const flat = { ...loan, ratePct: 12, rateHistory: undefined };
+    expect(yearInterest({ ...flat, balance: 120_000, balanceAsOf: '2025-12', monthsLeft: 12 }, 2026)).toBeCloseTo(7_800, 6);
+    expect(yearInterest({ ...flat, balance: 10_000, balanceAsOf: '2026-11', monthsLeft: 1 }, 2026)).toBeCloseTo(7_800, 6);
     expect(yearInterest({ ...loan, balance: 0, balanceAsOf: '2026-09', monthsLeft: 3 }, 2026)).toBeNull();
     expect(yearInterest({ ...loan, balance: 1, balanceAsOf: '2026-09', monthsLeft: 0 }, 2026)).toBeNull();
+  });
+
+  it('uses the balances recorded earlier in the year', () => {
+    // 1 % a month. 90 000 recorded in March with 6 payments left, so 15 000 of
+    // principal a month before that: 135, 120 and 105 thousand in January to
+    // March. 90 in April, whose extra paydown left 50 000 for May to September:
+    // 50+40+30+20+10 = 150.
+    const recorded = (m: string) => (m === '2026-03' ? 90_000 : undefined);
+    const got = yearInterest({ ratePct: 12, rateHistory: undefined, loanType: 'serial', balance: 50_000, balanceAsOf: '2026-04', monthsLeft: 5, recorded }, 2026)!;
+    expect(got).toBeCloseTo(0.01 * (135_000 + 120_000 + 105_000 + 90_000 + 150_000), 6);
   });
 
   const homeowner = {
@@ -168,16 +182,44 @@ describe('interest of a year with a rate change', () => {
     const old = projectForecast({ ...base, mortgage: { ...forecastMortgage(m), yearInterestPerKr: undefined } }, s);
     const now = projectForecast({ ...base, mortgage: forecastMortgage(m) }, s);
     expect(now[0].net).toBeGreaterThan(old[0].net);
-    expect(now[1]).toEqual(old[1]);
+    // Year 1 is 2027: the balance after 3 more payments, not 12 months from now.
+    const net = (interest: number) => calcTaxByRegion(800_000, 'no', 30, 0, interest, 0, 2026).netAnnual;
+    const rows = calcAmortizationSchedule(1_000_000, 5, 20, 0, undefined, 3);
+    expect(rows[0].principalPaid).toBeCloseTo(3 * calcMonthlyPayment(1_000_000, 5, 20) - rows[0].interestPaid, 6);
+    expect(now[1].net).toBe(Math.round(net(rows[1].interestPaid)));
   });
 
-  it('leaves the figure alone without a change this year, or when the loan replaced another this year', () => {
-    const plain = annualMortgageInterest(currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined }, null, '2026-09'));
-    for (const h of [
-      { ...homeowner, rateHistory: [{ ratePct: 6, until: '2025-12' }] },
-      { ...homeowner, rateHistory: [{ ratePct: 5, until: '2026-05' }] },
-      { ...homeowner, loanSince: '2026-02' },
-    ]) expect(annualMortgageInterest(currentMortgage('homeowner', assets, h, null, '2026-09'))).toBe(plain);
+  it('is split between spouses, in the deduction and in every year of the forecast', () => {
+    const m = currentMortgage('homeowner', assets, homeowner, null, '2026-09');
+    // Half each, and the user deducts 75 % of both's interest: 1.5 times the own half.
+    const split = { spouseDebtShare: 0.5, pct: 75 };
+    expect(annualMortgageInterest(m, split)).toBeCloseTo(m.yearInterest! * 0.75, 6);
+    const base = {
+      currentGross: 800_000, region: 'no' as const, customTaxRatePct: 30, ipsAnnualContribution: 0, startYear: 2026,
+      startHomeValue: 4_000_000, houseGrowthPct: 0, startShares: 0, startOtherAssets: 0, debts: [], mortgage: forecastMortgage(m, 0, split),
+    };
+    const rows = projectForecast(base, { raisePct: 0, savingsPct: 0, returnPct: 0, inflationPct: 0, years: 1, extraMonthly: 0 });
+    const net = (interest: number) => Math.round(calcTaxByRegion(800_000, 'no', 30, 0, interest, 0, 2026).netAnnual);
+    expect(rows[0].net).toBe(net(annualMortgageInterest(m, split)));
+    expect(rows[1].net).toBe(net(calcAmortizationSchedule(2_000_000, 5, 20, 0, undefined, 3)[1].interestPaid * 0.75));
+  });
+
+  it('a loan that replaced another this year counts from that month', () => {
+    const plain = currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined }, null, '2026-09').yearInterest!;
+    const moved = currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined, startDate: '2019-04-01', loanSince: '2026-08' }, null, '2026-09').yearInterest!;
+    // September to December of the year: just over 4 of 12 months.
+    expect(moved).toBeGreaterThan(2_000_000 * 0.05 * 4 / 12 * 0.99);
+    expect(moved).toBeLessThan(plain * 0.34);
+    // The old loan's recorded months do not count on the new one.
+    const snapshots = { '2026-07': { housingMode: 'homeowner' as const, assets: { houseDebt: 9_000_000 }, homeowner: { ...homeowner, currentMortgageBalanceAsOf: '2026-07' } } };
+    expect(currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined, loanSince: '2026-08' }, null, '2026-09', snapshots).yearInterest).toBe(moved);
+  });
+
+  it('reads a recorded month only when its balance was written in that month', () => {
+    const snap = (asOf: string) => ({ '2026-06': { housingMode: 'homeowner' as const, assets: { houseDebt: 2_500_000 }, homeowner: { ...homeowner, currentMortgageBalanceAsOf: asOf } } });
+    const at = (snapshots?: object) => currentMortgage('homeowner', assets, homeowner, null, '2026-09', snapshots as never).yearInterest!;
+    expect(at(snap('2026-02'))).toBe(at());
+    expect(at(snap('2026-06'))).toBeGreaterThan(at() + 10_000);
   });
 });
 
@@ -281,8 +323,7 @@ describe('loans (property)', () => {
 
   it('a year\'s interest is the same from any balance date, and what a month-by-month run gives', () => {
     fc.assert(fc.property(balance, rate, rate, fc.integer({ min: 13, max: 480 }), type, fc.integer({ min: 1, max: 11 }), fc.integer({ min: 0, max: 12 }), (b, before, now, n, loanType, change, asOf) => {
-      fc.pre(before !== now);
-      const rateHistory = [{ ratePct: before, until: addMonthsKey('2025-12', change) }];
+      const rateHistory = before === now ? undefined : [{ ratePct: before, until: addMonthsKey('2025-12', change) }];
       let bal = b;
       let balanceThen = b;
       let expected = 0;
