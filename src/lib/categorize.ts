@@ -6,7 +6,7 @@
 // Pure and unit-tested. The client applies it at ingest (bank sync + backfill);
 // the server never categorizes — it only preserves categories on re-sync.
 import type { CategoryKey } from './categories';
-import { buildMatchHaystack, normalizeMatchText } from './text';
+import { buildMatchHaystack, foldNordic, keywordPattern, normalizeMatchText } from './text';
 
 export interface CategorizeInput {
   merchant?: string;
@@ -30,157 +30,213 @@ export interface CategoryRule {
   category: CategoryKey;
 }
 
-// Keyword → category. Keys are matched case-insensitively as substrings against
-// the merchant name + description. Order matters only within a category; the
-// first category with a hit wins (RULES order below is the priority).
+// Keyword → category. A keyword matches a whole word ('rema' is not in
+// "Krematoriet"); `*` at an end leaves that end open ('*apotek*' is in
+// "Vitusapotek Sentrum"). A digit may follow a word directly ("REMA1000",
+// "VY123"). Accents, ø and å are folded on both sides, so write 'elkjop', not
+// 'elkjøp'. The first row with a hit wins, so the order is the priority:
+//   1. what is also paid as a bill, so it wins over "Til:" and "Overføring";
+//   2. bank fees and transfers;
+//   3. card purchases. A payment to a person is never one of these, so a name
+//      that is also a chain ("Til: Egon Fjeld") stays a transfer.
+// A wrong category is worse than none: leave a word out when it is also a name, a
+// place or an everyday word. `categorize.corpus.test.ts` measures the table.
 const RULES: [CategoryKey, string[]][] = [
-  ['groceries', [
-    'rema', 'kiwi', 'coop', 'meny', 'extra', 'bunnpris', 'joker',
-    // Whole word: bare 'spar' also hits "Sparing" and "Sparebank".
-    ' spar ', ' spar-', 'spar.no', 'eurospar', 'interspar',
-    'oda', 'menu', 'europris', 'holdbart', 'obs', 'matkroken', 'dagligvar',
-    // Border-trade (Sverige/Nordby) and immigrant/specialty food shops — grocery
-    // runs, just not under a chain name the table already knows.
-    'maximat', 'gottebiten', 'scanasia', 'international food', 'storo internati',
-    // Generic / international grocery words.
-    'supermercato', 'supermarket', 'mercato', 'grocery', 'aldi', 'lidl', 'carrefour', ' rimi ',
-    // Spanish/Italian supermarkets + wholesale (Tenerife/Spain/Roma trips):
-    // 'mercado' also covers supermercado/mercadona; cash-and-carry are grocery
-    // wholesalers — matched on 'cash and car' because card feeds truncate the
-    // merchant at ~22 chars ("DON HAPPY CASH AND CAR"). 'pam local' is PAM's
-    // Italian convenience format.
-    'mercado', 'mercadona', 'cash and car', 'pam local',
-  ]],
-  ['transport', [
-    'ruter', 'vy ', 'vygruppen', 'nsb', 'flytoget', 'flixbus', 'circle k',
-    'circlek', 'shell', ' esso', 'uno-x', 'unox', ' yx', 'best ', 'st1',
-    'uber', 'bolt', 'bompeng', 'autopass', 'fjellinjen', 'ferje',
-    ' entur ', 'parkering', 'easypark', 'apcoa', 'taxi', 'drivstoff',
-    // Rail infrastructure charges (station gates, Bane NOR) and the Nordic
-    // e-scooter operators.
-    'bane nor', 'banenor', ' ryde', 'voi technology',
-    // Airport bus + international rail/air (a trip abroad still means transport).
-    // Bare 'airport' is intentionally omitted — it would mislabel airport retail;
-    // flights are covered by MCC (3000–3299, 4511) and the terms below.
-    // 'finnair' must stay ahead of shopping's ' finn' (finn.no) prefix.
-    'flybuss', 'trenitalia', 'italo ', 'aeroporto', 'ryanair', 'wizz air', 'wizzair',
-    'finnair',
-    // Public-transit operators / contactless transit taps + airport buses seen abroad.
-    'atac', 'tap&go', 'tap and go', 'metro ', 'tram ', 'terravision', 'titsa',
-  ]],
-  ['health', [
-    'apotek', 'vitus', 'boots', 'ditt apotek', 'lege', 'legevakt', 'tannlege',
-    'fysio', 'sykehus', 'helse', 'optiker', 'farmasiet',
-    // Spanish/Italian pharmacy.
-    'farmacia',
-  ]],
-  // Ahead of 'shopping' so a barbershop isn't caught by its broad 'shop' keyword.
-  ['personalcare', [
-    'frisør', 'frisor', 'barber', 'hudpleie', 'hårpleie', 'harpleie',
-    'negle', 'peluqueria', 'rituals',
-  ]],
-  ['subscriptions', [
-    'spotify', 'netflix', 'hbo', 'viaplay', 'disney', 'youtube', ' vg+ ',
-    'apple.com/bill', 'icloud', 'storytel', 'audible', 'tv 2 play', 'nrk',
-    'adobe', 'dropbox', 'patreon',
-    // SaaS / productivity that bill monthly.
-    'google workspace', 'google cloud', 'microsoft 365', 'office 365', 'github',
-    'openai', 'chatgpt', 'anthropic', 'claude.ai', 'notion', 'linkedin',
-    // Domains + hosting bill on the same recurring footing as any other SaaS.
-    'domeneshop', 'domene', 'webhotell', 'hosting',
-  ]],
-  // Ahead of 'utilities': a venue named after a telecom sponsor is an event, not
-  // a phone bill.
-  ['entertainment', ['telenor arena']],
-  ['utilities', [
-    'tibber', 'fjordkraft', 'hafslund', 'fortum', 'elvia', 'lyse', 'agva',
-    'telenor', 'telia', ' ice ', 'onecall', 'talkmore', 'chess', 'altibox',
-    'get ', 'strøm', 'nettleie', 'chilimobil',
-  ]],
-  ['insurance', [
-    'forsikring', 'insurance', 'seguros', 'gjensidige', 'fremtind', 'tryg ',
-    'frende', 'eika forsikring',
-  ]],
+  // --- 1. Also paid as a bill ---
+  // A place to eat may carry any name, also a chain's or a power company's.
   ['dining', [
-    'restaurant', 'cafe', 'kafe', 'kaffe', 'coffee', 'espresso', 'bar ', 'pub',
-    'mcdonald', 'burger', 'sushi', 'pizza', 'peppes', 'dolly', 'egon',
-    'foodora', 'wolt', 'just eat', 'deliveroo', 'kantine', 'bakeri', 'bakst',
-    'gorm', 'starbucks', 'kebab', ' kfc ', 'los tacos',
-    // Norwegian eating-out words the chain list misses: inns, roadside kiosks
-    // and food halls. Kiosk chains sell coffee/hot food, so they read as dining
-    // rather than a grocery run.
-    'gjestgiveri', 'vertshus', 'kro ', 'gatekjøkken', 'gatekjokken', 'spiseri',
-    'konditori', 'street food', 'matbar', 'smoothie', 'juicebar',
-    'narvesen', '7-eleven', 'seven eleven', 'deli de luca', ' mix ', 'on the run',
-    // Card feeds truncate the merchant at ~22 chars, so match the stub:
-    // "Oslo Street F(ood)".
-    'street f',
-    // Airport / travel-hub food operators — the same handful runs the F&B in
-    // most European terminals, so these generalise well.
-    'ssp-', 'hmshost', 'autogrill', 'select service',
-    // Generic international food words — a Norwegian abroad still eats out.
-    'caffe', 'caffè', 'gelateria', 'gelato', 'ristorante', 'trattoria',
-    'osteria', 'pizzeria', 'bistro', 'brasserie', 'taverna', 'tapas',
-    'restaura', 'restoran', 'cuisine', 'namaste', 'tandoori', 'ramen', 'chicken', 'wok ',
-    'noodle', 'taipan', 'genghis khan', 'gandhi',
-    // Named Oslo eating/drinking spots whose merchant string carries no other
-    // signal. Safe to prune — they only ever help someone who eats there.
-    'chan miyagi', 'jin yuan', 'trang foedsel', 'fotballfesten', ' brygg ',
+    'restaurant', 'cafe', 'kafe', 'pizza', 'pizzeria', 'burger', 'sushi', 'kebab', 'bistro',
+    'gatekjokken', 'steakhouse',
   ]],
-  ['entertainment', [
-    'kino', 'cinema', 'odeon', 'karaoke', 'nordisk film', 'sats', 'elixia', 'fresh fitness',
-    'evo ', 'treningssenter', 'ticketmaster', 'billettservice', 'steam',
-    'playstation', 'nintendo', 'xbox', 'vinmonopol', 'polet',
-    // Live sport + sightseeing admissions.
-    'ishockey', 'stadion', 'museum', 'museo', 'basilica',
-  ]],
-  ['travel', [
-    // Lodging and the trip itself. Flights, trains and transit stay in
-    // 'transport' (matched earlier) — this is where you sleep and what you book.
-    'hotel', 'hotell', 'hostel', 'resort', 'booking.com', 'airbnb', 'expedia',
-    'scandic', 'radisson', 'apartamentos', 'overnatting', 'camping',
-    'vandrerhjem', 'palm beach', 'attractiontickets', 'getyourguide',
-  ]],
-  ['shopping', [
-    'xxl', 'elkjøp', 'elkjop', 'power', 'komplett', 'clas ohl', 'clasohl', 'jernia',
-    'kjell.com', 'kjellco', 'kjell & co', 'thansen', 'glitter', 'festmagasinet',
-    'h&m', ' hm no', 'zara', 'cubus', 'dressmann', 'zalando', 'ikea', 'jysk', 'kid ',
-    'nille', 'normal', 'vita', 'kicks', 'flügger', 'flugger', 'byggmax',
-    'maxbo', 'biltema', 'plantasjen', 'jula', 'anton sport', 'outnorth',
-    'duty free', 'tax free', 'duty-free', 'netthandel', 'aliexpress',
-    // Bookshops, shopping centres, bikes.
-    ' ark ', 'bokhandel', 'norli', 'tanum', 'akademika', 'kjøpesenter',
-    'kjopesenter', 'sykkel', 'bicycle',
-    // Norwegian online retail chains that bill through a payment rail
-    // ("Vipps*NETONNET"), so no .no domain reaches the fallback below.
-    'blivakker', 'netonnet', 'elektroimport',
-    // Retail chains met abroad: Flying Tiger, Mango, the Canary Islands' Fund
-    // Grube, and the airport travel-retail operators.
-    'flying tiger', 'tiger ', 'mango ', 'fund grube', 'avolta', 'dufry',
-    // Generic web-shop words. 'shop' is deliberately broad and sits this late so
-    // dining ("coffee shop") and personal care ("barbershop") claim theirs first.
-    'shop', 'webstore', ' finn',
+  // Names that hold a word of a later row: a venue with a telecom sponsor, a toll
+  // company with an insurer's name, a charger with a power company's.
+  ['entertainment', ['telenor arena']],
+  ['transport', ['fremtind service', 'fortum charge*', 'eviny elektrifisering', 'dekkhotell*']],
+  ['insurance', [
+    '*forsikring*', 'insurance', 'seguros', 'gjensidige*', 'fremtind', 'tryg', 'frende', 'if skade*',
   ]],
   ['housing', [
-    'husleie', 'leie ', 'obos', 'boligbygg', 'utleie', 'depositum',
-    'huseier', 'borettslag', 'sameie', 'felleskostnad',
+    'husleie*', 'obos*', 'usbl', 'boligbygg*', 'boligutleie*', 'depositum*', 'huseier*',
+    '*borettslag*', 'sameie*', '*sameiet', '*felleskostnad*',
+    // Municipal fees. The bare municipality is left out: it also runs parking,
+    // kindergartens and pools.
+    'kommunale avg*', 'kommunale gebyr*', 'eiendomsskatt*', 'renovasjon*',
   ]],
+  ['utilities', [
+    // Power and grid. Bare 'strom' is a surname too, so it is in part 3.
+    'tibber*', '*kraft', '*kraftlag', '*energi', '*nettleie*', 'stromregning*', 'hafslund*', 'fortum*',
+    'elvia*', 'agva*', 'lyse strom', 'lyse energi*', 'lyse tele*', 'eviny*', 'bkk*', 'tensio*', 'glitre*',
+    'lnett', 'norgesnett', 'arva as', 'lede as', 'linja as',
+    // Phone and broadband.
+    'telenor*', 'telia*', 'onecall', 'talkmore*', 'chess mobil*', 'chess communication*', 'altibox*', 'chilimobil*', 'mycall*',
+    'nextgentel*', 'globalconnect*', 'homenet', 'lycamobile*', 'phonero', 'happybytes', 'plussmobil',
+    'ice communication*', 'ice norge', 'ice mobil*', 'get as', '*bredband*', 'mobilabonnement*',
+  ]],
+  ['subscriptions', [
+    'spotify*', 'netflix*', 'hbo*', 'viaplay*', 'disney plus', 'disney+', 'disneyplus*', 'youtube*', 'google youtube*',
+    'apple.com/bill', 'itunes*', 'icloud*', 'storytel*', 'audible*', 'tv 2 play', 'tv2 play', 'nrk',
+    'skyshowtime*', 'discoveryplus*', 'prime video', 'amazon prime*', 'amazon music*', 'amznprime*', 'tidal', 'allente*',
+    'rikstv', 'bookbeat*', 'nextory*', 'podme*', 'podimo*', 'patreon*',
+    // Newspapers.
+    'vg+', 'aftenposten*', 'dagbladet*', 'dagens naeringsliv', 'bergens tidende', 'adresseavisen*',
+    'stavanger aftenblad', 'klassekampen', 'morgenbladet', 'nettavisen', 'schibsted*', 'amedia*',
+    // Software that bills monthly.
+    'adobe*', 'dropbox*', 'amazon web*', 'google workspace*', 'google cloud*', 'google one', 'google storage',
+    'microsoft 365*', 'office 365', 'github*', 'openai*', 'chatgpt*', 'anthropic*', 'claude.ai*',
+    'perplexity*', 'notion', 'linkedin*', 'canva', 'nordvpn*', 'duolingo*', 'strava',
+    // Domains and hosting.
+    'domeneshop*', 'domene*', 'webhotell*', '*hosting',
+    '*abonnement',
+  ]],
+  ['health', [
+    '*apotek*', 'boots', 'farmasiet*', 'farmacia*', 'lege', 'legen', 'legene', '*legesenter*',
+    '*legekontor*', '*legevakt*', 'legetime', 'fastlege*', '*tannlege*', 'tannklinikk*', 'tannhelse*',
+    '*fysio*', 'kiropraktor*', 'naprapat*', 'psykolog*', '*sykehus*', 'helse', 'helsehus*',
+    'helsesenter*', 'helsestasjon*', 'helsetjeneste*', 'helfo', 'aleris*', 'volvat*', 'dr dropin*',
+    'dr.dropin*', 'kry', '*optiker*', 'optikk', 'specsavers*', 'synsam*', 'brilleland*', 'interoptik*',
+  ]],
+  ['transport', [
+    'fjellinjen*', 'bompeng*', 'autopass*', 'ferde', 'skyttelpass*', 'vegfinans*', 'vegvesen*',
+    'statens vegvesen', 'brobizz*', 'parkering*', '*parkering', '*parkeringshus*', '*parking*', 'easypark*',
+    'apcoa*', 'aimo park*', 'onepark*', 'q-park*', 'europark*',
+  ]],
+
+  // --- 2. Bank fees and transfers ---
+  ['other', ['omkostning*', '*gebyr*', 'arsavgift*', 'arspris*']],
   // NB: 'vipps' is deliberately NOT here — Vipps is a payment rail used far more
   // for buying from shops ("Vipps*Merchant") than for peer transfers, so matching
   // it wholesale mislabels ordinary purchases as transfers. Genuine peer/own-account
   // Vipps moves fall through to 'other' (or a user rule).
   ['transfers', [
-    'overføring', 'overforing', 'overførsel', 'overforsel', 'til konto', 'fra konto',
-    'nettbank', 'sparing', 'egen konto', ' giro ',
+    'overforing*', 'overforsel*', 'til konto', 'fra konto', 'nettbank', 'egen konto', 'giro', 'trustly*',
+    'sparing', 'sparekonto*', 'aksjesparing', 'fondssparing', 'barnesparing', 'spareavtale*',
     // Norwegian bank feeds prefix an outgoing account/person payment with "Til:"
     // (To:) — loans, savings moves, card payments and peer transfers all use it.
     // Purchases never do, so this is a strong, generic transfer signal. Specific
     // destinations (e.g. a loan) can be reassigned with a user rule.
-    'til:', 'trustly',
+    'til:*',
   ]],
-  // Last, so a transfer to a club or a "Sport" savings account stays a transfer.
-  ['shopping', [' sport ']],
+
+  // --- 3. Card purchases ---
+  // Two-word names that hold a grocery or fuel chain's word.
+  ['shopping', ['obs bygg*', 'coop bygg*', 'extra bygg*', 'extra leker', 'best buy']],
+  ['travel', ['best western*', 'hotel', 'hotell', 'hostel']],
+  ['dining', ['uber eats*', 'steam kaffe*']],
+  ['groceries', [
+    'rema', 'kiwi', 'coop', 'meny', 'bunnpris*', 'joker', 'spar', 'eurospar*', 'interspar*',
+    // Bare 'oda' is a common first name ("Vipps*Oda Moe").
+    'oda.com*', 'oda norway*', 'oda as', 'kolonial.no', 'europris*', 'holdbart*', 'obs', 'matkroken*', '*dagligvar*', 'cc mat',
+    'narbutikk*', 'naerbutikk*', '*frukt og gront*', 'slakter*', '*matkasse*', 'hellofresh*',
+    'godtlevert*', 'too good to go*', 'toogoodto*',
+    // Border-trade (Sverige/Nordby) and immigrant/specialty food shops — grocery
+    // runs, just not under a chain name the table already knows.
+    'ica', 'willys', 'hemkop', 'city gross', 'maximat*', 'gottebiten*', 'eurocash*', 'scanasia*',
+    'international food*', 'storo internati*',
+    // Generic / international grocery words and chains. 'cash and car' and other
+    // stubs are there because card feeds cut the merchant at ~22 characters.
+    'supermercato*', 'supermarked*', 'supermarket*', 'mercato', 'supermercado*', 'mercado', 'mercadona*',
+    'grocery*', 'aldi', 'lidl', 'carrefour*', 'rimi', 'tesco*', 'sainsbury*', 'rewe', 'edeka*',
+    'albert heijn*', 'cash and car*', 'pam local',
+  ]],
+  ['transport', [
+    // Public transport and rail. 'sas' alone is also a French company form.
+    'ruter*', 'vy', 'vygruppen*', 'nsb', 'entur', 'kolumbus', 'skyss', 'atb', 'brakar', 'innlandstrafikk*',
+    'unibuss*', 'flytoget*', 'flybuss*', 'flixbus*', 'nor-way bussekspress', 'sj nord', 'sj norge',
+    'go-ahead*', 'bane nor', 'banenor*', 'bysykkel*', 'trenitalia*', 'italo', 'atac', 'tap&go',
+    'tap and go', 'metro de', 'metro roma', 'terravision*', 'titsa', 'aeroporto*',
+    'sas 117*', 'sas norge', 'sas norway', 'sas scandinavian*', 'scandinavian airlines*', 'flysas*',
+    'norwegian air*', 'norwegian.no', 'norwegian.com', 'wideroe*', 'ryanair*', 'wizz air*', 'wizzair*',
+    'finnair*', 'klm*', 'lufthansa*', 'easyjet*', 'icelandair*', 'airline*', 'airways',
+    // Ferries.
+    'ferje*', '*ferje', 'fjord1*', 'torghatten*', 'norled*', 'color line*', 'fjord line*', 'hurtigruten*',
+    'stena line*', 'dfds*',
+    // Fuel and charging.
+    'circle k', 'circlek*', 'shell', 'esso', 'uno-x', 'unox*', 'yx', 'st1', 'driv automat*',
+    'tanken', 'bensin*', 'drivstoff*', 'preem', 'okq8*', 'tesla*', 'mer norway*', 'mer charging*',
+    'recharge*', 'ionity*', 'kople', 'lading', 'elbillading*', 'hurtiglading*', 'ladestasjon*',
+    // Taxi, scooters, rental cars and the workshop.
+    'uber', 'bolt', '*taxi*', 'drosje*', 'ryde', 'voi', 'tier mobility*', 'lime ride*', 'hertz*',
+    'europcar*', 'sixt*', 'avis bilutleie', 'avis budget*', 'bilutleie*', 'rent a car', 'rent-a-car',
+    'car rental*', 'getaround*', 'bilkollektivet*', '*bilverksted*', 'mekonomen*', 'dekk', 'dekkmann*',
+    'vianor*', 'euromaster*', '*bilvask*', 'eu-kontroll*',
+  ]],
+  ['personalcare', [
+    '*frisor*', 'barber', 'barberer*', '*barbershop*', 'hair', 'hairdresser*', 'nikita hair*', 'cutters*',
+    'adam og eva', 'sayso', 'hudpleie*', '*harpleie*', 'negle*', 'massasje*', 'solarium*', 'peluqueria*',
+    'rituals*',
+  ]],
+  ['dining', [
+    '*restaurant*', 'restaurac*', 'restoran*', 'cafe*', '*cafe', 'kafe*', '*kafe', 'kaffe*', 'coffee*',
+    '*coffee', 'espresso*', 'bar', '*kaffebar*', 'lunsj*', 'pub', 'burger*', '*burger', 'sushi*', '*sushi',
+    'pizza*', '*pizza', '*bakeri*', 'baker', 'bakst', 'kantine*', 'kebab*', '*kebab', 'gjestgiveri*',
+    'vertshus*', 'kro', 'kroa', 'veikro*', '*gatekjokken*', 'spiseri*', 'konditori*', '*street food*',
+    'matbar*', 'smoothie*', 'juicebar*', 'kiosk*', '*kiosk', 'steak*', 'ice cream', 'iskrem*',
+    // Chains.
+    'mcdonald*', 'peppes*', 'dolly dimple*', 'egon', 'dominos*', 'foodora*', 'wolt*', 'just eat*',
+    'deliveroo*', 'starbucks*', 'kfc', 'subway', 'los tacos*', 'jafs', 'godt brod', 'w.b. samson*',
+    'joe & the juice*', 'narvesen*', '7-eleven*', 'seven eleven', 'deli de luca*', 'on the run',
+    // The feed cuts "Oslo Street F(ood)".
+    'street f',
+    // Airport / travel-hub food operators.
+    'ssp-*', 'hmshost*', 'autogrill*', 'select service*',
+    // Generic international food words — a Norwegian abroad still eats out.
+    'caffe*', 'gelateria*', 'gelato*', 'ristorante*', 'trattoria*', 'osteria*', 'bistro*', 'brasserie*',
+    'taverna*', 'taberna*', 'tapas*', 'cuisine', 'namaste*', 'tandoori*', 'ramen*', 'chicken', 'wok',
+    'noodle*', 'taipan', 'genghis khan', 'gandhi',
+    // Named Oslo eating/drinking spots whose merchant string carries no other
+    // signal. Safe to prune — they only ever help someone who eats there.
+    'chan miyagi', 'jin yuan', 'trang foedsel', 'fotballfesten', 'brygg',
+  ]],
+  ['entertainment', [
+    '*kino', 'kino*', 'cinema*', 'odeon', 'karaoke*', 'nordisk film*', 'sats', 'elixia*', '*fitness*',
+    'evo', 'treningssenter*', 'crossfit*', 'gym', 'yoga*', '*klatresenter*', '*svommehall*', '*badeland*',
+    '*bowling*', 'ticketmaster*', 'billettservice*', 'ticketco*', 'steam', 'steamgames*', 'playstation*',
+    'nintendo*', 'xbox*', 'norsk tipping*', 'vinmonopol*', 'polet', 'systembolaget*',
+    // Live sport, sightseeing and amusement parks.
+    'ishockey*', '*stadion', '*museum*', '*museet', 'museo', 'basilica', '*teater*', 'tusenfryd*',
+    'dyreparken*', 'kongeparken*', 'hunderfossen*', 'skistar*', 'skisenter*',
+  ]],
+  ['travel', [
+    // Lodging and the trip itself. Flights, trains and transit are 'transport':
+    // this is where you sleep and what you book.
+    '*hotel*', '*hostel*', 'resort*', 'booking.com*', 'airbnb*', 'expedia*', 'agoda*', 'scandic*',
+    'radisson*', 'citybox*', 'apartamento*', 'overnatting*', '*camping*', '*vandrerhjem*', '*turisthytte*',
+    '*gjestehus*', 'palm beach', 'attractiontickets*', 'getyourguide*', 'ving norge*', 'ving reiser',
+    'tui', 'apollo reiser', '*reisebyra*',
+  ]],
+  ['shopping', [
+    // Clothes and shoes.
+    'h&m', 'hm no', 'hm.com', 'zara', 'cubus', 'dressmann*', 'bik bok*', 'carlings', 'lindex*', 'kappahl*',
+    'gina tricot*', 'uniqlo*', 'vero moda', 'jack & jones', 'eurosko', 'skoringen', 'zalando*', 'boozt*',
+    // Electronics.
+    'elkjop*', 'power', 'komplett*', 'netonnet*', 'kjell.com*', 'kjellco*', 'kjell & co*', 'elektroimport*',
+    // Home, garden and building supplies.
+    'ikea*', 'jysk*', 'skeidar*', 'bohus', 'bolia', 'mobelringen*', 'fagmobler*', '*mobler', 'kid',
+    'princess', 'sostrene grene*', 'nille', 'normal', 'clas ohl*', 'clasohl*', 'jernia*', 'glitter',
+    'festmagasinet*', 'flugger*', 'byggmax*', 'byggmakker*', 'maxbo*', 'monter', 'xl-bygg*', 'xl bygg*',
+    'byggern*', 'felleskjopet*', 'biltema*', 'thansen*', 'plantasjen*', 'jula', 'julanorway', '*blomster*',
+    // Sport, books, toys and beauty.
+    'xxl*', 'anton sport*', 'intersport*', 'outnorth*', 'sport', 'sykkel*', '*sykler', 'bicycle*', 'ark',
+    'norli*', 'tanum', 'akademika*', 'adlibris*', '*bokhandel*', 'outland', 'platekompaniet*', 'lekia*',
+    'vita', 'kicks', 'lyko*', 'blivakker*', 'cocopanda*',
+    // Web shops, shopping centres and airport retail.
+    'amazon*', 'amzn*', 'aliexpress*', 'temu*', 'shein*', 'ebay*', 'etsy*', '*netthandel*', 'nettbutikk*',
+    '*kjopesenter*', 'duty free*', 'duty-free*', 'dutyfree*', 'tax free*', 'taxfree*', 'avolta*', 'dufry*',
+    // Retail chains met abroad.
+    'flying tiger*', 'tiger', 'mango', 'fund grube*',
+    // Generic web-shop words. Not '*shop*': it is in "workshop" and "bishop".
+    'shop*', '*shop.no', '*shop.com', 'webshop*', 'bikeshop*', 'webstore*', 'finn.no*',
+  ]],
+  // Words that say little on their own, after everything more certain.
+  ['utilities', ['strom', 'ice']],
+  ['transport', ['best']],
+  ['groceries', ['extra', 'menu']],
+  ['dining', ['mix']],
+  ['housing', ['leie']],
 ];
+
+// Built once: the categorizer runs over the whole ledger each time a row changes.
+const RULE_PATTERNS = RULES.map(([category, keywords]) => [category, keywordPattern(keywords)] as const);
 
 // ISO 18245 merchant category codes → category. The language-independent signal:
 // a merchant's MCC is the same whether the card was swiped in Oslo or Rome, so
@@ -286,8 +342,9 @@ export function categorize(input: CategorizeInput): CategorizeResult {
   if (input.kind === 'income') return { category: 'income', source: 'auto' };
 
   const hay = buildMatchHaystack(input.merchant, input.description);
-  for (const [category, keywords] of RULES) {
-    if (keywords.some((kw) => hay.includes(kw))) return { category, source: 'auto' };
+  const folded = foldNordic(hay);
+  for (const [category, pattern] of RULE_PATTERNS) {
+    if (pattern.test(folded)) return { category, source: 'auto' };
   }
 
   if (input.mcc) {

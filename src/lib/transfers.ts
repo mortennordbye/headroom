@@ -24,6 +24,9 @@
 // its purchases are synced and counted as spending already, so the payment
 // that clears the card would count them twice.
 import type { DailyTransaction } from '../context/FinanceContext';
+import type { CategoryKey } from './categories';
+import { categorize } from './categorize';
+import { normalizeMatchText } from './text';
 
 // Max days between the two legs of an internal transfer. Own-account moves
 // usually settle same-day or next-day; 3 covers weekend lag without being loose.
@@ -113,6 +116,19 @@ function withinWindow(a: DailyTransaction, b: DailyTransaction): boolean {
 function sameSum(a: DailyTransaction, b: DailyTransaction): boolean {
   return a.amount === b.amount
     || (a.originalCurrency !== undefined && a.originalCurrency === b.originalCurrency && a.originalAmount === b.originalAmount);
+}
+
+// Categories whose rows are card purchases. Bills (utilities, housing, insurance)
+// are left out: their words are also surnames ("Strøm"), and a wrong hit here
+// would count a real transfer as spending.
+const PURCHASE_CATEGORIES: ReadonlySet<CategoryKey> = new Set<CategoryKey>([
+  'groceries', 'dining', 'transport', 'travel', 'health', 'personalcare', 'entertainment', 'shopping', 'subscriptions',
+]);
+
+// Whether the row's own text (or merchant code) names a shop. It asks the built-in
+// table, not the stored category: a user can label a real transfer "Reise".
+function isPurchase(t: DailyTransaction): boolean {
+  return PURCHASE_CATEGORIES.has(categorize({ merchant: t.merchant, description: t.description, mcc: t.mcc }).category);
 }
 
 // Loan accounts (ISO 20022 type LOAN) as the rows know them: the row keys of
@@ -260,9 +276,12 @@ export function findInternalTransfers(
   if (!expenses.length || !incomes.length) return { ids: matched, partner };
 
   // Candidate incomes for an expense: same amount, a DIFFERENT account, within
-  // the window, not already claimed.
-  const candidatesFor = (e: DailyTransaction) =>
-    incomes.filter(
+  // the window, not already claimed. A purchase has none: 500 kr at a shop and
+  // 500 kr from a friend are not one move. The same text on both legs is the
+  // user's own name, also when it looks like a shop's.
+  const text = (t: DailyTransaction) => normalizeMatchText(t.merchant || t.description);
+  const candidatesFor = (e: DailyTransaction) => {
+    const found = incomes.filter(
       (i) =>
         !usedIncome.has(i.id) &&
         !matched.has(i.id) &&
@@ -270,6 +289,8 @@ export function findInternalTransfers(
         sameSum(i, e) &&
         withinWindow(e, i),
     );
+    return found.length > 0 && isPurchase(e) ? found.filter((i) => text(i) === text(e)) : found;
+  };
   for (const e of expenses) {
     if (matched.has(e.id)) continue; // already proven by account number
     if (!Number.isFinite(dayNumber(e.date))) continue;
