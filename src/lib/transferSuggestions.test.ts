@@ -72,6 +72,15 @@ describe('suggestTransferRules', () => {
     expect(suggestTransferRules(txs, [])).toEqual([]);
   });
 
+  it('skips rows the user already marked as a transfer or an outlay', () => {
+    const txs = [
+      tx({ amount: 9000, description: 'Til: Example Card', segment: 'transfer' }),
+      tx({ amount: 5000, description: 'Til: Example Card', segment: 'outlay' }),
+      tx({ amount: 3000, description: 'Til: Example Card' }),
+    ];
+    expect(suggestTransferRules(txs, []).map((s) => [s.txCount, s.total])).toEqual([[1, 3000]]);
+  });
+
   it('skips a two-legged pair the matcher already proved internal', () => {
     // Same amount, different accounts, within 3 days → netted by transfers.ts.
     const s = suggestTransferRules([

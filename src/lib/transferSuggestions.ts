@@ -90,8 +90,9 @@ export function suggestTransferRules(
   for (const tx of txs) {
     if (!isSpend(tx)) continue;
     if (alreadyInternal.has(tx.id)) continue;
-    // The user said this row is not a transfer: don't propose a rule for it.
-    if (tx.segment === 'notTransfer') continue;
+    // The user said this row is not a transfer: don't propose a rule for it. One
+    // marked as a transfer or an outlay doesn't count as spending already.
+    if (tx.segment === 'notTransfer' || tx.segment === 'transfer' || tx.segment === 'outlay') continue;
     if (loanPayments.has(tx.id)) continue;
     if (matchesTransferRule(tx, existingRules)) continue;
     const signals = signalsFor(tx);
