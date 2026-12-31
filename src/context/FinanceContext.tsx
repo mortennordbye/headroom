@@ -321,6 +321,14 @@ export interface DailyTransaction {
   date: string; // ISO string
   description: string;
   amount: number;
+  /**
+   * On a bank row in another currency: the amount and currency (ISO 4217) the
+   * bank sent. `amount` is then the kroner it was converted to when it was first
+   * stored. Set by bank sync. Absent on rows in kroner, manual rows, and rows
+   * from before the currency was stored (their `amount` was never converted).
+   */
+  originalAmount?: number;
+  originalCurrency?: string;
   category?: string;
   /**
    * Whether this row is money out ('expense') or money in ('income'). Income is
@@ -367,6 +375,12 @@ export interface DailyTransaction {
    * booked, manual, and legacy rows.
    */
   pending?: boolean;
+  /**
+   * On a booked bank row: the id of the pending row it replaced, or '' when it had
+   * none, so it never hides a later equal payment (`evictSupersededPending`).
+   * Absent on rows from before it was stored.
+   */
+  replacedPending?: string;
   /**
    * The user's override for how this row counts (src/lib/segments.ts):
    * 'transfer' = own-account move, 'oneOff' = spending outside the normal month,
@@ -1295,6 +1309,9 @@ export interface DeletedBankTombstone {
   description: string;
   kind?: 'income' | 'expense';
   pending?: boolean;
+  /** On a row in another currency: what the bank sent, which rows are matched on. */
+  originalAmount?: number;
+  originalCurrency?: string;
 }
 
 export interface ExportPayload {
@@ -1614,11 +1631,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
   // removed, remember its id in `deletedBankIds` so the server won't re-add it on
   // the next sync/reconcile, and forget it again when the row comes back (undo).
-  // Edits (row still present) are unaffected.
-  const setDailyTransactionsTracked = useCallback((val: DailyTransaction[]) => {
+  // Edits (row still present) are unaffected. With `bySync` a bank sync removed the
+  // rows, not the user: a pending one is then not recorded, because the payment can
+  // still book under the same id. A booked one is the twin of another row, and stays
+  // away also when the user later changes or deletes that row.
+  const setDailyTransactionsTracked = useCallback((val: DailyTransaction[], bySync = false) => {
     const nextIds = new Set(val.map((t) => t.id));
     const removedEb = dailyTransactions
-      .filter((t) => typeof t.id === 'string' && t.id.startsWith('eb-') && !nextIds.has(t.id));
+      .filter((t) => typeof t.id === 'string' && t.id.startsWith('eb-') && !nextIds.has(t.id) && !(bySync && t.pending));
     if (removedEb.length) {
       setDeletedBankIds((ids) => Array.from(new Set([...ids, ...removedEb.map((t) => t.id)])));
       setDeletedBankTombstones((prev) => addDeletedBankTombstones(prev, removedEb));
@@ -3546,9 +3566,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const deleted = new Set(deletedIds);
       const synced = new Map(txs.map((t) => [t.id, t]));
       const have = new Set(current.map((t) => t.id));
-      const kept = current.map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+      const kept = current
+        // A pending row the sync dropped is gone here too, or the next save puts it back.
+        .filter((t) => !(t.pending && !synced.has(t.id) && known.get(t.id) === stableStringify(t)))
+        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
-      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))));
+      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))), true);
       applied = true;
     })();
     syncWait.current = apply;

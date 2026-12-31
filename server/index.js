@@ -13,7 +13,7 @@ const { fetchWageStats, fetchOccupationWage, OCCUPATIONS, OCCUPATION_MEASURE } =
 const { lookupPostnr } = require('./postnummer');
 const { isValidOrgnr, fetchBrreg } = require('./brreg');
 const { createMarketStore, makeMarketGate, parseBatch, parseListing, parseSale, isPastDay } = require('./market');
-const { fetchPolicyRate } = require('./norgesBank');
+const { fetchPolicyRate, fetchExchangeRates, rateOn, isIsoDay } = require('./norgesBank');
 const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
@@ -171,6 +171,13 @@ db.exec(`
     period TEXT PRIMARY KEY,
     rate REAL NOT NULL,
     fetched_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS exchange_rate_cache (
+    currency TEXT NOT NULL,
+    day TEXT NOT NULL,
+    rate REAL NOT NULL,
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (currency, day)
   );
   CREATE TABLE IF NOT EXISTS wage_stats_cache (
     year INTEGER PRIMARY KEY,
@@ -600,6 +607,11 @@ const policyRateUpsert = db.prepare(
 );
 const policyRateLatest = db.prepare(
   'SELECT MAX(fetched_at) AS latest FROM policy_rate_cache'
+);
+
+const exchangeRateGet = db.prepare('SELECT rate FROM exchange_rate_cache WHERE currency = ? AND day = ?');
+const exchangeRateUpsert = db.prepare(
+  'INSERT OR REPLACE INTO exchange_rate_cache (currency, day, rate, fetched_at) VALUES (?, ?, ?, ?)'
 );
 
 const wageStatsGetAll = db.prepare(
@@ -1472,6 +1484,39 @@ app.get('/api/bank/callback', async (req, res) => {
   }
 });
 
+// The official NOK rate for each day a bank row in another currency needs, as
+// '<currency>|<day>' to NOK for one unit: the rate of that day, or the latest one
+// before it. A past day keeps its rate in the cache; today's can still change, so
+// it is asked for again. When Norges Bank can't be reached, or has no such
+// currency, the rate is missing and the row is held back (bank.mergeTransactions).
+async function nokRatesFor(rows) {
+  const rates = new Map();
+  const missing = [];
+  for (const { originalCurrency: currency, date } of rows) {
+    const day = date.slice(0, 10);
+    const key = `${currency}|${day}`;
+    if (!currency || currency === 'XXX' || !isIsoDay(day) || rates.has(key)) continue;
+    const cached = exchangeRateGet.get(currency, day);
+    if (cached) rates.set(key, cached.rate);
+    else missing.push({ key, currency, day });
+  }
+  if (missing.length === 0) return rates;
+  const days = missing.map((m) => m.day).sort();
+  try {
+    const points = await fetchExchangeRates([...new Set(missing.map((m) => m.currency))].sort(), days[0], days[days.length - 1]);
+    const now = new Date().toISOString();
+    for (const { key, currency, day } of missing) {
+      const rate = rateOn(points, currency, day);
+      if (rate === null) continue;
+      rates.set(key, rate);
+      if (day < now.slice(0, 10)) exchangeRateUpsert.run(currency, day, rate, now);
+    }
+  } catch (err) {
+    console.warn('[bank] exchange rates unavailable, rows without one are held back:', err.message);
+  }
+  return rates;
+}
+
 // Fetch new bank rows and merge them into the finance blob. Shared by the manual
 // POST /api/bank/sync route and the optional scheduled sync (bankSync.js), so
 // both take the same merge/record path. Records the outcome (success or failure)
@@ -1479,7 +1524,8 @@ app.get('/api/bank/callback', async (req, res) => {
 // throws `.noBlob` (the app was never opened) and is not logged as a failure.
 async function runBankSyncUnlocked() {
   try {
-    const { rows: mapped, synced, accountTypes, linkedAccounts } = await bank.fetchMappedTransactions();
+    const { rows, synced, accountTypes, linkedAccounts, windows } = await bank.fetchMappedTransactions();
+    const mapped = bank.withNokAmounts(rows, await nokRatesFor(rows));
     const stored = readBlob();
     if (!stored) { const e = new Error('no finance data yet — open the app first'); e.noBlob = true; throw e; }
     const blob = stored.content;
@@ -1491,8 +1537,9 @@ async function runBankSyncUnlocked() {
     const tombstones = Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [];
     // Rows stored before the account type was stamped get it from the account
     // list, so payments into loan accounts stop pairing as transfers.
+    const held = [];
     const merged = bank.stampAccountTypes(
-      bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes(), linkedAccounts), accountTypes,
+      bank.mergeTransactions(existing, mapped, deletedIds, tombstones, bank.connectionPrefixes(), linkedAccounts, held, windows), accountTypes,
     );
     // New rows to a merchant the user marked "always outlay" become outlays.
     blob.dailyTransactions = bank.applyOutlayRules(
@@ -1514,8 +1561,8 @@ async function runBankSyncUnlocked() {
     // The rows genuinely new this sync (id not in the prior ledger), so the
     // Settings sync-history can list *what* was pulled in, not just how many.
     const items = blob.dailyTransactions.filter((tx) => !existingIds.has(tx.id));
-    bank.recordSync({ ok: true, added, fetched: mapped.length, total, items, synced });
-    return { added, fetched: mapped.length, total, dailyTransactions: blob.dailyTransactions, rev, prevRev: stored.rev };
+    bank.recordSync({ ok: true, added, fetched: mapped.length, total, items, synced, held });
+    return { added, fetched: mapped.length, total, held: held.length, dailyTransactions: blob.dailyTransactions, rev, prevRev: stored.rev };
   } catch (err) {
     // Log the failed attempt too, so a silent (cron or manual) failure is visible
     // in-app — except a missing blob, which just means the app isn't set up yet.
@@ -1543,7 +1590,7 @@ app.post('/api/bank/sync', requireAppHeader, async (_req, res) => {
   try {
     const r = await runBankSync();
     res.set('X-Data-Rev', String(r.rev));
-    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, dailyTransactions: r.dailyTransactions, rev: r.rev, prevRev: r.prevRev });
+    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, held: r.held, dailyTransactions: r.dailyTransactions, rev: r.rev, prevRev: r.prevRev });
   } catch (err) {
     if (err.noBlob) return res.status(409).json({ error: err.message });
     if (err.needsRelink) return res.status(409).json({ error: err.message, needsRelink: true });

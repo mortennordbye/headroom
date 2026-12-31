@@ -4,7 +4,16 @@ export interface MappedTransaction {
   id: string;
   date: string;
   description: string;
+  // In kroner. For a row in another currency, `originalAmount` and
+  // `originalCurrency` are what the bank sent.
   amount: number;
+  originalAmount?: number;
+  originalCurrency?: string;
+  // Sync-only: the bank's own kroner figure (mapEBTransaction), then the kroner
+  // amount to store (withNokAmounts). Stripped before the row is stored.
+  fx?: { bank?: number; inverse?: number; certain?: boolean; nok?: number };
+  // Sync-only: the amount the payment was made in, when that is another currency.
+  instructed?: { amount: number; currency: string };
   kind: 'income' | 'expense';
   merchant?: string;
   mcc?: string;
@@ -34,6 +43,9 @@ export interface MappedTransaction {
   // Provisional (not yet booked). Present only when pending import is enabled;
   // a booked twin later evicts it (see evictSupersededPending).
   pending?: boolean;
+  // On a booked row: the id of the pending row it replaced, '' for none (see
+  // evictSupersededPending). Absent on rows from before it was stored.
+  replacedPending?: string;
   // Sync-only: a cancelled or rejected payment. Never stored (mergeTransactions).
   cancelled?: true;
   // Sync-only: the connection's id prefix, on rows from the first sync after a
@@ -49,6 +61,7 @@ export interface MapOptions {
   accountName?: string;
   accountNumber?: string;
   accountType?: string;
+  currency?: string;
 }
 
 export const EB_ID_PREFIX: string;
@@ -57,14 +70,18 @@ export const EB_ID_PREFIX: string;
 export function mapEBTransaction(tx: any, opts?: MapOptions): MappedTransaction;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapEBTransactions(txs: any[], opts?: MapOptions): MappedTransaction[];
+// The days asked for, by account key, for each account whose rows were all fetched
+// (see mergeTransactions).
+export type AccountWindows = Record<string, { from: string; overlapFrom: string }>;
+export function withNokAmounts(rows: MappedTransaction[], rates: Map<string, number>): MappedTransaction[];
 // A deleted row's fingerprint (DeletedBankTombstone in src/context/FinanceContext.tsx).
 export type DeletedRowFingerprint = Pick<MappedTransaction, 'id' | 'date' | 'amount' | 'description'>
-  & Partial<Pick<MappedTransaction, 'account' | 'accountNumber' | 'kind' | 'pending'>>;
-export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[]): MappedTransaction[];
+  & Partial<Pick<MappedTransaction, 'account' | 'accountNumber' | 'kind' | 'pending' | 'originalAmount' | 'originalCurrency'>>;
+export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[], held?: MappedTransaction[], windows?: AccountWindows): MappedTransaction[];
 export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];
 export function dropMixedFormatTwins(txs: MappedTransaction[]): MappedTransaction[];
-export function evictSupersededPending(txs: MappedTransaction[]): MappedTransaction[];
+export function evictSupersededPending(txs: MappedTransaction[], now?: number): MappedTransaction[];
 export function dropStaleBareTwins(txs: MappedTransaction[], connectionPrefixes?: string[]): MappedTransaction[];
 export function connectionPrefixes(): string[];
 export function lastSyncAgeMs(nowMs?: number): number;
@@ -80,7 +97,7 @@ export function finishLink(code: string, state: string): Promise<{ accounts: num
 export function getStatus(): Record<string, any>;
 export function isFreshPending(mtimeMs: number, now?: number): boolean;
 export interface SyncedConnection { connectionId: string; sessionId: string; complete: boolean }
-export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[]; accountTypes: Record<string, string>; linkedAccounts: string[] }>;
+export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[]; accountTypes: Record<string, string>; linkedAccounts: string[]; windows: AccountWindows }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function recordSync(outcome?: { ok?: boolean; synced?: SyncedConnection[]; [k: string]: any }): void;
 export function removeConnection(id: string): { removed: number };

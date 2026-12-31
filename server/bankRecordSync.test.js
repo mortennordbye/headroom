@@ -53,6 +53,8 @@ describe('fetchMappedTransactions + recordSync', () => {
     setup();
     const res = await bank.fetchMappedTransactions();
     expect(res.rows.map((r) => r.account).sort()).toEqual(['aaaa1111:u1', 'aaaa1111:u2']);
+    // Only an account whose rows all came says what is gone from the ledger.
+    expect(Object.keys(res.windows).sort()).toEqual(['aaaa1111:u1', 'aaaa1111:u2']);
     expect(res.synced).toEqual([
       { connectionId: 'cccc3333-x', sessionId: 's-cccc3333', complete: false },
       { connectionId: 'aaaa1111-x', sessionId: 's-aaaa1111', complete: true },

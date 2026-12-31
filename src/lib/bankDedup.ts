@@ -53,12 +53,13 @@ function bareRef(id: string, known: Set<string>): string | null {
   return m && prefixedRef(id, known) == null ? m[1] : null;
 }
 
-// A dropped twin's segment, its refunded mark when it is an outlay, and its
-// outlay opt-out (the user set it back from outlay).
+// A dropped twin's segment, its refunded mark when it is an outlay, its outlay
+// opt-out (the user set it back from outlay), and which pending row it replaced.
 interface SegmentMark {
   segment?: TransactionSegment;
   outlayRefund?: DailyTransaction['outlayRefund'];
   outlayOptOut?: true;
+  replacedPending?: string;
 }
 
 // The survivor keeps a segment of its own; it takes the dropped twin's segment
@@ -78,12 +79,27 @@ function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransac
   if (mark.outlayRefund && !out.outlayRefund && out.segment === 'outlay' && mark.segment === 'outlay') {
     out = { ...out, outlayRefund: mark.outlayRefund };
   }
+  if (mark.replacedPending !== undefined && !out.replacedPending) out = { ...out, replacedPending: mark.replacedPending };
   return out;
+}
+
+// The amount as the bank sent it. The kroner amount of a row in another currency
+// depends on the rate it got, so rows are always matched on this one.
+// TWIN: `bankAmount` and `sameMoney` in server/bank.js, keep them equal.
+function bankAmount(t: DailyTransaction): number {
+  return t.originalCurrency ? t.originalAmount as number : t.amount;
+}
+
+// Whether `next` can be a later version of the row `prev`. A `prev` with no
+// currency can be in kroner, or from before the currency was stored.
+function sameMoney(prev: DailyTransaction, next: DailyTransaction): boolean {
+  return Math.abs(bankAmount(prev) - bankAmount(next)) < 0.005
+    && (!prev.originalCurrency || prev.originalCurrency === next.originalCurrency);
 }
 
 // An id can end in the digits of its account (separateAccountIds in server/bank.js).
 const twinKey = (ref: string, t: DailyTransaction) =>
-  JSON.stringify([ref.replace(/--\d{10}$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
+  JSON.stringify([ref.replace(/--\d{10}$/, ''), t.kind || 'expense', Math.round(bankAmount(t) * 100)]);
 
 // Idempotent: with no legacy twins it returns the list unchanged.
 export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefixes: string[] = []): DailyTransaction[] {
@@ -113,7 +129,7 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
       if (t.categorySource === 'manual' && t.category != null) {
         rescue.set(twin.id, { category: t.category, categorySource: t.categorySource });
       }
-      if (t.segment || t.outlayOptOut) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
+      if (t.segment || t.outlayOptOut || t.replacedPending !== undefined) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut, replacedPending: t.replacedPending });
       continue; // stale legacy twin — its prefixed row survives
     }
     out.push(t);
@@ -133,27 +149,61 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
 // BOOKED twin arrives, so the two ids for the same transaction don't double-count.
 // Match is conservative (same account, |amount|, direction, within a few days);
 // a manual category or segment on the dropped pending row is rescued onto the survivor.
+//
+// One booked row replaces one pending row, and says which in `replacedPending`, so
+// a later equal payment (the same bus ticket the next day) stays visible:
+//   1. a pending row a booked row already replaced, sent again, goes again;
+//   2. a booked row with no `replacedPending` takes one: with the same text if
+//      there is one, the oldest first. The empty string means that it was stored
+//      with no pending row to replace; rows from before the field have none;
+//   3. a pending row whose equal booked rows are all taken is kept for as long as
+//      its own booking can still come, then dropped. It never booked, or it was a
+//      second copy, and must not count for ever. Its marks go nowhere.
 const PENDING_SUPERSEDE_DAYS = 6;
-export function evictSupersededPending(txs: DailyTransaction[]): DailyTransaction[] {
+
+// Whether `b` can be the booking of `p`, the amount aside.
+function canBook(p: DailyTransaction, b: DailyTransaction): boolean {
+  return (b.account || '') === (p.account || '')
+    && (b.kind || 'expense') === (p.kind || 'expense')
+    && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS;
+}
+
+export function evictSupersededPending(txs: DailyTransaction[], now = Date.now()): DailyTransaction[] {
   const pendings = txs.filter((t) => t.pending);
   if (pendings.length === 0) return txs;
   const booked = txs.filter((t) => !t.pending);
+  const byDate = (x: DailyTransaction, y: DailyTransaction) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+  const sameText = (p: DailyTransaction, b: DailyTransaction) => p.description === b.description || (!!p.merchant && p.merchant === b.merchant);
+  const taken = new Set<string>(booked.filter((b) => b.replacedPending !== undefined).map((b) => b.id));
   const dropped = new Set<string>();
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
   const segmentRescue = new Map<string, SegmentMark>();
-  for (const p of pendings) {
-    const match = booked.find(
-      (b) => (b.account || '') === (p.account || '')
-        && (b.kind || 'expense') === (p.kind || 'expense')
-        && Math.abs(b.amount - p.amount) < 0.005
-        && Math.abs((Date.parse(b.date) - Date.parse(p.date)) / 864e5) <= PENDING_SUPERSEDE_DAYS,
-    );
-    if (match) {
-      dropped.add(p.id);
-      if (p.categorySource === 'manual' && p.category != null) rescue.set(match.id, { category: p.category, categorySource: p.categorySource });
-      if (p.segment || p.outlayOptOut) segmentRescue.set(match.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut });
+  const replace = (p: DailyTransaction, b: DailyTransaction) => {
+    taken.add(b.id);
+    dropped.add(p.id);
+    if (p.categorySource === 'manual' && p.category != null) rescue.set(b.id, { category: p.category, categorySource: p.categorySource });
+    segmentRescue.set(b.id, { segment: p.segment, outlayRefund: p.outlayRefund, outlayOptOut: p.outlayOptOut, replacedPending: p.id });
+  };
+  const waiting: [DailyTransaction, DailyTransaction[]][] = [];
+  for (const p of [...pendings].sort(byDate)) {
+    const near = booked.filter((b) => canBook(p, b));
+    const equal = near.filter((b) => sameMoney(p, b)).sort(byDate);
+    // A booking in another currency has another amount: there the id is enough.
+    const again = near.find((b) => b.replacedPending === p.id
+      && (sameMoney(p, b) || (p.originalCurrency || 'NOK') !== (b.originalCurrency || 'NOK')));
+    if (again) replace(p, again);
+    else if (equal.length) waiting.push([p, equal]);
+  }
+  for (const fits of [sameText, () => true]) {
+    for (const [p, equal] of waiting) {
+      if (dropped.has(p.id)) continue;
+      const free = equal.filter((b) => !taken.has(b.id) && fits(p, b));
+      const match = free.find((b) => b.date >= p.date) || free[free.length - 1];
+      if (match) replace(p, match);
     }
   }
+  // Its booking can be dated the last day of the window and come with a sync the day after.
+  for (const [p] of waiting) if ((now - Date.parse(p.date)) / 864e5 >= PENDING_SUPERSEDE_DAYS + 2) dropped.add(p.id);
   if (dropped.size === 0) return txs;
   return txs
     .filter((t) => !dropped.has(t.id))
@@ -188,7 +238,7 @@ export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[
   const TAGGED_REF = /^[A-Za-z]+!!/;
   const PAID_ON = /Betalt: (\d\d)\.(\d\d)\.(\d\d)\b/;
   const MAX_PAID_LAG_DAYS = 5;
-  const keyOf = (t: DailyTransaction, date: string) => JSON.stringify([t.account, date, t.kind || 'expense', Math.round(t.amount * 100)]);
+  const keyOf = (t: DailyTransaction, date: string) => JSON.stringify([t.account, date, t.kind || 'expense', Math.round(bankAmount(t) * 100)]);
   const groups = new Map<string, { t: DailyTransaction; numeric: boolean; tagged: boolean }[]>();
   for (const t of txs) {
     if (t.pending || typeof t.id !== 'string' || !Number.isFinite(t.amount)) continue;
@@ -239,12 +289,12 @@ export function dropMixedFormatTwins(txs: DailyTransaction[]): DailyTransaction[
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
   const segmentRescue = new Map<string, SegmentMark>();
   for (const [n, e] of pairs) {
-    if (n.description === e.description) continue;
+    if (n.description === e.description || !sameMoney(n, e)) continue;
     const a = n.counterpartyAccountNumber;
     if (a && a !== e.counterpartyAccountNumber) continue;
     dropped.add(n.id);
     if (n.categorySource === 'manual' && n.category != null) rescue.set(e.id, { category: n.category, categorySource: n.categorySource });
-    if (n.segment || n.outlayOptOut) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut });
+    if (n.segment || n.outlayOptOut || n.replacedPending !== undefined) segmentRescue.set(e.id, { segment: n.segment, outlayRefund: n.outlayRefund, outlayOptOut: n.outlayOptOut, replacedPending: n.replacedPending });
   }
   if (dropped.size === 0) return txs;
   return txs
@@ -273,6 +323,7 @@ export function addDeletedBankTombstones(prev: DeletedBankTombstone[], removed: 
       id: t.id, date: t.date, amount: t.amount, account: t.account, description: t.description, kind: t.kind,
       ...(t.accountNumber ? { accountNumber: t.accountNumber } : {}),
       ...(t.pending ? { pending: true } : {}),
+      ...(t.originalCurrency ? { originalAmount: t.originalAmount, originalCurrency: t.originalCurrency } : {}),
     });
   }
   return added.length ? [...prev, ...added] : prev;

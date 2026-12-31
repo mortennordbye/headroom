@@ -36,6 +36,7 @@ function bankSummary(s: BankStatus, labels: Record<string, string>, includeItems
       added: e.added ?? null,
       fetched: e.fetched ?? null,
       total: e.total ?? null,
+      ...(e.held ? { held: e.held } : {}),
       error: e.error ?? null,
       ...(includeItems ? { items: e.items ?? [] } : {}),
     })),
@@ -106,7 +107,7 @@ export const bankArea: Area = {
       views: [
         view({
           name: 'status',
-          line: 'syncLog: every sync the server keeps, newest first, up to 20: at, ok, added = new rows, fetched = rows the banks sent, total = rows stored after, error. autoSyncDaily: whether the app syncs by itself once a day. '
+          line: 'syncLog: every sync the server keeps, newest first, up to 20: at, ok, added = new rows, fetched = rows the banks sent, total = rows stored after, held = rows in another currency held back because no exchange rate was found (only when there are any; the next sync tries again), error. autoSyncDaily: whether the app syncs by itself once a day. '
             + 'Each account has key, label (the user\'s own name, set with bank action rename_account; null when none) and name (the bank\'s own); the app shows label when set, else name.',
           args: { includeItems: z.boolean().optional().describe('Add the rows each sync added (date, description, amount; at most 50 an entry); default false.') },
           run: async ({ includeItems }) => {

@@ -48,6 +48,14 @@ const isBufferEarmarks = (v) => Array.isArray(v) && v.every((e) => isPlainObject
   && typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount >= 0
   && (e.until === undefined || isMonthKey(e.until)));
 
+// Optional on a bank row: what the bank sent in another currency, and which
+// pending row it replaced.
+const isTransaction = (t) => !isPlainObject(t) || (
+  (t.originalAmount === undefined) === (t.originalCurrency === undefined)
+  && (t.originalAmount === undefined || (Number.isFinite(t.originalAmount) && t.originalAmount >= 0))
+  && (t.originalCurrency === undefined || (typeof t.originalCurrency === 'string' && /^[A-Z]{3}$/.test(t.originalCurrency)))
+  && (t.replacedPending === undefined || typeof t.replacedPending === 'string'));
+
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   // Expect the core domain keys the client always persists.
@@ -79,7 +87,7 @@ function isValidFinancePayload(body) {
     // Optional per expense: envelope rollover switch.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.rollover === undefined
       || typeof e.rollover === 'boolean') &&
-    Array.isArray(body.dailyTransactions) &&
+    Array.isArray(body.dailyTransactions) && body.dailyTransactions.every(isTransaction) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
     (body.reminders === undefined || isReminders(body.reminders)) &&
     (body.companies === undefined || isCompanies(body.companies)) &&
