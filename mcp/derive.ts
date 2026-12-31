@@ -44,6 +44,7 @@ import { monthlyCashflow } from '../src/lib/monthlyCashflow';
 import { savingsRateStatus } from '../src/lib/savingsRate';
 import { cashflowSavingsForMonth } from '../src/lib/savingsMatch';
 import { spendByCategory, categoryMoM, budgetProgress, comparableThroughDay } from '../src/lib/categoryStats';
+import { raiseSeedPct } from '../src/lib/raiseSeed';
 import { topSpendInsight } from '../src/lib/insights';
 import { budgetSuggestions } from '../src/lib/budgetSuggestions';
 import { balanceAges, growthSuggestion, trackedBalances, type BalanceAge } from '../src/lib/balanceStaleness';
@@ -1412,19 +1413,7 @@ export interface ForecastOverrides {
 export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {}, monthKey = osloMonthKey()) {
   const a = blob.forecastAssumptions?.a;
   const currentGross = grossAnnualIncome(blob, monthKey);
-  const sorted = [...(blob.salaries ?? [])].sort((x, y) => x.effectiveDate.localeCompare(y.effectiveDate));
-  let raiseSeed = 4.5;
-  if (sorted.length >= 2) {
-    const first = sorted[0];
-    const last = sorted[sorted.length - 1];
-    const [fy, fm] = first.effectiveDate.split('-').map(Number);
-    const [ly, lm] = last.effectiveDate.split('-').map(Number);
-    const yrs = ((ly - fy) * 12 + (lm - fm)) / 12;
-    if (yrs > 0 && first.grossAnnual > 0) {
-      const cagr = (Math.pow(last.grossAnnual / first.grossAnnual, 1 / yrs) - 1) * 100;
-      if (Number.isFinite(cagr) && cagr > 0) raiseSeed = Math.round(cagr * 10) / 10;
-    }
-  }
+  const raiseSeed = raiseSeedPct(blob.salaries ?? []);
   // Holiday pay above salary, as ForecastPage: only with real salaries.
   const fromSalaries = activeGrossAnnual(blob, monthKey) > 0;
   const startHolidaySurplus = fromSalaries ? holidaySurplus(blob, yearOf(monthKey)) : 0;

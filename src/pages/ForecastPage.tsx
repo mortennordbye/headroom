@@ -6,6 +6,7 @@ import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { TrendingUp, Wallet, Activity, Flame, Scale, GitCompare } from 'lucide-react';
 import { usePct } from '../hooks/usePct';
 import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
+import { historicRaisePct, raiseSeedPct } from '../lib/raiseSeed';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import ChartTooltip from '../components/ChartTooltip';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -137,17 +138,8 @@ const ForecastPage: React.FC = () => {
 
   // Seeds from the user's real data — the sliders start from these instead of
   // magic numbers, and follow the data until the user overrides a slider.
-  const raiseSeed = useMemo(() => {
-    const sorted = [...salaries].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    if (sorted.length < 2) return 4.5;
-    const first = sorted[0], last = sorted[sorted.length - 1];
-    const [fy, fm] = first.effectiveDate.split('-').map(Number);
-    const [ly, lm] = last.effectiveDate.split('-').map(Number);
-    const yrs = ((ly - fy) * 12 + (lm - fm)) / 12;
-    if (yrs <= 0 || first.grossAnnual <= 0) return 4.5;
-    const cagr = (Math.pow(last.grossAnnual / first.grossAnnual, 1 / yrs) - 1) * 100;
-    return Number.isFinite(cagr) && cagr > 0 ? Math.round(cagr * 10) / 10 : 4.5;
-  }, [salaries]);
+  const raiseSeed = useMemo(() => raiseSeedPct(salaries), [salaries]);
+  const historicRaise = useMemo(() => historicRaisePct(salaries), [salaries]);
 
   const inflationSeed = useMemo(() => latestInflationPct(inflation), [inflation]);
 
@@ -324,6 +316,13 @@ const ForecastPage: React.FC = () => {
           <SliderInput label={t.forecast.returnAssumption} value={effA.returnPct} onChange={(v) => setA({ returnPct: v })} min={-2} max={12} step={0.5} suffix="%" />
           <SliderInput label={t.forecast.inflationAssumption} value={effA.inflationPct} onChange={(v) => setA({ inflationPct: v })} min={0} max={10} step={0.5} suffix="%" />
           <SliderInput label={t.forecast.years} value={effA.years} onChange={(v) => setA({ years: v })} min={1} max={40} step={1} suffix={t.forecastPage.yearSuffix} />
+        </div>
+
+        <div className="text-[12px] leading-relaxed space-y-1" style={{ color: 'var(--text-2)' }}>
+          {fa.a.raisePct == null && historicRaise != null && historicRaise > raiseSeed && (
+            <p>{t.forecast.raiseSeedNote.replace('{historic}', fmtPct(historicRaise)).replace('{seed}', fmtPct(raiseSeed))}</p>
+          )}
+          <p>{t.forecast.vsOverviewNote}</p>
         </div>
 
         {compareOn && (
