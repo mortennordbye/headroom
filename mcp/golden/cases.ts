@@ -406,6 +406,12 @@ export const CASES: GoldenCase[] = [
   c('add_transaction-outlay', 'add_transaction', { date: '2026-12-11', description: 'Hotel for client', amount: 1800, category: 'travel', segment: 'outlay' }),
   c('update_transaction', 'update_transaction', { id: 't2', amount: 2100, category: 'groceries' }),
   c('update_transaction-segment', 'update_transaction', { id: 't1', segment: 'oneOff' }),
+  c('add_transaction-to-account', 'add_transaction', { date: '2026-12-10', description: 'Moved to savings', amount: 1500, counterpartyAccountNumber: '1234.56.78903' }),
+  c('update_transaction-account-clear', 'update_transaction', { id: 't7', counterpartyAccountNumber: null }, {
+    note: 'the row has the other account\'s number',
+    blob: (b) => { b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't7' ? { ...t, counterpartyAccountNumber: '12345678903' } : t)); },
+  }),
+  c('update_transaction-account-invalid', 'update_transaction', { id: 't7', counterpartyAccountNumber: '12345678901' }),
   c('update_transaction-unknown', 'update_transaction', { id: 'nope', amount: 1 }),
   c('delete_transaction', 'delete_transaction', { id: 't3' }),
   c('delete_transaction-unknown', 'delete_transaction', { id: 'nope' }),

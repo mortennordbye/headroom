@@ -1,4 +1,4 @@
-import type { DailyTransaction } from '../context/FinanceContext';
+import type { DailyTransaction, Saving, SavingsAccount } from '../context/FinanceContext';
 import { parseAccountNumber } from './transfers';
 
 /**
@@ -48,4 +48,29 @@ export function connectedAccountNamed(
   if (found.size !== 1) return null;
   const [[accountNumber, label]] = found;
   return { label, accountNumber };
+}
+
+/**
+ * The user's own savings accounts with a known number, to pick from on a manual
+ * transaction: the account of each saving that has a number, and each savings
+ * account that is also a connected bank account. One row a number, the saving's
+ * first, since that is the number a saving is matched on (`savingsMatch.ts`).
+ */
+export function savingsAccountNumbers(
+  savings: Saving[],
+  accounts: SavingsAccount[],
+  txs: DailyTransaction[],
+  accountLabels: Record<string, string>,
+): { accountNumber: string; label: string }[] {
+  const found = new Map<string, string>();
+  for (const s of savings) {
+    const n = parseAccountNumber(s.accountNumber);
+    const account = s.destinationKind === 'savingsAccount' ? accounts.find((a) => a.id === s.savingsAccountId) : undefined;
+    if (n && !found.has(n)) found.set(n, account?.name ?? s.name);
+  }
+  for (const a of accounts) {
+    const n = connectedAccountNamed(txs, accountLabels, a.name)?.accountNumber;
+    if (n && !found.has(n)) found.set(n, a.name);
+  }
+  return [...found].map(([accountNumber, label]) => ({ accountNumber, label }));
 }

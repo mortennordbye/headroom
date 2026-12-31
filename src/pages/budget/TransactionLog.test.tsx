@@ -31,6 +31,8 @@ const ctx = {
   accountFilter: null,
   internalTransferIds: new Set<string>(),
   labelRules: [],
+  savings: [{ id: 's1', name: 'Buffer', amount: 3000, destinationKind: 'bufferAccount', accountNumber: '12345678903' }],
+  assets: {},
   formatCurrency: (n: number) => `kr ${n}`,
 };
 
@@ -117,6 +119,28 @@ describe('TransactionLog', () => {
 
     const saved: DailyTransaction[] = ctx.setDailyTransactions.mock.calls.at(-1)![0];
     expect(saved.map(t => t.description)).toEqual(['Arrived meanwhile', 'Coffee']);
+  });
+
+  it('stores the savings account picked, and refuses a typed number that is not valid', () => {
+    render();
+    click(translations.en.operationalLog);
+    click(translations.en.add);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const inputs = () => [...dialog.querySelectorAll('input')] as HTMLInputElement[];
+    const account = [...dialog.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === '12345678903'))!;
+    const choose = (value: string) => act(() => { account.value = value; account.dispatchEvent(new Event('change', { bubbles: true })); });
+    const submit = () => act(() => { (dialog.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
+    expect([...account.options].map(o => o.text)).toContain('Buffer · 1234.56.78903');
+    type(inputs()[0], 'Moved');
+    type(inputs()[1], '4500');
+    choose('other');
+    type(inputs().find(i => i.placeholder === '1234.56.78903')!, '1234.56.78901');
+    submit();
+    expect(ctx.setDailyTransactions).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain(translations.en.savingDialog.accountNumberInvalid);
+    choose('12345678903');
+    submit();
+    expect((ctx.setDailyTransactions.mock.calls.at(-1)![0] as DailyTransaction[])[0]).toMatchObject({ amount: 4500, counterpartyAccountNumber: '12345678903' });
   });
 
   it('quotes a category that contains a double quote in the CSV export', async () => {

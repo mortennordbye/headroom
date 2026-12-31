@@ -42,8 +42,8 @@
 //      row, or among all of the account's savings when each already has one.
 // A saving that gets no row counts as planned. Rows to an account a saving
 // holds never go to the general name match. Every other row (one with no
-// counterparty number, from an older import, a manual or CSV row, or one to a
-// number the saving held before) and every saving not matched on its number
+// counterparty number, from an older import, a CSV row or a manual row without
+// one, or one to a number the saving held before) and every saving not matched on its number
 // still go through the name match above.
 import type { DailyTransaction, Saving } from '../context/FinanceContext';
 import { isSpend } from './spend';

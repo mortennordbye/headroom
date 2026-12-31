@@ -357,8 +357,9 @@ export interface DailyTransaction {
   /**
    * Account numbers from bank sync (an IBAN, a BBAN, or another identifier the
    * bank uses): this row's own account, and the other party's. Used to spot moves between the user's own
-   * accounts (src/lib/transfers.ts). Absent on manual rows, legacy rows, and
-   * when the bank doesn't share them.
+   * accounts (src/lib/transfers.ts). Absent on legacy rows, and when the bank doesn't
+   * share them. A manual row has only the other party's, when the user gave it: it
+   * matches the row to the saving with that number (src/lib/savingsMatch.ts).
    */
   accountNumber?: string;
   counterpartyAccountNumber?: string;

@@ -1667,6 +1667,27 @@ describe('fixed expenses: the loan link mirrors the edit dialog', () => {
   });
 });
 
+describe('transactions: the other account', () => {
+  const row = { id: 'x', date: '2026-06-01', description: 'Moved', amount: 1000 };
+  it('stores a valid number on a manual row in one form, changes it and clears it', () => {
+    const blob = structuredClone(fullFixture());
+    addTransaction(blob, { ...row, counterpartyAccountNumber: '1234.56.78903' });
+    const stored = () => blob.dailyTransactions.find((t) => t.id === 'x')!;
+    expect(stored().counterpartyAccountNumber).toBe('12345678903');
+    updateTransaction(blob, { id: 'x', counterpartyAccountNumber: 'NO71 1234 5678 903' });
+    expect(stored().counterpartyAccountNumber).toBe('12345678903');
+    updateTransaction(blob, { id: 'x', counterpartyAccountNumber: null });
+    expect(stored()).not.toHaveProperty('counterpartyAccountNumber');
+  });
+  it('refuses a number that is not valid, and any number on a bank row', () => {
+    const blob = structuredClone(fullFixture());
+    expect(() => addTransaction(blob, { ...row, counterpartyAccountNumber: '12345678901' })).toThrow(/counterpartyAccountNumber must be a valid/);
+    expect(() => updateTransaction(blob, { id: 't1', counterpartyAccountNumber: 'x' })).toThrow(/must be a valid/);
+    blob.dailyTransactions.push({ ...row, id: 'eb-1' });
+    expect(() => updateTransaction(blob, { id: 'eb-1', counterpartyAccountNumber: '12345678903' })).toThrow(/only for a manual/);
+  });
+});
+
 describe('transactions: segment and category clearing', () => {
   const fresh = () => structuredClone(fullFixture());
   it('a oneOff income row is refused', () => {

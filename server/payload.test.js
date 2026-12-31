@@ -20,6 +20,11 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);
   });
 
+  it('accepts the other account of a transaction as text only', () => {
+    const valid = (n) => isValidFinancePayload({ ...blob(), dailyTransactions: [{ id: 'a', date: '2026-11-24', description: 'x', amount: 1, counterpartyAccountNumber: n }] });
+    expect([valid(undefined), valid('12345678903'), valid(12345678903), valid(null), valid({})]).toEqual([true, true, false, false, false]);
+  });
+
   it('accepts a profile as absent or with usable spouse figures, nothing else', () => {
     for (const ok of [{}, { name: 'A', riskProfile: 'low' }, { civilStatus: 'married', spouseNetWealth: -5, interestSharePct: 100 }]) {
       expect(isValidFinancePayload({ ...blob(), profile: ok })).toBe(true);
