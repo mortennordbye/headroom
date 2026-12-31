@@ -77,8 +77,16 @@ in git and the CHANGELOG, not here.
 
 ## Housing
 
-- **Loan modelling.** Annuity only (no serial loans), annual-granularity amortization (no bank
-  schedule import), no rate-change history. **Where**: `src/lib/calculations.ts`.
+- **Loan modelling, what is left.** No import of a bank's payment schedule. Past rates are for the
+  current mortgage only, not for other debts. The monthly posting of a serial loan pays the entered
+  amount of its fixed expense, which does not fall by itself. In a year without a rate change, the
+  interest deduction is the next 12 months from the balance, not January to December, so it is too
+  low late in the year (most on a short remaining term). The second-home planner is annuity only.
+  **Why deferred**: the import format is unknown, and the deduction change moves the net income of
+  every homeowner. **What would unblock**: a sample schedule file; a decision on the calendar-year
+  deduction (`yearInterest` already computes it). **Where**: `src/lib/calculations.ts`,
+  `src/lib/rateHistory.ts`, `src/lib/existingMortgage.ts`, `src/lib/automation.ts`,
+  `src/lib/secondHome.ts`.
 - **Sekundærbolig tax model is simplified** (no Airbnb regime, no owner-occupied rental rule, no
   household formuesskatt, no loss benefit, no botid exemption). **Where**: `src/lib/secondHome.ts`.
 - **Market data, phases 2 and 3.** Listing search/compare tools, more filters, watch status, price
