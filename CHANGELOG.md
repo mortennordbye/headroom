@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.73.0](https://github.com/mortennordbye/headroom/compare/v3.72.1...v3.73.0) (2026-12-31)
+
+
+### Features
+
+* one figure for what is left to spend this month ([#730](https://github.com/mortennordbye/headroom/issues/730)) ([93e0b85](https://github.com/mortennordbye/headroom/commit/93e0b85c8f68196f526c535871ed7b9ef742e3b8))
+
 ## [3.72.1](https://github.com/mortennordbye/headroom/compare/v3.72.0...v3.72.1) (2026-12-31)
 
 
