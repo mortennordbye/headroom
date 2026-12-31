@@ -283,7 +283,9 @@ Notes on a few of them:
   end without a payday): same amount first, else the smallest set that adds
   up. The matched outlays are marked refunded (source `payslip`). A line that
   may be a part refund is never matched on its own: `suggested` names the outlay
-  when only one fits, and `mark_refunded` with `amount`, `ref` and `month` records it. Omitted, the
+  when only one fits, and `mark_refunded` with `amount`, `ref` and `month` records it. A refund marked by
+  hand that month without `ref` that has a line's amount is that line and gets its
+  `ref`; when more than one could be it, the line stays in `unmatched`. Omitted, the
   lines already stored for the month stay and nothing is matched again; `[]`
   says the slip has none and `null` removes them. When lines are replaced or
   removed, the month's earlier payslip matches are opened first. The result

@@ -37,7 +37,7 @@
           "month": "2026-11",
           "source": "manual",
           "amount": 200,
-          "settled": true
+          "settled": "2026-12"
         }
       }
     ],
@@ -166,7 +166,7 @@
             "month": "2026-11",
             "source": "manual",
             "amount": 200,
-            "settled": true
+            "settled": "2026-12"
           }
         },
         {

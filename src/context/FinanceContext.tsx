@@ -712,6 +712,8 @@ export interface MonthlyPayslip {
    * read); then the budget falls back to the outlays refunded in the month.
    */
   reimbursements?: PayslipReimbursement[];
+  /** The slip's own pay date ('YYYY-MM-DD'), when the import read one. */
+  payDate?: string;
 }
 
 export interface InflationPoint {

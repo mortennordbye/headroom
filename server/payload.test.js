@@ -14,7 +14,7 @@ describe('isValidFinancePayload', () => {
   it('accepts outlay rows (segment and refunded mark) and outlay rules', () => {
     const rows = [
       { id: 'a', date: '2026-11-24', description: 'Lunsj', amount: 400, segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual' } },
-      { id: 'c', date: '2026-11-24', description: 'Hotell', amount: 900, segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual', amount: 200, settled: true, earlier: [{ month: '2026-11', source: 'payslip', ref: '3-2026', amount: 300 }] } },
+      { id: 'c', date: '2026-11-24', description: 'Hotell', amount: 900, segment: 'outlay', outlayRefund: { month: '2026-12', source: 'manual', amount: 200, settled: '2026-12', earlier: [{ month: '2026-11', source: 'payslip', ref: '3-2026', amount: 300 }] } },
       { id: 'b', date: '2026-11-25', description: 'Refusjon', amount: 400, kind: 'income', segment: 'outlay' },
     ];
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);

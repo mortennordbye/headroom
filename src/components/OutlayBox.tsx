@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import {
-  linkableAmount, linkPayslipLine, markOutlaysRefunded, openOutlays, outlayLinkCandidates, outlayOwnShare, outlayRefunded,
-  outlayRefundMonth, outlayRemainder, outlayTotal, refundedOutlays, settleOutlays, suggestedPartialRefund, undoLatestRefund,
+  claimHandRefunds, linkableAmount, linkPayslipLine, markOutlaysRefunded, openOutlays, outlayLinkCandidates, outlayOwnShare, outlayRefunded,
+  outlayRefundMonth, outlayRemainder, outlayTotal, payslipPayDate, refundedOutlays, refundParts, settleOutlays, suggestedPartialRefund, undoLatestRefund,
   unlinkedPayslipLines,
 } from '../lib/outlays';
 import type { PayslipReimbursement } from '../lib/payslip/types';
@@ -20,12 +20,16 @@ import { OutlayLinkPicker } from './OutlayLinkPicker';
 
 type Undo = { message: string; onUndo: () => void };
 
+// How long a settled rest stays in the box, so a late refund can still be marked.
+const SETTLED_MONTHS = 4;
+
 // Outlays paid for the employer that wait for their refund (src/lib/outlays.ts),
 // from every month, whatever month the page shows. Tick rows and mark them
 // refunded (none ticked = all). A refund counts in the month of the last payday,
 // since it came with that salary. One row can be refunded in part: the rest stays
 // open, or is settled when the employer refuses it, and then counts as ordinary
-// spending. Shown while anything is open or was refunded
+// spending; it stays in the list for SETTLED_MONTHS from the month it was settled
+// in, so the user can open it again. Shown while anything is open or was refunded
 // this month or last month (so the undo stays at hand), or while a payslip of
 // this month or last month has a reimbursement line no row is linked to: the
 // user links it to the purchases it pays back (OutlayLinkPicker).
@@ -42,7 +46,10 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
   const open = useMemo(() => openOutlays(dailyTransactions), [dailyTransactions]);
   const nowKey = currentMonthKey();
   const recent = useMemo(
-    () => refundedOutlays(dailyTransactions, [nowKey, addMonthsKey(nowKey, -1)]),
+    () => refundedOutlays(
+      dailyTransactions, [nowKey, addMonthsKey(nowKey, -1)],
+      Array.from({ length: SETTLED_MONTHS }, (_, i) => addMonthsKey(nowKey, -i)),
+    ),
     [dailyTransactions, nowKey],
   );
   const unlinked = useMemo(
@@ -79,24 +86,36 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
     });
   };
   const refundMonth = outlayRefundMonth(payday, today);
+  // The rows marked refunded; a refund that is one of the payslip's lines gets its claim number.
+  const refund = (ids: string[], amount?: number) => claimHandRefunds(
+    markOutlaysRefunded(txRef.current, ids, refundMonth, 'manual', undefined, amount),
+    payslips[refundMonth]?.reimbursements ?? [], refundMonth,
+  ).txs;
   const markRefunded = () => {
     const ids = (tickedOpen.length ? tickedOpen : open).map((tx) => tx.id);
-    save(markOutlaysRefunded(txRef.current, ids, refundMonth, 'manual'), ids, t.budgetPage.outlayMarked);
+    save(refund(ids), ids, t.budgetPage.outlayMarked);
   };
   // The row a part refund is for: the one ticked, or the only open one.
   const single = tickedOpen.length === 1 ? tickedOpen[0] : open.length === 1 ? open[0] : null;
   const toSettle = tickedOpen.length ? tickedOpen : single ? [single] : [];
   const settle = () => {
     const ids = toSettle.map((tx) => tx.id);
-    save(settleOutlays(txRef.current, ids), ids, t.budgetPage.outlaySettled);
+    save(settleOutlays(txRef.current, ids, nowKey), ids, t.budgetPage.outlaySettled);
   };
   const savePartial = (tx: DailyTransaction, vals: Record<string, string>) => {
     const amount = parsePositiveNumber(vals.amount, lang);
-    if (amount === null) { setPartial({ tx, error: t.budgetPage.outlayPartialAmount + t.validation.positiveAmountSuffix }); return; }
+    if (amount === null || amount < 0.01) { setPartial({ tx, error: t.budgetPage.outlayPartialTooSmall }); return; }
     if (amount > outlayRemainder(tx)) { setPartial({ tx, error: t.budgetPage.outlayPartialTooMuch }); return; }
-    const marked = markOutlaysRefunded(txRef.current, [tx.id], refundMonth, 'manual', undefined, amount);
-    save(vals.settle === 'true' ? settleOutlays(marked, [tx.id]) : marked, [tx.id], t.budgetPage.outlayMarked);
+    const marked = refund([tx.id], amount);
+    save(vals.settle === 'true' ? settleOutlays(marked, [tx.id], nowKey) : marked, [tx.id], t.budgetPage.outlayMarked);
     setPartial(null);
+  };
+
+  // The amount typed is on this row for the same salary already: ask before it counts twice.
+  const sameAmountHint = (tx: DailyTransaction, vals: Record<string, string>) => {
+    const amount = parsePositiveNumber(vals.amount, lang);
+    const same = refundParts(tx).find((p) => p.month === refundMonth && p.amount === amount);
+    return same ? t.budgetPage.outlayPartialSame.replace('{amount}', formatCurrency(same.amount)) : '';
   };
 
   const undoOne = (id: string) => { setDailyTransactions(undoLatestRefund(txRef.current, id)); setUndo(null); };
@@ -107,7 +126,8 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
     setLinking(null);
   };
   const until = format(today, 'yyyy-MM-dd');
-  const suggestion = (line: PayslipReimbursement) => suggestedPartialRefund(dailyTransactions, line, until);
+  const suggestion = (month: string, line: PayslipReimbursement) =>
+    suggestedPartialRefund(dailyTransactions, line, payslipPayDate(payslips[month], month, payday), month);
   // How much of a row came back, when that is not all of it.
   const refundedOf = (tx: DailyTransaction) => t.budgetPage.outlayRefundedOf
     .replace('{amount}', formatCurrency(outlayRefunded(tx))).replace('{total}', formatCurrency(tx.amount));
@@ -174,9 +194,9 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
                 <span className="font-mono text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-3)' }}>{line.ref}</span>
                 <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5">
                   <span style={{ color: 'var(--text-1)' }}>{t.budgetPage.outlayLinkLine}</span>
-                  {suggestion(line) && (
+                  {suggestion(month, line) && (
                     <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-                      {t.budgetPage.outlayLinkSuggested.replace('{name}', txDisplayName(suggestion(line)!, labelRules))}
+                      {t.budgetPage.outlayLinkSuggested.replace('{name}', txDisplayName(suggestion(month, line)!, labelRules))}
                     </span>
                   )}
                 </span>
@@ -201,11 +221,11 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
           <OutlayLinkPicker
             line={linking.line}
             candidates={outlayLinkCandidates(dailyTransactions, {
-              month: linking.month, ref: linking.line.ref, until, transferIds: internalTransferIds,
+              month: linking.month, ref: linking.line.ref, amount: linking.line.amount, until, transferIds: internalTransferIds,
             })}
-            amountOf={(tx) => linkableAmount(tx, linking.month, linking.line.ref)}
+            amountOf={(tx) => linkableAmount(tx, linking.month, linking.line.ref, linking.line.amount)}
             initial={[]}
-            suggested={suggestion(linking.line)?.id}
+            suggested={suggestion(linking.month, linking.line)?.id}
             onConfirm={(ids) => link(linking.month, linking.line, ids)}
           />
         </ModalShell>
@@ -219,7 +239,7 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
             </p>
           )}
           fields={[
-            { key: 'amount', label: t.budgetPage.outlayPartialAmount, type: 'number', value: '', placeholder: '0' },
+            { key: 'amount', label: t.budgetPage.outlayPartialAmount, type: 'number', value: '', placeholder: '0', hintFor: (vals) => sameAmountHint(partial.tx, vals) },
             { key: 'settle', label: t.budgetPage.outlayPartialSettle, type: 'checkbox', value: 'false', hint: t.budgetPage.outlayPartialSettleHint },
           ]}
           error={partial.error}

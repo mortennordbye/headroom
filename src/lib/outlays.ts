@@ -24,7 +24,9 @@
 // (`refundParts`). A mark without `amount` pays back all that was still open.
 // When the employer refuses the rest, `settled` closes the row and the rest is
 // the user's own spending: `withoutOutlays` returns the row with only that
-// amount. A payslip line never closes a part on its own, since the slip does
+// amount. A refund the user typed in without a claim number, in the month and
+// with the amount of a payslip line, is that line (`claimHandRefunds`), so the
+// line does not pay a second time. A payslip line never closes a part on its own, since the slip does
 // not say which purchase a line pays for; the app suggests it
 // (`suggestedPartialRefund`) and the user confirms.
 //
@@ -55,8 +57,11 @@ interface OutlayRefundPart {
 
 /** The latest refund of an outlay, with the ones before it. */
 export interface OutlayRefund extends OutlayRefundPart {
-  /** The employer pays no more: what is not refunded is the user's own spending. */
-  settled?: true;
+  /**
+   * The month ('YYYY-MM') the user said the employer pays no more: what is not
+   * refunded is the user's own spending.
+   */
+  settled?: string;
   /** Refunds of a part before this one, oldest first. */
   earlier?: (OutlayRefundPart & { amount: number })[];
 }
@@ -80,7 +85,7 @@ function isRefundPart(v: unknown): v is OutlayRefundPart {
 export function isOutlayRefund(v: unknown): v is OutlayRefund {
   if (!isRefundPart(v)) return false;
   const { settled, earlier } = v as { settled?: unknown; earlier?: unknown };
-  return (settled === undefined || settled === true)
+  return (settled === undefined || (typeof settled === 'string' && MONTH_KEY.test(settled)))
     && (earlier === undefined || (Array.isArray(earlier) && earlier.every((p) => isRefundPart(p) && p.amount !== undefined)));
 }
 
@@ -129,7 +134,7 @@ export function outlayOwnShare(tx: DailyTransaction): number {
 }
 
 /** The outlay with these refunds in place of its own; the mark is gone when there are none. */
-function withRefundParts(tx: DailyTransaction, parts: OutlayRefundPart[], settled: boolean): DailyTransaction {
+function withRefundParts(tx: DailyTransaction, parts: OutlayRefundPart[], settled?: string): DailyTransaction {
   const { outlayRefund: _drop, ...row } = tx;
   const last = parts.at(-1);
   if (!last) return row;
@@ -142,7 +147,7 @@ function withRefundParts(tx: DailyTransaction, parts: OutlayRefundPart[], settle
       month: last.month, source: last.source,
       ...(last.ref ? { ref: last.ref } : {}),
       ...(all ? {} : { amount: last.amount }),
-      ...(settled && !all ? { settled: true as const } : {}),
+      ...(settled && !all ? { settled } : {}),
       ...(earlier.length ? { earlier } : {}),
     },
   };
@@ -151,6 +156,45 @@ function withRefundParts(tx: DailyTransaction, parts: OutlayRefundPart[], settle
 /** Whether two rows have the same refunds and the same settled state. */
 const sameRefunds = (a: DailyTransaction, b: DailyTransaction) =>
   JSON.stringify(refundParts(a)) === JSON.stringify(refundParts(b)) && outlayOwnShare(a) === outlayOwnShare(b);
+
+const isLine = (month: string, ref: string) => (p: OutlayRefundPart) => p.month === month && p.ref === ref;
+
+/** A refund the user typed in for `month` with no claim number, of `amount` kr. */
+const isHandPart = (month: string, amount: number) => (p: OutlayRefundPart & { amount: number }) =>
+  p.month === month && p.source === 'manual' && !p.ref && ore(p.amount) === ore(amount);
+
+/**
+ * The place among a row's refunds of claim `ref` in `month`, or -1. With the
+ * claim's `amount`, a refund typed in without a number counts as the claim.
+ */
+function lineAt(tx: DailyTransaction, month: string, ref: string, amount?: number): number {
+  const parts = refundParts(tx);
+  const at = parts.findIndex(isLine(month, ref));
+  return at < 0 && amount !== undefined ? parts.findIndex(isHandPart(month, amount)) : at;
+}
+
+/** Whether a row holds claim `ref` in `month` already (`lineAt`). */
+export const hasClaim = (tx: DailyTransaction, month: string, ref: string, amount?: number) => lineAt(tx, month, ref, amount) >= 0;
+
+/** The row without the refund for claim `ref` in `month`; the same row when it has none. */
+function withoutLine(tx: DailyTransaction, month: string, ref: string, amount?: number): DailyTransaction {
+  const at = lineAt(tx, month, ref, amount);
+  return at < 0 ? tx : withRefundParts(tx, refundParts(tx).filter((_, i) => i !== at));
+}
+
+/**
+ * `tx` with claim `part` in place of what it had for that claim. `base` is the
+ * row without it (`withoutLine`). A settled rest stays settled when the claim
+ * pays the same kroner as before. The same row when nothing changes.
+ */
+function withLine(tx: DailyTransaction, base: DailyTransaction, part: OutlayRefundPart & { amount: number }, at: number): DailyTransaction {
+  const parts: OutlayRefundPart[] = refundParts(base);
+  parts.splice(at < 0 ? parts.length : at, 0, part);
+  const row = withRefundParts(base, parts);
+  const kept = outlayOwnShare(tx) > 0 && outlayRemainder(row) === outlayRemainder(tx)
+    ? withRefundParts(base, parts, tx.outlayRefund?.settled) : row;
+  return isOutlay(tx) && sameRefunds(kept, tx) ? tx : kept;
+}
 
 /** An outlay (money out) with kroner still to come back. A refund row (income) is never open. */
 export function isOpenOutlay(tx: DailyTransaction): boolean {
@@ -300,8 +344,9 @@ export function clearOutlaySegment(txs: DailyTransaction[], ids: Iterable<string
 /**
  * Mark the open outlays among `ids` as refunded in `month`, with the payslip
  * claim number when one is given. `amount` is the kroner that came back on each
- * row; without it, or when it covers what is open, the row is closed. Rows that
- * are not open outlays are left as they are. Returns the same array when
+ * row; without it, or when it covers what is open, the row is closed. A refund
+ * the row has for the same claim in the same month is replaced. Rows that are
+ * not open outlays are left as they are. Returns the same array when
  * nothing changes, the month is not a 'YYYY-MM' key or the amount is not
  * positive.
  */
@@ -317,10 +362,14 @@ export function markOutlaysRefunded(
   const want = new Set(ids);
   let changed = false;
   const next = txs.map((tx) => {
-    if (!want.has(tx.id) || !isOpenOutlay(tx)) return tx;
-    changed = true;
-    const open = outlayRemainder(tx);
-    return withRefundParts(tx, [...refundParts(tx), { month, source, ref, amount: amount === undefined ? open : Math.min(ore(amount) / 100, open) }], false);
+    if (!want.has(tx.id)) return tx;
+    const base = ref ? withoutLine(tx, month, ref, amount) : tx;
+    if (!isOpenOutlay(base)) return tx;
+    const open = outlayRemainder(base);
+    const paid = amount === undefined ? open : Math.min(ore(amount) / 100, open);
+    const row = withLine(tx, base, { month, source, ...(ref ? { ref } : {}), amount: paid }, ref ? lineAt(tx, month, ref, amount) : -1);
+    if (row !== tx) changed = true;
+    return row;
   });
   return changed ? next : txs;
 }
@@ -351,17 +400,18 @@ export function withSegment(
 
 /**
  * The employer pays no more on the open outlays among `ids`: what is still open
- * becomes the user's own spending. A row with no refund at all becomes an
- * ordinary row, as the row editor sets it (`withSegment`). Returns the same
+ * becomes the user's own spending; `month` ('YYYY-MM') is when the user said
+ * so. A row with no refund at all becomes an ordinary row, as the row editor
+ * sets it (`withSegment`). Returns the same
  * array when nothing changes.
  */
-export function settleOutlays(txs: DailyTransaction[], ids: Iterable<string>): DailyTransaction[] {
+export function settleOutlays(txs: DailyTransaction[], ids: Iterable<string>, month: string): DailyTransaction[] {
   const want = new Set(ids);
   let changed = false;
   const next = txs.map((tx) => {
     if (!want.has(tx.id) || !isOpenOutlay(tx)) return tx;
     changed = true;
-    return isRefundedOutlay(tx) ? withRefundParts(tx, refundParts(tx), true) : withSegment(tx, 'expense', undefined);
+    return isRefundedOutlay(tx) ? withRefundParts(tx, refundParts(tx), month) : withSegment(tx, 'expense', undefined);
   });
   return changed ? next : txs;
 }
@@ -376,7 +426,7 @@ export function undoLatestRefund(txs: DailyTransaction[], id: string): DailyTran
   return txs.map((tx) => {
     if (tx.id !== id) return tx;
     const parts = refundParts(tx);
-    return withRefundParts(tx, outlayOwnShare(tx) > 0 ? parts : parts.slice(0, -1), false);
+    return withRefundParts(tx, outlayOwnShare(tx) > 0 ? parts : parts.slice(0, -1));
   });
 }
 
@@ -393,11 +443,14 @@ export function clearOutlayRefund(txs: DailyTransaction[], ids: Iterable<string>
   return changed ? next : txs;
 }
 
-/** Outlays (money out) with a refund in one of the given months, newest refund first. */
-export function refundedOutlays(txs: DailyTransaction[], months: string[]): DailyTransaction[] {
-  const keep = new Set(months);
+/**
+ * Outlays (money out) with a refund in one of `months`, or with the rest
+ * settled in one of `settledMonths`, newest refund first.
+ */
+export function refundedOutlays(txs: DailyTransaction[], months: string[], settledMonths: string[] = []): DailyTransaction[] {
   return txs
-    .filter((tx) => refundParts(tx).some((p) => keep.has(p.month)))
+    .filter((tx) => refundParts(tx).some((p) => months.includes(p.month))
+      || (outlayOwnShare(tx) > 0 && settledMonths.includes(tx.outlayRefund!.settled!)))
     .sort((a, b) => (b.outlayRefund!.month.localeCompare(a.outlayRefund!.month)) || b.date.localeCompare(a.date));
 }
 
@@ -581,16 +634,19 @@ export function matchPayslipRefunds(
 /**
  * The open outlay an unmatched payslip line may pay back in part: the only one
  * dated on or before `payDate` with more open than the line. Null when more
- * than one fits, or when an ordinary purchase in the link window has exactly
- * the line's amount (then that is the likelier one). A suggestion only.
+ * than one fits, when an ordinary purchase in the link window has exactly the
+ * line's amount (then that is the likelier one), or when the user typed in a
+ * refund of that amount for `month` (the slip's month) that may be this line.
+ * A suggestion only.
  */
 export function suggestedPartialRefund(
   txs: DailyTransaction[],
   line: PayslipReimbursement,
   payDate: string,
+  month: string,
 ): DailyTransaction | null {
   const target = ore(line.amount);
-  if (!(target > 0)) return null;
+  if (!(target > 0) || txs.some((tx) => refundParts(tx).some(isHandPart(month, line.amount)))) return null;
   const inTime = txs.filter((tx) => typeof tx.date === 'string' && tx.date.slice(0, 10) <= payDate);
   const fits = openOutlays(inTime).filter((tx) => ore(outlayRemainder(tx)) > target);
   if (fits.length !== 1) return null;
@@ -601,12 +657,54 @@ export function suggestedPartialRefund(
 }
 
 /**
- * A payslip for `month` applied to the ledger: the outlays an earlier import of
+ * The pay date ('YYYY-MM-DD') of `month`'s payslip: the slip's own when it is
+ * stored, else the nominal payday (a day past the month's length lands on its
+ * last day), else the month's end.
+ */
+export function payslipPayDate(payslip: MonthlyPayslip | undefined | null, month: string, payday: number): string {
+  if (typeof payslip?.payDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payslip.payDate)) return payslip.payDate;
+  const [y, m] = month.split('-').map(Number);
+  const day = lastPayday(payday, new Date(y, m, 0));
+  return `${month}-${day ? String(day.getDate()).padStart(2, '0') : '31'}`;
+}
+
+/**
+ * The refunds the user typed in for `month` without a claim number get the
+ * number of the payslip line with the same amount, so that line is not matched,
+ * listed or suggested again. Lines a row carries already are left alone. With
+ * more such refunds than lines of an amount, nothing is guessed: the lines come
+ * back in `unclear` for the user to link. Returns the same array when nothing
+ * changes.
+ */
+export function claimHandRefunds(
+  txs: DailyTransaction[],
+  lines: PayslipReimbursement[],
+  month: string,
+): { txs: DailyTransaction[]; unclear: ReadonlySet<PayslipReimbursement> } {
+  const free = linesWithoutRows(txs, lines, month);
+  const unclear = new Set<PayslipReimbursement>();
+  let out = txs;
+  for (const amount of new Set(free.map((l) => ore(l.amount)))) {
+    const same = free.filter((l) => ore(l.amount) === amount);
+    const hits = txs.flatMap((tx) => refundParts(tx).flatMap((p, at) => (isHandPart(month, amount / 100)(p) ? [{ id: tx.id, at }] : [])));
+    if (hits.length > same.length) same.forEach((l) => unclear.add(l));
+    else hits.forEach(({ id, at }, k) => {
+      out = out.map((tx) => (tx.id !== id ? tx : withRefundParts(
+        tx, refundParts(tx).map((p, i) => (i === at ? { ...p, ref: same[k].ref } : p)), tx.outlayRefund?.settled)));
+    });
+  }
+  return { txs: out, unclear };
+}
+
+/**
+ * A payslip for `month` applied to the ledger: refunds typed in by hand get the
+ * number of the line they are (`claimHandRefunds`), the outlays an earlier import of
  * that month marked refunded are opened again (a re-import starts over), then
  * the lines without a hand link (`linkPayslipLine`) are matched
  * (`matchPayslipRefunds`) and the matched rows marked refunded in `month` with
  * source 'payslip' and the line's claim number. A hand-linked line is in
- * neither `matched` nor `unmatched`. `reopened` lists the earlier matches that
+ * neither `matched` nor `unmatched`; a line that may be one of several typed
+ * refunds is always in `unmatched`. `reopened` lists the earlier matches that
  * are open again afterwards (not matched this time). With no lines it only
  * reopens. Returns the same array when nothing changes.
  */
@@ -617,14 +715,17 @@ export function applyPayslipRefunds(
   payDate: string,
 ): { txs: DailyTransaction[]; result: PayslipRefundResult; reopened: string[] } {
   const fromSlip = (p: OutlayRefundPart) => p.month === month && p.source === 'payslip';
+  const claimed = claimHandRefunds(txs, lines, month);
   const earlier = txs.filter((tx) => refundParts(tx).some(fromSlip)).map((tx) => tx.id);
-  const cleared = txs.map((tx) => {
+  const cleared = claimed.txs.map((tx) => {
     const parts = refundParts(tx);
-    return parts.some(fromSlip) ? withRefundParts(tx, parts.filter((p) => !fromSlip(p)), false) : tx;
+    return parts.some(fromSlip) ? withRefundParts(tx, parts.filter((p) => !fromSlip(p))) : tx;
   });
-  const handLinked = new Set(txs.flatMap((tx) => (
+  const handLinked = new Set(claimed.txs.flatMap((tx) => (
     refundParts(tx).flatMap((p) => (p.month === month && p.source === 'manual' && p.ref ? [p.ref] : [])))));
-  const result = matchPayslipRefunds(cleared, lines.filter((l) => !handLinked.has(l.ref)), payDate);
+  const free = lines.filter((l) => !handLinked.has(l.ref));
+  const { matched, unmatched } = matchPayslipRefunds(cleared, free.filter((l) => !claimed.unclear.has(l)), payDate);
+  const result = { matched, unmatched: free.filter((l) => claimed.unclear.has(l) || unmatched.includes(l)) };
   const marked = result.matched.reduce((acc, m) => markOutlaysRefunded(acc, m.ids, month, 'payslip', m.ref), cleared);
   const again = new Set(result.matched.flatMap((m) => m.ids));
   const reopened = earlier.filter((id) => !again.has(id));
@@ -632,18 +733,12 @@ export function applyPayslipRefunds(
   return { txs: same ? txs : marked, result, reopened };
 }
 
-const isLine = (month: string, ref: string) => (p: OutlayRefundPart) => p.month === month && p.ref === ref;
-
-/** The row without the refund for claim `ref` in `month`; the same row when it has none. */
-function withoutLine(tx: DailyTransaction, month: string, ref: string): DailyTransaction {
-  const parts = refundParts(tx);
-  const rest = parts.filter((p) => !isLine(month, ref)(p));
-  return rest.length === parts.length ? tx : withRefundParts(tx, rest, false);
-}
-
-/** The kroner of a row that claim `ref` in `month` can pay back: what is open, plus what it pays already. */
-export function linkableAmount(tx: DailyTransaction, month: string, ref: string): number {
-  return outlayRemainder(withoutLine(tx, month, ref));
+/**
+ * The kroner of a row that claim `ref` of `amount` kr in `month` can pay back:
+ * what is not refunded, plus what the claim pays already.
+ */
+export function linkableAmount(tx: DailyTransaction, month: string, ref: string, amount?: number): number {
+  return outlayRemainder(withoutLine(tx, month, ref, amount));
 }
 
 /**
@@ -666,7 +761,8 @@ export function shareClaim(open: number[], amount: number): number[] | null {
  * editor sets it, `withSegment`) refunded in `month` with source 'manual' and
  * the claim number `ref`. `amount` is the line's kroner: when it is less than
  * the rows have open, one row is refunded in part (`shareClaim`). Without it
- * each row is refunded in full. Rows linked to `ref` in `month` before and not
+ * each row is refunded in full. A refund of `amount` typed in for a picked row
+ * in that month is the claim itself, not one more. Rows linked to `ref` in `month` before and not
  * among `ids` lose that refund (they stay outlays, open). Returns the same
  * array when nothing changes, the month is not a 'YYYY-MM' key or the amount
  * cannot cover every row.
@@ -680,9 +776,9 @@ export function linkPayslipLine(
 ): DailyTransaction[] {
   if (!MONTH_KEY.test(month) || !ref) return txs;
   const want = new Set(ids);
-  const base = txs.map((tx) => withoutLine(tx, month, ref));
+  const base = txs.map((tx) => withoutLine(tx, month, ref, want.has(tx.id) ? amount : undefined));
   const picked = base.filter((tx) => want.has(tx.id) && isSpend(tx) && tx.segment !== 'transfer'
-    && (!isRefundedOutlay(tx) || isOpenOutlay(tx)));
+    && (!isRefundedOutlay(tx) || outlayRemainder(tx) > 0));
   const open = picked.map(outlayRemainder);
   const shares = amount === undefined ? open : shareClaim(open, amount);
   if (!shares) return txs;
@@ -691,17 +787,10 @@ export function linkPayslipLine(
   const next = base.map((tx, i) => {
     const before = txs[i];
     const share = shareOf.get(tx.id);
-    let row = tx;
-    if (share !== undefined) {
-      const at = refundParts(before).findIndex(isLine(month, ref));
-      const parts: OutlayRefundPart[] = refundParts(tx);
-      parts.splice(at < 0 ? parts.length : at, 0, { month, source: 'manual', ref, amount: share });
-      row = withRefundParts(isOutlay(tx) ? tx : withSegment(tx, 'expense', 'outlay'), parts, false);
-      // The same kroner as before: a settled rest stays settled.
-      if (outlayOwnShare(before) > 0 && outlayRemainder(row) === outlayRemainder(before)) row = withRefundParts(row, parts, true);
-    }
-    if (row === before || (isOutlay(row) === isOutlay(before) && sameRefunds(row, before))) return before;
-    changed = true;
+    const row = share === undefined ? tx : withLine(
+      before, isOutlay(tx) ? tx : withSegment(tx, 'expense', 'outlay'),
+      { month, source: 'manual', ref, amount: share }, lineAt(before, month, ref, amount));
+    if (row !== before) changed = true;
     return row;
   });
   return changed ? next : txs;
@@ -711,13 +800,18 @@ export function linkPayslipLine(
  * The payslip lines of `month` no row is linked to. A line is linked when a
  * refunded outlay of that month carries its claim number. Rows marked by an
  * import from before claim numbers were stored carry none; the lines they
- * still match (`matchPayslipRefunds`) count as linked too.
+ * still match (`matchPayslipRefunds`) count as linked too, and so does a line
+ * the user typed in as a refund (`claimHandRefunds`).
  */
 export function unlinkedPayslipLines(
   txs: DailyTransaction[],
   lines: PayslipReimbursement[],
   month: string,
 ): PayslipReimbursement[] {
+  return linesWithoutRows(claimHandRefunds(txs, lines, month).txs, lines, month);
+}
+
+function linesWithoutRows(txs: DailyTransaction[], lines: PayslipReimbursement[], month: string): PayslipReimbursement[] {
   const refunded = txs.flatMap((tx) => refundParts(tx).filter((p) => p.month === month).map((part) => ({ tx, part })));
   const linked = new Set(refunded.flatMap(({ part }) => (part.ref ? [part.ref] : [])));
   const rest = lines.filter((l) => l && Number.isFinite(l.amount) && l.amount > 0 && !linked.has(l.ref));
@@ -736,11 +830,12 @@ const linkSince = (until: string) => `${addMonthsKey(until.slice(0, 7), -LINK_CA
  * The rows a payslip line can be linked to, newest first: money out dated on
  * or before `until` ('YYYY-MM-DD') and in the LINK_CANDIDATE_MONTHS before it,
  * not an own-account transfer (`transferIds` or the 'transfer' segment), and
- * not refunded in full, except the rows already linked to `ref` in `month`.
+ * not refunded in full (a settled rest can still be paid), except the rows
+ * that hold claim `ref` of `amount` kr in `month` already.
  */
 export function outlayLinkCandidates(
   txs: DailyTransaction[],
-  opts: { month: string; ref: string; until: string; transferIds: ReadonlySet<string> },
+  opts: { month: string; ref: string; amount?: number; until: string; transferIds: ReadonlySet<string> },
 ): DailyTransaction[] {
   const since = linkSince(opts.until);
   return txs
@@ -749,8 +844,7 @@ export function outlayLinkCandidates(
       const day = tx.date.slice(0, 10);
       if (day > opts.until || day < since) return false;
       if (tx.segment === 'transfer' || opts.transferIds.has(tx.id)) return false;
-      if (!isRefundedOutlay(tx)) return true;
-      return isOpenOutlay(tx) || refundParts(tx).some(isLine(opts.month, opts.ref));
+      return !isRefundedOutlay(tx) || outlayRemainder(tx) > 0 || hasClaim(tx, opts.month, opts.ref, opts.amount);
     })
     .sort((a, b) => b.date.localeCompare(a.date));
 }

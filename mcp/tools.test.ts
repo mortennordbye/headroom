@@ -188,7 +188,7 @@ describe('derive (pure, no server)', () => {
     const blobWith = (settled: boolean): ExportPayload => ({
       ...blob,
       dailyTransactions: [
-        { id: 'o1', date: '2026-06-24', description: 'Hotell', amount: 400, category: 'travel', kind: 'expense', segment: 'outlay', outlayRefund: settled ? { ...refund, settled: true } : refund },
+        { id: 'o1', date: '2026-06-24', description: 'Hotell', amount: 400, category: 'travel', kind: 'expense', segment: 'outlay', outlayRefund: settled ? { ...refund, settled: '2026-06' } : refund },
       ],
     });
     const open = derive.spendingAnalysis(blobWith(false), MONTH);

@@ -1623,9 +1623,9 @@ describe('transactions: outlays', () => {
     markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06', amount: 100, ref: '7-2026' });
     expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-06', source: 'manual', ref: '7-2026', amount: 100 });
     expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: full })).toThrow(/more than the/);
-    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: 50, settle: true });
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', amount: 50, settle: true, nowKey: '2026-09' });
     expect(row(blob, 't2').outlayRefund).toEqual({
-      month: '2026-07', source: 'manual', amount: 50, settled: true,
+      month: '2026-07', source: 'manual', amount: 50, settled: '2026-09',
       earlier: [{ month: '2026-06', source: 'manual', ref: '7-2026', amount: 100 }],
     });
     expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-07', settle: true })).toThrow(/nothing open/);
@@ -1636,6 +1636,53 @@ describe('transactions: outlays', () => {
     markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08', clear: true });
     markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-08', settle: true });
     expect(row(blob, 't2')).toEqual({ ...row(fresh(), 't2'), outlayOptOut: true });
+  });
+
+  it('the same refund sent twice counts once, by its claim number', () => {
+    const blob = withOutlay();
+    const args = { ids: ['t2'], month: '2026-06', amount: 100, ref: '7-2026' };
+    markOutlaysRefunded(blob, args);
+    const once = structuredClone(row(blob, 't2'));
+    markOutlaysRefunded(blob, args);
+    expect(row(blob, 't2')).toEqual(once);
+    markOutlaysRefunded(blob, { ...args, amount: 120 });
+    expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-06', source: 'manual', ref: '7-2026', amount: 120 });
+  });
+
+  it('a duplicate id is one id', () => {
+    const blob = withOutlay();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-05', amount: 100 });
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    const changes = markOutlaysRefunded(blob, { ids: ['t2', 't2'], month: '2026-07' });
+    expect(changes).toHaveLength(1);
+    expect(row(blob, 't2').outlayRefund).toEqual({ month: '2026-07', source: 'manual', earlier: [{ month: '2026-05', source: 'manual', amount: 100 }] });
+  });
+
+  it('refuses an amount under 0.01 and keeps the refund', () => {
+    const blob = withOutlay();
+    markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06' });
+    const before = structuredClone(row(blob, 't2'));
+    expect(() => markOutlaysRefunded(blob, { ids: ['t2'], month: '2026-06', amount: 0.001 })).toThrow(/at least 0.01/);
+    expect(row(blob, 't2')).toEqual(before);
+  });
+
+  it('a part marked before the payslip is set is not counted twice, in either order', () => {
+    const slip = { month: '2026-06', net: 52_000, reimbursements: [{ ref: '9-2026', amount: 100 }] };
+    const outlayBlob = () => {
+      const b = withOutlay();
+      b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't2' ? { ...t, date: '2026-06-01', amount: 200 } : t));
+      return b;
+    };
+    const mark = { ids: ['t2'], month: '2026-06', amount: 100 };
+    const want = { month: '2026-06', source: 'manual', ref: '9-2026', amount: 100 };
+    const first = outlayBlob();
+    markOutlaysRefunded(first, mark);
+    expect(setPayslip(first, slip).report.refunds).toEqual({ matched: [], unmatched: [] });
+    expect(row(first, 't2').outlayRefund).toEqual(want);
+    const second = outlayBlob();
+    setPayslip(second, slip);
+    markOutlaysRefunded(second, mark);
+    expect(row(second, 't2').outlayRefund).toEqual(want);
   });
 
   it('refuses arguments that do not go together', () => {

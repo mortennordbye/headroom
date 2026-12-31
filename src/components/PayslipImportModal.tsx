@@ -12,7 +12,7 @@ import {
   type ParsedPayslip, type PayslipBonus, type PayslipReimbursement,
 } from '../lib/payslip';
 import {
-  applyPayslipRefunds, linkableAmount, linkPayslipLine, outlayLinkCandidates, refundParts, suggestedPartialRefund, type PayslipRefundResult,
+  applyPayslipRefunds, claimHandRefunds, linkableAmount, linkPayslipLine, outlayLinkCandidates, refundParts, suggestedPartialRefund, type PayslipRefundResult,
 } from '../lib/outlays';
 import { txDisplayName } from '../lib/labelRules';
 import { OutlayLinkPicker } from './OutlayLinkPicker';
@@ -180,6 +180,8 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     const byMonth = new Map<string, MonthRefunds>();
     const months = JSON.parse(refundKey) as [string, string, PayslipReimbursement[]][];
     for (const [month, payDate, lines] of months) {
+      // Refunds typed in before the import are lines too, so the user can change them here.
+      txs = claimHandRefunds(txs, lines, month).txs;
       for (const [ref, ids] of Object.entries(handLinks[month] ?? {})) {
         txs = linkPayslipLine(txs, ids, month, ref, lines.find((l) => l.ref === ref)?.amount);
       }
@@ -220,6 +222,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
         base: numOr0(r.base),
         holidayPay: Number.isNaN(holiday) ? undefined : holiday,
         ...(r.reimbursements ? { reimbursements: r.reimbursements } : {}),
+        ...(r.payDate ? { payDate: r.payDate } : {}),
       });
       // Net pay is the real take-home — overwrite the month's budget income.
       setMonthlyIncomeForMonth(r.month, net);
@@ -248,7 +251,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
     const b = t.budgetPage;
     const byId = new Map(dailyTransactions.map((tx) => [tx.id, tx]));
     const linkable = new Map(refunds.txs.map((tx) => [tx.id, tx]));
-    const suggested = ids.length ? null : suggestedPartialRefund(refunds.txs, line, res.payDate);
+    const suggested = ids.length ? null : suggestedPartialRefund(refunds.txs, line, res.payDate, month);
     return (
       <div key={line.ref}>
         <div className="flex items-center gap-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]">
@@ -280,9 +283,9 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
               line={line}
               // The rows as the ledger has them now, so a row linked here
               // still shows in the group it came from.
-              candidates={outlayLinkCandidates(refunds.txs, { month, ref: line.ref, until: res.payDate, transferIds: internalTransferIds })
+              candidates={outlayLinkCandidates(refunds.txs, { month, ref: line.ref, amount: line.amount, until: res.payDate, transferIds: internalTransferIds })
                 .map((tx) => byId.get(tx.id) ?? tx)}
-              amountOf={(tx) => linkableAmount(linkable.get(tx.id) ?? tx, month, line.ref)}
+              amountOf={(tx) => linkableAmount(linkable.get(tx.id) ?? tx, month, line.ref, line.amount)}
               initial={ids}
               suggested={suggested?.id}
               onConfirm={(picked) => {
