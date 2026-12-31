@@ -14,7 +14,7 @@ import {
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue, liveBalanceSnapshot,
   type CatchupChoice, type PendingCatchup,
 } from '../src/lib/automationPlan';
-import { pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
+import { loanOf, pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
 import { finiteDebt } from '../src/lib/debt';
 import { autoCategorizeRows } from '../src/lib/categorize';
 import { syncCardBalances } from '../src/lib/cardBills';
@@ -95,7 +95,7 @@ export interface CatchUpQuestion {
   answerTogether?: string[];
   /** Payments on the same loan that wait for the answer and post with it. */
   alsoPosts?: string[];
-  /** The rule whose question kept this one from posting: it is not behind by itself. */
+  /** The rule whose question kept this one from posting: it is not behind. Answer "all" when it was paid every month. */
   heldBy?: string;
 }
 
@@ -176,6 +176,51 @@ function applyPostings(blob: ExportPayload, postings: ResolvedPosting[], ids: Se
   if (blob.savings) blob.savings = stampSavings(blob.savings, ids, month, postings);
   blob.fixedExpenses = stampFixedExpenses(blob.fixedExpenses ?? [], ids, month, postings);
   if (blob.pension) blob.pension = stampPension(blob.pension, ids, month, postings);
+}
+
+/** What the waiting postings on a loan are worked out from: its rules by id and its own figures. */
+function loanFigures(blob: ExportPayload, month: string) {
+  const { rules, state } = automationInputs(blob, month);
+  const { coOwners, housingMode, mortgage, mortgageRate } = state;
+  return {
+    rules, state,
+    // The name is only shown; a card's balance comes from its bank rows.
+    rule: (id: string) => ({ ...rules.find((r) => r.id === id), name: undefined }),
+    figures: (loan: string) => {
+      if (loan !== 'mortgage') {
+        const id = loan.slice('debt:'.length);
+        const linked = (blob.debts ?? []).find((d) => d.id === id)?.bankAccount;
+        return { ...state.debts[id], ...(linked ? { balance: undefined } : {}) };
+      }
+      // Co-owners count only for a payment of the user's share.
+      const shares = rules.some((r) => r.targetKind === 'mortgage' && r.mortgagePaymentScope === 'myShare');
+      return { housingMode, mortgage, mortgageRate, ...(shares ? { coOwners: coOwners?.map((c) => ({ ...c, name: undefined })) } : {}) };
+    },
+  };
+}
+
+/**
+ * Refuse a write that changes what a waiting catch-up on a loan comes to: any
+ * change to a payment on that loan (its amount, pause, loan, stamp or plan row,
+ * or a delete), or to the loan's balance, rate or terms. The months wait
+ * unposted, so they would post with the new figures or not at all. The app
+ * can't make such a change either: its prompt covers every page. A new payment
+ * on the loan is allowed, and so are undo and restore, which put stored data back.
+ */
+export function assertWaitingLoansKept(before: ExportPayload, after: ExportPayload, month: string): void {
+  const was = loanFigures(before, month);
+  const { pending } = planMonthlyRun(was.rules, was.state, month, before.automationEnabled ?? true);
+  const onLoans = pending.filter((p) => p.targetKind === 'mortgage' || p.targetKind === 'debt');
+  if (!onLoans.length) return;
+  const now = loanFigures(after, month);
+  const changed = (loan: string) => stableStringify(was.figures(loan)) !== stableStringify(now.figures(loan))
+    || was.rules.some((r) => loanOf(r) === loan && stableStringify(was.rule(r.id)) !== stableStringify(now.rule(r.id)));
+  const loans = new Set(onLoans.map((p) => loanOf(was.rules.find((r) => r.id === p.expenseId)!)!));
+  for (const loan of loans) {
+    if (!changed(loan)) continue;
+    const questions = onLoans.filter((p) => loanOf(was.rules.find((r) => r.id === p.expenseId)!) === loan);
+    throw new Error(`${waitingLoans(before, questions).join('; ')}. This change would alter those payments: call monthly_work action run and monthly_work action answer_catch_up first`);
+  }
 }
 
 /** One FieldChange per top-level key whose value changed. */

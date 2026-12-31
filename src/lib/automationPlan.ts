@@ -9,7 +9,7 @@ import type {
   Pension, Saving, TransitionData,
 } from '../context/FinanceContext';
 import {
-  automationMortgage, computeAutomationPostings, departedPaydownRules, loanOf,
+  automationMortgage, compareCatchUps, computeAutomationPostings, departedPaydownRules, loanOf,
   type AutomationRule, type AutomationState, type AutomationTargetKind, type HousingMode, type ResolvedPosting,
 } from './automation';
 import type { CurrentMortgage } from './existingMortgage';
@@ -227,6 +227,8 @@ export function buildAutomationState(i: {
  * payment due for one month then posts together with the answers
  * (`catchupPostings`); one held for longer becomes a question too (`heldBy`),
  * because nothing stored tells whether the app was open to post it meanwhile.
+ * Months an earlier version posted around a waiting question stay as posted:
+ * nothing stored tells which they are, so their interest can't be corrected.
  */
 export function planMonthlyRun(
   rules: AutomationRule[],
@@ -239,7 +241,7 @@ export function planMonthlyRun(
   const asks = (p: ResolvedPosting) => p.monthsDue >= 2 && !p.noChange;
   // The questions, a shared loan's next to each other.
   const groups = new Map<string, ResolvedPosting[]>();
-  for (const p of postings.filter(asks)) {
+  for (const p of postings.filter(asks).sort((a, b) => compareCatchUps(a.rule, b.rule))) {
     const key = loanOf(p) ?? `rule:${p.rule.id}`;
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
@@ -313,7 +315,8 @@ export function catchupPostings(
 export type CatchupAnswers = Record<string, { choice: CatchupChoice; rule: AutomationRule; month: string }>;
 
 /** The answers that still hold: the question is still there, about the same
- *  rule, and another question on its loan is open (the last answer posts them). */
+ *  rule and month. When the question that was open is gone, every question left
+ *  on the loan can have one. */
 function standingChoices(
   pending: readonly PendingCatchup[], rules: readonly AutomationRule[], month: string, answers: CatchupAnswers,
 ): Record<string, CatchupChoice> {
@@ -322,20 +325,26 @@ function standingChoices(
     return id in answers && answers[id].month === month && stableStringify(answers[id].rule) === stableStringify(rule);
   };
   return Object.fromEntries(pending
-    .filter(p => holds(p.expenseId) && p.shared?.ids.some(id => !holds(id)))
+    .filter(p => holds(p.expenseId))
     .map(p => [p.expenseId, answers[p.expenseId].choice]));
 }
 
 /** The questions still to ask, given the answers so far. The last one on a
- *  shared loan says what the loan changes by with those answers. */
+ *  shared loan says what the loan changes by with those answers. An answer to it
+ *  posts, so when every question on a loan has an answer (the open one went
+ *  away), its last one is asked again. */
 export function catchupsToAsk(
   pending: readonly PendingCatchup[], rules: AutomationRule[], state: AutomationState, month: string, answers: CatchupAnswers,
 ): PendingCatchup[] {
   const choices = standingChoices(pending, rules, month, answers);
-  return pending.filter(p => !(p.expenseId in choices)).map(p => {
+  const asks = (p: PendingCatchup) => {
+    const ids = p.shared?.ids ?? [p.expenseId];
+    return !(p.expenseId in choices) || (p.expenseId === ids[ids.length - 1] && ids.every(id => id in choices));
+  };
+  return pending.filter(asks).map(p => {
     if (!p.shared) return p;
     if (p.shared.ids.some(id => id !== p.expenseId && !(id in choices))) return { ...p, shared: { ...p.shared, open: true } };
-    const given = Object.fromEntries(p.shared.ids.map(id => [id, choices[id] ?? 'all']));
+    const given = Object.fromEntries(p.shared.ids.map(id => [id, id === p.expenseId ? 'all' : choices[id]]));
     const own = catchupPostings(rules, state, month, given).find(q => q.rule.id === p.expenseId);
     return own ? { ...p, deltaFull: own.newBalance - targetBalance(state, own), monthsShort: own.monthsShort ?? 0 } : p;
   });

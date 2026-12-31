@@ -33,7 +33,7 @@ async function runMonth({ dryRun }: { dryRun?: boolean }) {
   return runReport((blob) => {
     const { changes, summary } = runMonthlyWork(blob, month);
     return { changes, report: summary };
-  });
+  }, { postsLoans: true });
 }
 
 export const monthlyWorkArea: Area = {
@@ -62,7 +62,7 @@ export const monthlyWorkArea: Area = {
           name: 'answer_catch_up',
           object: 'catch_up',
           line: 'answer a transfer or loan paydown two months or more behind (get_overview view questions catchUps), as the app\'s prompt does: choice "all" posts every due month, "one" posts one month and skips the rest; either way the rule is then up to date. '
-            + 'Give ruleId or all: true with one choice, or answers with a choice per rule. Questions with answerTogether are on one loan: answer all of them in one call, they post in one calculation. Needs action run first.',
+            + 'Give ruleId or all: true with one choice, or answers with a choice per rule. Questions with answerTogether are on one loan: answer all of them in one call, they post in one calculation. Until a loan\'s question is answered, a write that changes or deletes a payment on the loan, or changes the loan\'s balance, rate or terms, is refused; undo and restore still work. Needs action run first.',
           shape: {
             ruleId: z.string().min(1).optional().describe('RuleId from get_overview view questions catchUps.'),
             all: z.boolean().optional().describe('true = answer every waiting catch-up question with the same choice.'),
@@ -75,7 +75,7 @@ export const monthlyWorkArea: Area = {
           call: (args) => runReport((blob) => {
             const { changes, answered } = answerCatchUp(blob, args, osloMonthKey());
             return { changes, report: { answered } };
-          }),
+          }, { postsLoans: true }),
           example: { ruleId: 's1', choice: 'all' },
         }),
         action({

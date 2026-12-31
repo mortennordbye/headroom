@@ -102,15 +102,15 @@ describe('catch-up questions on one loan', () => {
     let bal = 100_000;
     for (let i = 0; i < 3; i++) bal = bal * 1.01 - 1600;
     const first = asked(s);
-    expect(first.map(q => q.expenseId)).toEqual(['P', 'R']);
+    expect(first.map(q => q.expenseId)).toEqual(['R', 'P']); // the instalment before the plan paydown
     expect(first.every(q => q.shared?.open)).toBe(true);
-    const half = answer(s, {}, 'P', 'all');
+    const half = answer(s, {}, 'R', 'all');
     expect(half.s).toBe(s); // nothing is written yet
     const [last, ...none] = asked(half.s, half.answers);
     expect(none).toEqual([]);
-    expect(last).toMatchObject({ expenseId: 'R', deltaFull: Math.round(bal) - 100_000 });
+    expect(last).toMatchObject({ expenseId: 'P', deltaFull: Math.round(bal) - 100_000 });
     expect(last.shared?.open).toBeUndefined();
-    const done = answer(half.s, half.answers, 'R', 'all');
+    const done = answer(half.s, half.answers, 'P', 'all');
     expect(done.s.debts[0].balance).toBe(Math.round(bal));
     expect(done.answers).toEqual({});
     expect(asked(done.s)).toEqual([]);
@@ -166,6 +166,30 @@ describe('catch-up questions on one loan', () => {
     expect(q.shared).toBeUndefined();
   });
 
+  // The open question goes away (paused, deleted or moved by another client)
+  // after the others were answered: one is asked again, and its answer posts.
+  const four = [expense('A', 4000, 3), expense('B', 3000, 3), expense('C', 2000, 3), expense('D', 1000, 3)];
+  const gone: [string, (e: FixedExpense) => FixedExpense[]][] = [
+    ['deleted', () => []],
+    ['paused', e => [{ ...e, automationPaused: true }]],
+    ['moved', e => [{ ...e, destinationKind: 'mortgage', debtId: undefined, lastPostedMonth: NOW }]],
+  ];
+  it.each([3, 4].flatMap(n => four.slice(0, n).flatMap(e => gone.map(([how, change]) => [n, e.id, how, change] as const))))(
+    'with %i questions, the answers post when %s is %s before its answer', (n, open, _how, change) => {
+      let at = { s: slices(four.slice(0, n)), answers: {} as CatchupAnswers };
+      for (const e of four.slice(0, n)) if (e.id !== open) at = answer(at.s, at.answers, e.id, 'all');
+      expect(asked(at.s, at.answers).map(q => q.expenseId)).toEqual([open]);
+      const left = saved({ ...at.s, fixedExpenses: at.s.fixedExpenses.flatMap(e => (e.id === open ? change(e) : [e])) });
+      const [again, ...none] = asked(left, at.answers);
+      expect(none).toEqual([]);
+      expect(again.shared?.open).toBeUndefined();
+      const done = answer(left, at.answers, again.expenseId, 'all');
+      expect(asked(done.s, done.answers)).toEqual([]);
+      const all = Object.fromEntries(four.map(e => [e.id, 'all' as const]));
+      expect(done.s).toEqual(answerInTurn(left, all).s);
+      expect(done.s.debts[0].balance).toBe(100_000 + again.deltaFull);
+    });
+
   it('do not hold another loan or its question', () => {
     const s = slices([expense('P', 1000, 3), expense('R', 3000, 3), expense('M', 9000, 3, { destinationKind: 'mortgage', debtId: undefined })]);
     const done = answer(s, {}, 'M', 'all');
@@ -219,6 +243,13 @@ describe('payments on a loan with a waiting question', () => {
 });
 
 describe('a broken or empty amount', () => {
+  it('alone on its loan, says that its months move nothing', () => {
+    for (const over of [{}, { destinationKind: 'mortgage' as const, debtId: undefined }]) {
+      const [q] = asked(slices([expense('R', 0, 3, over)]));
+      expect(q).toMatchObject({ deltaFull: 0, monthsShort: 3 });
+    }
+  });
+
   it('counts as 0 and leaves its months uncovered, as a 0 kr instalment does', () => {
     for (const amount of [NaN, 0]) {
       const s = slices([expense('R', amount, 3), expense('P', 1000, 3, plan)]);

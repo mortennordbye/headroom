@@ -451,7 +451,9 @@ posts one month and skips the rest; it asks for `monthly_work` action `run` firs
 one-month posting has not run yet. Several questions on one loan (`answerTogether`) are answered in
 one call, with `answers: [{ ruleId, choice }]` or `all: true`: they post in one calculation, together
 with the loan's other due payments (`alsoPosts`). A part of them is refused and the missing ones are
-named. `monthlyWorkReason` also names a loan that waits for an answer, when nothing else is due.
+named. Until the answer, every write that changes a payment on the loan (amount, pause, loan, plan row, a
+delete) or the loan's balance, rate or terms is refused with the question named (`assertWaitingLoansKept`,
+called for every write in `mcp/tools/write.ts`); `undo` works as always. `monthlyWorkReason` also names a loan that waits for an answer, when nothing else is due.
 
 Write tools are annotated `destructiveHint`/`idempotentHint` so clients can prompt
 for confirmation. They change exactly one blob slice (the mirroring cases

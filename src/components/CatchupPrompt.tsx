@@ -19,7 +19,7 @@ const CatchupPrompt: React.FC = () => {
     .replace('{amount}', shared ? formatCurrency(shared.amount) : change);
   // Payments on one loan post together, so its change is known at the last question.
   const together = !shared ? '' : ` ${[
-    shared.heldBy ? t.expenseDestination.catchupHeldBy.replace('{name}', shared.heldBy.name) : '',
+    shared.heldBy ? `${t.expenseDestination.catchupHeldBy.replace('{name}', shared.heldBy.name)} ${t.expenseDestination.catchupNotBehind}` : '',
     shared.open ? t.expenseDestination.catchupSharedOpen : t.expenseDestination.catchupSharedLast.replace('{change}', change),
   ].filter(Boolean).join(' ')}`;
   const short = !shared?.open && next.monthsShort > 0

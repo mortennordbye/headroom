@@ -193,6 +193,19 @@ export const loanOf = (r: Pick<AutomationRule, 'targetKind' | 'debtId'>): string
 const amountOf = (r: AutomationRule) => (Number.isFinite(r.amount) ? r.amount : 0);
 
 /**
+ * The order the catch-up questions are asked in (a sort comparator): loans
+ * before savings, and among loans the regular instalments before the plan
+ * paydowns, the largest amount first, then by id.
+ */
+export function compareCatchUps(a: AutomationRule, b: AutomationRule): number {
+  const [loanA, loanB] = [loanOf(a) !== undefined, loanOf(b) !== undefined];
+  if (!loanA || !loanB) return Number(loanB) - Number(loanA);
+  return Number(!!a.extraPrincipal) - Number(!!b.extraPrincipal)
+    || amountOf(b) - amountOf(a)
+    || (a.id < b.id ? -1 : Number(a.id > b.id));
+}
+
+/**
  * Resolve the postings due this month. `capMonths` limits how many months are
  * applied (used for the "decline catch-up → post one month only" path); the
  * stamp still advances to `currentMonth`, so the skipped months don't re-prompt.
@@ -369,8 +382,13 @@ export function computeAutomationPostings(
     for (const m of [...new Set(plans.flatMap(p => [...p.paying]))].sort()) {
       if (!(bal > 0)) break;
       const unpaid = unpaidByStamps(m);
+      // The largest payment first, so a small extra payment is never judged
+      // alone against the month's whole interest.
+      const payers = plans.filter(p => p.paying.has(m)).sort((a, b) => b.pay(m) - a.pay(m));
       // Only plan paydowns pay the month: the instalment outside the app covered the interest.
-      const extraOnly = unpaid && !plans.some(p => !p.rule.extraPrincipal && p.paying.has(m) && p.pay(m) > 0);
+      // A 0 kr instalment pays nothing, so it does not make a plan paydown's month a charged one.
+      const extraOnly = unpaid && (payers.every(p => p.rule.extraPrincipal)
+        || (payers[0].pay(m) > 0 && payers.every(p => p.rule.extraPrincipal || !(p.pay(m) > 0))));
       const free = extraOnly || (loan === 'mortgage' && coOwnersPaid(m));
       // A month whose interest is charged here: charge it on the balance before
       // the moves plan paydowns posted free of interest from it on (a negative
@@ -387,9 +405,6 @@ export function computeAutomationPostings(
         bal = Math.max(0, bal - (start - bal) * rateAt(m) / 1200);
         givenBack = before - bal;
       }
-      // The largest payment first, so a small extra payment is never judged
-      // alone against the month's whole interest.
-      const payers = plans.filter(p => p.paying.has(m)).sort((a, b) => b.pay(m) - a.pay(m));
       for (const p of payers) {
         const amount = p.pay(m);
         const res = applyAmortization(bal, rateAt(m), amount, 1, [paid]);

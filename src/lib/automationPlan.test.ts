@@ -578,3 +578,25 @@ describe('stampFixedExpenses records what a plan paydown moved free of interest'
     expect(withCharged.movedCharged).toEqual({ '2026-08': 4500 });
   });
 });
+
+describe('the order of the catch-up questions', () => {
+  it('is loans before savings, instalments before plan paydowns, then the largest amount', () => {
+    const rule = (id: string, amount: number, over: Partial<AutomationRule>): AutomationRule =>
+      ({ id, name: id, amount, targetKind: 'debt', debtId: id, startMonth: NOW, lastPostedMonth: addMonthsKey(NOW, -3), ...over });
+    const rules = [
+      rule('buffer', 900, { targetKind: 'bufferAccount', debtId: undefined }),
+      rule('plan', 9000, { extraPrincipal: true }),
+      rule('small', 1000, {}),
+      rule('portfolio', 5000, { targetKind: 'portfolio', debtId: undefined }),
+      rule('big', 3000, {}),
+      rule('home', 2000, { targetKind: 'mortgage', debtId: undefined }),
+    ];
+    const debts = Object.fromEntries(['plan', 'small', 'big'].map(id => [id, { balance: 50_000, rate: 6, minPayment: 2000 }]));
+    const state: AutomationState = {
+      savings: {}, scalars: { bufferAccount: 0, portfolio: 0, bsu: 0, pensionOtp: 0, pensionIps: 0 },
+      mortgage: 100_000, mortgageRate: 5, debts, housingMode: 'homeowner',
+    };
+    expect(planMonthlyRun(rules, state, NOW, true).pending.map(p => p.expenseId))
+      .toEqual(['big', 'home', 'small', 'plan', 'buffer', 'portfolio']);
+  });
+});

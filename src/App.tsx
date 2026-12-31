@@ -1,6 +1,6 @@
-import { lazy, useEffect, type ComponentType } from 'react';
+import { Fragment, lazy, useEffect, useState, type ComponentType } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
-import { FinanceProvider, useFinanceSettings } from './context/FinanceContext';
+import { FinanceProvider, useFinance, useFinanceSettings } from './context/FinanceContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import UpdatePrompt from './components/UpdatePrompt';
 import CatchupPrompt from './components/CatchupPrompt';
@@ -67,6 +67,16 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// A dialog left open under a catch-up question holds the balances and stamps from
+// before the answer, and saving it would write them back. So the pages start
+// again when a question comes up.
+function FreshOnCatchup({ children }: { children: React.ReactNode }) {
+  const asking = useFinance().pendingCatchups.length > 0;
+  const [seen, setSeen] = useState({ asking, round: 0 });
+  if (seen.asking !== asking) setSeen({ asking, round: seen.round + (asking ? 1 : 0) });
+  return <Fragment key={seen.round}>{children}</Fragment>;
+}
+
 function App() {
   usePreloadRoutes();
   return (
@@ -74,6 +84,7 @@ function App() {
       <AuthGate>
         <ErrorBoundary>
           <BrowserRouter>
+            <FreshOnCatchup>
             <Routes>
               <Route path="/" element={<Layout />}>
                 <Route index element={<DashboardPage />} />
@@ -95,6 +106,7 @@ function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
             </Routes>
+            </FreshOnCatchup>
           </BrowserRouter>
         </ErrorBoundary>
       </AuthGate>

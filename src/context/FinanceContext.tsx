@@ -3290,6 +3290,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // A fixed expense with a `destinationKind` grows a savings account or pays down
   // the mortgage / a debt each month by its amount. See src/lib/automation.ts.
 
+  // The real month. A tab left open into a new month runs that month's work when
+  // it is looked at, so a question is asked before anything it counts on is edited.
+  const [realMonth, setRealMonth] = useState(currentMonthKey);
+  useEffect(() => {
+    const check = () => setRealMonth(currentMonthKey());
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    const timer = setInterval(check, REV_CHECK_MS);
+    return () => {
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      clearInterval(timer);
+    };
+  }, []);
+
   // Multi-month catch-ups awaiting confirmation (view state, not persisted).
   const [waitingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
   // Answers on a loan with more questions wait here until its last one, then post together.
@@ -3320,7 +3335,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       savingsAccounts: savingsAccountList,
       pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
     });
-  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList]);
+  // `realMonth`: the rules are built for the real month, read above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList, realMonth]);
 
   // Build the runner's balance/rate snapshot from live state (memoized so the
   // effect and the confirm/decline handlers share one source).

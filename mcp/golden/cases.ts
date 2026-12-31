@@ -357,8 +357,10 @@ export const CASES: GoldenCase[] = [
   c('update_fixed_expense', 'update_fixed_expense', { id: 'f2', amount: 199, match: 'STREAMCO' }),
   c('update_fixed_expense-rollover', 'update_fixed_expense', { id: 'f4', rollover: true }),
   c('update_fixed_expense-unknown', 'update_fixed_expense', { id: 'nope', amount: 1 }),
+  c('update_fixed_expense-loan-waits', 'update_fixed_expense', { id: 'f-inst', amount: 5000 }, loanCatchUpsWaiting),
   c('delete_fixed_expense', 'delete_fixed_expense', { id: 'f3' }),
   c('delete_fixed_expense-unknown', 'delete_fixed_expense', { id: 'nope' }),
+  c('delete_fixed_expense-loan-waits', 'delete_fixed_expense', { id: 'f-extra' }, loanCatchUpsWaiting),
   c('set_monthly_income', 'set_monthly_income', { month: '2026-12', amount: 62000 }),
   c('set_monthly_income-clear', 'set_monthly_income', { month: '2026-05', clear: true }),
 

@@ -3,10 +3,11 @@ import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture } from './fixture';
 import {
   runMonthlyWork, answerCatchUp, monthlyWorkStatus, readFlags, automationInputs, assertPensionPostingsSettled, assertPostingsSettled,
-  assertSettingsSettled, MORTGAGE_POSTING_FIELDS, statusFlags,
+  assertSettingsSettled, MORTGAGE_POSTING_FIELDS, statusFlags, assertWaitingLoansKept,
 } from './monthlyWork';
 import {
-  createPlanTransfers, syncPlanAmounts, resolveGainReview, updateSettings, updateAssumptions, updateEmployerCost, type PlanMonth,
+  createPlanTransfers, syncPlanAmounts, resolveGainReview, updateSettings, updateAssumptions, updateEmployerCost, addFixedExpense, updateFixedExpense,
+  deleteFixedExpense, deleteSavingsAllocation, upsertDebt, deleteDebt, type PlanMonth,
 } from './mutations';
 import type { FieldChange } from './util';
 import { computeAutomationPostings } from '../src/lib/automation';
@@ -358,7 +359,7 @@ describe('catch-ups on one loan', () => {
   it('name each other, and a part of them is refused with the missing ones', () => {
     const b = loansDue();
     const { catchUps } = monthlyWorkStatus(b, M).questions;
-    expect(catchUps.find((q) => q.ruleId === 'P')).toMatchObject({ answerTogether: ['P', 'R'], amountAll: 98_182 - 100_000 });
+    expect(catchUps.find((q) => q.ruleId === 'P')).toMatchObject({ answerTogether: ['R', 'P'], amountAll: 98_182 - 100_000 });
     expect(catchUps.find((q) => q.ruleId === 'Q')).not.toHaveProperty('answerTogether');
     const before = structuredClone(b);
     expect(() => answerCatchUp(b, { ruleId: 'P', choice: 'all' }, M)).toThrow(/missing: "R" \(Instalment\)/);
@@ -366,7 +367,7 @@ describe('catch-ups on one loan', () => {
     expect(b).toEqual(before);
     // A loan with one question is answered by its rule alone.
     answerCatchUp(b, { ruleId: 'Q', choice: 'all' }, M);
-    expect(waiting(b)).toEqual(['P', 'R']);
+    expect(waiting(b)).toEqual(['R', 'P']);
   });
 
   it('post in one calculation, given all at once or one by one in the call', () => {
@@ -428,6 +429,73 @@ describe('catch-ups on one loan', () => {
     // Off: nothing is asked and nothing posts.
     const off = structuredClone({ ...b, automationEnabled: false });
     expect(monthlyWorkStatus(off, later).questionsWaiting).toBe(false);
+  });
+});
+
+describe('assertWaitingLoansKept (a write on a loan whose question waits)', () => {
+  /** Late 500 is eight months behind and Steady 3000 up to date on "loan"; "other" has an up-to-date expense. */
+  function held(late = true): ExportPayload {
+    const b = fullFixture();
+    const row = { type: 'fixed' as const, destinationKind: 'debt' as const };
+    const loan = { type: 'consumer' as const, balance: 100_000, rate: 12, minPayment: 2000 };
+    b.debts = [...(b.debts ?? []), { id: 'loan', name: 'Loan', ...loan }, { id: 'other', name: 'Other', ...loan }];
+    b.savingsAllocations = [{ id: 'row', percent: 0, mode: 'amount', amount: 700, destinationKind: 'debt', debtId: 'loan' }];
+    b.fixedExpenses = [...b.fixedExpenses,
+      { id: 'late', name: 'Late', amount: 500, debtId: 'loan', ...row, lastPostedMonth: late ? addMonthsKey(M, -8) : M },
+      { id: 'steady', name: 'Steady', amount: 3000, debtId: 'loan', ...row, lastPostedMonth: late ? addMonthsKey(M, -1) : M },
+      { id: 'plan', name: 'Plan', amount: 600, allocationId: 'row', debtId: 'loan', ...row, lastPostedMonth: M },
+      { id: 'away', name: 'Away', amount: 400, debtId: 'other', ...row, lastPostedMonth: M }];
+    runMonthlyWork(b, M);
+    return b;
+  }
+  const write = (b: ExportPayload, build: (blob: ExportPayload) => unknown) => () => {
+    const before = structuredClone(b);
+    build(b);
+    assertWaitingLoansKept(before, b, M);
+  };
+  const refusal = /the debt "Loan" waits for an answer to the catch-up of "late" \(Late\).*monthly_work action answer_catch_up/;
+
+  const WRITES: [string, (b: ExportPayload) => unknown][] = [
+    ['pause a held expense', (b) => updateFixedExpense(b, { id: 'steady', automationPaused: true }, M)],
+    ['pause the late one', (b) => updateFixedExpense(b, { id: 'late', automationPaused: true }, M)],
+    ['delete an expense', (b) => deleteFixedExpense(b, { id: 'steady' })],
+    ['move an expense away', (b) => updateFixedExpense(b, { id: 'steady', debtId: 'other' }, M)],
+    ['change an amount', (b) => updateFixedExpense(b, { id: 'steady', amount: 6000 }, M)],
+    ['sync the plan amounts', (b) => syncPlanAmounts(b, { monthKey: M, planIncome: 50_000, viewIncome: 50_000 })],
+    ['delete the plan row of an expense', (b) => deleteSavingsAllocation(b, { id: 'row' })],
+    ['correct the balance', (b) => upsertDebt(b, { create: false, id: 'loan', balance: 90_000 })],
+    ['change the rate', (b) => upsertDebt(b, { create: false, id: 'loan', rate: 6 })],
+    ['change the payment', (b) => upsertDebt(b, { create: false, id: 'loan', minPayment: 0 })],
+    ['set an interest-free period', (b) => upsertDebt(b, { create: false, id: 'loan', interestFreeUntil: M })],
+    ['delete the debt', (b) => deleteDebt(b, { id: 'loan' })],
+  ];
+  it.each(WRITES)('refuses to %s, and allows it when nothing waits', (_name, build) => {
+    expect(write(held(), build)).toThrow(refusal);
+    expect(write(held(false), build)).not.toThrow();
+    // With the automation off nothing is asked.
+    expect(write({ ...held(), automationEnabled: false }, build)).not.toThrow();
+  });
+
+  it('allows a name, a new expense, another loan and the answer itself', () => {
+    expect(write(held(), (b) => updateFixedExpense(b, { id: 'steady', name: 'Bank' }, M))).not.toThrow();
+    expect(write(held(), (b) => upsertDebt(b, { create: false, id: 'loan', name: 'Bank' }))).not.toThrow();
+    expect(write(held(), (b) => addFixedExpense(b, { id: 'new', name: 'New', amount: 100, type: 'fixed', destinationKind: 'debt', debtId: 'loan' }, M))).not.toThrow();
+    expect(write(held(), (b) => updateFixedExpense(b, { id: 'away', amount: 900 }, M))).not.toThrow();
+    expect(write(held(), (b) => upsertDebt(b, { create: false, id: 'other', balance: 1 }))).not.toThrow();
+  });
+
+  it('a co-owner change counts on the mortgage only for a payment of my share', () => {
+    const mortgage = (scope?: 'myShare') => {
+      const b = fullFixture();
+      b.assets.coOwners = [{ id: 'co', name: 'Co', ownershipPct: 50 }];
+      b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1'
+        ? { ...e, destinationKind: 'mortgage' as const, mortgagePaymentScope: scope, lastPostedMonth: addMonthsKey(M, -3) } : e));
+      runMonthlyWork(b, M);
+      return b;
+    };
+    const change = (b: ExportPayload) => { b.assets = { ...b.assets, coOwners: [{ id: 'co', name: 'Co', ownershipPct: 30 }] }; };
+    expect(write(mortgage('myShare'), change)).toThrow(/the mortgage waits for an answer/);
+    expect(write(mortgage(), change)).not.toThrow();
   });
 });
 

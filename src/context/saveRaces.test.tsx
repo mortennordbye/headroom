@@ -1018,4 +1018,32 @@ describe('catch-up questions on one loan', () => {
     await settle();
     expect(owed()).toBe(Math.round([1, 2, 3].reduce((bal) => bal * 1.01 - 2500, 50_000)));
   });
+
+  it('a question that goes away after the others were answered leaves one to answer, not a loop', async () => {
+    const blob = loanBlob();
+    const third = { ...blob.fixedExpenses[1], id: 'C', name: 'C', amount: 300 };
+    await open({ ...blob, fixedExpenses: [...blob.fixedExpenses, third] });
+    act(() => latest!.confirmCatchup('A'));
+    act(() => latest!.confirmCatchup('B'));
+    await settle();
+    expect(questions()).toEqual(['C']);
+    act(() => latest!.setFixedExpenses(latest!.fixedExpenses.filter((e) => e.id !== 'C')));
+    await settle();
+    expect(questions()).toHaveLength(1);
+    act(() => latest!.confirmCatchup(questions()[0]));
+    await settle();
+    expect(questions()).toEqual([]);
+    expect(owed()).toBe(CAUGHT_UP);
+  });
+
+  it('are asked in a tab left open into a new month, before anything can be edited', async () => {
+    const soon = loanBlob();
+    await open({ ...soon, fixedExpenses: soon.fixedExpenses.map((e, i) => ({ ...e, lastPostedMonth: i ? back(0) : back(1) })) });
+    expect(questions()).toEqual([]);
+    const now = new Date();
+    vi.setSystemTime(new Date(now.getFullYear(), now.getMonth() + 2, 2));
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await settle();
+    expect(questions()).toEqual(['A', 'B']);
+  });
 });
