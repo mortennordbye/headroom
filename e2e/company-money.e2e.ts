@@ -3,6 +3,9 @@ import { test, expect, getBlob, putBlob, seedBlob } from './fixtures';
 // The company model's money views (Avansert): the guess guide's Edit links,
 // the money flow with owners, and the pay block's shareable view.
 
+/** The model's year: the money on 1 January is for this one. */
+const YEAR = new Date().getFullYear();
+
 /** The seeded blob in Avansert, with a made-up company model patch. */
 async function advanced(request: Parameters<typeof putBlob>[0], patch: Record<string, unknown> = {}) {
   const blob = seedBlob();
@@ -221,14 +224,17 @@ test('the monthly balance stores its fields, opens a month with the keyboard and
   await page.goto('/employer-cost');
   await page.getByText('Penger på konto, måned for måned', { exact: true }).last().click();
   const block = page.getByTestId('company-cash');
-  await expect(block).toContainText('Skriv inn pengene på konto 1. januar.');
-  await block.getByLabel('Penger på konto 1. januar').fill('2000000');
-  await block.getByLabel('Penger på konto 1. januar').blur();
-  await expect(block).not.toContainText('Skriv inn pengene på konto 1. januar.');
+  await expect(block).toContainText(`Skriv inn pengene på konto 1. januar ${YEAR}.`);
+  await expect(block).not.toContainText('Fristen gjelder også');
+  await block.getByLabel(`Penger på konto 1. januar ${YEAR}`).fill('2000000');
+  await block.getByLabel(`Penger på konto 1. januar ${YEAR}`).blur();
+  await expect(block).not.toContainText('Skriv inn pengene på konto');
   await block.getByLabel('Kundene betaler etter').fill('45');
   await block.getByLabel('Kundene betaler etter').blur();
+  await expect(block).toContainText('Fristen gjelder også fakturaene fra i fjor.');
+  await expect(block.getByRole('img', { name: /^Saldo ved månedens slutt, stolpediagram\. Laveste saldo er .+ i \p{L}+\.$/u })).toBeVisible();
   await block.getByLabel('Bonus betales i').selectOption('April');
-  await expect.poll(stored).toEqual({ opening: 2_000_000, payDays: 45, bonusMonth: 4 });
+  await expect.poll(stored).toEqual({ opening: 2_000_000, openingYear: YEAR, payDays: 45, bonusMonth: 4 });
 
   const months = page.getByTestId('cash-months');
   await expect(months.getByRole('button')).toHaveCount(12);
@@ -244,4 +250,29 @@ test('the monthly balance stores its fields, opens a month with the keyboard and
   await expect(block.getByLabel('Kundene betaler etter')).toHaveValue('45');
   await block.getByRole('button', { name: 'Endre i blokk 14' }).click();
   await expect(page.locator('#company-block-whatIf summary')).toBeFocused();
+});
+
+test('after New Year last year\'s money on 1 January is shown, not used', async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date('2027-01-02T10:00:00'));
+  const groups = [{ id: 'a', name: 'Konsulenter', kind: 'delivery', count: 10, avgGross: 800_000, billablePct: 80, hourlyRate: 1400, realizationPct: 95 }];
+  await advanced(request, { groups, selfGroupId: 'a', cash: { opening: 6_000_000, openingYear: 2026, payDays: 0 } });
+  const stored = async () => ((await getBlob(request)).blob.companyModel as Record<string, unknown>).cash;
+  await page.goto('/employer-cost');
+  await page.getByText('Penger på konto, måned for måned', { exact: true }).last().click();
+  const block = page.getByTestId('company-cash');
+  const opening = block.getByLabel('Penger på konto 1. januar 2027');
+  await expect(opening).toHaveValue('');
+  await expect(block).toContainText(/6\s000\s000\skr gjaldt 1\. januar 2026\. Skriv inn pengene på konto 1\. januar 2027\. Uten dem starter kontoen på 0 kr\./);
+  // Paid at once: the month with few invoices is July itself.
+  await expect(page.getByTestId('cash-months').getByRole('button', { name: /^juli/i })).toContainText('lite inn i ferien');
+  // Leaving the field empty keeps the old amount.
+  await opening.fill('1');
+  await opening.fill('');
+  await opening.blur();
+  await expect(block).toContainText('gjaldt 1. januar 2026');
+  // The same amount again is this year's.
+  await opening.fill('6000000');
+  await opening.blur();
+  await expect(block).not.toContainText('gjaldt 1. januar');
+  await expect.poll(stored).toEqual({ opening: 6_000_000, openingYear: 2027, payDays: 0 });
 });

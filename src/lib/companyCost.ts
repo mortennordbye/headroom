@@ -49,7 +49,7 @@
 import { calcEmployerCost, calcFairGross, type EmployerCostConfig, type BillingRateConfig } from './employerCost';
 import { weekdaysInYear, weekdayHolidays, corporateTaxPct } from './norwegianCalendar';
 import { hoursKept, sanitizeClientLoss, type CompanyClientLoss } from './companyClientLoss';
-import { sanitizeCashFields, type CompanyCashFields } from './companyCashFields';
+import { sanitizeCashFields, type StoredCashFields } from './companyCashFields';
 import { coerceNumber } from './sanitizePayload';
 import { sanitizeQuick, type CompanyQuick } from './companySetup';
 import { sanitizeAccounts, type CompanyAccounts } from './companyAccounts';
@@ -141,7 +141,7 @@ export interface CompanyModel {
   /** "Mister største kunde" (a scenario): beside the levers, never written into the groups. Missing: never chosen. */
   clientLoss?: CompanyClientLoss;
   /** "Penger på konto" (companyCash.ts): only the fields the user has set. It does not move the year's results. */
-  cash?: Partial<CompanyCashFields>;
+  cash?: StoredCashFields;
 }
 
 export interface CompanyResale {

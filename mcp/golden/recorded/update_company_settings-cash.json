@@ -21,7 +21,8 @@
           "opening": 1500000,
           "payDays": 45,
           "bufferMonths": 2,
-          "dividendMonth": 6
+          "dividendMonth": 6,
+          "openingYear": 2026
         }
       }
     ],
@@ -176,7 +177,8 @@
           "opening": 1500000,
           "payDays": 45,
           "bufferMonths": 2,
-          "dividendMonth": 6
+          "dividendMonth": 6,
+          "openingYear": 2026
         }
       }
     }

@@ -19,6 +19,10 @@ export interface CompanyCashFields {
 
 export const CASH_DEFAULTS: CompanyCashFields = { opening: 0, payDays: 30, bufferMonths: 1, holidayMonth: 6, bonusMonth: 3, dividendMonth: 5 };
 
+/** What is stored: only the fields the user has set. The money in the bank has the year whose 1 January it is for. */
+export type StoredCashFields = Partial<CompanyCashFields> & { openingYear?: number };
+export const OPENING_YEAR_RANGE = { min: 2000, max: 2100 };
+
 /** Lowest and highest value of each field; `whole` ones are rounded. */
 export const CASH_RANGES: Record<keyof CompanyCashFields, { min: number; max: number; whole?: true }> = {
   opening: { min: -1e12, max: 1e12 },
@@ -36,13 +40,19 @@ export function clampCashField(key: keyof CompanyCashFields, v: number): number 
   return whole ? Math.round(n) : n;
 }
 
-/** The stored fields in range; one that cannot be read is dropped and gets its default. Null when none is left. */
-export function sanitizeCashFields(v: unknown): Partial<CompanyCashFields> | null {
+/**
+ * The stored fields in range; one that cannot be read is dropped and gets its default.
+ * The amount on 1 January needs its year, and the year its amount. Null when none is left.
+ */
+export function sanitizeCashFields(v: unknown): StoredCashFields | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  const out: Partial<CompanyCashFields> = {};
+  const out: StoredCashFields = {};
   for (const k of CASH_KEYS) {
     const n = coerceNumber((v as Record<string, unknown>)[k]);
     if (n !== undefined) out[k] = clampCashField(k, n);
   }
+  const year = Math.round(coerceNumber((v as Record<string, unknown>).openingYear) ?? NaN);
+  if (out.opening !== undefined && year >= OPENING_YEAR_RANGE.min && year <= OPENING_YEAR_RANGE.max) out.openingYear = year;
+  else delete out.opening;
   return Object.keys(out).length ? out : null;
 }

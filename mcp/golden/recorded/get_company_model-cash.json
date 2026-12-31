@@ -34,7 +34,8 @@
       "bufferMonths": 1,
       "holidayMonth": 6,
       "bonusMonth": 3,
-      "dividendMonth": 5
+      "dividendMonth": 5,
+      "openingYear": 2026
     },
     "defaultFields": [
       "bufferMonths",

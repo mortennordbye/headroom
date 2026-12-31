@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cashDueDates, companyCash, type CashMonth } from './companyCash';
+import { cashDueDates, companyCash, openingOfOtherYear, type CashMonth } from './companyCash';
 import { sanitizeCashFields } from './companyCashFields';
 import {
   calcCompany, personCostParts, sanitizeCompanyModel, whatIfOf, DEFAULT_COMPANY_MODEL, NEUTRAL_LEVERS,
@@ -25,7 +25,7 @@ const example = (patch: Partial<CompanyModel> = {}, senior: Partial<CompanyGroup
   ],
   costs: DEFAULT_COMPANY_MODEL.costs.map((c) => (c.id === 'office' ? { ...c, amount: 2_900_000 } : c.id === 'services' ? { ...c, amount: 1_300_000 } : c)),
   payoutPct: 50,
-  cash: { opening: 6_000_000 },
+  cash: { opening: 6_000_000, openingYear: 2027 },
   ...patch,
 });
 const LOSS = { clientLoss: { active: true, sharePct: 20, months: 4, fromMonth: 3 } };
@@ -90,12 +90,23 @@ describe('companyCash: the payment follows the due date and the fields', () => {
   });
   it('the money on 1 January moves every balance, and nothing else', () => {
     const a = companyCash(example(), ctx);
-    const b = companyCash(example({ cash: { opening: 7_000_000 } }), ctx);
+    const b = companyCash(example({ cash: { opening: 7_000_000, openingYear: 2027 } }), ctx);
     expect(b.months.map((x, i) => x.balance - a.months[i].balance)).toEqual(Array(12).fill(1_000_000));
     expect(b.change).toBe(a.change);
   });
+  it('the money on 1 January counts only in its own year', () => {
+    const old = example({ cash: { opening: 6_000_000, openingYear: 2026, payDays: 45 } });
+    const empty = example({ cash: { payDays: 45 } });
+    expect(companyCash(old, ctx)).toEqual(companyCash(empty, ctx));
+    expect(companyCash(old, { ...ctx, year: 2026 }).opening).toBe(6_000_000);
+    // The old amount is kept, and the other fields still count.
+    expect(old.cash).toEqual({ opening: 6_000_000, openingYear: 2026, payDays: 45 });
+    expect(openingOfOtherYear(old, 2027)).toEqual({ opening: 6_000_000, year: 2026 });
+    expect(openingOfOtherYear(old, 2026)).toBeNull();
+    expect(openingOfOtherYear(empty, 2027)).toBeNull();
+  });
   it('a longer payment time moves money between months, and the year is the same', () => {
-    const at = (payDays: number) => companyCash(example({ cash: { opening: 6_000_000, payDays } }), ctx);
+    const at = (payDays: number) => companyCash(example({ cash: { opening: 6_000_000, openingYear: 2027, payDays } }), ctx);
     const [d0, d30, d45, d60, d365] = [0, 30, 45, 60, 365].map(at);
     for (const c of [d0, d45, d60, d365]) expect(c.change).toBe(d30.change);
     expect(d0.owedMost.amount).toBe(0);
@@ -132,7 +143,7 @@ describe('companyCash: a split of calcCompany\'s year', () => {
     ...(p(0.5) ? { leave: { count: u(0, 3), fullPay: p(0.7) } } : {}),
     ...(p(0.5) ? { resale: { cost: u(0, 1e7), markupPct: u(0, 30) } } : {}),
     depreciation: p(0.5) ? u(0, 1e6) : 0, financeNet: p(0.5) ? u(0, 1e6) : 0, payoutPct: u(0, 100),
-    cash: { opening: u(-1e6, 1e7), payDays: u(0, 120), bufferMonths: u(0, 4), holidayMonth: u(1, 12), bonusMonth: u(1, 12), dividendMonth: u(1, 12) },
+    cash: { opening: u(-1e6, 1e7), openingYear: 2027, payDays: u(0, 120), bufferMonths: u(0, 4), holidayMonth: u(1, 12), bonusMonth: u(1, 12), dividendMonth: u(1, 12) },
   });
   const contextOf = (): CompanyContext => ({ ...ctx, year: p(0.5) ? 2026 : 2030, costConfig: { ...ctx.costConfig, feriepengesatsPct: u(8, 14), payrollTaxPct: p(0.2) ? 0 : u(0, 14.1) }, holidayPayInSalary: p(0.8) });
 
@@ -193,6 +204,9 @@ describe('companyCash: the edges', () => {
   it('the fields are repaired: out of range is moved in, unreadable gets the default', () => {
     expect(sanitizeCashFields({ opening: 'x', payDays: -5, bufferMonths: 99, holidayMonth: 13, bonusMonth: NaN, dividendMonth: 5.4, other: 1 }))
       .toEqual({ payDays: 0, bufferMonths: 24, holidayMonth: 12, dividendMonth: 5 });
+    // The amount and its year go together: one without the other says nothing.
+    expect(sanitizeCashFields({ opening: 5, openingYear: 2026.4 })).toEqual({ opening: 5, openingYear: 2026 });
+    for (const bad of [{ opening: 5 }, { openingYear: 2026 }, { opening: 5, openingYear: 'x' }, { opening: 5, openingYear: 12 }]) expect(sanitizeCashFields(bad)).toBeNull();
     for (const bad of [null, 'x', [], {}, { opening: null }]) expect(sanitizeCashFields(bad)).toBeNull();
     expect('cash' in sanitizeCompanyModel({ cash: { payDays: 'soon' } })).toBe(false);
   });

@@ -134,6 +134,7 @@ export function UtilizationCurveChart({
 }) {
   const { t, lang, formatCurrencyShort } = useFinance();
   const c = t.companyModel;
+  const { amount, nf } = useCompanyFormat();
   const reduced = useReducedMotion();
   const locale = intlLocale(lang);
   const values = points.flatMap((p) => [p.ebit, p.baselineEbit]);
@@ -156,7 +157,7 @@ export function UtilizationCurveChart({
   ] as const).flatMap((l) => (l.x != null && inRange(l.x) ? [{ ...l, x: l.x }] : []));
 
   return (
-    <div style={{ height: 280 }}>
+    <div role="img" aria-label={c.curveAria.replace('{ebit}', amount(nowEbit)).replace('{pct}', nf(nowUtil))} style={{ height: 280 }}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={points} margin={{ top: 22, right: 12, left: 4, bottom: 4 }}>
           <defs>
@@ -216,7 +217,10 @@ export function CashBalanceChart({ cash, baseline }: { cash: CompanyCashYear; ba
   const small = Math.max(...values.map(Math.abs)) < 500_000;
 
   return (
-    <div style={{ height: narrow ? 220 : 240 }}>
+    <div
+      role="img" style={{ height: narrow ? 220 : 240 }}
+      aria-label={c.cash.chartAria.replace('{balance}', amount(cash.lowest.balance)).replace('{month}', month(cash.lowest.month))}
+    >
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 16, right: 8, left: 4, bottom: 4 }}>
           <CartesianGrid {...GRID_PROPS} vertical={false} />

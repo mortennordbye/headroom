@@ -143,7 +143,7 @@ import {
   type CompanyLevers,
   type CompanyOwner,
 } from '../src/lib/companyCost';
-import type { CompanyCashFields } from '../src/lib/companyCashFields';
+import type { StoredCashFields } from '../src/lib/companyCashFields';
 import type { CompanyClientLoss } from '../src/lib/companyClientLoss';
 import { chooseScenario, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import {
@@ -3191,8 +3191,8 @@ export interface CompanySettingsFields {
   scenario?: CompanyScenarioKey;
   /** The fields of the scenario "clientLoss"; null removes them and turns it off. */
   clientLoss?: Partial<Omit<CompanyClientLoss, 'active'>> | null;
-  /** "Penger på konto": only given fields change; null puts all of them back to the default. */
-  cash?: Partial<CompanyCashFields> | null;
+  /** "Penger på konto": only given fields change; null puts one field, or all of them, back to the default. An opening without a year is for the model's year. */
+  cash?: { [K in keyof StoredCashFields]: K extends 'openingYear' ? number : number | null } | null;
   /** Target margin on you for the fair salary, % (0-60); null = the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** Your own billable share and list rate where they differ from your group; null = use the group's. */
@@ -3243,6 +3243,15 @@ function withScenario(m: CompanyModel, scenario: CompanyScenarioKey | undefined,
   return { ...next, clientLoss: { ...next.clientLoss, ...given } };
 }
 
+/** The stored cash fields after a write. The money in the bank and its year go together. */
+function withCashFields(stored: StoredCashFields | undefined, given: NonNullable<CompanySettingsFields['cash']>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...stored, ...definedOnly(given) };
+  if (given.opening != null) next.openingYear = given.openingYear ?? taxYearNow();
+  if (given.openingYear !== undefined && next.opening == null) throw new Error('openingYear needs opening: the money in the bank on 1 January of that year');
+  // null = back to the default: the field is not stored.
+  return Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null));
+}
+
 /** Change the model's settings. Only given fields change; levers are clamped to their slider range. */
 export function updateCompanySettings(blob: ExportPayload, args: CompanySettingsFields): FieldChange[] {
   const {
@@ -3274,7 +3283,7 @@ export function updateCompanySettings(blob: ExportPayload, args: CompanySettings
       market: market === null ? undefined : market ?? m.market,
       leave: leave === null ? undefined : leave === undefined ? m.leave : { count: 0, fullPay: true, ...m.leave, ...definedOnly(leave) },
       resale: resale === null ? undefined : resale === undefined ? m.resale : { cost: 0, markupPct: DEFAULT_RESALE_MARKUP_PCT, ...m.resale, ...definedOnly(resale) },
-      cash: cash === null ? undefined : { ...m.cash, ...definedOnly(cash) },
+      cash: cash ? withCashFields(m.cash, cash) : cash === null ? undefined : m.cash,
       depreciation: depreciation === null ? undefined : depreciation ?? m.depreciation,
       financeNet: financeNet === null ? undefined : financeNet ?? m.financeNet,
       payoutPct: payoutPct === null ? undefined : payoutPct ?? m.payoutPct,

@@ -51,8 +51,17 @@ const fin = (v: number) => (Number.isFinite(v) ? v : 0);
 const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((s, x) => s + f(x), 0);
 const MONTHS = Array.from({ length: 12 }, (_, m) => m);
 
-/** The fields with their defaults. */
-export const cashFieldsOf = (model: CompanyModel): CompanyCashFields => ({ ...CASH_DEFAULTS, ...model.cash });
+/** The money in the bank that was entered for the 1 January of another year; null when there is none. It is not used. */
+export function openingOfOtherYear(model: CompanyModel, year: number): { opening: number; year: number } | null {
+  const { opening, openingYear } = model.cash ?? {};
+  return opening !== undefined && openingYear !== undefined && openingYear !== year ? { opening, year: openingYear } : null;
+}
+
+/** The fields for the model's year, with their defaults: money entered for another 1 January counts as not set. */
+export function cashFieldsOf(model: CompanyModel, year: number): CompanyCashFields {
+  const { openingYear, ...stored } = model.cash ?? {};
+  return { ...CASH_DEFAULTS, ...stored, opening: openingYear === year ? stored.opening ?? CASH_DEFAULTS.opening : CASH_DEFAULTS.opening };
+}
 
 export interface CashDueDates {
   /** ISO dates. VAT: the terms from November-December the year before to September-October. */
@@ -193,7 +202,7 @@ const IN: (keyof CashParts)[] = ['received', 'leaveRefund'];
  * year with `before` (default: the baseline).
  */
 export function companyCash(model: CompanyModel, ctx: CompanyContext, whatIf: CompanyWhatIf = whatIfOf(model), before: CompanyWhatIf = NEUTRAL_LEVERS): CompanyCashYear {
-  const f = cashFieldsOf(model);
+  const f = cashFieldsOf(model, ctx.year);
   const result = calcCompany(model, ctx, whatIf);
   const now = yearParts(model, ctx, result, whatIf);
   const last = yearParts(model, ctx, calcCompany(model, ctx, before), before);

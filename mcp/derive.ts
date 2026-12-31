@@ -130,7 +130,7 @@ import {
   type CompanyLevers,
   type CompanyModel,
 } from '../src/lib/companyCost';
-import { cashDueDates, cashFieldsOf, companyCash, VAT_COST_SHARE_PCT } from '../src/lib/companyCash';
+import { cashDueDates, cashFieldsOf, companyCash, openingOfOtherYear, VAT_COST_SHARE_PCT } from '../src/lib/companyCash';
 import { CASH_KEYS } from '../src/lib/companyCashFields';
 import { DEFAULT_CLIENT_LOSS } from '../src/lib/companyClientLoss';
 import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/companyScenarios';
@@ -2104,12 +2104,16 @@ export function companyCashSummary(blob: ExportPayload, monthKey = osloMonthKey(
   const ctx = companyContext(blob, monthKey);
   const { opening, months, monthlyCosts, goal, missing, ...cash } = companyCash(model, ctx);
   const baseline = companyCash(model, ctx, NEUTRAL_LEVERS);
+  const other = openingOfOtherYear(model, ctx.year);
+  const openingYear = other ? undefined : model.cash?.openingYear;
   return {
     year: ctx.year,
     scenario: activeScenario(model),
-    fields: cashFieldsOf(model),
+    fields: { ...cashFieldsOf(model, ctx.year), ...(openingYear !== undefined ? { openingYear } : {}) },
     // The fields nobody has set: they are at the default.
-    defaultFields: CASH_KEYS.filter((k) => model.cash?.[k] === undefined),
+    defaultFields: CASH_KEYS.filter((k) => model.cash?.[k] === undefined || (k === 'opening' && other !== null)),
+    // Money entered for another 1 January: kept, not used.
+    ...(other ? { openingOtherYear: { ...other, note: `The stored opening is for 1 January ${other.year}, so it is not used and the account starts at 0. Ask the user for the money in the bank on 1 January ${ctx.year}, and set cash.opening.` } } : {}),
     opening,
     ...cash,
     monthlyCosts: Math.round(monthlyCosts),

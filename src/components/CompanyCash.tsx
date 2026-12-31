@@ -1,8 +1,8 @@
 import { Fragment, useId, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { onCommission, type CompanyModel, type CompanyResult } from '../lib/companyCost';
-import { cashDueDates, cashFieldsOf, type CashMonth, type CompanyCashYear } from '../lib/companyCash';
-import { clampCashField, type CompanyCashFields } from '../lib/companyCashFields';
+import { cashDueDates, cashFieldsOf, openingOfOtherYear, type CashMonth, type CompanyCashYear } from '../lib/companyCash';
+import { CASH_DEFAULTS, clampCashField, type CompanyCashFields } from '../lib/companyCashFields';
 import { Gives, GivesNum } from './CompanyBlocks';
 import { CashBalanceChart } from './CompanyModelCharts';
 import { MonthField } from './CompanyMonthField';
@@ -32,14 +32,18 @@ export function CompanyCash({ model, setModel, cash, baseline, year, result }: {
   const c = t.companyModel.cash;
   const { locale, nf, kr, short, amount, month, signed } = useCompanyFormat();
   const uid = useId();
-  const fields = cashFieldsOf(model);
+  const fields = cashFieldsOf(model, year);
+  const oldOpening = openingOfOtherYear(model, year);
+  const opening = oldOpening ? null : model.cash?.opening ?? null;
   const due = useMemo(() => cashDueDates(year), [year]);
   // The lowest month is open until the user opens or folds one.
   const [picked, setPicked] = useState<number | null | undefined>(undefined);
   const open = picked === undefined ? cash.lowest.month : picked;
 
-  const set = (key: keyof CompanyCashFields) => (v: number) => setModel((m) => ({ ...m, cash: { ...m.cash, [key]: clampCashField(key, v) } }));
-  const clearOpening = () => setModel((m) => { const { opening: _opening, ...rest } = m.cash ?? {}; return { ...m, cash: rest }; });
+  const set = (key: Exclude<keyof CompanyCashFields, 'opening'>) => (v: number) => setModel((m) => ({ ...m, cash: { ...m.cash, [key]: clampCashField(key, v) } }));
+  // The amount is stored with the year whose 1 January it is for.
+  const setOpening = (v: number) => setModel((m) => ({ ...m, cash: { ...m.cash, opening: clampCashField('opening', v), openingYear: year } }));
+  const clearOpening = () => setModel((m) => { const { opening: _opening, openingYear: _year, ...rest } = m.cash ?? {}; return { ...m, cash: rest }; });
 
   const plain = (v: number) => `${v < 0 ? '−' : ''}${nf(Math.abs(v))}`;
   const list = (names: string[]) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
@@ -66,7 +70,7 @@ export function CompanyCash({ model, setModel, cash, baseline, year, result }: {
     m.bonus > 0 && c.ev.bonus,
     m.tax > 0 && c.ev.tax,
     m.dividend > 0 && c.ev.dividend,
-    m.month === afterJuly && c.ev.low,
+    m.month === afterJuly && (lag === 0 ? c.ev.lowInJuly : c.ev.low),
   ].filter(Boolean).join(' · ');
 
   /** "mai og juni · frist 31. august": the two months before the term's date. */
@@ -98,14 +102,22 @@ export function CompanyCash({ model, setModel, cash, baseline, year, result }: {
       <p className="mb-4 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.intro}</p>
       <CompanyScenarioStrip model={model} />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <NumberRow label={c.opening} suffix="kr" value={model.cash?.opening ?? null} placeholder="0" onCommit={set('opening')} onBlank={clearOpening} />
-        <NumberRow label={c.payDays} suffix={c.unitDays} value={fields.payDays} onCommit={set('payDays')} />
+        <NumberRow label={c.opening.replace('{year}', String(year))} suffix="kr" value={opening} placeholder="0" onCommit={setOpening} onBlank={clearOpening} />
+        <div>
+          <NumberRow label={c.payDays} suffix={c.unitDays} value={fields.payDays} onCommit={set('payDays')} />
+          {fields.payDays !== CASH_DEFAULTS.payDays && <p className="mt-2 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.payDaysNote}</p>}
+        </div>
         <NumberRow label={c.buffer} suffix={c.unitBuffer} value={fields.bufferMonths} onCommit={set('bufferMonths')} />
         <MonthField label={c.holidayMonth} value={fields.holidayMonth} onChange={set('holidayMonth')} />
         <MonthField label={c.bonusMonth} value={fields.bonusMonth} onChange={set('bonusMonth')} />
         <MonthField label={c.dividendMonth} value={fields.dividendMonth} onChange={set('dividendMonth')} />
       </div>
-      {model.cash?.opening == null && <p className="mt-3 text-[11.5px]" style={{ color: 'var(--brass)' }}>{c.noOpening}</p>}
+      {opening == null && (
+        <p className="mt-3 text-[11.5px]" style={{ color: 'var(--brass)' }}>
+          {oldOpening && `${c.oldOpening.replace('{amount}', kr(oldOpening.opening)).replace('{year}', String(oldOpening.year))} `}
+          {c.noOpening.replace('{year}', String(year))}
+        </p>
+      )}
       <p className="mt-3 mb-5 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.estimates}</p>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
