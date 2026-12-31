@@ -357,6 +357,10 @@ describe('sanitizePayload: the own-use fields of a second home', () => {
     expect(run({ homeUse: 'own', letTerm: 'short', letScope: 'whole', letMonths: '2,5', ownSharePct: 0, wealthTaxFromBalances: false }))
       .toEqual({ id: 'sh1', homeUse: 'own', letTerm: 'short', letScope: 'whole', letMonths: 2.5, ownSharePct: 0, wealthTaxFromBalances: false });
   });
+  it('repairs the loan type and the own use of the same scenario', () => {
+    expect(run({ loanType: 'serial', homeUse: 'own', letMonths: 13 })).toEqual({ id: 'sh1', loanType: 'serial', homeUse: 'own' });
+    expect(run({ loanType: 'x', homeUse: 'x', letMonths: 3 })).toEqual({ id: 'sh1', letMonths: 3 });
+  });
   it('drops what the server would refuse, so the default applies and not a 0', () => {
     expect(run({ homeUse: 'x', letTerm: null, letScope: 1, ownSharePct: 'abc', letMonths: 13, livedMonths: -1, holidayYears: 9, wealthTaxFromBalances: 'yes' }))
       .toEqual({ id: 'sh1' });

@@ -637,6 +637,7 @@ export const CASES: GoldenCase[] = [
   c('update_second_home_scenario', 'update_second_home_scenario', { id: 'sh1', monthlyRent: 16000, committed: false }),
   c('update_second_home_scenario-serial', 'update_second_home_scenario', { id: 'sh1', loanType: 'serial' }),
   c('update_second_home_scenario-own-use', 'update_second_home_scenario', { id: 'sh1', homeUse: 'holiday', letMonths: 3, holidayYears: 6, wealthTaxFromBalances: true }),
+  c('update_second_home_scenario-serial-own-use', 'update_second_home_scenario', { id: 'sh1', loanType: 'serial', homeUse: 'own', letScope: 'whole', letTerm: 'short', letMonths: 3, livedMonths: 20 }),
   c('update_second_home_scenario-over-range', 'update_second_home_scenario', { id: 'sh1', letMonths: 13 }),
   c('update_second_home_scenario-unknown', 'update_second_home_scenario', { id: 'nope', monthlyRent: 1 }),
   c('delete_second_home_scenario', 'delete_second_home_scenario', { id: 'sh1' }),

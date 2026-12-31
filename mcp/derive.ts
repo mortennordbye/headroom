@@ -1641,7 +1641,7 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     overridden: { income: o?.arslonn != null, debt: o?.gjeld != null, equity: o?.egenkapital != null },
   };
   const scenarios = blob.secondHomeScenarios ?? [];
-  const own = { gross, interest: annualMortgageInterest(blob) };
+  const own = { gross, interest: fullYearMortgageInterest(blob) };
   // As the panel: the household's own balances, in Norway only.
   const household = (blob.region ?? 'no') === 'no'
     ? secondHomeHousehold(blob.assets, totalNonMortgageDebt(blob), spouseWealth(blob), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions)) : null;

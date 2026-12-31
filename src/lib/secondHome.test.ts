@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   DEFAULT_SECOND_HOME_SCENARIO,
   capitalIncomeRatePct,
@@ -222,6 +222,32 @@ describe('calcScenarioTax', () => {
     expect(rent.taxableRent).toBe(0);
     expect(rent.interest).toBeGreaterThan(50_000);
     expect(rent.tax).toBeCloseTo(-rent.interest * 0.22);
+  });
+
+  it('uses the interest of a serial loan for the rent tax, the loss and its cap, and the same debt for wealth', () => {
+    // 3 000 000 over 25 years at 5.5 %: 10 000 of principal a month. The interest of year one is on
+    // 3 000 000, 2 990 000, ... 2 890 000, so 35 340 000 x 5.5 % / 12 = 161 975.
+    const s = scenario({ loanType: 'serial' });
+    const own = { gross: 450_000, interest: 80_000 };
+    const cf = calcRentalCashflow(s, 3_000_000, own);
+    expect(cf.annualInterest).toBeCloseTo(161_975);
+    expect(cf.annualPrincipal).toBeCloseTo(120_000);
+    // Rent 171 000 - costs 36 000 - interest = a loss of 26 975, 22 % of it is 5 934.50.
+    expect(cf.rentalIncomeTax).toBeCloseTo(-5_934.5);
+    // 171 000 - 36 000 running costs - 281 975 to the bank + 5 934.50.
+    expect(cf.afterTaxAnnualCashflow).toBeCloseTo(-141_040.5);
+    // Tax-free rent: only the interest counts, 22 % of 161 975 = 35 634.50, more than the
+    // 35 147.20 there is to save on 450 000 with 80 000 of interest (2026).
+    const free = { ...s, homeUse: 'own' as const };
+    expect(calcScenarioTax(free).rent.tax).toBeCloseTo(-35_634.5);
+    const cap = calcNorwegianTax(450_000, 0, 2026).inntektsskatt - 17_600;
+    expect(cap).toBeCloseTo(35_147.2);
+    vi.useFakeTimers({ now: new Date('2026-06-15') });
+    expect(calcScenarioTax(free, own).rent.tax).toBeCloseTo(-cap);
+    vi.useRealTimers();
+    // The debt on the day of the purchase is the same as with an annuity.
+    const h: Household = { primaryHomeValue: 0, homeValue: 0, spouseHomeShare: 0, shares: 0, funds: 0, otherAssets: 5_000_000, cash: 5_000_000, debt: 0 };
+    expect(calcScenarioTax(s, own, h).wealth.tax).toBeCloseTo(-1_005.85);
   });
 
   it('counts the rent only for the months it is let', () => {
