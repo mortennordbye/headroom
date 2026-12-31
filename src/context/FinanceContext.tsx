@@ -2291,10 +2291,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const pullIfNewer = useCallback(async (notify: boolean) => {
     const busy = () => !loaded.current || demoModeRef.current || !!inFlight.current || unanswered.current.length > 0 || hasUnsavedEdits();
     if (busy()) return;
+    // A request that never answers must not hold back a new month's work for good.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(),
+      SAVE_TIMEOUT_MS + ((lastSyncedRef.current?.length ?? 0) / 1_048_576) * SAVE_TIMEOUT_PER_MIB_MS);
     try {
-      const head = await fetch('/api/data', { method: 'HEAD' });
+      const head = await fetch('/api/data', { method: 'HEAD', signal: timeout.signal });
       if (!head.ok || Number(head.headers.get('X-Data-Rev') ?? 0) <= revRef.current) return;
-      const r = await fetch('/api/data');
+      const r = await fetch('/api/data', { signal: timeout.signal });
       if (!r.ok) return;
       const serverRev = Number(r.headers.get('X-Data-Rev') ?? 0);
       if (serverRev > revRef.current && !busy()) {
@@ -2311,7 +2315,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           setDataReloaded(true);
         }
       }
-    } catch { /* offline — ignore */ }
+    } catch { /* offline or no answer: ignore */ } finally { clearTimeout(timer); }
   }, [applyPayload, hasUnsavedEdits]);
 
   // The real month. A tab left open into a new month runs that month's work when

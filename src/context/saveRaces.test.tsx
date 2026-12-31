@@ -1078,6 +1078,18 @@ describe('catch-up questions on one loan', () => {
     expect(owed()).toBe(Math.round(100_000 * 1.01 - 1500));
   });
 
+  it('a new month still posts when the server never answered a check', async () => {
+    await nextMonth(() => {
+      fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        init!.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }));
+    });
+    expect(owed()).toBe(100_000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    await settle();
+    expect(owed()).toBe(Math.round(100_000 * 1.01 - 1500));
+  });
+
   it('a new month another client already posted is taken over, not posted again', async () => {
     await nextMonth(() => {
       const next = addMonthsKey(currentMonthKey(), 1);

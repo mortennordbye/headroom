@@ -14,10 +14,12 @@ interface ConfirmModalProps {
   onDismiss?: () => void | false;
   /** Start with the focus on the text, so a key the user is typing answers nothing. */
   focusText?: boolean;
+  /** Passed to ModalShell. */
+  holdsMonthWork?: boolean;
 }
 
 export default function ConfirmModal({
-  title, message, confirmLabel, cancelLabel, onConfirm, onCancel, danger = true, onDismiss = onCancel, focusText = false,
+  title, message, confirmLabel, cancelLabel, onConfirm, onCancel, danger = true, onDismiss = onCancel, focusText = false, holdsMonthWork,
 }: ConfirmModalProps) {
   const messageId = useId();
   const textRef = useRef<HTMLParagraphElement>(null);
@@ -25,6 +27,7 @@ export default function ConfirmModal({
     <ModalShell
       title={title}
       onClose={onDismiss}
+      holdsMonthWork={holdsMonthWork}
       initialFocus={focusText ? textRef : undefined}
       icon={danger ? <AlertTriangle size={18} className="text-[var(--negative)] shrink-0" /> : undefined}
       describedBy={messageId}

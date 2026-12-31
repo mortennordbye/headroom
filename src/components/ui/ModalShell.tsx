@@ -28,6 +28,8 @@ interface ModalShellProps {
   /** When true, a backdrop click is ignored so a mis-tap can't discard unsaved
    *  edits; Escape / X / the footer buttons still close. */
   preventBackdropClose?: boolean;
+  /** False when a new month's work may run under it: it holds no draft and shows live figures. */
+  holdsMonthWork?: boolean;
 }
 
 /**
@@ -38,7 +40,7 @@ interface ModalShellProps {
  */
 export function ModalShell({
   title, onClose, closeLabel, icon, panelClassName, describedBy, initialFocus, children, footer,
-  preventBackdropClose,
+  preventBackdropClose, holdsMonthWork = true,
 }: ModalShellProps) {
   const dialogRef = useFocusTrap<HTMLDivElement>(onClose, initialFocus);
   const titleId = useId();
@@ -49,7 +51,7 @@ export function ModalShell({
     onCloseRef.current = onClose;
   });
   useEffect(() => (openModalEntry ??= createModalHistory(window))(() => onCloseRef.current()), []);
-  useEffect(() => dialogOpened(), []);
+  useEffect(() => (holdsMonthWork ? dialogOpened() : undefined), [holdsMonthWork]);
 
   const onBackdrop = (e: MouseEvent) => {
     if (e.target !== e.currentTarget || preventBackdropClose) return;

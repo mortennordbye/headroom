@@ -39,6 +39,7 @@ const CatchupPrompt: React.FC = () => {
       danger={false}
       onDismiss={keepOpen}
       focusText
+      holdsMonthWork={false}
       onConfirm={() => confirmCatchup(next.expenseId)}
       onCancel={() => declineCatchup(next.expenseId)}
     />

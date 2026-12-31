@@ -1,5 +1,6 @@
-// How many dialogs are open (every ModalShell counts itself), so work that would
-// change figures under an open dialog can wait until the last one closes.
+// How many dialogs are open (every ModalShell counts itself, except the catch-up
+// question), so work that would change figures under an open dialog can wait until
+// the last one closes.
 
 let open = 0;
 const listeners = new Set<() => void>();
