@@ -29,11 +29,6 @@ in git and the CHANGELOG, not here.
 
 ## Bank import
 
-- **Heuristics to tune.** The keyword table (`src/lib/categorize.ts`), transfer detection
-  (`src/lib/transfers.ts`), transfer-suggestion thresholds
-  (`src/lib/transferSuggestions.ts`, tuned on one dataset), envelope name hints (`NAME_HINTS` in
-  `src/lib/envelopes.ts`). Pending rows with amount drift (tips, forex) aren't matched to their
-  booked twin by design.
 - **Managed encryption key is co-located** with the data unless `EB_KEY_SECRET` is set
   out-of-band. **Where**: `server/bank.js`.
 - **Bank endpoints are unauthenticated** like the rest of the app on a no-auth deploy. **Where**:

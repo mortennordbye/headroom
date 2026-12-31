@@ -24,6 +24,9 @@
 // its purchases are synced and counted as spending already, so the payment
 // that clears the card would count them twice.
 import type { DailyTransaction } from '../context/FinanceContext';
+import type { CategoryKey } from './categories';
+import { categorize } from './categorize';
+import { buildMatchHaystack, normalizeMatchText } from './text';
 
 // Max days between the two legs of an internal transfer. Own-account moves
 // usually settle same-day or next-day; 3 covers weekend lag without being loose.
@@ -113,6 +116,25 @@ function withinWindow(a: DailyTransaction, b: DailyTransaction): boolean {
 function sameSum(a: DailyTransaction, b: DailyTransaction): boolean {
   return a.amount === b.amount
     || (a.originalCurrency !== undefined && a.originalCurrency === b.originalCurrency && a.originalAmount === b.originalAmount);
+}
+
+// Categories whose rows are card purchases. Bills (utilities, housing, insurance)
+// are left out: their words are also surnames ("Strøm"), and a wrong hit here
+// would count a real transfer as spending.
+const PURCHASE_CATEGORIES: ReadonlySet<CategoryKey> = new Set<CategoryKey>([
+  'groceries', 'dining', 'transport', 'travel', 'health', 'personalcare', 'entertainment', 'shopping', 'subscriptions',
+]);
+
+// Words that say the row is a move, whatever its memo names ("Overføring parkering").
+// "Fra konto:" at the start is only the account that paid a purchase.
+const TRANSFER_WORD = /(?:^|[^\p{L}])(?:overf[øo]r\p{L}*|\p{L}*sparing|sparekonto\p{L}*|egen konto|til:? .*konto|fra:? (?!konto).*konto)(?!\p{L})/u;
+
+const saysTransfer = (t: DailyTransaction) => TRANSFER_WORD.test(buildMatchHaystack(t.merchant, t.description));
+
+// Whether the row's own text (or merchant code) names a shop. It asks the built-in
+// table, not the stored category: a user can label a real transfer "Reise".
+function isPurchase(t: DailyTransaction): boolean {
+  return !saysTransfer(t) && PURCHASE_CATEGORIES.has(categorize({ merchant: t.merchant, description: t.description, mcc: t.mcc }).category);
 }
 
 // Loan accounts (ISO 20022 type LOAN) as the rows know them: the row keys of
@@ -260,9 +282,18 @@ export function findInternalTransfers(
   if (!expenses.length || !incomes.length) return { ids: matched, partner };
 
   // Candidate incomes for an expense: same amount, a DIFFERENT account, within
-  // the window, not already claimed.
-  const candidatesFor = (e: DailyTransaction) =>
-    incomes.filter(
+  // the window, not already claimed. A purchase has none: 500 kr at a shop and
+  // 500 kr from a friend are not one move. Two rows only look like a purchase:
+  //   - a card bill from a chain ("Coop Mastercard"): money into a card is its
+  //     payment, unless that row names a shop too (then it is a refund);
+  //   - the user's own name when it is also a shop's: both legs carry it.
+  const text = (t: DailyTransaction) => normalizeMatchText(t.merchant || t.description);
+  const cards = new Set(txs.filter((t) => t.accountType === 'CARD').map((t) => t.account));
+  const paysFor = (i: DailyTransaction, e: DailyTransaction) => cards.has(i.account)
+    ? !isPurchase(i)
+    : text(i) === text(e) || (saysTransfer(i) && text(i).includes(text(e)));
+  const candidatesFor = (e: DailyTransaction) => {
+    const found = incomes.filter(
       (i) =>
         !usedIncome.has(i.id) &&
         !matched.has(i.id) &&
@@ -270,6 +301,8 @@ export function findInternalTransfers(
         sameSum(i, e) &&
         withinWindow(e, i),
     );
+    return found.length > 0 && isPurchase(e) ? found.filter((i) => paysFor(i, e)) : found;
+  };
   for (const e of expenses) {
     if (matched.has(e.id)) continue; // already proven by account number
     if (!Number.isFinite(dayNumber(e.date))) continue;
@@ -283,11 +316,12 @@ export function findInternalTransfers(
     if (onLoan(i)) continue;
     // Another open expense that can only be this income makes the pair a
     // guess: two payments, one deposit, and no way to tell which one moved.
-    // Cheap checks first, so the candidate scan runs only for near twins.
+    // A purchase is no rival of a row that is none. Cheap checks first, so the
+    // candidate scan runs only for near twins.
     const rival = expenses.some((x) => {
       if (x.id === e.id || matched.has(x.id) || !sameSum(x, i) || x.account === i.account || !withinWindow(x, i)) return false;
       const c = candidatesFor(x);
-      return c.length === 1 && c[0].id === i.id;
+      return c.length === 1 && c[0].id === i.id && (isPurchase(e) || !isPurchase(x));
     });
     if (!rival) {
       usedIncome.add(i.id);
