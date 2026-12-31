@@ -261,7 +261,10 @@
     "recentSnapshots": [
       {
         "month": "2026-06",
-        "netWorth": 2238376
+        "netWorth": 2238376,
+        "missing": [
+          "debt"
+        ]
       }
     ],
     "history": [
@@ -288,18 +291,28 @@
             }
           ],
           "debts": [],
+          "debtsRecorded": false,
           "assumptions": null
-        }
+        },
+        "missing": [
+          "debt"
+        ]
       },
       {
         "month": "2026-05",
         "recordedNetWorth": 2130000,
-        "snapshot": null
+        "snapshot": null,
+        "missing": [
+          "debt"
+        ]
       },
       {
         "month": "2026-04",
         "recordedNetWorth": 2100000,
-        "snapshot": null
+        "snapshot": null,
+        "missing": [
+          "debt"
+        ]
       }
     ],
     "portfolioAccount": {

@@ -12,6 +12,7 @@ import type {
   Pension,
   TransitionData,
 } from '../src/context/FinanceContext';
+import { historyOf } from './historyFill';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { sanitizeCompanies } from '../src/lib/companies';
 import { dividendNetByMonth, forecastDividends } from '../src/lib/companyDividends';
@@ -748,7 +749,7 @@ export function yearReviewSummary(
   const txs = nonTransferTransactions(blob);
   const payslips = blob.payslips ?? {};
   const snapshots = blob.balanceSnapshots ?? {};
-  const history = blob.netWorthHistory ?? {};
+  const { totals: history, gaps } = historyOf(blob, monthKey);
   const years = availableReportYears({
     transactions: txs, payslips, snapshots, netWorthHistory: history, nowMonthKey: monthKey,
   });
@@ -770,6 +771,7 @@ export function yearReviewSummary(
     payslips,
     snapshots,
     netWorthHistory: history,
+    historyGaps: gaps,
     currentNetWorth: netWorth(blob, monthKey),
     nowMonthKey: monthKey,
   });
@@ -868,13 +870,14 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
   // Measured as the Goals card does: net worth after all debt for a net-worth
   // goal, and each goal's pace from its own source in the recorded snapshots.
   const nw = netWorth(blob, monthKey);
+  const { gaps } = historyOf(blob, monthKey);
 
   const goals = (blob.goals ?? []).map((g) => {
     const current = goalCurrentValue(g, blob.assets, nw);
     const remaining = Math.max(0, g.target - current);
     const deadlineMonths =
       g.deadline && g.deadline >= monthKey ? monthIndex(g.deadline) - monthIndex(monthKey) : null;
-    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}), remaining, deadlineMonths);
+    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}, gaps), remaining, deadlineMonths);
     return {
       id: g.id,
       name: g.name,
@@ -918,6 +921,7 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
 export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) {
   const { view: v, plan, planMonthlySaving } = budgetPlan(blob, monthKey);
   const health = savingsRateHealth(blob, monthKey, v);
+  const recorded = historyOf(blob, monthKey);
   // The Dashboard's emergency-fund card: the buffer against essential expenses,
   // with the months band the risk profile and income stability set. Only the
   // free part of the buffer counts: earmarks are set aside for known costs.
@@ -963,9 +967,10 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
     savingsRate: health.status,
     history: computeHistoryInsights(
       blob.balanceSnapshots ?? {},
-      blob.netWorthHistory ?? {},
+      recorded.totals,
       netWorth(blob, monthKey),
       monthKey,
+      recorded.gaps,
     ),
   };
 }
@@ -1458,9 +1463,16 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
     },
     scenario,
   );
-  const history = Object.entries(blob.netWorthHistory ?? {})
+  const recorded = historyOf(blob, monthKey);
+  const snaps = blob.balanceSnapshots ?? {};
+  const history = Object.entries(recorded.totals)
     .sort(([x], [y]) => x.localeCompare(y))
-    .map(([month, value]) => ({ month, value }));
+    .map(([month, value]) => ({
+      month,
+      // Debts filled in later are in the month's balances, not in the total recorded then.
+      value: snaps[month]?.debtsEstimated ? netWorthFromSnapshot(snaps[month]) : value,
+      ...(recorded.gaps[month] ? { missing: recorded.gaps[month] } : {}),
+    }));
   // The spouse the wealth tax counts, held flat; netWealth null = taken as equal to the user's.
   return { monthKey, scenario, projection: rows, ...(spouse ? { wealthTaxSpouse: spouse } : {}), netWorthHistory: history };
 }
@@ -1779,16 +1791,17 @@ function balanceCheck(blob: ExportPayload, monthKey: string) {
  * Every recorded month, newest first, as the history manager lists it: the
  * stored snapshot's source, net worth and balances (what edit_assets action set_history_month
  * edits), and the net-worth figure the app recorded that month. A month with
- * only a net-worth figure has `snapshot: null`.
+ * only a net-worth figure has `snapshot: null`. `missing` marks one whose net
+ * worth lacks debt or an own share.
  */
-function balanceHistory(blob: ExportPayload) {
+function balanceHistory(blob: ExportPayload, { totals: nw, gaps }: ReturnType<typeof historyOf>) {
   const snaps = blob.balanceSnapshots ?? {};
-  const nw = blob.netWorthHistory ?? {};
   const months = [...new Set([...Object.keys(snaps), ...Object.keys(nw)])].sort().reverse();
   return months.map((month) => ({
     month,
     recordedNetWorth: nw[month] ?? null,
     snapshot: snaps[month] ? historyMonthSummary(snaps[month]) : null,
+    ...(gaps[month] ? { missing: gaps[month] } : {}),
   }));
 }
 
@@ -1811,6 +1824,7 @@ function debtsWithPaymentFlag(blob: ExportPayload, monthKey: string) {
 /** Every balance with its id, for the write tools, plus recent snapshots and wealth tax. */
 export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
   const eq = computeEquityBreakdown(blob.assets, monthKey);
+  const recorded = historyOf(blob, monthKey);
   const snapshots = Object.keys(blob.balanceSnapshots ?? {}).sort().slice(-12);
   const nonMortgageDebt = totalNonMortgageDebt(blob);
   return {
@@ -1831,8 +1845,8 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
       ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions))
       : null,
     balanceCheck: balanceCheck(blob, monthKey),
-    recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
-    history: balanceHistory(blob),
+    recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]), ...(recorded.gaps[m] ? { missing: recorded.gaps[m] } : {}) })),
+    history: balanceHistory(blob, recorded),
     // Account type, deposits left and the tax-free room of an aksjesparekonto (Norway only).
     portfolioAccount: (blob.region ?? 'no') === 'no' ? portfolioAccount(blob.assets, sanitizeHoldings(blob.holdings)) : null,
     // Imported positions as of the import date (not live prices); null with no import.

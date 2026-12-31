@@ -212,6 +212,12 @@ const foreignPensions: ForeignPension[] = [
   { id: 'fp-1', name: 'IRA', country: 'USA', kind: 'account', amount: 500000, startAge: 65, growthRate: 5, payoutYears: 20, tax: 'free', inWealthTax: true },
   { id: 'fp-2', name: 'State pension', country: 'UK', kind: 'income', amount: 6000, per: 'month', startAge: 68, tax: 'pension' },
 ];
+/** A co-owner of half the home, in every past month too. */
+const coOwned = {
+  note: 'a co-owner who owns half the home',
+  blob: (b: ExportPayload) => { b.assets.coOwners = [{ id: 'co-x', name: 'Kari Nordmann', ownershipPct: 50 }]; },
+};
+
 const c = (id: string, tool: string, args: Args = {}, setup?: GoldenCase['setup']): GoldenCase => ({ id, tool, args, ...(setup ? { setup } : {}) });
 
 export const CASES: GoldenCase[] = [
@@ -737,6 +743,17 @@ export const CASES: GoldenCase[] = [
   // Portfolio account typed in by hand
   c('edit_assets-portfolio-account', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { type: 'aksjesparekonto', deposits: 320000 } }),
   c('edit_assets-portfolio-account-refused', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { deposits: 320000 } }),
+
+  // Past months without debts or an own share
+  c('get_history-history_gaps', 'get_history', { view: 'history_gaps' }),
+  c('get_history-history_gaps-co-owner', 'get_history', { view: 'history_gaps' }, coOwned),
+  c('edit_assets-fill_history', 'edit_assets', { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-06', debts: [{ id: 'd2', from: '2026-05', balance: 12000 }], totalHasDebt: false } }),
+  c('edit_assets-fill_history-co-owner', 'edit_assets', { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-05', totalHasDebt: true, totalIsMine: false } }, coOwned),
+  c('edit_assets-fill_history-not-answered', 'edit_assets', { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-06' } }),
+  c('undo_change-fill_history', 'undo_change', { rev: 2 }, {
+    note: 'three past months filled in first',
+    calls: [{ tool: 'edit_assets', args: { action: 'fill_history', history_fill: { from: '2026-04', to: '2026-06', totalHasDebt: false } } }],
+  }),
 
   // Rules run again over automatic categories
   c('edit_transactions-recategorize', 'edit_transactions', { action: 'recategorize' }, autoRow),

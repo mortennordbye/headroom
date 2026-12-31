@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { getData, getHistoryRevision, listHistory, restoreRevision, undoRevision } from '../client';
 import { yearReviewSummary } from '../derive';
+import { historyGapsView } from '../historyFill';
 import { jsonResult } from '../util';
 import { action, view, type Area } from './types';
 
@@ -17,8 +18,8 @@ export const historyArea: Area = {
       kind: 'read',
       name: 'get_history',
       title: 'Saved revisions and the year review',
-      about: 'History (Historikk): the saved revisions of the whole data (who made each change, what it changed, whether undo can revert it), the data as it was at one revision, and the year in review.',
-      purpose: 'revisions, a past revision, year review',
+      about: 'History (Historikk): the saved revisions of the whole data (who made each change, what it changed, whether undo can revert it), the data as it was at one revision, the year in review, and the past months whose net worth lacks debt or an own share.',
+      purpose: 'revisions, a past revision, year review, history gaps',
       views: [
         view({
           name: 'revisions',
@@ -37,11 +38,19 @@ export const historyArea: Area = {
         view({
           name: 'year_review',
           line: 'a calendar year: total income, tax paid, savings rate, top spending categories and net-worth change. Saving (savings transfers and plan loan paydowns) is apart from spending: `totalSpending` and each month\'s `expenses` leave it out, `totalSaved` and `saved` hold it, and `totalNet` / `net` is income minus spending minus saving. '
-            + '`savingsRate` is (income - spending) / income over the months with imported transactions only (`rateMonths` of them; a month without them has no day-to-day spending), null when there are none; `netWorthStartMonth` is the month `netWorthStart` was recorded. Own-account transfers are netted out and the year stops at the current month. `availableYears` lists the years. '
+            + '`savingsRate` is (income - spending) / income over the months with imported transactions only (`rateMonths` of them; a month without them has no day-to-day spending), null when there are none; `netWorthStartMonth` is the month `netWorthStart` was recorded; `netWorthLeftOut` lists the months left out of the change (view history_gaps). Own-account transfers are netted out and the year stops at the current month. `availableYears` lists the years. '
             + '`taxSettlement` is the year\'s skatteoppgjør from the last Skatteetaten import (income, withheld, assessedTax, result = withheld − assessedTax: > 0 refund, < 0 restskatt, before interest) or null.',
           args: { year: z.number().int().optional().describe('Calendar year, e.g. 2025. Defaults to the most recent year with data.') },
           run: async ({ year }) => jsonResult(yearReviewSummary((await getData()).blob, year)),
           example: { year: 2025 },
+        }),
+        view({
+          name: 'history_gaps',
+          line: 'the past months whose net worth cannot be compared with the others, in groups that are filled in together: missing "debt" (recorded before debts were, or a total nobody has said includes debt) or "share" (a total that may hold a co-owner\'s part of the home). They are left out of every growth figure. '
+            + 'Each group has the proposal for edit_assets action fill_history: each debt\'s balance worked out back from the recorded month workedOutFrom (level: true = held level, its rate or payment is not known, it is a card, or it was gone by then), the co-owner\'s part (null = the user must give it), and ask, the questions only the user can answer. The figures are estimates, not records. filledBefore: true = filled in already, can be filled again.',
+          args: {},
+          run: async () => jsonResult(historyGapsView((await getData()).blob)),
+          example: {},
         }),
       ],
       hints: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

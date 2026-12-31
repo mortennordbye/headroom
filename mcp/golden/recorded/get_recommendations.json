@@ -41,11 +41,7 @@
     "history": {
       "mortgageMonthsAhead": null,
       "debtAheadBy": null,
-      "equity6": {
-        "months": 6,
-        "abs": 1760000,
-        "pct": 78.62843418621358
-      },
+      "equity6": null,
       "equity12": null
     }
   },

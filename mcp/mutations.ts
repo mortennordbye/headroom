@@ -2139,6 +2139,7 @@ export function historyMonthSummary(snap: BalanceSnapshot) {
     ...Object.fromEntries(HISTORY_NUMBER_KEYS.map((k) => [k, b[k]])) as Record<(typeof HISTORY_NUMBER_KEYS)[number], number>,
     savingsAccounts: b.savingsAccounts.map((s) => ({ id: s.id, name: s.name, balance: s.balance })),
     debts: b.debts.map((d) => ({ id: d.id, name: d.name, balance: d.balance })),
+    ...(snap.debts === undefined ? { debtsRecorded: false } : snap.debtsEstimated ? { debtsEstimated: true } : {}),
     assumptions: snap.assumptions ?? null,
   };
 }
@@ -2235,6 +2236,11 @@ export function clearHistory(blob: ExportPayload, nowKey = osloMonthKey()): Fiel
   if (nwGone.length > 0) {
     changes.push(diff('netWorthHistory', nwGone, nowKey in nw ? [nowKey] : []));
     blob.netWorthHistory = nowKey in nw ? { [nowKey]: nw[nowKey] } : {};
+  }
+  const answered = Object.keys(blob.netWorthHistoryDeductions ?? {}).sort();
+  if (answered.length > 0) {
+    changes.push(diff('netWorthHistoryDeductions', answered, []));
+    blob.netWorthHistoryDeductions = {};
   }
   const snaps = blob.balanceSnapshots ?? {};
   const snapGone = Object.keys(snaps).filter((m) => m !== nowKey).sort();

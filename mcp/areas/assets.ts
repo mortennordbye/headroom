@@ -9,6 +9,7 @@ import { PORTFOLIO_ACCOUNT_TYPES } from '../../src/lib/holdings/askRoom';
 import { getData } from '../client';
 import { assetsAndDebts, balanceAgesOf } from '../derive';
 import { assetProjection } from '../deriveExtra';
+import { fillHistoryMonths } from '../historyFill';
 import { holdingsView, osloDay } from '../holdings';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
 import { updateAsset, setPortfolioAccount, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
@@ -44,7 +45,7 @@ export const assetsArea: Area = {
           name: 'summary',
           line: 'every balance with its id: assets (savings accounts included), equity breakdown, debts, mortgage and loan settings, savingsTransfers, savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, lastPostedMonth), '
             + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures; assumed: true = the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
-            + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
+            + 'history, newest month first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, account and debt ids edit_assets action set_history_month edits; null = only a net-worth figure); missing: see get_history view history_gaps. '
             + '`holdings` (null without a broker import) has the imported positions (value, cost, gain, return %, fund fee %), the allocation by kind, the yearly fund fee and the change since the previous import, as of `importedAt`, not live prices. '
             + 'portfolioAccount: account type, deposits left (depositsSource "import" or "manual", up to depositsAsOf, null = an earlier import: say so, and that later withdrawals are not counted) and taxFreeRoom, what an ASK gives out with no tax (unused shieldingDeduction on top). '
             + 'changedSinceImport: the portfolio is not what the import wrote; taxFreeRoomIsMax: it is lower, so say "up to" and ask if money was taken out. roomUnknown (null is unknown, not 0): "deposits": ask, then edit_assets action set_portfolio_account; "severalAsks", "accountType" (one is unknown) and "askValue" (mixed accounts, changed) need a new import. '
@@ -164,6 +165,29 @@ export const assetsArea: Area = {
           // A row copied from the read keeps its name: the month's own name is kept, so it is not stored.
           build: (blob, input) => setHistoryMonth(blob, { ...input, savingsAccounts: withoutName(input.savingsAccounts), debts: withoutName(input.debts) }),
           example: { month: '2026-03', bufferAccount: 95000 },
+        }),
+        action({
+          name: 'fill_history',
+          object: 'history_fill',
+          line: 'fill in one group of past months from get_history view history_gaps, as the history manager\'s «Fyll inn gjeld»: months without debts get them as an estimate, months with only a total get the amounts taken out of it. Show the user the proposal and store it only after a yes; the ask questions are the user\'s to answer.',
+          shape: {
+            from: month12.describe('First month, inside one group.'),
+            to: month12.describe('Last month, inside the same group.'),
+            debts: z.array(z.strictObject({
+              id: z.string().min(1).describe('From get_history view history_gaps debts.'),
+              name: z.string().optional().describe('From the read; ignored.'),
+              level: z.boolean().optional().describe('From the read; ignored.'),
+              from: month12.optional().describe('First month the debt existed; after the range = it did not exist in it.'),
+              balance: kr.optional().describe('Its balance in that month, kr. Left out = worked out. The months after go evenly to the recorded balance.'),
+            })).optional().describe('Only the debts to change; the others are as proposed.'),
+            totalHasDebt: z.boolean().optional().describe('For months with only a total: true = debt was already taken out of it. Needed when ask has it.'),
+            totalIsMine: z.boolean().optional().describe('For months with only a total: true = it held only the user\'s own part of the home. Needed when ask has it.'),
+            coOwnerPart: z.number().optional().describe('With totalIsMine false: the co-owner\'s part of the first total, kr. Left out = as proposed.'),
+          },
+          build: (blob, { debts, ...input }) => fillHistoryMonths(blob, {
+            ...input, debts: debts?.map(({ name: _name, level: _level, ...d }) => d),
+          }),
+          example: { from: '2026-06', to: '2026-06' },
         }),
       ],
       notes: 'delete_record kind all_history (with confirm: true) clears every recorded month but this one; use it only when the user asks to start the history over.',

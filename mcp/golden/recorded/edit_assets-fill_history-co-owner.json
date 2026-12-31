@@ -1,0 +1,56 @@
+{
+  "id": "edit_assets-fill_history-co-owner",
+  "tool": "edit_assets",
+  "args": {
+    "action": "fill_history",
+    "history_fill": {
+      "from": "2026-04",
+      "to": "2026-05",
+      "totalHasDebt": true,
+      "totalIsMine": false
+    }
+  },
+  "setup": {
+    "note": "a co-owner who owns half the home"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "netWorthHistoryDeductions.2026-04",
+        "before": null,
+        "after": {
+          "debt": 0,
+          "coOwners": 746133
+        }
+      },
+      {
+        "field": "netWorthHistoryDeductions.2026-05",
+        "before": null,
+        "after": {
+          "debt": 0,
+          "coOwners": 748062
+        }
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "netWorthHistoryDeductions": {
+      "before": null,
+      "after": {
+        "2026-04": {
+          "debt": 0,
+          "coOwners": 746133
+        },
+        "2026-05": {
+          "debt": 0,
+          "coOwners": 748062
+        }
+      }
+    }
+  },
+  "savedOutside": {}
+}
