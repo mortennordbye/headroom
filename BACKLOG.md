@@ -41,14 +41,10 @@ in git and the CHANGELOG, not here.
   subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
   monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
   `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
-- **2027 tax figures: check them against the final vote.** `TAX_PARAMS`, `PENSION_TAX_PARAMS`,
-  `WEALTH_TAX_PARAMS` and `CORPORATE_TAX_PCT` have 2027 entries from regjeringen.no "Skattesatser
-  2027" (the rates after the budget agreement). **Why deferred**: Stortinget votes on the 2027 tax
-  decisions on 2026-12-14, and on 2026-12-12 Skatteetaten's satser pages still showed 2026 only.
-  `FOLKETRYGD_PARAMS` has no 2027 entry: G and the garantipensjon change on 1 May 2027, so 2027
-  uses the 2026 figures until then. **Unblock**: Skatteetaten publishes the adopted 2027 satser
-  (compare each figure); NAV publishes G from 1 May 2027. **Where**: `src/lib/norwegianTax.ts`,
-  `src/lib/norwegianCalendar.ts`, `src/lib/folketrygd.ts`.
+- **2027 G and garantipensjon.** `FOLKETRYGD_PARAMS` has no 2027 entry, so 2027 uses the 2026
+  figures. **Why deferred**: G and the garantipensjon change on 1 May 2027 and are not set before
+  that. **Unblock**: NAV publishes the figures from 1 May 2027. **Where**:
+  `src/lib/folketrygd.ts`.
 
 ## Payslip importer
 
