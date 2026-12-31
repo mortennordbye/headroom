@@ -9,8 +9,8 @@
 // state or split it (skatteetaten.no, samhandlingsrutine Nav-Skatteetaten utland,
 // "Særlig om pensjon og uføreytelse"). There is no treaty engine here: the user
 // picks tax-free or a percent instead. Such a pension still counts in the pension
-// tax credit and the trygdeavgift (calcPensionIncomeTax); for an account, tax-free
-// means that the withdrawal is not pension at all, so it counts in neither.
+// tax credit and the trygdeavgift (calcPensionIncomeTax). An account that is not
+// pension (`isNotPension`) counts in neither.
 //
 // Wealth. The right to a pension is not taxable wealth (skatteloven § 4-2), as
 // for OTP. An account the owner controls is another case: Skatteklagenemnda,
@@ -107,6 +107,15 @@ export function readForeignPensions(raw: unknown): ForeignPension[] {
   });
 }
 
+/**
+ * An account that is an investment account and not pension (01 NS 16/2016): the
+ * user marked the withdrawal tax-free, or gave it a percent and lets the balance
+ * count in the wealth tax. The percent is then its only tax. The right to a pension
+ * is not taxable wealth (skatteloven § 4-2), so a percent without that mark is pension.
+ */
+export const isNotPension = (r: ForeignPension) =>
+  r.kind === 'account' && (r.tax === 'free' || (r.tax === 'percent' && r.inWealthTax === true));
+
 /** The pension fields that place a payout in time. */
 export interface ForeignPensionPerson {
   birthYear: number;
@@ -177,6 +186,8 @@ export interface ForeignPayout {
   startAge: number;
   tax: ForeignPensionTax;
   taxPct?: number;
+  /** See `isNotPension`. Absent = pension. */
+  notPension?: true;
   /** Before tax, in today's kroner. For a 'later' row: what it pays when it starts. */
   annual: number;
   /** Whether it is paid at the retirement age (at today's age, when that is higher):
@@ -193,7 +204,7 @@ export function foreignPayouts(p: ForeignPensionPerson, currentYear: number, inf
   const retired = Math.max(age, p.retirementAge);
   return readForeignPensions(p.foreignPensions).map((row) => {
     const { id, name, kind, startAge, tax, taxPct } = row;
-    const base = { id, name, kind, startAge, tax, ...(taxPct !== undefined ? { taxPct } : {}) };
+    const base = { id, name, kind, startAge, tax, ...(taxPct !== undefined ? { taxPct } : {}), ...(isNotPension(row) ? { notPension: true as const } : {}) };
     const later = retired < startAge;
     if (kind === 'income') {
       return { ...base, annual: row.amount * (row.per === 'month' ? 12 : 1), status: later ? 'later' : 'paid' };

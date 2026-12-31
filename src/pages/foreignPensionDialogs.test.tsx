@@ -109,13 +109,14 @@ describe('the balance dialog on Assets', () => {
     expect(latest.pension.foreignPensions).toEqual([{ ...AAA, amount }, moved[1], CCC]);
   });
 
-  it('does not bring back a row that is gone', async () => {
+  it('does not bring back a row that is gone, and says so', async () => {
     await start('assets', [AAA, BBB]);
     openOnAssets('AAA');
     await remote([BBB]);
     type(input(t.foreignPension.amount), '175000');
     await save();
     expect(latest.pension.foreignPensions).toEqual([BBB]);
+    expect(dialog().textContent).toContain(t.foreignPension.rowGone);
     expect(latest.touched).not.toContain('pension.foreignPensions.aaa.amount');
   });
 });
@@ -132,13 +133,15 @@ describe('the dialog on Pension', () => {
     expect(latest.pension.foreignPensions).toEqual([{ ...live[0], payoutYears: 15 }, moved[1], CCC]);
   });
 
-  it('does not bring back a row that is gone', async () => {
+  it('does not bring back a row that is gone, and says so', async () => {
     await start('card', [AAA, BBB]);
     click(button(`${t.edit}: AAA`));
     await remote([BBB]);
     type(input(t.foreignPension.amount), '175000');
     await save();
     expect(latest.pension.foreignPensions).toEqual([BBB]);
+    expect(dialog().textContent).toContain(t.foreignPension.rowGone);
+    click(button(t.cancel, dialog()));
     expect(document.querySelector('[role=dialog]')).toBeNull();
   });
 

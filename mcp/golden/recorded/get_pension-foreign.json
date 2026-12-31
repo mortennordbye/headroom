@@ -36,9 +36,9 @@
           "kind": "account",
           "amount": 500000,
           "startAge": 65,
+          "tax": "free",
           "growthRate": 5,
           "payoutYears": 20,
-          "tax": "free",
           "inWealthTax": true
         },
         {
@@ -47,9 +47,9 @@
           "country": "UK",
           "kind": "income",
           "amount": 6000,
-          "per": "month",
           "startAge": 68,
-          "tax": "pension"
+          "tax": "pension",
+          "per": "month"
         }
       ]
     },
@@ -305,6 +305,7 @@
         "kind": "account",
         "startAge": 65,
         "tax": "free",
+        "notPension": true,
         "annual": 49332,
         "status": "paid"
       },

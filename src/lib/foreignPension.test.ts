@@ -151,6 +151,20 @@ describe('retirementIncomeTax', () => {
     expect(r.net).toBeCloseTo(r.gross - alone.totalTax, 6);
   });
 
+  it('takes only the percent of an account that counts in the wealth tax: it is not pension', () => {
+    // Two million over 10 years, paid now = 200 000 a year; 15 % = 30 000 on top of the tax on folketrygd alone.
+    const pay = (over: Partial<ForeignPension>) => foreignPayouts(
+      { birthYear: 1959, retirementAge: 67, foreignPensions: [account({ amount: 2_000_000, tax: 'percent', taxPct: 15, ...over })] }, 2026, 3);
+    const own = pay({ inWealthTax: true });
+    expect(own[0]).toMatchObject({ annual: 200_000, notPension: true });
+    expect(retirementIncomeTax(500_000, own, 'no', 30, 2026).tax).toBeCloseTo(alone.totalTax + 30_000, 6);
+    // Without the mark it stays pension: 42 937.4 + 30 000.
+    expect(pay({})[0]).not.toHaveProperty('notPension');
+    expect(retirementIncomeTax(500_000, pay({}), 'no', 30, 2026).tax).toBeCloseTo(72_937.4, 6);
+    // Marked but taxed as other pension: the user said pension.
+    expect(pay({ tax: 'pension', inWealthTax: true })[0]).not.toHaveProperty('notPension');
+  });
+
   it('gives no credit without a pension taxed here', () => {
     // Only 200 000 from abroad, tax-free: the trygdeavgift alone.
     const foreign = foreignPayouts(person([income({ tax: 'free', per: 'year', amount: 200_000 })]), 2026, 3);

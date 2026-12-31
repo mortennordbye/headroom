@@ -34,7 +34,7 @@ export const pensionArea: Area = {
             + 'settings holds every stored pension field (what edit_pension changes). folketrygd gives the NAV beholdning used (stored or estimated), the estimate the page offers, and the delingstall. '
             + 'otpBase is the pay this year\'s OTP is taken on; otpJobsWithoutLastYear lists the job ids that use this year\'s pay although otpUsesLastYearPay is on. '
             + 'autoPost gives each auto-post switch, what it posts a month, the last posted month and why it cannot be switched on (blockedReason). balanceHistory lists the recorded OTP/IPS/PKB balances per month. '
-            + 'settings.foreignPensions (only when there are any) is pension from abroad: accounts count in the balances and the projection. foreignPayouts gives what each row pays a year; only status paid counts in retirementIncomeAnnual; later = starts after the retirement age, ended = the last payment is before it (paid until endAge), so annual is 0.',
+            + 'settings.foreignPensions (only when there are any) is pension from abroad: accounts count in the balances and the projection. foreignPayouts gives what each row pays a year; only status paid counts in retirementIncomeAnnual; later = starts after the retirement age, ended = the last payment is before it (paid until endAge), so annual is 0. notPension = its payout gives no trygdeavgift.',
           args: {},
           run: async () => {
             const { blob } = await getData();
@@ -96,9 +96,9 @@ export const pensionArea: Area = {
           startAge: foreignRange('startAge').int().describe('Age at the first payment.'),
           growthRate: foreignRange('growthRate').optional().describe('account only, required there: expected yearly return, %. After tax for an account the user controls (IRA, 401(k)): dividends and interest are taxed as they come, gains when sold, and no figure subtracts that tax.'),
           payoutYears: foreignRange('payoutYears').int().optional().describe('account only, required there.'),
-          tax: z.enum(['pension', 'free', 'percent']).describe('Tax on the payout: as other pension, tax-free, or taxPct. The tax treaty decides. free on an account = the withdrawal is not pension (usual in Norway for an IRA or 401(k) the user controls). free on an income, and percent, are pension: in Norway they still give trygdeavgift and a smaller pension tax credit. A pension account a treaty exempts: percent with taxPct 0.'),
-          taxPct: foreignRange('taxPct').optional().describe('Total income tax, %, without trygdeavgift. Only with tax percent.'),
-          inWealthTax: z.boolean().optional().describe('account only: the balance counts in the wealth tax (an account the user controls, such as an IRA or 401(k)). Never in net worth. Default false.'),
+          tax: z.enum(['pension', 'free', 'percent']).describe('Tax on the payout: as other pension, tax-free, or taxPct. The tax treaty decides. free on an account = the withdrawal is not pension (usual in Norway for an IRA or 401(k) the user controls). percent on an account with inWealthTax = not pension either, and taxPct is its only tax. free on an income, and any other percent, are pension: in Norway they still give trygdeavgift and a smaller pension tax credit. A pension account a treaty exempts: percent with taxPct 0, without inWealthTax.'),
+          taxPct: foreignRange('taxPct').optional().describe('Total income tax, %, after the deduction for tax paid in the other country (do not add the two), without trygdeavgift. Only with tax percent.'),
+          inWealthTax: z.boolean().optional().describe('account only: the balance counts in the wealth tax (an account the user controls, such as an IRA or 401(k)). With tax percent it also makes the payout not pension (see tax). Never in net worth. Default false.'),
           currency: z.string().optional().describe('Note only, e.g. USD.'),
           foreignAmount: kr.optional().describe('Note only: the amount in that currency.'),
         })).max(MAX_FOREIGN_PENSIONS).optional()

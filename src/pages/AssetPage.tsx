@@ -271,20 +271,22 @@ const AssetPage: React.FC = () => {
     };
 
     const openForeignPensionEdit = (id: string, name: string, currentVal: number) => {
-    openModal({
+    const config: ModalConfig = {
       title: name,
       fields: [{ key: 'value', label: t.foreignPension.amount, type: 'number', value: currentVal.toString(), hint: t.foreignPension.balanceHint }],
       onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
         const row = live.pension.foreignPensions?.find(r => r.id === id);
         // A row deleted meanwhile stays deleted.
-        if (row && !isNaN(n) && n >= 0) {
+        if (!row) { setModal({ ...config, error: t.foreignPension.rowGone }); return; }
+        if (!isNaN(n) && n >= 0) {
           updatePension('foreignPensions', withForeignAmount(live.pension.foreignPensions, id, changed('value') ? n : row.amount));
           markTouched(foreignAmountPath(id));
         }
         closeModal();
       },
-    });
+    };
+    openModal(config);
     };
 
     // Add or edit a named savings account (name + balance).

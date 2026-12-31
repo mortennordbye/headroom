@@ -50,9 +50,10 @@ export function retirementIncomeInTodaysKroner(p: RetirementIncomeInput): Retire
  * together with the pension-income rules (the user's own rate in the generic
  * region), except pension from abroad the user marked tax-free or gave a percent.
  * In Norway such a pension still counts in the pension tax credit and the
- * trygdeavgift (calcPensionIncomeTax). A tax-free account does not: a withdrawal
- * from an account the owner controls is not pension (01 NS 16/2016). An account
- * that is a pension the treaty exempts is entered as 0 percent.
+ * trygdeavgift (calcPensionIncomeTax). An account that is not pension does not
+ * (`isNotPension`, 01 NS 16/2016): its own percent, if any, is its only tax. An
+ * account that is a pension the treaty exempts is entered as 0 percent, without
+ * the wealth-tax mark.
  */
 export function retirementIncomeTax(
   gross: number, foreign: readonly ForeignPayout[] | undefined, region: Region, customTaxRatePct: number, year: number,
@@ -62,7 +63,7 @@ export function retirementIncomeTax(
   const taxedTogether = gross - apartGross;
   const typed = apart.reduce((s, f) => s + (f.tax === 'percent' ? f.annual * (f.taxPct ?? 0) / 100 : 0), 0);
   const shared = region === 'no'
-    ? calcPensionIncomeTax(taxedTogether, year, apart.reduce((s, f) => s + (f.kind === 'account' && f.tax === 'free' ? 0 : f.annual), 0))
+    ? calcPensionIncomeTax(taxedTogether, year, apart.reduce((s, f) => s + (f.notPension ? 0 : f.annual), 0))
     : calcTaxByRegion(taxedTogether, region, customTaxRatePct, 0, 0, 0, year);
   const left = shared.netAnnual + apartGross;
   // A typed percent near 100 plus the trygdeavgift cannot take more than there is.

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Globe, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  FOREIGN_PENSION_DEFAULTS, FOREIGN_PENSION_RANGES, MAX_FOREIGN_PENSIONS, foreignAmountPath, payoutPeriodOver,
+  FOREIGN_PENSION_DEFAULTS, FOREIGN_PENSION_RANGES, MAX_FOREIGN_PENSIONS, foreignAmountPath, isNotPension, payoutPeriodOver,
   type ForeignPension, type ForeignPensionTax,
 } from '../lib/foreignPension';
 import { parseLocaleNumber } from '../lib/validators';
@@ -45,12 +45,12 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
       key: 'tax', label: f.tax, type: 'select', value: row?.tax ?? 'pension',
       optionsFor: v => [{ value: 'pension', label: f.taxPension }, { value: 'free', label: isAccount(v) && region === 'no' ? f.taxFreeAccount : f.taxFree }, { value: 'percent', label: f.taxPercent }],
       hintFor: v => (region !== 'no' ? f.taxHint
-        : v.tax === 'percent' ? f.taxHintPercent
+        : v.tax === 'percent' ? (isAccount(v) && v.inWealthTax === 'true' ? f.taxHintPercentOwn : f.taxHintPercent)
           : isAccount(v) ? (v.tax === 'free' ? f.taxHintAccountFree : f.taxHintAccount)
             : v.tax === 'free' ? f.taxHintFree : f.taxHint),
     },
     { key: 'taxPct', label: f.taxPct, type: 'number', value: text(row?.taxPct), hint: range(FOREIGN_PENSION_RANGES.taxPct), showWhen: v => v.tax === 'percent' },
-    ...(region === 'no' ? [{ key: 'inWealthTax', label: f.inWealthTax, type: 'checkbox' as const, value: String(row?.inWealthTax === true), hint: f.inWealthTaxHint, showWhen: isAccount }] : []),
+    ...(region === 'no' ? [{ key: 'inWealthTax', label: f.inWealthTax, type: 'checkbox' as const, value: String(row?.inWealthTax === true), hintFor: (v: Values) => (v.tax === 'percent' ? `${f.inWealthTaxHint} ${f.inWealthTaxPercentHint}` : f.inWealthTaxHint), showWhen: isAccount }] : []),
     { key: 'currency', label: f.currency, type: 'text', value: row?.currency ?? '', placeholder: 'USD', hint: f.currencyHint },
     { key: 'foreignAmount', label: f.foreignAmount, type: 'number', value: text(row?.foreignAmount) },
   ];
@@ -60,7 +60,7 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
     const list = pension.foreignPensions ?? [];
     const live = row && list.find(r => r.id === row.id);
     // A row deleted meanwhile stays deleted.
-    if (row && !live) { setEditing(null); return; }
+    if (row && !live) { setError(f.rowGone); return; }
     // A field the user left alone keeps the live value.
     const v = { ...dialog };
     for (const key of ['kind', 'name', 'country', 'per', 'tax', 'currency'] as const) {
@@ -161,7 +161,7 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-[11px]" style={{ color: 'var(--text-3)' }}>{f.note}{region === 'no' && rows.some(r => r.tax !== 'pension' && !(r.kind === 'account' && r.tax === 'free')) ? ` ${f.noteTrygd}` : ''}</p>
+          <p className="mt-3 text-[11px]" style={{ color: 'var(--text-3)' }}>{f.note}{region === 'no' && rows.some(r => r.tax !== 'pension' && !isNotPension(r)) ? ` ${f.noteTrygd}` : ''}</p>
         </Card>
       )}
       {editing && (
