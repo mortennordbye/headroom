@@ -183,7 +183,7 @@ const RULES: [CategoryKey, string[]][] = [
   ['dining', [
     '*restaurant*', 'restaurac*', 'restoran*', 'cafe*', '*cafe', 'kafe*', '*kafe', 'kaffe*', 'coffee*',
     '*coffee', 'espresso*', 'bar', '*kaffebar*', 'lunsj*', 'pub', 'burger*', '*burger', 'sushi*', '*sushi',
-    'pizza*', '*pizza', 'cocktailbar*', 'saladbar*', '*bakeri*', 'baker', 'bakst', 'kantine*', 'kebab*', '*kebab', 'gjestgiveri*',
+    'pizza*', '*pizza', 'cocktailbar*', 'saladbar*', 'vinbar*', '*bakeri*', 'baker', 'bakst', 'kantine*', 'kebab*', '*kebab', 'gjestgiveri*',
     'vertshus*', 'kro', 'kroa', 'veikro*', '*gatekjokken*', 'spiseri*', 'konditori*', '*street food*', '*streetfood*',
     'matbar*', 'smoothie*', 'juicebar*', 'kiosk*', '*kiosk', 'steak*', 'ice cream', 'iskrem*',
     // Chains.
@@ -255,17 +255,23 @@ const RULES: [CategoryKey, string[]][] = [
 // Built once: the categorizer runs over the whole ledger each time a row changes.
 const RULE_PATTERNS = RULES.map(([category, keywords]) => [category, keywordPattern(keywords)] as const);
 
-// A company ending after "Til:", so the payee is no person: "Til: Elkjøp Norge AS".
-// Tested before ø and å are folded, or the surname Ås is one too.
-const COMPANY = /(?:^|\s)til:.*[^\p{L}\p{N}](?:asa?|ab|se|nuf|ans|aps|gmbh|ltd)(?![\p{L}\p{N}])/u;
+// A payee after "Til:" that ends as a company: "Til: Elkjøp Norge AS Betalt: 03.11.26".
+// Only at the end of the name: "se" and "as" are also words of a message. Tested
+// before ø and å are folded, or the surname Ås is one too.
+const COMPANY = /(?:^|\s)til:\s*[^\s,:][^,:]*\s(?:a\/s|asa?|ab|se|nuf|ans|aps|gmbh|ltd)\s*(?:$|,|\d|betalt|melding|kid)/;
 
 /** Whether the row pays a named company by "Til:", not a person or an own account. */
 export function isCompanyPayment(input: Pick<CategorizeInput, 'merchant' | 'description'>): boolean {
-  return COMPANY.test(buildMatchHaystack(input.merchant, input.description));
+  return [input.merchant, input.description].some((field) => COMPANY.test(normalizeMatchText(field)));
 }
 
 // Words some banks glue to the merchant ("VAREKJØPKIWI").
-const GLUED_PREFIX = /(^|[^a-z])(varekjop|kortkjop|vipps)(?=[a-z])/g;
+const GLUED_PREFIX = /(^|[^a-z])(varekjop|kortkjop|visakjop|visa|vipps)(?=[a-z])/g;
+
+// Words on a bill that are also a chain: the payment reference ("KID: 0012"), an
+// order number ("best.nr 4711") and a notice ("OBS!"). A number after "KID" can also
+// be the shop's own, so that row gets no category.
+const BILL_WORD = /(^|[^a-z])(?:kid(?=\s*[:=\d]|[.\s-]*(?:nr|nummer|\d))|best(?=[.\s-]*nr|\.)|obs(?=\s*[!:]))/g;
 
 // ISO 18245 merchant category codes → category. The language-independent signal:
 // a merchant's MCC is the same whether the card was swiped in Oslo or Rome, so
@@ -373,7 +379,7 @@ export function categorize(input: CategorizeInput): CategorizeResult {
   const hay = buildMatchHaystack(input.merchant, input.description);
   // A payment to a company is read without its "til:", so the chain's row wins.
   const company = isCompanyPayment(input);
-  let text = foldNordic(hay).replace(GLUED_PREFIX, '$1$2 ');
+  let text = foldNordic(hay).replace(GLUED_PREFIX, '$1$2 ').replace(BILL_WORD, '$1');
   if (company) text = text.replace(/til:/g, ' ');
   for (const [category, pattern] of RULE_PATTERNS) {
     if (pattern.test(text)) return { category, source: 'auto' };

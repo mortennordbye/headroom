@@ -28,6 +28,7 @@ const PAIRS: [name: string, own: boolean, out: Row, inn: Row][] = [
   ...['Overføring parkering', 'Overføring helse', 'Sparing tannlege', 'Til: Restaurant og kafe konto', 'Overføring til kino og mat']
     .map((description): [string, boolean, Row, Row] => [`a memo, ${description}`, true, { description }, { description: 'Innskudd' }]),
   ['own name that looks like a shop, in a longer text', true, { description: 'Egon Bolt' }, { description: 'Overføring fra Egon Bolt' }],
+  ['a payment reference', true, { description: 'Nordnet Bank KID: 1234567', amount: 2000 }, { description: 'Innskudd' }],
   ['a text that says nothing', true, { description: 'Nettbank 4711', amount: 1200 }, { description: 'Innskudd' }],
   ['a savings account with a shop word', true, { description: 'Overføring til sport konto', amount: 900 }, { description: 'Fra brukskonto' }],
   ['groceries and a friend who pays the same sum', false, { description: 'KIWI 512 GRUNERLOKKA', amount: 500 }, { description: 'Vipps fra Kari Solbakken' }],
@@ -66,6 +67,8 @@ const HISTORIES: [name: string, own: boolean, rows: Row[]][] = [
   ['rent the user labelled', false, monthly('Til: Per Moen', 12000, 6, { category: 'housing', categorySource: 'auto' })],
   ['housing association', false, monthly('Til: Solbakken Borettslag', 4200)],
   ['a power bill', false, monthly('Til: Tibber Norge AS', 1400)],
+  ['a power bill with its account number', false, monthly('Til: Tibber konto 1234.56.78903', 1400)],
+  ['a savings account with its number', true, monthly('Til: Sparekonto 1234.56.78903', 1500)],
   ['a dentist', false, monthly('Til: Tannlege Moe', 4000, 1)],
   ['a student loan', false, monthly('Til: Lånekassen', 2500)],
   ['a mortgage by number', false, monthly('Til: 5555.66.12349 Terminbeløp', 14000)],

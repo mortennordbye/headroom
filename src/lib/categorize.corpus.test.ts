@@ -1,4 +1,4 @@
-// About 450 invented bank rows, as Norwegian banks write them, with the category
+// About 500 invented bank rows, as Norwegian banks write them, with the category
 // each should get. A change of the keyword table is measured here: a wrong
 // category is worse than none, so the limits on wrong are the tightest.
 //
@@ -13,6 +13,9 @@ type Corpus = Partial<Record<CategoryKey, string>>;
 
 const TUNED: Corpus = {
   groceries: `
+VISAKIWI 512
+VISAKJØPKIWI 512
+OBS LADE
 Fra konto: 1234 REMA 1000
 VAREKJØPKIWI
 14.02KIWI STORO
@@ -41,6 +44,8 @@ MORENOS FRUKT OG GRONT
 HELIOS HELSEKOST DAGLIGVARER
 CC MAT GJOVIK`,
   dining: `
+Vinbar Sentrum
+Vinbaren
 Pizzeriaen
 Cocktailbar
 Saladbar Oslo
@@ -223,6 +228,11 @@ FRENDE SKADEFORSIKRING
 IF SKADEFORSIKRING
 KLP SKADEFORSIKRING`,
   shopping: `
+KID INTERIØR
+Kid Lørenskog
+Til: Elkjøp Norge A/S
+Til: Elkjøp Norge AS, Oslo
+Til: IKEA AS Melding: faktura 12
 Til: Elkjøp Norge AS Betalt: 03.11.26
 Til: Komplett Services AS Betalt: 03.11.26
 Til: IKEA AS Betalt: 03.11.26
@@ -299,6 +309,11 @@ SAMEIET FJORDGATA 9
 Nettgiro Husleie desember
 HYBEL LEIE NOVEMBER`,
   transfers: `
+Til: Kari Solbakken Melding: Kiwi, se kvittering
+Til: Egon Bolt Melding: se vedlegg
+Til: Vita Hansen mat as usual
+Til: Se Bolt
+Til: AS Bolt
 Coop Mastercard
 Avtalegiro Coop Mastercard
 Komplett Bank ASA
@@ -330,6 +345,16 @@ Til: Bolt Hansen
 SPARING BUFFER
 Til: Sparebanken Eksempel Betalt: 05.11.26`,
   other: `
+Skatteetaten KID: 0012345678
+Barnehage Solstrålen KID: 99
+Betaling KID.nr 123
+KID 0012345678
+KID:123456789
+KID-nummer 123
+KID 1234 OSLO
+OBS! Forfall 15.11
+Faktura best.nr 4711
+Ref 123 melding faktura beløp avtale betalt
 Handelskraft AS
 Vipps*Arbeidskraft Nord
 Bemanningskraft AS
@@ -550,7 +575,7 @@ describe('categorize on the invented bank rows', () => {
   it('labels the tuned rows', () => {
     const { right, wrong } = measure(TUNED);
     expect(wrong).toBe(0);
-    expect(right).toBeGreaterThanOrEqual(337);
+    expect(right).toBeGreaterThanOrEqual(362);
   });
 
   // Before the table was tuned: 103 right, 11 wrong, 36 with no category.

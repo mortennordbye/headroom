@@ -30,8 +30,8 @@ const TO_DESTINATION = /\b(?:til|to)\s*:\s*([\p{L}\p{N} &*.-]{3,32})/u;
  */
 const NOT_OWN_ACCOUNT = /(?:^|[^\p{L}])(?:(?:bolig|hus|bil|studie|student|forbruks)?lån|avdrag|terminbeløp|felleskonto|felles konto|husleie|felleskostnad)/u;
 
-/** Words an own account has in its name, whatever else the text says. */
-const OWN_ACCOUNT = /(?:bank(?:en)?|konto|buffer)(?!\p{L})/u;
+/** Words an own account has in its name, whatever else the text says. "konto" before a number is only its label. */
+const OWN_ACCOUNT = /(?:bank(?:en)?|\p{L}konto|konto(?!:?\s*(?:nr\.?\s*)?\d)|buffer)(?!\p{L})/u;
 
 /** Whether a category says what the money was spent on. */
 function isSpendCategory(category: string | undefined): boolean {
