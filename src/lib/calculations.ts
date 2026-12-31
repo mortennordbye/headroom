@@ -1,5 +1,6 @@
 import { calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import type { LoanData, TransitionData } from '../context/FinanceContext';
+import { loanMonths } from './loanTerm';
 import { mySaleProceeds } from './ownership';
 import { readCompaniesSummary, type CompaniesSummary } from './companies';
 
@@ -25,7 +26,7 @@ export type LoanType = 'annuity' | 'serial';
  *  an annuity). A serial loan's is its highest: each later one is lower. */
 export function calcLoanPayment(principal: number, annualRate: number, years: number, loanType?: LoanType): number {
   if (loanType !== 'serial') return calcMonthlyPayment(principal, annualRate, years);
-  const n = Math.round(years * 12);
+  const n = loanMonths(years, 'serial');
   return n > 0 ? principal / n + principal * (annualRate / 100 / 12) : 0;
 }
 
@@ -104,7 +105,7 @@ export function calcAmortizationSchedule(
   let balance = principal;
   // Loop the term in months so a fractional-year term (12.25) runs all 147
   // payments; the last year row is then a partial year.
-  const n = Math.round(years * 12);
+  const n = loanMonths(years, loanType);
   const extra = Number.isFinite(extraMonthly) && extraMonthly > 0 ? extraMonthly : 0;
   const serial = loanType === 'serial';
 

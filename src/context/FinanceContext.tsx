@@ -14,8 +14,8 @@ import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocati
 import type { ConservativeReason, LoanType } from '../lib/calculations';
 import type { PastRate, PriorLoanInterest } from '../lib/rateHistory';
 import { computeEquityBreakdown } from '../lib/equity';
-import { rewriteSnapshotCoOwners } from '../lib/ownership';
-import type { MovePlan } from '../lib/move';
+import { ownershipShares, rewriteSnapshotCoOwners } from '../lib/ownership';
+import { movedFollowers, type MovePlan } from '../lib/move';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
@@ -55,11 +55,11 @@ import type { SpouseWealth } from '../lib/norwegianTax';
 import { withNotifiedRate } from '../lib/notifiedRate';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import {
-  computeAutomationPostings, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
+  computeAutomationPostings, followersAfterLoanChange, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
   monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type ResolvedPosting,
 } from '../lib/automation';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postToHomeowner, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
@@ -3247,8 +3247,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // Edit the slice as it reads today, so a rate typed after a notified rate
     // took effect replaces it instead of being overridden by it.
     setHomeowner(prev => ({ ...withNotifiedRate(prev, currentMonthKey()), [key]: value, ...stamp }));
+    // An expense that followed a serial loan stops when it becomes an annuity.
+    if (key === 'loanType') {
+      const month = currentMonthKey();
+      const next = { ...withNotifiedRate(homeowner, month), loanType: value as LoanType };
+      setFixedExpenses(prev => followersAfterLoanChange(prev, currentMortgage(housingMode, assets, next, transition, month), debts,
+        { share: ownershipShares(assets, month).debt, fee: next.termingebyr }));
+    }
     if (typeof value === 'number') markTouched(`homeowner.${key}`);
-  }, [markTouched]);
+  }, [markTouched, homeowner, housingMode, assets, transition, debts]);
 
   const updateTransition = useCallback((key: keyof TransitionData, value: number) => {
     setTransition(prev => ({ ...prev, [key]: value }));
@@ -3314,12 +3321,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }));
     setTransition(prev => ({ ...prev, currentHouseValue: plan.houseValue }));
     setHomeowner(plan.homeowner);
+    setFixedExpenses(prev => movedFollowers(prev, plan, debts, currentMonthKey()));
     setHousingMode('homeowner');
     markTouched(
       'assets.houseValue', 'assets.houseDebt', 'transition.currentHouseValue', 'homeowner.originalLoanAmount',
       'homeowner.rente', 'homeowner.nedbetalingstid', 'homeowner.termingebyr',
     );
-  }, [markTouched]);
+  }, [markTouched, debts]);
 
   const addSecondHomeScenario = secondHomeCrud.add;
   const updateSecondHomeScenario = secondHomeCrud.update;
@@ -3432,7 +3440,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const applyPostingBalances = useCallback((postings: ResolvedPosting[]) => {
     const month = currentMonthKey();
     setAssets(prev => postToAssets(prev, postings, month, holdings));
-    if (postsMortgage(postings)) setHomeowner(prev => ({ ...prev, currentMortgageBalanceAsOf: month }));
+    setHomeowner(prev => postToHomeowner(prev, postings, month));
     setPension(prev => postToPension(prev, postings));
     const nextDebts = postToDebts(debts, postings);
     if (nextDebts !== debts) setDebts(nextDebts);

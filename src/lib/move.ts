@@ -1,4 +1,5 @@
-import type { Assets, CoOwner, HomeownerData, LoanData, Residence, TransitionData } from '../context/FinanceContext';
+import type { Assets, CoOwner, Debt, FixedExpense, HomeownerData, LoanData, Residence, TransitionData } from '../context/FinanceContext';
+import { followersAfterLoanChange } from './automation';
 import { calcNetSaleProceeds, calcTransitionNewLoan } from './calculations';
 import { addMonthsKey, currentMonthKey } from './date';
 import { normalizeMonthOrDay } from './dateInput';
@@ -224,6 +225,14 @@ export function planMove(
       ...(priorInterest !== undefined ? { priorLoanInterest: { year: Number(month.slice(0, 4)), amount: priorInterest } } : {}),
     },
   };
+}
+
+/** The fixed expenses after the move: one that followed the old loan follows a serial new
+ *  one, or stops at the new monthly payment (followersAfterLoanChange). */
+export function movedFollowers(expenses: FixedExpense[], plan: MovePlan, debts: readonly Debt[], month: string): FixedExpense[] {
+  const assets = { houseDebt: plan.houseDebt, coOwners: plan.coOwners };
+  return followersAfterLoanChange(expenses, currentMortgage('homeowner', assets, plan.homeowner, undefined, month), debts,
+    { share: ownershipShares(assets, month).debt, fee: plan.homeowner.termingebyr, replaced: true });
 }
 
 /**

@@ -168,7 +168,7 @@ export const housingArea: Area = {
               ratePct: z.number().min(0).describe('Nominal rate %.'),
               until: month12.describe("Last month it applied 'YYYY-MM', before this month."),
             })).max(600).optional().describe('The whole list of earlier rates (get_housing view mortgage currentLoan.rateHistory; absent = none). It replaces the stored list; [] clears it. Not with renteFrom.'),
-            loanType: z.enum(['annuity', 'serial']).optional().describe('"annuity" (the same payment every month) or "serial" (serielån: the same principal every month, so the payment falls). Never set = annuity.'),
+            loanType: z.enum(['annuity', 'serial']).optional().describe('"annuity" (the same payment every month) or "serial" (serielån: the same principal every month, so the payment falls; a monthly posting of an extra payment shortens the term). Never set = annuity. From serial to annuity, a fixed expense that followed the loan gets the new monthly payment as a fixed amount: tell the user.'),
             termingebyr: kr.optional().describe('Fee per instalment in kr.'),
             startDate: month12.optional().describe("Loan start month 'YYYY-MM'. Interest counts from the month after it. This year for a refinanced loan: the interest before it then needs priorLoanInterest; the result says what the old terms give."),
             balance: kr.optional().describe('Remaining balance (restgjeld) in kr. Written to assets.houseDebt, the one stored mortgage balance, and dated to this month.'),
@@ -349,7 +349,7 @@ export const housingArea: Area = {
           name: 'complete_move',
           object: 'move',
           line: 'finish a sale and purchase, as the page\'s «Fullfør flyttingen» (mode "transitioning" only, so a repeat is refused). It ends the sold home in the history, makes the new home the current one (an open home with the same address is used, not added again), '
-            + 'and moves the home value, mortgage balance, loan terms (from the planned loan) and co-owners to the new home, then sets the mode "homeowner". The user\'s share of the new home is edit_mortgage action update_transition nextHomeOwnershipPct; not set means 100 %, which ends every co-owner. Savings, fixed expenses and past months stay. '
+            + 'and moves the home value, mortgage balance, loan terms (from the planned loan) and co-owners to the new home, then sets the mode "homeowner". The user\'s share of the new home is edit_mortgage action update_transition nextHomeOwnershipPct; not set means 100 %, which ends every co-owner. Savings, other fixed expenses and past months stay; an expense that followed the old serial loan (followsLoan) gets the new loan\'s payment. '
             + 'The result has netWorth before and after, and savingsAdjustment: the kr the user should add to savings (negative = take out), before bridge loan and purchase costs; null without a sale price. Tell the user; it is not written. priorLoanInterest is the interest on the old loan this year that was stored for the tax deduction (null = not known: ask the user for it). A warning says when the spouse must be marked as co-owner again. '
             + `Tell the user what it changes and get a yes first. It is ${waitsHelp}.`,
           shape: {

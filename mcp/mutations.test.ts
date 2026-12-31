@@ -1602,8 +1602,8 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
     // Refinanced in the same home: its start month is this year, also when given in the same call.
     updateCurrentMortgage(b, { startDate: '2026-06', priorLoanInterest: 60_000 }, '2026-09');
     expect(b.homeowner).toMatchObject({ startDate: '2026-06', priorLoanInterest: { year: 2026, amount: 60_000 } });
-    b.homeowner = { ...b.homeowner!, startDate: '2020-01', priorLoanInterest: undefined };
-    b.homeowner = { ...b.homeowner!, loanSince: '2026-05' };
+    b.homeowner = { ...b.homeowner, startDate: '2020-01', priorLoanInterest: undefined };
+    b.homeowner = { ...b.homeowner, loanSince: '2026-05' };
     updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09');
     expect(b.homeowner?.priorLoanInterest).toEqual({ year: 2026, amount: 30_000 });
     updateCurrentMortgage(b, { priorLoanInterest: null }, '2026-09');
@@ -3278,5 +3278,41 @@ describe('edit_pension foreignPensions', () => {
     refused({ taxPct: 10 }, /taxPct/);
     refused({ country: ' ' }, /name and country/);
     expect(JSON.stringify(b)).toBe(before);
+  });
+});
+
+describe('an expense that follows a loan that stops being serial', () => {
+  const serial = () => {
+    const b = structuredClone(fullFixture());
+    b.assets = { ...b.assets, houseDebt: 3_000_000, coOwners: [] };
+    b.housingMode = 'homeowner';
+    b.homeowner = { ...b.homeowner!, rente: 5, loanType: 'serial', termingebyr: 50, nedbetalingstid: 25, nedbetalingstidAsOf: '2026-12', currentMortgageBalanceAsOf: '2026-12', notifiedRate: undefined };
+    b.debts = [{ id: 'd', name: 'Car', type: 'consumer', balance: 100_000, rate: 6, minPayment: 2_500, loanType: 'serial' }];
+    b.fixedExpenses = [
+      { id: 'e', name: 'Mortgage', amount: 22_600, destinationKind: 'mortgage', followsLoan: true, lastPostedMonth: '2026-12' },
+      { id: 'c', name: 'Car loan', amount: 2_500, destinationKind: 'debt', debtId: 'd', followsLoan: true, lastPostedMonth: '2026-12' },
+    ];
+    return b;
+  };
+
+  it('gets the annuity payment as a fixed amount, which can then be changed', () => {
+    const b = serial();
+    const changes = updateCurrentMortgage(b, { loanType: 'annuity' }, '2026-12');
+    expect(b.fixedExpenses[0]).toEqual({ id: 'e', name: 'Mortgage', amount: 17_588, destinationKind: 'mortgage', lastPostedMonth: '2026-12' });
+    expect(changes.map((c) => c.field)).toEqual(expect.arrayContaining(['fixedExpenses[e].amount', 'fixedExpenses[e].followsLoan']));
+    expect(b.fixedExpenses[1].followsLoan).toBe(true);
+    updateFixedExpense(b, { id: 'e', amount: 17_600 }, '2026-12');
+    expect(b.fixedExpenses[0].amount).toBe(17_600);
+    const kept = serial();
+    updateCurrentMortgage(kept, { termingebyr: 60, loanType: 'serial' }, '2026-12');
+    expect(kept.fixedExpenses).toEqual(serial().fixedExpenses);
+  });
+
+  it('gets the debt\'s own payment', () => {
+    const b = serial();
+    const changes = upsertDebt(b, { id: 'd', create: false, loanType: 'annuity', minPayment: 2_100 });
+    expect(b.fixedExpenses[1]).toEqual({ id: 'c', name: 'Car loan', amount: 2_100, destinationKind: 'debt', debtId: 'd', lastPostedMonth: '2026-12' });
+    expect(changes.map((c) => c.field)).toContain('fixedExpenses[c].followsLoan');
+    expect(b.fixedExpenses[0].followsLoan).toBe(true);
   });
 });

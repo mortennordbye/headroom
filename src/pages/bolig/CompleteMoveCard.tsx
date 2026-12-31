@@ -9,7 +9,7 @@ import { currentMonthKey } from '../../lib/date';
 import { normalizeMonthOrDay } from '../../lib/dateInput';
 import { computeEquityBreakdown } from '../../lib/equity';
 import { effectiveRemainingMonths, formatTerm } from '../../lib/loanTerm';
-import { oldLoanInterest, planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan } from '../../lib/move';
+import { movedFollowers, oldLoanInterest, planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan } from '../../lib/move';
 import { ownershipShares } from '../../lib/ownership';
 import { isOpenResidence } from '../../lib/property';
 import { priorLoanInterestOf } from '../../lib/rateHistory';
@@ -161,7 +161,7 @@ const soldText = (r: Residence, m: MoveText, fmtDate: (key?: string | null) => s
 
 /** Every change the plan makes, before and after. */
 function MoveChanges({ plan: p }: { plan: MovePlan }) {
-  const { t, assets, homeowner, transition, loan, netWorth, formatCurrency } = useFinance();
+  const { t, assets, homeowner, transition, loan, netWorth, fixedExpenses, debts, formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
@@ -206,6 +206,8 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
     ...p.coOwners.filter(c => !assets.coOwners?.some(x => x.id === c.id))
       .map(c => m.coOwnerNew.replace('{name}', c.name).replace('{pct}', String(c.ownershipPct)).replace('{month}', fmtDate(c.since))),
   ];
+  const followers = movedFollowers(fixedExpenses, p, debts, month).filter((e, i) => e !== fixedExpenses[i])
+    .map(e => (e.followsLoan ? m.followerNew : lp.followerStops).replace('{name}', e.name).replace('{amount}', money(e.amount)));
   // The same helper as the net worth on every page; only the home's equity changes.
   const equity = (a: Assets) => computeEquityBreakdown(a, month).totalEquity;
   const netWorthAfter = netWorth - equity(assets)
@@ -237,6 +239,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
         <SectionLabel>{m.currentHeading}</SectionLabel>
         {rows.map(([label, a, b]) => <Change key={label} label={label} from={a} to={b} same={m.same} />)}
         {owners.map((line, i) => <p key={i}>{line}</p>)}
+        {followers.map(line => <p key={line}>{line}</p>)}
         {p.spouseMarkLost && <p style={{ color: 'var(--warning)' }}>{m.markSpouseAgain}</p>}
         <p className="text-[12px] text-[var(--text-2)]">
           {m.loanSource.replace('{card}', t.newHouseCard)} {m.paydownRestart.replace('{chart}', t.charts.paydownTitle).replace('{month}', fmtDate(month))}

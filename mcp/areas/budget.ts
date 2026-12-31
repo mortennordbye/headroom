@@ -34,7 +34,7 @@ const expenseLinkFields = {
   automationPaused: z.boolean().optional()
     .describe('true keeps the loan link but stops moving the balance. Setting it back to false resumes from next month; paused months are never back-posted.'),
   followsLoan: z.boolean().optional()
-    .describe('Only when the linked loan has loanType "serial": true = the amount is the loan\'s payment (principal, interest and the mortgage\'s fee), worked out now and again at each monthly posting; leave out amount. false = a fixed amount. Absent on a new link = fixed.'),
+    .describe('Only when the linked loan has loanType "serial": true = the amount is the loan\'s payment (principal, interest and the mortgage\'s fee), worked out now and again at each monthly posting; leave out amount. false = a fixed amount. Absent on a new link = fixed. It ends by itself, at the loan\'s new monthly payment, when the loan becomes an annuity (the write\'s changes list it).'),
   rollover: z.boolean().optional()
     .describe('Envelope only (with category or match): true rolls the room left at month end into next month ("Overfør ubrukt"). Overspending does not carry. false turns it off (the default).'),
 };

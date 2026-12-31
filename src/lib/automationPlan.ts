@@ -410,9 +410,17 @@ export function postToAssets(assets: Assets, postings: ResolvedPosting[], month:
   return a;
 }
 
-/** True when a posting writes the mortgage balance: the homeowner slice then stamps its month. */
-export function postsMortgage(postings: ResolvedPosting[]): boolean {
-  return postings.some(p => !p.noChange && p.targetKind === 'mortgage');
+/** The homeowner slice after the postings: a new mortgage balance is dated to `month`, and
+ *  extra payments on a serial loan make its term shorter (`termShorter`). */
+export function postToHomeowner<T extends { nedbetalingstid: number; currentMortgageBalanceAsOf?: string }>(homeowner: T, postings: ResolvedPosting[], month: string): T {
+  // Every posting on a loan carries the same figures.
+  const posted = postings.find(p => !p.noChange && p.targetKind === 'mortgage');
+  if (!posted) return homeowner;
+  const shorter = posted.termShorter ?? 0;
+  return {
+    ...homeowner, currentMortgageBalanceAsOf: month,
+    ...(shorter > 0 ? { nedbetalingstid: Math.max(0, homeowner.nedbetalingstid - shorter / 12) } : {}),
+  };
 }
 
 /** The pension after the postings (the OTP and IPS balances). */

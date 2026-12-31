@@ -23,7 +23,7 @@ import { makeId } from '../src/lib/savingsMigration';
 import { DEFAULT_LOAN, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
 import type { LoanType } from '../src/lib/calculations';
 import { osloMonthKey } from '../src/lib/date';
-import { planMove, refinancedLoanInterest, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
+import { movedFollowers, planMove, refinancedLoanInterest, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
 import { netWorth } from './derive';
@@ -37,7 +37,7 @@ import {
 } from '../src/lib/reminders';
 import { isValidYearMonthDay } from '../src/lib/validators';
 import { diff, type FieldChange } from './util';
-import { removeById, rowChanges, setOpt } from './mutations';
+import { removeById, rowChanges, setFollowers, setOpt } from './mutations';
 
 // ── Residences (Bolig page: «Boligen din» and the home history) ─────────────
 
@@ -172,7 +172,8 @@ export function refinancingNote(
 /**
  * Complete the move planned in the transitioning mode, as the Bolig page's
  * «Fullfør flyttingen» does (planMove, FinanceContext.completeMove). Touches
- * residences, assets, transition, homeowner and housingMode; stored snapshots
+ * residences, assets, transition, homeowner, housingMode and an expense that
+ * follows the loan; stored snapshots
  * stay. Only in the transitioning mode, so a repeated call is refused. The
  * report has what the page's confirmation shows beside the changes.
  */
@@ -216,6 +217,7 @@ export function completeMove(
   });
   setSlice('transition', { ...transition, currentHouseValue: plan.houseValue });
   setSlice('homeowner', plan.homeowner);
+  changes.push(...setFollowers(blob, movedFollowers(blob.fixedExpenses ?? [], plan, blob.debts ?? [], monthKey)));
   changes.push(diff('housingMode', blob.housingMode, 'homeowner'));
   blob.housingMode = 'homeowner';
   return {

@@ -17,6 +17,7 @@ export interface TermFields {
   nedbetalingstid?: unknown;
   nedbetalingstidAsOf?: unknown;
   currentMortgageBalanceAsOf?: unknown;
+  loanType?: unknown;
 }
 
 const isMonthKey = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}/.test(v);
@@ -26,6 +27,17 @@ export function termMonthsFromYears(years: unknown): number {
   const n = typeof years === 'number' ? years : NaN;
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.round(n * 12);
+}
+
+/**
+ * The payments on a loan of `years`. A serial loan pays the same principal each
+ * month, so an extra payment can leave a part of a payment for the last month:
+ * its term is not rounded to whole months.
+ */
+export function loanMonths(years: unknown, loanType?: unknown): number {
+  const whole = termMonthsFromYears(years);
+  const n = (years as number) * 12;
+  return loanType === 'serial' && n > 0 && Math.abs(n - whole) > 1e-6 && Number.isFinite(n) ? n : whole;
 }
 
 export function splitTermMonths(months: number): { years: number; months: number } {
@@ -40,7 +52,8 @@ export function yearsFromParts(years: number, months: number): number {
 
 /** Remaining months at `refMonth`. A missing asOf means no countdown. */
 export function effectiveRemainingMonths(h: TermFields | null | undefined, refMonth: string = currentMonthKey()): number {
-  const term = termMonthsFromYears(h?.nedbetalingstid);
+  // A part of a payment left is one more month.
+  const term = Math.ceil(loanMonths(h?.nedbetalingstid, h?.loanType));
   if (!isMonthKey(h?.nedbetalingstidAsOf)) return term;
   return Math.max(0, term - Math.max(0, monthDiff(h.nedbetalingstidAsOf, refMonth)));
 }
@@ -48,7 +61,7 @@ export function effectiveRemainingMonths(h: TermFields | null | undefined, refMo
 /** Months to price the current balance over: the term left at the balance's
  *  month. A balance older than the term entry gets the extra months back. */
 export function paymentTermMonths(h: TermFields | null | undefined): number {
-  const term = termMonthsFromYears(h?.nedbetalingstid);
+  const term = loanMonths(h?.nedbetalingstid, h?.loanType);
   if (!isMonthKey(h?.nedbetalingstidAsOf) || !isMonthKey(h?.currentMortgageBalanceAsOf)) return term;
   return Math.max(0, term - monthDiff(h.nedbetalingstidAsOf, h.currentMortgageBalanceAsOf));
 }

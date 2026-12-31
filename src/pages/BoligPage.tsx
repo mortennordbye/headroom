@@ -60,6 +60,7 @@ import type { CapacityOverrides } from '../lib/capacityOverrides';
 import { rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
 import { loanTimeline, currentResidence, residenceMetrics } from '../lib/property';
+import { followersAfterLoanChange } from '../lib/automation';
 import { loanYear } from '../lib/loanYear';
 import { refinancedLoanInterest } from '../lib/move';
 import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners } from '../lib/ownership';
@@ -225,11 +226,12 @@ const BoligPage: React.FC = () => {
   };
 
   const loanTypeText = (type?: LoanType) => (type === 'serial' ? lp.loanTypeSerial : lp.loanTypeAnnuity);
-  const editLoanType = (current: LoanType | undefined, save: (type: LoanType) => void) => {
+  const editLoanType = (current: LoanType | undefined, save: (type: LoanType) => void, stops: string[] = []) => {
     openModal({
       title: lp.loanType,
       fields: [{
-        key: 'value', label: lp.loanType, type: 'select', value: current ?? 'annuity', hint: lp.loanTypeHint,
+        key: 'value', label: lp.loanType, type: 'select', value: current ?? 'annuity',
+        hintFor: v => [lp.loanTypeHint, ...(v.value === 'serial' ? [] : stops)].join(' '),
         options: [{ value: 'annuity', label: lp.loanTypeAnnuity }, { value: 'serial', label: lp.loanTypeSerial }],
       }],
       onSave: (vals, changed) => {
@@ -237,6 +239,15 @@ const BoligPage: React.FC = () => {
         closeModal();
       },
     });
+  };
+
+  /** For each fixed expense that follows the mortgage: what an annuity makes it pay. */
+  const followersStop = () => {
+    const month = currentMonthKey();
+    const annuity = currentMortgage(liveHousingMode, liveAssets, { ...liveHomeowner, loanType: 'annuity' }, liveTransition, month);
+    const next = followersAfterLoanChange(liveFixedExpenses, annuity, [], { share: ownershipShares(liveAssets, month).debt, fee: liveHomeowner.termingebyr });
+    return next.filter((e, i) => e !== liveFixedExpenses[i])
+      .map(e => lp.followerStops.replace('{name}', e.name).replace('{amount}', formatCurrency(e.amount)));
   };
 
   // Two-field editor (years + months), pre-filled with the remaining term as of
@@ -959,7 +970,7 @@ const BoligPage: React.FC = () => {
                   badge={prov('homeowner.nedbetalingstid', homeowner.nedbetalingstid, DEFAULT_HOMEOWNER.nedbetalingstid)} />
                 <LoanRow label={lp.loanType}
                   value={loanTypeText(homeowner.loanType)}
-                  onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type))} />
+                  onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type), followersStop())} />
                 <LoanRow label={lp.loanStartDate}
                   value={homeowner.startDate ? fmtMonthKey(homeowner.startDate) : '–'}
                   onEdit={editStartDate} />
@@ -1164,7 +1175,7 @@ const BoligPage: React.FC = () => {
                   badge={prov('homeowner.nedbetalingstid', homeowner.nedbetalingstid, DEFAULT_HOMEOWNER.nedbetalingstid)} />
                 <LoanRow label={lp.loanType}
                   value={loanTypeText(homeowner.loanType)}
-                  onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type))} />
+                  onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type), followersStop())} />
                 <LoanRow label={lp.balanceAsOf}
                   value={homeowner.currentMortgageBalanceAsOf ? fmtMonthKey(homeowner.currentMortgageBalanceAsOf) : '–'}
                   onEdit={() => editHomeownerMonth(lp.balanceAsOf, 'currentMortgageBalanceAsOf', homeowner.currentMortgageBalanceAsOf ?? '')} />

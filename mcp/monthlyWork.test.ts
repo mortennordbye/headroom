@@ -514,6 +514,25 @@ describe('assertWaitingLoansKept (a write on a loan whose question waits)', () =
     expect(write(mortgage(), past)).toThrow(/the mortgage waits for an answer/);
   });
 
+  it('allows a new payment that follows the loan while a fixed one waits, with the same result', () => {
+    const waiting = () => {
+      const b = fullFixture();
+      b.homeowner = { ...b.homeowner!, loanType: 'serial' };
+      b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1' ? { ...e, amount: 40_000, destinationKind: 'mortgage' as const, lastPostedMonth: addMonthsKey(M, -3) } : e));
+      runMonthlyWork(b, M);
+      return b;
+    };
+    const add = (b: ExportPayload) => addFixedExpense(b, { id: 'new', name: 'New', followsLoan: true, type: 'fixed', destinationKind: 'mortgage' }, M);
+    expect(write(waiting(), add)).not.toThrow();
+    const [plain, added] = [waiting(), waiting()];
+    add(added);
+    for (const b of [plain, added]) answerCatchUp(b, { all: true, choice: 'all' }, M);
+    expect(plain.assets.houseDebt).not.toBe(waiting().assets.houseDebt);
+    expect(added.assets.houseDebt).toBe(plain.assets.houseDebt);
+    expect(added.homeowner).toEqual(plain.homeowner);
+    expect(added.fixedExpenses.find((e) => e.id === 'f1')!.amount).toBe(40_000);
+  });
+
   it('allows a name, a new expense, another loan and the answer itself', () => {
     expect(write(held(), (b) => updateFixedExpense(b, { id: 'steady', name: 'Bank' }, M))).not.toThrow();
     expect(write(held(), (b) => upsertDebt(b, { create: false, id: 'loan', name: 'Bank' }))).not.toThrow();

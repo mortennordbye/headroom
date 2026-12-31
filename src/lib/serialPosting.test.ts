@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import type { Debt, FixedExpense } from '../context/FinanceContext';
-import { buildAutomationState, postToDebts, stampFixedExpenses } from './automationPlan';
-import { computeAutomationPostings, followedAmount, monthlyPaydownPrincipal, type AutomationRule } from './automation';
+import { buildAutomationState, postToDebts, postToHomeowner, stampFixedExpenses } from './automationPlan';
+import { computeAutomationPostings, followedAmount, followersAfterLoanChange, monthlyPaydownPrincipal, type AutomationRule } from './automation';
 import { currentMortgage } from './existingMortgage';
 import { addMonthsKey } from './date';
 import { keepSerialPrincipal, serialPrincipal, withLinkedPayments } from './debt';
-import { calcAmortizationSchedule } from './calculations';
+import { calcAmortizationSchedule, calcLoanPayment } from './calculations';
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 type Home = { rente: number; nedbetalingstid: number; loanType?: 'serial'; termingebyr?: number; rateHistory?: { ratePct: number; until: string }[] };
 /** A serial mortgage as of `month`: 120 000 kr, 12 % (1 % a month), 12 months left, 50 kr fee. */
@@ -161,4 +163,99 @@ describe('following a serial loan (property)', () => {
         expect(Math.abs(once.newBalance - expected)).toBeLessThan(1);
       }), { seed: 20_261_231, numRuns: 150 });
   }, 30_000);
+});
+
+describe('an extra payment on a serial mortgage', () => {
+  // 120 000 kr over 12 months: 10 000 principal a month. 2 500 extra a month
+  // gives 12 500, so it is paid off after 9.6 payments: 10 months, not 12.
+  const extra = rule({ id: 'x', amount: 2_500, followsLoan: undefined, extraPrincipal: true });
+  const step = (s: { bal: number; home: Home; stamp: string }, rules: AutomationRule[], months: number) => {
+    const now = addMonthsKey(s.stamp, months);
+    const posted = computeAutomationPostings(rules.map(r => ({ ...r, lastPostedMonth: s.stamp })),
+      stateOf({ houseDebt: s.bal, home: s.home, asOf: s.stamp }, now).state, now);
+    const home = postToHomeowner(s.home as never, posted, now) as Home;
+    return { bal: posted[0].newBalance, home, stamp: now, amount: posted.find(p => p.rule.followsLoan)?.expenseAmount };
+  };
+  const start = { bal: 120_000, home: HOME, stamp: '2026-09' };
+
+  it('keeps the monthly principal and shortens the term, as the repayment plan does', () => {
+    let s: ReturnType<typeof step> | typeof start = start;
+    const balances: number[] = [];
+    while (s.bal > 0) { s = step(s, [rule(), extra], 1); balances.push(s.bal); }
+    expect(balances).toEqual([107_500, 95_000, 82_500, 70_000, 57_500, 45_000, 32_500, 20_000, 7_500, 0]);
+    expect(calcAmortizationSchedule(120_000, 12, 1, 2_500, 'serial')[0]).toMatchObject({ principalPaid: 120_000 });
+    // October: 10 000 + 1 200 + 50; November: 10 000 + 1 075 + 50.
+    const oct = step(start, [rule(), extra], 1);
+    expect(oct.amount).toBe(11_250);
+    expect(step(oct, [rule(), extra], 1).amount).toBe(11_125);
+    // Nine payments of 12 500 leave 7 500, so without more extra it is 10.75 months from October.
+    expect(oct.home.nedbetalingstid * 12).toBeCloseTo(11.75, 9);
+  });
+
+  it('gives the same in one catch-up as month by month', () => {
+    let s = step(start, [rule(), extra], 1);
+    for (let i = 0; i < 3; i++) s = step(s, [rule(), extra], 1);
+    const once = step(start, [rule(), extra], 4);
+    expect(once.bal).toBe(s.bal);
+    expect(once.amount).toBe(s.amount);
+    expect(once.home.nedbetalingstid).toBeCloseTo(s.home.nedbetalingstid, 9);
+  });
+
+  it('leaves the term without an extra payment, and on an annuity', () => {
+    expect(step(start, [rule()], 3).home.nedbetalingstid).toBe(1);
+    const annuity = { ...HOME, loanType: undefined };
+    expect(step({ ...start, home: annuity }, [rule({ followsLoan: undefined }), extra], 1).home.nedbetalingstid).toBe(1);
+  });
+
+  it('the payment, the interest and the months left use the part month too', () => {
+    const h = { ...HOME, nedbetalingstid: 10.75 / 12, nedbetalingstidAsOf: '2026-10', currentMortgageBalanceAsOf: '2026-10' };
+    const m = currentMortgage('homeowner', { houseDebt: 107_500 }, h, null, '2026-10');
+    expect(m.remainingMonths).toBe(11);
+    expect(calcLoanPayment(107_500, 12, m.paymentTermMonths / 12, 'serial')).toBeCloseTo(11_075, 6);
+    expect(sum(calcAmortizationSchedule(107_500, 12, m.paymentTermMonths / 12, 0, 'serial').map(y => y.principalPaid))).toBeCloseTo(107_500, 6);
+    // November and December: 1 % of 107 500 and of 97 500.
+    expect(m.yearInterest! - currentMortgage('homeowner', { houseDebt: 107_500 }, h, null, '2026-10', undefined, '2026-10').yearInterest!).toBeCloseTo(2_050, 6);
+  });
+});
+
+describe('an expense that followed a loan that changed', () => {
+  // 3 000 000 kr at 5 % over 25 years: 17 537.70 a month as an annuity, 50 kr fee.
+  const m = (loanType?: 'serial') => currentMortgage('homeowner', { houseDebt: 3_000_000 },
+    { rente: 5, nedbetalingstid: 25, termingebyr: 50, loanType, nedbetalingstidAsOf: '2026-12', currentMortgageBalanceAsOf: '2026-12' }, null, '2026-12');
+  const e = (over: Partial<FixedExpense> = {}): FixedExpense => ({ id: 'e', name: 'Loan', amount: 22_600, destinationKind: 'mortgage', followsLoan: true, ...over });
+  const opts = { share: 0.5, fee: 50 };
+
+  it('stops, at the new monthly payment, when the mortgage becomes an annuity', () => {
+    const other: FixedExpense = { id: 'o', name: 'Rent', amount: 100 };
+    const next = followersAfterLoanChange([e(), other], m(), [], opts);
+    expect(next).toEqual([{ id: 'e', name: 'Loan', amount: 17_588, destinationKind: 'mortgage' }, other]);
+    expect(next[1]).toBe(other);
+    // The user's share of a joint payment: half of 17 587.70.
+    expect(followersAfterLoanChange([e({ mortgagePaymentScope: 'myShare' })], m(), [], opts)[0]).toEqual({
+      id: 'e', name: 'Loan', amount: 8_794, destinationKind: 'mortgage', mortgagePaymentScope: 'myShare',
+    });
+  });
+
+  it('keeps following a serial loan; a new one after a move sets its next payment', () => {
+    const list = [e({ amount: 21_000 })];
+    expect(followersAfterLoanChange(list, m('serial'), [], opts)).toBe(list);
+    // 10 000 principal + 12 500 interest + 50.
+    expect(followersAfterLoanChange(list, m('serial'), [], { ...opts, replaced: true })[0]).toMatchObject({ amount: 22_550, followsLoan: true });
+    const fixed = [e({ followsLoan: undefined })];
+    expect(followersAfterLoanChange(fixed, m(), [], opts)).toBe(fixed);
+  });
+
+  it('keeps the amount when nothing is left to pay', () => {
+    const paid = currentMortgage('homeowner', { houseDebt: 0 }, { rente: 5, nedbetalingstid: 25 }, null, '2026-12');
+    expect(followersAfterLoanChange([e()], paid, [], opts)[0]).toEqual({ id: 'e', name: 'Loan', amount: 22_600, destinationKind: 'mortgage' });
+  });
+
+  it('does the same for a debt, at its own monthly payment, and leaves other loans alone', () => {
+    const debt = { id: 'd', name: 'Car', type: 'consumer', balance: 100_000, rate: 6, minPayment: 2_000 } as Debt;
+    const list = [e(), e({ id: 'c', amount: 2_400, destinationKind: 'debt', debtId: 'd' })];
+    const next = followersAfterLoanChange(list, m(), [debt], opts, 'd');
+    expect(next[0]).toBe(list[0]);
+    expect(next[1]).toEqual({ id: 'c', name: 'Loan', amount: 2_000, destinationKind: 'debt', debtId: 'd' });
+    expect(followersAfterLoanChange(list, m(), [{ ...debt, loanType: 'serial' }], opts, 'd')).toBe(list);
+  });
 });

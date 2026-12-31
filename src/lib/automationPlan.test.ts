@@ -9,7 +9,7 @@ import type {
   Assets, Debt, ExportPayload, FixedExpense, HomeownerData, Pension, Saving, JobEntry, SalaryEntry,
 } from '../context/FinanceContext';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postToHomeowner, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, liveBalanceSnapshot, netWorthSnapshotValue,
   type AutomationRulesInput, type PendingCatchup,
 } from './automationPlan';
@@ -277,7 +277,7 @@ function oldRunner(st: Slices, rules: AutomationRule[], state: AutomationState, 
 
 function newApply(st: Slices, postings: ResolvedPosting[], month: string) {
   st.assets = postToAssets(st.assets, postings, month, EMPTY_HOLDINGS);
-  if (postsMortgage(postings)) st.homeowner = { ...st.homeowner, currentMortgageBalanceAsOf: month };
+  st.homeowner = postToHomeowner(st.homeowner, postings, month);
   st.pension = postToPension(st.pension, postings);
   st.debts = postToDebts(st.debts, postings);
 }

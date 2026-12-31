@@ -18,7 +18,6 @@ import type { OtpPostedRecord } from './pensionAccrual';
 import { ownershipShares } from './ownership';
 import { rateAt as pastRateAt, type PastRate } from './rateHistory';
 import { calcLoanPayment, type LoanType } from './calculations';
-import { monthDiff } from './property';
 import { serialPayment, serialPrincipal } from './debt';
 import { isPlanPaydown, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
 
@@ -160,6 +159,40 @@ export function followedAmount(
   return debt && serialPrincipal(debt) !== undefined ? Math.round(debt.minPayment) : undefined;
 }
 
+/**
+ * The fixed expenses after the type of a loan changed, or a move replaced the
+ * mortgage: one that followed the loan (`followsLoan`) stops when the loan is no
+ * longer serial, at the loan's new monthly payment (with the mortgage's fee, and
+ * the user's `share` of it for a 'myShare' expense). After a move to another serial
+ * loan (`replaced`) it follows that one, at its next payment. Returns its input
+ * when nothing follows.
+ */
+export function followersAfterLoanChange(
+  expenses: FixedExpense[], m: CurrentMortgage, debts: readonly Debt[], { share, fee, replaced }: { share: number; fee: number; replaced?: boolean },
+  /** The debt that changed; absent = the mortgage. */
+  debtId?: string,
+): FixedExpense[] {
+  let changed = false;
+  const next = expenses.map(e => {
+    if (!e.followsLoan || (debtId === undefined ? e.destinationKind !== 'mortgage' : e.debtId !== debtId)) return e;
+    const debt = e.destinationKind === 'debt' ? debts.find(d => d.id === e.debtId) : undefined;
+    if ((e.destinationKind === 'mortgage' ? m.loanType : debt?.loanType) === 'serial') {
+      const amount = replaced && e.destinationKind === 'mortgage' ? followedAmount(e, m, debts, share) : undefined;
+      if (amount === undefined || amount === e.amount) return e;
+      changed = true;
+      return { ...e, amount };
+    }
+    changed = true;
+    const whole = e.destinationKind === 'mortgage'
+      ? (m.fullBalance > 0 ? calcLoanPayment(m.fullBalance, m.ratePct, m.paymentTermMonths / 12) + (Number.isFinite(fee) ? Math.max(0, fee) : 0) : 0) * (e.mortgagePaymentScope === 'myShare' ? share : 1)
+      : debt?.minPayment ?? 0;
+    const { followsLoan: _follows, ...rest } = e;
+    // Nothing to pay on it (paid off, or no term): the amount stays for the user to change.
+    return whole > 0 ? { ...rest, amount: Math.round(whole) } : rest;
+  });
+  return changed ? next : expenses;
+}
+
 export interface ResolvedPosting {
   rule: AutomationRule;
   monthsDue: number;             // months actually applied (>= 1; capped when capMonths given)
@@ -187,6 +220,9 @@ export interface ResolvedPosting {
   expenseAmount?: number;
   /** A serial debt's payment after the posting (`Debt.minPayment`): its principal stays. */
   minPayment?: number;
+  /** Months that extra payments took off a serial mortgage: its monthly principal
+   *  stays and the term is shorter, as in the repayment plan (calcAmortizationSchedule). */
+  termShorter?: number;
   /** Nothing moves (a 'myShare' mortgage rule while the user carries none of
    *  the loan); the months are only stamped as posted, never caught up later. */
   noChange?: boolean;
@@ -396,10 +432,15 @@ export function computeAutomationPostings(
       return Number.isFinite(kr) ? kr : 0;
     };
     // A serial loan's fixed principal: a debt's own, or the mortgage balance over
-    // the payments left, counted from the first month this call pays.
+    // the payments left.
     const debtPrincipal = debt && serialPrincipal(debt as Debt, addMonthsKey(due.map(r => monthsOf(r).dueMonths[0]).sort()[0], -1));
     const fee = debt ? 0 : state.mortgageSerial?.fee ?? 0;
     let serial: number | undefined;
+    // What the payments beside the loan's own moved off a serial mortgage. In a month
+    // no rule that follows the loan pays, only a plan paydown is known to be extra.
+    let extraMoved = 0;
+    const ownPaid = (m: string) => (loanRules[loan] ?? []).some(r => r.followsLoan
+      && (plans.some(p => p.rule === r && p.paying.has(m)) || (!!r.lastPostedMonth && m <= r.lastPostedMonth && r.uncoveredMonths?.[m] !== 0)));
     let interest = 0; // this month's, before anyone pays
     const plans = due.map(rule => {
       // A 'myShare' amount is the user's part of the joint instalment: the loan
@@ -422,10 +463,10 @@ export function computeAutomationPostings(
     let bal = start;
     const payMonths = [...new Set(plans.flatMap(p => [...p.paying]))].sort();
     const followed: Record<string, number> = {};
+    const principal = debt ? debtPrincipal : state.mortgageSerial && start / Math.max(1, state.mortgageSerial.monthsLeft);
     for (const m of payMonths) {
       if (!(bal > 0)) break;
-      serial = debt ? debtPrincipal
-        : state.mortgageSerial && bal / Math.max(1, state.mortgageSerial.monthsLeft - monthDiff(payMonths[0], m));
+      serial = principal;
       interest = bal * rateAt(m) / 1200;
       const unpaid = unpaidByStamps(m);
       // The largest payment first, so a small extra payment is never judged
@@ -463,6 +504,7 @@ export function computeAutomationPostings(
         const amount = p.rule.followsLoan && serial !== undefined ? serial + Math.max(0, bal * rateAt(m) / 1200 - paid) : p.pay(m);
         const res = applyAmortization(bal, rateAt(m), amount, 1, [paid]);
         const kr = bal - res.balance + givenBack;
+        if (p.rule.extraPrincipal || (!p.rule.followsLoan && ownPaid(m))) extraMoved += kr;
         givenBack = 0;
         if (Number.isFinite(kr) && kr > 0) (extraOnly ? p.freeMoved : p.chargedMoved)[m] = kr;
         // A 0 kr payment covers nothing, also in a month another payment covers.
@@ -472,6 +514,7 @@ export function computeAutomationPostings(
       }
     }
     const newBalance = Math.round(bal);
+    const termShorter = !debt && principal && newBalance > 0 && Number.isFinite(extraMoved) ? extraMoved / principal : 0;
 
     for (const { rule, dueMonths, due: dueCount, monthsDue, paying, short, freeMoved, chargedMoved } of plans) {
       // A capped loan catch-up skips its earliest months, and a short payment
@@ -503,6 +546,7 @@ export function computeAutomationPostings(
         ...(uncoveredMonths ? { uncoveredMonths } : {}),
         ...(moved ? { moved } : {}),
         ...(movedCharged ? { movedCharged } : {}),
+        ...(termShorter > 0 ? { termShorter } : {}),
         infeasible: monthsShort > 0,
         ...(monthsShort > 0 ? { monthsShort } : {}),
         ...(paying.size === 0 ? { noChange: true } : {}),

@@ -115,7 +115,7 @@ import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { parseAccountNumber } from '../src/lib/transfers';
 import {
-  followedAmount,
+  followedAmount, followersAfterLoanChange,
   recordDepartedPaydowns,
   paydownStampOnSave,
   computeAutomationPostings,
@@ -409,6 +409,14 @@ function applyFollowsLoan(blob: ExportPayload, prev: FixedExpense | undefined, n
   if (follows && prev && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
   if (follows && !kept) next.amount = amount;
   setOpt(next, 'followsLoan', follows || undefined);
+}
+
+/** Store the expenses a changed loan gave new amounts or a stopped `followsLoan`. */
+export function setFollowers(blob: ExportPayload, next: FixedExpense[]): FieldChange[] {
+  const before = blob.fixedExpenses ?? [];
+  if (next === before || !blob.fixedExpenses) return [];
+  blob.fixedExpenses = next;
+  return next.flatMap((e, i) => (e === before[i] ? [] : rowChanges('fixedExpenses', e.id, before[i], e)));
 }
 
 /** The other expenses of a shared category envelope whose rollover switch followed `id`. */
@@ -1795,6 +1803,9 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
       list[i] = ended;
     }
     blob.debts = list;
+    // An expense that followed the serial debt stops when it becomes another kind.
+    changes.push(...setFollowers(blob, followersAfterLoanChange(blob.fixedExpenses ?? [],
+      currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), list, { share: 1, fee: 0 }, id)));
     return changes;
   }
   const { name, type, balance, revolving, rate, minPayment } = rest;
@@ -1942,6 +1953,12 @@ export function updateCurrentMortgage(
   if (balance !== undefined) {
     changes.push(diff('assets.houseDebt', blob.assets.houseDebt, balance));
     blob.assets = { ...blob.assets, houseDebt: balance };
+  }
+  // An expense that followed the serial loan stops when it becomes an annuity.
+  if (args.loanType !== undefined) {
+    changes.push(...setFollowers(blob, followersAfterLoanChange(blob.fixedExpenses ?? [],
+      currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), blob.debts ?? [],
+      { share: ownershipShares(blob.assets, monthKey).debt, fee: after.termingebyr })));
   }
   return changes;
 }

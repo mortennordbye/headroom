@@ -9,6 +9,7 @@ import ConfirmModal from './ConfirmModal';
 import ChartTooltip from './ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, keepSerialPrincipal, debtRateStatus, unknownRateDebtIds, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
+import { followersAfterLoanChange } from '../lib/automation';
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
@@ -50,7 +51,7 @@ interface DebtSectionProps {
 }
 
 export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesProp, readOnly = false }: DebtSectionProps = {}) {
-  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched, accountLabels, dailyTransactions, dataAccounts } = useFinance();
+  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, setFixedExpenses, currentMortgage, savingsAllocations, setDebts, formatCurrency, markTouched, accountLabels, dailyTransactions, dataAccounts } = useFinance();
   const balanceAges = useBalanceAges();
   const debts = debtsProp ?? liveDebts;
   // What each debt is actually paid: its linked fixed expenses, never under the
@@ -141,7 +142,10 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     ...(val.id && !val.rateUnknown ? [{ ...rateFromField(lp), showWhen: (v: Record<string, string>) => notRevolving(v) && v.rateStatus === 'known' }] : []),
     { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '', showWhen: notRevolving },
     {
-      key: 'loanType', label: d.loanTypeLabel, type: 'select', value: val.loanType ?? 'annuity', hint: d.loanTypeHint, showWhen: notRevolving,
+      key: 'loanType', label: d.loanTypeLabel, type: 'select', value: val.loanType ?? 'annuity', showWhen: notRevolving,
+      hintFor: v => [d.loanTypeHint, ...(v.loanType === 'serial' ? [] : liveExpenses
+        .filter(e => e.followsLoan && e.destinationKind === 'debt' && e.debtId === val.id)
+        .map(e => d.followerStops.replace('{name}', e.name)))].join(' '),
       options: [{ value: 'annuity', label: t.loanPage.loanTypeAnnuity }, { value: 'serial', label: t.loanPage.loanTypeSerial }],
     },
     // Credit frame — only meaningful for a card / revolving line. The lending-rule
@@ -213,7 +217,10 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
         ...x, ...parsed, balance: balanceOf(x), minPayment: changed('minPayment') ? parsed.minPayment : x.minPayment,
         ...(from ? { rateHistory: withDebtRateChange(x, parsed.rate, from).rateHistory } : {}),
       }, nowKey);
-      setDebts(liveDebts.map(x => x.id === id ? clearPaymentUnknown(edited(x)) : x));
+      const next = liveDebts.map(x => x.id === id ? clearPaymentUnknown(edited(x)) : x);
+      setDebts(next);
+      const expenses = followersAfterLoanChange(liveExpenses, currentMortgage, next, { share: 1, fee: 0 }, id);
+      if (expenses !== liveExpenses) setFixedExpenses(expenses);
       if (liveDebts.some(x => x.id === id && x.balance !== balanceOf(x))) markTouched(`debts.${id}.balance`);
     }
     setModal(null);
