@@ -1,5 +1,6 @@
-// Invented bank histories that measure the transfer heuristics. A false positive
-// hides real spending, so none is allowed; a missed transfer only stays visible.
+// Invented bank histories that measure the transfer heuristics. A false pair hides
+// real spending. A missed pair counts twice: the money out as spending and the
+// money in as income. So neither is allowed here.
 import { describe, expect, it } from 'vitest';
 import { findInternalTransferIds } from './transfers';
 import { suggestTransferRules } from './transferSuggestions';
@@ -18,12 +19,25 @@ const PAIRS: [name: string, own: boolean, out: Row, inn: Row][] = [
   ['own surname that is also a power word', true, { description: 'Kari Strøm', amount: 7000 }, { description: 'Overføring' }],
   ['a payment service in between', true, { description: 'Til: Trustly Norway AS', amount: 2500, counterpartyAccountNumber: '99998877777' }, { description: 'Top-up', accountNumber: '44445566666' }],
   ['a card bill', true, { description: 'Til: Eksempelbank Kort', amount: 8412.5 }, { description: 'Innbetaling', accountType: 'CARD', date: '2026-05-12' }],
+  // A chain's own credit card: the bill names the chain.
+  ...['Coop Mastercard', 'Avtalegiro Coop Mastercard', 'Komplett Bank ASA', 'eFaktura Circle K Mastercard', 'Shell Mastercard',
+    'Elkjøp kredittkort', 'Til: Komplett Bank ASA', 'IKEA Family finansiering']
+    .map((description): [string, boolean, Row, Row] =>
+      [`a card bill, ${description}`, true, { description, amount: 8412.5 }, { description: 'Innbetaling', accountType: 'CARD', date: '2026-05-12' }]),
+  // An own transfer with a memo that names what the money is for.
+  ...['Overføring parkering', 'Overføring helse', 'Sparing tannlege', 'Til: Restaurant og kafe konto', 'Overføring til kino og mat']
+    .map((description): [string, boolean, Row, Row] => [`a memo, ${description}`, true, { description }, { description: 'Innskudd' }]),
+  ['own name that looks like a shop, in a longer text', true, { description: 'Egon Bolt' }, { description: 'Overføring fra Egon Bolt' }],
   ['a text that says nothing', true, { description: 'Nettbank 4711', amount: 1200 }, { description: 'Innskudd' }],
   ['a savings account with a shop word', true, { description: 'Overføring til sport konto', amount: 900 }, { description: 'Fra brukskonto' }],
   ['groceries and a friend who pays the same sum', false, { description: 'KIWI 512 GRUNERLOKKA', amount: 500 }, { description: 'Vipps fra Kari Solbakken' }],
   ['a dinner and the refund from a friend', false, { description: 'PEPPES PIZZA MOSS', amount: 800 }, { description: 'Fra: Per Moen', date: '2026-05-11' }],
   ['a hotel and the refund from the employer', false, { description: 'SCANDIC HELL', amount: 1890 }, { description: 'Fra: Eksempel AS', date: '2026-05-12' }],
   ['an unknown shop with a merchant code', false, { description: 'Fjordperlen AS', mcc: '5812', amount: 600 }, { description: 'Vipps fra Kari Solbakken' }],
+  ['a company payment and a friend', false, { description: 'Til: Elkjøp Norge AS Betalt: 10.05.26' }, { description: 'Vipps fra Kari Solbakken' }],
+  ['a shop with the paying account in the text', false, { description: 'Fra konto: 1234 REMA 1000' }, { description: 'Vipps fra Kari Solbakken' }],
+  ['a purchase and a refund on the card', false, { description: 'ELKJOP LADE' }, { description: 'ELKJOP RETUR', accountType: 'CARD' }],
+  ['a purchase and a refund on the card, same text', false, { description: 'ELKJOP LADE' }, { description: 'ELKJOP LADE', accountType: 'CARD' }],
   ['a loan instalment', false, { description: 'Terminbeløp', amount: 9000 }, { description: 'Innbetaling', accountType: 'LOAN' }],
 ];
 
@@ -41,6 +55,13 @@ const HISTORIES: [name: string, own: boolean, rows: Row[]][] = [
   ['a fund broker', true, monthly('Til: Eksempelmegleren ASA', 2000)],
   ['a card bill', true, monthly('Til: Eksempelbank Kort', 8412.5)],
   ['one large move to a number', true, monthly('Til: 5555.66.12349', 20000, 1)],
+  ['a bank named after a chain or an insurer', true, monthly('Til: OBOS-banken', 3000)],
+  ['an insurer\'s bank', true, monthly('Til: Gjensidige Bank', 3000)],
+  ['a buffer with a memo', true, monthly('Til: Buffer lege og tannlege', 1000)],
+  ['a number with a memo', true, monthly('Til: 5555.66.12349 Hytte renovasjon', 3000)],
+  ['a chain with a company ending', false, monthly('Til: Elkjøp Norge AS', 3000)],
+  ['a gym with a company ending', false, monthly('Til: SATS Norway AS', 600)],
+  ['rent to a number', false, monthly('Til: 5555.66.12349 Husleie', 12000)],
   ['rent that says so', false, monthly('Til: Per Moen Husleie', 12000)],
   ['rent the user labelled', false, monthly('Til: Per Moen', 12000, 6, { category: 'housing', categorySource: 'auto' })],
   ['housing association', false, monthly('Til: Solbakken Borettslag', 4200)],
@@ -58,7 +79,7 @@ describe('transfer heuristics on invented histories', () => {
   it.each(PAIRS)('two legs: %s (own: %s)', (_name, own, out, inn) => {
     const txs = [
       row('out', { account: 'A', ...out }),
-      row('in', { account: 'B', kind: 'income', amount: out.amount, ...inn }),
+      row('in', { account: 'B', kind: 'income', amount: out.amount ?? 1000, ...inn }),
     ];
     expect(findInternalTransferIds(txs).size).toBe(own ? 2 : 0);
   });

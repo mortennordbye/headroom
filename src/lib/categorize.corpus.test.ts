@@ -13,6 +13,11 @@ type Corpus = Partial<Record<CategoryKey, string>>;
 
 const TUNED: Corpus = {
   groceries: `
+Fra konto: 1234 REMA 1000
+VAREKJØPKIWI
+14.02KIWI STORO
+1234KIWI STORO
+VippsKiwi
 REMA 1000 STORO
 KIWI 512 GRUNERLOKKA OSLO
 Varekjøp Coop Mega Trondheim kort 1234
@@ -36,6 +41,10 @@ MORENOS FRUKT OG GRONT
 HELIOS HELSEKOST DAGLIGVARER
 CC MAT GJOVIK`,
   dining: `
+Pizzeriaen
+Cocktailbar
+Saladbar Oslo
+BKK BANGKOK STREETFOOD
 NARVESEN OSLO S
 7-ELEVEN 7105 BERGEN
 MCDONALDS 071 ALNABRU
@@ -67,6 +76,10 @@ DOMINOS PIZZA SKOYEN
 STEAM KAFFEBAR HAMAR
 HOTELLBAREN PUB ALTA`,
   transport: `
+Til: Oslo Taxi AS Betalt: 03.11.26
+Til: Ruter AS Betalt: 03.11.26
+Leie bil Hamar
+Togbilletter
 CIRCLE K TASEN
 YX STORO
 UNO-X BRYN
@@ -114,6 +127,9 @@ TORGHATTEN NORD
 HERTZ BILUTLEIE GARDERMOEN
 MEKONOMEN BILVERKSTED`,
   health: `
+Øyelege Krogh
+Barnelege Moe
+Hudlegen
 APOTEK 1 STORGATA
 VITUSAPOTEK JERNBANETO
 BOOTS APOTEK MAJORSTU
@@ -143,6 +159,7 @@ OSLO BARBERSHOP
 NIKITA HAIR STOVNER
 RITUALS KARL JOHAN`,
   entertainment: `
+Til: SATS Norway AS Betalt: 03.11.26
 ODEON KINO OSLO
 NORDISK FILM KINO
 SATS SOLLI
@@ -206,6 +223,12 @@ FRENDE SKADEFORSIKRING
 IF SKADEFORSIKRING
 KLP SKADEFORSIKRING`,
   shopping: `
+Til: Elkjøp Norge AS Betalt: 03.11.26
+Til: Komplett Services AS Betalt: 03.11.26
+Til: IKEA AS Betalt: 03.11.26
+Til: Zalando SE Betalt: 03.11.26
+Nettbank KOMPLETT.NO
+Trustly*Elkjøp
 H&M 142 STORO
 HM.COM OSLO
 CUBUS TILLER
@@ -276,6 +299,19 @@ SAMEIET FJORDGATA 9
 Nettgiro Husleie desember
 HYBEL LEIE NOVEMBER`,
   transfers: `
+Coop Mastercard
+Avtalegiro Coop Mastercard
+Komplett Bank ASA
+eFaktura Circle K Mastercard
+Shell Mastercard
+Elkjøp kredittkort
+Overføring parkering
+Overføring helse
+Sparing tannlege
+Til: Egon Bolt Betalt: 03.11.26
+Til: Kari Ås Bolt
+Til: OBOS-banken
+Til: Gjensidige Bank
 Til: Kari Solbakken Betalt: 03.11.26
 Til: 1234.56.78903 Betalt: 03.11.26
 Til: Egon Fjeld Betalt: 03.11.26
@@ -294,6 +330,12 @@ Til: Bolt Hansen
 SPARING BUFFER
 Til: Sparebanken Eksempel Betalt: 05.11.26`,
   other: `
+Handelskraft AS
+Vipps*Arbeidskraft Nord
+Bemanningskraft AS
+Livskraft Terapi
+Treningsenergi AS
+MONTER PRØVESEN
 Vipps*Pernille Aas
 Vipps*Odalys Strand
 Vipps*Ole Jokerud
@@ -508,7 +550,7 @@ describe('categorize on the invented bank rows', () => {
   it('labels the tuned rows', () => {
     const { right, wrong } = measure(TUNED);
     expect(wrong).toBe(0);
-    expect(right).toBeGreaterThanOrEqual(297);
+    expect(right).toBeGreaterThanOrEqual(337);
   });
 
   // Before the table was tuned: 103 right, 11 wrong, 36 with no category.

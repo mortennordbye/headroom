@@ -126,6 +126,19 @@ describe('syncCardBalances', () => {
   });
 });
 
+describe('syncCardBalances with a bill that names a chain', () => {
+  it.each(['Coop Mastercard', 'Komplett Bank ASA', 'IKEA Family finansiering'])('takes "%s" as the payment of the card', (description) => {
+    const txs = [
+      row('2026-10-01', 100), row('2026-11-02', 40),
+      row('2026-11-16', 100, { id: 'out', account: 'bank', accountType: undefined, description }),
+      row('2026-11-16', 100, { id: 'in', kind: 'income', description: 'Innbetaling' }),
+    ];
+    const ids = excludedTransferIds(txs, []);
+    expect([...ids].sort()).toEqual(['in', 'out']);
+    expect(syncCardBalances([card()], txs, ids, {})[0].balance).toBe(40);
+  });
+});
+
 describe('cardDues', () => {
   it('lists the unpaid bills and the open period of cards with a payment day', () => {
     const txs = [row('2026-10-01', 100)];

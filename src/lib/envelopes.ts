@@ -306,22 +306,23 @@ export function shareEnvelopeRollover(fixedExpenses: FixedExpense[], id: string)
 // is different from how the transaction categorizer keys off merchant names
 // (rema/kiwi/…). Deliberately conservative — used only to *suggest* a link the
 // user confirms, and only when that category already has real spend. The category
-// is the one the categorizer gives the real payments (a gym is entertainment), or
-// the envelope would never see them. Keywords as in `keywordPattern`; the first
+// is the one the categorizer gives the real payments, or the envelope would never
+// see them. A gym has no hint: it shares its category with the cinema and
+// Vinmonopolet, which its envelope must not take. Keywords as in `keywordPattern`; the first
 // row with a hit wins, so "Reiseforsikring" is insurance and "Strømming" no power.
 const NAME_HINTS = ([
   ['insurance', ['*forsikring*', '*insurance']],
   ['dining', ['servering', 'restaurant*', 'dining', 'lunsj*', 'lunch*', 'kantine*', 'kaffe*', 'takeaway', 'take away', 'mat ute', 'spise ute']],
-  ['groceries', ['mat', 'matbudsjett*', 'matvare*', 'mathandel', 'matkasse*', 'dagligvare*', 'food', 'grocer*', 'handel', 'storhandel', 'ukehandel']],
+  ['groceries', ['mat', 'matbudsjett*', 'matvare*', 'mathandel', 'matkasse*', 'matinnkjop*', 'dagligvare*', 'food', 'grocer*', 'handel', 'storhandel', 'ukehandel']],
   ['transport', ['transport*', 'buss*', 'tog', 'kollektiv*', 'reisekort', 'drivstoff*', 'bensin*', 'diesel', 'fuel', '*parkering*', 'bompenge*', 'lading', 'billading', 'elbillading']],
   ['travel', ['reise', 'reiser', 'ferie', 'ferietur*', 'travel']],
   ['health', ['helse*', 'health', 'lege*', 'tannlege*', 'medisin*', 'apotek*', 'fysio*', 'psykolog*']],
   ['personalcare', ['frisor*', 'hudpleie*', 'personlig pleie']],
-  ['entertainment', ['trening*', 'gym', 'fitness*', 'sats', 'underholdning', 'entertainment', 'kino', 'gaming']],
-  ['utilities', ['strom', 'stromregning*', 'nettleie*', 'electric*', 'power', 'mobil', 'mobilabonnement*', 'mobiltelefon*', 'telefon*', 'phone', 'internett*', 'internet', 'bredband*']],
+  ['entertainment', ['underholdning', 'entertainment', 'kino', 'gaming']],
+  ['utilities', ['strom', 'strommen', 'stromregning*', 'nettleie*', 'electric*', 'power', 'mobil', 'mobilen', 'mobilabonnement*', 'mobiltelefon*', 'telefon*', 'phone', 'internett*', 'internet', 'bredband*']],
   ['subscriptions', ['stromming*', 'strommetjeneste*', 'streaming*', 'netflix', 'spotify', 'avis', 'aviser', 'abonnement*', 'subscription*']],
   ['housing', ['husleie*', 'leie', 'felleskostnad*', 'fellesutgift*', 'kommunale avgift*', 'rent']],
-  ['shopping', ['shopping', 'klaer', 'clothes']],
+  ['shopping', ['shopping', 'klesshopping', 'klaer', 'clothes']],
 ] as [CategoryKey, string[]][]).map(([category, keywords]) => [category, keywordPattern(keywords)] as const);
 
 /**

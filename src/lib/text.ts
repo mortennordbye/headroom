@@ -45,12 +45,13 @@ export function foldNordic(text: string): string {
  * One pattern for a list of keywords, tested on `foldNordic` text. A keyword is a
  * whole word ('rema' is not in "krematoriet"); `*` at an end leaves that end open
  * ('*apotek*' is in "vitusapotek"). A digit may follow a word that ends in a
- * letter ("rema1000", "vy123").
+ * letter ("rema1000", "vy123"), and come before one of four letters or more
+ * ("14.02kiwi"; a shorter word is often a part of a reference code).
  */
 export function keywordPattern(keywords: string[]): RegExp {
   return new RegExp(keywords.map((kw) => {
     const word = kw.replace(/^\*|\*$/g, '').replace(/[.+*?^${}()|[\]\\]/g, '\\$&');
-    const start = kw.startsWith('*') ? '' : '(?:^|[^a-z0-9])';
+    const start = kw.startsWith('*') ? '' : word.length > 3 ? '(?:^|[^a-z])' : '(?:^|[^a-z0-9])';
     const end = kw.endsWith('*') ? '' : /\d$/.test(word) ? '(?![a-z0-9])' : '(?![a-z])';
     return start + word + end;
   }).join('|'));

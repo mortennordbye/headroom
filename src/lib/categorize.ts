@@ -45,13 +45,20 @@ const RULES: [CategoryKey, string[]][] = [
   // --- 1. Also paid as a bill ---
   // A place to eat may carry any name, also a chain's or a power company's.
   ['dining', [
-    'restaurant', 'cafe', 'kafe', 'pizza', 'pizzeria', 'burger', 'sushi', 'kebab', 'bistro',
+    'restaurant', 'cafe', 'kafe', 'pizza', 'pizzeria*', 'burger', 'sushi', 'kebab', 'bistro',
     'gatekjokken', 'steakhouse',
   ]],
-  // Names that hold a word of a later row: a venue with a telecom sponsor, a toll
-  // company with an insurer's name, a charger with a power company's.
+  // Names that hold a word of a later row: a chain's own credit card or bank, a venue
+  // with a telecom sponsor, a toll company with an insurer's name, a charger with a
+  // power company's.
+  ['transfers', [
+    'coop mastercard', 'circle k mastercard', 'shell mastercard', 'eurobonus mastercard', 'komplett bank',
+    'elkjop kredittkort', 'obos-banken', 'obos banken', 'gjensidige bank',
+  ]],
   ['entertainment', ['telenor arena']],
-  ['transport', ['fremtind service', 'fortum charge*', 'eviny elektrifisering', 'dekkhotell*']],
+  ['transport', ['fremtind service', 'fortum charge*', 'eviny elektrifisering', 'dekkhotell*', 'leie bil', 'leie av bil', '*bilverksted*']],
+  ['entertainment', ['leie ski', 'ski leie']],
+  ['personalcare', ['*frisor*']],
   ['insurance', [
     '*forsikring*', 'insurance', 'seguros', 'gjensidige*', 'fremtind', 'tryg', 'frende', 'if skade*',
   ]],
@@ -60,12 +67,16 @@ const RULES: [CategoryKey, string[]][] = [
     '*borettslag*', 'sameie*', '*sameiet', '*felleskostnad*',
     // Municipal fees. The bare municipality is left out: it also runs parking,
     // kindergartens and pools.
-    'kommunale avg*', 'kommunale gebyr*', 'eiendomsskatt*', 'renovasjon*',
+    'kommunale avg*', 'kommunale gebyr*', 'eiendomsskatt*', 'renovasjonsavgift*', 'renovasjonsgebyr*',
   ]],
   ['utilities', [
     // Power and grid. Bare 'strom' is a surname too, so it is in part 3.
-    'tibber*', '*kraft', '*kraftlag', '*energi', '*nettleie*', 'stromregning*', 'hafslund*', 'fortum*',
-    'elvia*', 'agva*', 'lyse strom', 'lyse energi*', 'lyse tele*', 'eviny*', 'bkk*', 'tensio*', 'glitre*',
+    // The companies by name: '*kraft' is also in "Bemanningskraft".
+    'tibber*', 'fjordkraft*', 'motkraft*', 'haugaland kraft*', 'trondheimkraft*', 'helgeland kraft*',
+    'salten kraft*', 'ishavskraft*', 'nordkraft*', 'sognekraft*', 'hallingkraft*', 'tafjord kraft*',
+    'istad kraft*', 'ustekveikja*', 'gudbrandsdal energi*', 'agder energi*', 'norgesenergi*',
+    'sunnfjord energi*', 'valdres energi*', 'eidsiva*', '*kraftlag', '*nettleie*', 'stromregning*', 'hafslund*', 'fortum*',
+    'elvia*', 'agva*', 'lyse strom', 'lyse energi*', 'lyse tele*', 'eviny*', 'bkk as', 'bkk nett*', 'tensio*', 'glitre*',
     'lnett', 'norgesnett', 'arva as', 'lede as', 'linja as',
     // Phone and broadband.
     'telenor*', 'telia*', 'onecall', 'talkmore*', 'chess mobil*', 'chess communication*', 'altibox*', 'chilimobil*', 'mycall*',
@@ -88,9 +99,13 @@ const RULES: [CategoryKey, string[]][] = [
     'domeneshop*', 'domene*', 'webhotell*', '*hosting',
     '*abonnement',
   ]],
+  // A move with a memo ("Overføring helse"). Rent and bills above keep theirs.
+  ['transfers', [
+    'overforing*', 'overforsel*', 'sparing', 'sparekonto*', 'aksjesparing', 'fondssparing', 'barnesparing', 'spareavtale*',
+  ]],
   ['health', [
     '*apotek*', 'boots', 'farmasiet*', 'farmacia*', 'lege', 'legen', 'legene', '*legesenter*',
-    '*legekontor*', '*legevakt*', 'legetime', 'fastlege*', '*tannlege*', 'tannklinikk*', 'tannhelse*',
+    '*legekontor*', '*legevakt*', 'legetime', 'fastlege*', 'barnelege*', 'hudlege*', 'oyelege*', '*tannlege*', 'tannklinikk*', 'tannhelse*',
     '*fysio*', 'kiropraktor*', 'naprapat*', 'psykolog*', '*sykehus*', 'helse', 'helsehus*',
     'helsesenter*', 'helsestasjon*', 'helsetjeneste*', 'helfo', 'aleris*', 'volvat*', 'dr dropin*',
     'dr.dropin*', 'kry', '*optiker*', 'optikk', 'specsavers*', 'synsam*', 'brilleland*', 'interoptik*',
@@ -108,12 +123,12 @@ const RULES: [CategoryKey, string[]][] = [
   // it wholesale mislabels ordinary purchases as transfers. Genuine peer/own-account
   // Vipps moves fall through to 'other' (or a user rule).
   ['transfers', [
-    'overforing*', 'overforsel*', 'til konto', 'fra konto', 'nettbank', 'egen konto', 'giro', 'trustly*',
-    'sparing', 'sparekonto*', 'aksjesparing', 'fondssparing', 'barnesparing', 'spareavtale*',
+    'til konto', 'egen konto', 'giro',
     // Norwegian bank feeds prefix an outgoing account/person payment with "Til:"
     // (To:) — loans, savings moves, card payments and peer transfers all use it.
     // Purchases never do, so this is a strong, generic transfer signal. Specific
-    // destinations (e.g. a loan) can be reassigned with a user rule.
+    // destinations (e.g. a loan) can be reassigned with a user rule. A payment to a
+    // company is the exception, see `COMPANY`.
     'til:*',
   ]],
 
@@ -157,19 +172,19 @@ const RULES: [CategoryKey, string[]][] = [
     // Taxi, scooters, rental cars and the workshop.
     'uber', 'bolt', '*taxi*', 'drosje*', 'ryde', 'voi', 'tier mobility*', 'lime ride*', 'hertz*',
     'europcar*', 'sixt*', 'avis bilutleie', 'avis budget*', 'bilutleie*', 'rent a car', 'rent-a-car',
-    'car rental*', 'getaround*', 'bilkollektivet*', '*bilverksted*', 'mekonomen*', 'dekk', 'dekkmann*',
+    'car rental*', 'getaround*', 'bilkollektivet*', 'mekonomen*', 'dekk', 'togbillett*', 'dekkmann*',
     'vianor*', 'euromaster*', '*bilvask*', 'eu-kontroll*',
   ]],
   ['personalcare', [
-    '*frisor*', 'barber', 'barberer*', '*barbershop*', 'hair', 'hairdresser*', 'nikita hair*', 'cutters*',
+    'barber', 'barberer*', '*barbershop*', 'hair', 'hairdresser*', 'nikita hair*', 'cutters*',
     'adam og eva', 'sayso', 'hudpleie*', '*harpleie*', 'negle*', 'massasje*', 'solarium*', 'peluqueria*',
     'rituals*',
   ]],
   ['dining', [
     '*restaurant*', 'restaurac*', 'restoran*', 'cafe*', '*cafe', 'kafe*', '*kafe', 'kaffe*', 'coffee*',
     '*coffee', 'espresso*', 'bar', '*kaffebar*', 'lunsj*', 'pub', 'burger*', '*burger', 'sushi*', '*sushi',
-    'pizza*', '*pizza', '*bakeri*', 'baker', 'bakst', 'kantine*', 'kebab*', '*kebab', 'gjestgiveri*',
-    'vertshus*', 'kro', 'kroa', 'veikro*', '*gatekjokken*', 'spiseri*', 'konditori*', '*street food*',
+    'pizza*', '*pizza', 'cocktailbar*', 'saladbar*', '*bakeri*', 'baker', 'bakst', 'kantine*', 'kebab*', '*kebab', 'gjestgiveri*',
+    'vertshus*', 'kro', 'kroa', 'veikro*', '*gatekjokken*', 'spiseri*', 'konditori*', '*street food*', '*streetfood*',
     'matbar*', 'smoothie*', 'juicebar*', 'kiosk*', '*kiosk', 'steak*', 'ice cream', 'iskrem*',
     // Chains.
     'mcdonald*', 'peppes*', 'dolly dimple*', 'egon', 'dominos*', 'foodora*', 'wolt*', 'just eat*',
@@ -213,7 +228,7 @@ const RULES: [CategoryKey, string[]][] = [
     // Home, garden and building supplies.
     'ikea*', 'jysk*', 'skeidar*', 'bohus', 'bolia', 'mobelringen*', 'fagmobler*', '*mobler', 'kid',
     'princess', 'sostrene grene*', 'nille', 'normal', 'clas ohl*', 'clasohl*', 'jernia*', 'glitter',
-    'festmagasinet*', 'flugger*', 'byggmax*', 'byggmakker*', 'maxbo*', 'monter', 'xl-bygg*', 'xl bygg*',
+    'festmagasinet*', 'flugger*', 'byggmax*', 'byggmakker*', 'maxbo*', 'xl-bygg*', 'xl bygg*',
     'byggern*', 'felleskjopet*', 'biltema*', 'thansen*', 'plantasjen*', 'jula', 'julanorway', '*blomster*',
     // Sport, books, toys and beauty.
     'xxl*', 'anton sport*', 'intersport*', 'outnorth*', 'sport', 'sykkel*', '*sykler', 'bicycle*', 'ark',
@@ -233,10 +248,24 @@ const RULES: [CategoryKey, string[]][] = [
   ['groceries', ['extra', 'menu']],
   ['dining', ['mix']],
   ['housing', ['leie']],
+  // How it was paid, when the text does not say for what.
+  ['transfers', ['fra konto', 'nettbank', 'trustly*']],
 ];
 
 // Built once: the categorizer runs over the whole ledger each time a row changes.
 const RULE_PATTERNS = RULES.map(([category, keywords]) => [category, keywordPattern(keywords)] as const);
+
+// A company ending after "Til:", so the payee is no person: "Til: Elkjøp Norge AS".
+// Tested before ø and å are folded, or the surname Ås is one too.
+const COMPANY = /(?:^|\s)til:.*[^\p{L}\p{N}](?:asa?|ab|se|nuf|ans|aps|gmbh|ltd)(?![\p{L}\p{N}])/u;
+
+/** Whether the row pays a named company by "Til:", not a person or an own account. */
+export function isCompanyPayment(input: Pick<CategorizeInput, 'merchant' | 'description'>): boolean {
+  return COMPANY.test(buildMatchHaystack(input.merchant, input.description));
+}
+
+// Words some banks glue to the merchant ("VAREKJØPKIWI").
+const GLUED_PREFIX = /(^|[^a-z])(varekjop|kortkjop|vipps)(?=[a-z])/g;
 
 // ISO 18245 merchant category codes → category. The language-independent signal:
 // a merchant's MCC is the same whether the card was swiped in Oslo or Rome, so
@@ -342,10 +371,14 @@ export function categorize(input: CategorizeInput): CategorizeResult {
   if (input.kind === 'income') return { category: 'income', source: 'auto' };
 
   const hay = buildMatchHaystack(input.merchant, input.description);
-  const folded = foldNordic(hay);
+  // A payment to a company is read without its "til:", so the chain's row wins.
+  const company = isCompanyPayment(input);
+  let text = foldNordic(hay).replace(GLUED_PREFIX, '$1$2 ');
+  if (company) text = text.replace(/til:/g, ' ');
   for (const [category, pattern] of RULE_PATTERNS) {
-    if (pattern.test(folded)) return { category, source: 'auto' };
+    if (pattern.test(text)) return { category, source: 'auto' };
   }
+  if (company) return { category: 'transfers', source: 'auto' };
 
   if (input.mcc) {
     const fromMcc = categoryFromMcc(input.mcc);

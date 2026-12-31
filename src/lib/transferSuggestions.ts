@@ -12,7 +12,7 @@
 // settlement look alike from the outside, so the user confirms each one.
 import type { DailyTransaction } from '../context/FinanceContext';
 import { isCategoryKey } from './categories';
-import { categorize } from './categorize';
+import { categorize, isCompanyPayment } from './categorize';
 import { buildMatchHaystack, normalizeMatchText } from './text';
 import { isSpend } from './monthlyCashflow';
 import { findInternalTransferIds, findLoanPaymentIds } from './transfers';
@@ -25,10 +25,13 @@ const TO_PREFIX = /\b(?:til|to)\s*:\s*/;
 const TO_DESTINATION = /\b(?:til|to)\s*:\s*([\p{L}\p{N} &*.-]{3,32})/u;
 
 /**
- * Words for money that leaves the user's own accounts: loan payments (debt
+ * Words for money that leaves the user's own accounts: rent, loan payments (debt
  * service) and an account shared with somebody else.
  */
-const NOT_OWN_ACCOUNT = /(?:^|[^\p{L}])(?:(?:bolig|hus|bil|studie|student|forbruks)?lån|avdrag|terminbeløp|felleskonto|felles konto)/u;
+const NOT_OWN_ACCOUNT = /(?:^|[^\p{L}])(?:(?:bolig|hus|bil|studie|student|forbruks)?lån|avdrag|terminbeløp|felleskonto|felles konto|husleie|felleskostnad)/u;
+
+/** Words an own account has in its name, whatever else the text says. */
+const OWN_ACCOUNT = /(?:bank(?:en)?|konto|buffer)(?!\p{L})/u;
 
 /** Whether a category says what the money was spent on. */
 function isSpendCategory(category: string | undefined): boolean {
@@ -37,12 +40,17 @@ function isSpendCategory(category: string | undefined): boolean {
 
 /**
  * A payment with a known purpose: the stored category (the user's own label or
- * rule: rent, a loan) or the row's text (a power bill, a dentist) says so.
+ * rule: rent, a loan) or the row's text (a power bill, a dentist) says so. A memo
+ * on a move to an own account ("Til: Buffer tannlege") is no purpose.
  */
 function hasKnownPurpose(tx: DailyTransaction): boolean {
-  return isSpendCategory(tx.category)
-    || isSpendCategory(categorize({ merchant: tx.merchant, description: tx.description, mcc: tx.mcc }).category)
-    || NOT_OWN_ACCOUNT.test(buildMatchHaystack(tx.merchant, tx.description));
+  const hay = buildMatchHaystack(tx.merchant, tx.description);
+  if (NOT_OWN_ACCOUNT.test(hay)) return true;
+  const { category } = categorize({ merchant: tx.merchant, description: tx.description, mcc: tx.mcc });
+  const ownAccount = TO_PREFIX.test(hay) && OWN_ACCOUNT.test(hay) && !isCompanyPayment(tx);
+  // A stored category that only repeats the table's answer is not the user's word.
+  if (ownAccount && (tx.category === category || !isSpendCategory(tx.category)) && tx.categorySource !== 'manual') return false;
+  return isSpendCategory(tx.category) || isSpendCategory(category);
 }
 
 /**
