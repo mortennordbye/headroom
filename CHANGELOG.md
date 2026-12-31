@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.65.0](https://github.com/mortennordbye/headroom/compare/v3.64.0...v3.65.0) (2026-12-31)
+
+
+### Features
+
+* serial loans, past rates and interest per calendar year ([#706](https://github.com/mortennordbye/headroom/issues/706)) ([e276705](https://github.com/mortennordbye/headroom/commit/e2767055eb70670586058c6db64a7c8a11c9d417))
+
 ## [3.64.0](https://github.com/mortennordbye/headroom/compare/v3.63.1...v3.64.0) (2026-12-31)
 
 
