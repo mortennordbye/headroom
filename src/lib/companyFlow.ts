@@ -11,7 +11,7 @@
  */
 
 import {
-  calcCompany, isBenchGroup, personCostParts, youEconomics, NEUTRAL_LEVERS,
+  calcCompany, isBenchGroup, leaveGroupOf, onCommission, personCostParts, youEconomics, NEUTRAL_LEVERS,
   type CompanyContext, type CompanyModel, type CompanyResult, type YouEconomics, BONUS_POOL_MAX_PCT, DEFAULT_COMPANY_MODEL,
 } from './companyCost';
 import { buildModelFromAnswers, QUICK_DEFAULTS, type QuickGuessKey } from './companySetup';
@@ -140,7 +140,7 @@ export function companyFlow(model: CompanyModel, ctx: CompanyContext, r: Company
   let holidayPension = 0;
   let aga = 0;
   for (const g of r.groups) {
-    const p = personCostParts(g.avgGross, ctx);
+    const p = g.costParts ?? personCostParts(g.avgGross, ctx);
     if (g.kind === 'delivery') consultantPay += p.gross * g.count; else supportPay += p.gross * g.count;
     holidayPension += (p.holiday + p.pension) * g.count;
     aga += p.aga * g.count;
@@ -149,7 +149,7 @@ export function companyFlow(model: CompanyModel, ctx: CompanyContext, r: Company
   // and the holiday pay on that refund for 12 weeks. The refund comes off the pay first,
   // then holiday pay and pension, then AGA, so no part goes below 0 (the leave cost is ≥ 0).
   if (r.leave.count > 0 && r.leave.costPerFte > 0) {
-    const p = personCostParts(r.leave.gross, ctx);
+    const p = leaveGroupOf(r.groups, model.selfGroupId)?.costParts ?? personCostParts(r.leave.gross, ctx);
     let navLeft = (r.leave.refundPerFte + r.leave.holidayRefundPerFte) * r.leave.count;
     const afterNav = (v: number) => { const t = Math.min(v, navLeft); navLeft -= t; return v - t; };
     supportPay += afterNav(p.gross * r.leave.count);
@@ -288,6 +288,8 @@ export interface GuideRow {
   source: GuideSource;
   /** A small step up and what it does to the operating result (after bonus); null when it changes nothing there. */
   nudge: { step: number; ebitDelta: number } | null;
+  /** The salary row only: commission pay is in the average, and the step moves fixed salaries only. */
+  commission?: true;
   edit: GuideEdit | null;
 }
 
@@ -354,7 +356,9 @@ export function guessGuide(
     const salaryBand = opts.marketBand ? [opts.marketBand.low, opts.marketBand.high] as const : null;
     add({
       key: 'salary', unit: 'kr', value: meanOf(del, (g) => g.avgGross), band: salaryBand, source: source('salary'), edit: 'people',
-      nudge: nudge(10_000, (m) => delivery(m, (g) => { g.avgGross += 10_000; })),
+      // Commission follows the billing, so a salary step moves the groups with fixed pay only.
+      nudge: del.every(onCommission) ? null : nudge(10_000, (m) => delivery(m, (g) => { g.avgGross += 10_000; })),
+      ...(del.some(onCommission) ? { commission: true as const } : {}),
     });
     const benchBase = r.deliveryFte + benchFte;
     add({

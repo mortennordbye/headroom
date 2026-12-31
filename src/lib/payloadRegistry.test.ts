@@ -563,6 +563,11 @@ describe('payloadRegistry — companyModel', () => {
     expect(fixed).not.toBe(ABSENT);
     expect(fixed).toMatchObject({ mode: 'advanced', groups: [], selfGroupId: null, costs: DEFAULT_COMPANY_MODEL.costs });
   });
+  it('keeps a group\'s commission through save, export and import', () => {
+    const [first, ...rest] = DEFAULT_COMPANY_MODEL.groups;
+    const stored = { ...DEFAULT_COMPANY_MODEL, groups: [{ ...first, payType: 'commission' as const, commissionPct: 47, commissionCovers: 'all' as const }, ...rest] };
+    expect(registry.companyModel.read(JSON.parse(JSON.stringify({ companyModel: stored })))).toEqual(stored);
+  });
 });
 
 describe('payloadRegistry — profile', () => {
