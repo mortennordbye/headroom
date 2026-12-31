@@ -2,9 +2,9 @@ import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction }
 import { BarChart3, Pencil, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
-  calcCompany, hourWaterfall, breakEvenUtilization, utilizationCurve, applyLevers, ensureDeliverySelf, youEconomics,
+  calcCompany, hourWaterfall, breakEvenUtilization, groupBreakEven, shownCostParts, utilizationCurve, applyLevers, ensureDeliverySelf, youEconomics,
   onCommission, DEFAULT_COMMISSION_PCT, NEUTRAL_LEVERS, LEVER_RANGES, BONUS_POOL_MAX_PCT, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT,
-  type CompanyModel, type CompanyContext, type CompanyResult, type CompanyGroup, type CompanyCostLine, type CompanyPayType, type CommissionCovers, type GroupResult,
+  type BreakEven, type CompanyModel, type CompanyContext, type CompanyResult, type CompanyGroup, type CompanyCostLine, type CompanyPayType, type CommissionCovers, type GroupResult,
   type CompanyLevers, type CostLinePer, type CompanyLeave, leaveRefundCap,
 } from '../lib/companyCost';
 import { clearAccountsFit, markQuickEdited } from '../lib/companySetup';
@@ -71,6 +71,7 @@ export function CompanyModelPanel({
   const baseline = useMemo(() => calcCompany(model, ctx, NEUTRAL_LEVERS), [model, ctx]);
   const curve = useMemo(() => utilizationCurve(model, ctx), [model, ctx]);
   const breakEven = useMemo(() => breakEvenUtilization(model, ctx), [model, ctx]);
+  const breakEvenText = breakEvenSummary(breakEven, r.meanUtilizationPct, c, nf);
   const waterfall = hourWaterfall(r);
   const flow = useMemo(() => companyFlow(model, ctx, r), [model, ctx, r]);
   const eq = useMemo(() => revenueEquation(r), [r]);
@@ -395,7 +396,7 @@ export function CompanyModelPanel({
         id="whatIf"
         n={13}
         title={c.whatIfTitle}
-        summary={<>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEven ? fill(c.whatIfBreakEven, { pct: <Key>{nf(breakEven.utilizationPct)}</Key> }) : c.whatIfNoBreakEven}</>}
+        summary={<>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEvenText}</>}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <SectionLabel icon={<Settings2 />}>{c.leversTitle}</SectionLabel>
@@ -440,7 +441,7 @@ export function CompanyModelPanel({
               nowEbit={r.ebit}
               baseUtil={baseline.meanUtilizationPct}
               baseEbit={baseline.ebit}
-              breakEven={breakEven?.utilizationPct ?? null}
+              breakEven={breakEven}
             />
             <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>{c.curveXHint}</p>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -599,7 +600,7 @@ function PeopleEditor({ model, setModel, ctx, result }: {
                   </div>
                 </div>
                 {commission && res && (
-                  <CommissionCost g={res} ctx={ctx} onCovers={(commissionCovers) => patch(g.id, { commissionCovers })} />
+                  <CommissionCost g={res} model={model} ctx={ctx} onCovers={(commissionCovers) => patch(g.id, { commissionCovers })} />
                 )}
                 <div className="flex justify-between gap-2">
                   <Button size="sm" variant="danger" leadingIcon={<Trash2 />} onClick={() => { remove(g.id); setEditing(null); }}>{c.remove}</Button>
@@ -655,19 +656,32 @@ const FieldLabel = ({ children }: { children: ReactNode }) => (
 );
 
 /** What a commission group's % covers, and one FTE's cost line by line. `g` is the result with the levers, as the "Gir" lines. */
-function CommissionCost({ g, ctx, onCovers }: { g: GroupResult; ctx: CompanyContext; onCovers: (v: CommissionCovers) => void }) {
+/** Where the company goes from loss to profit, or back: a minimum, a maximum, both, or none. */
+function breakEvenSummary(be: BreakEven | null, now: number, c: ReturnType<typeof useFinance>['t']['companyModel'], nf: (v: number) => string): ReactNode {
+  if (!be) return c.whatIfNoBreakEven;
+  const { utilizationPct: min, maxUtilizationPct: max } = be;
+  const key = (v: number) => <Key>{nf(v)}</Key>;
+  const limits = [min, max].filter((v) => v != null);
+  if (be.severalRanges) return fill(c.whatIfSeveral, { pct: key(limits.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))) });
+  if (max == null) return fill(c.whatIfBreakEven, { pct: key(min ?? 0) });
+  return min == null ? fill(c.whatIfMaximum, { max: key(max) }) : fill(c.whatIfBetween, { pct: key(min), max: key(max) });
+}
+
+function CommissionCost({ g, model, ctx, onCovers }: { g: GroupResult; model: CompanyModel; ctx: CompanyContext; onCovers: (v: CommissionCovers) => void }) {
   const { t } = useFinance();
   const c = t.companyModel;
   const { locale, nf, kr, perHour } = useCompanyFormat();
-  const p = g.costParts;
-  if (!p) return null;
+  const loss = g.commissionCovers !== 'all' && g.costPerFte > g.revenuePerFte;
+  const noBreakEven = useMemo(() => loss && !groupBreakEven(model, ctx, g.id), [loss, model, ctx, g.id]);
+  if (!g.costParts) return null;
+  const p = shownCostParts(g.costParts);
   const covers = g.commissionCovers ?? 'pay';
   const pct = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 2 });
   const sub = (text: string, v: number) => text.replace('{pct}', pct(v));
   // Above 12G the pension % no longer applies to the whole pay.
-  const pensionSub = ctx.otpCap && p.gross > otpContributionCap(ctx.year) ? c.groupPensionCapped : c.groupPctSub;
+  const pensionSub = ctx.otpCap && g.costParts.gross > otpContributionCap(ctx.year) ? c.groupPensionCapped : c.groupPctSub;
   // From the rounded lines, so what is shown adds up.
-  const kept = Math.round(g.revenuePerFte) - Math.round(p.total);
+  const kept = Math.round(g.revenuePerFte) - p.total;
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
@@ -695,9 +709,9 @@ function CommissionCost({ g, ctx, onCovers }: { g: GroupResult; ctx: CompanyCont
           <Row label={c.groupCost} value={kr(p.total)} emphasis />
         </div>
         <Gives>{c.givesPrefix} {fill(c.givesGroupKept, { kept: <GivesNum>{kr(kept)}</GivesNum> })}</Gives>
-        {covers === 'pay' && p.total > g.revenuePerFte && (
+        {loss && (
           <p className="mt-3 text-[12px] rounded-[6px] px-3 py-2" style={{ background: 'var(--warning-bg)', color: 'var(--brass)' }} role="status">
-            {c.commissionLoss.replace('{loss}', perHour((p.total - g.revenuePerFte) / g.billableHours))}
+            {c.commissionLoss.replace('{loss}', perHour((g.costPerFte - g.revenuePerFte) / g.billableHours))}{noBreakEven && ` ${c.commissionNoBreakEven}`}
           </p>
         )}
       </div>

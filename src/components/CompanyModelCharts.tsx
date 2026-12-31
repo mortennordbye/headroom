@@ -8,7 +8,7 @@ import { useFinance } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { niceTicks } from '../lib/format';
-import type { HourWaterfall, CurvePoint } from '../lib/companyCost';
+import type { BreakEven, HourWaterfall, CurvePoint } from '../lib/companyCost';
 import { intlLocale } from '../i18n/locale';
 
 const NARROW = '(max-width: 639px)';
@@ -128,7 +128,7 @@ export function UtilizationCurveChart({
   nowEbit: number;
   baseUtil: number;
   baseEbit: number;
-  breakEven: number | null;
+  breakEven: BreakEven | null;
 }) {
   const { t, lang, formatCurrencyShort } = useFinance();
   const c = t.companyModel;
@@ -147,6 +147,11 @@ export function UtilizationCurveChart({
   const from = points[0]?.utilizationPct ?? 50;
   const to = points[points.length - 1]?.utilizationPct ?? 95;
   const inRange = (u: number) => u >= from && u <= to;
+  // Where the profit starts and, on a commission that costs more than the hour brings in, where it ends.
+  const limits = ([
+    { x: breakEven?.utilizationPct, text: c.curveBreakEven, position: 'insideTopRight' },
+    { x: breakEven?.maxUtilizationPct, text: c.curveProfitMax, position: 'insideBottomRight' },
+  ] as const).flatMap((l) => (l.x != null && inRange(l.x) ? [{ ...l, x: l.x }] : []));
 
   return (
     <div style={{ height: 280 }}>
@@ -179,12 +184,12 @@ export function UtilizationCurveChart({
           />
           <Line dataKey="baselineEbit" name={c.curveBaseline} type="linear" stroke={CHART.textSoft} strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={!reduced} />
           <Line dataKey="ebit" name={c.curveNow} type="linear" stroke={CHART.forestLight} strokeWidth={2} dot={false} isAnimationActive={!reduced} />
-          {breakEven != null && inRange(breakEven) && (
+          {limits.map(({ x, text, position }) => (
             <ReferenceLine
-              x={breakEven} stroke={CHART.rust} strokeDasharray="3 3"
-              label={{ value: c.curveBreakEven.replace('{pct}', String(Math.round(breakEven))), position: 'insideTopRight', fill: CHART.rust, fontSize: 11 }}
+              key={position} x={x} stroke={CHART.rust} strokeDasharray="3 3"
+              label={{ value: text.replace('{pct}', String(Math.round(x))), position, fill: CHART.rust, fontSize: 11 }}
             />
-          )}
+          ))}
           {inRange(baseUtil) && <ReferenceDot x={baseUtil} y={baseEbit} r={4} fill={CHART.bgCard} stroke={CHART.textSoft} strokeWidth={1.5} />}
           {inRange(nowUtil) && <ReferenceDot x={nowUtil} y={nowEbit} r={6} fill={CHART.brass} stroke={CHART.bgCard} strokeWidth={2} />}
         </ComposedChart>
