@@ -1,5 +1,6 @@
 import type { DailyTransaction, DeletedBankTombstone } from '../context/FinanceContext';
 import type { TransactionSegment } from './segments';
+import { normalizeAccountNumber } from './transfers';
 
 // Remove duplicate bank rows created when the Enable-Banking id format changed.
 // A transaction has historically been keyed two ways:
@@ -82,7 +83,7 @@ function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransac
 
 // An id can end in the digits of its account (separateAccountIds in server/bank.js).
 const twinKey = (ref: string, t: DailyTransaction) =>
-  JSON.stringify([ref.replace(/--\d+$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
+  JSON.stringify([ref.replace(/--\d{10}$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
 
 // Idempotent: with no legacy twins it returns the list unchanged.
 export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefixes: string[] = []): DailyTransaction[] {
@@ -100,11 +101,13 @@ export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefix
   const out: DailyTransaction[] = [];
   for (const t of txs) {
     const ref = bareRef(t.id, known);
-    const n = t.accountNumber;
-    // Each prefixed row replaces one bare row: the one with its account number,
-    // else one where a number is missing.
-    const open = ref == null ? [] : (prefixed.get(twinKey(ref, t)) || []).filter((p) => !taken.has(p.id));
-    const twin = open.find((p) => n && p.accountNumber === n) || open.find((p) => !n || !p.accountNumber);
+    const n = normalizeAccountNumber(t.accountNumber);
+    const numberOf = (p: DailyTransaction) => normalizeAccountNumber(p.accountNumber);
+    // The prefixed row with its account number, else one where a number is
+    // missing. One that has replaced no bare row yet comes first, for the marks.
+    const fits = ref == null ? [] : (prefixed.get(twinKey(ref, t)) || []).filter((p) => !n || !numberOf(p) || numberOf(p) === n);
+    const open = fits.filter((p) => !taken.has(p.id));
+    const twin = open.find((p) => n && numberOf(p) === n) || open[0] || fits[0];
     if (twin) {
       taken.add(twin.id);
       if (t.categorySource === 'manual' && t.category != null) {

@@ -419,10 +419,57 @@ describe('mergeTransactions with one entry_reference on two accounts', () => {
       expect(mergeTransactions([only], batch, [], [], [], linked)).toHaveLength(2);
     });
 
+    describe('a pending row that books with another text, without account numbers', () => {
+      const day = (status: 'PDNG' | 'BOOK', name: string, o: typeof A) => mapEBTransactions(
+        [tx({ entry_reference: '7', status, booking_date: status === 'BOOK' ? '2026-04-07' : '2026-04-05', creditor: { name } })],
+        { ...noIban(o), includePending: true },
+      );
+      const pending = day('PDNG', 'Reservert Shop', A).map((t) => ({ ...t, ...marks }));
+
+      it('takes over the stored row and its marks', () => {
+        const out = mergeTransactions(pending, day('BOOK', 'Shop 123', A2), [], [], [], [A2.account]);
+        expect(out).toHaveLength(1);
+        expect(out[0]).toMatchObject({ id: pending[0].id, description: 'Shop 123', ...marks });
+        expect(out[0].pending).toBeUndefined();
+      });
+
+      it('stays deleted', () => {
+        expect(mergeTransactions([], day('BOOK', 'Shop 123', A2), [pending[0].id], [pending[0]], [], [A2.account])).toEqual([]);
+      });
+
+      it('needs the same text when two accounts could own it', () => {
+        const batch = [...day('BOOK', 'Shop 123', A2), ...day('BOOK', 'Other', B2)];
+        expect(mergeTransactions(pending, batch, [], [], [], linked).filter((t) => t.category)).toEqual(pending);
+        const two = [...pending, { ...pending[0], id: `${pending[0].id}--0000000001`, account: B.account, description: 'Reservert Other', category: undefined }];
+        const out = mergeTransactions(two, day('BOOK', 'Shop 123', A2), [], [], [], [A2.account]);
+        expect(out).toHaveLength(3);
+        expect(out.filter((t) => t.category)).toEqual(pending);
+      });
+    });
+
+    it.each(['1111.22.22333', '1111 22 22333', 'NO1211112222333', 'no12 1111 2222 333'])('takes %s and the plain number for one account', (spelling) => {
+      const stored = from({ ...A, accountNumber: spelling }, '100.00');
+      expect(mergeTransactions(stored, from(A2, '150.00'), [], [], [], linked).map((t) => [t.id, t.amount])).toEqual([[stored[0].id, 150]]);
+    });
+
     it('takes a number written as an IBAN and as a plain number for one account', () => {
       const stored = from({ ...A, accountNumber: 'NO1211112222333' }, '100.00');
       expect(mergeTransactions(stored, from(A2, '150.00'), [], [], [], linked).map((t) => [t.id, t.amount])).toEqual([[stored[0].id, 150]]);
     });
+  });
+
+  it('does not take a reference that ends in digits for account digits', () => {
+    for (const [stored, sent] of [
+      [from(A, '50.00', { entry_reference: 'R--1' }), from(A, '70.00', { entry_reference: 'R' })],
+      [from(A, '50.00', { entry_reference: 'x|Order 55--2' }), from(A, '70.00', { entry_reference: 'x|Order 55' })],
+    ]) expect(mergeTransactions(stored, sent).map((t) => t.amount)).toEqual([50, 70]);
+  });
+
+  it('always ends an id of its own in ten digits', () => {
+    for (let n = 0; n < 40; n += 1) {
+      const out = mergeTransactions([], [...from(A, '100.00'), ...from({ ...B, account: `aaaa1111:n${n}` }, '200.00')]);
+      expect(out[1].id).toMatch(/^eb-aaaa1111-2026-04-06-0--\d{10}$/);
+    }
   });
 
   it('still drops the numeric twin of a tagged row on the second account', () => {
@@ -746,6 +793,28 @@ describe('dropStaleBareTwins', () => {
     expect(out[0].id).toBe('eb-dddd4444-3600000001');
   });
 
+  it('gives the same result on a second run when one prefixed row has two legacy rows', () => {
+    const once = dropStaleBareTwins([
+      row({ id: 'eb-9' }), row({ id: 'eb-9--0000000077' }), row({ id: 'eb-aaaa1111-9', account: 'aaaa1111:a' }),
+    ]);
+    expect(dropStaleBareTwins(once)).toEqual(once);
+    expect(once.map((t) => t.id)).toEqual(['eb-aaaa1111-9']);
+  });
+
+  it('takes two spellings of one account number for one account', () => {
+    for (const accountNumber of ['1111.22.22333', 'NO12 1111 2222 333']) {
+      const out = dropStaleBareTwins([
+        row({ id: 'eb-9', accountNumber }), row({ id: 'eb-aaaa1111-9', account: 'aaaa1111:a', accountNumber: '11112222333' }),
+      ]);
+      expect(out.map((t) => t.id)).toEqual(['eb-aaaa1111-9']);
+    }
+  });
+
+  it('reads only ten digits after the double dash as account digits', () => {
+    const rows = [row({ id: 'eb-R--1' }), row({ id: 'eb-aaaa1111-R', account: 'aaaa1111:a' })];
+    expect(dropStaleBareTwins(rows)).toEqual(rows);
+  });
+
   it('keeps a legacy row when another bank only reuses its reference', () => {
     const rows = [
       row({ id: 'eb-2026-06-28-0', amount: 500, account: 'legacy:a', category: 'housing', categorySource: 'manual' }),
@@ -799,10 +868,10 @@ describe('dropStaleBareTwins', () => {
       const out = dropStaleBareTwins([
         row({ id: 'eb-9', amount: 200, accountNumber: b.accountNumber, category: 'travel', categorySource: 'manual', segment: 'oneOff' }),
         row({ id: 'eb-aaaa1111-9', amount, ...a }),
-        row({ id: 'eb-aaaa1111-9--123456', amount: 200, ...b }),
+        row({ id: 'eb-aaaa1111-9--0000123456', amount: 200, ...b }),
       ]);
       expect(out.map((t) => [t.id, t.category, t.segment])).toEqual([
-        ['eb-aaaa1111-9', undefined, undefined], ['eb-aaaa1111-9--123456', 'travel', 'oneOff'],
+        ['eb-aaaa1111-9', undefined, undefined], ['eb-aaaa1111-9--0000123456', 'travel', 'oneOff'],
       ]);
     }
   });
@@ -810,9 +879,9 @@ describe('dropStaleBareTwins', () => {
   it('agrees with its client twin (dedupeBankTransactions)', () => {
     const cases: [MappedTransaction[], string[]?][] = [
       [[
-        row({ id: 'eb-9', accountNumber: '44445555666', category: 'travel', categorySource: 'manual' }), row({ id: 'eb-9--77', segment: 'oneOff' }),
+        row({ id: 'eb-9', accountNumber: '44445555666', category: 'travel', categorySource: 'manual' }), row({ id: 'eb-9--0000000077', segment: 'oneOff' }),
         row({ id: 'eb-aaaa1111-9', account: 'aaaa1111:a', accountNumber: '11112222333' }),
-        row({ id: 'eb-aaaa1111-9--123456', account: 'aaaa1111:b', accountNumber: '44445555666' }),
+        row({ id: 'eb-aaaa1111-9--0000123456', account: 'aaaa1111:b', accountNumber: '44445555666' }),
       ]],
       [[row({ id: 'eb-1' }), row({ id: 'eb-dddd4444-1', account: 'dddd4444:a' })]],
       [[row({ id: 'eb-aaaa1111-r', account: 'aaaa1111:a' }), row({ id: 'eb-bbbb2222-r', account: 'bbbb2222:b' })]],

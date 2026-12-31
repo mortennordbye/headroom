@@ -545,6 +545,16 @@ function withSegmentMark(row, mark) {
   return out;
 }
 
+// One form for the spellings of an account number: no spaces, dots or dashes, and
+// a Norwegian IBAN as the 11-digit number in it.
+// TWIN: `normalizeAccountNumber` in src/lib/transfers.ts, keep the two equal.
+function normalizeAccountNumber(raw) {
+  if (typeof raw !== 'string') return '';
+  const s = raw.replace(/[\s.-]/g, '').toUpperCase();
+  const no = /^NO\d{2}(\d{11})$/.exec(s);
+  return no ? no[1] : s;
+}
+
 function dropStaleBareTwins(txs, connectionPrefixes = []) {
   const PREFIXED = /^eb-([0-9a-f]{8})-(.+)$/i;
   const BARE = /^eb-(.+)$/i;
@@ -568,7 +578,7 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     return m && prefixedRef(id) == null ? m[1] : null;
   };
   // An id can end in the digits of its account (separateAccountIds in server/bank.js).
-  const twinKey = (ref, t) => JSON.stringify([ref.replace(/--\d+$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
+  const twinKey = (ref, t) => JSON.stringify([ref.replace(/--\d{10}$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
   const prefixed = new Map();
   for (const t of txs) {
     const ref = prefixedRef(t.id);
@@ -580,11 +590,13 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
   const out = [];
   for (const t of txs) {
     const ref = bareRef(t.id);
-    const n = t.accountNumber;
-    // Each prefixed row replaces one bare row: the one with its account number,
-    // else one where a number is missing.
-    const open = ref == null ? [] : (prefixed.get(twinKey(ref, t)) || []).filter((p) => !taken.has(p.id));
-    const twin = open.find((p) => n && p.accountNumber === n) || open.find((p) => !n || !p.accountNumber);
+    const n = normalizeAccountNumber(t.accountNumber);
+    const numberOf = (p) => normalizeAccountNumber(p.accountNumber);
+    // The prefixed row with its account number, else one where a number is
+    // missing. One that has replaced no bare row yet comes first, for the marks.
+    const fits = ref == null ? [] : (prefixed.get(twinKey(ref, t)) || []).filter((p) => !n || !numberOf(p) || numberOf(p) === n);
+    const open = fits.filter((p) => !taken.has(p.id));
+    const twin = open.find((p) => n && numberOf(p) === n) || open[0] || fits[0];
     if (twin) {
       taken.add(twin.id);
       if (t.categorySource === 'manual' && t.category != null) rescue.set(twin.id, { category: t.category, categorySource: t.categorySource });
@@ -816,7 +828,7 @@ function dropRelinkFormatTwins(existing, incoming) {
 // Enable Banking: an entry_reference is unique within one account only ("same
 // entry references are likely to occur" on different accounts), so two accounts
 // of one connection can send two transactions under one id. The first keeps the
-// plain id; another account's row gets `<id>--<digits of its account key>`
+// plain id; another account's row gets `<id>--<ten digits of its account key>`
 // (digits, so a numeric ref still reads as numeric in dropMixedFormatTwins).
 //
 // The id is given once. After that the row is found by its account, not by the
@@ -825,13 +837,15 @@ function dropRelinkFormatTwins(existing, incoming) {
 //   1. the one of its own account: the same key, or the same account number;
 //   2. else one whose account is unknown (its key is not linked any more and a
 //      number is missing on either side), only when day, amount, direction and
-//      text are the same. A pending row may be up to PENDING_SUPERSEDE_DAYS away.
+//      text are the same. A pending row may be up to PENDING_SUPERSEDE_DAYS away,
+//      and may have another text when no other row or account has the reference.
 // Otherwise it is another payment and gets an id of its own. So without account
 // numbers, a row whose text or amount changed together with its key is stored
 // beside the old one: that shows a payment twice, but never drops one or moves
 // its category to another. An id deleted before tombstones were kept says nothing
 // about its account, and stays blocked for every account. Pure.
-const OWN_ID_SUFFIX = /--\d+$/;
+const OWN_ID_SUFFIX = /--\d{10}$/;
+const accountDigits = (key) => String(crypto.createHash('sha256').update(key).digest().readUInt32BE(0)).padStart(10, '0');
 function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAccounts) {
   const linked = new Set([...linkedAccounts, ...incoming.map((t) => t.account)]);
   const storedIds = new Set(existing.map((t) => t.id));
@@ -840,17 +854,15 @@ function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAc
   const knownIds = new Set(known.map((t) => t.id));
   const blocked = new Set(deletedIds.filter((id) => !knownIds.has(id)));
 
-  // A Norwegian IBAN and the plain number in it are one account. A row with no
-  // number of its own takes the one seen on another row with its key.
-  const plain = (n) => (typeof n === 'string' ? n.replace(/^NO\d{2}(\d{11})$/i, '$1') : '');
+  // A row with no number of its own takes the one seen on another row with its key.
   const numbers = new Map();
-  for (const t of [...known, ...incoming]) if (t.account && t.accountNumber) numbers.set(t.account, plain(t.accountNumber));
-  const numberOf = (t) => plain(t.accountNumber) || numbers.get(t.account) || '';
+  for (const t of [...known, ...incoming]) if (t.account && t.accountNumber) numbers.set(t.account, normalizeAccountNumber(t.accountNumber));
+  const numberOf = (t) => normalizeAccountNumber(t.accountNumber) || numbers.get(t.account) || '';
   const sameAccount = (x, t) => x.account === t.account || (numberOf(x) !== '' && numberOf(x) === numberOf(t));
   const unknownAccount = (x, t) => !linked.has(x.account) && !(numberOf(x) && numberOf(t));
   const samePayment = (x, t) => (x.kind || 'expense') === (t.kind || 'expense')
     && Math.abs(x.amount - t.amount) < 0.005
-    && x.description === t.description
+    && (x.description === t.description || (x.pending && onlyPair(t)))
     && (x.date === t.date || (x.pending && Math.abs(Date.parse(x.date) - Date.parse(t.date)) / 864e5 <= PENDING_SUPERSEDE_DAYS));
 
   const byRef = new Map();
@@ -859,6 +871,10 @@ function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAc
     const ref = t.id.replace(OWN_ID_SUFFIX, '');
     byRef.set(ref, [...(byRef.get(ref) || []), t]);
   }
+  // One known row and one incoming account for the reference: no other row to mix up.
+  const senders = new Map();
+  for (const t of incoming) senders.set(t.id, (senders.get(t.id) || new Set()).add(t.account));
+  const onlyPair = (t) => (byRef.get(t.id) || []).length === 1 && senders.get(t.id).size === 1;
   const ids = new Map();
   const claimed = new Set();
   const keyOf = (t) => JSON.stringify([t.id, t.account]);
@@ -879,7 +895,7 @@ function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAc
     const own = rows.find((x) => sameAccount(x, t));
     const free = !rows.some((x) => x.id === t.id);
     const id = own ? own.id
-      : free ? t.id : `${t.id}--${crypto.createHash('sha256').update(t.account).digest().readUInt32BE(0)}`;
+      : free ? t.id : `${t.id}--${accountDigits(t.account)}`;
     give(t, id);
     byRef.set(t.id, [...rows, { ...t, id }]);
   }
