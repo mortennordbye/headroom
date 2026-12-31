@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.62.1](https://github.com/mortennordbye/headroom/compare/v3.62.0...v3.62.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* ask loan catch-ups in one fixed order ([#690](https://github.com/mortennordbye/headroom/issues/690)) ([8d5f237](https://github.com/mortennordbye/headroom/commit/8d5f237d05b5a09845dcbba61054ddcc2a1d403c))
+
 ## [3.62.0](https://github.com/mortennordbye/headroom/compare/v3.61.4...v3.62.0) (2026-12-31)
 
 
