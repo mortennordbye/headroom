@@ -466,7 +466,7 @@ describe('refinancingNote', () => {
       startDate: '2020-01', currentMortgageBalanceAsOf: '2026-03',
     } as never;
     // January to April: 240 + 230 + 220 + 210 thousand at 0.5 %.
-    expect(refinancingNote(b, { startDate: '2026-04' }, '2026-06')).toContain('about 4500 kr');
+    expect(refinancingNote(b, { startDate: '2026-04' }, '2026-06')).toMatch(/about 4500 kr .* at 6 % interest/);
     expect(refinancingNote(b, { startDate: '2026-04', priorLoanInterest: 4_000 }, '2026-06')).toBeUndefined();
     expect(refinancingNote(b, { startDate: '2019-04' }, '2026-06')).toBeUndefined();
     expect(refinancingNote(b, {}, '2026-06')).toBeUndefined();

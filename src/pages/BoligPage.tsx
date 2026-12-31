@@ -1,4 +1,4 @@
-import React, { useState, useMemo, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, lazy, Suspense } from 'react';
 import {
   TrendingUp,
   Calculator,
@@ -61,6 +61,7 @@ import { rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
 import { loanTimeline, currentResidence, residenceMetrics } from '../lib/property';
 import { followersAfterLoanChange } from '../lib/automation';
+import { intlLocale } from '../i18n/locale';
 import { loanYear } from '../lib/loanYear';
 import { refinancedLoanInterest } from '../lib/move';
 import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners } from '../lib/ownership';
@@ -384,7 +385,7 @@ const BoligPage: React.FC = () => {
   const editMortgageBalance = (label: string) => {
     openModal({
       title: label,
-      fields: [{ key: 'value', label, type: 'number', value: mortgageBalance.toString() }],
+      fields: [{ key: 'value', label, type: 'number', value: mortgageBalance.toString(), hint: homeowner.loanType === 'serial' ? lp.serialBalanceHint : undefined }],
       onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && n >= 0) updateAsset('houseDebt', changed('value') ? n : live.houseDebt);
@@ -590,13 +591,18 @@ const BoligPage: React.FC = () => {
   const activeYear = hist.activeKey.slice(0, 4);
   const priorInterest = owedMortgage.priorLoanInterest;
   const newLoan = loanYear(homeowner, residences, hist.activeKey);
+  // The hint about missing interest on the Lønn page lands on /bolig#tax-relief.
+  useEffect(() => {
+    if (window.location.hash === '#tax-relief') document.getElementById('tax-relief')?.scrollIntoView({ block: 'start' });
+  }, []);
   /** `suggested`: worked out from the loan before a refinancing; stored only when saved. */
-  const editPriorInterest = (suggested?: number) => {
+  const editPriorInterest = (suggested?: { amount: number; ratesPct: number[] }) => {
+    const pct = new Intl.NumberFormat(intlLocale(lang), { style: 'percent', maximumFractionDigits: 2 });
     openModal({
       title: lp.priorInterest,
       fields: [{
-        key: 'value', label: lp.priorInterest, type: 'number', value: (suggested ?? priorInterest)?.toString() ?? '',
-        hint: suggested === undefined ? lp.priorInterestHint : lp.priorInterestSuggested,
+        key: 'value', label: lp.priorInterest, type: 'number', value: (suggested?.amount ?? priorInterest)?.toString() ?? '',
+        hint: suggested === undefined ? lp.priorInterestHint : lp.priorInterestSuggested.replace('{rate}', new Intl.ListFormat(intlLocale(lang)).format(suggested.ratesPct.map(r => pct.format(r / 100)))),
       }],
       onSave: ({ value }, changed) => {
         const amount = value.trim() ? parseLocaleNumber(value, lang) : undefined;
@@ -1026,7 +1032,7 @@ const BoligPage: React.FC = () => {
 
             {/* Skattelettelse */}
             <Card padding="none" className="p-5 md:p-7 space-y-5">
-              <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
+              <div id="tax-relief" className="scroll-mt-28 flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <ShieldCheck size={14} strokeWidth={2} className="text-[var(--text-2)]" />
                 <SectionLabel>{lp.taxReliefTitle}</SectionLabel>
               </div>

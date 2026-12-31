@@ -15,7 +15,7 @@
         "after": "2026-08"
       }
     ],
-    "warning": "the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about 92019 kr deductible until then: ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.",
+    "warning": "the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about 92019 kr deductible until then, worked out at 5.5 % interest (wrong if the user already entered the new loan's rate): ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.",
     "undo": "undo action undo with rev <rev+1>"
   },
   "saved": {

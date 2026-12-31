@@ -62,9 +62,13 @@ const Layout: React.FC = () => {
   }
   const navPath = pendingNav ?? location.pathname;
   // A new page starts at the top. Back and forward (POP) are left to the
-  // browser, which restores where you were.
+  // browser, which restores where you were. The month added to the address of the
+  // same page (below) is no new page: a link to a place on it has scrolled there.
   const navigationType = useNavigationType();
+  const shownPath = useRef(location.pathname);
   useLayoutEffect(() => {
+    if (shownPath.current === location.pathname) return;
+    shownPath.current = location.pathname;
     if (navigationType !== NavigationType.Pop) window.scrollTo(0, 0);
   }, [location.pathname, navigationType]);
   const moreActive = MORE_ROUTES.includes(navPath);

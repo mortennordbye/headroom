@@ -166,7 +166,7 @@ export function refinancingNote(
   if (args.startDate === undefined || args.priorLoanInterest !== undefined) return undefined;
   const suggested = refinancedLoanInterest(moveState(blob), args.startDate, monthKey);
   return suggested === undefined ? undefined
-    : `the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about ${suggested} kr deductible until then: ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.`;
+    : `the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about ${suggested.amount} kr deductible until then, worked out at ${suggested.ratesPct.map((r) => `${r} %`).join(' and ')} interest (wrong if the user already entered the new loan's rate): ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.`;
 }
 
 /**

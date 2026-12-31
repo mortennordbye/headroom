@@ -381,14 +381,18 @@ describe('the interest on the old loan in the year of the move', () => {
   it('suggests the interest before a refinancing when the start month is set to this year', () => {
     const solo = c({ assets: { houseDebt: balanceAfter(6) } });
     // January to April on the old loan; May and June are the new one's.
-    expect(refinancedLoanInterest(solo, '2026-04', JUNE)).toBe(Math.round(paid(4)));
-    expect(refinancedLoanInterest(c(), '2026-04', JUNE)).toBe(Math.round(paid(4) / 2));
-    expect(refinancedLoanInterest({ ...solo, homeowner: { ...solo.homeowner!, startDate: undefined } }, '2026-04', JUNE)).toBe(Math.round(paid(4)));
+    expect(refinancedLoanInterest(solo, '2026-04', JUNE)?.amount).toBe(Math.round(paid(4)));
+    expect(refinancedLoanInterest(c(), '2026-04', JUNE)?.amount).toBe(Math.round(paid(4) / 2));
+    expect(refinancedLoanInterest({ ...solo, homeowner: { ...solo.homeowner!, startDate: undefined } }, '2026-04', JUNE)?.amount).toBe(Math.round(paid(4)));
     expect(refinancedLoanInterest(solo, '2025-04', JUNE)).toBeUndefined();
     expect(refinancedLoanInterest(solo, '2026-07', JUNE)).toBeUndefined();
     const over = (h: Partial<HomeownerData>) => ({ ...solo, homeowner: { ...solo.homeowner!, ...h } });
     expect(refinancedLoanInterest(over({ startDate: '2026-02' }), '2026-04', JUNE)).toBeUndefined();
     expect(refinancedLoanInterest(over({ priorLoanInterest: { year: 2026, amount: 0 } }), '2026-04', JUNE)).toBeUndefined();
+    // It names the rates of January to April, not one that ended before or began after.
+    const rates = (rateHistory?: HomeownerData['rateHistory']) => refinancedLoanInterest(over({ rente: 5, rateHistory }), '2026-04', JUNE)?.ratesPct;
+    expect(rates()).toEqual([5]);
+    expect(rates([{ ratePct: 3, until: '2025-12' }, { ratePct: 4, until: '2026-02' }, { ratePct: 4.5, until: '2026-04' }])).toEqual([4, 4.5]);
     // Bought this year as a first home: a start month is no refinancing.
     expect(refinancedLoanInterest({ ...solo, residences: [{ id: 'a', address: 'Gata 1', moveInDate: '2026-04-01' }] }, '2026-04', JUNE)).toBeUndefined();
   });

@@ -1,4 +1,5 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
+import { Link } from 'react-router';
 import {
   TrendingUp,
   Briefcase,
@@ -59,7 +60,7 @@ import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
 import { wealthTaxFor } from '../lib/wealthTax';
 import { foreignTaxedWealth } from '../lib/foreignPension';
-import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
+import { currentMonthKey as localMonthKey, addMonthsKey, monthKeyFromDate, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
 import { mainSalaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
@@ -76,6 +77,7 @@ import { SKATTEETATEN_IMPORT_HASH } from '../lib/skatteetaten/bookmarklet';
 import { decodeLinkPayload } from '../lib/bookmarklet/link';
 import { useImportHash } from '../hooks/useImportHash';
 import { intlLocale } from '../i18n/locale';
+import { loanYear } from '../lib/loanYear';
 
 const MoneyFlowSankey = lazy(() => import('../components/charts/MoneyFlowSankey'));
 const SkatteetatenImportModal = lazy(() => import('../components/SkatteetatenImportModal'));
@@ -129,7 +131,11 @@ const SalaryPage: React.FC = () => {
     region, customTaxRatePct, pension, mortgageInterestFor, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
     lang, skatteetaten, taxCard, currentMonth, assets, totalDebt, spouseWealth,
+    housingMode, homeowner, residences,
   } = useFinance();
+  // The calculated net pay of this year is too low until that interest is typed on Bolig.
+  const priorInterestMissing = region === 'no' && housingMode === 'homeowner'
+    && yearOf(monthKeyFromDate(currentMonth)) === yearOf(localMonthKey()) && loanYear(homeowner, residences, localMonthKey()).priorMissing;
   const reduced = useReducedMotion();
   const isGeneric = region === 'generic';
   // Today's wealth at the figures of the month on screen's year, as the money flow taxes the salary.
@@ -902,6 +908,12 @@ const SalaryPage: React.FC = () => {
           </p>
         )}
         <SpouseAssumedNote className="mt-2 text-[11px]" />
+        {priorInterestMissing && (
+          <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            {t.loanPage.priorInterestNetPay}{' '}
+            <Link to="/bolig#tax-relief" className="underline" style={{ color: 'var(--accent)' }}>{t.loanPage.priorInterestNetPayCta}</Link>
+          </p>
+        )}
       </Card>
 
       {/* The live region stays mounted so screen readers announce the text when it appears. */}

@@ -21,7 +21,7 @@ import { intlLocale } from '../i18n/locale';
 // never posts by itself. Hidden when nothing is stale.
 export default function BalanceCheckCard() {
   const {
-    t, lang, formatCurrency, debts, setDebts, updateAsset, updateSavingsAccount, pension, updatePension, markTouched,
+    t, lang, formatCurrency, debts, setDebts, updateAsset, updateSavingsAccount, pension, updatePension, markTouched, currentMortgage,
   } = useFinance();
   const bc = t.balanceCheck;
   const ages = useBalanceAges();
@@ -129,7 +129,9 @@ export default function BalanceCheckCard() {
             value: String(editing.value),
             hint: (() => {
               const s = suggestionFor(editing);
-              return s !== null ? suggestionText(editing, s) : undefined;
+              const { ref } = editing;
+              const keepsTerm = ref.type === 'asset' && ref.key === 'houseDebt' && currentMortgage.loanType === 'serial';
+              return [s !== null && suggestionText(editing, s), keepsTerm && t.loanPage.serialBalanceHint].filter(Boolean).join(' ') || undefined;
             })(),
           }]}
           error={error}

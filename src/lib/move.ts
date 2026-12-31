@@ -5,6 +5,7 @@ import { addMonthsKey, currentMonthKey } from './date';
 import { normalizeMonthOrDay } from './dateInput';
 import { currentMortgage, type MortgageSnapshots } from './existingMortgage';
 import { loanYear } from './loanYear';
+import { rateAt } from './rateHistory';
 import type { Region } from './norwegianTax';
 import { activeCoOwners, mySaleProceeds, nextHomeCoOwners, ownershipShares } from './ownership';
 import { currentResidence, isOpenResidence, sortResidences } from './property';
@@ -133,13 +134,19 @@ export function oldLoanInterest(s: MoveState, end: string, month: string): numbe
  * The figure to suggest for the interest on the loan before this one, when the
  * user sets the start month `startDate` of a loan they had already (they
  * refinanced it in the same home): the interest until then, from the terms in
- * `s`, as they were before the change. Undefined when there is nothing to
+ * `s`, as they were before the change, and the rates it was worked out at (the user
+ * can have typed the new one already). Undefined when there is nothing to
  * suggest: not this year, a figure is stored, or the loan was new this year.
  */
-export function refinancedLoanInterest(s: MoveState, startDate: string, month: string): number | undefined {
+export function refinancedLoanInterest(s: MoveState, startDate: string, month: string): { amount: number; ratesPct: number[] } | undefined {
   if (startDate.slice(0, 4) !== month.slice(0, 4) || startDate > month || loanYear(s.homeowner, s.residences, month).asksPrior) return undefined;
   if (!loanYear({ ...s.homeowner, startDate }, s.residences, month).priorMissing) return undefined;
-  return oldLoanInterest(s, startDate.slice(0, 7), month) || undefined;
+  const end = startDate.slice(0, 7);
+  const amount = oldLoanInterest(s, end, month);
+  if (!amount) return undefined;
+  const { ratePct, rateHistory } = currentMortgage('homeowner', s.assets, s.homeowner, s.transition, month);
+  const months = Array.from({ length: Number(end.slice(5)) }, (_, i) => addMonthsKey(end, -i)).reverse();
+  return { amount, ratesPct: [...new Set(months.map(m => rateAt(rateHistory, ratePct, m)))] };
 }
 
 /**
