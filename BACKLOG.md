@@ -6,10 +6,6 @@ in git and the CHANGELOG, not here.
 
 ## Income and salary
 
-- **Consultant features.** Commission entries (`CommissionEntry` aggregated in `compByYear`), a
-  per-job billing rate with billed-hours snapshots, and a per-job stack in the Total comp chart
-  (`compByYear` aggregates globally). **Where**: `src/context/FinanceContext.tsx`,
-  `src/pages/SalaryPage.tsx`.
 - **Company model (Avansert employer cost): planned follow-ups.** PR 1 ships fixed pay, levers and
   the one-year result, and the MCP tools are in. Next, each with its own plan picture first:
   (1) commission pay per group, with a flag for what the % covers and full 12 % holiday pay;
