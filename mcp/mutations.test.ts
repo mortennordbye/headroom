@@ -44,6 +44,7 @@ import {
   upsertCompanyCostLine,
   deleteCompanyCostLine,
   updateCompanySettings,
+  setCompanyHire,
   setupCompanyQuick,
   calibrateCompanyFromAccounts,
   companyChanges,
@@ -740,6 +741,30 @@ const cases: {
       expect(b.companyModel?.clientLoss?.active).toBe(true);
       updateCompanySettings(b, { clientLoss: null });
       expect('clientLoss' in b.companyModel!).toBe(false);
+    },
+  },
+  {
+    name: 'edit_company_model_rows set_new_hire (on with the page\'s estimates, one field, beside a scenario, off)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      const before = structuredClone(b.companyModel!);
+      setCompanyHire(b, { active: true, groupId: 'cg2', count: 2, fromMonth: 4 });
+      const hire = { active: true, year: taxYearNow(), groupId: 'cg2', count: 2, fromMonth: 4, rampMonths: 3, onceEach: 100_000 };
+      expect(b.companyModel).toEqual({ ...before, hire });
+      setCompanyHire(b, { active: true, onceEach: 0 });
+      updateCompanySettings(b, { scenario: 'goodYear' });
+      updateCompanySettings(b, { scenario: 'baseline' });
+      expect(b.companyModel?.hire).toEqual({ ...hire, onceEach: 0 });
+      return setCompanyHire(b, { active: false });
+    },
+    assertChange: (b, changes) => {
+      const kept = { active: false, year: taxYearNow(), groupId: 'cg2', count: 2, fromMonth: 4, rampMonths: 3, onceEach: 0 };
+      expect(b.companyModel?.hire).toEqual(kept);
+      expect(changes).toEqual([{ field: 'companyModel.hire', before: { ...kept, active: true }, after: kept }]);
+      // One of an old year is for the model's year when it is turned on again.
+      b.companyModel!.hire = { ...kept, year: taxYearNow() - 1 };
+      setCompanyHire(b, { active: true });
+      expect(b.companyModel?.hire).toMatchObject({ active: true, year: taxYearNow() });
     },
   },
   {
@@ -1545,6 +1570,10 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_company_model update_model_settings (a client loss with half its fields)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss', clientLoss: { sharePct: 20 } }), /needs clientLoss with months, fromMonth/],
     ['edit_company_model update_model_settings (client-loss fields without the scenario)', () => updateCompanySettings(fresh(), { clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } }), /send scenario "clientLoss" too/],
     ['edit_company_model update_model_settings (client-loss fields with another scenario)', () => updateCompanySettings(fresh(), { scenario: 'goodYear', clientLoss: { sharePct: 20 } }), /send scenario "clientLoss" too/],
+    ['edit_company_model_rows set_new_hire (half its fields)', () => setCompanyHire(fresh(), { active: true, count: 2 }), /needs groupId, fromMonth/],
+    ['edit_company_model_rows set_new_hire (a support group)', () => setCompanyHire(fresh(), { active: true, groupId: 'cg3', count: 1, fromMonth: 2 }), /no delivery group with id "cg3"/],
+    ['edit_company_model_rows set_new_hire (another year)', () => setCompanyHire(fresh(), { active: true, year: taxYearNow() + 1, groupId: 'cg2', count: 1, fromMonth: 2 }), /can start in/],
+    ['edit_company_model_rows set_new_hire (off with none stored)', () => setCompanyHire(fresh(), { active: false }), /no new hire is stored/],
     ['edit_company_model update_model_settings (the client loss on and removed)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss', clientLoss: null }), /cannot go with/],
     ['edit_company_model_rows company_group (commission without a %)', () => upsertCompanyGroup(fresh(), { id: 'cg2', create: false, payType: 'commission' }), /commissionPct is required/],
     ['edit_company_model_rows company_group (from commission to fixed pay with no salary)', () => {

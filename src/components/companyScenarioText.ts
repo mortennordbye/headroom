@@ -1,6 +1,7 @@
 import { useFinance } from '../context/FinanceContext';
 import { NEUTRAL_LEVERS, type CompanyLevers, type CompanyModel } from '../lib/companyCost';
 import type { CompanyClientLoss } from '../lib/companyClientLoss';
+import { hireInUse } from '../lib/companyHire';
 import { activeScenario, SCENARIO_LEVERS, type CompanyScenarioKey } from '../lib/companyScenarios';
 import { useCompanyFormat } from './companyFormat';
 
@@ -31,13 +32,25 @@ export function useScenarioText() {
       .replace('{pct}', short(loss.sharePct)).replace('{from}', month(loss.fromMonth)).replace('{to}', month(last));
   };
 
-  /** The scenario that is on, with what it does; null at the baseline. */
-  const active = (model: CompanyModel): { name: string; what: string } | null => {
+  const scenarioOn = (model: CompanyModel): { name: string; what: string } | null => {
     const key = activeScenario(model);
     if (key === 'baseline') return null;
     if (key === null) return { name: s.ownLevers, what: levers(model.levers) };
     if (key !== 'clientLoss' || !model.clientLoss) return { name: s.names[key], what: leversText(key) };
     return { name: s.names[key], what: lossPeriod(model.clientLoss) + (leversMoved(model.levers) ? s.andOwnLevers : '') };
+  };
+
+  /** What is on in the model year, with what it does: the scenario or your own levers, and the new hire. Empty at the baseline. */
+  const active = (model: CompanyModel, year: number): { name: string; what: string }[] => {
+    const scenario = scenarioOn(model);
+    const h = hireInUse(model.hire, model.groups, year);
+    return [
+      ...(scenario ? [scenario] : []),
+      ...(h ? [{
+        name: t.companyModel.hire.title,
+        what: t.companyModel.hire.strip.replace('{n}', short(h.hire.count)).replace('{group}', h.group.name || '–').replace('{month}', month(h.hire.fromMonth)),
+      }] : []),
+    ];
   };
 
   return { leversText, active };

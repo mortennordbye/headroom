@@ -1,0 +1,15 @@
+{
+  "id": "edit_company_model_rows-hire-half",
+  "tool": "edit_company_model_rows",
+  "args": {
+    "action": "set_new_hire",
+    "company_hire": {
+      "active": true,
+      "count": 2
+    }
+  },
+  "isError": true,
+  "result": "Error: a new hire needs groupId, fromMonth: none is stored yet",
+  "saved": {},
+  "savedOutside": {}
+}

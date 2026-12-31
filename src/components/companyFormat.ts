@@ -1,6 +1,7 @@
 import { useFinance } from '../context/FinanceContext';
 import { CHART } from '../lib/chartColors';
 import type { FlowPart, Recipient } from '../lib/companyFlow';
+import { HIRE_COST_ID } from '../lib/companyHire';
 import { intlLocale } from '../i18n/locale';
 
 /** Colour per recipient: CSS tokens for HTML, their chart mirrors for SVG. Costs and money flow use the same ones. */
@@ -49,6 +50,6 @@ export function useCompanyFormat() {
     return short ? name.slice(0, 3) : name;
   };
   const signed = (v: number, f: (x: number) => string) => `${v < 0 ? '−' : '+'}${f(Math.abs(v))}`;
-  const partLabel = (p: FlowPart) => (p.kind === 'line' ? p.label || c.parts.line : c.parts[p.kind]);
+  const partLabel = (p: FlowPart) => (p.key === `line-${HIRE_COST_ID}` ? c.hire.onceLine : p.kind === 'line' ? p.label || c.parts.line : c.parts[p.kind]);
   return { locale, nf, kr, short, k, mill, amount, pct, per100, perHour, month, signed, partLabel };
 }

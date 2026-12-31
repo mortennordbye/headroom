@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { getData } from '../client';
 import * as derive from '../derive';
 import { errorResult, jsonResult } from '../util';
-import { companyCostLineFields, companyGroupFields, companyLeversSchema, companyScenarioFields, companyMoneyFields } from './companyModel';
+import { companyCostLineFields, companyGroupFields, companyLeversSchema, companyScenarioFields, companyHireFields, companyMoneyFields } from './companyModel';
 import { view, type Area } from './types';
 
 /** The money settings, marked as arguments of view company. */
@@ -55,6 +55,7 @@ export const simulateArea: Area = {
             levers: companyLeversSchema.optional().describe('View company: lever values that replace the stored ones (clamped).'),
             scenario: viewCompany(companyScenarioFields.scenario),
             clientLoss: viewCompany(companyScenarioFields.clientLoss),
+            hire: z.strictObject(companyHireFields).optional().describe('View company: a new hire, as edit_company_model_rows action set_new_hire would set it; its pay-back is in hire.'),
             groups: z.array(z.strictObject({
               id: z.string().min(1).optional().describe('An existing group id to change or remove. Omit to add a group.'),
               remove: z.boolean().optional().describe('true removes the group with this id; pass no other fields.'),

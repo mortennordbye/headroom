@@ -1543,6 +1543,23 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     });
 
 
+    it('a new hire: the read, the cash months and simulate give the same figures, and say why one does not count', () => {
+      const hire = { active: true, year: taxYearNow(), groupId: 'cg1', count: 2, fromMonth: 3, rampMonths: 3, onceEach: 100_000 };
+      const at = (h: object) => ({ ...blob, companyModel: { ...blob.companyModel!, levers: { ...NEUTRAL_LEVERS }, hire: { ...hire, ...h } } });
+      const s = derive.companyModelSummary(at({}), MONTH);
+      const cash = derive.companyCashSummary(at({}), MONTH);
+      expect(s.hire).toMatchObject({ inUse: true, ebit: { withHire: s.summary.ebit, without: s.vsBaseline.baseline.ebit }, lowestBalance: { withHire: cash.lowest, without: cash.baseline.lowest } });
+      expect(cash.hire).toMatchObject(hire);
+      const { year: _year, ...given } = hire;
+      const sim = derive.simulateCompany(at({ active: false }), { hire: given }, MONTH);
+      expect(sim.hire).toEqual(s.hire);
+      expect(sim.delta.ebit).toBeCloseTo(s.vsBaseline.delta.ebit!, 6);
+      expect(derive.companyModelSummary(at({ year: taxYearNow() - 1 }), MONTH).hire).toMatchObject({ inUse: false, why: expect.stringMatching(/in no figure/) });
+      expect(derive.companyModelSummary(at({ groupId: 'cg3' }), MONTH).hire).toMatchObject({ inUse: false, why: expect.stringMatching(/no delivery group/) });
+      expect(derive.companyModelSummary(at({ active: false }), MONTH)).not.toHaveProperty('hire');
+      expect(derive.companyCashSummary(at({ groupId: 'cg3' }), MONTH)).not.toHaveProperty('hire');
+    });
+
     it('get_company_model view cash and simulate: the months, and the lowest balance', () => {
       const m = { ...blob.companyModel!, levers: { ...NEUTRAL_LEVERS }, cash: { opening: 1_000_000, openingYear: taxYearNow() } };
       const at = { ...blob, companyModel: m };

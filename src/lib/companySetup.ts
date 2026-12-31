@@ -182,6 +182,7 @@ export function buildModelFromAnswers(
     bonus: { ...base.bonus, poolPct: a.bonusPct },
     levers: { utilizationPp: 0, ratePct: 0, salaryPct: 0, realizationPp: 0 },
     ...(base.clientLoss ? { clientLoss: { ...base.clientLoss, active: false } } : {}),
+    ...(base.hire ? { hire: { ...base.hire, active: false } } : {}),
     self: { billablePct: a.ownBillablePct, hourlyRate: a.rateYou },
     leave: { count: a.onLeave ?? 0, fullPay: a.leaveFullPay ?? true },
     quick: { answers: a, uncertain: known(opts.uncertain), dontKnow: known(opts.dontKnow), edited: false },

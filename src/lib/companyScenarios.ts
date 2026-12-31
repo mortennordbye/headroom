@@ -48,13 +48,13 @@ export interface CompanyScenarioResult {
   change: number;
 }
 
-/** The operating result of every scenario. The active one is the model as it is now, so also with levers moved beside the client loss. */
+/** The operating result of every scenario, without a new hire, so the list compares as before. The active one is the model as it is now, so also with levers moved beside the client loss. */
 export function companyScenarios(model: CompanyModel, ctx: CompanyContext): CompanyScenarioResult[] {
   const on = activeScenario(model);
   const baseline = calcCompany(model, ctx, NEUTRAL_LEVERS).ebit;
   return SCENARIO_KEYS.map((key) => {
     const m = key === on ? model : chooseScenario(model, key);
-    const ebit = calcCompany(m, ctx, whatIfOf(m)).ebit;
+    const ebit = calcCompany(m, ctx, { ...whatIfOf(m), hire: undefined }).ebit;
     return { key, active: key === on, levers: m.levers, ebit, change: ebit - baseline };
   });
 }

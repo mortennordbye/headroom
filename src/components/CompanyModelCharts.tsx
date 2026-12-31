@@ -9,6 +9,7 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { niceTicks } from '../lib/format';
 import type { CompanyCashYear } from '../lib/companyCash';
+import type { CompanyHireResult } from '../lib/companyHireResult';
 import { useCompanyFormat } from './companyFormat';
 import type { BreakEven, HourWaterfall, CurvePoint } from '../lib/companyCost';
 import { intlLocale } from '../i18n/locale';
@@ -248,6 +249,78 @@ export function CashBalanceChart({ cash, baseline }: { cash: CompanyCashYear; ba
           {cash.goal > 0 && <ReferenceLine y={cash.goal} stroke={CHART.brass} strokeDasharray="5 4" />}
           {baseline && <Line dataKey="baseline" name={c.curveBaseline} type="linear" stroke={CHART.textSoft} strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={!reduced} />}
         </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** At least this many months in the hire's chart; else to two months after the pay-back. */
+const HIRE_CHART_MONTHS = 12;
+/** The width the label "tjent inn" needs, px. */
+const HIRE_LABEL = 60;
+
+/** "Hva ansettelsen har gitt til nå": the running sum per month, with its lowest month and the pay-back marked. */
+export function HireChart({ result }: { result: CompanyHireResult }) {
+  const { t, formatCurrencyShort } = useFinance();
+  const c = t.companyModel.hire;
+  const { month, mill, nf, k } = useCompanyFormat();
+  const reduced = useReducedMotion();
+  const narrow = useNarrow();
+  const { months, outlay, payBack } = result;
+  const name = (m: { year: number; month: number }) => `${month(m.month)} ${m.year}`;
+  const data = months.slice(0, payBack ? Math.max(HIRE_CHART_MONTHS, payBack.after + 2) : months.length).map((m, i) => ({ i, total: m.total }));
+  const lowAt = outlay ? months.findIndex((m) => m.year === outlay.year && m.month === outlay.month) : -1;
+  // Earned back from the first month: every bar is above 0, so there is nothing to mark.
+  const backAt = payBack && outlay ? payBack.after - 1 : -1;
+  const yTicks = niceTicks(Math.min(0, ...data.map((d) => d.total)), Math.max(0, ...data.map((d) => d.total)));
+  // Steps below 0,1 mill need whole kroner. No-break space, so Recharts does not wrap "−0,6 mill" onto two lines.
+  const tick = yTicks[1] - yTicks[0] < 100_000 ? (v: number) => nf(v) : (v: number) => mill(v).replace(/ /g, '\u00a0');
+
+  return (
+    <div
+      role="img" style={{ height: narrow ? 200 : 210 }}
+      aria-label={c.chartAria.replace('{low}', outlay ? `${formatCurrencyShort(-outlay.amount)}, ${name(outlay)}` : formatCurrencyShort(0)).replace('{back}', payBack ? name(payBack) : c.never)}
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 16, right: 8, left: 4, bottom: 4 }}>
+          <CartesianGrid {...GRID_PROPS} vertical={false} />
+          <XAxis
+            dataKey="i" {...AXIS_PROPS} interval={data.length > 18 ? 2 : 0}
+            tickFormatter={(i: number) => (narrow ? month(months[i].month)[0].toUpperCase() : month(months[i].month, true))}
+          />
+          <YAxis {...AXIS_PROPS_Y} width={60} domain={[yTicks[0], yTicks[yTicks.length - 1]]} ticks={yTicks} tickFormatter={tick} />
+          <Tooltip
+            cursor={{ fill: CHART.surface2 }}
+            content={<ChartTooltip valueFormatter={(v) => formatCurrencyShort(v)} labelFormatter={(i) => name(months[Number(i)])} />}
+          />
+          <Bar dataKey="total" name={c.chartTotal} radius={3} maxBarSize={62} isAnimationActive={!reduced}>
+            {data.map((d) => <Cell key={d.i} fill={d.total < 0 ? CHART.rust : CHART.forest} />)}
+            <LabelList
+              dataKey="total"
+              content={({ x, y, width, height, index }) => {
+                if (index === undefined || (index !== lowAt && index !== backAt)) return null;
+                const [left, w] = [Number(x), Number(width)];
+                const isBack = index === backAt;
+                // The bars after the pay-back are higher, so on narrow bars its label ends at its own bar, over the ones below 0.
+                const beside = isBack && w < HIRE_LABEL;
+                // Close to the lowest month's label it goes one line up, and it stays clear of the axis.
+                const lift = beside && (backAt - lowAt) * w < 1.5 * HIRE_LABEL ? 17 : 0;
+                const fromFirst = beside ? left - index * w * 1.25 + HIRE_LABEL : 0;
+                // The last bars have no room to the right of them.
+                const atEnd = !isBack && w < HIRE_LABEL && index >= data.length - 2;
+                return (
+                  <text
+                    x={beside ? Math.max(left + w, fromFirst) : atEnd ? left + w : left + w / 2} y={Math.min(Number(y), Number(y) + Number(height)) - 7 - lift} textAnchor={beside || atEnd ? 'end' : 'middle'}
+                    fontSize={11} fontWeight={600} fill={CHART.text1} stroke={CHART.bgCard} strokeWidth={4} style={{ paintOrder: 'stroke' }}
+                  >
+                    {isBack ? c.chartLabel : data[index].total <= -1e6 ? mill(data[index].total) : k(data[index].total)}
+                  </text>
+                );
+              }}
+            />
+          </Bar>
+          <ReferenceLine y={0} stroke={CHART.textSoft} />
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );

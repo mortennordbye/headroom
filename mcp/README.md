@@ -128,7 +128,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Selskaper | `edit_companies` | write | companies, owners, ownership, plans | `create`, `update` of `owned_company`, `company_owner`, `company_plan`; `set_ownership` (`company_ownership`) | `owned_company`, `company_owner`, `company_ownership`, `company_plan` |
 | Selskapsmodell | `get_company_model` | read | company model, employer cost | `model` (default), `cash`, `employer_cost` |  |
 | Selskapsmodell | `edit_company_model` | write | model settings, employer cost, quick setup, calibration | `update_model_settings` (`model_settings`); `update_employer_cost` (`employer_cost`); `quick_setup` (`quick_setup`); `calibrate` (`calibrate`) |  |
-| Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines | `create`, `update` of `company_group`, `company_cost_line` | `company_group`, `company_cost_line` |
+| Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines, a new hire | `create`, `update` of `company_group`, `company_cost_line`; `set_new_hire` (`company_hire`) | `company_group`, `company_cost_line` |
 | Beregn | `simulate` | read | what-if for mortgage, debt and company; saves nothing | `what_if`, `company` |  |
 | Innstillinger | `get_settings` | read | settings | one view |  |
 | Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes, reminders | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`); `show_tips_again`; `set_reminder` (`reminder`) |  |

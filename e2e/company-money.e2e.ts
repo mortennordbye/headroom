@@ -276,3 +276,84 @@ test('after New Year last year\'s money on 1 January is shown, not used', async 
   await expect(block).not.toContainText('gjaldt 1. januar');
   await expect.poll(stored).toEqual({ opening: 6_000_000, openingYear: 2027, payDays: 0 });
 });
+
+test('a new hire is in the figures of the page while it is on, beside a scenario, and never in the groups', async ({ page, request }) => {
+  const groups = [
+    { id: 'a', name: 'Konsulenter', kind: 'delivery', count: 10, avgGross: 800_000, billablePct: 80, hourlyRate: 1400, realizationPct: 95 },
+    { id: 'c', name: 'Rådgivere', kind: 'delivery', count: 2, avgGross: 900_000, billablePct: 75, hourlyRate: 1500, realizationPct: 95 },
+    { id: 'b', name: 'Ledelse', kind: 'support', count: 1, avgGross: 1_000_000, billablePct: 0, hourlyRate: 0, realizationPct: 95 },
+  ];
+  await advanced(request, { groups, selfGroupId: 'a' });
+  const stored = async () => (await getBlob(request)).blob.companyModel as Record<string, unknown>;
+  await page.goto('/employer-cost');
+  await page.getByText('Hva om', { exact: true }).last().click();
+  const part = page.getByTestId('company-hire');
+  const summary = page.locator('#company-block-result summary');
+  const before = await summary.innerText();
+  await expect(part.getByLabel('Nyansatte')).toHaveCount(0);
+
+  await part.getByRole('radio', { name: 'På' }).click();
+  await expect(part.getByLabel('Gruppe').locator('option')).toHaveText(['Konsulenter', 'Rådgivere']);
+  await expect(page.locator('#company-block-whatIf')).toContainText('Ansettelsen lagres ikke i gruppene.');
+  await part.getByLabel('Nyansatte').fill('2');
+  await part.getByLabel('Nyansatte').blur();
+  await part.getByLabel('Fra måned').selectOption('Mars');
+  await expect(part).toContainText('Anslag: fakturerer 0 %, 33 %, 67 % og så fullt.');
+  await part.getByLabel('Til normal fakturering').fill('30');
+  await part.getByLabel('Til normal fakturering').blur();
+  await expect(part.getByLabel('Til normal fakturering')).toHaveValue('12');
+  await expect(part).toContainText('stiger jevnt til fullt etter 12 måneder');
+  await expect(part.getByRole('img', { name: /^Søyler per måned/ })).toBeVisible();
+  const strips = page.getByTestId('scenario-strip');
+  await expect(strips.first()).toContainText('Scenario på: Ny ansettelse (2 i Konsulenter, fra mars)');
+  await expect(summary).not.toHaveText(before);
+  await expect(page.locator('#company-block-whatIf summary')).toContainText('ny ansettelse · driftsresultat');
+  await expect.poll(async () => await stored()).toMatchObject({
+    groups: [{ id: 'a', count: 10 }, { id: 'c', count: 2 }, { id: 'b' }],
+    hire: { active: true, year: YEAR, groupId: 'a', count: 2, fromMonth: 3, rampMonths: 12, onceEach: 100_000 },
+  });
+
+  // Beside a scenario: both are named, and the lowest balance is the one of the block with the bank.
+  await page.locator('[data-scenario="clientLoss"]').click();
+  await expect(strips.first()).toContainText('Mister største kunde (20 % av timene, mars til juni) og Ny ansettelse (2 i Konsulenter, fra mars)');
+  await page.getByText('Penger på konto, måned for måned', { exact: true }).last().click();
+  const lowest = page.getByTestId('company-cash').getByText('Laveste saldo', { exact: true }).locator('xpath=following-sibling::*[1]');
+  await expect(part.getByText(`Laveste saldo ${YEAR}`, { exact: true }).locator('xpath=following-sibling::*[1]')).toHaveText(await lowest.innerText());
+  await page.locator('#company-block-result summary').click();
+  await expect(page.locator('#company-block-result').getByTestId('scenario-strip')).toBeVisible();
+
+  // Its group is removed: it is in no figure until it has another one.
+  await part.getByLabel('Gruppe').selectOption('Rådgivere');
+  await page.locator('#company-block-people summary').click();
+  await page.locator('#company-block-people').getByRole('button', { name: 'Endre' }).nth(1).click();
+  await page.locator('#company-block-people').getByRole('button', { name: 'Fjern' }).click();
+  await expect(part).toContainText('Ansettelsen har ingen leveransegruppe og er ikke med i tallene.');
+  await expect(strips.first()).not.toContainText('Ny ansettelse');
+  await part.getByLabel('Gruppe').selectOption('Konsulenter');
+  await expect(strips.first()).toContainText('Ny ansettelse');
+
+  // Off: the figures are as before, and the fields wait.
+  await page.locator('[data-scenario="baseline"]').click();
+  await part.getByRole('radio', { name: 'Av' }).click();
+  await expect(strips).toHaveCount(0);
+  await expect.poll(async () => (await stored()).hire).toMatchObject({ active: false, count: 2, groupId: 'a' });
+});
+
+test('after New Year last year\'s hire is shown as off, with what to do, and is not moved', async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date('2027-01-02T10:00:00'));
+  const groups = [{ id: 'a', name: 'Konsulenter', kind: 'delivery', count: 10, avgGross: 800_000, billablePct: 80, hourlyRate: 1400, realizationPct: 95 }];
+  const hire = { active: true, year: 2026, groupId: 'a', count: 2, fromMonth: 9, rampMonths: 3, onceEach: 100_000 };
+  await advanced(request, { groups, selfGroupId: 'a', hire });
+  const stored = async () => ((await getBlob(request)).blob.companyModel as Record<string, unknown>).hire;
+  await page.goto('/employer-cost');
+  await page.getByText('Hva om', { exact: true }).last().click();
+  const part = page.getByTestId('company-hire');
+  await expect(part.getByRole('radio', { name: 'Av' })).toBeChecked();
+  await expect(part).toContainText('Ansettelsen fra september 2026 er ikke med i 2027. Jobber de der nå, øker du antallet i gruppen.');
+  await expect(page.getByTestId('scenario-strip')).toHaveCount(0);
+  expect(await stored()).toEqual(hire);
+  await part.getByRole('radio', { name: 'På' }).click();
+  await expect(part).toContainText('Driftsresultat 2027');
+  await expect(part).not.toContainText('er ikke med i 2027');
+  await expect.poll(stored).toEqual({ ...hire, year: 2027 });
+});

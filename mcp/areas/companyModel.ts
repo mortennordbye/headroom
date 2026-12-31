@@ -11,7 +11,7 @@ import { errorResult, jsonResult } from '../util';
 import { run, settled } from '../tools/write';
 import {
   COMPANY_GROUP_KINDS, COMPANY_PAY_TYPES, COMMISSION_COVERS, COST_LINE_PERS, upsertCompanyGroup, deleteCompanyGroup, upsertCompanyCostLine, deleteCompanyCostLine,
-  updateCompanySettings, setupCompanyQuick, calibrateCompanyFromAccounts, updateEmployerCost, EMPLOYER_COST_RANGES, BILLING_RANGES, SOLVE_FOR,
+  updateCompanySettings, setCompanyHire, setupCompanyQuick, calibrateCompanyFromAccounts, updateEmployerCost, EMPLOYER_COST_RANGES, BILLING_RANGES, SOLVE_FOR,
 } from '../mutations';
 import { osloMonthKey } from '../../src/lib/date';
 import { DEFAULT_STYRK, STYRK_CODES } from '../../src/lib/marketWage';
@@ -20,6 +20,7 @@ import { isValidOrgnr } from '../../src/lib/validators';
 import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../../src/lib/companySetup';
 import type { SolveFor } from '../../src/lib/employerCost';
 import { CLIENT_LOSS_MAX_MONTHS } from '../../src/lib/companyClientLoss';
+import { DEFAULT_HIRE, HIRE_RANGES } from '../../src/lib/companyHire';
 import { CASH_RANGES, OPENING_YEAR_RANGE, type CompanyCashFields } from '../../src/lib/companyCashFields';
 import { SCENARIO_KEYS, type CompanyScenarioKey } from '../../src/lib/companyScenarios';
 import {
@@ -53,6 +54,19 @@ export const companyCostLineFields = {
   label: z.string().min(1).max(200).optional().describe('Required on create.'),
   amount: kr.optional().describe('kr per year (per="company"), kr per head per year (per="head"), or % of total salary (per="pctOfSalary", 100 or less). Required on create.'),
   per: z.enum(COST_LINE_PERS as unknown as [CostLinePer, ...CostLinePer[]]).optional().describe('Default "company" on create.'),
+};
+
+/** "Ny ansettelse"; shared with simulate view company. */
+export const companyHireFields = {
+  active: z.boolean().describe('true: on, for the model\'s year. false: off; the fields are kept.'),
+  year: z.number().int().optional().describe('Leave out, or the model\'s year: a hire of another year is not used.'),
+  groupId: z.string().min(1).optional().describe('The delivery group they start in (from get_company_model model.groups): its pay, rate and billable share are used. Required the first time.'),
+  count: z.number().min(HIRE_RANGES.count.min).max(HIRE_RANGES.count.max).optional().describe('People, decimals allowed. Required the first time.'),
+  fromMonth: z.number().int().min(HIRE_RANGES.fromMonth.min).max(HIRE_RANGES.fromMonth.max).optional().describe('First month at work, 1 = January. Required the first time.'),
+  rampMonths: z.number().int().min(HIRE_RANGES.rampMonths.min).max(HIRE_RANGES.rampMonths.max).optional()
+    .describe(`Months until they bill as the group, in an even rise from 0. The first time ${DEFAULT_HIRE.rampMonths} (an estimate); 0 = from the first day.`),
+  onceEach: z.number().min(HIRE_RANGES.onceEach.min).max(HIRE_RANGES.onceEach.max).optional()
+    .describe(`One-time cost per person in the first month (recruiting, equipment, training), kr. The first time ${DEFAULT_HIRE.onceEach} (an estimate).`),
 };
 
 export const companyLeversSchema = z.strictObject({
@@ -236,16 +250,16 @@ export const companyModelArea: Area = {
       views: [
         view({
           name: 'model',
-          line: 'the model behind the page\'s Avansert mode: role groups, cost lines, hours, bonus and levers (ids for edit_company_model_rows), and its results. '
-            + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; breakEvenUtilizationPct: the billable share from which there is a profit. breakEvenMaxUtilizationPct is there only when commission costs more than the hour brings in: the profit ends above it (alone with breakEvenUtilizationPct null = a profit only below it). Both missing or null = no solution. breakEvenUtilization has the same as utilizationPct and maxUtilizationPct; severalRanges = a profit in another range too; this is the nearest. result has every line; result.groups avgGross is the pay used, for a commission group the worked-out pay (its cost in costParts). '
+          line: 'the page\'s Avansert mode: role groups, cost lines, hours, bonus and levers (ids for edit_company_model_rows), and its results. '
+            + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; breakEvenUtilizationPct: the billable share from which there is a profit. breakEvenMaxUtilizationPct is there only when commission costs more than the hour brings in: the profit ends above it (alone with breakEvenUtilizationPct null = a profit only below it). Both missing or null = no solution. breakEvenUtilization has the same as utilizationPct and maxUtilizationPct; severalRanges = a profit in another range too; this is the nearest. result.groups avgGross is the pay used, for a commission group the worked-out pay (its cost in costParts). '
             + 'scenarios: the operating result (ebit) of each ready scenario and its change against the baseline; scenario: the one that is on (null = levers of your own); every result here is with it, except money.guide, money.pay and accountsMatch. exampleFields = no client loss is set, so its fields are the page\'s start values. '
-            + 'vsBaseline: the change against the levers at 0 and no client loss. forYou: keep and keepPct (what the company keeps on you), fairGross (gross where keepPct = targetMarginPct) and ceilingGross (keep = 0), null with no solution; '
+            + 'vsBaseline: the change against the levers at 0, no client loss and no new hire. forYou: keep and keepPct (what the company keeps on you), fairGross (gross where keepPct = targetMarginPct) and ceilingGross (keep = 0), null with no solution; '
             + 'salarySharePct, companySalarySharePct (lønnsandel); raise (employer cost of +100 000 kr gross and the bonus-pool drop). Your gross is the salary page\'s (or its override), as in get_company_model view employer_cost. '
             + 'model.self: your own share and rate where they differ from your group. quick: the quick setup (answers, uncertain, dontKnow, edited = changed by hand after it), or null. '
             + 'market: SSB table 11418 for model.market.styrk (default 2512): year, median, projected (moved to the model year at 4 % a year); a median for all ages, not your own market pay; null when not loaded yet or the region is not Norway. '
             + 'model.accounts (once fetched): the newest public accounts from Brønnøysund (type SELSKAP or KONSERN; employees are persons; fittedAt and fitMoves after a fit). '
             + 'accountsMatch: the model (levers at 0) against the accounts, mismatch above 10 % of revenue, unknown without them. basis: "accounts" when fitted and still matching, else "guesses". '
-            + 'model.resale, depreciation, financeNet, payoutPct, owners, salaryTarget: the company-level settings; money: see notes.',
+            + 'model.resale, depreciation, financeNet, payoutPct, owners, salaryTarget: company-level settings; money: see notes. hire: a new hire that is on (see its notes).',
           args: {},
           run: async () => {
             const { blob } = await getData();
@@ -329,8 +343,8 @@ export const companyModelArea: Area = {
       kind: 'write',
       name: 'edit_company_model_rows',
       title: 'Change company model groups and cost lines',
-      about: 'Change the company model\'s rows: add or change a role group (company_group) or a cost line (company_cost_line).',
-      purpose: 'groups, cost lines',
+      about: 'Change the company model\'s rows: add or change a role group (company_group) or a cost line (company_cost_line), or try a new hire beside them.',
+      purpose: 'groups, cost lines, a new hire',
       kinds: [
         recordKind({
           name: 'company_group',
@@ -352,6 +366,16 @@ export const companyModelArea: Area = {
           newId: () => crypto.randomUUID(),
           build: (blob, input) => upsertCompanyCostLine(blob, input),
           example: { create: { label: 'Software', amount: 150000, per: 'company' }, update: { id: 'cc1', amount: 1600000 } },
+        }),
+      ],
+      actions: [
+        action({
+          name: 'set_new_hire',
+          object: 'company_hire',
+          line: '"Ny ansettelse" in "Hva om": what new people cost before they pay off, on top of the groups, which do not change (people who work there already: change the group\'s count). Goes with any scenario. The result is in get_company_model hire; try one without saving in simulate view company.',
+          shape: companyHireFields,
+          build: (blob, input) => setCompanyHire(blob, input),
+          example: { active: true, groupId: 'cg2', count: 1, fromMonth: 9 },
         }),
       ],
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },

@@ -133,6 +133,8 @@ import {
 import { cashDueDates, cashFieldsOf, companyCash, openingOfOtherYear, VAT_COST_SHARE_PCT } from '../src/lib/companyCash';
 import { CASH_KEYS } from '../src/lib/companyCashFields';
 import { DEFAULT_CLIENT_LOSS } from '../src/lib/companyClientLoss';
+import { hireInUse, hireProblem } from '../src/lib/companyHire';
+import { companyHireResult } from '../src/lib/companyHireResult';
 import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
 import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/companyFlow';
@@ -143,9 +145,11 @@ import {
   deleteCompanyGroup,
   upsertCompanyCostLine,
   deleteCompanyCostLine,
+  setCompanyHire,
   updateCompanySettings,
   type CompanyGroupFields,
   type CompanyCostLineFields,
+  type CompanyHireFields,
   type CompanySettingsFields,
   historyMonthSummary,
   DEFAULT_NOK_TO_USD,
@@ -2067,8 +2071,10 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
       const { active: _active, ...clientLoss } = model.clientLoss ?? DEFAULT_CLIENT_LOSS;
       return { ...s, clientLoss, ...(model.clientLoss ? {} : { exampleFields: true }) };
     }),
-    // The levers at 0 and no client loss: the groups as saved. Delta is now minus baseline.
+    // The levers at 0, no client loss and no new hire: the groups as saved. Delta is now minus baseline.
     vsBaseline: { baseline, delta: companyDelta(baseline, now) },
+    // "Ny ansettelse", when it is on.
+    ...(model.hire?.active ? { hire: companyHireSummary(model, ctx) } : {}),
     // Where the money goes, the guess guide and your pay against what you bring in (the page's money blocks).
     money: {
       equation: revenueEquation(result),
@@ -2104,11 +2110,13 @@ export function companyCashSummary(blob: ExportPayload, monthKey = osloMonthKey(
   const ctx = companyContext(blob, monthKey);
   const { opening, months, monthlyCosts, goal, missing, ...cash } = companyCash(model, ctx);
   const baseline = companyCash(model, ctx, NEUTRAL_LEVERS);
+  const hired = hireInUse(model.hire, model.groups, ctx.year);
   const other = openingOfOtherYear(model, ctx.year);
   const openingYear = other ? undefined : model.cash?.openingYear;
   return {
     year: ctx.year,
     scenario: activeScenario(model),
+    ...(hired ? { hire: { ...hired.hire, note: 'This new hire is in the months; view model hire has what it gives. change is then not kept + depreciation: its holiday pay, bonus and tax are paid the year after.' } } : {}),
     fields: { ...cashFieldsOf(model, ctx.year), ...(openingYear !== undefined ? { openingYear } : {}) },
     // The fields nobody has set: they are at the default.
     defaultFields: CASH_KEYS.filter((k) => model.cash?.[k] === undefined || (k === 'opening' && other !== null)),
@@ -2129,7 +2137,36 @@ export function companyCashSummary(blob: ExportPayload, monthKey = osloMonthKey(
   };
 }
 
+/** "Ny ansettelse" as the page shows it, or why it does not count. For a hire that is on. */
+function companyHireSummary(model: CompanyModel, ctx: CompanyContext) {
+  const r = companyHireResult(model, ctx);
+  if (!r) {
+    const problem = hireProblem(model.hire, model.groups, ctx.year);
+    return {
+      inUse: false,
+      why: problem === 'year' ? `The hire is for ${model.hire?.year} and the model shows ${ctx.year}, so it is in no figure. If they work there now, raise the group's count; to plan a new one, set it again.`
+        : problem === 'group' ? `The group "${model.hire?.groupId}" is no delivery group in the model, so the hire is in no figure. Set another groupId.`
+          : 'count is 0, so the hire changes nothing.',
+    };
+  }
+  return {
+    inUse: true,
+    outlay: r.outlay,
+    payBack: r.payBack,
+    ebit: { withHire: r.ebit, without: r.ebitWithout, change: r.change },
+    nextYear: r.nextYear,
+    lowestBalance: { withHire: companyCash(model, ctx).lowest, without: companyCash(model, ctx, { ...whatIfOf(model), hire: undefined }).lowest },
+    notes: 'An estimate for the people in model.hire: pay (or commission) from the first day, the group\'s pay, rate and billable share, billing that rises evenly from 0 to full in rampMonths, and onceEach kr per person in the first month. '
+      + 'It is in every result but scenarios, vsBaseline.baseline, accountsMatch, money.guide and money.pay. In result it is the group __hire (count = FTE over the year) and the cost line __hire-once; neither is a stored row. '
+      + 'outlay = the most the company has paid out on them, before bonus and tax (null: never below 0); payBack = the first month from which they have paid for themselves, `after` months from the start (null: not in 36 months); '
+      + 'nextYear = what they give in the year after, before bonus. After December the same figures go on, without a client loss. Their holiday pay, bonus and tax are paid the year after, so this year\'s bank balance does not have them. '
+      + 'A guaranteed pay for people on commission is not included.',
+  };
+}
+
 export interface CompanySimulation {
+  /** As edit_company_model_rows action set_new_hire would set it. */
+  hire?: CompanyHireFields;
   levers?: Partial<CompanyLevers>;
   /** As in edit_company_model: a ready scenario (its levers first, then `levers`), and the fields of "clientLoss". */
   scenario?: CompanyScenarioKey;
@@ -2186,6 +2223,7 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
   });
   const { levers, scenario, clientLoss } = sim;
   if (levers || scenario || clientLoss !== undefined) updateCompanySettings(scratch, { levers, scenario, clientLoss });
+  if (sim.hire) setCompanyHire(scratch, sim.hire);
   const money = { resale: sim.resale, depreciation: sim.depreciation, financeNet: sim.financeNet, payoutPct: sim.payoutPct };
   if (Object.values(money).some((v) => v !== undefined)) updateCompanySettings(scratch, money);
   const simulated = sanitizeCompanyModel(scratch.companyModel);
@@ -2206,6 +2244,7 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
       simulatedUnavailable: rangesWhy(simulated),
     },
     notes: RANGES_NOTE,
+    ...(simulated.hire?.active ? { hire: companyHireSummary(simulated, ctx) } : {}),
     simulatedModel: simulated,
   };
 }

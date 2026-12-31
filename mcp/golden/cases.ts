@@ -306,6 +306,18 @@ export const CASES: GoldenCase[] = [
     note: 'the largest client gone from March, 1,5 mill in the bank and clients who pay after 45 days',
     calls: [{ tool: 'update_company_settings', args: { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 }, cash: { opening: 1_500_000, payDays: 45 } } }],
   }),
+  c('get_company_model-hire', 'get_company_model', {}, {
+    note: 'two new consultants from March, with the largest client gone',
+    calls: [
+      { tool: 'update_company_settings', args: { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } } },
+      { tool: 'edit_company_model_rows', args: { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg1', count: 2, fromMonth: 3 } } },
+    ],
+  }),
+  c('get_company_model-hire-cash', 'get_company_model', { view: 'cash' }, {
+    note: 'two new consultants from March',
+    calls: [{ tool: 'edit_company_model_rows', args: { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg1', count: 2, fromMonth: 3 } } }],
+  }),
+  c('simulate-company-hire', 'simulate', { view: 'company', hire: { active: true, groupId: 'cg2', count: 1, fromMonth: 3, rampMonths: 2, onceEach: 150_000 } }),
   c('simulate_company-scenario', 'simulate_company', { scenario: 'quietMarket' }),
   c('simulate_company-client-loss', 'simulate_company', { scenario: 'clientLoss', clientLoss: { sharePct: 25, months: 3, fromMonth: 9 } }),
   c('simulate_company-levers', 'simulate_company', { levers: { utilizationPp: 5, ratePct: 2 } }),
@@ -678,6 +690,9 @@ export const CASES: GoldenCase[] = [
   c('delete_company_cost_line-unknown', 'delete_company_cost_line', { id: 'nope' }),
   c('update_company_settings', 'update_company_settings', { hours: { sickPct: 5 }, bonus: { poolPct: 10 }, targetMarginPct: 15 }),
   c('update_company_settings-client-loss', 'update_company_settings', { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } }),
+  c('edit_company_model_rows-hire', 'edit_company_model_rows', { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg1', count: 2, fromMonth: 3 } }),
+  c('edit_company_model_rows-hire-half', 'edit_company_model_rows', { action: 'set_new_hire', company_hire: { active: true, count: 2 } }),
+  c('edit_company_model_rows-hire-support-group', 'edit_company_model_rows', { action: 'set_new_hire', company_hire: { active: true, groupId: 'cg3', count: 2, fromMonth: 3 } }),
   c('update_company_settings-cash', 'update_company_settings', { cash: { opening: 1_500_000, payDays: 45, bufferMonths: 2, dividendMonth: 6 } }),
   c('update_company_settings-cash-bad-month', 'update_company_settings', { cash: { bonusMonth: 13 } }),
   c('update_company_settings-client-loss-half', 'update_company_settings', { scenario: 'clientLoss', clientLoss: { sharePct: 20 } }),
