@@ -124,4 +124,21 @@ describe('topSpendInsight', () => {
     // Up to day 10 the earlier months spent 500, the same as now.
     expect(topSpendInsight(txs, '2026-07', PRIOR, 10)?.kind).toBe('top-category');
   });
+
+  it('leaves months without any spending out of the average', () => {
+    const txs: DailyTransaction[] = [
+      // Tracking started in April: 1000 a month since, and 1200 now is 20% more, not 140%.
+      ...PRIOR.slice(3).map((m) => tx({ date: `${m}-10`, amount: 1000, category: 'groceries' })),
+      tx({ date: '2026-07-10', amount: 1200, category: 'groceries' }),
+    ];
+    expect(topSpendInsight(txs, '2026-07', PRIOR)).toMatchObject({ kind: 'category-delta', pct: 20, months: 3 });
+  });
+
+  it('says only the largest category when fewer than three months have spending', () => {
+    const txs: DailyTransaction[] = [
+      ...PRIOR.slice(4).map((m) => tx({ date: `${m}-10`, amount: 1000, category: 'groceries' })),
+      tx({ date: '2026-07-10', amount: 3000, category: 'groceries' }),
+    ];
+    expect(topSpendInsight(txs, '2026-07', PRIOR)).toMatchObject({ kind: 'top-category', category: 'groceries' });
+  });
 });
