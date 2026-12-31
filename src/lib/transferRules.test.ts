@@ -36,6 +36,11 @@ describe('matchesTransferAccount', () => {
     expect(matchesTransferAccount({ counterpartyAccountNumber: '1234.56.78903' }, [{ id: 'x', match: '12345678903' }])).toBe(true);
   });
 
+  it('matches the same account written as a Norwegian IBAN on either side', () => {
+    expect(matchesTransferAccount({ counterpartyAccountNumber: 'NO1212345678903' }, own)).toBe(true);
+    expect(matchesTransferAccount({ counterpartyAccountNumber: '12345678903' }, [{ id: 'i', match: 'NO12 1234 5678 903' }])).toBe(true);
+  });
+
   it('needs a whole 11-digit number on both sides', () => {
     expect(matchesTransferAccount({ counterpartyAccountNumber: '11112222333' }, own)).toBe(false);
     expect(matchesTransferAccount({ counterpartyAccountNumber: undefined }, own)).toBe(false);

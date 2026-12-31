@@ -11,7 +11,7 @@
 // unmatched row keeps its current "counts as spend" default. Pure + unit-tested.
 import type { DailyTransaction } from '../context/FinanceContext';
 import { buildMatchHaystack, normalizeMatchText } from './text';
-import { findInternalTransfers } from './transfers';
+import { findInternalTransfers, normalizeAccountNumber } from './transfers';
 import { isSpend } from './monthlyCashflow';
 
 export interface TransferRule {
@@ -35,7 +35,7 @@ export function matchesTransferRule(
 
 /**
  * Whether a rule names the row's other account: a rule that is a Norwegian
- * account number (11 digits, dots and spaces allowed) matches the row's
+ * account number (11 digits, dots and spaces allowed, or its IBAN) matches the row's
  * `counterpartyAccountNumber`. The bank often leaves the number out of the text
  * of money coming in ("Fra: <name>"), so a text match alone misses those rows.
  */
@@ -43,9 +43,9 @@ export function matchesTransferAccount(
   tx: Pick<DailyTransaction, 'counterpartyAccountNumber'>,
   rules: TransferRule[],
 ): boolean {
-  const other = (tx.counterpartyAccountNumber ?? '').replace(/[.\s]/g, '');
+  const other = normalizeAccountNumber(tx.counterpartyAccountNumber);
   if (!/^\d{11}$/.test(other) || !rules?.length) return false;
-  return rules.some((r) => (r.match ?? '').replace(/[.\s]/g, '') === other);
+  return rules.some((r) => normalizeAccountNumber(r.match) === other);
 }
 
 /**
