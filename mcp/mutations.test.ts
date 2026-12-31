@@ -673,7 +673,8 @@ const cases: {
   {
     name: 'edit_company_model_rows company_group (create on commission needs no avgGross)',
     touched: ['companyModel'],
-    mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'Freelancers', kind: 'delivery', count: 2, billablePct: 80, hourlyRate: 1400, payType: 'commission', commissionPct: 50, commissionCovers: 'all' }, companyContext(b, '2026-07')),
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'Freelancers', kind: 'delivery', count: 2, billablePct: 80, hourlyRate: 1400, payType: 'commission', commissionPct: 50, commissionCovers: 'all' }, { ...companyContext(b, '2026-07'), year: 2026 }),
+    // On the 228 working days of 2026 (2027 has 230, so the same commission is 658 487 there).
     // The pay worked out now is stored as the resting fixed salary, so nobody is free when the group goes to fixed pay.
     assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toEqual({
       id: 'cg-new', name: 'Freelancers', kind: 'delivery', count: 2, avgGross: 652_761, billablePct: 80, hourlyRate: 1400, realizationPct: 100,

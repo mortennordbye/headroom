@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import type { ExportPayload, Saving } from '../src/context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG } from '../src/lib/employerCost';
 import * as derive from './derive';
@@ -1033,6 +1033,8 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
   });
 
   it('rentefradrag: none for a first buyer, the current loan when transitioning', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-15T12:00:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
     const b = fullFixture();
     b.loan.laanebelop = 4000000; // the planned purchase loan
     b.assets.houseDebt = 1800000;
@@ -1043,6 +1045,11 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     const interest = interestOf2026(1800000);
     expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(Math.round(interest));
     expect(derive.forecast(b, {}, MONTH).projection[0].mortgage).toBe(1800000);
+    // Seen from the year after, a first buyer of today who owned a home then (June's snapshot) keeps the deduction of that year.
+    b.housingMode = 'first_buyer';
+    vi.setSystemTime(new Date('2027-01-02T12:00:00Z'));
+    expect(derive.salaryAndTax(b, '2026-07').annualMortgageInterestDeduction).toBe(Math.round(interestOf2026(2500000)));
+    expect(derive.salaryAndTax(b, '2027-01').annualMortgageInterestDeduction).toBe(0);
   });
 
   // The Dashboard / Assets / Forecast pages project the home's mortgage from

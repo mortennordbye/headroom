@@ -3,7 +3,7 @@
 // mapping.json, the tool + view/action names in mcp/ strings, and the guards
 // per action. Writes run against a blob in memory, never a server.
 
-import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 
 // No call may reach a real server: an address where nothing listens, and every outside call below is mocked.
 vi.hoisted(() => { process.env.HEADROOM_URL = 'http://127.0.0.1:9'; });
@@ -16,7 +16,7 @@ import type { ExportPayload } from '../../src/context/FinanceContext';
 import type { BackfillResult } from '../../src/lib/bankBackfill';
 import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
-import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, startData } from '../golden/cases';
+import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, GOLDEN_NOW, startData } from '../golden/cases';
 import { TASKS, type Call } from '../eval/tasks';
 import { companyContext } from '../derive';
 import { createPlanTransfers, setupCompanyQuick } from '../mutations';
@@ -120,6 +120,10 @@ const call = async (name: string, args: Record<string, unknown>) => {
   const r = (await mcp.callTool({ name, arguments: args })) as Result;
   return { isError: !!r.isError, text: r.content.map((c) => c.text).join('\n') };
 };
+
+// The examples and the golden start data name months of their own, so the clock is the golden tests'.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(GOLDEN_NOW) }); });
+afterAll(() => { vi.useRealTimers(); });
 
 beforeAll(async () => {
   if (BASE_URL !== 'http://127.0.0.1:9') throw new Error(`the MCP client talks to ${BASE_URL}`);

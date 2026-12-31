@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   DEFAULT_SECOND_HOME_SCENARIO,
   capitalIncomeRatePct,
@@ -285,6 +285,10 @@ describe('calcScenarioTax', () => {
 // Skatteloven §§ 2-10, 4-10. Bought for 4 000 000 + 100 585 with a loan of 3 000 000:
 // 1 100 585 of the user's own money leaves the bank.
 describe('calcWealthTaxChange', () => {
+  // The amounts are worked out by hand with the bunnfradrag of 2026.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   // All of `otherAssets` is cash and all `shares` are funds, unless a test says otherwise.
   const today = (over: Partial<Household> = {}): Household => {
     const h = { primaryHomeValue: 0, shares: 0, otherAssets: 5_000_000, debt: 0, ...over };

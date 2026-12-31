@@ -14,6 +14,8 @@ const brregFixture = {
 };
 
 test('accounts: fetch, compare estimates with real figures, warnings, and "Gjør modellen lik regnskapet"', async ({ page, request }) => {
+  // The table names the model's year.
+  await page.clock.setFixedTime(new Date('2026-12-12T10:00:00'));
   const blob = seedBlob();
   const answers = {
     totalFte: 50, nonBilling: 6, onBench: 2, salaryLow: 800000, salaryHigh: 1100000, rateAverage: 1450, rateYou: 1450,

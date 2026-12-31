@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { addMonthsKey, osloMonthKey } from '../src/lib/date';
 import { fullFixture } from './fixture';
 import { freePort } from './freePort';
 
@@ -134,8 +135,10 @@ describe('market data opt-in', () => {
   });
 
   it('imports sold homes and values the home from them', async () => {
+    // The server values the home as of today, so the sales follow it: ten months old at most.
+    const soldOn = `${addMonthsKey(osloMonthKey(), -9)}-01`;
     const sales = [3_800_000, 4_000_000, 4_200_000, 4_400_000].map((soldPrice, i) => ({
-      address: `Testveien 3${'ABCE'[i]}`, postnr: '0570', bra: 40, soldPrice, soldOn: '2026-03-01',
+      address: `Testveien 3${'ABCE'[i]}`, postnr: '0570', bra: 40, soldPrice, soldOn,
     }));
     expect((await call('import_market_data', { action: 'sales', sales: { sales } })).json()).toEqual({ added: 4, duplicates: 0 });
     expect((await call('import_market_data', { action: 'sales', sales: { sales } })).json()).toEqual({ added: 0, duplicates: 4 });
@@ -146,7 +149,7 @@ describe('market data opt-in', () => {
       method: 'comparables', scope: 'street', count: 4, sameRooms: false, timeAdjusted: true,
       low: 3_900_000, mid: 4_100_000, high: 4_300_000,
     });
-    expect(v.confidence.level).toBe('medium'); // 4 sales (not fewer than 4), newest 8 months old
+    expect(v.confidence.level).toBe('medium'); // 4 sales (not fewer than 4), newest 9 months old
   });
 
   it('imports listings and reports asking-price changes between snapshots', async () => {
