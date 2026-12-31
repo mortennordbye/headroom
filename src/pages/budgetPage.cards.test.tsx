@@ -189,6 +189,32 @@ describe('the fixed-expenses card', () => {
     expect(saved.new.name).toBe('Avis');
   });
 
+  it('keeps the fields the dialog does not send, as they are when it saves', () => {
+    const linked = (allocationId: string) => ({ ...DATA, fixedExpenses: EXPENSES.map(e => (e.id === 'loanpay' ? { ...e, allocationId } : e)) });
+    const rename = (from: string, to: string, meanwhile?: () => void) => {
+      click(`${t.edit} — ${from}`, expenses());
+      meanwhile?.();
+      type(input(0), to);
+      click(t.expenseDialog.save);
+      return latest!.fixedExpenses.find(e => e.id === 'loanpay')!;
+    };
+    load(linked('al'));
+    expect(rename('Avdrag', 'Avdrag bil')).toMatchObject({ name: 'Avdrag bil', allocationId: 'al' });
+    load(linked('al'));
+    expect(rename('Avdrag', 'Avdrag bil', () => load(linked('al2')))).toMatchObject({ name: 'Avdrag bil', allocationId: 'al2' });
+  });
+
+  it('gives every expense of a shared envelope the same rollover choice', () => {
+    load({ ...DATA, fixedExpenses: [...EXPENSES, { id: 'food2', name: 'Kiosk', amount: 1000, type: 'variable', category: 'groceries' }] });
+    for (const on of [true, undefined]) {
+      click(`${t.edit} — Mat`, expenses());
+      act(() => { dialog()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+      click(t.expenseDialog.save);
+      const saved = Object.fromEntries(latest!.fixedExpenses.map(e => [e.id, e.rollover]));
+      expect(saved).toEqual({ rent: undefined, loanpay: undefined, food: on, gym: undefined, food2: on });
+    }
+  });
+
   it('pauses a paydown', () => {
     click(`${t.edit} — Avdrag`, expenses());
     act(() => { dialog()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
@@ -256,9 +282,16 @@ describe('the fixed-expenses card', () => {
     expect(text(expenses())).not.toContain(t.envelopeSuggestTitle);
   });
 
-  it('makes a fixed expense of a recurring payment', () => {
-    load({ ...DATA, dailyTransactions: ['2026-09', '2026-10', '2026-11', NOW].map((m, i) =>
-      spend(`r${i}`, 199, { date: `${m}-05`, description: 'Strømmetjeneste', category: 'subscriptions' })) });
+  it('makes a fixed expense of a recurring payment, or hides it', () => {
+    const recurring = { ...DATA, dailyTransactions: ['2026-09', '2026-10', '2026-11', NOW].map((m, i) =>
+      spend(`r${i}`, 199, { date: `${m}-05`, description: 'Strømmetjeneste', category: 'subscriptions' })) };
+    load(recurring);
+    expect(text(expenses())).toContain(t.recurringSuggestTitle);
+    click(t.envelopeSuggestDismiss, expenses());
+    expect(latest!.dismissedRecurringSuggestions).toHaveLength(1);
+    expect(latest!.fixedExpenses).toHaveLength(4);
+    expect(text(expenses())).not.toContain(t.recurringSuggestTitle);
+    load({ ...recurring, dismissedRecurringSuggestions: [] });
     expect(text(expenses())).toContain(t.recurringSuggestTitle);
     click(t.recurringSuggestAction, expenses());
     expect(latest!.fixedExpenses.at(-1)).toMatchObject({ amount: 199, type: 'fixed', category: 'subscriptions' });
@@ -271,6 +304,8 @@ describe('the fixed-expenses card', () => {
       savingsAllocations: [{ id: 'al', percent: 0, mode: 'amount', amount: 1500, destinationKind: 'debt', debtId: 'loan' }],
       fixedExpenses: [...EXPENSES, { id: 'extra', name: 'Ekstra', amount: 1500, type: 'fixed', destinationKind: 'debt', debtId: 'loan', allocationId: 'al', lastPostedMonth: NOW }] });
     expect(text(expenses())).toContain(`${t.aggregate}${kr(17_600)}${t.budgetPage.planPaydownAsSaving}${kr(1500)}`);
+    // The target is 20 % of 40 000 - 17 600: the paydown is not a cost there either.
+    expect(text(savings())).toContain(`${t.budgetPage.savingsTargetLabel}20 %${kr(4480)}`);
     // Counted as automated saving in the other card: 2000 + 500 + 1500.
     expect(text(savings())).toContain(`${t.budgetPage.savingsAutomated}${kr(4000)}`);
   });
@@ -323,6 +358,18 @@ describe('the savings card', () => {
     expect(text(row(savings(), 'Fond'))).toContain(t.expenseDestination.pausedLabel);
   });
 
+  it('keeps the fields the dialog does not send, as they are when it saves', () => {
+    const linked = (allocationId: string) => ({ ...DATA, savings: SAVINGS.map(s => (s.id === 'fund' ? { ...s, allocationId } : s)) });
+    for (const now of ['al', 'al2']) {
+      load(linked('al'));
+      click(`${t.edit} — Fond`, savings());
+      load(linked(now));
+      type(input(1), '2500');
+      click(t.savingDialog.save);
+      expect(latest!.savings.find(s => s.id === 'fund')).toMatchObject({ amount: 2500, allocationId: now });
+    }
+  });
+
   it('deletes only after the confirm, and gives the focus back on cancel', () => {
     const del = button(`${t.delete} — Tur`, savings());
     act(() => { del.focus(); del.click(); });
@@ -368,12 +415,14 @@ describe('a past month', () => {
       assets: { ...c.assets, savingsAccounts: [{ id: 'acc', name: 'Reisekonto', balance: 8_000 }] },
       fixedExpenses: [{ id: 'rent', name: 'Husleie', amount: 8000, type: 'fixed' }],
       savings: [{ ...SAVINGS[1], amount: 400 }],
+      debts: [{ ...LOAN, minPayment: 2345, loanType: undefined }],
     };
     load({ ...DATA, balanceSnapshots: { '2026-11': snapshot } });
     showMonth('2026-11');
     expect(text(expenses())).toContain(t.fixedExpensesRecorded);
     expect(text(expenses())).toContain(`${t.aggregate}${kr(8000)}`);
     expect(text(expenses())).not.toContain('Mat');
+    expect(text(expenses())).toContain(`${t.debtServiceMonthly}${kr(2345)}`);
     expect(text(row(savings(), 'Tur'))).toContain(kr(400));
     expect(text(row(savings(), 'Tur'))).toContain(clean(c.formatCurrencyShort(8_000)));
     expect(text(savings())).toContain(kr(6400)); // 20 % of 40 000 - 8 000
