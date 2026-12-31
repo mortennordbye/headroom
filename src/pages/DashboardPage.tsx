@@ -1,6 +1,6 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
 import {
-  TrendingUp, Wallet, Home, Zap, PiggyBank, BarChart2, Bitcoin, Shield, Receipt,
+  TrendingUp, Wallet, Home, PiggyBank, BarChart2, Bitcoin, Shield, Receipt,
   ArrowUpRight, BarChart3, LifeBuoy, Scale, Pencil, AlertTriangle, X, Building2,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -44,12 +44,12 @@ import { CHART, textOnFill } from '../lib/chartColors';
 import { comparableStart, netWorthSeriesFrom } from '../lib/netWorth';
 import { isFilledMonth } from '../lib/historyGaps';
 import HistoryGapNote from '../components/HistoryGapNote';
+import { useLeftToSpend } from '../hooks/useLeftToSpend';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
 import { readCompaniesSummary } from '../lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
-import { sumDiscretionarySpent, endPeriodBalance } from '../lib/spentTotals';
 import { formatSignedPct } from '../lib/format';
 import { foreignWealthByYear } from '../lib/foreignPension';
 import { incomeDiffPct } from '../lib/income';
@@ -72,7 +72,6 @@ const DashboardPage: React.FC = () => {
     lang,
     effectiveIncome,
     averageIncome,
-    prevMonthIncome,
     prevMonthSpending,
     currentMonthSpending,
     recommendedSpending,
@@ -85,7 +84,6 @@ const DashboardPage: React.FC = () => {
     fixedExpenses,
     monthlyBudget,
     conservativeMode,
-    totalResidual,
     totalFixedExpenses,
     dailyData,
     dailyTransactions,
@@ -112,7 +110,6 @@ const DashboardPage: React.FC = () => {
     cryptoGrowthRate,
     formatCurrency,
     formatCurrencyShort,
-    dailyBudget,
     currentMortgage: mortgage,
     spouseWealth,
     grossAnnualIncome,
@@ -126,18 +123,10 @@ const DashboardPage: React.FC = () => {
   } = useFinance();
   // Month names must follow the UI language (BudgetPage does the same).
   const dateLocale = dateFnsLocale(lang);
+  const left = useLeftToSpend();
 
   // ─── Derived numbers ───
-  // Discretionary spend, not raw spend: envelope-covered spend (food, etc.) is
-  // already accounted for inside totalFixedExpenses, so the budget-composition
-  // bar, burn rate and pacing all measure only what draws down the daily budget —
-  // otherwise the enveloped amount would be double-counted here. (The Budget
-  // ledger deliberately uses the raw total instead — see src/lib/spentTotals.ts.)
-  const totalSpent = sumDiscretionarySpent(dailyData);
   const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const todayEntry = dailyData.find(d => d.dateStr === todayStr);
-  // Same finite guard as the month end: a day outside this month falls back to it.
-  const todayBalance = endPeriodBalance(todayEntry ? [todayEntry] : dailyData);
 
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
@@ -146,24 +135,23 @@ const DashboardPage: React.FC = () => {
   //
   // Saving is its own segment rather than part of "Faste kostnader": lumping it
   // in made this page report 45 685 kr of fixed costs where the Budget page said
-  // 31 741 under the very same label. The four segments still sum to income
-  // exactly, because `remainingBudget` subtracts the whole fixed total. The
-  // plan's own loan paydowns are saving too (see planPaydownTotal).
+  // 31 741 under the very same label. It is the whole planned saving, also the
+  // part no transfer is set up for yet, so what remains is `left.left`, the one
+  // "left to spend" figure. The four segments sum to income, except when the
+  // fixed costs and saving are more than the income (the plan is then 0). The
+  // plan's own loan paydowns are saving too (see planPaydownTotal). The spend leaves out
+  // what a fixed expense already covers (its envelope).
   const budgetFixed = Math.max(0, totalFixedExpenses - savingsContributions - planPaydown);
-  const budgetSaving = savingsContributions + planPaydown;
+  const budgetSaving = plannedMonthlySaving + planPaydown;
   const budgetUsedPctRaw = effectiveIncome > 0 ? (budgetFixed / effectiveIncome) * 100 : 0;
   const savingPctRaw = effectiveIncome > 0 ? (budgetSaving / effectiveIncome) * 100 : 0;
-  const spentPctRaw = effectiveIncome > 0 ? (totalSpent / effectiveIncome) * 100 : 0;
-  const remainingBudget = effectiveIncome - totalFixedExpenses - totalSpent;
-  const remainingPctRaw = effectiveIncome > 0 ? (remainingBudget / effectiveIncome) * 100 : 0;
+  const spentPctRaw = effectiveIncome > 0 ? (currentMonthSpending / effectiveIncome) * 100 : 0;
+  const remainingPctRaw = effectiveIncome > 0 ? (left.left / effectiveIncome) * 100 : 0;
   const budgetUsedPct = Math.min(100, budgetUsedPctRaw);
   const savingPct = Math.min(100 - budgetUsedPct, savingPctRaw);
   const spentPct = Math.min(100 - budgetUsedPct - savingPct, spentPctRaw);
   const availablePct = Math.max(0, 100 - budgetUsedPct - savingPct - spentPct);
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
-  const incomeDelta = prevMonthIncome > 0 ? ((effectiveIncome - prevMonthIncome) / prevMonthIncome) * 100 : null;
-  // The chip compares the context's transfer-netted pair, not totalSpent —
-  // totalSpent still counts a transfer's expense leg (see FinanceContext).
   const spendingDelta = prevMonthSpending > 0 ? ((currentMonthSpending - prevMonthSpending) / prevMonthSpending) * 100 : null;
 
   // ─── Financial-resilience metrics ───
@@ -393,12 +381,12 @@ const DashboardPage: React.FC = () => {
     if (netEquityDelta !== null) {
       parts.push(`${t.dashboardPage.netEquity} ${netEquityDelta >= 0 ? t.dashboardPage.up : t.dashboardPage.down} ${Math.abs(netEquityDelta).toFixed(1)}% ${t.dashboardPage.thisMonth}`);
     }
-    if (monthlyBudget > 0 && totalSpent > 0) {
-      const usagePct = (totalSpent / monthlyBudget) * 100;
+    if (monthlyBudget > 0 && currentMonthSpending > 0) {
+      const usagePct = (currentMonthSpending / monthlyBudget) * 100;
       parts.push(`${t.dashboardPage.youveUsed} ${usagePct.toFixed(0)}% ${t.dashboardPage.ofSpendingBudget}`);
     }
     return parts.length ? parts.join('. ') + '.' : t.dashboardPage.setupPrompt;
-  }, [netEquityDelta, monthlyBudget, totalSpent, t]);
+  }, [netEquityDelta, monthlyBudget, currentMonthSpending, t]);
 
   // ── Render ──
   return (
@@ -462,7 +450,7 @@ const DashboardPage: React.FC = () => {
         <BalanceCheckCard />
 
         {/* ─── HERO: Net Equity (span 7, row 1) ─── */}
-        <Card variant="hero" padding="lg" className="md:col-span-12 lg:col-span-7 lg:row-span-2 flex flex-col">
+        <Card variant="hero" padding="lg" className="md:col-span-12 lg:col-span-7 flex flex-col">
           <div className="flex items-start justify-between gap-3">
             <SectionLabel as="h2" icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
             {netEquityDelta !== null && (
@@ -557,41 +545,18 @@ const DashboardPage: React.FC = () => {
           </div>
         </Card>
 
-        {/* ─── Monthly Residual ─── */}
-        <Card padding="md" className="md:col-span-6 lg:col-span-5 flex flex-col" glow="positive">
-          <div className="flex items-start justify-between gap-3">
-            <SectionLabel as="h2" icon={<Receipt />}>{t.dashboardPage.monthlyResidual}</SectionLabel>
-            {incomeDelta !== null && (
-              <DeltaChip tone={incomeDelta >= 0 ? 'positive' : 'negative'} size="sm">
-                {formatSignedPct(incomeDelta)}
-              </DeltaChip>
-            )}
-          </div>
-          <div className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[32px]" style={{ color: totalResidual < 0 ? 'var(--negative)' : 'var(--text-1)' }}>
-            {formatCurrency(totalResidual)}
-          </div>
-          <div className="text-[12px] mt-2" style={{ color: 'var(--text-3)' }}>
-            {t.dashboardPage.afterFixedExpenses}
-          </div>
-        </Card>
-
         {/* ─── Can Spend with burn-rate chart ─── */}
-        <Card padding="md" className="md:col-span-6 lg:col-span-5" glow="accent">
-          <div className="flex items-start justify-between gap-3">
-            <SectionLabel as="h2" icon={<Wallet />}>{t.canSpend}</SectionLabel>
-            <DeltaChip tone="accent" size="sm">{formatCurrency(Math.round(dailyBudget))}/d</DeltaChip>
+        <Card padding="md" className="md:col-span-12 lg:col-span-5 flex flex-col" glow="accent">
+          <SectionLabel as="h2" icon={<Wallet />}>{left.label}</SectionLabel>
+          <div data-selectable className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[40px]" style={{ color: left.over ? 'var(--negative)' : 'var(--text-1)' }}>
+            {left.value}
           </div>
-          <div className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[32px]">
-            {formatCurrency(recommendedSpending)}
-          </div>
-          <div className="text-[12px] mt-2" style={{ color: 'var(--text-3)' }}>
-            {t.dashboardPage.recommendedSpendingLabel}
-            {spendingDelta !== null && (
-              <span className="ml-2">
-                · {formatSignedPct(spendingDelta)} {t.vsLastMonth}
-              </span>
-            )}
-          </div>
+          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}</div>
+          {spendingDelta !== null && left.kind !== 'plan' && (
+            <div className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
+              {formatSignedPct(spendingDelta)} {t.vsLastMonth}
+            </div>
+          )}
           <div className="mt-4 rounded-[8px] border p-3" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
             <div className="flex items-center justify-between mb-2">
               <div className="flex gap-3 text-[10px] uppercase tracking-[0.1em]" style={{ color: 'var(--text-3)' }}>
@@ -612,7 +577,7 @@ const DashboardPage: React.FC = () => {
             />
             <div className="mt-1 flex justify-between text-[10px]" style={{ color: 'var(--text-3)' }}>
               <span>{t.dashboardPage.dayOne}</span>
-              <span style={{ color: 'var(--accent)' }}>{t.today} · {burnRate.todayIdx + 1}</span>
+              {left.kind === 'now' && <span style={{ color: 'var(--accent)' }}>{t.today} · {burnRate.todayIdx + 1}</span>}
               <span style={{ color: overshoot > 0 ? 'var(--warning)' : 'var(--text-3)' }}>{t.dashboardPage.day} {burnRate.total}</span>
             </div>
           </div>
@@ -651,7 +616,7 @@ const DashboardPage: React.FC = () => {
           >
             {budgetUsedPct > 0 && <div style={{ width: `${budgetUsedPct}%`, background: 'var(--teal)' }} />}
             {savingPct > 0 && <div style={{ width: `${savingPct}%`, background: 'var(--brass)' }} />}
-            {spentPct > 0 && <div style={{ width: `${spentPct}%`, background: 'var(--warning)' }} />}
+            {spentPct > 0 && <div style={{ width: `${spentPct}%`, background: 'var(--slate)' }} />}
             {availablePct > 0 && <div style={{ width: `${availablePct}%`, background: 'var(--positive)' }} />}
           </div>
 
@@ -660,24 +625,14 @@ const DashboardPage: React.FC = () => {
             {budgetSaving > 0 && (
               <LegendItem dot="var(--brass)" name={t.budgetPage.savingSlice} value={formatCurrency(budgetSaving)} pct={`${savingPctRaw.toFixed(1)}%`} />
             )}
-            <LegendItem dot="var(--warning)" name={t.monthSpent} value={formatCurrency(totalSpent)} pct={`${spentPctRaw.toFixed(1)}%`} />
+            <LegendItem dot="var(--slate)" name={t.monthSpent} value={formatCurrency(currentMonthSpending)} pct={`${spentPctRaw.toFixed(1)}%`} />
             <LegendItem
               dot="var(--positive)"
-              name={t.remainingBudget}
-              value={formatCurrency(remainingBudget)}
+              name={left.label}
+              value={formatCurrency(left.left)}
               pct={`${remainingPctRaw.toFixed(1)}%`}
-              valueColor={remainingBudget >= 0 ? 'var(--positive)' : 'var(--negative)'}
+              valueColor={left.over ? 'var(--negative)' : 'var(--positive)'}
             />
-          </div>
-
-          <div className="mt-5 pt-4 border-t flex justify-between items-center" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-2)' }}>
-              <Zap size={12} />
-              {t.dashboardPage.todaysRunningBalance}
-            </div>
-            <DeltaChip tone={todayBalance >= 0 ? 'positive' : 'negative'}>
-              {todayBalance >= 0 ? '+' : ''}{formatCurrency(todayBalance)}
-            </DeltaChip>
           </div>
         </Card>
 
@@ -1249,7 +1204,7 @@ function BurnRateChart({
   const projWillOvershoot = overshootValue > 0 && lastActual > 0;
 
   return (
-    <div className="w-full h-[80px]">
+    <div className="w-full h-[80px] lg:h-[230px]">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 2 }}>
           <defs>

@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { sumLedgerSpent, sumDiscretionarySpent, endPeriodBalance } from './spentTotals';
+import { sumLedgerSpent, endPeriodBalance } from './spentTotals';
 
 const days = [
-  { spent: 500, discretionary: 200 }, // 300 envelope-covered
-  { spent: 0, discretionary: 0 },
-  { spent: 150, discretionary: 150 }, // fully discretionary
+  { spent: 500 },
+  { spent: 0 },
+  { spent: 150 },
 ];
 
 describe('spentTotals', () => {
@@ -12,13 +12,8 @@ describe('spentTotals', () => {
     expect(sumLedgerSpent(days)).toBe(650);
   });
 
-  it('discretionary spend counts only what drew down the daily budget', () => {
-    expect(sumDiscretionarySpent(days)).toBe(350);
-  });
-
-  it('both are 0 on an empty month', () => {
+  it('is 0 on an empty month', () => {
     expect(sumLedgerSpent([])).toBe(0);
-    expect(sumDiscretionarySpent([])).toBe(0);
   });
 });
 

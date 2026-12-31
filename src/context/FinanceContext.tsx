@@ -1228,7 +1228,6 @@ interface FinanceDerivedContextType {
   derivedMonthlyIncome: number;
   grossAnnualIncome: number;
   isMonthlyIncomeOverridden: boolean;
-  prevMonthIncome: number;
   prevMonthSpending: number;
   /** This month's discretionary spend, transfer-netted — pair with prevMonthSpending. */
   currentMonthSpending: number;
@@ -1300,7 +1299,6 @@ interface FinanceDerivedContextType {
   /** The June/December shaping of the charts' estimated months for the viewed
    *  month (`seasonalShape`); null outside Norway. */
   seasonalIncomeShape: FeriepengerConfig | null;
-  totalResidual: number;
   /** Everything that leaves free-to-spend every month: the fixed expenses PLUS
    *  the savings transfers. Savings are not consumption, but they do leave the
    *  account, so the budget still has to reserve them. */
@@ -1323,7 +1321,6 @@ interface FinanceDerivedContextType {
    *  live config — Budget shows a "recorded" vs "not recorded" cue accordingly. */
   fixedExpensesFromSnapshot: boolean;
   monthlyBudget: number;
-  dailyBudget: number;
   dailyData: DailyDataEntry[];
   reconciliation: Reconciliation;
   totalEquity: number;
@@ -2486,7 +2483,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const monthKey = format(currentMonth, 'yyyy-MM');
   const prevMonthKey = format(subMonths(currentMonth, 1), 'yyyy-MM');
-  const prevMonthIncome = budgetMonthlyIncomes[prevMonthKey] ?? 0;
 
 
   // The homeowner slice as of today: a notified rate whose month has come is the
@@ -2830,7 +2826,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBalanceSnapshots(prev => (prev[nowKey] ? { [nowKey]: prev[nowKey] } : {}));
   }, []);
 
-  const totalResidual = effectiveIncome - totalFixedExpenses;
   const monthlyBudget = recommendedSpending;
   const daysInMonth = getDaysInMonth(currentMonth);
   const dailyBudget = monthlyBudget / daysInMonth;
@@ -4119,23 +4114,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const derivedValue = useMemo<FinanceDerivedContextType>(() => ({
     derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
-    prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
+    prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
     derivedNetMonthlyFor, plannedDividends: companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
     totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
-    totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
-    monthlyBudget, dailyBudget, dailyData, reconciliation,
+    totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
+    monthlyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
   }), [
     derivedMonthlyIncome, grossAnnualIncome, isMonthlyIncomeOverridden,
-    prevMonthIncome, prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
+    prevMonthSpending, currentMonthSpending, effectiveIncome, averageIncome, incomeSeries,
     derivedNetMonthlyFor, companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
     totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
-    totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
-    monthlyBudget, dailyBudget, dailyData, reconciliation,
+    totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
+    monthlyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
   ]);
 

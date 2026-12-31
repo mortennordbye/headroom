@@ -14,6 +14,7 @@ import SmartRecommendations from '../components/SmartRecommendations';
 import SpendVsPlan from '../components/SpendVsPlan';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
+import { useLeftToSpend } from '../hooks/useLeftToSpend';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
@@ -78,8 +79,6 @@ const BudgetPage: React.FC = () => {
     averageIncome,
     incomeReminderDismissedMonth,
     dismissIncomeReminder,
-    monthlyBudget,
-    dailyBudget,
     totalFixedExpenses,
     savingsContributions,
     viewFixedExpenses,
@@ -96,6 +95,7 @@ const BudgetPage: React.FC = () => {
     formatCurrency,
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
+  const left = useLeftToSpend();
 
   // The suggestion detectors look at the user's own payments: outlays for the
   // employer are neither spending to budget nor transfers.
@@ -314,6 +314,9 @@ const BudgetPage: React.FC = () => {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="col-span-2 grid">
+          <StatCard title={left.label} value={left.value} sublabel={<span className="text-[13px]" style={{ color: 'var(--text-2)' }}>{left.sub}</span>} negative={left.over} accent />
+        </div>
         <StatCard
           dataTour="income"
           title={t.monthlyIncome}
@@ -369,8 +372,6 @@ const BudgetPage: React.FC = () => {
           editable
           onEdit={editMonthlyIncome}
         />
-        <StatCard title={t.monthlyBudget} value={formatCurrency(monthlyBudget)} accent />
-        <StatCard title={t.dailyBudget} value={formatCurrency(dailyBudget)} />
         <StatCard title={t.fixedCosts} value={formatCurrency(spendFixedTotal)} />
       </div>
 

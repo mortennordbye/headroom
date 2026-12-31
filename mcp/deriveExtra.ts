@@ -15,6 +15,7 @@ import { withoutOneOffs } from '../src/lib/segments';
 import { withoutOutlays } from '../src/lib/outlays';
 import { discretionarySpendForMonth, envelopeCarryIn, reconcile } from '../src/lib/envelopes';
 import { recordedFixedExpenses } from '../src/lib/snapshots';
+import { leftToSpend } from '../src/lib/leftToSpend';
 import { postingStatus } from '../src/lib/postingStatus';
 import { assetGrowthProjection } from '../src/lib/assetProjection';
 import { foreignWealthByYear } from '../src/lib/foreignPension';
@@ -81,21 +82,17 @@ export function budgetMonth(blob: ExportPayload, monthKey: string, nowKey = oslo
   const { carry } = envelopeCarryIn(budgetTx, viewFixed, monthKey, (m) => recordedFixedExpenses(snapshots, m, nowKey, live));
   const spent = discretionarySpendForMonth(budgetTx, viewFixed, monthKey, carry);
   const rec = reconcile(viewFixed, budgetTx, monthKey, carry);
-  const [y, m] = monthKey.split('-').map(Number);
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const canSpend = round(plan.recommendedSpending);
-  const leftToSpend = canSpend - round(spent);
-  const daysLeft = monthKey < nowKey ? 0 : monthKey > nowKey ? daysInMonth : daysInMonth - todayDay + 1;
+  const left = leftToSpend({ plan: plan.recommendedSpending, spent, monthKey, nowKey, todayDay });
 
   const liveById = new Map(live.map((e) => [e.id, e]));
   return {
     fixedExpensesFromSnapshot: fromSnapshot,
     canSpend: {
-      canSpend,
-      spentSoFar: round(spent),
-      leftToSpend,
-      perDayLeft: daysLeft > 0 ? round(Math.max(0, leftToSpend) / daysLeft) : null,
-      daysLeft,
+      canSpend: left.plan,
+      spentSoFar: left.spent,
+      leftToSpend: left.left,
+      perDayLeft: left.perDay,
+      daysLeft: left.daysLeft,
       conservativeMode: plan.conservativeMode,
       conservativeReason: plan.conservativeReason,
     },

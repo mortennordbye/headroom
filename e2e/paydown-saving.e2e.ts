@@ -65,7 +65,7 @@ test('Budget and Dashboard splits add up to income with a plan paydown active', 
   const pieSaving = await valueBeside(page, `${plan} [role="button"][aria-pressed]`, 'Sparing');
   const pieSpend = await valueBeside(page, `${plan} [role="button"][aria-pressed]`, 'Kan bruke');
   const statFixed = await statCard(page, 'Faste Utgifter');
-  const statBudget = await statCard(page, 'Budsjett / Måned');
+  const statLeft = await statCard(page, 'Igjen å bruke');
 
   // The paydown is in the saving, not in the fixed costs: the card is the list
   // total less the paydown, a line under the list says so, and the saving is
@@ -77,7 +77,6 @@ test('Budget and Dashboard splits add up to income with a plan paydown active', 
   expect(saving).toBeGreaterThanOrEqual(PAYDOWN);
   expect(pieFixed).toBe(statFixed);
   expect(pieSpend).toBe(canSpend);
-  expect(statBudget).toBe(canSpend);
   expect(statFixed + saving + canSpend).toBe(INCOME);
   expect(pieFixed + pieSaving + pieSpend).toBe(INCOME);
 
@@ -94,7 +93,35 @@ test('Budget and Dashboard splits add up to income with a plan paydown active', 
   const dashFixed = await legend('Faste Utgifter');
   const dashSaving = await legend('Sparing');
   const spent = await legend('Brukt denne måneden');
-  const remaining = await legend('Gjenstående budsjett');
+  const remaining = await legend('Igjen å bruke');
   expect(dashFixed).toBe(statFixed);
   expect(dashFixed + dashSaving + spent + remaining).toBe(INCOME);
+  // One figure for what is left: the plan less the spend, the same on both pages.
+  expect(remaining).toBe(canSpend - spent);
+  expect(statLeft).toBe(remaining);
+});
+
+test('a purchase lowers "Igjen å bruke" by its amount on both pages, and overspending makes it negative', async ({ page, request }) => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // The label is "Kan bruke" until the stored purchases have loaded, so waiting for it waits for the data.
+  const figure = async (path: string) => {
+    await page.goto(path);
+    const label = page.getByRole('main').getByText('Igjen å bruke', { exact: true }).first();
+    await expect(label).toBeVisible();
+    const card = label.locator('xpath=ancestor::div[contains(@class, "rounded-[8px]")][1]');
+    const text = await card.innerText();
+    return kr(text.slice(text.toLowerCase().indexOf('igjen å bruke') + 'igjen å bruke'.length).replace('−', '-'));
+  };
+  const spend = async (amount: number) => {
+    const blob = withPlanPaydown();
+    (blob.dailyTransactions as object[]).push({ id: 'e2e-buy', date: today, description: 'Butikk', amount, category: 'other', kind: 'expense' });
+    await putBlob(request, blob);
+    const budget = await figure('/budget');
+    expect(await figure('/')).toBe(budget);
+    return budget;
+  };
+  const before = await spend(100);
+  expect(await spend(200)).toBe(before - 100);
+  expect(await spend(200_000)).toBe(before - 199_900);
 });
