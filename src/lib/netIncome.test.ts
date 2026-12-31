@@ -279,3 +279,22 @@ describe('a commission in the budget', () => {
     expect(projectionNetMonthlyIncome(i, '2026-03')).toBe(recurringNetMonthlyIncome(i, '2026-03'));
   });
 });
+
+describe('the card year mean and last year\'s commission', () => {
+  const card: TaxCard = { kind: 'percent', pct: 38, year: 2026 };
+  const paid = (date: string, jobId = 'j'): BonusEntry => ({ id: date, date, amount: 100000, type: 'commission', jobId });
+  const mean = (bonuses: BonusEntry[], jobs = oneJob) => cardYearMeanNet(input(oneSalary, jobs, card, bonuses), '2026-10')!;
+
+  it('holds the holiday pay on it, as the projection without a card does', () => {
+    // 12 % of 100 000 less 38 %, over 12 months.
+    expect(mean([paid('2025-05-15')]) - mean([])).toBeCloseTo((12000 * 0.62) / 12, 0);
+    const noCard = (bonuses: BonusEntry[]) => projectionNetMonthlyIncome({ ...input(oneSalary, oneJob, card, bonuses), taxCard: null }, '2026-10');
+    expect(noCard([paid('2025-05-15')])).toBeGreaterThan(noCard([]));
+  });
+
+  it('holds nothing for this year\'s commission, or for one from a job that ended before the year', () => {
+    expect(mean([paid('2026-05-15')])).toBe(mean([]));
+    const old: JobEntry = { id: 'old', startDate: '2024-01', endDate: '2025-06', employer: 'B', role: 'R', contractedHoursPerWeek: 37.5 };
+    expect(mean([paid('2025-05-15', 'old')], [...oneJob, old])).toBe(mean([], [...oneJob, old]));
+  });
+});

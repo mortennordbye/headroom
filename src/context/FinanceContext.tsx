@@ -2676,7 +2676,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // always uses the live expenses and plan, never a snapshot or an adjustment.
   // A skattekort month uses the card year's mean (see cardYearMeanNet): the
   // Assets projection multiplies this by 12, so a planned dividend and a
-  // commission paid this month are left out.
+  // commission paid this month are left out of a derived month. A net set by
+  // hand or from a payslip is used as it is, a commission or bonus in it too.
   const currentPlanMonthlySaving = useMemo(() => {
     const nowKey = currentMonthKey();
     const income = budgetMonthlyIncomes[nowKey]
@@ -2693,7 +2694,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // `planMonthlySaving` for views that multiply it by 12 (Dashboard projection,
   // Forecast seed). A skattekort month with no income set by hand has June's
   // holiday pay or December's half trekk in it, so it uses the card year's mean.
-  // A month with a planned dividend or a commission uses the income without it.
+  // A month with a planned dividend or a commission uses the income without it,
+  // unless its income is set by hand or from a payslip: that net is used as it is.
   const { monthly: projectionMonthlySaving, split: projectionSavingsSplit } = useMemo(() => {
     const plan = (monthly: number, transfers: Saving[]) => ({ monthly, split: savingsSplit(transfers, monthly) });
     const mean = budgetMonthlyIncomes[monthKey] === undefined

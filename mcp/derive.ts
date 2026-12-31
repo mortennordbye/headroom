@@ -410,7 +410,8 @@ export function incomeStats(blob: ExportPayload, monthKey: string) {
 /**
  * The income a yearly view (one month's saving × 12) uses: the month's income
  * set by hand, else the card year's mean when the skattekort sets the month,
- * else the month's own net without a commission paid in it. Mirrors FinanceContext `projectionMonthlySaving`
+ * else the month's own net without a commission paid in it. An income set by
+ * hand or from a payslip keeps any commission in it. Mirrors FinanceContext `projectionMonthlySaving`
  * and `currentPlanMonthlySaving`.
  */
 export function projectionIncome(blob: ExportPayload, monthKey: string): number {

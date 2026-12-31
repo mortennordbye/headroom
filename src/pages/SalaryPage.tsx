@@ -162,7 +162,7 @@ const SalaryPage: React.FC = () => {
   // Salary-over-time card view: nominal trajectory vs real (inflation-adjusted) hourly.
   const [timelineView, setTimelineView] = useState<'nominal' | 'real'>('nominal');
   // Total comp card view, offered only when a year has more than one job.
-  const [compView, setCompView] = useState<'job' | 'type'>('job');
+  const [compView, setCompView] = useState<'job' | 'type'>('type');
   const [refreshingInflation, setRefreshingInflation] = useState(false);
   const handleRefreshInflation = async () => {
     setRefreshingInflation(true);
@@ -1217,7 +1217,7 @@ const SalaryPage: React.FC = () => {
               ariaLabel={t.salary.compViewLabel}
               value={compView}
               onChange={setCompView}
-              items={[{ value: 'job', label: t.salary.compViewJob }, { value: 'type', label: t.salary.compViewType }]}
+              items={[{ value: 'type', label: t.salary.compViewType }, { value: 'job', label: t.salary.compViewJob }]}
             />
           )}
         </div>

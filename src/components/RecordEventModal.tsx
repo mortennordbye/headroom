@@ -165,8 +165,16 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
 
   const bonusLabel = bonusTypeLabels(t.salary);
   const bonusTypes = BONUS_TYPE_ORDER.map((value) => ({ value, label: bonusLabel[value] }));
-  // A commission needs its job (holiday pay, OTP); one already saved without a job may stay so.
-  const jobOptional = entity !== 'salary' && entity !== 'billed' && !(isCommission && (!bTarget || !!bTarget.jobId));
+  // A commission needs its job (holiday pay, OTP). One a payslip stored without a job may stay so.
+  const commissionNeedsJob = isCommission && !(bTarget?.type === 'commission' && !bTarget.jobId);
+  const jobOptional = entity !== 'salary' && entity !== 'billed' && !commissionNeedsJob;
+
+  // A stored row with the same month, job and amount: likely this one, imported from a payslip.
+  const bonusKr = parseLocaleNumber(bonusAmount, lang);
+  const duplicate = entity === 'bonus' && isValidYearMonth(bonusDate.slice(0, 7)) && bonusKr > 0
+    ? bonuses.find(b => b.id !== bTarget?.id && b.date.startsWith(bonusDate.slice(0, 7))
+      && Math.abs(b.amount - bonusKr) < 0.005 && (!b.jobId || !jobId || b.jobId === jobId))
+    : undefined;
 
   const handleSave = () => {
     if (entity === 'salary') {
@@ -185,6 +193,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
       const bd = normalizeMonthOrDay(bonusDate, 'day');
       if (bd === null || !isValidYearMonthDay(bd)) return setError(t.salaryPage.errInvalidDateDay);
       if (!isNonNegativeNumber(bonusAmount, lang)) return setError(t.salaryPage.errAmountPositive);
+      if (commissionNeedsJob && !jobId) return setError(t.salaryPage.errCommissionJob);
       const payload = {
         jobId: jobId || undefined,
         date: bd,
@@ -240,7 +249,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
     <div className="space-y-1.5">
       <label htmlFor="re-job" className={labelClass}>{t.salary.job}</label>
       <select id="re-job" value={jobId} onChange={(e) => setJobId(e.target.value)} className={inputBase}>
-        {jobOptional && <option value="">{t.salary.unassigned}</option>}
+        {(jobOptional || !jobId) && <option value="">{t.salary.unassigned}</option>}
         {jobs.map(j => <option key={j.id} value={j.id}>{`${j.employer} — ${j.role}`}</option>)}
       </select>
     </div>
@@ -372,10 +381,18 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
             <MonthPicker id="re-bd" inputRef={firstRef} mode="day" value={bonusDate} placeholder="2024-06-15"
               onChange={setBonusDate} onKeyDown={onKeyDown} />
           </div>
-          {jobs.length > 1 && jobField}
+          {(jobs.length > 1 || (jobs.length === 1 && commissionNeedsJob && !jobId)) && jobField}
           <div className="space-y-1.5">
             <label htmlFor="re-ba" className={labelClass}>{t.salary.bonusAmount}</label>
             <input id="re-ba" type="text" inputMode="decimal" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+            {duplicate && (
+              <p role="status" className="text-[11px] leading-snug text-[var(--warning)]">
+                {t.salary.bonusDuplicate
+                  .replace('{type}', bonusLabel[duplicate.type].toLowerCase())
+                  .replace('{amount}', formatCurrency(duplicate.amount))
+                  .replace('{month}', duplicate.date.slice(0, 7))}
+              </p>
+            )}
           </div>
           {isCommission && sourceMonth && (
             <div className="space-y-2 px-4 py-3 rounded-[6px] bg-[var(--bg-raised)] border border-[var(--border)]">

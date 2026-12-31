@@ -35,8 +35,9 @@ export interface BillingRow {
   paySharePct: number | null;
 }
 export interface BillingMonth extends BillingRow { month: string }
-/** `months` = the months with billed hours; hours, invoiced and pay are for those months only. */
-export interface BillingYear extends BillingRow { year: number; months: number }
+/** `months` = the number of months with billed hours. Hours, invoiced and pay are for those months, and `pay`
+ *  also holds `otherCommission`: the job's commission paid in the year's other months. */
+export interface BillingYear extends BillingRow { year: number; months: number; otherCommission: number }
 
 const share = (pay: number, invoiced: number): number | null => (invoiced > 0 ? (pay / invoiced) * 100 : null);
 
@@ -44,8 +45,9 @@ const share = (pay: number, invoiced: number): number | null => (invoiced > 0 ? 
  * One row per job and month with billed hours, newest month first. A month's
  * rows for the same job (several clients) are added up. The pay is what the job
  * paid in that month, so a commission counts in the month it is paid, which can
- * be later than the hours behind it; the yearly rows even that out. Rows of a
- * job that no longer exists are left out.
+ * be later than the hours behind it. Only months with billed hours get a row;
+ * `billingByYear` adds the commission paid in the others. Rows of a job that no
+ * longer exists are left out.
  */
 export function billingByMonth(
   rows: readonly BilledHoursEntry[],
@@ -71,18 +73,30 @@ export function billingByMonth(
   return [...byKey.values()].sort((a, b) => b.month.localeCompare(a.month) || a.jobId.localeCompare(b.jobId));
 }
 
-/** `billingByMonth` added up per year and job, newest year first. */
-export function billingByYear(months: readonly BillingMonth[]): BillingYear[] {
+/**
+ * `billingByMonth` added up per year and job, newest year first. A commission of
+ * the job counts in the year it is paid, whatever month that is: it is often
+ * paid after the hours, also in a month with none. A year without billed hours
+ * for the job has no row.
+ */
+export function billingByYear(months: readonly BillingMonth[], bonuses: readonly BonusEntry[]): BillingYear[] {
   const byKey = new Map<string, BillingYear>();
   for (const m of months) {
     const year = Number(m.month.slice(0, 4));
     const key = `${year}|${m.jobId}`;
     let y = byKey.get(key);
-    if (!y) byKey.set(key, y = { year, jobId: m.jobId, months: 0, hours: 0, invoiced: 0, pay: 0, paySharePct: null });
+    if (!y) byKey.set(key, y = { year, jobId: m.jobId, months: 0, hours: 0, invoiced: 0, pay: 0, otherCommission: 0, paySharePct: null });
     y.months += 1;
     y.hours += m.hours;
     y.invoiced += m.invoiced;
     y.pay += m.pay;
+  }
+  const billed = new Set(months.map(m => `${m.month}|${m.jobId}`));
+  for (const b of bonuses) {
+    const y = b.type === 'commission' ? byKey.get(`${Number(b.date.slice(0, 4))}|${b.jobId}`) : undefined;
+    if (!y || billed.has(`${b.date.slice(0, 7)}|${b.jobId}`)) continue;
+    y.otherCommission += amount(b.amount);
+    y.pay += amount(b.amount);
   }
   return [...byKey.values()]
     .map(y => ({ ...y, paySharePct: share(y.pay, y.invoiced) }))

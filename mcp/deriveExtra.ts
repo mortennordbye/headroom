@@ -293,7 +293,8 @@ export function salaryHistory(blob: ExportPayload, inflation: InflationPoint[], 
 
 /**
  * The Salary page's billed hours: every stored row, and what each job invoiced
- * against what it paid, per month and per year. `commissionAtPct` is the job's
+ * against what it paid, per month and per year (a year's pay also holds the
+ * commission paid in its months without billed hours, `otherCommission`). `commissionAtPct` is the job's
  * commission percent of the month's invoiced amount (null without a percent).
  */
 export function billing(blob: ExportPayload) {
@@ -312,6 +313,6 @@ export function billing(blob: ExportPayload) {
       const pct = jobs.find((j) => j.id === m.jobId)?.commissionPct;
       return { month: m.month, jobId: m.jobId, ...figures(m), commissionAtPct: pct ? commissionOf(m.invoiced, pct) : null };
     }),
-    years: billingByYear(months).map((y) => ({ year: y.year, jobId: y.jobId, months: y.months, ...figures(y) })),
+    years: billingByYear(months, blob.bonuses ?? []).map((y) => ({ year: y.year, jobId: y.jobId, months: y.months, ...figures(y), otherCommission: round(y.otherCommission) })),
   };
 }

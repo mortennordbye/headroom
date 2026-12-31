@@ -12,10 +12,12 @@ export interface PayslipBonusDraft {
   date: string;
   /** The job it is saved on; null = unassigned. */
   jobId: string | null;
-  /** A bonus of the same amount is already stored in the month: not saved again. */
+  /** The month already has this bonus, or commission that stands for it: not saved again. */
   registered: boolean;
-  /** The stored commission of the month that stands for this line, when its amount differs. */
+  /** Set when no single stored row has the line's amount: the job's stored commission in the month
+   *  that stands for it, and what the slip's lines for it add up to. */
   storedAmount?: number;
+  slipAmount?: number;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -52,9 +54,12 @@ function dateFor(month: string, payDate: string | null, payday: number): string 
  * The bonus lines of one payslip as bonuses to save. A line is `registered`
  * when a stored bonus dated in the same month has the same amount; each stored
  * bonus answers for one line only, so two equal lines need two stored bonuses.
- * A commission line with no equal amount is also `registered` when the month has
- * a stored commission left: a typed amount can differ from the slip's, and
- * saving both would count the commission twice.
+ *
+ * Commission is compared first, and as the month's total for the slip's job: one
+ * stored amount can be two lines on the slip and the other way round, and a
+ * typed amount can differ from the slip's. When both sides still have commission
+ * after equal amounts are paired, none of those lines is saved, because it would
+ * count the same commission twice; the draft tells both totals.
  * Returns [] when `month` is not 'YYYY-MM'. Pure.
  */
 export function payslipBonusDrafts(
@@ -64,20 +69,32 @@ export function payslipBonusDrafts(
   payday: number,
 ): PayslipBonusDraft[] {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(slip.month) || slip.bonuses.length === 0) return [];
-  const pool = existing.filter((b) => typeof b.date === 'string' && b.date.startsWith(`${slip.month}-`));
+  let pool = existing.filter((b) => typeof b.date === 'string' && b.date.startsWith(`${slip.month}-`));
   const date = dateFor(slip.month, slip.payDate, payday);
   const jobId = jobFor(slip.month, slip.employer, jobs);
-  const drafts = slip.bonuses.map((line): PayslipBonusDraft => {
-    const hit = pool.findIndex((b) => Math.abs(b.amount - line.amount) < 0.005);
-    if (hit !== -1) pool.splice(hit, 1);
-    return { text: line.text, amount: line.amount, type: guessBonusType(line.text), date, jobId, registered: hit !== -1 };
-  });
-  return drafts.map((d) => {
-    if (d.registered || d.type !== 'commission') return d;
-    // Another employer's commission says nothing about this slip's.
-    const hit = pool.findIndex((b) => b.type === 'commission' && (!b.jobId || !jobId || b.jobId === jobId));
-    if (hit === -1) return d;
-    const [stored] = pool.splice(hit, 1);
-    return { ...d, registered: true, storedAmount: stored.amount };
-  });
+  const drafts = slip.bonuses.map((line): PayslipBonusDraft => (
+    { text: line.text, amount: line.amount, type: guessBonusType(line.text), date, jobId, registered: false }
+  ));
+  // Pairs a line with a stored bonus of the same amount, and takes both out.
+  const pair = (d: PayslipBonusDraft, fits: (b: BonusEntry) => boolean) => {
+    const hit = d.registered ? undefined : pool.find((b) => fits(b) && Math.abs(b.amount - d.amount) < 0.005);
+    if (!hit) return;
+    pool = pool.filter((b) => b !== hit);
+    d.registered = true;
+  };
+  const sum = (rows: readonly { amount: number }[]) => Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+
+  // Another employer's commission says nothing about this slip's.
+  const ownCommission = (b: BonusEntry) => b.type === 'commission' && (!b.jobId || !jobId || b.jobId === jobId);
+  const commissions = drafts.filter((d) => d.type === 'commission');
+  commissions.forEach((d) => pair(d, ownCommission));
+  const linesLeft = commissions.filter((d) => !d.registered);
+  const storedLeft = pool.filter(ownCommission);
+  if (linesLeft.length > 0 && storedLeft.length > 0) {
+    const [storedAmount, slipAmount] = [sum(storedLeft), sum(linesLeft)];
+    linesLeft.forEach((d) => Object.assign(d, { registered: true, storedAmount, slipAmount }));
+    pool = pool.filter((b) => !storedLeft.includes(b));
+  }
+  drafts.forEach((d) => pair(d, () => true));
+  return drafts;
 }

@@ -85,3 +85,36 @@ describe('a commission line', () => {
     expect(payslipBonusDrafts(two, jobs, [stored()], 0).map((d) => d.registered)).toEqual([false, true]);
   });
 });
+
+describe('the month\'s commission against the slip\'s, per job', () => {
+  const jobs: JobEntry[] = [{ id: 'j', startDate: '2024-01', endDate: null, employer: 'Example Consult', role: 'R', contractedHoursPerWeek: 37.5 }];
+  const run = (lines: number[], stored: number[], more: BonusEntry[] = []) => payslipBonusDrafts(
+    { month: '2026-10', payDate: '2026-10-20', employer: 'EXAMPLE CONSULT AS', bonuses: lines.map((amount) => ({ text: 'Provisjon', amount })) },
+    jobs,
+    [...stored.map((amount, i): BonusEntry => ({ id: `c${i}`, date: '2026-10-15', amount, type: 'commission', jobId: 'j' })), ...more],
+    0,
+  );
+
+  it('saves no line when the lines add up to the stored commission', () => {
+    expect(run([3000, 4200], [7200]).map((d) => [d.registered, d.storedAmount, d.slipAmount])).toEqual([[true, 7200, 7200], [true, 7200, 7200]]);
+  });
+
+  it('saves no line when the stored rows add up to the one line', () => {
+    expect(run([7200], [3000, 4200]).map((d) => [d.registered, d.storedAmount])).toEqual([[true, 7200]]);
+  });
+
+  it('saves only the new line when the other one is stored', () => {
+    expect(run([3000, 4200], [3000]).map((d) => d.registered)).toEqual([true, false]);
+  });
+
+  it('saves no line when both sides have commission that does not match, and tells both sums', () => {
+    expect(run([3000, 4200], [7000]).map((d) => [d.registered, d.storedAmount, d.slipAmount])).toEqual([[true, 7000, 7200], [true, 7000, 7200]]);
+    expect(run([500, 3000, 4200], [500, 7000]).map((d) => [d.registered, d.storedAmount, d.slipAmount])).toEqual([[true, undefined, undefined], [true, 7000, 7200], [true, 7000, 7200]]);
+  });
+
+  it('leaves another job and an ordinary bonus out of the sum', () => {
+    const other: BonusEntry = { id: 'o', date: '2026-10-15', amount: 4200, type: 'commission', jobId: 'x' };
+    expect(run([7200], [3000], [other])[0]).toMatchObject({ registered: true, storedAmount: 3000, slipAmount: 7200 });
+    expect(run([7200], [], [{ ...other, jobId: 'j', type: 'performance' }])[0].registered).toBe(false);
+  });
+});

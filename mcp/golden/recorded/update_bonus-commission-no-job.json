@@ -1,0 +1,15 @@
+{
+  "id": "update_bonus-commission-no-job",
+  "tool": "update_bonus",
+  "args": {
+    "id": "b2",
+    "jobId": null
+  },
+  "setup": {
+    "note": "job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12"
+  },
+  "isError": true,
+  "result": "Error: a commission needs jobId: the job that pays it",
+  "saved": {},
+  "savedOutside": {}
+}

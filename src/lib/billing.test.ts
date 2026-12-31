@@ -20,11 +20,29 @@ describe('billing', () => {
   });
 
   it('adds up the billed months of a year', () => {
-    const years = billingByYear(byMonth([row(), row({ id: 'y', periodMonth: '2026-04', hours: 50 })]));
+    const years = billingByYear(byMonth([row(), row({ id: 'y', periodMonth: '2026-04', hours: 50 })]), []);
     // 120 000 + 60 000 invoiced, 2 × 60 000 pay.
     expect(years).toHaveLength(1);
     expect(years[0]).toMatchObject({ year: 2026, months: 2, hours: 150, invoiced: 180000, pay: 120000 });
     expect(years[0].paySharePct).toBeCloseTo(66.667, 2);
+  });
+
+  it('counts a commission paid in a month without billed hours in the yearly row', () => {
+    // Jan-Jun: 6 × 100 000 invoiced and 6 × 60 000 pay. Commission 120 000 in July.
+    const rows = ['01', '02', '03', '04', '05', '06'].map(m => row({ id: m, periodMonth: `2026-${m}`, hours: 100, rate: 1000 }));
+    const bonuses = [bonus({ date: '2026-07-20', amount: 120000 })];
+    const [year] = billingByYear(byMonth(rows, bonuses), bonuses);
+    expect(year).toMatchObject({ months: 6, invoiced: 600000, pay: 480000, otherCommission: 120000, paySharePct: 80 });
+  });
+
+  it('counts a commission in a billed month once, and no other job, year or bonus type', () => {
+    const bonuses = [
+      bonus({}), bonus({ jobId: 'other', date: '2026-07-20' }), bonus({ date: '2027-01-20' }),
+      bonus({ type: 'performance', date: '2026-07-20' }), bonus({ date: '2026-07-20', amount: NaN }),
+    ];
+    const years = billingByYear(byMonth([row()], bonuses), bonuses);
+    expect(years).toHaveLength(1);
+    expect(years[0]).toMatchObject({ year: 2026, pay: 66000, otherCommission: 0 });
   });
 
   it('gives no share without an invoiced amount, and skips rows of an unknown job', () => {

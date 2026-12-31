@@ -61,8 +61,9 @@
         "months": 2,
         "hours": 220,
         "invoiced": 254000,
-        "pay": 120000,
-        "paySharePct": 47.2
+        "pay": 127200,
+        "paySharePct": 50.1,
+        "otherCommission": 7200
       }
     ]
   },

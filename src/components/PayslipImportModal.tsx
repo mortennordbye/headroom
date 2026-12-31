@@ -363,8 +363,9 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           const pick = r.bonusPicks[j] ?? { skip: false, type: null };
           const commission = (pick.type ?? d.type) === 'commission';
           const hint = d.registered
-            ? (d.storedAmount !== undefined ? im.commissionDiffersHint : commission ? im.commissionAlreadyHint : im.bonusAlreadyHint)
+            ? (d.storedAmount !== undefined ? (d.storedAmount === d.slipAmount ? im.commissionSumHint : im.commissionDiffersHint) : commission ? im.commissionAlreadyHint : im.bonusAlreadyHint)
               .replace('{amount}', formatCurrency(d.storedAmount ?? d.amount))
+              .replace('{slip}', formatCurrency(d.slipAmount ?? d.amount))
               .replace('{month}', format(parse(r.month, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale }))
             : (commission
               ? (d.jobId ? im.commissionSaveHint : im.commissionSaveHintNoJob)

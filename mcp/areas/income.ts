@@ -90,7 +90,7 @@ export const incomeArea: Area = {
         }),
         view({
           name: 'billing',
-          line: 'hours billed to clients (`rows`, with ids), each job\'s billingRate and commissionPct, and invoiced (ex. VAT) against gross pay per job, by month and year (the months with billed hours). commissionAtPct = commissionPct of the month\'s invoiced amount, to record as a bonus of type "commission".',
+          line: 'hours billed to clients (`rows`, with ids), each job\'s billingRate and commissionPct, and invoiced (ex. VAT) against gross pay per job, by month (those with billed hours) and year (also the job\'s commission paid in other months, `otherCommission`). commissionAtPct = commissionPct of the month\'s invoiced amount, to record as a bonus of type "commission".',
           args: {},
           run: async () => jsonResult(billing((await getData()).blob)),
           example: {},

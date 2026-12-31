@@ -2172,10 +2172,12 @@ export function addSalary(blob: ExportPayload, args: SalaryEntry): FieldChange[]
   return [diff(`salaries[${salary.id}]`, null, salary)];
 }
 
+const COMMISSION_NEEDS_JOB = 'a commission needs jobId: the job that pays it';
+
 /** Add a bonus or a commission as the record dialog does: a commission needs its job, and counts in the budget unless told not to. */
 export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
   const commission = args.type === 'commission';
-  if (commission && !args.jobId) throw new Error('a commission needs jobId: the job that pays it');
+  if (commission && !args.jobId) throw new Error(COMMISSION_NEEDS_JOB);
   if (args.jobId) requireJob(blob, args.jobId);
   requireDay(args.date, 'date');
   const bonus: BonusEntry = {
@@ -2444,6 +2446,8 @@ export function updateBonus(
     if (args.amount !== undefined) b.amount = args.amount;
     if (args.type !== undefined) b.type = args.type;
     applyJobLink(blob, b, args.jobId);
+    // Only a change of type or job can make one; a payslip can store a commission with no job.
+    if (b.type === 'commission' && !b.jobId && (args.type !== undefined || args.jobId !== undefined)) throw new Error(COMMISSION_NEEDS_JOB);
     if (args.includeInBudget !== undefined) setOpt(b, 'includeInBudget', args.includeInBudget || undefined);
     if (args.notes !== undefined) setOpt(b, 'notes', cleanNotes(args.notes));
     return b;

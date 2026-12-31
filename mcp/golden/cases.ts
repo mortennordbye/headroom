@@ -508,6 +508,7 @@ export const CASES: GoldenCase[] = [
   c('delete_hours_snapshot-unknown', 'delete_hours_snapshot', { id: 'nope' }),
   c('add_bonus-commission', 'add_bonus', { date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1' }),
   c('add_bonus-commission-no-job', 'add_bonus', { date: '2026-12-15', amount: 7200, type: 'commission' }),
+  c('update_bonus-commission-no-job', 'update_bonus', { id: 'b2', jobId: null }, billedHours),
   c('update_job-billing', 'update_job', { id: 'j1', billingRate: 1250, commissionPct: null }, billedHours),
   c('edit_income-create-billed_hours', 'edit_income', { action: 'create', billed_hours: { jobId: 'j1', periodMonth: '2026-12', hours: 90 } }, billedHours),
   c('edit_income-create-billed_hours-no-rate', 'edit_income', { action: 'create', billed_hours: { jobId: 'j1', periodMonth: '2026-12', hours: 90 } }),

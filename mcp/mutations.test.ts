@@ -1157,6 +1157,10 @@ const cases: {
     assertChange: (b) => {
       expect(b.bonuses?.at(-2)).toEqual({ id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1', includeInBudget: true });
       expect(b.bonuses?.at(-1)?.includeInBudget).toBeFalsy();
+      expect(() => updateBonus(b, { id: 'c1', jobId: null })).toThrow(/needs jobId/);
+      expect(() => updateBonus(b, { id: 'c1', type: 'annual', jobId: null })).not.toThrow();
+      expect(() => updateBonus(b, { id: 'c1', type: 'commission' })).toThrow(/needs jobId/);
+      expect(b.bonuses?.at(-2)).toMatchObject({ type: 'annual' });
       expect(() => addBonus(b, { id: 'c3', date: '2026-12-15', amount: 1, type: 'commission' })).toThrow(/needs jobId/);
     },
   },
