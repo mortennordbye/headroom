@@ -120,6 +120,12 @@ describe('isValidFinancePayload', () => {
     ]) expect(isValidFinancePayload({ ...blob(), ...bad })).toBe(false);
   });
 
+  it('accepts the interest on the loan before a move as absent or a year with an amount, nothing else', () => {
+    const on = (priorLoanInterest) => isValidFinancePayload({ ...blob(), homeowner: { priorLoanInterest } });
+    for (const ok of [undefined, { year: 2026, amount: 0 }, { year: 2026, amount: 37270.5 }]) expect(on(ok)).toBe(true);
+    for (const bad of [null, 5, [], {}, { year: 2026 }, { year: '2026', amount: 1 }, { year: 2026.5, amount: 1 }, { year: 2026, amount: -1 }, { year: 2026, amount: '1' }]) expect(on(bad)).toBe(false);
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

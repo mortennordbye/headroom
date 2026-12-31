@@ -572,6 +572,27 @@ const BoligPage: React.FC = () => {
     });
   };
 
+  // In the year of a move the interest on the loan before it is deducted too. The
+  // app has it only when the move was completed here, so the user can type it.
+  const activeYear = hist.activeKey.slice(0, 4);
+  const priorInterest = owedMortgage.priorLoanInterest;
+  const movedThisYear = homeowner.loanSince?.startsWith(activeYear) || priorInterest !== undefined;
+  const editPriorInterest = () => {
+    openModal({
+      title: lp.priorInterest,
+      fields: [{ key: 'value', label: lp.priorInterest, type: 'number', value: priorInterest?.toString() ?? '', hint: lp.priorInterestHint }],
+      onSave: ({ value }, changed) => {
+        const amount = value.trim() ? parseLocaleNumber(value, lang) : undefined;
+        if (amount !== undefined && !(amount >= 0)) {
+          setModal(prev => (prev ? { ...prev, error: lp.priorInterestInvalid } : prev));
+          return;
+        }
+        if (changed('value')) updateHomeowner('priorLoanInterest', amount === undefined ? undefined : { year: Number(activeYear), amount });
+        closeModal();
+      },
+    });
+  };
+
   const pastRates = owedMortgage.rateHistory ?? [];
   const editPastRate = (row?: PastRate) => {
     openModal({
@@ -981,12 +1002,20 @@ const BoligPage: React.FC = () => {
                 )}
                 <LoanRow label={lp.deductionRate}
                   value={fmtPct(rentefradragRatePct(taxYear))} />
-                {/* Rentefradrag follows the user's share of the joint loan, or the part of the couple's interest they chose. */}
+                {movedThisYear && (
+                  <LoanRow label={lp.priorInterest} wrapLabel
+                    value={priorInterest === undefined ? lp.priorInterestMissing : fmtNum(priorInterest)}
+                    onEdit={editPriorInterest} />
+                )}
+                {/* Rentefradrag follows the user's share of the joint loan, or the part of the couple's interest they chose. The loan before a move is that part already. */}
                 <LoanRow label={t.annualTaxBenefit}
                   notes={owedMortgage.yearInterest !== undefined ? lp.yearInterestNote : undefined}
-                  value={fmtNum(homeownerStatus.annualTaxDeduction * interestDeductionShare(profile, region, assets, hist.activeKey))}
+                  value={fmtNum(homeownerStatus.annualTaxDeduction * interestDeductionShare(profile, region, assets, hist.activeKey) + (priorInterest ?? 0) * rentefradragRatePct(taxYear) / 100)}
                   highlight highlightColor="green" />
               </div>
+              {movedThisYear && priorInterest === undefined && (
+                <p className="text-[12px] text-[var(--text-2)]">{lp.priorInterestNote}</p>
+              )}
             </Card>
 
             {/* Sammenlign renten din */}
@@ -1443,9 +1472,11 @@ interface LoanRowProps {
   /** When set, shows a remove control after the value. */
   onRemove?: () => void;
   removeLabel?: string;
+  /** Let a long label take two lines instead of cutting it. */
+  wrapLabel?: boolean;
 }
 
-function LoanRow({ label, value, notes, onEdit, highlight, highlightColor = 'blue', badge, onReset, resetLabel, onRemove, removeLabel }: LoanRowProps) {
+function LoanRow({ label, value, notes, onEdit, highlight, highlightColor = 'blue', badge, onReset, resetLabel, onRemove, removeLabel, wrapLabel }: LoanRowProps) {
   const isCalculated = !onEdit;
   const valueColor = highlight
     ? highlightColor === 'brass'
@@ -1467,7 +1498,7 @@ function LoanRow({ label, value, notes, onEdit, highlight, highlightColor = 'blu
     >
       <div className="flex-1 min-w-0 mr-4">
         <div className={`text-[13px] font-medium ${labelColor} flex items-center gap-2`}>
-          <span className="truncate">{label}</span>
+          <span className={wrapLabel ? undefined : 'truncate'}>{label}</span>
           {badge}
         </div>
         {notes && <div className="text-[11px] text-[var(--text-2)]/70 hidden lg:block mt-0.5">{notes}</div>}

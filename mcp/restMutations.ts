@@ -147,6 +147,7 @@ const MOVE_ERRORS: Record<MoveError, string> = {
   salePrice: 'salePrice must be 0 or more, or null when unknown',
   purchasePrice: 'purchasePrice must be more than 0',
   loan: 'loanAmount must be 0 or more',
+  priorInterest: 'priorLoanInterest must be 0 or more',
   notCurrent: 'another home without a move-out date was taken over after the new one, and the app reads the last one taken over as the current home. The history is for homes the user has lived in: ask the user whether to delete the other home from it (delete_record kind residence), or to set its move-out date if they have left it',
   coOwners: 'the co-owners cannot be carried over: correct them with edit_mortgage action set_co_owners first',
 };
@@ -160,13 +161,13 @@ const MOVE_ERRORS: Record<MoveError, string> = {
  */
 export function completeMove(
   blob: ExportPayload, args: Omit<MoveInput, 'moveInDate'> & { moveInDate?: string }, monthKey = osloMonthKey(),
-): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null; warning?: string } } {
+): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null; priorLoanInterest: number | null; warning?: string } } {
   if (blob.housingMode !== 'transitioning') {
     throw new Error('a move is completed from the housing mode "transitioning" (edit_mortgage action set_mode); after a completed move the mode is "homeowner"');
   }
   const transition = blob.transition ?? DEFAULT_TRANSITION;
   const name = translations[blob.lang ?? 'nb'].ownership.defaultName.replace('{n}', String((blob.assets.coOwners ?? []).length + 1));
-  const state = { residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition, loan: { ...DEFAULT_LOAN, ...blob.loan } };
+  const state = { residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition, loan: { ...DEFAULT_LOAN, ...blob.loan }, snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region };
   const plan = planMove(
     state,
     { ...args, moveInDate: args.moveInDate ?? args.moveOutDate },
@@ -202,7 +203,7 @@ export function completeMove(
   blob.housingMode = 'homeowner';
   return {
     changes,
-    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment,
+    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment, priorLoanInterest: plan.homeowner.priorLoanInterest?.amount ?? null,
       ...(plan.spouseMarkLost ? { warning: 'the spouse mark is not carried over: one row now holds the share of several co-owners. If it is the spouse, mark it again (edit_mortgage action set_co_owners, spouse true).' } : {}) },
   };
 }

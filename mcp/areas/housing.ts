@@ -113,7 +113,7 @@ export const housingArea: Area = {
           line: 'the mortgage the housing mode follows: loanKind "current" is a homeowner\'s real mortgage, "planned" the loan for a purchase (first-buyer, transitioning). Balance, rate, term, payment, remaining interest and yearly amortization; for homeowners also the payoff timeline, loan-to-value and purchase vs value. '
             + 'termYears, remainingMonths, remainingTerm and timeline are the contract term. A homeowner\'s amortization, remaining interest and payoffMonth include the extra paydown from the savings plan; planPaydown (only when there is one) has the monthly amount, the months it saves, the remaining months and term with it, and the contract payoff month. '
             + 'Also the paydown vs plan from recorded snapshots, and ownership (the user\'s share, coOwners with ids, activeCoOwners). When transitioning, `current` is the loan still owed on the home being sold and `planned` the purchase loan (both null in the other modes); '
-            + 'sale (transitioning only, else null) has the sale and bridge-loan settings (edit_mortgage action update_transition) with the agent cost, net proceeds, your part and the bridge cost. currentLoan has the stored current-loan fields (account name, original amount, balance date, start month, fee, loanType when set, and rateHistory: earlier rates with the last month each applied, when recorded) or null. In a year the rate changed, the tax deduction in status counts each month at its own rate. '
+            + 'sale (transitioning only, else null) has the sale and bridge-loan settings (edit_mortgage action update_transition) with the agent cost, net proceeds, your part and the bridge cost. currentLoan has the stored current-loan fields (account name, original amount, balance date, start month, fee, loanType when set, and rateHistory: earlier rates with the last month each applied, when recorded) or null. In a year the rate changed, the tax deduction in status counts each month at its own rate. In the year of a completed move currentLoan has priorLoanInterest too: the deductible interest on the loan before it, counted in the tax deduction (null = not known, so only the new loan counts). '
             + 'loanType "serial" at the top = a serial loan: monthlyPayment is the next one and falls every month; absent = annuity.',
           args: {},
           run: async () => jsonResult(derive.mortgage((await getData()).blob)),
@@ -176,6 +176,7 @@ export const housingArea: Area = {
             termYears: z.number().int().min(0).max(50).optional().describe('Remaining term, whole years, counted from this month. Requires termMonths.'),
             termMonths: z.number().int().min(0).max(11).optional().describe('Remaining term, extra months 0-11. Requires termYears.'),
             originalLoanAmount: kr.optional().describe('The amount first borrowed, kr (the page\'s "original loan amount").'),
+            priorLoanInterest: kr.nullable().optional().describe('Only in the year of a completed move: the interest the user can deduct this year on the loan before it, kr (their own part, or the part they deduct of both spouses\'). 0 = there was no loan. null = not known.'),
             accountLabel: z.string().max(200).optional().describe('The bank account name of the loan, e.g. "Boliglån ung". "" removes it.'),
           },
           build: (blob, input) => {
@@ -345,7 +346,7 @@ export const housingArea: Area = {
           object: 'move',
           line: 'finish a sale and purchase, as the page\'s «Fullfør flyttingen» (mode "transitioning" only, so a repeat is refused). It ends the sold home in the history, makes the new home the current one (an open home with the same address is used, not added again), '
             + 'and moves the home value, mortgage balance, loan terms (from the planned loan) and co-owners to the new home, then sets the mode "homeowner". The user\'s share of the new home is edit_mortgage action update_transition nextHomeOwnershipPct; not set means 100 %, which ends every co-owner. Savings, fixed expenses and past months stay. '
-            + 'The result has netWorth before and after, and savingsAdjustment: the kr the user should add to savings (negative = take out), before bridge loan and purchase costs; null without a sale price. Tell the user; it is not written. A warning says when the spouse must be marked as co-owner again. '
+            + 'The result has netWorth before and after, and savingsAdjustment: the kr the user should add to savings (negative = take out), before bridge loan and purchase costs; null without a sale price. Tell the user; it is not written. priorLoanInterest is the interest on the old loan this year that was stored for the tax deduction (null = not known: ask the user for it). A warning says when the spouse must be marked as co-owner again. '
             + `Tell the user what it changes and get a yes first. It is ${waitsHelp}.`,
           shape: {
             soldId: z.string().min(1).optional().describe('The home being sold (id from get_housing view residences). Required unless exactly one home has no move-out date.'),
@@ -355,6 +356,7 @@ export const housingArea: Area = {
             moveInDate: z.string().max(20).optional().describe('Takeover of the new home, YYYY-MM or YYYY-MM-DD, not after this month. Default moveOutDate.'),
             purchasePrice: z.number().positive().describe('Price of the whole new home, kr; also its value from now.'),
             loanAmount: kr.describe('The whole new mortgage, kr (0 = none).'),
+            priorLoanInterest: kr.optional().describe('What the user can deduct of this year\'s interest on the loan before the new one, kr. Leave out: the app works it out from January to the move-out month.'),
           },
           call: (input) => runReport((blob) => {
             const month = osloMonthKey();

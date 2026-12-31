@@ -6,18 +6,20 @@ import { useDateFormatter } from '../../components/ResidenceHistory';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { currentMonthKey } from '../../lib/date';
+import { normalizeMonthOrDay } from '../../lib/dateInput';
 import { computeEquityBreakdown } from '../../lib/equity';
 import { effectiveRemainingMonths, formatTerm } from '../../lib/loanTerm';
-import { planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan } from '../../lib/move';
+import { oldLoanInterest, planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan } from '../../lib/move';
 import { ownershipShares } from '../../lib/ownership';
 import { isOpenResidence } from '../../lib/property';
+import { priorLoanInterestOf } from '../../lib/rateHistory';
 import { makeId } from '../../lib/savingsMigration';
 import { parseLocaleNumber } from '../../lib/validators';
 
 /** Completes the move planned in "Kjøpe & selge": asks for what the page does
  *  not know, shows every change, and writes it only when the user confirms. */
 export default function CompleteMoveCard() {
-  const { t, lang, residences, assets, homeowner, transition, loan, completeMove, formatCurrency } = useFinance();
+  const { t, lang, residences, assets, homeowner, transition, loan, balanceSnapshots, profile, region, completeMove, formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
@@ -29,7 +31,7 @@ export default function CompleteMoveCard() {
   const [draft, setDraft] = useState<{ input: MoveInput; ids: Parameters<typeof planMove>[3] } | null>(null);
   const [error, setError] = useState<string | undefined>();
 
-  const state = { residences, assets, homeowner, transition, loan };
+  const state = { residences, assets, homeowner, transition, loan, snapshots: balanceSnapshots, profile, region };
   const homes = sellableHomes(residences);
   // Named in the form. A sale already recorded is shown, not asked for again.
   const only = homes.length === 1 ? homes[0] : undefined;
@@ -45,9 +47,19 @@ export default function CompleteMoveCard() {
       moveInDate: '',
       purchasePrice: String(loan.kjoepesum),
       loanAmount: String(suggestedNewLoan(state)),
+      priorInterest: '',
     });
     setError(undefined);
     setStep('form');
+  };
+
+  /** What the app works out for the old loan with the date typed so far. */
+  const priorHint = (typed: Record<string, string>) => {
+    // A sale already recorded has no date field in the form.
+    const end = normalizeMonthOrDay({ ...values, ...typed }.moveOutDate, 'day')?.slice(0, 7);
+    if (!end || end > currentMonthKey()) return m.priorInterestHint;
+    const amount = oldLoanInterest(state, end, currentMonthKey());
+    return amount === undefined ? m.priorInterestUnknown : m.priorInterestAuto.replace('{amount}', formatCurrency(amount));
   };
 
   const fields: ModalField[] = [
@@ -61,6 +73,7 @@ export default function CompleteMoveCard() {
     { key: 'moveInDate', label: m.moveIn, type: 'monthpicker' as const, pickerMode: 'day' as const, placeholder: '2024-09-01' },
     { key: 'purchasePrice', label: lp.propertyPurchasePrice, type: 'number' as const, hint: m.purchasePriceHint },
     { key: 'loanAmount', label: m.newLoan, type: 'number' as const, hint: m.newLoanHint },
+    { key: 'priorInterest', label: lp.priorInterest, type: 'number' as const, hintFor: priorHint },
   ].map(f => ({ ...f, value: values[f.key] ?? '' }));
 
   const review = (typed: Record<string, string>) => {
@@ -74,6 +87,7 @@ export default function CompleteMoveCard() {
       moveInDate: vals.moveInDate,
       purchasePrice: parseLocaleNumber(vals.purchasePrice, lang),
       loanAmount: parseLocaleNumber(vals.loanAmount, lang),
+      ...(vals.priorInterest.trim() ? { priorLoanInterest: parseLocaleNumber(vals.priorInterest, lang) } : {}),
     };
     const ids = {
       residence: makeId('res'),
@@ -156,6 +170,10 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
   const term = (h: typeof homeowner) => formatTerm(effectiveRemainingMonths(h, month), { years: lp.yearsSuffix, months: lp.monthsSuffix });
   const loanType = (h: typeof homeowner) => (h.loanType === 'serial' ? lp.loanTypeSerial : lp.loanTypeAnnuity);
   const pct = (n: number) => `${n.toFixed(2)}%`;
+  const priorInterest = (h: typeof homeowner) => {
+    const kr = priorLoanInterestOf(h, Number(month.slice(0, 4)));
+    return kr === undefined ? lp.priorInterestMissing : money(kr);
+  };
   const before = ownershipShares(assets, month);
   const after = ownershipShares({ coOwners: p.coOwners }, month);
   const rows: [string, string, string][] = [
@@ -169,6 +187,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
     [lp.termFee, money(homeowner.termingebyr), money(p.homeowner.termingebyr)],
     [lp.balanceAsOf, fmtDate(homeowner.currentMortgageBalanceAsOf) || '–', fmtDate(p.homeowner.currentMortgageBalanceAsOf)],
     [lp.loanStartDate, fmtDate(homeowner.startDate) || '–', fmtDate(p.homeowner.startDate) || '–'],
+    [lp.priorInterest, priorInterest(homeowner), priorInterest(p.homeowner)],
     [lp.accountLabel, homeowner.accountLabel || '–', p.homeowner.accountLabel || '–'],
     ...(homeowner.notifiedRate ? [[lp.notifiedRate, pct(homeowner.notifiedRate), '–'] as [string, string, string]] : []),
     ...((assets.coOwners?.length || p.coOwners.length) ? [

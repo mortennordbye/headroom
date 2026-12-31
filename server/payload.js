@@ -93,6 +93,10 @@ const isLoanType = (v) => v === undefined || v === 'annuity' || v === 'serial';
 const isRateHistory = (v) => Array.isArray(v) && v.length <= 600 && v.every((r) => isPlainObject(r)
   && typeof r.ratePct === 'number' && Number.isFinite(r.ratePct) && r.ratePct >= 0 && isMonthKey(r.until));
 
+// Optional on the mortgage: the interest on the loan before a move, with its year.
+const isPriorLoanInterest = (v) => isPlainObject(v) && Number.isInteger(v.year)
+  && typeof v.amount === 'number' && Number.isFinite(v.amount) && v.amount >= 0;
+
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   // Expect the core domain keys the client always persists.
@@ -126,6 +130,7 @@ function isValidFinancePayload(body) {
     // Optional; older blobs don't carry them.
     isLoanType(body.homeowner?.loanType) && isLoanType(body.loan?.loanType) &&
     (body.homeowner?.rateHistory === undefined || isRateHistory(body.homeowner.rateHistory)) &&
+    (body.homeowner?.priorLoanInterest === undefined || isPriorLoanInterest(body.homeowner.priorLoanInterest)) &&
     (!Array.isArray(body.debts) || body.debts.every((d) => isLoanType(d?.loanType)
       && (d?.rateHistory === undefined || isRateHistory(d.rateHistory)))) &&
     (!Array.isArray(body.secondHomeScenarios) || body.secondHomeScenarios.every((s) => isLoanType(s?.loanType))) &&

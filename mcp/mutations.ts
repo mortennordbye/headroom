@@ -107,7 +107,7 @@ import {
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
-import { sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
+import { priorLoanInterestOf, sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
 import type { LoanType } from '../src/lib/calculations';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
@@ -1864,6 +1864,8 @@ export interface CurrentMortgageFields {
   renteFrom?: string;
   /** The whole list of past rates; replaces the stored one. */
   rateHistory?: PastRate[];
+  /** Deductible interest this year on the loan before a completed move; null clears it. */
+  priorLoanInterest?: number | null;
 }
 
 /**
@@ -1913,6 +1915,15 @@ export function updateCurrentMortgage(
     if (v === undefined) continue;
     changes.push(diff(`homeowner.${key}`, before[key], v));
     (after[key] as unknown) = v;
+  }
+  if (args.priorLoanInterest !== undefined) {
+    const year = monthKey.slice(0, 4);
+    if (args.priorLoanInterest !== null && !before.loanSince?.startsWith(year) && priorLoanInterestOf(before, Number(year)) === undefined) {
+      throw new Error('priorLoanInterest is for the year of a completed move, and no move was completed this year');
+    }
+    const next = args.priorLoanInterest === null ? undefined : { year: Number(year), amount: args.priorLoanInterest };
+    changes.push(diff('homeowner.priorLoanInterest', before.priorLoanInterest ?? null, next ?? null));
+    after.priorLoanInterest = next;
   }
   if (termYears !== undefined) {
     const years = yearsFromParts(termYears, termMonths!);

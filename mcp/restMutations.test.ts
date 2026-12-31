@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
-import { balanceAgesOf, netWorth, settings, spendingAnalysis } from './derive';
+import { balanceAgesOf, mortgage, netWorth, settings, spendingAnalysis } from './derive';
 import { DEFAULT_BOLIG_ASSUMPTIONS, DEFAULT_SECOND_HOME_SCENARIO } from '../src/lib/secondHome';
 import {
   addResidence, updateResidence, deleteResidence, completeMove,
@@ -105,6 +105,23 @@ describe('completeMove', () => {
     // 4.1m - 61 500 agent - 32 000 costs - 2.5m loan + 3.4m new loan - 5.3m price.
     expect(report.savingsAdjustment).toBe(-393_500);
     expect(completeMove(moving(), { ...ARGS, salePrice: null }, '2026-06').report.savingsAdjustment).toBeNull();
+  });
+
+  it('stores and reports the interest on the old loan, worked out or as given', () => {
+    const blob = moving();
+    const { report } = completeMove(blob, ARGS, '2026-06');
+    expect(report.priorLoanInterest).toBeGreaterThan(0);
+    expect(blob.homeowner?.priorLoanInterest).toEqual({ year: 2026, amount: report.priorLoanInterest });
+    const typed = moving();
+    expect(completeMove(typed, { ...ARGS, priorLoanInterest: 12_345 }, '2026-06').report.priorLoanInterest).toBe(12_345);
+    // The deduction has it in the year of the move, not in the next year.
+    const deducted = (month: string) => mortgage(typed, month).status!.annualTaxDeduction;
+    const without = { ...typed, homeowner: { ...typed.homeowner!, priorLoanInterest: undefined } };
+    expect(deducted('2026-06') - mortgage(without, '2026-06').status!.annualTaxDeduction).toBeCloseTo(12_345 * 0.22, 6);
+    expect(deducted('2027-01')).toBe(mortgage(without, '2027-01').status!.annualTaxDeduction);
+    expect(mortgage(typed, '2026-06').currentLoan).toMatchObject({ priorLoanInterest: 12_345 });
+    expect(mortgage(without, '2026-06').currentLoan).toMatchObject({ priorLoanInterest: null });
+    expect(mortgage(typed, '2027-01').currentLoan).not.toHaveProperty('priorLoanInterest');
   });
 
   it('asks for soldId when several homes are open', () => {

@@ -51,6 +51,7 @@ describe('planMove', () => {
     expect(p.homeowner).toEqual({
       originalLoanAmount: 4_000_000, rente: 5.2, nedbetalingstid: 30, termingebyr: 55, startDate: '2026-04',
       nedbetalingstidAsOf: MONTH, currentMortgageBalanceAsOf: MONTH, loanSince: MONTH,
+      priorLoanInterest: { year: 2026, amount: expect.any(Number) },
     });
   });
 
@@ -257,5 +258,95 @@ describe('sellableHomes', () => {
     expect(sellableHomes([OLD, cabin, NOW]).map(r => r.id)).toEqual(['b', 'h']);
     expect(sellableHomes([OLD]).map(r => r.id)).toEqual(['a']);
     expect(sellableHomes([])).toEqual([]);
+  });
+});
+
+describe('the interest on the old loan in the year of the move', () => {
+  const JUNE = '2026-06';
+  /** Homeowner C: 3.0M at 5 % with 240 payments left at new year, a co-owner with half. */
+  const r = 0.05 / 12;
+  const pay = 3_000_000 * r / (1 - (1 + r) ** -240);
+  const balanceAfter = (k: number) => 3_000_000 * (1 + r) ** k - pay * ((1 + r) ** k - 1) / r;
+  const paid = (k: number) => k * pay - (3_000_000 - balanceAfter(k));
+  const partner = (over: Partial<CoOwner> = {}): CoOwner => ({ id: 'p', name: 'Partner', ownershipPct: 50, ...over });
+  const c = (over: Partial<MoveState> = {}): MoveState => state({
+    assets: { houseDebt: balanceAfter(6), coOwners: [partner()] },
+    homeowner: { originalLoanAmount: 3_500_000, rente: 5, nedbetalingstid: 234 / 12, nedbetalingstidAsOf: JUNE, currentMortgageBalanceAsOf: JUNE, termingebyr: 0, startDate: '2020-01' },
+    ...over,
+  });
+  const june = input({ moveOutDate: '2026-06-15', moveInDate: '2026-06-15' });
+  const prior = (s: MoveState, i: MoveInput = june, month = JUNE) => {
+    const p = planMove(s, i, month, IDS);
+    if (!p.ok) throw new Error(p.error);
+    return p.homeowner.priorLoanInterest;
+  };
+
+  it('is January to the move month, for the user\'s share, as by hand', () => {
+    // Payment 19 798.67; six of them are 118 792, of which 44 251 is principal.
+    expect(pay).toBeCloseTo(19_798.67, 2);
+    expect(paid(6)).toBeCloseTo(74_541, 0);
+    expect(prior(c())).toEqual({ year: 2026, amount: Math.round(paid(6) / 2) });
+    expect(prior(c({ assets: { houseDebt: balanceAfter(6) } }))?.amount).toBe(Math.round(paid(6)));
+  });
+
+  it('uses the share of the old loan, not of the new one', () => {
+    const s = c({ assets: { houseDebt: balanceAfter(6), coOwners: [partner({ debtSharePct: 25 })] } });
+    expect(plan(s, input()).coOwners).toBeDefined();
+    expect(prior({ ...s, transition: { ...s.transition, nextHomeOwnershipPct: 100 } })?.amount).toBe(Math.round(paid(6) * 0.75));
+    // A co-owner who left the old home when it was sold still had their half until then.
+    const left = c({ assets: { houseDebt: balanceAfter(6), coOwners: [partner({ until: '2026-04' })] } });
+    expect(prior(left, input({ moveOutDate: '2026-04-20', moveInDate: '2026-04-20' }))?.amount).toBe(Math.round(paid(4) / 2));
+  });
+
+  it('follows the old loan\'s past rates and recorded balances', () => {
+    const s = c();
+    s.homeowner = { ...s.homeowner!, rateHistory: [{ ratePct: 6, until: '2026-03' }] };
+    expect(prior(s)!.amount).toBeGreaterThan(paid(6) / 2 + 3_000_000 * 0.01 * 3 / 12 / 2 * 0.98);
+    // An extra payment in March: the months before it had the recorded, larger balance.
+    const snapshots = { '2026-02': { housingMode: 'transitioning' as const, assets: { houseDebt: 3_400_000 }, homeowner: { ...c().homeowner!, nedbetalingstid: 238 / 12, nedbetalingstidAsOf: '2026-02', currentMortgageBalanceAsOf: '2026-02' } } };
+    const more = prior(c({ snapshots }))!.amount - prior(c())!.amount;
+    expect(more).toBeGreaterThan(3 * 400_000 * r / 2 * 0.95);
+    expect(more).toBeLessThan(3 * 440_000 * r / 2);
+  });
+
+  it('ends with the sale and leaves the bridge months to both loans', () => {
+    // Taken over in April, sold in June, completed in June: January to June on the old loan.
+    expect(prior(c(), input({ moveInDate: '2026-04-10', moveOutDate: '2026-06-15' }))?.amount).toBe(Math.round(paid(6) / 2));
+    // Sold in April and completed in June: January to April.
+    expect(prior(c(), input({ moveInDate: '2026-04-10', moveOutDate: '2026-04-15' }))?.amount).toBe(Math.round(paid(4) / 2));
+    // Sold last year: nothing this year, and that is known.
+    expect(prior(c(), input({ moveInDate: '2025-11-10', moveOutDate: '2025-11-15' }))).toEqual({ year: 2026, amount: 0 });
+  });
+
+  it('is the user\'s chosen part of both\'s interest for spouses', () => {
+    const s = c({ assets: { houseDebt: balanceAfter(6), coOwners: [partner({ spouse: true })] }, region: 'no', profile: { civilStatus: 'married', interestSharePct: 80 } });
+    expect(prior(s)?.amount).toBe(Math.round(paid(6) * 0.8));
+    expect(prior({ ...s, region: 'generic' })?.amount).toBe(Math.round(paid(6) / 2));
+  });
+
+  it('adds a second move in the same year, and drops an earlier year\'s figure', () => {
+    const s = c();
+    const one = Math.round(paid(6) / 2);
+    s.homeowner = { ...s.homeowner!, priorLoanInterest: { year: 2026, amount: 20_000 } };
+    expect(prior(s)?.amount).toBe(Math.round(paid(6) / 2 + 20_000));
+    s.homeowner = { ...s.homeowner, priorLoanInterest: { year: 2025, amount: 20_000 } };
+    expect(prior(s)?.amount).toBe(one);
+    // The loan in between counts from its own pay-out: May and June only.
+    s.homeowner = { ...s.homeowner, startDate: '2026-04', loanSince: '2026-04', priorLoanInterest: { year: 2026, amount: 20_000 } };
+    expect(prior(s)?.amount).toBe(Math.round((paid(6) - paid(4)) / 2 + 20_000));
+  });
+
+  it('takes the amount the user typed, for the year', () => {
+    expect(prior(c(), { ...june, priorLoanInterest: 41_500 })).toEqual({ year: 2026, amount: 41_500 });
+    expect(prior(c(), { ...june, priorLoanInterest: 0 })).toEqual({ year: 2026, amount: 0 });
+    for (const bad of [NaN, -1]) expect(error(c(), input({ priorLoanInterest: bad }))).toBe('priorInterest');
+  });
+
+  it('is 0 for a home without a loan, and unknown when the balance was already set to 0', () => {
+    const s = c({ assets: { houseDebt: 0 } });
+    expect(prior(s)).toEqual({ year: 2026, amount: 0 });
+    const paidOff = { ...s, snapshots: { '2026-03': { housingMode: 'homeowner' as const, assets: { houseDebt: 2_900_000 } } } };
+    expect(prior(paidOff)).toBeUndefined();
+    expect(prior({ ...s, snapshots: { '2025-12': { assets: { houseDebt: 2_900_000 } } } })).toBeUndefined();
   });
 });

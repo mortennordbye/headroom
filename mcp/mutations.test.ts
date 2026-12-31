@@ -1595,6 +1595,17 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
     }
   });
 
+  it('priorLoanInterest is stored for the year of a completed move, and null clears it', () => {
+    const b = fixture();
+    expect(() => updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09')).toThrow(/completed move/);
+    b.homeowner = { ...b.homeowner!, loanSince: '2026-05' };
+    updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09');
+    expect(b.homeowner?.priorLoanInterest).toEqual({ year: 2026, amount: 30_000 });
+    updateCurrentMortgage(b, { priorLoanInterest: null }, '2026-09');
+    expect(b.homeowner?.priorLoanInterest).toBeUndefined();
+    expect(() => updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2027-01')).toThrow(/completed move/);
+  });
+
   it('a non-rate edit leaves the notice alone', () => {
     const b = fixture();
     updateCurrentMortgage(b, { termingebyr: 70 }, '2026-09');

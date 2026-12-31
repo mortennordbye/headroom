@@ -25,16 +25,41 @@ export function sanitizeRateHistory(v: unknown): PastRate[] {
   return [...byMonth.values()].sort((a, b) => a.until.localeCompare(b.until));
 }
 
-/** A loan slice or debt with a malformed `loanType` or `rateHistory` repaired
- *  (the server refuses to save one). Returns its input when both are fine. */
+/** The interest the user can deduct on the loan of the home they moved from, in
+ *  the year of the move. That loan's own data is gone after the move (move.ts). */
+export interface PriorLoanInterest {
+  year: number;
+  /** kr: the user's own part, or their chosen part of both's for spouses. */
+  amount: number;
+}
+
+const isPriorLoanInterest = (v: unknown): v is PriorLoanInterest => {
+  const p = v as PriorLoanInterest | null | undefined;
+  return Number.isInteger(p?.year) && Number.isFinite(p?.amount) && p!.amount >= 0;
+};
+
+/** The stored interest on the loan before a move (`homeowner.priorLoanInterest`)
+ *  when it is for `year`; undefined = none, or not known. */
+export function priorLoanInterestOf(h: { priorLoanInterest?: unknown } | null | undefined, year: number): number | undefined {
+  const p = h?.priorLoanInterest;
+  return isPriorLoanInterest(p) && p.year === year ? p.amount : undefined;
+}
+
+/** A loan slice or debt with a malformed `loanType`, `rateHistory` or
+ *  `priorLoanInterest` repaired (the server refuses to save one). Returns its
+ *  input when all are fine. */
 export function repairLoanFields<T>(loan: T): T {
   if (!loan || typeof loan !== 'object' || Array.isArray(loan)) return loan;
-  const { loanType, rateHistory, ...rest } = loan as Record<string, unknown>;
+  const { loanType, rateHistory, priorLoanInterest, ...rest } = loan as Record<string, unknown>;
   const typeOk = loanType === undefined || loanType === 'annuity' || loanType === 'serial';
   const history = sanitizeRateHistory(rateHistory);
   const historyOk = rateHistory === undefined || JSON.stringify(history) === JSON.stringify(rateHistory);
-  if (typeOk && historyOk) return loan;
-  return { ...rest, ...(typeOk && loanType ? { loanType } : {}), ...(history.length ? { rateHistory: history } : {}) } as T;
+  const priorOk = priorLoanInterest === undefined || isPriorLoanInterest(priorLoanInterest);
+  if (typeOk && historyOk && priorOk) return loan;
+  return {
+    ...rest, ...(typeOk && loanType ? { loanType } : {}), ...(history.length ? { rateHistory: history } : {}),
+    ...(priorOk && priorLoanInterest ? { priorLoanInterest } : {}),
+  } as T;
 }
 
 /** The rate a payment in `month` was charged at: the past rate that still
@@ -79,6 +104,8 @@ export interface YearInterestLoan {
   loanType?: LoanType;
   /** Month the loan was paid out; the first payment is the month after. */
   startDate?: string;
+  /** The last month it was paid, when it ended. */
+  until?: string;
   /** The balance recorded after the payment of an earlier month, when there is one. */
   recorded?: (month: string) => number | undefined;
 }
@@ -100,14 +127,14 @@ export function balanceAfterPayment(balance: number, ratePct: number, monthsLeft
  * made. Null when nothing is owed or the balance date is not known.
  */
 export function yearInterest(loan: YearInterestLoan, year: number): number | null {
-  const { balance, balanceAsOf, monthsLeft, ratePct, rateHistory, loanType, startDate, recorded } = loan;
+  const { balance, balanceAsOf, monthsLeft, ratePct, rateHistory, loanType, startDate, until, recorded } = loan;
   const jan = `${year}-01`;
   const dec = `${year}-12`;
   const rate = (m: string) => rateAt(rateHistory, ratePct, m);
   if (!(balance > 0) || !(monthsLeft > 0) || !isMonth(balanceAsOf)) return null;
   let total = 0;
   const add = (m: string, before: number) => {
-    if (m >= jan && m <= dec && !(startDate && m <= startDate.slice(0, 7))) total += before * rate(m) / 1200;
+    if (m >= jan && m <= dec && !(startDate && m <= startDate.slice(0, 7)) && !(until && m > until)) total += before * rate(m) / 1200;
   };
   let after = balance;
   let left = monthsLeft;

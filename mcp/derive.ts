@@ -61,6 +61,7 @@ import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { priorLoanInterestOf } from '../src/lib/rateHistory';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
   calcMarginalTaxRate,
@@ -210,9 +211,11 @@ export function interestShareWarning(blob: ExportPayload, monthKey = osloMonthKe
 /** The spouse in the wealth tax (undefined = single). Mirrors FinanceContext `spouseWealth`. */
 export const spouseWealth = (blob: ExportPayload) => spouseWealthOf(blob.profile, blob.region ?? 'no');
 
-/** The part of the whole loan's interest the user deducts. Mirrors BoligPage. */
-const deductionShare = (blob: ExportPayload, monthKey: string) =>
-  interestDeductionShare(blob.profile, blob.region ?? 'no', blob.assets, monthKey);
+/** The user's part of the whole loan's tax deduction, plus the one on the loan
+ *  before a move this year (their own part already). Mirrors BoligPage. */
+const userTaxDeduction = (blob: ExportPayload, wholeLoan: number, monthKey: string) =>
+  wholeLoan * interestDeductionShare(blob.profile, blob.region ?? 'no', blob.assets, monthKey)
+  + (mortgageOwed(blob, monthKey).priorLoanInterest ?? 0) * rentefradragRatePct() / 100;
 
 /** BSU tax credit for the year. Mirrors the credit inside FinanceContext `derivedNetMonthlyFor`. */
 function bsuCredit(blob: ExportPayload): number {
@@ -490,7 +493,7 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       )
     : null;
   const mortgage = mortgageStatus
-    ? { ...mortgageStatus, annualTaxDeduction: mortgageStatus.annualTaxDeduction * deductionShare(blob, monthKey) }
+    ? { ...mortgageStatus, annualTaxDeduction: userTaxDeduction(blob, mortgageStatus.annualTaxDeduction, monthKey) }
     : null;
   const currentJob = (blob.jobs ?? []).find((j) => !j.endDate);
   return {
@@ -1521,6 +1524,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const shares = ownershipShares(blob.assets, monthKey);
   // The rate as of monthKey: a notified rate whose month has come is the rate.
   const h = withNotifiedRate(blob.homeowner, monthKey);
+  const prior = priorLoanInterestOf(blob.homeowner, Number(monthKey.slice(0, 4)));
   const status = housingMode === 'homeowner' && h
     ? calcHomeownerMortgageStatus(
         mortgageOwed(blob, monthKey).fullBalance,
@@ -1572,7 +1576,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
       myHouseDebt: Math.round(myHouseDebt(blob.assets, monthKey)),
       myMonthlyPayment: housingMode === 'homeowner' ? Math.round(monthlyPayment * shares.debt) : null,
     },
-    status: status ? { ...status, annualTaxDeduction: status.annualTaxDeduction * deductionShare(blob, monthKey) } : null,
+    status: status ? { ...status, annualTaxDeduction: userTaxDeduction(blob, status.annualTaxDeduction, monthKey) } : null,
     notifiedRate: h?.notifiedRate != null
       ? { ratePct: h.notifiedRate, from: h.notifiedRateFrom ?? null }
       : null,
@@ -1587,6 +1591,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
           // Absent = annuity, and no earlier rate recorded.
           ...(h?.loanType ? { loanType: h.loanType } : {}),
           ...(h?.rateHistory?.length ? { rateHistory: h.rateHistory } : {}),
+          ...(blob.homeowner.loanSince?.startsWith(monthKey.slice(0, 4)) || prior !== undefined ? { priorLoanInterest: prior ?? null } : {}),
         }
       : null,
     timeline,

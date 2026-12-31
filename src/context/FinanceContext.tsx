@@ -12,7 +12,7 @@ import { calcRecommendations, planMonthlySavingFor, typicalIncome } from '../lib
 import { savingsSplit, type SavingsSplit, savingsContributionTotal, savingsBase, resolveSavingsAmounts, resolveSavingsForMonth, savingsForMonth } from '../lib/savingsRate';
 import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocation';
 import type { ConservativeReason, LoanType } from '../lib/calculations';
-import type { PastRate } from '../lib/rateHistory';
+import type { PastRate, PriorLoanInterest } from '../lib/rateHistory';
 import { computeEquityBreakdown } from '../lib/equity';
 import { rewriteSnapshotCoOwners } from '../lib/ownership';
 import type { MovePlan } from '../lib/move';
@@ -638,6 +638,9 @@ export interface HomeownerData {
   /** Month 'YYYY-MM' a completed move put this loan in place of the old home's
    *  (move.ts). Absent = no move recorded; the paydown history reads it. */
   loanSince?: string;
+  /** The year of a completed move: what the user can deduct of the interest on
+   *  the old home's loan. Absent = not known. Read through src/lib/rateHistory.ts. */
+  priorLoanInterest?: PriorLoanInterest;
   /** 'serial' = the same principal each month (serielån). Absent = annuity. */
   loanType?: LoanType;
   /** The rates before `rente`, each with the last month it applied, oldest
@@ -1101,7 +1104,7 @@ interface FinanceDataContextType {
   housingMode: HousingMode;
   setHousingMode: (mode: HousingMode) => void;
   homeowner: HomeownerData;
-  updateHomeowner: (key: keyof HomeownerData, value: number | string | PastRate[]) => void;
+  updateHomeowner: (key: keyof HomeownerData, value: number | string | PastRate[] | PriorLoanInterest | undefined) => void;
   transition: TransitionData;
   updateTransition: (key: keyof TransitionData, value: number) => void;
   residences: Residence[];
@@ -3226,7 +3229,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setConservativeNudgeDismissedMonth('');
   }, []);
 
-  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string | PastRate[]) => {
+  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string | PastRate[] | PriorLoanInterest | undefined) => {
     // The term carries the month it was written (see loanTerm.ts).
     const stamp = key === 'nedbetalingstid' ? { nedbetalingstidAsOf: currentMonthKey() } : {};
     // Edit the slice as it reads today, so a rate typed after a notified rate

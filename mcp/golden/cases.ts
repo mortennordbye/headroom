@@ -269,6 +269,10 @@ export const CASES: GoldenCase[] = [
     note: 'a serial loan whose rate changed in 2026-07',
     blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }; },
   }),
+  c('get_mortgage-prior-interest', 'get_mortgage', {}, {
+    note: 'a move completed in August 2026, with the interest on the loan before it',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08', priorLoanInterest: { year: 2026, amount: 37000 } }; },
+  }),
   c('get_mortgage-first-buyer', 'get_mortgage', {}, { note: 'housing mode first_buyer (planned loan)', blob: (b) => { b.housingMode = 'first_buyer'; } }),
   c('get_housing', 'get_housing'),
   c('get_residences_and_scenarios', 'get_residences_and_scenarios'),
@@ -580,6 +584,10 @@ export const CASES: GoldenCase[] = [
   c('update_current_mortgage', 'update_current_mortgage', { rente: 5.4, balance: 2450000, balanceAsOf: '2026-12' }),
   c('update_current_mortgage-rate-from', 'update_current_mortgage', { rente: 5.1, renteFrom: '2026-10' }),
   c('update_current_mortgage-rate-history', 'update_current_mortgage', { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2025-06' }] }),
+  c('update_current_mortgage-prior-interest', 'update_current_mortgage', { priorLoanInterest: 37000 }, {
+    note: 'a move completed in August 2026', blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08' }; },
+  }),
+  c('update_current_mortgage-prior-interest-no-move', 'update_current_mortgage', { priorLoanInterest: 37000 }),
   c('update_current_mortgage-rate-from-later', 'update_current_mortgage', { rente: 5.1, renteFrom: '2027-02' }),
   c('update_current_mortgage-term', 'update_current_mortgage', { termYears: 20, termMonths: 6, accountLabel: 'Huslån' }),
   c('set_housing_mode-transitioning', 'set_housing_mode', { mode: 'transitioning' }),
@@ -607,6 +615,10 @@ export const CASES: GoldenCase[] = [
   c('complete_move', 'edit_residences', {
     action: 'complete_move',
     move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
+  }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
+  c('complete_move-prior-interest', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000, priorLoanInterest: 41000 },
   }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
   c('complete_move-not-transitioning', 'edit_residences', {
     action: 'complete_move',

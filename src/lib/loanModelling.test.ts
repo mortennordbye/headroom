@@ -118,6 +118,11 @@ describe('past rates', () => {
     expect(sanitizeRateHistory([history[1], null, { ratePct: '4', until: '2025-01' }, { ratePct: -1, until: '2025-01' }, { ratePct: 1, until: '2025-13' }, history[0]])).toEqual(history);
     const fine = { loanType: 'serial', rateHistory: history };
     expect(repairLoanFields(fine)).toBe(fine);
+    const moved = { rente: 5, priorLoanInterest: { year: 2026, amount: 0 } };
+    expect(repairLoanFields(moved)).toBe(moved);
+    for (const bad of [null, 5, { year: 2026 }, { year: 2026, amount: NaN }, { year: '2026', amount: 1 }]) {
+      expect(repairLoanFields({ rente: 5, priorLoanInterest: bad })).toEqual({ rente: 5 });
+    }
     const r = sanitizePayload({
       homeowner: { rente: 5, loanType: 'x', rateHistory: 'x' }, loan: { rente: 5, loanType: 3 }, debts: [{ balance: 1, rate: 1, minPayment: 1, loanType: null }],
       balanceSnapshots: { '2026-01': { homeowner: { rente: 5, rateHistory: {} } } },
@@ -204,15 +209,54 @@ describe('interest of a calendar year', () => {
     expect(rows[1].net).toBe(net(calcAmortizationSchedule(2_000_000, 5, 20, 0, undefined, 3)[1].interestPaid * 0.75));
   });
 
-  it('a loan that replaced another this year counts from that month', () => {
-    const plain = currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined }, null, '2026-09').yearInterest!;
-    const moved = currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined, startDate: '2019-04-01', loanSince: '2026-08' }, null, '2026-09').yearInterest!;
+  it('a loan that replaced another this year counts from its pay-out month', () => {
+    const h = { ...homeowner, rateHistory: undefined };
+    const plain = currentMortgage('homeowner', assets, h, null, '2026-09').yearInterest!;
+    const moved = currentMortgage('homeowner', assets, { ...h, startDate: '2026-08-01', loanSince: '2026-08' }, null, '2026-09').yearInterest!;
     // September to December of the year: just over 4 of 12 months.
     expect(moved).toBeGreaterThan(2_000_000 * 0.05 * 4 / 12 * 0.99);
     expect(moved).toBeLessThan(plain * 0.34);
-    // The old loan's recorded months do not count on the new one.
+    // The old loan's recorded months do not count on the new one. Without a start date the move's month is used.
     const snapshots = { '2026-07': { housingMode: 'homeowner' as const, assets: { houseDebt: 9_000_000 }, homeowner: { ...homeowner, currentMortgageBalanceAsOf: '2026-07' } } };
-    expect(currentMortgage('homeowner', assets, { ...homeowner, rateHistory: undefined, loanSince: '2026-08' }, null, '2026-09', snapshots).yearInterest).toBe(moved);
+    expect(currentMortgage('homeowner', assets, { ...h, loanSince: '2026-08' }, null, '2026-09', snapshots).yearInterest).toBe(moved);
+    // Taken over in May and the move completed in August: June to August count too, still without the old loan's months.
+    const bridge = currentMortgage('homeowner', assets, { ...h, startDate: '2026-05', loanSince: '2026-08' }, null, '2026-09', snapshots).yearInterest!;
+    expect(bridge).toBeGreaterThan(moved + 2_000_000 * 0.05 * 3 / 12);
+    expect(bridge).toBeLessThan(moved + 2_000_000 * 0.05 * 3 / 12 * 1.02);
+  });
+
+  it('stops after the last month the loan was paid', () => {
+    // 1 % a month on 120 000 with 10 000 of principal a month: 1 200 + 1 100 + 1 000.
+    const got = yearInterest({ ratePct: 12, rateHistory: undefined, loanType: 'serial', balance: 60_000, balanceAsOf: '2026-06', monthsLeft: 6, until: '2026-03' }, 2026);
+    expect(got).toBeCloseTo(1_200 + 1_100 + 1_000, 6);
+  });
+
+  it('adds the interest on the loan before a move in its own year only', () => {
+    const at = (month: string, prior?: unknown) => currentMortgage('homeowner', assets, { ...homeowner, priorLoanInterest: prior }, null, month);
+    const none = annualMortgageInterest(at('2026-09'));
+    const m = at('2026-09', { year: 2026, amount: 37_000 });
+    expect(annualMortgageInterest(m)).toBeCloseTo(none + 37_000, 6);
+    // Already the user's own part: a split between spouses does not change it.
+    const split = { spouseDebtShare: 0.5, pct: 40 };
+    expect(annualMortgageInterest(m, split)).toBeCloseTo(annualMortgageInterest(at('2026-09'), split) + 37_000, 6);
+    for (const prior of [{ year: 2025, amount: 37_000 }, { year: 2026, amount: NaN }, { year: 2026, amount: -1 }, { amount: 5 }, 37_000, null]) {
+      expect(annualMortgageInterest(at('2026-09', prior))).toBe(none);
+    }
+    // A loan paid off since then still leaves the figure.
+    expect(annualMortgageInterest(currentMortgage('homeowner', { houseDebt: 0 }, { ...homeowner, priorLoanInterest: { year: 2026, amount: 37_000 } }, null, '2026-09'))).toBe(37_000);
+
+    const base = {
+      currentGross: 800_000, region: 'no' as const, customTaxRatePct: 30, ipsAnnualContribution: 0, startYear: 2026,
+      startHomeValue: 4_000_000, houseGrowthPct: 0, startShares: 0, startOtherAssets: 0, debts: [],
+    };
+    const scenario = { raisePct: 0, savingsPct: 0, returnPct: 0, inflationPct: 0, years: 2, extraMonthly: 0 };
+    const net = (interest: number) => Math.round(calcTaxByRegion(800_000, 'no', 30, 0, interest, 0, 2026).netAnnual);
+    for (const sp of [null, split]) for (const extra of [0, 2_000]) {
+      const before = projectForecast({ ...base, mortgage: forecastMortgage(at('2026-09'), extra, sp) }, scenario);
+      const after = projectForecast({ ...base, mortgage: forecastMortgage(m, extra, sp) }, scenario);
+      expect(after[0].net).toBe(net(annualMortgageInterest(m, sp)));
+      expect(after.slice(1).map(r => r.net)).toEqual(before.slice(1).map(r => r.net));
+    }
   });
 
   it('reads a recorded month only when its balance was written in that month', () => {

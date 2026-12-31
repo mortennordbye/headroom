@@ -75,7 +75,7 @@ export function SpouseTaxFields() {
               <p id="settings-interest-share-hint" className="mt-2 text-[12px]" style={{ color: locked ? 'var(--warning)' : 'var(--text-3)' }}>
                 {locked ? s.markSpouse : s.interestShareHint
                   .replace('{total}', formatCurrency(Math.round(coupleInterest)))
-                  .replace('{mine}', formatCurrency(Math.round(annualMortgageInterest)))}
+                  .replace('{mine}', formatCurrency(Math.round(annualMortgageInterest - (currentMortgage.priorLoanInterest ?? 0))))}
               </p>
             </div>
           )}

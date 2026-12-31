@@ -92,6 +92,8 @@ export interface ForecastMortgage {
   /** Month of the balance, set with `yearInterestPerKr`: the later years are
    *  then calendar years too. */
   balanceAsOf?: string;
+  /** Year 0's deduction on the loan before a move this year (`CurrentMortgage.priorLoanInterest`). */
+  priorLoanInterest?: number;
 }
 
 /** The forecast's mortgage input from the shared resolver (Forecast page and
@@ -104,6 +106,7 @@ export function forecastMortgage(m: CurrentMortgage, extraMonthly = 0, split?: I
     ...(m.amortises && split ? { deduction: { spouseBalance: m.fullBalance * split.spouseDebtShare, pct: split.pct } } : {}),
     ...(m.loanType ? { loanType: m.loanType } : {}),
     ...(m.yearInterest !== undefined && m.fullBalance > 0 ? { yearInterestPerKr: m.yearInterest / m.fullBalance, balanceAsOf: m.balanceAsOf ?? undefined } : {}),
+    ...(m.priorLoanInterest ? { priorLoanInterest: m.priorLoanInterest } : {}),
   };
 }
 
@@ -237,6 +240,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     interestByYear = Array.from({ length: Math.max(own.length, spouse.length) },
       (_, y) => ((own[y] ?? 0) + (spouse[y] ?? 0)) * (pct / 100));
   }
+  if (m.priorLoanInterest) interestByYear[0] = (interestByYear[0] ?? 0) + m.priorLoanInterest;
   const financialBase = Math.max(0, startShares + startOtherAssets);
   const sharesRatio = financialBase > 0 ? Math.max(0, startShares) / financialBase : 0;
   const homeDebtByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.amortises ? m.termYears : 0, s.years, extraMonthly, m.loanType);
