@@ -159,3 +159,45 @@ test('a group on commission shows its cost line by line, and the quick setup ask
   await page.getByRole('button', { name: 'Bruk svarene' }).click();
   await expect(page.getByText('Bygge modellen på nytt?')).toBeVisible();
 });
+
+test('a scenario moves the levers, and a lost client is kept apart from the groups', async ({ page, request }) => {
+  const groups = [
+    { id: 'a', name: 'Konsulenter', kind: 'delivery', count: 10, avgGross: 800_000, billablePct: 80, hourlyRate: 1400, realizationPct: 95 },
+    { id: 'b', name: 'Ledelse', kind: 'support', count: 1, avgGross: 1_000_000, billablePct: 0, hourlyRate: 0, realizationPct: 95 },
+  ];
+  await advanced(request, { groups, selfGroupId: 'a', levers: { utilizationPp: 0, ratePct: 0, salaryPct: 0, realizationPp: 0 } });
+  const stored = async () => (await getBlob(request)).blob.companyModel as Record<string, unknown>;
+  await page.goto('/employer-cost');
+  await page.getByText('Hva om', { exact: true }).last().click();
+  const choice = (name: string) => page.getByRole('radio', { name, exact: true });
+  await expect(choice('Utgangspunkt')).toBeChecked();
+
+  await choice('Utgangspunkt').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(choice('Stille marked')).toBeChecked();
+  await expect.poll(async () => (await stored()).levers).toEqual({ utilizationPp: -8, ratePct: -3, salaryPct: 0, realizationPp: -2 });
+  // A moved lever is no longer the ready scenario.
+  await page.getByRole('slider', { name: 'Timepriser' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(choice('Stille marked')).not.toBeChecked();
+
+  await page.locator('[data-scenario="clientLoss"]').click();
+  await page.getByLabel('Andel av timene').fill('30');
+  await page.getByLabel('Andel av timene').blur();
+  await page.getByLabel('Fra måned').selectOption('Juni');
+  await expect(page.locator('[data-scenario="clientLoss"]')).toContainText('30 % av timene borte i 4 måneder fra juni');
+  // Saving a lever as the baseline writes the lever only, and the client stays lost.
+  await page.getByRole('slider', { name: 'Timepriser' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: 'Lagre som utgangspunkt' }).click();
+  await expect(choice('Mister største kunde')).toBeChecked();
+  await expect.poll(async () => await stored()).toMatchObject({
+    groups: [{ id: 'a', billablePct: 80, hourlyRate: 1414 }, { id: 'b' }],
+    levers: { ratePct: 0 },
+    clientLoss: { active: true, sharePct: 30, months: 4, fromMonth: 6 },
+  });
+  await choice('Mister største kunde').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(choice('Utgangspunkt')).toBeChecked();
+  await expect.poll(async () => (await stored()).clientLoss).toEqual({ active: false, sharePct: 30, months: 4, fromMonth: 6 });
+});

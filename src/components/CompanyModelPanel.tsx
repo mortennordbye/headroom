@@ -34,6 +34,8 @@ import { CompanyOwners } from './CompanyOwners';
 import { CompanyGuessGuide } from './CompanyGuessGuide';
 import { CompanyPayBlock } from './CompanyPayBlock';
 import { useCompanyFormat } from './companyFormat';
+import { CompanyScenarios } from './CompanyScenarios';
+import { activeScenario } from '../lib/companyScenarios';
 import { intlLocale } from '../i18n/locale';
 
 const LEVERS: Array<{ key: keyof CompanyLevers; unit: string }> = [
@@ -110,13 +112,14 @@ export function CompanyModelPanel({
   const updateHours = (patch: Partial<CompanyModel['hours']>) => setModel((m) => clearAccountsFit({ ...m, hours: { ...m.hours, ...patch } }));
   const setLever = (key: keyof CompanyLevers, v: number) => setModel((m) => ({ ...m, levers: { ...m.levers, [key]: v } }));
   const leversMoved = LEVERS.some((l) => model.levers[l.key] !== 0);
+  const scenario = activeScenario(model);
 
   const delta = (diff: number, fmt: (v: number) => string, goodUp = true) => {
     if (Math.abs(diff) < 0.005) return <span style={{ color: 'var(--text-3)' }}>{c.sameAsBaseline}</span>;
     const good = goodUp ? diff > 0 : diff < 0;
     return (
       <>
-        <span style={{ color: good ? 'var(--positive)' : 'var(--negative)' }}>{diff > 0 ? '▲ ' : '▼ '}{fmt(Math.abs(diff))}</span> {c.vsBaseline}
+        <span style={{ color: good ? 'var(--positive)' : 'var(--negative)' }}>{f.signed(diff, fmt)}</span> {c.vsBaseline}
       </>
     );
   };
@@ -396,8 +399,11 @@ export function CompanyModelPanel({
         id="whatIf"
         n={13}
         title={c.whatIfTitle}
-        summary={<>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEvenText}</>}
+        summary={scenario && scenario !== 'baseline'
+          ? fill(c.scenarios.summary, { name: c.scenarios.names[scenario], ebit: <Key>{f.amount(r.ebit)}</Key> })
+          : <>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEvenText}</>}
       >
+        <CompanyScenarios model={model} setModel={setModel} ctx={ctx} result={r} />
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <SectionLabel icon={<Settings2 />}>{c.leversTitle}</SectionLabel>
           <div className="flex flex-wrap gap-2">
