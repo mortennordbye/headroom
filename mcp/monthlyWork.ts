@@ -181,7 +181,7 @@ function applyPostings(blob: ExportPayload, postings: ResolvedPosting[], ids: Se
 /** What the waiting postings on a loan are worked out from: its rules by id and its own figures. */
 function loanFigures(blob: ExportPayload, month: string) {
   const { rules, state } = automationInputs(blob, month);
-  const { coOwners, housingMode, mortgage, mortgageRate } = state;
+  const { coOwners, housingMode, mortgage, mortgageRate, mortgageRateHistory, mortgageSerial } = state;
   return {
     rules, state,
     // The name is only shown; a card's balance comes from its bank rows.
@@ -193,7 +193,9 @@ function loanFigures(blob: ExportPayload, month: string) {
       }
       // Co-owners count only for a payment of the user's share.
       const shares = rules.some((r) => r.targetKind === 'mortgage' && r.mortgagePaymentScope === 'myShare');
-      return { housingMode, mortgage, mortgageRate, ...(shares ? { coOwners: coOwners?.map((c) => ({ ...c, name: undefined })) } : {}) };
+      // The type, term and fee of a serial loan count only for a payment that follows it.
+      const follows = rules.some((r) => r.targetKind === 'mortgage' && r.followsLoan);
+      return { housingMode, mortgage, mortgageRate, mortgageRateHistory, ...(follows ? { mortgageSerial } : {}), ...(shares ? { coOwners: coOwners?.map((c) => ({ ...c, name: undefined })) } : {}) };
     },
   };
 }

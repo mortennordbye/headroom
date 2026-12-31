@@ -92,7 +92,7 @@ interface ModalConfig {
   fields: ModalField[];
   /** `live` = the stored figures at the save. A field the user left alone keeps them: a
    *  posting or another client can have moved them while the dialog was open. */
-  onSave: (values: Record<string, string>, changed: (key: string) => boolean, live: { houseDebt: number; remainingMonths: number }) => void;
+  onSave: (values: Record<string, string>, changed: (key: string) => boolean, live: { houseDebt: number; remainingMonths: number; homeowner: HomeownerData }) => void;
   error?: string;
   saveLabel?: string;
 }
@@ -230,8 +230,8 @@ const BoligPage: React.FC = () => {
         key: 'value', label: lp.loanType, type: 'select', value: current ?? 'annuity', hint: lp.loanTypeHint,
         options: [{ value: 'annuity', label: lp.loanTypeAnnuity }, { value: 'serial', label: lp.loanTypeSerial }],
       }],
-      onSave: (vals) => {
-        save(vals.value as LoanType);
+      onSave: (vals, changed) => {
+        if (changed('value')) save(vals.value as LoanType);
         closeModal();
       },
     });
@@ -557,14 +557,14 @@ const BoligPage: React.FC = () => {
         { key: 'value', label: lp.rateEditTitle, type: 'number', value: homeowner.rente.toString() },
         rateFromField(lp),
       ],
-      onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value, lang);
+      onSave: (vals, changed, live) => {
+        const n = changed('value') ? parseLocaleNumber(vals.value, lang) : live.homeowner.rente;
         if (badRateFrom(vals.from)) {
           setModal(prev => (prev ? { ...prev, error: lp.rateFromInvalid } : prev));
           return;
         }
         if (!isNaN(n) && n >= 0) {
-          if (vals.from) updateHomeowner('rateHistory', withRateChange(homeowner, n, vals.from).rateHistory ?? []);
+          if (vals.from) updateHomeowner('rateHistory', withRateChange(live.homeowner, n, vals.from).rateHistory ?? []);
           updateHomeowner('rente', n);
         }
         closeModal();
@@ -577,13 +577,13 @@ const BoligPage: React.FC = () => {
     openModal({
       title: lp.pastRateTitle,
       fields: pastRateFields(lp, row),
-      onSave: (vals) => {
+      onSave: (vals, _changed, live) => {
         const rate = readPastRate(vals, lang);
         if (!rate) {
           setModal(prev => (prev ? { ...prev, error: lp.pastRateInvalid } : prev));
           return;
         }
-        updateHomeowner('rateHistory', sanitizeRateHistory([...pastRates.filter(r => r !== row), rate]));
+        updateHomeowner('rateHistory', sanitizeRateHistory([...sanitizeRateHistory(live.homeowner.rateHistory).filter(r => r.until !== row?.until), rate]));
         closeModal();
       },
     });
@@ -1257,7 +1257,7 @@ const BoligPage: React.FC = () => {
         <EditModal
           {...modal}
           onSave={(vals, changed) => modal.onSave(vals, changed, {
-            houseDebt: liveAssets.houseDebt, remainingMonths: effectiveRemainingMonths(liveHomeowner),
+            houseDebt: liveAssets.houseDebt, remainingMonths: effectiveRemainingMonths(liveHomeowner), homeowner: liveHomeowner,
           })}
           onCancel={closeModal}
         />

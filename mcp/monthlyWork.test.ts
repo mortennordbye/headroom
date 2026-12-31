@@ -7,7 +7,7 @@ import {
 } from './monthlyWork';
 import {
   createPlanTransfers, syncPlanAmounts, resolveGainReview, updateSettings, updateAssumptions, updateEmployerCost, addFixedExpense, updateFixedExpense,
-  deleteFixedExpense, deleteSavingsAllocation, upsertDebt, deleteDebt, type PlanMonth,
+  deleteFixedExpense, deleteSavingsAllocation, upsertDebt, deleteDebt, updateCurrentMortgage, type PlanMonth,
 } from './mutations';
 import type { FieldChange } from './util';
 import { computeAutomationPostings } from '../src/lib/automation';
@@ -385,6 +385,26 @@ describe('catch-ups on one loan', () => {
     expect(owed(mixed)).toBe(Math.round(100_000 * 1.01 - 1600)); // 600 alone is below the interest
   });
 
+  it('a payment that follows a serial loan keeps its principal beside a late plan paydown', () => {
+    // 2 000 of principal and 1 000 extra a month for three months at 1 %.
+    const debt = loansDue();
+    debt.debts = debt.debts!.map((d) => (d.id === 'loan' ? { ...d, loanType: 'serial' as const, minPayment: 3000 } : d));
+    debt.fixedExpenses = debt.fixedExpenses.map((e) => (e.id === 'R' ? { ...e, amount: 3000, followsLoan: true } : e));
+    expect(() => answerCatchUp(debt, { ruleId: 'R', choice: 'all' }, M)).toThrow(/missing: "P"/);
+    answerCatchUp(debt, { answers: [{ ruleId: 'P', choice: 'all' }, { ruleId: 'R', choice: 'all' }] }, M);
+    expect(owed(debt)).toBe(91_000);
+    // The last month: 2 000 and 1 % of 94 000. The next payment is on 91 000.
+    expect(debt.fixedExpenses.find((e) => e.id === 'R')).toMatchObject({ amount: 2_940, lastPostedMonth: M });
+    expect(debt.debts.find((d) => d.id === 'loan')!.minPayment).toBe(2_910);
+    // Only the followed payment catches up: the extra one is for this month, on 96 000.
+    const one = loansDue();
+    one.debts = one.debts!.map((d) => (d.id === 'loan' ? { ...d, loanType: 'serial' as const, minPayment: 3000 } : d));
+    one.fixedExpenses = one.fixedExpenses.map((e) => (e.id === 'R' ? { ...e, amount: 3000, followsLoan: true } : e));
+    answerCatchUp(one, { answers: [{ ruleId: 'P', choice: 'one' }, { ruleId: 'R', choice: 'all' }] }, M);
+    expect(owed(one)).toBe(93_000);
+    expect(one.fixedExpenses.find((e) => e.id === 'R')!.amount).toBe(2_960);
+  });
+
   it('take one form at a time', () => {
     const b = loansDue();
     const answers = [{ ruleId: 'R', choice: 'all' as const }];
@@ -474,6 +494,24 @@ describe('assertWaitingLoansKept (a write on a loan whose question waits)', () =
     expect(write(held(false), build)).not.toThrow();
     // With the automation off nothing is asked.
     expect(write({ ...held(), automationEnabled: false }, build)).not.toThrow();
+  });
+
+  it('refuses a serial mortgage\'s type, term or past rates while its payment waits', () => {
+    const mortgage = (followsLoan?: true) => {
+      const b = fullFixture();
+      b.homeowner = { ...b.homeowner!, loanType: 'serial' };
+      b.fixedExpenses = b.fixedExpenses.map((e) => (e.id === 'f1' ? { ...e, destinationKind: 'mortgage' as const, followsLoan, lastPostedMonth: addMonthsKey(M, -3) } : e));
+      runMonthlyWork(b, M);
+      return b;
+    };
+    const set = (fields: Parameters<typeof updateCurrentMortgage>[1]) => (b: ExportPayload) => updateCurrentMortgage(b, fields, M);
+    const past = set({ rateHistory: [{ ratePct: 3, until: addMonthsKey(M, -2) }] });
+    for (const change of [set({ loanType: 'annuity' }), set({ termYears: 9, termMonths: 0 }), past]) {
+      expect(write(mortgage(true), change)).toThrow(/the mortgage waits for an answer/);
+    }
+    // A fixed amount does not depend on the type or the term.
+    expect(write(mortgage(), set({ termYears: 9, termMonths: 0 }))).not.toThrow();
+    expect(write(mortgage(), past)).toThrow(/the mortgage waits for an answer/);
   });
 
   it('allows a name, a new expense, another loan and the answer itself', () => {

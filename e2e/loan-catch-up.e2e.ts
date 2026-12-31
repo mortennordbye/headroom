@@ -10,7 +10,7 @@ const monthsBack = (n: number) => {
   return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
 };
 
-async function openWithLateLoan(page: Page, request: APIRequestContext, months = 3) {
+async function openWithLateLoan(page: Page, request: APIRequestContext, months = 3, change?: (blob: ReturnType<typeof seedBlob>) => void) {
   const blob = seedBlob();
   const row = { type: 'fixed', destinationKind: 'debt', debtId: 'loan', lastPostedMonth: monthsBack(months) };
   blob.debts = [{ id: 'loan', name: 'Lån', type: 'consumer', balance: 100_000, rate: 12, minPayment: 2000 }];
@@ -21,6 +21,7 @@ async function openWithLateLoan(page: Page, request: APIRequestContext, months =
     { id: 'R1', name: 'Avdrag', amount: 900, ...row },
   ];
   blob.savings = [];
+  change?.(blob);
   await putBlob(request, blob);
   const { rev } = await getBlob(request);
   await page.goto('/');
@@ -47,6 +48,22 @@ test('catch-up prompts on one loan post together, also after a reload in the mid
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // Two months of 1 % interest and 1600 paid, then one with 2500 paid.
   await expect.poll(() => owed(request)).toBe(97_282);
+});
+
+test('a payment that follows a serial loan posts its falling amount with the other answers', async ({ page, request }) => {
+  await openWithLateLoan(page, request, 3, (blob) => {
+    Object.assign((blob.debts as object[])[0], { loanType: 'serial', minPayment: 3000 });
+    blob.fixedExpenses = (blob.fixedExpenses as { id: string }[]).filter((e) => e.id !== 'R2')
+      .map((e) => (e.id === 'R1' ? { ...e, amount: 3000, followsLoan: true } : e));
+  });
+  await answer(page, 'Avdrag', 'Ta igjen alt', OPEN);
+  expect(await owed(request)).toBe(100_000);
+  await answer(page, 'Ekstra', 'Ta igjen alt', 'til sammen, med alle betalingene på det.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // 2000 of principal and 1000 extra in each month; the last payment has 1 % of 94 000 in it.
+  await expect.poll(() => owed(request)).toBe(91_000);
+  const { blob } = await getBlob(request);
+  expect((blob.fixedExpenses as { id: string }[]).find((e) => e.id === 'R1')).toMatchObject({ amount: 2_940, lastPostedMonth: monthsBack(0) });
 });
 
 test('a loan another client answered for while a prompt was open is not posted twice', async ({ page, request }) => {

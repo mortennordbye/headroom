@@ -87,9 +87,12 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const [follow, setFollow] = useState<boolean>();
   const follows = nextPayment !== undefined && (follow ?? (storedTarget === debtTarget ? !!expense?.followsLoan : true));
 
+  // The live row: a posting can have stamped it, or moved a followed amount,
+  // while the dialog was open.
+  const live = fixedExpenses.find(e => e.id === expense?.id) ?? expense;
   // Already following: the amount is this month's, as posted.
-  const followed = expense?.followsLoan && storedTarget === debtTarget && expense.mortgagePaymentScope === target.mortgagePaymentScope
-    ? expense.amount : nextPayment ?? 0;
+  const followed = live?.followsLoan && storedTarget === debtTarget && live.mortgagePaymentScope === target.mortgagePaymentScope
+    ? live.amount : nextPayment ?? 0;
 
   const submit = () => {
     if (!isNonEmpty(name)) { setError(t.newExpenseName + t.validation.requiredSuffix); return; }
@@ -101,8 +104,6 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
     else if (flow === 'debt' && debtTarget.startsWith('debt:')) { destinationKind = 'debt'; debtId = debtTarget.slice(5) || undefined; }
 
     const automationPaused = destinationKind && paused ? true : undefined;
-    // The live row: a posting can have stamped it while the dialog was open.
-    const live = fixedExpenses.find(e => e.id === expense?.id) ?? expense;
     const { lastPostedMonth, uncoveredMonths, moved, movedCharged } = paydownStampOnSave(
       live, { destinationKind, debtId, automationPaused }, currentMonthKey(), fixedExpenses);
     // Hidden without co-owners: keep whatever the rule had.
