@@ -786,7 +786,7 @@ const DashboardPage: React.FC = () => {
 
         {/* Insight 3 — 15-year projection */}
         <Card padding="md" className="md:col-span-12 lg:col-span-4" glow="violet">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex max-[379px]:flex-wrap items-start justify-between gap-2">
             <div>
               <div
                 className="w-9 h-9 rounded-[8px] grid place-items-center mb-3"

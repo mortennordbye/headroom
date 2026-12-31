@@ -91,7 +91,7 @@ export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }:
         <p className="text-[13px] text-[var(--text-2)]">{lp.estValueNoData}</p>
       ) : (
         <>
-          <div className="flex items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <div className="text-[26px] font-mono font-semibold text-[var(--text-1)] leading-none">
                 {formatCurrency(estimate)}

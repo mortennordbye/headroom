@@ -21,7 +21,7 @@ import { allocationSyncPlan, buildActivation, committedByDestination, creatableR
 // single path to any balance change, and keeps the amounts inside the budget
 // where the savings-rate math can already see them.
 
-const selectCls = 'appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
+const selectCls = 'max-w-full truncate appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const pctInputCls = 'w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[13px] font-mono tabular-nums text-right text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const nonNegative = (v: number) => v >= 0;
 // Which number field a row shows: none for 'rest', else % or kr. The render
@@ -328,7 +328,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
           ))}
           {plan.rows.map(row => (
             <div key={row.id} className="flex items-center gap-2.5 flex-wrap">
-              <div className="relative">
+              <div className="relative max-w-full">
                 <select
                   className={selectCls}
                   value={destinationKey(row)}

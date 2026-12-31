@@ -108,7 +108,7 @@ interface ConfirmConfig {
   danger?: boolean;
 }
 
-const assignBtn = 'inline-flex items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
+const assignBtn = 'inline-flex shrink-0 items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
 
 // Holiday pay on commission, overtime or bonus paid in a month after the job's last one.
 const paidAfterExit = (jobs: JobEntry[], p: { jobId: string; month: string }): boolean => {
@@ -1131,12 +1131,12 @@ const SalaryPage: React.FC = () => {
                   {count > 0 && laneJobs.length > 1 && (() => {
                     const target = laneJobs.find(j => j.id === assignJobId) ?? laneJobs[0];
                     return (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0 max-w-full">
                         <select
                           aria-label={t.salary.assignAllLabel}
                           value={target.id}
                           onChange={(e) => setAssignJobId(e.target.value)}
-                          className="h-8 max-w-[14rem] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[6px] px-2 text-[12px] text-[var(--text-1)] focus:outline-none focus:ring-2 focus:ring-[var(--positive)]"
+                          className="h-8 min-w-0 max-w-[14rem] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[6px] px-2 text-[12px] text-[var(--text-1)] focus:outline-none focus:ring-2 focus:ring-[var(--positive)]"
                         >
                           {laneJobs.map(j => <option key={j.id} value={j.id}>{j.employer} — {j.role}</option>)}
                         </select>
@@ -1197,12 +1197,12 @@ const SalaryPage: React.FC = () => {
       {/* Restskatt early warning — withheld-to-date vs expected annual tax. */}
       {restskatt && (
         <Card padding="none" className="p-5 md:p-7 space-y-4">
-          <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
+            <div className="flex-1 min-w-[200px]">
               <SectionLabel as="h2">{t.salaryPage.restskattTitle}</SectionLabel>
               <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.salaryPage.restskattDesc}</p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
                 {t.salaryPage.restskattMonths.replace('{n}', String(restskatt.monthsRecorded))}
               </span>
