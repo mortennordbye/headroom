@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.62.0](https://github.com/mortennordbye/headroom/compare/v3.61.4...v3.62.0) (2026-12-31)
+
+
+### Features
+
+* complete a move and write it into the residence history ([#688](https://github.com/mortennordbye/headroom/issues/688)) ([b595604](https://github.com/mortennordbye/headroom/commit/b5956047eafb3e3b0143a2f26032cf048b3747ad))
+* OTP base can leave out on-call pay or use last year's pay ([#686](https://github.com/mortennordbye/headroom/issues/686)) ([f4c9786](https://github.com/mortennordbye/headroom/commit/f4c978695330df3f1c558c69d5b42cd4f075c201))
+* refund an outlay in part and settle the rest ([#689](https://github.com/mortennordbye/headroom/issues/689)) ([1e92cc4](https://github.com/mortennordbye/headroom/commit/1e92cc4a3493a19cc41a5a82adb4f25649d57900))
+
 ## [3.61.4](https://github.com/mortennordbye/headroom/compare/v3.61.3...v3.61.4) (2026-12-31)
 
 
