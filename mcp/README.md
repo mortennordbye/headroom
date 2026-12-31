@@ -107,9 +107,9 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Oversikt | `get_overview` | read | net worth at a glance, open questions, recommendations | `overview` (default), `questions`, `recommendations` |  |
 | Månedlig arbeid | `monthly_work` | write | run the month, answer its questions, savings plan buttons | `run` (`run`); `answer_catch_up` (`catch_up`); `resolve_gain_review` (`gain_review`); `create_plan_transfers`; `sync_plan_amounts` |  |
 | Budsjett | `get_budget` | read | a month's plan, can-spend, cash flow, spending | `summary`, `spending` |  |
-| Budsjett | `edit_budget` | write | fixed expenses, category budgets, a month's income | `create`, `update` of `fixed_expense`; `set_category_budget` (`category_budget`); `set_month_income` (`month_income`) | `fixed_expense` |
+| Budsjett | `edit_budget` | write | fixed expenses, category budgets, a month's income, suggestions | `create`, `update` of `fixed_expense`; `set_category_budget` (`category_budget`); `set_month_income` (`month_income`); `dismiss_suggestion` (`suggestion`) | `fixed_expense` |
 | Transaksjoner | `query_transactions` | read | search transactions, templates, rules | `transactions` (default), `templates`, `rules` |  |
-| Transaksjoner | `edit_transactions` | write | transactions, categories, refunds, rules, templates | `create`, `update` of `transaction`, `transaction_template`; `set_category` (`categorize`); `mark_refunded` (`refund`); `add_rule` (`rule`) | `transaction`, `rule`, `transaction_template` |
+| Transaksjoner | `edit_transactions` | write | transactions, categories, refunds, rules, templates | `create`, `update` of `transaction`, `transaction_template`; `set_category` (`categorize`); `recategorize`; `mark_refunded` (`refund`); `add_rule` (`rule`) | `transaction`, `rule`, `transaction_template` |
 | Sparing | `get_savings` | read | emergency fund, goal progress | one view |  |
 | Sparing | `edit_savings` | write | goals, transfers, savings plan, accounts, buffer earmarks | `create`, `update` of `goal`, `savings_transfer`, `savings_allocation`, `savings_account`; `set_month_override` (`month_override`); `set_buffer_earmarks` (`buffer_earmarks`) | `goal`, `savings_transfer`, `savings_allocation`, `savings_account` |
 | Gjeld | `get_debts` | read | debts, payoff plan | one view |  |
@@ -120,7 +120,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
 | Bolig | `edit_residences` | write | residences, completed move, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario`; `complete_move` (`move`) | `residence`, `second_home_scenario` |
 | Formue | `get_assets` | read | balances with ids, history, projection, holdings | `summary`, `projection`, `holdings` |  |
-| Formue | `edit_assets` | write | today's balances, past months | `update_balances` (`balances`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
+| Formue | `edit_assets` | write | today's balances, portfolio account, balance check, past months | `update_balances` (`balances`); `set_portfolio_account` (`portfolio_account`); `confirm_balances` (`balance_check`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
 | Pensjon | `get_pension` | read | pension estimate | one view |  |
 | Pensjon | `edit_pension` | write, one action | pension settings | none: its fields sit at the top |  |
 | Prognose | `get_forecast` | read | net-worth forecast | one view |  |
@@ -131,7 +131,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines | `create`, `update` of `company_group`, `company_cost_line` | `company_group`, `company_cost_line` |
 | Beregn | `simulate` | read | what-if for mortgage, debt and company; saves nothing | `what_if`, `company` |  |
 | Innstillinger | `get_settings` | read | settings | one view |  |
-| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`) |  |
+| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes, reminders | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`); `show_tips_again`; `set_reminder` (`reminder`) |  |
 | Bank | `get_bank` | read | banks, accounts, sync log | one view |  |
 | Bank | `bank` | write | sync now, daily sync, account names | `sync`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
 | Bank | `disconnect_bank` | write, one action | forget a bank connection | none: its fields sit at the top |  |
@@ -174,6 +174,15 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | `company_cost_line` | `id` | a cost line of the company model. |
 | `bank_account_data` | `key`, `confirm` | Settings › bank, «Slett kontoens data»: every transaction of an account no longer in a bank connection (key = the rows' account; get_bank lists the connected ones, which are refused), and the account's name. Bank rows are remembered as deleted, so a sync does not bring them back. Needs confirm: true after the user agreed. |
 <!-- END tools -->
+
+Every edit the app offers has a tool, except these, which are left out on purpose:
+
+- What needs a secret or the user's consent in a browser: the bank key, the bank
+  application ID and redirect URL, a new bank link (BankID), and the password on or off.
+- Server setup and what deletes everything: housing market data on or off (off
+  wipes it), wiping all data and restoring a backup.
+- What belongs to one browser: push notifications on a device and their quiet hours.
+- Pure screen state: hidden menu items, hiding one tip, chart switches, demo mode, the guide.
 
 Notes on a few of them:
 

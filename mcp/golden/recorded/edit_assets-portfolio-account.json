@@ -1,0 +1,94 @@
+{
+  "id": "edit_assets-portfolio-account",
+  "tool": "edit_assets",
+  "args": {
+    "action": "set_portfolio_account",
+    "portfolio_account": {
+      "type": "aksjesparekonto",
+      "deposits": 320000
+    }
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "assets"
+    ],
+    "portfolioAccount": {
+      "type": "aksjesparekonto",
+      "typeSource": "manual",
+      "deposits": 320000,
+      "depositsSource": "manual",
+      "depositsAsOf": "2026-12-12",
+      "taxFreeRoom": 320000,
+      "taxFreeRoomIsMax": false,
+      "roomUnknown": null,
+      "changedSinceImport": false,
+      "importDecides": false
+    },
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        },
+        "portfolioAccountType": "aksjesparekonto",
+        "portfolioDeposits": 320000,
+        "portfolioDepositsAsOf": "2026-12-12"
+      }
+    }
+  },
+  "savedOutside": {}
+}

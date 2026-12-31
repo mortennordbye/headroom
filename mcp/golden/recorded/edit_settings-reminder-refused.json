@@ -1,0 +1,15 @@
+{
+  "id": "edit_settings-reminder-refused",
+  "tool": "edit_settings",
+  "args": {
+    "action": "set_reminder",
+    "reminder": {
+      "id": "card",
+      "when": "monthDay"
+    }
+  },
+  "isError": true,
+  "result": "Error: when for \"card\" is one of: beforeDue",
+  "saved": {},
+  "savedOutside": {}
+}

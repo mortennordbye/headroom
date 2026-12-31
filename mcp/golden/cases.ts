@@ -146,6 +146,18 @@ const gainReviewWaiting = {
   note: 'a gain review waits for 2026-12 (5000 kr posted into the portfolio)',
   blob: (b: ExportPayload) => { b.assets.gainReviewMonth = '2026-12'; b.assets.gainReviewAmount = 5000; },
 };
+const setByUser = {
+  note: 'a tax rate the user set',
+  blob: (b: ExportPayload) => { b.assets.taxRate = 22; b.touched = { ...b.touched, 'assets.taxRate': '2026-11' }; },
+};
+const autoRow = {
+  note: 'an automatic category that no rule gives any more, and a rule for the text',
+  blob: (b: ExportPayload) => { b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'REMA demo', amount: 200, category: 'health', categorySource: 'auto', kind: 'expense' }); },
+};
+const insuranceSpend = {
+  note: 'an insurance payment this month, so the fixed expense f3 looks like the category insurance',
+  blob: (b: ExportPayload) => { b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' }); },
+};
 const oneWrite = { note: 'one write first (set_category_budget transport 1500)', calls: [{ tool: 'set_category_budget', args: { category: 'transport', amount: 1500 } }] };
 const quickSetup = {
   note: 'quick setup of the company model first',
@@ -610,6 +622,25 @@ export const CASES: GoldenCase[] = [
   c('remove_account_data', 'remove_account_data', { key: OLD_ACCOUNT_KEY, confirm: true }),
   c('remove_account_data-connected', 'remove_account_data', { key: BANK_ACCOUNT_KEY, confirm: true }),
   c('remove_account_data-unknown', 'remove_account_data', { key: 'nope', confirm: true }),
+
+  // Portfolio account typed in by hand
+  c('edit_assets-portfolio-account', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { type: 'aksjesparekonto', deposits: 320000 } }),
+  c('edit_assets-portfolio-account-refused', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { deposits: 320000 } }),
+
+  // Rules run again over automatic categories
+  c('edit_transactions-recategorize', 'edit_transactions', { action: 'recategorize' }, autoRow),
+
+  // Restore defaults, hidden tips
+  c('edit_assets-restore-tax-rates', 'edit_assets', { action: 'update_balances', balances: { restoreTaxRateDefaults: true } }, setByUser),
+  c('edit_settings-show-tips', 'edit_settings', { action: 'show_tips_again' }),
+
+  // Balance check, budget suggestions, reminders
+  c('edit_assets-confirm-balances', 'edit_assets', { action: 'confirm_balances', balance_check: { paths: ['assets.crypto', 'assets.houseDebt'] } }),
+  c('edit_assets-confirm-balances-unknown', 'edit_assets', { action: 'confirm_balances', balance_check: { paths: ['assets.nope'] } }),
+  c('edit_budget-dismiss-suggestion', 'edit_budget', { action: 'dismiss_suggestion', suggestion: { kind: 'link', id: 'f3' } }, insuranceSpend),
+  c('edit_budget-dismiss-suggestion-unknown', 'edit_budget', { action: 'dismiss_suggestion', suggestion: { kind: 'recurring', id: 'nope' } }),
+  c('edit_settings-reminder', 'edit_settings', { action: 'set_reminder', reminder: { id: 'skatteetaten', when: 'everyDays', time: '08:30', snoozedUntil: '2026-12-15' } }),
+  c('edit_settings-reminder-refused', 'edit_settings', { action: 'set_reminder', reminder: { id: 'card', when: 'monthDay' } }),
 
   // History: undo and restore
   c('undo_change', 'undo_change', { rev: 2 }, oneWrite),

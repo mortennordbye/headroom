@@ -5,12 +5,15 @@
 
 import { z } from 'zod';
 import { osloMonthKey } from '../../src/lib/date';
+import { PORTFOLIO_ACCOUNT_TYPES } from '../../src/lib/holdings/askRoom';
 import { getData } from '../client';
-import { assetsAndDebts } from '../derive';
+import { assetsAndDebts, balanceAgesOf } from '../derive';
 import { assetProjection } from '../deriveExtra';
-import { holdingsView } from '../holdings';
+import { holdingsView, osloDay } from '../holdings';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
-import { updateAsset, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
+import { updateAsset, setPortfolioAccount, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
+import { confirmBalances } from '../restMutations';
+import { runReport } from '../tools/write';
 import { jsonResult } from '../util';
 import { action, confirmKey, deleteKind, recordMonth, view, type Area } from './types';
 
@@ -33,25 +36,28 @@ export const assetsArea: Area = {
       kind: 'read',
       name: 'get_assets',
       title: 'Assets and debts with ids, projection and holdings',
-      about: 'Assets (Formue): every balance and record with its id (accounts, debts, savings transfers, the savings plan, fixed expenses), the recorded history per month, the growth projection, and the imported broker holdings. '
+      about: 'Assets (Formue): every balance and record with its id, the recorded history per month, the growth projection, and the imported broker holdings. '
         + 'Net worth at a glance is get_overview.',
       purpose: 'balances with ids, history, projection, holdings',
       views: [
         view({
           name: 'summary',
           line: 'every balance with its id: assets (savings accounts included), equity breakdown, debts, mortgage and loan settings, savingsTransfers, savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, lastPostedMonth), '
-            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures, assumed true while the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
+            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures; assumed: true = the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
             + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
-            + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
-            + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
+            + '`holdings` (null without a broker import) has the imported positions (value, cost, gain, return %, fund fee %), the allocation by kind, the yearly fund fee and the change since the previous import, as of `importedAt`, not live prices. '
+            + 'portfolioAccount: account type, deposits left (depositsSource "import" or "manual", up to depositsAsOf, null = an earlier import: say so, and that later withdrawals are not counted) and taxFreeRoom, what an ASK gives out with no tax (unused shieldingDeduction on top). '
+            + 'changedSinceImport: the portfolio is not what the import wrote; taxFreeRoomIsMax: it is lower, so say "up to" and ask if money was taken out. roomUnknown (null is unknown, not 0): "deposits": ask, then edit_assets action set_portfolio_account; "severalAsks", "accountType" (one is unknown) and "askValue" (mixed accounts, changed) need a new import. '
+            + 'balanceCheck: the age of each typed-in balance; stale: true = the app asks if it is still right (edit_assets action confirm_balances). '
+            + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true = no payment entered or linked, so minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
           args: {},
           run: async () => jsonResult(assetsAndDebts((await getData()).blob)),
           example: {},
         }),
         view({
           name: 'projection',
-          line: 'the Assets page\'s growth projection, one row a year from this year: stocks (net of latent tax, plus the planned yearly saving), crypto, cash (savings accounts, BSU, buffer), homeEquity (the user\'s share, the mortgage amortised), non-mortgage debt, wealthTax and total (assets less all debt), '
-            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used (the Assets page settings), annualSavings the yearly saving added to stocks; wealthTaxSpouse, when married, the spouse the wealth tax counts (netWealth null = taken as equal to the user\'s). get_forecast is the separate salary-driven forecast.',
+          line: 'the Assets page\'s growth projection, one row a year from this year: stocks (net of latent tax, plus the planned yearly saving), crypto, cash (savings accounts, BSU, buffer), homeEquity (the user\'s share), non-mortgage debt, wealthTax and total (assets less all debt), '
+            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used, annualSavings the yearly saving added to stocks; wealthTaxSpouse (when married): netWealth null = taken as equal to the user\'s. get_forecast is the separate salary-driven forecast.',
           args: { years: z.number().int().min(1).max(40).optional().describe('Years ahead; defaults to 15, as the page.') },
           run: async ({ years }) => jsonResult(assetProjection((await getData()).blob, years)),
           example: { years: 10 },
@@ -72,8 +78,8 @@ export const assetsArea: Area = {
       kind: 'write',
       name: 'edit_assets',
       title: 'Change balances and past months of the balance history',
-      about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account) and past months of the balance history.',
-      purpose: 'today\'s balances, past months',
+      about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account), the portfolio\'s account type and deposits, the balance check, and past months of the balance history.',
+      purpose: 'today\'s balances, portfolio account, balance check, past months',
       actions: [
         action({
           name: 'update_balances',
@@ -94,6 +100,7 @@ export const assetsArea: Area = {
             crypto: kr.optional(),
             cryptoUnrealizedGain: z.number().optional(),
             cryptoTaxRate: z.number().min(0).max(100).optional(),
+            restoreTaxRateDefaults: z.literal(true).optional().describe('The market card\'s "restore defaults" button: taxRate and cryptoTaxRate go back to the defaults and are no longer marked as set by the user. Not together with them.'),
             bufferAccount: kr.optional().describe('Buffer/emergency account balance in kr.'),
           },
           build: (blob, input) => {
@@ -102,6 +109,31 @@ export const assetsArea: Area = {
             return updateAsset(blob, input, month);
           },
           example: { crypto: 18000 },
+        }),
+        action({
+          name: 'set_portfolio_account',
+          object: 'portfolio_account',
+          line: 'what kind of account the portfolio is in and the deposits left on it, as typed in by the user; get_assets view summary portfolioAccount reads them. The newer of the deposits and an import is used, and the last import, if it knows them, while the portfolio is still what it wrote. '
+            + 'The result\'s portfolioAccount says which source is used (typeSource, depositsSource) and the tax-free room. Balances do not change. null clears a field (not known).',
+          shape: {
+            type: z.enum(PORTFOLIO_ACCOUNT_TYPES).nullable().optional().describe('"aksjesparekonto" (ASK) or "ordinary" (any other share or fund account). "ordinary" and null also clear deposits.'),
+            deposits: kr.nullable().optional().describe('Deposits less withdrawals on the aksjesparekonto so far, kr. The aksjesparekonto only, when there is another account too; with several and no import the room can be too high. Dated today. Automatic transfers into the portfolio add to it (not with another account beside it); while a catch-up waits, give the figure without the waiting months, or answer it first: answering "all" adds them. Give it only when the user knows it.'),
+          },
+          call: (input) => runReport((blob) => setPortfolioAccount(blob, input, osloDay())),
+          example: { type: 'aksjesparekonto', deposits: 320000 },
+        }),
+        action({
+          name: 'confirm_balances',
+          object: 'balance_check',
+          line: 'the balance check\'s «Stemmer»: the user says these balances are still right (paths from get_assets view summary balanceCheck). No value changes; each is dated to this month, so the app stops asking. Only after the user has confirmed them. '
+            + 'A balance that is wrong is changed with the action or tool that owns it. assets.houseDebt is refused while a monthly posting is due.',
+          shape: { paths: z.array(z.string().min(1)).min(1).max(100).describe('The balances\' paths, e.g. "assets.crypto".') },
+          build: (blob, input) => {
+            const month = osloMonthKey();
+            assertPostingsSettled(blob, input.paths.includes('assets.houseDebt') ? { houseDebt: true } : {}, MORTGAGE_POSTING_FIELDS, 'any', month);
+            return confirmBalances(blob, input, balanceAgesOf(blob, month), month);
+          },
+          example: { paths: ['assets.crypto'] },
         }),
         action({
           name: 'set_history_month',

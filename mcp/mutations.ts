@@ -39,6 +39,8 @@
 //   `fixedExpenses`, as the savings plan panel's two buttons do.
 // - updateAssumptions and updateSettings write one top-level key per field
 //   (the Settings page keeps each as its own value).
+// - The "restore defaults" arguments also take the restored paths out of
+//   `touched`, as the pages' buttons do.
 // - updateEmployerCost writes `employerCostConfig`, `billingConfig` and
 //   `employerSalaryOverride`, the three slices the employer-cost page writes;
 //   a solve-for switch freezes the solved value into one of them, as the page does.
@@ -94,6 +96,8 @@ import {
 import { planPaydownTotal, allocationTargetOptions, destinationKey, type SavingsAllocation } from '../src/lib/savingsAllocation';
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
+import { depositsAfterTransfer, portfolioAccount, portfolioAccountFields, type PortfolioAccountType } from '../src/lib/holdings/askRoom';
+import { sanitizeHoldings } from '../src/lib/holdings/model';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
 import {
   applyOutlayRule, applyPayslipRefunds, claimHandRefunds, clearOutlayRefund, hasClaim, linkableAmount, payslipPayDate, isOpenOutlay, markOutlaysRefunded as markRefunded, outlayRemainder, settleOutlays, suggestedPartialRefund, undoLatestRefund, outlayBackApplySince, outlayRuleTargets,
@@ -148,7 +152,9 @@ import { ipsMaxDeduction, taxYearNow } from '../src/lib/norwegianTax';
 import { splitJobRows } from '../src/lib/salary';
 import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
+  DEFAULT_TAX_RATES,
 } from '../src/lib/appDefaults';
+import { untouchPaths } from '../src/lib/provenance';
 import { DEFAULT_CAPACITY_OVERRIDES, type CapacityOverrides } from '../src/lib/capacityOverrides';
 import {
   nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
@@ -513,6 +519,17 @@ export function setProfile(
   return changes;
 }
 
+/**
+ * Take the paths out of the set the user has set or confirmed, as the pages'
+ * "restore defaults" buttons do: a restored value is a default again.
+ */
+function untouch(blob: ExportPayload, paths: readonly string[]): FieldChange[] {
+  const before = blob.touched ?? {};
+  const changes = paths.filter((p) => p in before).map((p) => diff(`touched.${p}`, before[p], null));
+  if (changes.length > 0) blob.touched = untouchPaths(before, paths);
+  return changes;
+}
+
 /** The Settings page's slider range for each assumption, and its "restore defaults" value. */
 export const ASSUMPTION_RANGES = {
   savingsTargetPercent: [0, 100],
@@ -546,6 +563,7 @@ export function updateAssumptions(
     changes.push(diff(key, blob[key], v));
     (blob[key] as unknown) = v;
   }
+  if (fields.restoreDefaults) changes.push(...untouch(blob, ASSUMPTION_KEYS));
   return changes;
 }
 
@@ -565,6 +583,8 @@ export const CURRENCY_CODE_MAX = 5;
 export interface SettingsFields {
   region?: Region;
   customTaxRatePct?: number;
+  /** The flat tax card's "restore defaults" button. */
+  restoreCustomTaxRateDefault?: boolean;
   automationEnabled?: boolean;
   lang?: Language;
   displayCurrency?: DisplayCurrency;
@@ -589,8 +609,10 @@ export function updateSettings(blob: ExportPayload, args: SettingsFields): Field
     if (!REGIONS.includes(args.region)) throw new Error(`region must be one of ${REGIONS.join(', ')}`);
     next.region = args.region;
   }
-  if (args.customTaxRatePct !== undefined) {
-    const v = args.customTaxRatePct;
+  if (args.restoreCustomTaxRateDefault && args.customTaxRatePct !== undefined) throw new Error('restoreCustomTaxRateDefault sets customTaxRatePct to the default; do not also give it');
+  const customTaxRatePct = args.restoreCustomTaxRateDefault ? DEFAULT_TAX_RATES.customTaxRatePct : args.customTaxRatePct;
+  if (customTaxRatePct !== undefined) {
+    const v = customTaxRatePct;
     const [min, max] = CUSTOM_TAX_RATE_RANGE;
     if (!Number.isInteger(v) || v < min || v > max) throw new Error(`customTaxRatePct must be a whole number ${min}-${max}`);
     if ((next.region ?? blob.region ?? 'no') !== 'generic') throw new Error('customTaxRatePct is only used in region "generic"; set region "generic" (in the same call) first');
@@ -628,6 +650,7 @@ export function updateSettings(blob: ExportPayload, args: SettingsFields): Field
     changes.push(diff(k, blob[k] ?? null, v));
     (blob[k] as unknown) = v;
   }
+  if (args.restoreCustomTaxRateDefault) changes.push(...untouch(blob, ['customTaxRatePct']));
   return changes;
 }
 
@@ -739,6 +762,12 @@ export function updateEmployerCost(blob: ExportPayload, args: EmployerCostFields
   };
   if (slice('employerCostConfig', curCost, cost)) blob.employerCostConfig = cost;
   if (slice('billingConfig', curBilling, billing)) blob.billingConfig = billing;
+  if (restoreDefaults) {
+    changes.push(...untouch(blob, [
+      ...Object.keys(DEFAULT_EMPLOYER_COST_CONFIG).map((k) => `employerCostConfig.${k}`),
+      ...Object.keys(DEFAULT_BILLING_CONFIG).map((k) => `billingConfig.${k}`),
+    ]));
+  }
   if (override !== curOverride) {
     changes.push(diff('employerSalaryOverride', curOverride, override));
     blob.employerSalaryOverride = override;
@@ -1295,7 +1324,7 @@ export function setSavingsMonthOverride(
       } else if (p.targetKind === 'bufferAccount') {
         assets.bufferAccount = p.newBalance;
       } else if (p.targetKind === 'portfolio') {
-        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio) };
+        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio), ...depositsAfterTransfer(assets, p.newBalance, sanitizeHoldings(blob.holdings)) };
       } else if (p.targetKind === 'bsu') {
         const deposited = bsuDepositedAfterPosting(assets.bsuTotalDeposited, assets.bsu, p.newBalance);
         assets = { ...assets, bsu: p.newBalance, ...(deposited !== undefined ? { bsuTotalDeposited: deposited } : {}) };
@@ -1496,13 +1525,21 @@ export type AssetKey = (typeof ASSET_KEYS)[number];
 /**
  * Update numeric asset fields as the app's own updateAsset does: houseValue is
  * mirrored into the `transition` slice, and houseDebt (the one stored mortgage
- * balance) stamps the month on the `homeowner` slice.
+ * balance) stamps the month on the `homeowner` slice. restoreTaxRateDefaults is
+ * the card's button (FinanceContext.restoreAssetTaxDefaults).
  */
 export function updateAsset(
   blob: ExportPayload,
-  fields: Partial<Record<AssetKey, number>>,
+  { restoreTaxRateDefaults, ...given }: Partial<Record<AssetKey, number>> & { restoreTaxRateDefaults?: boolean },
   monthKey = osloMonthKey(),
 ): FieldChange[] {
+  let fields = given;
+  if (restoreTaxRateDefaults) {
+    const both = (['taxRate', 'cryptoTaxRate'] as const).filter((k) => given[k] !== undefined);
+    if (both.length > 0) throw new Error(`restoreTaxRateDefaults sets both tax rates to the default; do not also give ${both.join(', ')}`);
+    const { stockTaxRate, cryptoTaxRate } = DEFAULT_TAX_RATES;
+    fields = { ...given, ...(blob.assets.taxRate !== stockTaxRate ? { taxRate: stockTaxRate } : {}), ...(blob.assets.cryptoTaxRate !== cryptoTaxRate ? { cryptoTaxRate } : {}) };
+  }
   const after = { ...blob.assets };
   const changes: FieldChange[] = [];
   for (const key of ASSET_KEYS) {
@@ -1511,7 +1548,8 @@ export function updateAsset(
     changes.push(diff(`assets.${key}`, blob.assets[key], v));
     after[key] = v;
   }
-  if (changes.length === 0) throw new Error('no asset fields provided');
+  if (restoreTaxRateDefaults) changes.push(...untouch(blob, ['assets.taxRate', 'assets.cryptoTaxRate']));
+  else if (changes.length === 0) throw new Error('no asset fields provided');
   blob.assets = after;
   const { houseDebt, houseValue } = fields;
   if (houseDebt !== undefined && blob.homeowner) {
@@ -1523,6 +1561,36 @@ export function updateAsset(
     blob.transition = { ...blob.transition, currentHouseValue: houseValue };
   }
   return changes;
+}
+
+/**
+ * The portfolio's account type and deposits left, typed in by the user
+ * (FinanceContext.setPortfolioAccount). An absent field stays; null clears it,
+ * and clearing the type clears the deposits too, as the app's dialog does. Given
+ * deposits are dated `today`, so a later import can tell that it is newer.
+ * The report is the account as the app reads it after the write, where a
+ * holdings import wins over these fields.
+ */
+export function setPortfolioAccount(
+  blob: ExportPayload, args: { type?: PortfolioAccountType | null; deposits?: number | null }, today: string,
+): { changes: FieldChange[]; report: { portfolioAccount: ReturnType<typeof portfolioAccount> } } {
+  if (args.type === undefined && args.deposits === undefined) throw new Error('give type or deposits');
+  const { portfolioAccountType: oldType, portfolioDeposits: oldDeposits, portfolioDepositsAsOf: oldAsOf, ...rest } = blob.assets;
+  const holdings = sanitizeHoldings(blob.holdings);
+  // An import that knows the aksjesparekonto needs no type: only its deposits can be missing.
+  const read = portfolioAccount(blob.assets, holdings);
+  const importedAsk = read.typeSource === 'import' && read.type !== 'ordinary';
+  const type = (args.type === undefined ? oldType : args.type) ?? undefined;
+  if (args.deposits != null && type !== 'aksjesparekonto' && !(importedAsk && type === undefined)) {
+    throw new Error('deposits are only for an aksjesparekonto: give type "aksjesparekonto" with them');
+  }
+  const fields = portfolioAccountFields(type, (args.deposits === undefined && args.type !== null ? oldDeposits : args.deposits) ?? undefined, args.deposits == null ? oldAsOf : today);
+  const changes: FieldChange[] = [];
+  if (oldType !== fields.portfolioAccountType) changes.push(diff('assets.portfolioAccountType', oldType ?? null, fields.portfolioAccountType ?? null));
+  if (oldDeposits !== fields.portfolioDeposits) changes.push(diff('assets.portfolioDeposits', oldDeposits ?? null, fields.portfolioDeposits ?? null));
+  if (oldAsOf !== fields.portfolioDepositsAsOf) changes.push(diff('assets.portfolioDepositsAsOf', oldAsOf ?? null, fields.portfolioDepositsAsOf ?? null));
+  if (changes.length > 0) blob.assets = { ...rest, ...fields };
+  return { changes, report: { portfolioAccount: portfolioAccount(blob.assets, holdings) } };
 }
 
 /**
@@ -2612,7 +2680,8 @@ export type PensionFields = Partial<Record<PensionNumberKey, number>> & {
  * (and, for OTP, the bonus baseline) as the page's toggle does, and is refused
  * when the page disables the toggle (nothing to post). Order: plain fields
  * (rates included, so a rebase in the same call uses the new rates), then the
- * OTP base, then the auto-posts. Touches only `pension`. The tool also refuses
+ * OTP base, then the auto-posts. Touches only `pension`
+ * (and, on a restore, the paths it takes out of `touched`). The tool also refuses
  * the posting fields while a posting is due (assertPensionPostingsSettled).
  */
 export function updatePension(blob: ExportPayload, args: PensionFields, monthKey = osloMonthKey()): FieldChange[] {
@@ -2702,6 +2771,7 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
     else out[k] = p[k];
   }
   if (changes.length > 0) blob.pension = out as unknown as Pension;
+  if (args.restoreAssumptionDefaults) changes.push(...untouch(blob, PENSION_ASSUMPTION_KEYS.map((k) => `pension.${k}`)));
   return changes;
 }
 

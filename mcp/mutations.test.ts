@@ -76,6 +76,7 @@ import {
   updateTransition,
   setCapacityOverrides,
   setBsuUsed,
+  setPortfolioAccount,
   setHistoryMonth,
   deleteHistoryMonth,
   clearHistory,
@@ -87,7 +88,7 @@ import {
 } from './mutations';
 import { DEFAULT_NOK_TO_USD as APP_DEFAULT_NOK_TO_USD } from '../src/context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG, type SolveFor } from '../src/lib/employerCost';
-import { DEFAULT_PENSION, DEFAULT_TRANSITION, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
+import { DEFAULT_PENSION, DEFAULT_TRANSITION, DEFAULT_SAVINGS_TARGET_PCT, DEFAULT_TAX_RATES } from '../src/lib/appDefaults';
 import { buildManualSnapshot, snapshotBalances } from '../src/lib/snapshots';
 import { changeOtpScheme, switchAutoPostOn } from '../src/lib/pensionAccrual';
 import { otpSchemeFor } from '../src/lib/pension';
@@ -408,6 +409,14 @@ const cases: {
     assertChange: (b) => {
       expect(b.assets.bsuTotalDeposited).toBe(25000);
       expect(b.assets.bsu).toBe(30000); // balance untouched
+    },
+  },
+  {
+    name: 'edit_assets action set_portfolio_account',
+    touched: ['assets'],
+    mutate: (b) => setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 320000 }, '2026-06-15').changes,
+    assertChange: (b) => {
+      expect(b.assets).toEqual({ ...fullFixture().assets, portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 320000, portfolioDepositsAsOf: '2026-06-15' });
     },
   },
   {
@@ -2708,6 +2717,68 @@ describe('goals mirror the goal dialog', () => {
   });
 });
 
+describe('the portfolio account typed in by hand', () => {
+  const DAY = '2026-06-15';
+  const fresh = () => structuredClone(fullFixture());
+  const imported = (type: string, netDeposits?: number) => {
+    const b = fresh();
+    b.assets.portfolio = 400000; // as the import wrote it
+    b.holdings = {
+      provider: 'nordnet', importedAt: '2026-06-01', history: [],
+      accounts: [{ id: '1', type, target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 400000, cost: 300000 }], ...(netDeposits === undefined ? {} : { netDeposits, netDepositsAt: '2026-06-01' }) }],
+    };
+    return b;
+  };
+
+  it('the report gives the room and says the values are typed in', () => {
+    const { report } = setPortfolioAccount(fresh(), { type: 'aksjesparekonto', deposits: 320000 }, DAY);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'manual', depositsSource: 'manual', deposits: 320000, taxFreeRoom: 320000 });
+  });
+
+  it('an import that knows the deposits wins, and the report says so', () => {
+    const { changes, report } = setPortfolioAccount(imported('Aksjesparekonto', 250000), { type: 'aksjesparekonto', deposits: 320000 }, DAY);
+    expect(changes).toHaveLength(3);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'import', depositsSource: 'import', deposits: 250000, depositsAsOf: '2026-06-01', taxFreeRoom: 250000 });
+  });
+
+  it('deposits alone are enough when the import knows the aksjesparekonto', () => {
+    const { report } = setPortfolioAccount(imported('Aksjesparekonto'), { deposits: 320000 }, DAY);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'import', depositsSource: 'manual', taxFreeRoom: 320000 });
+  });
+
+  it('one field alone keeps the other; "ordinary" and null clear the deposits; the same values change nothing', () => {
+    const b = fresh();
+    setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 100 }, DAY);
+    expect(setPortfolioAccount(b, { type: 'aksjesparekonto' }, DAY).changes).toEqual([]);
+    setPortfolioAccount(b, { deposits: 200 }, DAY);
+    expect(b.assets).toMatchObject({ portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 200 });
+    setPortfolioAccount(b, { deposits: null }, DAY);
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    setPortfolioAccount(b, { deposits: 200 }, DAY);
+    setPortfolioAccount(b, { type: 'ordinary' }, DAY);
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    setPortfolioAccount(b, { type: null }, DAY);
+    expect(b.assets).toEqual(fullFixture().assets);
+  });
+
+  it('the deposits are dated the day they are given; the type alone keeps the date', () => {
+    const b = fresh();
+    setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 100 }, DAY);
+    expect(setPortfolioAccount(b, { type: 'aksjesparekonto' }, '2026-07-01').changes).toEqual([]);
+    expect(b.assets.portfolioDepositsAsOf).toBe(DAY);
+    setPortfolioAccount(b, { deposits: 100 }, '2026-07-01');
+    expect(b.assets.portfolioDepositsAsOf).toBe('2026-07-01');
+    setPortfolioAccount(b, { deposits: null }, '2026-07-02');
+    expect('portfolioDepositsAsOf' in b.assets).toBe(false);
+  });
+
+  it('refuses deposits without an aksjesparekonto, and an empty call', () => {
+    expect(() => setPortfolioAccount(fresh(), { deposits: 1 }, DAY)).toThrow(/only for an aksjesparekonto/);
+    expect(() => setPortfolioAccount(fresh(), { type: 'ordinary', deposits: 1 }, DAY)).toThrow(/only for an aksjesparekonto/);
+    expect(() => setPortfolioAccount(fresh(), {}, DAY)).toThrow(/give type or deposits/);
+  });
+});
+
 describe('housing writes mirror the Bolig and asset pages', () => {
   const fresh = () => structuredClone(fullFixture());
 
@@ -2947,5 +3018,43 @@ describe('edit_debts debt and an unknown payment', () => {
     const b = flagged();
     upsertDebt(b, { id: 'd1', create: false, balance: 150000 });
     expect(b.debts!.find((d) => d.id === 'd1')?.minPaymentUnknown).toBe(true);
+  });
+});
+
+describe('restore defaults takes the "set by you" mark away, as the pages do', () => {
+  const marked = (paths: string[]) => {
+    const b = structuredClone(fullFixture());
+    b.touched = Object.fromEntries(['assets.crypto', ...paths].map((p) => [p, '2026-05']));
+    return b;
+  };
+  const LEFT = { 'assets.crypto': '2026-05' };
+
+  it('the portfolio tax rates', () => {
+    const b = marked(['assets.taxRate', 'assets.cryptoTaxRate']);
+    b.assets = { ...b.assets, taxRate: 10, cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate };
+    const changes = updateAsset(b, { restoreTaxRateDefaults: true });
+    expect(b.assets).toMatchObject({ taxRate: DEFAULT_TAX_RATES.stockTaxRate, cryptoTaxRate: DEFAULT_TAX_RATES.cryptoTaxRate });
+    expect(b.touched).toEqual(LEFT);
+    expect(changes.map((c) => c.field)).toEqual(['assets.taxRate', 'touched.assets.taxRate', 'touched.assets.cryptoTaxRate']);
+    expect(() => updateAsset(b, { restoreTaxRateDefaults: true, taxRate: 5 })).toThrow(/do not also give taxRate/);
+  });
+
+  it('the flat tax rate, the assumptions, the pension and the employer cost', () => {
+    const flat = marked(['customTaxRatePct']);
+    updateSettings(flat, { region: 'generic', customTaxRatePct: 12 });
+    updateSettings(flat, { restoreCustomTaxRateDefault: true });
+    expect(flat).toMatchObject({ customTaxRatePct: DEFAULT_TAX_RATES.customTaxRatePct, touched: LEFT });
+    expect(() => updateSettings(flat, { restoreCustomTaxRateDefault: true, customTaxRatePct: 5 })).toThrow(/do not also give/);
+    expect(() => updateSettings(fullFixture(), { region: 'no', restoreCustomTaxRateDefault: true })).toThrow(/region "generic"/);
+
+    const growth = marked(['growthReturnRate', 'savingsTargetPercent']);
+    updateAssumptions(growth, { restoreDefaults: true });
+    expect(growth.touched).toEqual(LEFT);
+    const pension = marked(['pension.otpGrowthRate']);
+    updatePension(pension, { restoreAssumptionDefaults: true });
+    expect(pension.touched).toEqual(LEFT);
+    const cost = marked(['employerCostConfig.payrollTaxPct', 'billingConfig.utilizationPct']);
+    updateEmployerCost(cost, { restoreDefaults: true }, SOLVED);
+    expect(cost.touched).toEqual(LEFT);
   });
 });

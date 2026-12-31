@@ -1,0 +1,15 @@
+{
+  "id": "edit_budget-dismiss-suggestion-unknown",
+  "tool": "edit_budget",
+  "args": {
+    "action": "dismiss_suggestion",
+    "suggestion": {
+      "kind": "recurring",
+      "id": "nope"
+    }
+  },
+  "isError": true,
+  "result": "Error: no recurring suggestion \"nope\" (shown now: none)",
+  "saved": {},
+  "savedOutside": {}
+}

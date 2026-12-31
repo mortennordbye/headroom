@@ -21,6 +21,7 @@ import { syncCardBalances } from '../src/lib/cardBills';
 import { excludedTransferIds } from '../src/lib/transferRules';
 import { bufferBuilderIdsToRemove } from '../src/lib/bufferBuilder';
 import { pendingGainReview } from '../src/lib/gainReview';
+import { sanitizeHoldings } from '../src/lib/holdings/model';
 import { stableStringify } from '../src/lib/stableStringify';
 import { translations } from '../src/i18n/translations';
 import { budgetIncomes, mortgageOwed, netMonthlyFor } from './derive';
@@ -137,7 +138,7 @@ function summarize(postings: ResolvedPosting[], state: AutomationState): Posting
 
 /** Write the postings and their stamps to the blob, as applyPostingBalances + stampPosted do. */
 function applyPostings(blob: ExportPayload, postings: ResolvedPosting[], ids: Set<string>, month: string): void {
-  blob.assets = postToAssets(blob.assets, postings, month);
+  blob.assets = postToAssets(blob.assets, postings, month, sanitizeHoldings(blob.holdings));
   if (postsMortgage(postings) && blob.homeowner) blob.homeowner = { ...blob.homeowner, currentMortgageBalanceAsOf: month };
   if (blob.pension) blob.pension = postToPension(blob.pension, postings);
   const debts = blob.debts ?? [];

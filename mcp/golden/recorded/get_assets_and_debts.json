@@ -162,6 +162,102 @@
       "tax": 0,
       "effectiveRatePct": 0
     },
+    "balanceCheck": [
+      {
+        "path": "assets.portfolio",
+        "name": "portfolio",
+        "value": 500000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": true,
+        "suggestedValue": 517200
+      },
+      {
+        "path": "assets.crypto",
+        "name": "crypto",
+        "value": 50000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": true,
+        "suggestedValue": null
+      },
+      {
+        "path": "assets.bsu",
+        "name": "bsu",
+        "value": 30000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": true,
+        "suggestedValue": 30100
+      },
+      {
+        "path": "assets.savingsAccounts.s1.balance",
+        "name": "Rainy day",
+        "value": 80000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": true,
+        "suggestedValue": 80400
+      },
+      {
+        "path": "assets.bufferAccount",
+        "name": "bufferAccount",
+        "value": 120000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": true,
+        "suggestedValue": 120600
+      },
+      {
+        "path": "assets.houseValue",
+        "name": "houseValue",
+        "value": 4000000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": false
+      },
+      {
+        "path": "assets.houseDebt",
+        "name": "houseDebt",
+        "value": 2500000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": true,
+        "suggestedValue": null
+      },
+      {
+        "path": "pension.otpBalance",
+        "name": "otpBalance",
+        "value": 250000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": false
+      },
+      {
+        "path": "pension.ipsBalance",
+        "name": "ipsBalance",
+        "value": 40000,
+        "lastSet": "2026-06",
+        "monthsOld": 6,
+        "stale": false
+      },
+      {
+        "path": "debts.d1.balance",
+        "name": "Student loan",
+        "value": 200000,
+        "lastSet": "2026-12",
+        "monthsOld": 0,
+        "stale": false
+      },
+      {
+        "path": "debts.d2.balance",
+        "name": "Credit card",
+        "value": 40000,
+        "lastSet": "2026-12",
+        "monthsOld": 0,
+        "stale": false
+      }
+    ],
     "recentSnapshots": [
       {
         "month": "2026-06",
@@ -206,6 +302,18 @@
         "snapshot": null
       }
     ],
+    "portfolioAccount": {
+      "deposits": null,
+      "depositsSource": null,
+      "depositsAsOf": null,
+      "taxFreeRoom": null,
+      "taxFreeRoomIsMax": false,
+      "roomUnknown": null,
+      "changedSinceImport": false,
+      "type": null,
+      "typeSource": null,
+      "importDecides": false
+    },
     "holdings": null
   },
   "saved": {},

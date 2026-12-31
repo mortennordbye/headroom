@@ -1,9 +1,11 @@
 // Pure builders for the last UI edits the MCP mirrors: residences, second-home
 // scenarios, the borrowing-check inputs, transaction templates, the transaction
-// log's bulk actions and removing an old bank account's rows. Same contract as
+// log's bulk actions, removing an old bank account's rows, the budget
+// suggestions, the balance check and the reminders. Same contract as
 // mcp/mutations.ts: the blob is a clone the builder may change in place, and the
 // result is the before/after diff. Every builder touches one top-level key,
-// except the two that delete transactions: like deleteTransaction they also
+// except confirmBalances (`touched` and the mortgage's balance month) and the
+// two that delete transactions: like deleteTransaction they also
 // record bank-imported rows in `deletedBankIds` and `deletedBankTombstones`,
 // and removeAccountData also drops the account's name from `accountLabels`, as
 // FinanceContext.removeAccountData does. completeMove touches every slice that
@@ -24,6 +26,15 @@ import { planMove, savingsAdjustment, type MoveError, type MoveInput } from '../
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
 import { netWorth } from './derive';
+import { recategorizeAuto, type RecategorizeChange } from '../src/lib/categorize';
+import type { BalanceAge } from '../src/lib/balanceStaleness';
+import { touchPaths } from '../src/lib/provenance';
+import { reminderInputs } from '../src/lib/reminderPush';
+import {
+  ALLOWED_WHEN, DEFAULT_SETTINGS, N_RANGE, WHEN_DEFAULT_N, reminderStatus, wallDay,
+  type ReminderId, type ReminderSetting, type RemindersState, type Wall,
+} from '../src/lib/reminders';
+import { isValidYearMonthDay } from '../src/lib/validators';
 import { diff, type FieldChange } from './util';
 import { removeById, rowChanges, setOpt } from './mutations';
 
@@ -406,6 +417,32 @@ export function setTransactionsCategory(blob: ExportPayload, args: { ids: string
   return changes;
 }
 
+/** Rows the recategorize report lists. */
+const RECATEGORIZE_SAMPLE = 20;
+
+/**
+ * «Kategoriser automatiske på nytt» on the rules card: run the rules again over
+ * the rows with an automatic category. Unlike the ingest work of monthly_work
+ * action run, a confident automatic label is replaced too, so a label a deleted
+ * rule gave goes away. A manual choice never changes. The report counts the rows
+ * and lists the first ones: a new rule can change thousands.
+ */
+export function recategorizeTransactions(blob: ExportPayload): { changes: FieldChange[]; report: { recategorized: number; shown: number; rows: RecategorizeChange[] } } {
+  const found = recategorizeAuto(blob.dailyTransactions ?? [], blob.categoryRules ?? []).changes;
+  const rows = found.slice(0, RECATEGORIZE_SAMPLE);
+  const report = { recategorized: found.length, shown: rows.length, rows };
+  if (found.length === 0) return { changes: [], report };
+  const to = new Map(found.map((c) => [c.id, c.to]));
+  const changes: FieldChange[] = [];
+  blob.dailyTransactions = blob.dailyTransactions.map((tx) => {
+    const category = to.get(tx.id);
+    if (!category) return tx;
+    changes.push(diff(`dailyTransactions[${tx.id}].category`, tx.category ?? null, category));
+    return { ...tx, category };
+  });
+  return { changes, report };
+}
+
 /**
  * Record removed bank-imported rows in `deletedBankIds` and
  * `deletedBankTombstones`, as the app's tracked setter does, so a sync cannot
@@ -466,5 +503,106 @@ export function removeAccountData(blob: ExportPayload, args: { key: string; conn
     blob.accountLabels = rest;
     changes.push(diff(`accountLabels[${args.key}]`, name, null));
   }
+  return changes;
+}
+
+// ── «Vis tips igjen» (Settings page) ─────────────────────────────────────────
+
+/** Show the tips the user hid again, as FinanceContext.restoreDismissedTips does. Touches its three flags. */
+export function showTipsAgain(blob: ExportPayload): FieldChange[] {
+  const shown = { assumptionsNudgeDismissed: false, incomeReminderDismissedMonth: '', conservativeNudgeDismissedMonth: '' };
+  const changes = (Object.keys(shown) as (keyof typeof shown)[]).filter((k) => blob[k]).map((k) => diff(k, blob[k], shown[k]));
+  if (changes.length > 0) Object.assign(blob, shown);
+  return changes;
+}
+
+// ── Budget suggestions («Skjul» on the Budget page's two suggestion boxes) ─
+
+export const SUGGESTION_KINDS = ['recurring', 'link'] as const;
+
+/**
+ * Hide a suggestion for good, as FinanceContext.dismissRecurringSuggestion and
+ * dismissLinkSuggestion do. Only one that shows now can be hidden: `shown` is
+ * the ids get_budget view spending lists.
+ */
+export function dismissSuggestion(
+  blob: ExportPayload, args: { kind: typeof SUGGESTION_KINDS[number]; id: string }, shown: readonly string[],
+): FieldChange[] {
+  const key = args.kind === 'recurring' ? 'dismissedRecurringSuggestions' : 'dismissedLinkSuggestions';
+  const before = blob[key] ?? [];
+  if (before.includes(args.id)) return [];
+  if (!shown.includes(args.id)) throw new Error(`no ${args.kind} suggestion "${args.id}" (shown now: ${shown.join(', ') || 'none'})`);
+  blob[key] = [...before, args.id];
+  return [diff(key, before, blob[key])];
+}
+
+// ── Balance check (the dashboard's «Stemmer» button) ─────────────────────────
+
+/**
+ * Confirm that balances are still right, as BalanceCheckCard's «Stemmer» does:
+ * no value changes, each path is stamped with `month`, and a confirmed mortgage
+ * balance also gets the month as its date.
+ */
+export function confirmBalances(blob: ExportPayload, args: { paths: string[] }, ages: readonly BalanceAge[], month: string): FieldChange[] {
+  for (const path of args.paths) {
+    if (!ages.some((a) => a.path === path)) throw new Error(`no balance "${path}" to confirm (paths: ${ages.map((a) => a.path).join(', ') || 'none'})`);
+  }
+  const before = blob.touched ?? {};
+  const next = touchPaths(before, args.paths, month);
+  const changes: FieldChange[] = [];
+  for (const path of new Set(args.paths)) if (before[path] !== month) changes.push(diff(`touched.${path}`, before[path] ?? null, month));
+  if (next !== before) blob.touched = next;
+  if (args.paths.includes('assets.houseDebt') && blob.homeowner && blob.homeowner.currentMortgageBalanceAsOf !== month) {
+    changes.push(diff('homeowner.currentMortgageBalanceAsOf', blob.homeowner.currentMortgageBalanceAsOf ?? null, month));
+    blob.homeowner = { ...blob.homeowner, currentMortgageBalanceAsOf: month };
+  }
+  return changes;
+}
+
+// ── Reminders (Innstillinger › Påminnelser, and the bell's two buttons) ──────
+
+export interface ReminderFields extends Partial<ReminderSetting> {
+  id: ReminderId;
+  /** 'YYYY-MM-DD', after today; null shows it again. */
+  snoozedUntil?: string | null;
+  skip?: boolean;
+}
+
+/**
+ * Change one reminder, as RemindersCard, and the bell's «Senere» and «Ikke denne gangen»
+ * (snooze to a day, skip this period). A value outside what the page offers is
+ * refused, not clamped. A new `when` without `n` starts at that type's own `n`.
+ */
+export function setReminder(blob: ExportPayload, args: ReminderFields, now: Wall): FieldChange[] {
+  const { id, snoozedUntil, skip, ...given } = args;
+  const { state, sources } = reminderInputs(blob, now);
+  const before = state.items[id] ?? DEFAULT_SETTINGS[id];
+  const changed = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)) as Partial<ReminderSetting>;
+  if (Object.keys(changed).length === 0 && snoozedUntil === undefined && !skip) throw new Error('no reminder fields provided');
+  const after: ReminderSetting = { ...before, ...changed };
+  if (after.when !== before.when && given.n === undefined) after.n = WHEN_DEFAULT_N[after.when];
+  if (!ALLOWED_WHEN[id].includes(after.when)) throw new Error(`when for "${id}" is one of: ${ALLOWED_WHEN[id].join(', ')}`);
+  if (given.when === 'afterPayday' && !(sources.payday >= 1)) throw new Error('"afterPayday" needs a payday: set it with edit_income action set_payday first');
+  const [lo, hi] = N_RANGE[after.when];
+  if (!Number.isInteger(after.n) || after.n < lo || after.n > hi) throw new Error(`n for "${after.when}" is a whole number from ${lo} to ${hi}`);
+  const next: RemindersState = { items: { ...state.items }, snoozedUntil: { ...state.snoozedUntil }, skipped: { ...state.skipped } };
+  const changes: FieldChange[] = [];
+  for (const k of Object.keys(after) as (keyof ReminderSetting)[]) {
+    if (before[k] !== after[k]) changes.push(diff(`reminders.items.${id}.${k}`, before[k], after[k]));
+  }
+  if (changes.length > 0) next.items[id] = after;
+  if (snoozedUntil !== undefined && (snoozedUntil ?? undefined) !== state.snoozedUntil[id]) {
+    if (snoozedUntil !== null && (!isValidYearMonthDay(snoozedUntil) || snoozedUntil <= wallDay(now))) throw new Error('snoozedUntil must be a day after today (YYYY-MM-DD)');
+    changes.push(diff(`reminders.snoozedUntil.${id}`, state.snoozedUntil[id] ?? null, snoozedUntil));
+    if (snoozedUntil === null) delete next.snoozedUntil[id];
+    else next.snoozedUntil[id] = snoozedUntil;
+  }
+  if (skip) {
+    const status = reminderStatus(id, state, sources, now);
+    if (!status.due || !status.period) throw new Error(`the "${id}" reminder does not show now, so there is nothing to skip`);
+    changes.push(diff(`reminders.skipped.${id}`, state.skipped[id] ?? null, status.period));
+    next.skipped[id] = status.period;
+  }
+  if (changes.length > 0) blob.reminders = next;
   return changes;
 }

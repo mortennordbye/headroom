@@ -1,0 +1,16 @@
+{
+  "id": "edit_assets-confirm-balances-unknown",
+  "tool": "edit_assets",
+  "args": {
+    "action": "confirm_balances",
+    "balance_check": {
+      "paths": [
+        "assets.nope"
+      ]
+    }
+  },
+  "isError": true,
+  "result": "Error: no balance \"assets.nope\" to confirm (paths: assets.portfolio, assets.crypto, assets.bsu, assets.savingsAccounts.s1.balance, assets.bufferAccount, assets.houseValue, assets.houseDebt, pension.otpBalance, pension.ipsBalance, debts.d1.balance, debts.d2.balance)",
+  "saved": {},
+  "savedOutside": {}
+}

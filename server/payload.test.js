@@ -78,6 +78,15 @@ describe('isValidFinancePayload', () => {
     ]) expect(isValidFinancePayload(blob({ bufferEarmarks: bad }))).toBe(false);
   });
 
+  it('accepts the portfolio account as absent, a known type and an amount of 0 or more', () => {
+    for (const a of [{}, { portfolioAccountType: 'ordinary' }, { portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 0 }, { portfolioDeposits: 5, portfolioDepositsAsOf: '2026-05-03' }]) {
+      expect(isValidFinancePayload(blob(a))).toBe(true);
+    }
+    for (const a of [{ portfolioAccountType: 'x' }, { portfolioAccountType: null }, { portfolioDeposits: -1 }, { portfolioDeposits: '5' }, { portfolioDeposits: null }, { portfolioDepositsAsOf: '2026-05' }, { portfolioDepositsAsOf: 5 }, { portfolioDepositsAsOf: null }]) {
+      expect(isValidFinancePayload(blob(a)), JSON.stringify(a)).toBe(false);
+    }
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

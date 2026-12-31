@@ -57,7 +57,53 @@
         "extraMonthly": null
       },
       "compareOn": false
-    }
+    },
+    "reminders": [
+      {
+        "id": "payslip",
+        "on": true,
+        "when": "afterPayday",
+        "n": 1,
+        "time": "09:00",
+        "repeat": false,
+        "used": true,
+        "showsNow": true,
+        "snoozedUntil": null
+      },
+      {
+        "id": "skatteetaten",
+        "on": true,
+        "when": "monthDay",
+        "n": 10,
+        "time": "09:00",
+        "repeat": false,
+        "used": false,
+        "showsNow": false,
+        "snoozedUntil": null
+      },
+      {
+        "id": "holdings",
+        "on": true,
+        "when": "everyDays",
+        "n": 30,
+        "time": "09:00",
+        "repeat": false,
+        "used": false,
+        "showsNow": false,
+        "snoozedUntil": null
+      },
+      {
+        "id": "card",
+        "on": true,
+        "when": "beforeDue",
+        "n": 2,
+        "time": "09:00",
+        "repeat": false,
+        "used": false,
+        "showsNow": false,
+        "snoozedUntil": null
+      }
+    ]
   },
   "saved": {},
   "savedOutside": {}

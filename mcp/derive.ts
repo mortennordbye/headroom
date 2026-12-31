@@ -44,7 +44,10 @@ import { savingsRateStatus } from '../src/lib/savingsRate';
 import { cashflowSavingsForMonth } from '../src/lib/savingsMatch';
 import { spendByCategory, categoryMoM, budgetProgress, comparableThroughDay } from '../src/lib/categoryStats';
 import { topSpendInsight } from '../src/lib/insights';
-import { detectRecurring } from '../src/lib/recurring';
+import { budgetSuggestions } from '../src/lib/budgetSuggestions';
+import { balanceAges, growthSuggestion, trackedBalances, type BalanceAge } from '../src/lib/balanceStaleness';
+import { reminderInputs } from '../src/lib/reminderPush';
+import { DEFAULT_SETTINGS, reminderStatuses, type Wall } from '../src/lib/reminders';
 import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepayVsInvest';
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
@@ -72,7 +75,7 @@ import { taxCardYearMonths } from '../src/lib/taxCardYear';
 import { grossFromNetAnnual } from '../src/lib/grossFromNet';
 import { sanitizeTaxCard } from '../src/lib/forskuddstrekk';
 import { ameldingThrough, skatteetatenSalaryFields, taxSettlementFor } from './skatteetaten';
-import { osloDay } from './holdings';
+import { osloDay, osloWall } from './holdings';
 import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
@@ -80,6 +83,7 @@ import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
+import { portfolioAccount } from '../src/lib/holdings/askRoom';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
@@ -693,13 +697,18 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey(),
   const prior6 = lastNMonthKeys(monthAnchor(addMonthsKey(monthKey, -1)), 6);
   // A month in progress is compared with the same days of the months before it.
   const throughDay = comparableThroughDay(monthKey, today);
+  const suggestions = budgetSuggestions(blob.dailyTransactions ?? [], blob.fixedExpenses ?? [], monthKey, {
+    recurring: blob.dismissedRecurringSuggestions ?? [], links: blob.dismissedLinkSuggestions ?? [],
+  });
   return {
     monthKey,
     byCategory: spendByCategory(txs, monthKey),
     monthOverMonth: categoryMoM(txs, monthKey, addMonthsKey(monthKey, -1), throughDay),
     budgetProgress: budgetProgress(txs, monthKey, blob.categoryBudgets ?? {}),
     headline: topSpendInsight(txs, monthKey, prior6, throughDay),
-    recurringUntracked: detectRecurring(txs, blob.fixedExpenses ?? [], monthKey),
+    // The Budget page's two suggestion boxes, without the ones the user dismissed.
+    recurringUntracked: suggestions.recurring,
+    expenseLinkSuggestions: suggestions.links,
     // Outlays paid for the employer, from any month, not refunded yet. Not part
     // of the spending above; mark them with edit_transactions action mark_refunded.
     openOutlays: openOutlaysSummary(blob),
@@ -1662,7 +1671,7 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
  * where the blob has none). What the settings and employer-cost writes of
  * edit_settings and edit_company_model change.
  */
-export function settings(blob: ExportPayload) {
+export function settings(blob: ExportPayload, now: Wall = osloWall()) {
   return {
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
@@ -1684,7 +1693,47 @@ export function settings(blob: ExportPayload) {
       salaryOverride: blob.employerSalaryOverride ?? null,
     },
     forecastScenarios: { ...DEFAULT_FORECAST_ASSUMPTIONS, ...blob.forecastAssumptions },
+    reminders: reminders(blob, now),
   };
+}
+
+/** Each reminder as Settings › Reminders shows it (the stored choice), and whether the bell shows it now. */
+function reminders(blob: ExportPayload, now: Wall) {
+  const { state, sources } = reminderInputs(blob, now);
+  return reminderStatuses(state, sources, now).map((s) => {
+    const stored = state.items[s.id] ?? DEFAULT_SETTINGS[s.id];
+    return {
+      id: s.id,
+      ...stored,
+      // "After payday" without a payday runs on another schedule until one is set.
+      ...(s.setting.when !== stored.when ? { inForce: { when: s.setting.when, n: s.setting.n } } : {}),
+      used: s.used,
+      showsNow: s.due,
+      snoozedUntil: state.snoozedUntil[s.id] ?? null,
+    };
+  });
+}
+
+/** Every balance the user types in, with its age, as the dashboard's balance check reads it (useBalanceAges). */
+export function balanceAgesOf(blob: ExportPayload, monthKey = osloMonthKey()): BalanceAge[] {
+  const rates = settings(blob).assumptions;
+  return balanceAges(
+    trackedBalances(blob.assets, { ...DEFAULT_PENSION, ...blob.pension }, blob.debts ?? [], rates),
+    blob.balanceSnapshots ?? {}, blob.touched ?? {}, monthKey,
+  );
+}
+
+function balanceCheck(blob: ExportPayload, monthKey: string) {
+  return balanceAgesOf(blob, monthKey).map((b) => ({
+    path: b.path,
+    name: 'name' in b.ref ? b.ref.name : b.ref.key,
+    value: b.value,
+    lastSet: b.lastTouched,
+    monthsOld: b.monthsOld,
+    stale: b.stale,
+    // What it would be now at its expected return; a suggestion, never posted.
+    ...(b.stale ? { suggestedValue: growthSuggestion(b.value, b.growthPct, b.monthsOld) } : {}),
+  }));
 }
 
 /**
@@ -1742,8 +1791,11 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     wealthTax: (blob.region ?? 'no') === 'no'
       ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey)
       : null,
+    balanceCheck: balanceCheck(blob, monthKey),
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
     history: balanceHistory(blob),
+    // Account type, deposits left and the tax-free room of an aksjesparekonto (Norway only).
+    portfolioAccount: (blob.region ?? 'no') === 'no' ? portfolioAccount(blob.assets, sanitizeHoldings(blob.holdings)) : null,
     // Imported positions as of the import date (not live prices); null with no import.
     holdings: holdingsSummary(blob),
   };

@@ -1,0 +1,38 @@
+{
+  "id": "edit_budget-dismiss-suggestion",
+  "tool": "edit_budget",
+  "args": {
+    "action": "dismiss_suggestion",
+    "suggestion": {
+      "kind": "link",
+      "id": "f3"
+    }
+  },
+  "setup": {
+    "note": "an insurance payment this month, so the fixed expense f3 looks like the category insurance"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "dismissedLinkSuggestions",
+        "before": [],
+        "after": [
+          "f3"
+        ]
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "dismissedLinkSuggestions": {
+      "before": null,
+      "after": [
+        "f3"
+      ]
+    }
+  },
+  "savedOutside": {}
+}

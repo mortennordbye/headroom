@@ -76,6 +76,7 @@ const canonicalAssets: Assets = {
   coOwners: [{ id: 'coo-1', name: 'Medeier 1', ownershipPct: 50, debtSharePct: 40, since: '2024-03', until: '2026-01' }],
   bufferEarmarks: [{ id: 'em-1', label: 'Feriepengetrekk', amount: 25000, until: '2027-06' }, { id: 'em-2', label: 'Bilservice', amount: 6000 }],
   bsuTotalDeposited: 321,
+  portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 101, portfolioDepositsAsOf: '2026-05-03',
   bsuUsed: true,
 };
 const canonicalLoan: LoanData = {
@@ -349,6 +350,24 @@ describe('payloadRegistry — BSU used', () => {
     for (const v of [undefined, false, 'true', 1, null]) {
       expect('bsuUsed' in withUsed(v), String(v)).toBe(false);
     }
+  });
+});
+
+describe('payloadRegistry — portfolio account', () => {
+  const read = (type: unknown, deposits: unknown, asOf?: unknown) => {
+    const { portfolioAccountType: _t, portfolioDeposits: _d, portfolioDepositsAsOf: _o, ...rest } = canonicalAssets;
+    const a = roundTrip({ ...fullPayload(), assets: { ...rest, portfolioAccountType: type, portfolioDeposits: deposits, portfolioDepositsAsOf: asOf } as Assets }, true).assets as Assets;
+    return { ...('portfolioAccountType' in a ? { type: a.portfolioAccountType } : {}), ...('portfolioDeposits' in a ? { deposits: a.portfolioDeposits } : {}), ...('portfolioDepositsAsOf' in a ? { asOf: a.portfolioDepositsAsOf } : {}) };
+  };
+
+  it('keeps valid values and drops the rest, so not entered stays absent', () => {
+    expect(read('aksjesparekonto', 0)).toEqual({ type: 'aksjesparekonto', deposits: 0 });
+    expect(read('ordinary', undefined)).toEqual({ type: 'ordinary' });
+    expect(read(undefined, undefined)).toEqual({});
+    for (const bad of [-1, NaN, 'abc', null, {}]) expect(read('other', bad), JSON.stringify(bad)).toEqual({});
+    expect(read('aksjesparekonto', 5, '2026-05-03')).toEqual({ type: 'aksjesparekonto', deposits: 5, asOf: '2026-05-03' });
+    for (const bad of ['2026-02-31', '2026-05', 5, null]) expect(read('aksjesparekonto', 5, bad), String(bad)).toEqual({ type: 'aksjesparekonto', deposits: 5 });
+    expect(read('aksjesparekonto', undefined, '2026-05-03')).toEqual({ type: 'aksjesparekonto' });
   });
 });
 

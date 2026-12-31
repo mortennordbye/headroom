@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { EMPTY_HOLDINGS } from './holdings/model';
 import fc from 'fast-check';
 import type { Assets, Debt, FixedExpense } from '../context/FinanceContext';
 import {
@@ -54,7 +55,7 @@ const inputs = (s: Slices, month = NOW) => ({
 
 const write = (s: Slices, postings: Parameters<typeof postToDebts>[1], ids: string[], month: string): Slices => ({
   ...s,
-  assets: postToAssets(s.assets, postings, month),
+  assets: postToAssets(s.assets, postings, month, EMPTY_HOLDINGS),
   debts: postToDebts(s.debts, postings),
   fixedExpenses: stampFixedExpenses(s.fixedExpenses, new Set(ids), month, postings),
 });
