@@ -350,7 +350,7 @@ describe('the superRefine on the top object', () => {
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 30_000); // one tool call per field and probe value: grows with every new field
 
   it('delete_record kind transaction: one id, or ids with confirm above 20', async () => {
     blob = startData();
