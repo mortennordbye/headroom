@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import type { CompanyContext, CompanyModel, CompanyResult } from '../lib/companyCost';
 import { costParts, RECIPIENTS, type CompanyFlow, type FlowPart, type RevenueEquation } from '../lib/companyFlow';
+import { HIRE_COST_ID } from '../lib/companyHire';
 import { corporateTaxPct } from '../lib/norwegianCalendar';
 import { useBlockNav, fill } from './companyBlockNav';
 import { BlockChip } from './CompanyBlocks';
@@ -122,7 +123,7 @@ export function CostsAndLeft({ model, ctx, r, flow, eq }: { model: CompanyModel;
   const sub = (p: FlowPart): string => {
     if (p.kind === 'line') {
       const l = r.lines.find((x) => `line-${x.id}` === p.key);
-      if (!l) return '';
+      if (!l || l.id === HIRE_COST_ID) return '';
       return l.per === 'head' ? c.lineHead.replace('{amount}', f.kr(l.amount)).replace('{heads}', f.short(r.heads))
         : l.per === 'pctOfSalary' ? c.linePct.replace('{amount}', f.nf(l.amount, 1))
           : c.lineCompany;

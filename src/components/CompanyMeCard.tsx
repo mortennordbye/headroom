@@ -173,7 +173,7 @@ export function CompanyMeCard({
   return (
     <Card padding="lg" id={COMPANY_TOP_ANCHOR} className="scroll-mt-28">
       <SectionLabel className="mb-5">{c.indexTop}</SectionLabel>
-      <CompanyScenarioStrip model={model} />
+      <CompanyScenarioStrip model={model} year={ctx.year} />
       {/* Two headline numbers, with their ranges when the setup has guesses. */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="min-w-0">

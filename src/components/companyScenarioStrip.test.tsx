@@ -13,7 +13,7 @@ vi.mock('../context/FinanceContext', () => ({
 const { CompanyScenarioStrip } = await import('./CompanyScenarioStrip');
 const { default: ChartTooltip } = await import('./ChartTooltip');
 const text = (html: string) => html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-const strip = (m: CompanyModel) => text(renderToStaticMarkup(<CompanyScenarioStrip model={m} />));
+const strip = (m: CompanyModel) => text(renderToStaticMarkup(<CompanyScenarioStrip model={m} year={2027} />));
 const base: CompanyModel = { ...DEFAULT_COMPANY_MODEL, levers: { ...NEUTRAL_LEVERS } };
 const lost = (months: number, fromMonth: number): CompanyModel => ({ ...base, clientLoss: { active: true, sharePct: 20, months, fromMonth } });
 
@@ -35,6 +35,17 @@ describe('CompanyScenarioStrip', () => {
     expect(strip({ ...lost(4, 3), levers: { ...NEUTRAL_LEVERS, ratePct: 5 } })).toContain('mars til juni · og egne spaker)');
     lang = 'en';
     expect(strip(lost(4, 3))).toContain('Lose the largest client| (20% of the hours, March to June)');
+  });
+
+  it('names a new hire, alone or beside the scenario, and only in its own year', () => {
+    lang = 'nb';
+    const hire = { active: true, year: 2027, groupId: 'kons', count: 2, fromMonth: 4, rampMonths: 3, onceEach: 100_000 };
+    expect(strip({ ...base, hire })).toContain('Scenario på: |Ny ansettelse| (2 i Konsulenter, fra april)|');
+    expect(strip({ ...lost(4, 3), hire: { ...hire, count: 1.5 } })).toContain('Mister største kunde| (20 % av timene, mars til juni) og |Ny ansettelse| (1,5 i Konsulenter, fra april)|');
+    expect(strip({ ...base, hire: { ...hire, active: false } })).toBe('');
+    expect(strip({ ...base, hire: { ...hire, year: 2026 } })).toBe('');
+    lang = 'en';
+    expect(strip({ ...base, hire })).toContain('New hire| (2 in Konsulenter, from April)');
   });
 
   it('links with the number the block has on the page', () => {

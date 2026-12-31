@@ -3,6 +3,7 @@ import { useFinance } from '../context/FinanceContext';
 import { onCommission, type CompanyModel, type CompanyResult } from '../lib/companyCost';
 import { cashDueDates, cashFieldsOf, openingOfOtherYear, type CashMonth, type CompanyCashYear } from '../lib/companyCash';
 import { CASH_DEFAULTS, clampCashField, type CompanyCashFields } from '../lib/companyCashFields';
+import { hireInUse } from '../lib/companyHire';
 import { Gives, GivesNum } from './CompanyBlocks';
 import { CashBalanceChart } from './CompanyModelCharts';
 import { MonthField } from './CompanyMonthField';
@@ -23,7 +24,7 @@ export function CompanyCash({ model, setModel, cash, baseline, year, result }: {
   model: CompanyModel;
   setModel: Dispatch<SetStateAction<CompanyModel>>;
   cash: CompanyCashYear;
-  /** The same year without the levers and the client loss; null when there are none. */
+  /** The same year without the levers, the client loss and the new hire; null when there are none. */
   baseline: CompanyCashYear | null;
   year: number;
   result: CompanyResult;
@@ -100,7 +101,7 @@ export function CompanyCash({ model, setModel, cash, baseline, year, result }: {
   return (
     <div data-testid="company-cash">
       <p className="mb-4 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.intro}</p>
-      <CompanyScenarioStrip model={model} />
+      <CompanyScenarioStrip model={model} year={year} />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <NumberRow label={c.opening.replace('{year}', String(year))} suffix="kr" value={opening} placeholder="0" onCommit={setOpening} onBlank={clearOpening} />
         <div>
@@ -218,7 +219,7 @@ export function CompanyCash({ model, setModel, cash, baseline, year, result }: {
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.simplified}</p>
+        <p className="mt-3 text-[11.5px]" style={{ color: 'var(--text-3)' }}>{c.simplified}{hireInUse(model.hire, model.groups, year) && ` ${t.companyModel.hire.cashNote}`}</p>
       </div>
     </div>
   );

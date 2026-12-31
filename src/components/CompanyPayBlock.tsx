@@ -7,7 +7,7 @@ import { salaryAxis } from '../lib/salaryAxis';
 import { AddButton, FlexBar, IconButton, TextRow } from './companyPieces';
 import { useCompanyFormat } from './companyFormat';
 import { BlockChip } from './CompanyBlocks';
-import { LossNotHere } from './CompanyScenarioStrip';
+import { WhatIfNotHere } from './CompanyScenarioStrip';
 import { NumberRow } from './ui/NumberRow';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { SectionLabel } from './ui/SectionLabel';
@@ -26,7 +26,7 @@ const PRINT_CLASS = 'print-company-pay';
  * timesheet numbers and public market figures; the model's estimates (fair
  * salary, ceiling) are for preparing and stay out of it.
  */
-export function CompanyPayBlock({ model, setModel, p, y, market }: {
+export function CompanyPayBlock({ model, setModel, p, y, market, year }: {
   model: CompanyModel;
   setModel: Dispatch<SetStateAction<CompanyModel>>;
   /** payComparison, from the panel. */
@@ -34,6 +34,8 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
   /** youEconomics today, from the panel. */
   y: YouEconomics;
   market: { median: number | null; band: { low: number; high: number } | null };
+  /** The model year. */
+  year: number;
 }) {
   const { t } = useFinance();
   const c = t.companyModel;
@@ -80,7 +82,7 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
       </div>
 
       {/* Not in the view you show to others. */}
-      {!share && model.clientLoss?.active && <LossNotHere />}
+      {!share && <WhatIfNotHere model={model} year={year} />}
       {!share && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5" data-testid="pay-inputs">
           <div data-guide-field="target">

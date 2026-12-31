@@ -34,12 +34,14 @@ import { CompanyOwners } from './CompanyOwners';
 import { CompanyGuessGuide } from './CompanyGuessGuide';
 import { CompanyPayBlock } from './CompanyPayBlock';
 import { useCompanyFormat } from './companyFormat';
-import { LossNotHere } from './CompanyScenarioStrip';
+import { CompanyScenarioStrip, WhatIfNotHere } from './CompanyScenarioStrip';
 import { CompanyScenarios } from './CompanyScenarios';
+import { CompanyHirePart } from './CompanyHirePart';
 import { leversMoved } from './companyScenarioText';
 import { CompanyCash } from './CompanyCash';
 import { companyCash } from '../lib/companyCash';
 import { activeScenario } from '../lib/companyScenarios';
+import { hireInUse, HIRE_COST_ID, HIRE_GROUP_ID } from '../lib/companyHire';
 import { intlLocale } from '../i18n/locale';
 
 const LEVERS: Array<{ key: keyof CompanyLevers; unit: string }> = [
@@ -120,6 +122,11 @@ export function CompanyModelPanel({
   const moved = leversMoved(model.levers);
   const scenario = activeScenario(model);
   const lossOn = model.clientLoss?.active === true;
+  const hireOn = hireInUse(model.hire, model.groups, ctx.year) !== null;
+  // What is on in "Hva om", for the folded block; empty at the baseline.
+  const whatIfNames = [
+    scenario && scenario !== 'baseline' ? c.scenarios.names[scenario] : moved ? c.whatIfLeversMoved : '', hireOn ? c.hire.name : '',
+  ].filter(Boolean).join(c.hire.and);
 
   const delta = (diff: number, fmt: (v: number) => string, goodUp = true) => {
     if (Math.abs(diff) < 0.005) return <span style={{ color: 'var(--text-3)' }}>{c.sameAsBaseline}</span>;
@@ -205,7 +212,7 @@ export function CompanyModelPanel({
       {region === 'no' && <CompanyAccountsCard model={model} setModel={setModel} ctx={ctx} onAskResale={() => setAskResale((n) => n + 1)} />}
       <CompanyQuickSetup model={model} setModel={setModel} ctx={ctx} askResale={askResale} />
       <FoldBlock id="guide" n={blockNo('guide')} title={c.guideTitle} summary={fill(c.guideSum, { typical: <Key>{guideN.typical}</Key>, off: guideN.off })}>
-        {lossOn && <LossNotHere />}
+        <WhatIfNotHere model={model} year={ctx.year} />
         <CompanyGuessGuide rows={guide} />
       </FoldBlock>
 
@@ -314,6 +321,7 @@ export function CompanyModelPanel({
         title={c.resultTitle}
         summary={fill(c.resultSum, { ebit: <Key>{kr(r.ebit)}</Key>, pct: nf(r.marginPct, 1) })}
       >
+        <CompanyScenarioStrip model={model} year={ctx.year} />
         <Row label={c.plRevenue} sub={c.plRevenueSub} value={kr(r.consultingRevenue)} />
         {r.resaleRevenue > 0 && (
           <Row label={c.plResale} sub={c.plResaleSub.replace('{pct}', short(model.resale?.markupPct ?? 0))} value={kr(r.resaleRevenue)} />
@@ -353,7 +361,7 @@ export function CompanyModelPanel({
       </FoldBlock>
 
       <FoldBlock id="cash" n={blockNo('cash')} title={c.cash.title} summary={fill(c.cash.summary, { balance: <Key>{f.amount(cash.lowest.balance)}</Key>, month: f.month(cash.lowest.month) })}>
-        <CompanyCash model={model} setModel={setModel} cash={cash} baseline={moved || lossOn ? cashBaseline : null} year={ctx.year} result={r} />
+        <CompanyCash model={model} setModel={setModel} cash={cash} baseline={moved || lossOn || hireOn ? cashBaseline : null} year={ctx.year} result={r} />
       </FoldBlock>
 
       <FoldBlock id="money" n={blockNo('money')} title={c.moneyTitle} summary={fill(c.moneySum, { costs: <Key>{kr(r.revenue - r.ebit)}</Key>, left: kr(r.ebit) })}>
@@ -412,11 +420,12 @@ export function CompanyModelPanel({
         id="whatIf"
         n={blockNo('whatIf')}
         title={c.whatIfTitle}
-        summary={scenario && scenario !== 'baseline'
-          ? fill(c.scenarios.summary, { name: c.scenarios.names[scenario], ebit: <Key>{f.amount(r.ebit)}</Key> })
+        summary={hireOn || (scenario && scenario !== 'baseline')
+          ? fill(c.scenarios.summary, { name: whatIfNames, ebit: <Key>{f.amount(r.ebit)}</Key> })
           : <>{moved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEvenText}</>}
       >
         <CompanyScenarios model={model} setModel={setModel} ctx={ctx} result={r} />
+        <CompanyHirePart model={model} setModel={setModel} ctx={ctx} cash={cash} />
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <SectionLabel icon={<Settings2 />}>{c.leversTitle}</SectionLabel>
           <div className="flex flex-wrap gap-2">
@@ -485,7 +494,7 @@ export function CompanyModelPanel({
           ? fill(c.paySum, { target: <Key>{kr(pay.target.gross)}</Key>, cost: kr(pay.change.cost) })
           : c.paySumNone}
       >
-        <CompanyPayBlock model={model} setModel={setModel} p={pay} y={payNow} market={market} />
+        <CompanyPayBlock model={model} setModel={setModel} p={pay} y={payNow} market={market} year={ctx.year} />
       </FoldBlock>
 
       <FoldBlock
@@ -665,6 +674,7 @@ function PeopleEditor({ model, setModel, ctx, result }: {
           </div>
         )}
       </div>
+      <HireInPeople result={result} />
       <AddButton onClick={add}>{c.addGroup}</AddButton>
     </div>
   );
@@ -743,6 +753,14 @@ const LEAVE_ROW = '__leave__';
 
 // ─── 5 Cost lines ─────────────────────────────────────────────────────
 
+/** The new hire is not in the groups above, but it is in the block's headcount. */
+function HireInPeople({ result }: { result: CompanyResult }) {
+  const { t } = useFinance();
+  const { short } = useCompanyFormat();
+  const row = result.groups.find((g) => g.id === HIRE_GROUP_ID);
+  return row ? <p className="text-[12px]" style={{ color: 'var(--text-3)' }}>{t.companyModel.hire.inPeople.replace('{fte}', short(row.count))}</p> : null;
+}
+
 function CostEditor({
   model, setModel, perLabel, unitLabel, result,
 }: {
@@ -812,6 +830,8 @@ function CostEditor({
           )}
         </div>
       ))}
+      {/* Not a line of the model, but part of the sum below. */}
+      {result.lines.filter((l) => l.id === HIRE_COST_ID).map((l) => <Row key={l.id} label={c.hire.onceLine} value={formatCurrencyShort(l.total)} muted />)}
       <div className="py-2"><AddButton onClick={add}>{c.addCost}</AddButton></div>
     </div>
   );
