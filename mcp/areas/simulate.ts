@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { getData } from '../client';
 import * as derive from '../derive';
 import { errorResult, jsonResult } from '../util';
-import { companyCostLineFields, companyGroupFields, companyLeversSchema, companyMoneyFields } from './companyModel';
+import { companyCostLineFields, companyGroupFields, companyLeversSchema, companyScenarioFields, companyMoneyFields } from './companyModel';
 import { view, type Area } from './types';
 
 /** The money settings, marked as arguments of view company. */
@@ -47,12 +47,14 @@ export const simulateArea: Area = {
         }),
         view({
           name: 'company',
-          line: 'changes to the company model. levers replace the given stored lever values (clamped). groups and costs are patches: without id adds a row (same required fields as on create in edit_company_model_rows; '
+          line: 'changes to the company model. levers replace the given stored lever values (clamped). scenario and clientLoss try a ready scenario as edit_company_model action update_model_settings would set it. groups and costs are patches: without id adds a row (same required fields as on create in edit_company_model_rows; '
             + 'an add must not pass an id), with id and remove=true (no other fields) removes it, with id and fields changes those fields. Added rows get the ids sim-group-N / sim-cost-N '
             + '(N = the patch\'s place in its list, from 1); they cannot be changed or removed in the same call. resale, depreciation, financeNet and payoutPct are tried as edit_company_model action update_model_settings would set them. '
             + 'Returns current, simulated and delta (simulated minus current) for the main numbers (break-even utilization, its maximum and severalRanges as in get_company_model view model), the simulated model, and ranges for both from the quick setup\'s guesses. Save with edit_company_model and edit_company_model_rows.',
           args: {
             levers: companyLeversSchema.optional().describe('View company: lever values that replace the stored ones (clamped).'),
+            scenario: viewCompany(companyScenarioFields.scenario),
+            clientLoss: viewCompany(companyScenarioFields.clientLoss),
             groups: z.array(z.strictObject({
               id: z.string().min(1).optional().describe('An existing group id to change or remove. Omit to add a group.'),
               remove: z.boolean().optional().describe('true removes the group with this id; pass no other fields.'),

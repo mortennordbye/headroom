@@ -1535,6 +1535,28 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
     });
 
 
+    it('get_company_model and simulate: the ready scenarios, and every result with the one that is on', () => {
+      const read = (m: Partial<NonNullable<ExportPayload['companyModel']>>) => derive.companyModelSummary({ ...blob, companyModel: { ...blob.companyModel!, ...m } }, MONTH);
+      const s = read({});
+      expect(s.scenario).toBeNull(); // the fixture's levers are its own
+      expect(s.scenarios.map((x) => x.key)).toEqual(['baseline', 'quietMarket', 'costlierPeople', 'goodYear', 'clientLoss']);
+      expect(s.scenarios[0].ebit).toBe(s.vsBaseline.baseline.ebit);
+      expect(s.scenarios[4]).toMatchObject({ active: false, exampleFields: true, clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } });
+
+      const on = read({ levers: { ...NEUTRAL_LEVERS }, clientLoss: { active: true, sharePct: 30, months: 6, fromMonth: 1 } });
+      expect(on.scenario).toBe('clientLoss');
+      expect(on.scenarios[4]).toMatchObject({ active: true, ebit: on.summary.ebit, clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } });
+      expect('exampleFields' in on.scenarios[4]).toBe(false);
+      expect(on.result.ebit).toBe(on.summary.ebit);
+      expect(on.vsBaseline.delta.ebit).toBeCloseTo(on.scenarios[4].change, 6);
+      expect(on.vsBaseline.delta.meanUtilizationPct!).toBeLessThan(0);
+
+      const sim = derive.simulateCompany(blob, { scenario: 'clientLoss', clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } }, MONTH);
+      expect(sim.simulated.ebit).toBeCloseTo(on.summary.ebit, 6);
+      expect(derive.simulateCompany(blob, { scenario: 'goodYear' }, MONTH).simulated.ebit).toBeCloseTo(s.scenarios[3].ebit, 6);
+      expect(() => derive.simulateCompany(blob, { scenario: 'clientLoss' }, MONTH)).toThrow(/needs clientLoss/);
+    });
+
     it('get_company_model and simulate: a profit that ends further up is a maximum, not a missing solution', () => {
       const group = { id: 'cg1', name: 'A', kind: 'delivery' as const, count: 5, avgGross: 800_000, billablePct: 80, hourlyRate: 1500, realizationPct: 95 };
       const companyModel = { ...blob.companyModel!, groups: [group], selfGroupId: 'cg1', costs: [], levers: { ...NEUTRAL_LEVERS }, resale: { cost: 5_000_000, markupPct: 12 } };

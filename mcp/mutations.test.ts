@@ -708,6 +708,39 @@ const cases: {
     },
   },
   {
+    name: 'edit_company_model update_model_settings (a scenario sets its levers, then the given ones)',
+    touched: ['companyModel'],
+    mutate: (b) => updateCompanySettings(b, { scenario: 'quietMarket', levers: { ratePct: -5 } }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.levers).toEqual({ utilizationPp: -8, ratePct: -5, salaryPct: 0, realizationPp: -2 });
+      expect('clientLoss' in b.companyModel!).toBe(false);
+      expect(changes.map((c) => c.field)).toEqual(['companyModel.levers.utilizationPp', 'companyModel.levers.ratePct', 'companyModel.levers.realizationPp']);
+    },
+  },
+  {
+    name: 'edit_company_model update_model_settings (the client loss: on, one field, saved levers, off)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      const groups = structuredClone(b.companyModel!.groups);
+      updateCompanySettings(b, { scenario: 'clientLoss', clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } });
+      expect(b.companyModel).toMatchObject({ groups, clientLoss: { active: true, sharePct: 20, months: 4, fromMonth: 3 } });
+      updateCompanySettings(b, { clientLoss: { months: 6 } });
+      updateCompanySettings(b, { levers: { ratePct: 10 }, applyLevers: true });
+      // The levers went into the groups, the loss did not.
+      expect(b.companyModel!.groups[0]).toMatchObject({ billablePct: groups[0].billablePct, hourlyRate: groups[0].hourlyRate * 1.1 });
+      return updateCompanySettings(b, { scenario: 'baseline' });
+    },
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.clientLoss).toEqual({ active: false, sharePct: 20, months: 6, fromMonth: 3 });
+      expect(changes).toEqual([{ field: 'companyModel.clientLoss', before: { active: true, sharePct: 20, months: 6, fromMonth: 3 }, after: { active: false, sharePct: 20, months: 6, fromMonth: 3 } }]);
+      // The kept fields are enough the next time; null removes them.
+      updateCompanySettings(b, { scenario: 'clientLoss' });
+      expect(b.companyModel?.clientLoss?.active).toBe(true);
+      updateCompanySettings(b, { clientLoss: null });
+      expect('clientLoss' in b.companyModel!).toBe(false);
+    },
+  },
+  {
     name: 'edit_company_model_rows company_group (to commission; the fixed pay is kept)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 }),
@@ -1482,6 +1515,11 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
       upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 });
       return upsertCompanyGroup(b, { id: 'cg2', create: false, kind: 'support', payType: 'commission' });
     }, /only a delivery group/],
+    ['edit_company_model update_model_settings (a client loss with no fields)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss' }), /needs clientLoss with sharePct, months, fromMonth/],
+    ['edit_company_model update_model_settings (a client loss with half its fields)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss', clientLoss: { sharePct: 20 } }), /needs clientLoss with months, fromMonth/],
+    ['edit_company_model update_model_settings (client-loss fields without the scenario)', () => updateCompanySettings(fresh(), { clientLoss: { sharePct: 20, months: 4, fromMonth: 3 } }), /send scenario "clientLoss" too/],
+    ['edit_company_model update_model_settings (client-loss fields with another scenario)', () => updateCompanySettings(fresh(), { scenario: 'goodYear', clientLoss: { sharePct: 20 } }), /send scenario "clientLoss" too/],
+    ['edit_company_model update_model_settings (the client loss on and removed)', () => updateCompanySettings(fresh(), { scenario: 'clientLoss', clientLoss: null }), /cannot go with/],
     ['edit_company_model_rows company_group (commission without a %)', () => upsertCompanyGroup(fresh(), { id: 'cg2', create: false, payType: 'commission' }), /commissionPct is required/],
     ['edit_company_model_rows company_group (from commission to fixed pay with no salary)', () => {
       const b = fresh();
