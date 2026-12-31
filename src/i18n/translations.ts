@@ -2661,6 +2661,8 @@ export const translations = {
       colLtv: 'Belåning',
     },
     loanPage: {
+      viewingOtherMode: 'Du ser på «{view}». Budsjett, formue og prognose bruker fortsatt «{saved}».',
+      useThisMode: 'Bruk som min situasjon',
       autoBadge: 'auto',
       manualBadge: 'manuelt',
       resetAuto: 'Bruk auto',
@@ -6737,6 +6739,8 @@ export const translations = {
       colLtv: 'LTV',
     },
     loanPage: {
+      viewingOtherMode: 'You are looking at “{view}”. The budget, assets and forecast still use “{saved}”.',
+      useThisMode: 'Use as my situation',
       autoBadge: 'auto',
       manualBadge: 'manual',
       resetAuto: 'Use auto',

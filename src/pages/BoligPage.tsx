@@ -87,6 +87,7 @@ import { provenanceOf } from '../lib/provenance';
 import { DEFAULT_LOAN, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION } from '../lib/appDefaults';
 import SecondHomePanel from './bolig/SecondHomePanel';
 import MarketPanel from './bolig/MarketPanel';
+import { Button } from '../components/ui/Button';
 import CompleteMoveCard from './bolig/CompleteMoveCard';
 import { format, parse } from 'date-fns';
 import { dateFnsLocale } from '../i18n/locale';
@@ -137,7 +138,10 @@ const BoligPage: React.FC = () => {
   const homeowner = snap?.homeowner ? withNotifiedRate(snap.homeowner, hist.activeKey) : liveHomeowner;
   const transition = snap?.transition ?? liveTransition;
   const assets = snap?.assets ?? liveAssets;
-  const housingMode = snap?.housingMode ?? liveHousingMode;
+  // The buttons only choose what this page shows. The saved mode, which the
+  // budget, the forecast and the loan paydown read, changes with its own button.
+  const [viewMode, setViewMode] = useState<HousingMode | null>(null);
+  const housingMode = snap?.housingMode ?? viewMode ?? liveHousingMode;
   // Default or Yours on an editable input, live only (a past month is a record).
   const prov = (path: string, value: number, defaultValue: number) => (hist.isLive
     ? <ProvenanceBadge kind={provenanceOf(value, defaultValue, path in touched)} />
@@ -685,6 +689,8 @@ const BoligPage: React.FC = () => {
     { mode: 'transitioning', label: t.housingModeTransitioning, icon: <ArrowLeftRight size={13} strokeWidth={2} /> },
   ];
 
+  const modeLabel = (mode: HousingMode) => modeOptions.find(o => o.mode === mode)?.label ?? '';
+
   const heroSubtitle = housingMode === 'first_buyer'
     ? t.loanPage.firstBuyerSubtitle
     : housingMode === 'homeowner'
@@ -737,9 +743,23 @@ const BoligPage: React.FC = () => {
       <SegmentedControl
         role="radiogroup"
         value={housingMode}
-        onChange={setHousingMode}
+        onChange={setViewMode}
         items={modeOptions.map(({ mode, label, icon }) => ({ value: mode, label, icon }))}
       />
+      {hist.isLive && housingMode !== liveHousingMode && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 flex-wrap px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
+          style={{ background: 'var(--accent-bg)', borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)' }}
+        >
+          <span className="min-w-0 flex-1 basis-64" style={{ color: 'var(--text-1)' }}>
+            {lp.viewingOtherMode.replace('{view}', modeLabel(housingMode)).replace('{saved}', modeLabel(liveHousingMode))}
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => { setHousingMode(housingMode); setViewMode(null); }}>
+            {lp.useThisMode}
+          </Button>
+        </div>
+      )}
 
       {/* ── FIRST BUYER ── */}
       {housingMode === 'first_buyer' && (
@@ -1318,7 +1338,7 @@ const BoligPage: React.FC = () => {
             </div>
           </Card>
 
-          {hist.isLive && <CompleteMoveCard />}
+          {hist.isLive && <CompleteMoveCard onDone={() => setViewMode(null)} />}
 
           {/* Din nåværende bolig (den du selger) + bohistorikk. Verdien er
               salgsverdien fra salgskortet over — samme boligen du eier nå. */}
