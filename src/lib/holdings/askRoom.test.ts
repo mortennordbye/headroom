@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSETS } from '../appDefaults';
 import type { Assets } from '../../context/FinanceContext';
-import { depositsAfterImport, depositsAfterTransfer, portfolioAccount, portfolioAccountFields } from './askRoom';
+import { taxFreeRoomNotes, depositsAfterImport, depositsAfterTransfer, portfolioAccount, portfolioAccountFields } from './askRoom';
 import { postToAssets } from '../automationPlan';
 import type { AccountFlows } from './flows';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, sanitizeHoldings, sumHoldings, type HoldingsAccount, type HoldingsState } from './model';
@@ -219,6 +219,26 @@ describe('deposits from an import carry their own day', () => {
   });
 });
 
+describe('taxFreeRoomNotes', () => {
+  const ask = (netDepositsAt?: string) => state([account('1', 'Aksjesparekonto', 250_000, { netDeposits: 200_000, netDepositsAt })]);
+  const notes = (a: Partial<Assets>, s: HoldingsState) => taxFreeRoomNotes(read(a, s));
+  const typed = { portfolioAccountType: 'aksjesparekonto' as const, portfolioDeposits: 200_000, portfolioDepositsAsOf: '2026-12-08' };
+
+  it('always says up to when withdrawals are counted, typed-in figures too', () => {
+    expect(notes({}, ask(DAY))).toEqual(['asOf', 'rule']);
+    expect(notes({ ...typed, portfolio: 50_000 }, ask(DAY))).toEqual(['manual', 'asOf', 'rule']);
+    expect(notes({}, ask())).toEqual(['noDay', 'rule']);
+    expect(notes({ ...typed, portfolioDepositsAsOf: undefined, portfolio: 50_000 }, EMPTY_HOLDINGS)).toEqual(['manual', 'rule']);
+  });
+
+  it('asks about withdrawals first when the portfolio changed, up or down, after imported deposits', () => {
+    for (const portfolio of [50_000, 260_000]) expect(notes({ portfolio }, ask(DAY))).toEqual(['changed', 'asOf', 'rule']);
+    // A typed-in figure older than the drop: the rule gives way, so the note stays short.
+    const csv = state([account('1', 'Aksjesparekonto', 250_000)]);
+    expect(notes({ ...typed, portfolioDepositsAsOf: '2026-05-01', portfolio: 50_000 }, csv)).toEqual(['changed', 'manual', 'asOf']);
+  });
+});
+
 describe('the stored fields', () => {
   it('an ordinary account keeps no deposits, and not entered is absent', () => {
     expect(portfolioAccountFields('aksjesparekonto', 5, DAY)).toEqual({ portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 5, portfolioDepositsAsOf: DAY });
@@ -251,7 +271,21 @@ describe('the stored fields', () => {
     const posting = { targetKind: 'portfolio', newBalance: 305_000 } as Parameters<typeof postToAssets>[1][number];
     expect(portfolioAccount(postToAssets(depositsAfterImport(a, knows, DAY), [posting], '2027-01', knows), knows)).toMatchObject({ deposits: 100_000, depositsSource: 'import' });
     expect(depositsAfterImport(a, state([account('1', 'Aksjesparekonto', 300_000)]), DAY)).toBe(a);
-    const earlier = { ...a, portfolioDepositsAsOf: '2026-12-04' };
-    expect(depositsAfterImport(earlier, knows, DAY)).toBe(earlier);
+    // Older, or without a day: the import knows better for good.
+    expect(depositsAfterImport({ ...a, portfolioDepositsAsOf: '2026-12-04' }, knows, DAY)).toEqual(rest);
+    expect(depositsAfterImport({ ...a, portfolioDepositsAsOf: undefined }, knows, DAY)).toEqual(rest);
+    const later = { ...a, portfolioDepositsAsOf: '2026-12-06' };
+    expect(depositsAfterImport(later, knows, DAY)).toBe(later);
+    // Typed over the import the same day: another import months later does not take it away.
+    expect(depositsAfterImport(a, knows, '2027-02-01')).toBe(a);
+  });
+
+  it('a file without deposits after an import that knew them does not bring an older typed-in figure back', () => {
+    const typed = assets({ portfolio: 500_000, portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 400_000, portfolioDepositsAsOf: '2026-05-01' });
+    const { netDepositsAt: _at, ...ask } = account('1', 'Aksjesparekonto', 500_000, { netDeposits: 100_000 });
+    const june = nextHoldingsAfterImport(EMPTY_HOLDINGS, { provider: 'nordnet', accounts: [ask] }, '2026-06-01');
+    const afterJune = depositsAfterImport(typed, june, '2026-06-01');
+    const july = nextHoldingsAfterImport(june, { provider: 'nordnet', accounts: [account('1', 'Aksjesparekonto', 500_000)] }, '2026-07-01');
+    expect(portfolioAccount(depositsAfterImport(afterJune, july, '2026-07-01'), july)).toMatchObject({ deposits: null, taxFreeRoom: null, roomUnknown: 'deposits', importDecides: false });
   });
 });

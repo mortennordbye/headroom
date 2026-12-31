@@ -164,14 +164,42 @@ export function depositsAfterTransfer(a: Assets, newPortfolio: number, holdings:
 }
 
 /**
- * The assets after a holdings import on `day`: deposits typed in earlier that
- * same day are dropped when the import knows them. The stored days alone could
- * not tell later which of the two came last.
+ * The assets after a holdings import on `day`: typed-in deposits are dropped when
+ * the imports know every aksjesparekonto's deposits up to the same day or later.
+ * Kept, they would come back when a later file without deposits (a holdings CSV)
+ * takes the import's figure away. A figure typed over an import that same day
+ * stays when another import follows on a later day.
  */
 export function depositsAfterImport(a: Assets, next: HoldingsState, day: string): Assets {
-  if (a.portfolioDeposits === undefined || a.portfolioDepositsAsOf !== day) return a;
+  if (a.portfolioDeposits === undefined) return a;
+  const typedAsOf = a.portfolioDepositsAsOf ?? '';
   const asks = portfolioAccounts(next).filter(isAksjesparekonto);
-  if (asks.length === 0 || !asks.every(x => importedNetDeposits(x, next)?.at === day)) return a;
+  const knowsBetter = (x: HoldingsAccount): boolean => {
+    const p = importedNetDeposits(x, next);
+    if (!p || p.at === null || p.importedOn === null) return false;
+    return p.at > typedAsOf || (p.at === typedAsOf && (p.importedOn > typedAsOf || p.importedOn === day));
+  };
+  if (asks.length === 0 || !asks.every(knowsBetter)) return a;
   const { portfolioDeposits: _deposits, portfolioDepositsAsOf: _asOf, ...rest } = a;
   return rest;
+}
+
+/**
+ * The sentences under a known tax-free room, in order: the portfolio changed
+ * after the imported deposits (was money taken out?), the figures were typed in,
+ * the day withdrawals are counted up to, and the rule. With the first two the
+ * rule gives way, so the note stays short on a phone.
+ */
+export type TaxFreeRoomNote = 'changed' | 'manual' | 'asOf' | 'noDay' | 'rule';
+
+export function taxFreeRoomNotes(account: PortfolioAccount): TaxFreeRoomNote[] {
+  const manual = account.depositsSource === 'manual';
+  const changed = account.taxFreeRoomIsMax || (!manual && account.changedSinceImport);
+  const notes: TaxFreeRoomNote[] = [];
+  if (changed) notes.push('changed');
+  if (manual) notes.push('manual');
+  if (account.depositsAsOf) notes.push('asOf');
+  else if (!manual) notes.push('noDay');
+  if (!(changed && manual)) notes.push('rule');
+  return notes;
 }

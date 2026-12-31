@@ -117,7 +117,7 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
     '4\t2022-06-01\t11112222\tINNSKUDD\t\t\t99 999,00\tNOK\t2022-06-02',
   ]) };
 
-  it('deposits typed in earlier the same day are dropped when the import knows them, and the diff says so', () => {
+  it('deposits typed in earlier are dropped when the import knows them, and the diff says so', () => {
     const typed = (day: string) => { const b = askBlob(); Object.assign(b.assets, { portfolioDeposits: 400000, portfolioDepositsAsOf: day }); return b; };
     // The file has a booking of that day, so it knows the day.
     const today = { ...TX, text: `${TX.text}\r\n9\t${DATE}\t11112222\tINNSKUDD\t\t\t1 000,00\tNOK\t` };
@@ -127,7 +127,11 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
     expect('portfolioDeposits' in b.assets).toBe(false);
     const older = typed('2026-08-14');
     importInto(older, { files: [FUNDS, today] });
-    expect(older.assets.portfolioDeposits).toBe(400000);
+    expect('portfolioDeposits' in older.assets).toBe(false);
+    // The file's last booking is before the typed-in day.
+    const newer = typed(DATE);
+    importInto(newer, { files: [FUNDS, TX] });
+    expect(newer.assets.portfolioDeposits).toBe(400000);
   });
 
   it('without transactions the gain stays as it is, and the preview says how to fix it', () => {

@@ -69,7 +69,7 @@ import { dateFnsLocale } from '../i18n/locale';
 import { format, parseISO } from 'date-fns';
 import { ImportBadge, ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
 import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
-import { isPortfolioAccountType, portfolioAccount } from '../lib/holdings/askRoom';
+import { isPortfolioAccountType, portfolioAccount, taxFreeRoomNotes } from '../lib/holdings/askRoom';
 import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
 import { useImportHash } from '../hooks/useImportHash';
 import { privatePensionBalance } from '../lib/pension';
@@ -345,13 +345,11 @@ const AssetPage: React.FC = () => {
   const account = useMemo(() => portfolioAccount(liveAssets, holdings), [liveAssets, holdings]);
   const accountSourceBadge = (source: 'import' | 'manual' | null, at: string | null | undefined) =>
     source === 'import' && at ? <ImportBadge at={at} /> : source === 'manual' ? <ProvenanceBadge kind="custom" /> : null;
-  const taxFreeRoomNote = account.roomUnknown ? t.assetPage.taxFreeRoomWhy[account.roomUnknown] : [
-    account.taxFreeRoomIsMax && t.assetPage.taxFreeRoomChanged,
-    account.depositsSource === 'manual' && t.assetPage.taxFreeRoomManual,
-    account.depositsAsOf
-      && t.assetPage.taxFreeRoomAsOf.replace('{date}', format(parseISO(account.depositsAsOf), 'PP', { locale: dateFnsLocale(lang) }).replace(/\.$/, '')),
-    t.assetPage.taxFreeRoomNote,
-  ].filter(Boolean).join(' ');
+  const depositsDay = account.depositsAsOf
+    ? format(parseISO(account.depositsAsOf), 'PP', { locale: dateFnsLocale(lang) }).replace(/\.$/, '') : '';
+  const taxFreeRoomNote = account.roomUnknown
+    ? t.assetPage.taxFreeRoomWhy[account.roomUnknown]
+    : taxFreeRoomNotes(account).map(n => t.assetPage.taxFreeRoomNotes[n].replace('{date}', depositsDay)).join(' ');
   const openPortfolioAccountEdit = () => {
     const p = t.assetPage;
     // An import that knows the ASK leaves only its deposits to type in.
