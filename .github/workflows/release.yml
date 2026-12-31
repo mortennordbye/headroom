@@ -94,10 +94,15 @@ jobs:
       # fine — the build treats an empty token as "ship unsigned".
       SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
 
+  # Runs even when `desktop` failed: the release is already published, so the
+  # installers that did build are better than an empty download page. The lost
+  # build still turns the run red, and "Re-run failed jobs" builds it and runs
+  # this again with the full set.
   attach:
     name: Attach installers
     runs-on: ubuntu-latest
     needs: [release-please, desktop]
+    if: ${{ !cancelled() && needs.release-please.outputs.released == 'true' }}
     permissions:
       contents: write
     steps:
@@ -107,6 +112,14 @@ jobs:
           path: installers
           pattern: desktop-*
           merge-multiple: true
+
+      # The download succeeds when no artifact matches the pattern.
+      - name: Check that there is something to attach
+        run: |
+          if ! compgen -G 'installers/*' > /dev/null; then
+            echo '::error::No installers were built, so there is nothing to attach. Re-run the failed jobs to build them.'
+            exit 1
+          fi
 
       # Until the installers are signed, a checksum is the only thing a cautious
       # downloader can check the file against. Cheap to publish, so publish it.
@@ -124,10 +137,12 @@ jobs:
         run: gh release upload "$TAG" installers/* --clobber
 
   # After attach: the cask reads the SHA256SUMS.txt it uploads. A failure here
-  # leaves the release intact, and the workflow can be re-run by hand.
+  # leaves the release intact, and the workflow can be re-run by hand. Only when
+  # every installer was built: the cask needs both DMGs.
   homebrew:
     name: Homebrew
-    needs: [release-please, attach]
+    needs: [release-please, desktop, attach]
+    if: needs.desktop.result == 'success' && needs.attach.result == 'success'
     uses: ./.github/workflows/homebrew-tap.yml
     with:
       version: ${{ needs.release-please.outputs.version }}
