@@ -403,3 +403,16 @@ describe('switches and past rates that the server or the maths cannot use', () =
     expect((s.balanceSnapshots as Record<string, unknown>)['2023-05']).toEqual({ homeowner: {} });
   });
 });
+
+describe('sanitizePayload: filled-in history', () => {
+  const run = (v: unknown) => sanitizePayload({ netWorthHistoryDeductions: v }, {}).netWorthHistoryDeductions;
+  it('keeps numbers, coerces a numeric string and drops what the server would refuse', () => {
+    expect(run({ '2026-05': { debt: '1000', coOwners: -5 }, '2026-06': { debt: -1 }, '2026-07': { debt: 'x', coOwners: 0, ownPct: '50', debtPct: -1 }, nope: { debt: 1 }, '2026-08': 4 }))
+      .toEqual({ '2026-05': { debt: 1000, coOwners: -5 }, '2026-07': { coOwners: 0, ownPct: 50 } });
+    expect(run([])).toBeUndefined();
+  });
+  it('drops an estimate mark that is not true', () => {
+    const out = sanitizePayload({ balanceSnapshots: { '2026-05': { debts: [], debtsEstimated: 'x' }, '2026-06': { debts: [], debtsEstimated: true } } }, {});
+    expect(out.balanceSnapshots).toEqual({ '2026-05': { debts: [] }, '2026-06': { debts: [], debtsEstimated: true } });
+  });
+});

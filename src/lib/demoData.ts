@@ -330,6 +330,7 @@ export function getDemoData(): Partial<ExportPayload> {
       [monthsAgo(2)]: { gross: 69200, net: 47000, tax: 22200, base: 62000, holidayPay: 8304 },
     },
     netWorthHistory,
+    netWorthHistoryDeductions: {},
     balanceSnapshots,
     savingsTargetPercent: 20,
 

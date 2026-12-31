@@ -2139,6 +2139,7 @@ export function historyMonthSummary(snap: BalanceSnapshot) {
     ...Object.fromEntries(HISTORY_NUMBER_KEYS.map((k) => [k, b[k]])) as Record<(typeof HISTORY_NUMBER_KEYS)[number], number>,
     savingsAccounts: b.savingsAccounts.map((s) => ({ id: s.id, name: s.name, balance: s.balance })),
     debts: b.debts.map((d) => ({ id: d.id, name: d.name, balance: d.balance })),
+    ...(snap.debts === undefined ? { debtsRecorded: false } : snap.debtsEstimated ? { debtsEstimated: true } : {}),
     assumptions: snap.assumptions ?? null,
   };
 }
@@ -2204,8 +2205,13 @@ export function setHistoryMonth(
   const balances = { ...edited, assumptions: assumptionsToSave(base, initial, edited) };
   const coOwners = snapshotCoOwners(view.assets?.coOwners, month);
   // As the app stores it: JSON, so no undefined values.
-  const snap = JSON.parse(JSON.stringify({ ...buildManualSnapshot(base, balances, month, coOwners), source: 'manual', v: 2 })) as BalanceSnapshot;
   const before = blob.balanceSnapshots?.[month];
+  // An empty list says the month had no debt, but never drops recorded debts.
+  if (args.debts?.length === 0 && before?.debts?.length && !before.debtsEstimated) {
+    throw new Error(`debts are recorded for ${month}, so debts: [] is refused: leave debts out to keep them, or give each one with balance 0 to say it was paid off`);
+  }
+  const noDebt = args.debts?.length === 0 ? { debts: [], debtsEstimated: undefined } : {};
+  const snap = JSON.parse(JSON.stringify({ ...buildManualSnapshot(base, balances, month, coOwners), ...noDebt, source: 'manual', v: 2 })) as BalanceSnapshot;
   blob.balanceSnapshots = { ...blob.balanceSnapshots, [month]: snap };
   return [diff(`balanceSnapshots.${month}`, before ? historyMonthSummary(before) : null, historyMonthSummary(snap))];
 }
@@ -2235,6 +2241,11 @@ export function clearHistory(blob: ExportPayload, nowKey = osloMonthKey()): Fiel
   if (nwGone.length > 0) {
     changes.push(diff('netWorthHistory', nwGone, nowKey in nw ? [nowKey] : []));
     blob.netWorthHistory = nowKey in nw ? { [nowKey]: nw[nowKey] } : {};
+  }
+  const answered = Object.keys(blob.netWorthHistoryDeductions ?? {}).sort();
+  if (answered.length > 0) {
+    changes.push(diff('netWorthHistoryDeductions', answered, []));
+    blob.netWorthHistoryDeductions = {};
   }
   const snaps = blob.balanceSnapshots ?? {};
   const snapGone = Object.keys(snaps).filter((m) => m !== nowKey).sort();

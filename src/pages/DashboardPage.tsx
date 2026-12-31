@@ -41,7 +41,9 @@ import {
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import ChartTooltip from '../components/ChartTooltip';
 import { CHART } from '../lib/chartColors';
-import { netWorthSeriesFrom } from '../lib/netWorth';
+import { comparableStart, netWorthSeriesFrom } from '../lib/netWorth';
+import { isFilledMonth } from '../lib/historyGaps';
+import HistoryGapNote from '../components/HistoryGapNote';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
@@ -101,6 +103,8 @@ const DashboardPage: React.FC = () => {
     goals,
     netWorthHistory,
     balanceSnapshots,
+    historyStores,
+    historyGaps,
     savingsTargetPercent,
     growthReturnRate,
     houseGrowthRate,
@@ -222,15 +226,17 @@ const DashboardPage: React.FC = () => {
   // next to. Estimated points turn real as monthly snapshots accumulate.
   const { netWorthSeries, isEstimated } = useMemo(() => {
     const monthKeys = lastNMonthKeys(new Date(), 12);
-    const series = netWorthSeriesFrom(balanceSnapshots, netWorthHistory, monthKeys, netWorth);
+    const series = netWorthSeriesFrom(balanceSnapshots, netWorthHistory, monthKeys, netWorth, historyGaps, m => isFilledMonth(historyStores, m));
     return { netWorthSeries: series, isEstimated: series.some(p => p.estimated) };
-  }, [balanceSnapshots, netWorthHistory, netWorth]);
+  }, [balanceSnapshots, netWorthHistory, netWorth, historyGaps, historyStores]);
+  // Where the 12-month change starts: the first month that can be compared with today.
+  const changeStart = comparableStart(netWorthSeries);
 
   // Month-over-month change in NET EQUITY (from the series above), for the hero
   // card chip and subtitle. Previously these showed income MoM — an honest but
   // wrong figure for a "net equity" label.
   const netEquityDelta = useMemo(() => {
-    if (netWorthSeries.length < 2) return null;
+    if (netWorthSeries.length < 2 || netWorthSeries[netWorthSeries.length - 2].incomplete) return null;
     const curr = netWorthSeries[netWorthSeries.length - 1].value;
     const prev = netWorthSeries[netWorthSeries.length - 2].value;
     return prev > 0 ? ((curr - prev) / prev) * 100 : null;
@@ -486,12 +492,14 @@ const DashboardPage: React.FC = () => {
           <div className="mt-5 flex gap-6 flex-wrap">
             <div className="pl-3 border-l-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 60%, transparent)' }}>
               <div className="text-[16px] font-semibold tabular-nums">
-                {netWorthSeries.length >= 2
-                  ? formatCurrency(netWorthSeries[netWorthSeries.length - 1].value - netWorthSeries[0].value)
+                {changeStart
+                  ? formatCurrency(netWorthSeries[netWorthSeries.length - 1].value - changeStart.value)
                   : '—'}
               </div>
               <div className="text-[10px] uppercase tracking-[0.1em] mt-1" style={{ color: 'var(--text-3)' }}>
-                {t.dashboardPage.change12mo}
+                {changeStart && changeStart !== netWorthSeries[0]
+                  ? t.historyFill.changeSince.replace('{month}', fmtDate(parse(changeStart.monthKey, 'yyyy-MM', new Date()), 'MMM yyyy', { locale: dateLocale }))
+                  : t.dashboardPage.change12mo}
               </div>
             </div>
             <div className="pl-3 border-l-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 60%, transparent)' }}>
@@ -541,9 +549,11 @@ const DashboardPage: React.FC = () => {
               </div>
             </div>
             <HeroChart
-              history={netWorthSeries.map(p => ({ label: fmtDate(parse(p.monthKey, 'yyyy-MM', new Date()), 'MMM yy'), value: p.value, estimated: p.estimated }))}
+              history={netWorthSeries.map(p => ({ label: fmtDate(parse(p.monthKey, 'yyyy-MM', new Date()), 'MMM yy'), value: p.incomplete ? null : p.value, incomplete: p.incomplete ? p.value : null, estimated: p.estimated }))}
+              incompleteName={t.historyFill.incomplete}
               formatCurrency={formatCurrency}
             />
+            <HistoryGapNote months={netWorthSeries.map(p => p.monthKey)} className="mt-2" />
           </div>
         </Card>
 
@@ -1107,20 +1117,23 @@ const DashboardPage: React.FC = () => {
 
 function HeroChart({
   history,
+  incompleteName,
   formatCurrency,
 }: {
-  history: { label: string; value: number; estimated: boolean }[];
+  /** `incomplete` holds the figure of a month that lacks debt or an own share, apart from the line. */
+  history: { label: string; value: number | null; incomplete: number | null; estimated: boolean }[];
+  incompleteName: string;
   formatCurrency: (n: number) => string;
 }) {
   if (history.length < 2) {
     return <div className="h-[160px] grid place-items-center text-[12px]" style={{ color: 'var(--text-3)' }}>—</div>;
   }
-  const values = history.map(p => p.value);
+  const values = history.map(p => p.value ?? p.incomplete ?? 0);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const pad = (max - min || 1) * 0.14;
   const lastI = history.length - 1;
-  const last = history[lastI];
+  const lastValue = history[lastI].value ?? 0;
   // Clean, rounded value for the NOW marker (drops a trailing ,00 / .00).
   const fmtNice = (v: number) => formatCurrency(Math.round(v)).replace(/[.,]00(?=\D*$)/, '');
 
@@ -1151,10 +1164,10 @@ function HeroChart({
             isAnimationActive={false}
             dot={(props) => {
               const { cx, cy, index, payload } = props as {
-                cx: number; cy: number; index: number; payload: { estimated: boolean };
+                cx: number; cy: number; index: number; payload: { estimated: boolean; value: number | null };
               };
               // The final (NOW) point is drawn by the ReferenceDot below.
-              if (index === lastI) return <g key={`d-${index}`} />;
+              if (index === lastI || payload.value === null) return <g key={`d-${index}`} />;
               const est = payload.estimated;
               return (
                 <circle
@@ -1169,16 +1182,28 @@ function HeroChart({
             }}
             activeDot={{ r: 5, fill: CHART.forestLight, stroke: CHART.bgCard, strokeWidth: 2 }}
           />
+          <Area
+            name={incompleteName}
+            type="monotone"
+            dataKey="incomplete"
+            stroke={CHART.textDim}
+            strokeWidth={2}
+            strokeDasharray="4 4"
+            fill="none"
+            isAnimationActive={false}
+            dot={{ r: 3.5, fill: CHART.bgCard, stroke: CHART.textDim, strokeWidth: 1.5, strokeDasharray: '0' }}
+            activeDot={{ r: 5, fill: CHART.textDim, stroke: CHART.bgCard, strokeWidth: 2 }}
+          />
           {/* NOW marker — filled dot with a ring + persistent value label */}
           <ReferenceDot
-            x={last.label}
-            y={last.value}
+            x={history[lastI].label}
+            y={lastValue}
             r={6}
             fill={CHART.forestLight}
             stroke={CHART.bgCard}
             strokeWidth={4}
             label={{
-              value: fmtNice(last.value),
+              value: fmtNice(lastValue),
               position: 'right',
               fill: CHART.text1,
               fontSize: 12,

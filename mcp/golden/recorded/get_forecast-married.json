@@ -88,15 +88,24 @@
     "netWorthHistory": [
       {
         "month": "2026-04",
-        "value": 2100000
+        "value": 2100000,
+        "missing": [
+          "debt"
+        ]
       },
       {
         "month": "2026-05",
-        "value": 2130000
+        "value": 2130000,
+        "missing": [
+          "debt"
+        ]
       },
       {
         "month": "2026-06",
-        "value": 2152160
+        "value": 2152160,
+        "missing": [
+          "debt"
+        ]
       }
     ],
     "bands": [

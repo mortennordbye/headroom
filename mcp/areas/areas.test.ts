@@ -511,6 +511,15 @@ describe('rows the life-area reads return are taken back by the write', () => {
     expect(unmarked.warning).toMatch(/no co-owner is marked/);
   });
 
+  it('get_history view history_gaps debts (with name and level) back into edit_assets action fill_history', async () => {
+    blob = startData();
+    const read = JSON.parse((await call('get_history', { view: 'history_gaps' })).text) as { groups: unknown[] };
+    const [group] = read.groups as { from: string; to: string; debts: Record<string, unknown>[] }[];
+    const r = await call('edit_assets', { action: 'fill_history', history_fill: { from: group.from, to: group.to, debts: group.debts, totalHasDebt: false } });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.balanceSnapshots!['2026-06'].debts).toHaveLength(group.debts.length);
+  });
+
   it('get_assets view summary history savingsAccounts and debts (with name) back into edit_assets action set_history_month', async () => {
     blob = startData();
     blob.balanceSnapshots!['2026-06'].debts = structuredClone(blob.debts);
@@ -755,8 +764,8 @@ describe('guards stay per action', () => {
       'edit_residences action complete_move': (b) => ({ ...b, housingMode: 'transitioning' }),
       'edit_budget action dismiss_suggestion': withInsuranceSpend,
     };
-    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move): refused while it waits, saved once nothing waits.
-    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move']);
+    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move, a history fill from today's balances): refused while it waits, saved once nothing waits.
+    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move', 'edit_assets action fill_history']);
     const calls = allExamples().filter(([tool]) => tool === DELETE_TOOL || AREA_TOOLS.some((t) => t.name === tool && t.kind !== 'read'));
     for (const [tool, args] of calls) {
       const entry = entryOf(tool, args);

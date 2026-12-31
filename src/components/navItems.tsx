@@ -92,7 +92,7 @@ const PAGE_OF_FIELD: Partial<Record<PersistedKey, NavItem['key']>> = {
   categoryRules: 'budget', labelRules: 'budget', transferRules: 'budget', outlayRules: 'budget',
   categoryBudgets: 'budget', recurringTemplates: 'budget',
   goals: 'dashboard',
-  assets: 'assets', debts: 'assets', netWorthHistory: 'assets', balanceSnapshots: 'assets', holdings: 'assets',
+  assets: 'assets', debts: 'assets', netWorthHistory: 'assets', netWorthHistoryDeductions: 'assets', balanceSnapshots: 'assets', holdings: 'assets',
   loan: 'loan', housingMode: 'loan', homeowner: 'loan', transition: 'loan', residences: 'loan',
   secondHomeScenarios: 'loan', boligAssumptions: 'loan', capacityOverrides: 'loan',
   pension: 'pension',

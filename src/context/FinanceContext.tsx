@@ -15,6 +15,10 @@ import type { ConservativeReason, LoanType } from '../lib/calculations';
 import type { PastRate, PriorLoanInterest } from '../lib/rateHistory';
 import { computeEquityBreakdown } from '../lib/equity';
 import { ownershipShares, rewriteSnapshotCoOwners } from '../lib/ownership';
+import {
+  fillHistory as filledHistory, historyGaps as findHistoryGaps, totalsAfterDeductions,
+  type HistoryFill, type HistoryGaps, type HistoryStores, type TotalDeductions,
+} from '../lib/historyGaps';
 import { movedFollowers, type MovePlan } from '../lib/move';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
@@ -1022,7 +1026,14 @@ interface FinanceDataContextType {
   payslips: Record<string, MonthlyPayslip>;
   setPayslip: (monthKey: string, data: MonthlyPayslip) => void;
   removePayslip: (monthKey: string) => void;
+  /** The recorded totals, less what the user said to take out of them (`fillHistory`). */
   netWorthHistory: Record<string, number>;
+  /** The history as stored, for the fill dialog (src/lib/historyGaps.ts). */
+  historyStores: HistoryStores;
+  /** Past months whose net worth lacks debt or an own share: not for comparisons. */
+  historyGaps: HistoryGaps;
+  /** Fill in the debts, or correct the totals, of a range of past months. */
+  fillHistory: (fill: HistoryFill) => void;
   balanceSnapshots: Record<string, BalanceSnapshot>;
   /** Today's balances in snapshot shape — the record the capture effect stores,
    *  and the base a projected future month grows forward from. */
@@ -1337,8 +1348,10 @@ export interface BalanceSnapshot {
   housingMode: HousingMode;
   /** Non-mortgage debts as of that month. Absent on snapshots recorded before
    *  debt historization — those months render equity-only, matching what
-   *  `netWorthHistory` recorded at the time. */
+   *  `netWorthHistory` recorded at the time (see `historyGaps`). */
   debts?: Debt[];
+  /** `debts` were filled in later as an estimate, not recorded that month. */
+  debtsEstimated?: boolean;
   /** Snapshot shape version. Absent = v1 (pre-completeness; only the fields
    *  above). v2 adds the optional fields below; v3 splits the savings out of
    *  `fixedExpenses` into their own array. New fields stay optional and guarded
@@ -1412,6 +1425,8 @@ export interface ExportPayload {
   monthlyIncomes?: Record<string, number>;
   payslips?: Record<string, MonthlyPayslip>;
   netWorthHistory?: Record<string, number>;
+  /** What the user said to take out of a month's recorded total, kr. */
+  netWorthHistoryDeductions?: Record<string, TotalDeductions>;
   balanceSnapshots?: Record<string, BalanceSnapshot>;
   housingMode?: HousingMode;
   homeowner?: HomeownerData;
@@ -1562,6 +1577,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [savingsMonthOverrides, setSavingsMonthOverrides] = useState<Record<string, number>>({});
   const [payslips, setPayslips] = useState<Record<string, MonthlyPayslip>>({});
   const [netWorthHistory, setNetWorthHistory] = useState<Record<string, number>>({});
+  const [netWorthHistoryDeductions, setNetWorthHistoryDeductions] = useState<Record<string, TotalDeductions>>({});
   const [balanceSnapshots, setBalanceSnapshots] = useState<Record<string, BalanceSnapshot>>({});
   const [savingsTargetPercent, setSavingsTargetPercent] = useState<number>(DEFAULT_SAVINGS_TARGET_PCT);
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>(DEFAULT_FIXED_EXPENSES);
@@ -1760,7 +1776,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // The field literal is projected through the registry (`derivePayload`), so its
   // key type is `BuiltPayload` — omitting any persisted field FAILS TO COMPILE.
   const buildPayload = useCallback((): ExportPayload => derivePayload(PAYLOAD_REGISTRY, {
-    income, monthlyIncomes, payslips, netWorthHistory, balanceSnapshots, fixedExpenses, savings,
+    income, monthlyIncomes, payslips, netWorthHistory, netWorthHistoryDeductions, balanceSnapshots, fixedExpenses, savings,
     dailyTransactions, deletedBankIds, deletedBankTombstones, accountLabels, categoryRules, labelRules, transferRules, outlayRules, categoryBudgets, debts, assets, loan, pension, recurringTemplates,
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang,
     savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate, cashGrowthRate, cryptoGrowthRate,
@@ -1771,7 +1787,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     capacityOverrides, employerSalaryOverride,
     dismissedLinkSuggestions, dismissedRecurringSuggestions, transferHintDismissed, automationEnabled,
     projectionIncludeGrowth, touched,
-  }), [income, monthlyIncomes, payslips, netWorthHistory, balanceSnapshots, fixedExpenses, savings,
+  }), [income, monthlyIncomes, payslips, netWorthHistory, netWorthHistoryDeductions, balanceSnapshots, fixedExpenses, savings,
     dailyTransactions, deletedBankIds, deletedBankTombstones, accountLabels, categoryRules, labelRules, transferRules, outlayRules, categoryBudgets, debts, assets, loan, pension, recurringTemplates,
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
@@ -1801,7 +1817,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     // until it's wired). `currentMonth` is view state and is in neither map.
     const setters: PayloadSetters = {
       income: setIncome, monthlyIncomes: setMonthlyIncomes, payslips: setPayslips,
-      netWorthHistory: setNetWorthHistory, balanceSnapshots: setBalanceSnapshots,
+      netWorthHistory: setNetWorthHistory, netWorthHistoryDeductions: setNetWorthHistoryDeductions, balanceSnapshots: setBalanceSnapshots,
       fixedExpenses: setFixedExpenses, savings: setSavings, dailyTransactions: setDailyTransactions,
       deletedBankIds: setDeletedBankIds, deletedBankTombstones: setDeletedBankTombstones, accountLabels: setAccountLabels, categoryRules: setCategoryRules,
       labelRules: setLabelRules, transferRules: setTransferRules, outlayRules: setOutlayRules, categoryBudgets: setCategoryBudgets, debts: setDebts, assets: setAssets,
@@ -2810,6 +2826,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const clearHistory = useCallback(() => {
     const nowKey = currentMonthKey();
     setNetWorthHistory(prev => (nowKey in prev ? { [nowKey]: prev[nowKey] } : {}));
+    setNetWorthHistoryDeductions({});
     setBalanceSnapshots(prev => (prev[nowKey] ? { [nowKey]: prev[nowKey] } : {}));
   }, []);
 
@@ -3043,6 +3060,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     fixedExpenses, savings, savingsTargetPercent, growthReturnRate, houseGrowthRate, categoryBudgets,
   }, currentMonthKey()), [assets, loan, pension, homeowner, transition, housingMode, debts,
        fixedExpenses, savings, savingsTargetPercent, growthReturnRate, houseGrowthRate, categoryBudgets]);
+
+  const historyStores = useMemo<HistoryStores>(() => ({
+    snapshots: balanceSnapshots, totals: netWorthHistory, deductions: netWorthHistoryDeductions,
+    live: liveBalanceSnapshot, coOwners: assets.coOwners,
+  }), [balanceSnapshots, netWorthHistory, netWorthHistoryDeductions, liveBalanceSnapshot, assets.coOwners]);
+  const historyGaps = useMemo(() => findHistoryGaps(historyStores, currentMonthKey()), [historyStores]);
+  const correctedTotals = useMemo(
+    () => totalsAfterDeductions({ totals: netWorthHistory, deductions: netWorthHistoryDeductions, coOwners: assets.coOwners }),
+    [netWorthHistory, netWorthHistoryDeductions, assets.coOwners],
+  );
+  const fillHistory = useCallback((fill: HistoryFill) => {
+    const { snapshots, deductions } = filledHistory(historyStores, fill, currentMonthKey());
+    setBalanceSnapshots(snapshots);
+    setNetWorthHistoryDeductions(deductions);
+  }, [historyStores]);
 
   // Capture the full balance state for the current calendar month whenever it
   // changes, so the balance pages can be viewed historically later. This state is
@@ -3811,6 +3843,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setMonthlyIncomes({});
     setPayslips({});
     setNetWorthHistory({});
+    setNetWorthHistoryDeductions({});
     setBalanceSnapshots({});
     setFixedExpenses([]);
     setDebts([]);
@@ -4011,7 +4044,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     monthlyIncomes: budgetMonthlyIncomes, storedMonthlyIncomes: monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
     payslips, setPayslip, removePayslip,
-    netWorthHistory, balanceSnapshots, liveBalanceSnapshot,
+    netWorthHistory: correctedTotals, historyStores, historyGaps, fillHistory, balanceSnapshots, liveBalanceSnapshot,
     automationRules, automationState,
     setManualSnapshot, deleteManualSnapshot, clearHistory,
     fixedExpenses, setFixedExpenses: setFixedExpensesTracked,
@@ -4052,7 +4085,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }), [
     income, budgetMonthlyIncomes, monthlyIncomes, setMonthlyIncomeForMonth, clearMonthlyIncomeForMonth,
     savingsMonthOverrides, setSavingsMonthOverride,
-    payslips, setPayslip, removePayslip, netWorthHistory, savings,
+    payslips, setPayslip, removePayslip, correctedTotals, historyStores, historyGaps, fillHistory, savings,
     balanceSnapshots, liveBalanceSnapshot, automationRules, automationState,
     setManualSnapshot, deleteManualSnapshot, clearHistory,
     fixedExpenses, debts, dailyTransactions,

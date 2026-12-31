@@ -17,7 +17,7 @@ export const forecastArea: Area = {
       kind: 'read',
       name: 'get_forecast',
       title: 'Net-worth forecast',
-      about: 'Net-worth forecast (Prognose): year by year gross, net, savings, net worth (nominal and real), mortgage and wealth tax, plus the recorded net-worth history. Each lever defaults to the saved forecast scenario, else the app\'s data-driven seed; pass a lever for a what-if. '
+      about: 'Net-worth forecast (Prognose): year by year gross, net, savings, net worth (nominal and real), mortgage and wealth tax, plus the recorded net-worth history (missing marks a month not to compare, estimated one the user filled in: get_history view history_gaps). Each lever defaults to the saved forecast scenario, else the app\'s data-driven seed; pass a lever for a what-if. '
         + 'Reads the latest CPI change from SSB when no inflation is saved.',
       purpose: 'net-worth forecast',
       views: [

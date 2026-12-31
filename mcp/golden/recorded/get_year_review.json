@@ -31,10 +31,16 @@
     "rateMonths": 4,
     "taxPaid": 26000,
     "taxMonths": 1,
-    "netWorthStart": 2100000,
-    "netWorthStartMonth": "2026-04",
+    "netWorthStart": null,
+    "netWorthStartMonth": null,
     "netWorthEnd": 3998376,
-    "netWorthChange": 1898376,
+    "netWorthChange": null,
+    "netWorthLeftOut": [
+      "2026-04",
+      "2026-05",
+      "2026-06"
+    ],
+    "netWorthEstimated": false,
     "topCategories": [
       {
         "category": "groceries",

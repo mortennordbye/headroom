@@ -1,0 +1,101 @@
+{
+  "id": "get_history-history_gaps",
+  "tool": "get_history",
+  "args": {
+    "view": "history_gaps"
+  },
+  "isError": false,
+  "result": {
+    "groups": [
+      {
+        "from": "2026-04",
+        "to": "2026-06",
+        "filledBefore": false,
+        "months": [
+          {
+            "month": "2026-04",
+            "missing": [
+              "debt"
+            ],
+            "onlyTotal": true,
+            "netWorth": 2100000,
+            "debts": [
+              {
+                "id": "d1",
+                "name": "Student loan",
+                "balance": 200000
+              },
+              {
+                "id": "d2",
+                "name": "Credit card",
+                "balance": 40000
+              }
+            ]
+          },
+          {
+            "month": "2026-05",
+            "missing": [
+              "debt"
+            ],
+            "onlyTotal": true,
+            "netWorth": 2130000,
+            "debts": [
+              {
+                "id": "d1",
+                "name": "Student loan",
+                "balance": 200000
+              },
+              {
+                "id": "d2",
+                "name": "Credit card",
+                "balance": 40000
+              }
+            ]
+          },
+          {
+            "month": "2026-06",
+            "missing": [
+              "debt"
+            ],
+            "onlyTotal": false,
+            "netWorth": 2238376,
+            "debts": [
+              {
+                "id": "d1",
+                "name": "Student loan",
+                "balance": 200000
+              },
+              {
+                "id": "d2",
+                "name": "Credit card",
+                "balance": 40000
+              }
+            ]
+          }
+        ],
+        "workedOutFrom": "2026-12",
+        "debts": [
+          {
+            "id": "d1",
+            "name": "Student loan",
+            "from": "2026-04",
+            "balance": 200000,
+            "level": false
+          },
+          {
+            "id": "d2",
+            "name": "Credit card",
+            "from": "2026-04",
+            "balance": 40000,
+            "level": true
+          }
+        ],
+        "ask": [
+          "totalHasDebt"
+        ]
+      }
+    ]
+  },
+  "saved": {},
+  "savedOutside": {}
+}

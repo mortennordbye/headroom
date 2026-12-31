@@ -120,7 +120,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
 | Bolig | `edit_residences` | write | residences, completed move, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario`; `complete_move` (`move`) | `residence`, `second_home_scenario` |
 | Formue | `get_assets` | read | balances with ids, history, projection, holdings | `summary`, `projection`, `holdings` |  |
-| Formue | `edit_assets` | write | today's balances, portfolio account, balance check, past months | `update_balances` (`balances`); `set_portfolio_account` (`portfolio_account`); `confirm_balances` (`balance_check`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
+| Formue | `edit_assets` | write | today's balances, portfolio account, balance check, past months | `update_balances` (`balances`); `set_portfolio_account` (`portfolio_account`); `confirm_balances` (`balance_check`); `set_history_month` (`history_month`); `fill_history` (`history_fill`) | `history_month`, `all_history` |
 | Pensjon | `get_pension` | read | pension estimate | one view |  |
 | Pensjon | `edit_pension` | write, one action | pension settings | none: its fields sit at the top |  |
 | Prognose | `get_forecast` | read | net-worth forecast | one view |  |
@@ -136,7 +136,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Bank | `bank` | write | sync now, account numbers on older rows, daily sync, account names | `sync`; `fill_older_rows`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
 | Bank | `disconnect_bank` | write, one action | forget a bank connection | none: its fields sit at the top |  |
 | Import | `import_data` | write | Nordnet and Skatteetaten files | `holdings` (`holdings`); `skatteetaten` (`skatteetaten`) |  |
-| Historikk | `get_history` | read | revisions, a past revision, year review | `revisions`, `revision`, `year_review` |  |
+| Historikk | `get_history` | read | revisions, a past revision, year review, history gaps | `revisions`, `revision`, `year_review`, `history_gaps` |  |
 | Historikk | `undo` | write | undo a change, restore a revision | `undo` (`revision`); `restore` (`revision`) |  |
 | Rådata | `get_raw_data` | read | all stored data, the escape hatch | one view |  |
 | Markedsdata (if its tools are shown) | `get_home_valuation` | read, off by default | home value | one view |  |
@@ -247,6 +247,11 @@ Notes on a few of them:
   removes only a month entered by hand; `delete_record` kind `all_history` (with
   `confirm: true`) keeps only this month. The
   net-worth figure the app recorded for a month is left as the app leaves it.
+- `edit_assets` action `fill_history` is the history manager's "Fill in" dialog:
+  it stores estimated debts for past months recorded without them, and what must
+  come out of months with only a total (debt, a co-owner's part). `get_history`
+  view `history_gaps` lists the months, the proposal and the questions the user
+  must answer first. Recorded figures stay, and one call is one revision.
 - `edit_mortgage` action `set_co_owners` replaces the whole co-owner list of the current home (the shares
   must validate together). Home value and loan stay the full amounts; the user's
   share is what the co-owners leave. Stored snapshots are rewritten from each

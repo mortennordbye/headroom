@@ -13,6 +13,7 @@
 import type { BalanceSnapshot, DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { monthlyCashflow, cashflowRate, isSpend, savingsLegIds, type MonthlyCashflowRow } from './monthlyCashflow';
 import type { CashflowSavings } from './savingsMatch';
+import type { HistoryGaps } from './historyGaps';
 import { netWorthFromSnapshot } from './netWorth';
 import { monthsBetween, yearOf } from './date';
 
@@ -48,6 +49,10 @@ export interface YearReview {
   netWorthStartMonth: string | null;
   netWorthEnd: number | null;
   netWorthChange: number | null;
+  /** Recorded months left out of the change: their net worth lacks debt or an own share. */
+  netWorthLeftOut: string[];
+  /** The change starts or ends in an estimate the user filled in, not a recorded figure. */
+  netWorthEstimated: boolean;
   topCategories: YearCategorySpend[]; // biggest first, transfers and matched savings legs excluded
   monthly: MonthlyCashflowRow[]; // per-month rows for a small chart
 }
@@ -72,6 +77,10 @@ export interface YearReviewInput {
   payslips: Record<string, { tax?: number }>;
   snapshots: Record<string, BalanceSnapshot>;
   netWorthHistory: Record<string, number>;
+  /** Months whose net worth lacks debt or an own share: left out of the change. */
+  historyGaps?: HistoryGaps;
+  /** Whether a month's net worth rests on an estimate the user filled in. */
+  isFilled?: (month: string) => boolean;
   currentNetWorth: number;
   /** 'yyyy-MM' of the current month — caps the year and anchors the end value. */
   nowMonthKey: string;
@@ -80,7 +89,7 @@ export interface YearReviewInput {
 }
 
 /** Net worth at a month from a snapshot, else the recorded history scalar, else null. */
-function netWorthAt(
+function recordedNetWorth(
   monthKey: string,
   snapshots: Record<string, BalanceSnapshot>,
   history: Record<string, number>,
@@ -94,7 +103,7 @@ function netWorthAt(
 export function yearReview(year: number, input: YearReviewInput): YearReview {
   const {
     transactions, incomeByMonth, totalFixedExpenses, fixedExpenses, savings, payslips,
-    snapshots, netWorthHistory, currentNetWorth, nowMonthKey, topN = 6,
+    snapshots, netWorthHistory, historyGaps = {}, isFilled = () => false, currentNetWorth, nowMonthKey, topN = 6,
   } = input;
 
   const months = monthsBetween(`${year}-01`, `${year}-12`).filter((m) => m <= nowMonthKey);
@@ -127,24 +136,28 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
 
   // Net-worth change: first recorded value in the year vs the last. The end
   // anchors to the live current net worth when the year runs to this month.
+  const netWorthAt = (m: string) => (historyGaps[m] ? null : recordedNetWorth(m, snapshots, netWorthHistory));
   let netWorthStart: number | null = null;
   let netWorthStartMonth: string | null = null;
   for (const m of months) {
-    const v = netWorthAt(m, snapshots, netWorthHistory);
+    const v = netWorthAt(m);
     if (v != null) { netWorthStart = v; netWorthStartMonth = m; break; }
   }
   let netWorthEnd: number | null = null;
+  let netWorthEndMonth: string | null = null;
   const lastMonth = months[months.length - 1];
   if (lastMonth === nowMonthKey) {
     netWorthEnd = currentNetWorth;
+    netWorthEndMonth = nowMonthKey;
   } else {
     for (let i = months.length - 1; i >= 0; i--) {
-      const v = netWorthAt(months[i], snapshots, netWorthHistory);
-      if (v != null) { netWorthEnd = v; break; }
+      const v = netWorthAt(months[i]);
+      if (v != null) { netWorthEnd = v; netWorthEndMonth = months[i]; break; }
     }
   }
+  // One month alone has nothing to be compared with.
   const netWorthChange =
-    netWorthStart != null && netWorthEnd != null ? netWorthEnd - netWorthStart : null;
+    netWorthStart != null && netWorthEnd != null && netWorthStartMonth !== netWorthEndMonth ? netWorthEnd - netWorthStart : null;
 
   // Top spending categories across the whole year. Transfers are internal moves
   // and a row matched to a saving is that saving, so neither is spending.
@@ -166,6 +179,8 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
     totalIncome, totalVariable, totalSpending, totalSaved, totalNet, savingsRate, rateMonths,
     taxPaid, taxMonths,
     netWorthStart, netWorthStartMonth, netWorthEnd, netWorthChange,
+    netWorthLeftOut: months.filter((m) => historyGaps[m]),
+    netWorthEstimated: netWorthChange != null && [netWorthStartMonth, netWorthEndMonth].some((m) => m !== null && m !== nowMonthKey && isFilled(m)),
     topCategories, monthly,
   };
 }

@@ -21,6 +21,8 @@ const MAX_ETA_MONTHS = 1200; // 100 years — beyond this counts as "not at this
 export interface GoalSourcePoint {
   monthKey: string; // 'YYYY-MM'
   value: number;
+  /** An estimate the user filled in, not a recorded figure. */
+  estimated?: true;
 }
 
 export interface GoalPace {
@@ -29,6 +31,8 @@ export interface GoalPace {
   monthsAheadOrBehind: number | null;  // deadline − ETA; >0 = ahead (needs a deadline)
   onTrack: boolean | null;             // ETA within the deadline (needs a deadline)
   requiredMonthly: number | null;      // remaining / months to deadline (needs a deadline)
+  /** Set when the pace starts or ends in an estimate the user filled in. */
+  estimated?: true;
 }
 
 export function goalPace(
@@ -44,12 +48,14 @@ export function goalPace(
 
   // Recent monthly pace: change per month across the trailing `window` months.
   let monthlyPace = 0;
+  let estimated = false;
   if (pts.length >= 2) {
     const lastIdx = monthIndex(pts[pts.length - 1].monthKey);
     const recent = pts.filter(p => monthIndex(p.monthKey) >= lastIdx - window);
     const first = recent[0];
     const last = recent[recent.length - 1];
     const span = monthIndex(last.monthKey) - monthIndex(first.monthKey);
+    estimated = first.estimated === true || last.estimated === true;
     if (span > 0) monthlyPace = (last.value - first.value) / span;
   }
 
@@ -70,5 +76,5 @@ export function goalPace(
       ? rem / deadlineMonthsFromNow
       : null;
 
-  return { monthlyPace, monthsToTarget, monthsAheadOrBehind, onTrack, requiredMonthly };
+  return { monthlyPace, monthsToTarget, monthsAheadOrBehind, onTrack, requiredMonthly, ...(estimated ? { estimated } : {}) };
 }

@@ -36,6 +36,7 @@ import { provenanceOf } from '../lib/provenance';
 import { useBalanceAges } from '../hooks/useBalanceAges';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
+import HistoryGapNote from '../components/HistoryGapNote';
 import { EquityCompositionBar } from '../components/EquityCompositionBar';
 import EquityHistoryTable from '../components/EquityHistoryTable';
 import DebtSection from '../components/DebtSection';
@@ -126,6 +127,7 @@ const AssetPage: React.FC = () => {
     restoreAssetTaxDefaults,
     restoreGrowthRateDefaults,
     balanceSnapshots,
+    historyGaps,
     fixedExpenses: liveFixedExpenses,
     region,
     housingMode,
@@ -478,6 +480,12 @@ const AssetPage: React.FC = () => {
         <p className="mt-3 text-[15px] leading-[1.55] max-w-2xl" style={{ color: 'var(--text-2)' }}>
           {t.assetPage.heroSummaryEquity}{formatCurrency(netWorth)}{t.assetPage.heroSummaryInvestment}{formatCurrency(netInvestment)}{t.assetPage.heroSummaryProperty}{formatCurrency(houseEquity)}{t.assetPage.heroSummaryCash}{formatCurrency(cashTotal)}.
         </p>
+        {hist.mode === 'recorded' && historyGaps[hist.activeKey] && (
+          <HistoryGapNote months={[hist.activeKey]} className="mt-3 pointer-events-auto" />
+        )}
+        {hist.mode === 'recorded' && hist.snapshot?.debtsEstimated && (
+          <p className="mt-3 text-[13px]" style={{ color: 'var(--text-3)' }}>{t.historyFill.monthEstimated}</p>
+        )}
       </header>
 
       {/* A first buyer with a home on this page: it counts in net worth, but its

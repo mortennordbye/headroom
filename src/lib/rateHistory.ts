@@ -120,6 +120,11 @@ export function balanceAfterPayment(balance: number, ratePct: number, monthsLeft
   return monthsLeft > 1 ? Math.max(0, balance * (1 - principalShare(ratePct, monthsLeft, loanType))) : 0;
 }
 
+/** The balance before a payment that left `balance`, with `monthsLeft` payments left when it was made. */
+export function balanceBeforePayment(balance: number, ratePct: number, monthsLeft: number, loanType?: LoanType): number {
+  return balance / (1 - principalShare(ratePct, monthsLeft, loanType));
+}
+
 /**
  * The interest paid January to December of `year`, the year it is deducted in,
  * each month at the rate that applied then. The balance is followed from
@@ -141,7 +146,7 @@ export function yearInterest(loan: YearInterestLoan, year: number): number | nul
   let left = monthsLeft;
   for (let m = balanceAsOf; m >= jan; m = addMonthsKey(m, -1)) {
     left += 1;
-    const before = recorded?.(addMonthsKey(m, -1)) ?? after / (1 - principalShare(rate(m), left, loanType));
+    const before = recorded?.(addMonthsKey(m, -1)) ?? balanceBeforePayment(after, rate(m), left, loanType);
     add(m, before);
     after = before;
   }

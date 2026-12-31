@@ -112,7 +112,8 @@ export function trackedBalances(
       ref: { type: 'debt', id: d.id, name: d.name },
       kind: 'debt',
       value: d.balance,
-      read: s => num(s.debts?.find(x => x.id === d.id)?.balance),
+      // An estimate filled in for the history says nothing about when it last changed.
+      read: s => (s.debtsEstimated ? undefined : num(s.debts?.find(x => x.id === d.id)?.balance)),
     });
   }
   return out.filter(b => Number.isFinite(b.value) && b.value > 0);

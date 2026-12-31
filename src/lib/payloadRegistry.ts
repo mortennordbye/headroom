@@ -181,6 +181,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
     savingsMonthOverrides: { group: 'reset', demo: 'personal', read: whenDefined('savingsMonthOverrides'), default: {} },
     payslips: { group: 'reset', demo: 'personal', read: whenDefined('payslips'), default: {} },
     netWorthHistory: { group: 'reset', demo: 'personal', read: whenDefined('netWorthHistory'), default: {} },
+    netWorthHistoryDeductions: { group: 'reset', demo: 'personal', read: whenDefined('netWorthHistoryDeductions'), default: {} },
     balanceSnapshots: {
       group: 'reset', demo: 'personal', default: {},
       read: (data) => (data.balanceSnapshots !== undefined

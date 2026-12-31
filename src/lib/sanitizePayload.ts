@@ -243,6 +243,22 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     }
   }
 
+  // What was taken out of a recorded total: a value that is no number is dropped,
+  // so the month reads as not answered.
+  const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (isObject(out.netWorthHistoryDeductions)) {
+    out.netWorthHistoryDeductions = Object.fromEntries(Object.entries(out.netWorthHistoryDeductions).flatMap(([month, d]) => {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !isObject(d)) return [];
+      const kept = Object.fromEntries(['debt', 'coOwners', 'ownPct', 'debtPct'].flatMap((k) => {
+        const n = coerceNumber(d[k]);
+        return n === undefined || (k !== 'coOwners' && n < 0) ? [] : [[k, n]];
+      }));
+      return Object.keys(kept).length ? [[month, kept]] : [];
+    }));
+  } else if (out.netWorthHistoryDeductions !== undefined) {
+    delete out.netWorthHistoryDeductions;
+  }
+
   // Balance snapshots hold nested copies of the schema objects (assets, loan,
   // pension, …), stored and re-applied verbatim — coerce their numeric fields
   // too so an old/hand-edited snapshot can't NaN the composition chart.
@@ -266,6 +282,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
               : item,
           );
         }
+        if (s.debtsEstimated !== undefined && s.debtsEstimated !== true) delete s.debtsEstimated;
         // v2/v3 snapshot fields: the month's fixed-expense envelopes and its
         // savings, forward assumptions and category budgets. Same 'zero' policy
         // as the rest of the snapshot (no downstream default merge) so a

@@ -245,8 +245,10 @@ function withoutLegacyBalance<T extends object>(slice: T): T {
 }
 
 export function buildManualSnapshot(base: BalanceSnapshot, b: SnapshotBalances, monthKey: string, coOwners?: CoOwner[]): BalanceSnapshot {
+  const { debts: baseDebts, debtsEstimated, ...rest } = base;
+  const sameDebts = b.debts.every(d => baseDebts?.some(x => x.id === d.id && x.balance === d.balance));
   return {
-    ...base,
+    ...rest,
     assets: {
       ...base.assets,
       // The share in force that month (snapshotCoOwners of the live list), not
@@ -265,7 +267,10 @@ export function buildManualSnapshot(base: BalanceSnapshot, b: SnapshotBalances, 
     homeowner: { ...withoutLegacyBalance(base.homeowner), currentMortgageBalanceAsOf: monthKey },
     transition: { ...withoutLegacyBalance(base.transition), currentHouseValue: b.houseValue },
     pension: { ...base.pension, otpBalance: b.otpBalance, ipsBalance: b.ipsBalance, pkbBalance: b.pkbBalance },
-    debts: b.debts,
+    // Debts the base never recorded stay unrecorded (not "no debt"), and an
+    // estimate stays one until a balance is changed.
+    ...(baseDebts === undefined && b.debts.length === 0 ? {} : { debts: b.debts }),
+    ...(debtsEstimated && sameDebts ? { debtsEstimated } : {}),
     assumptions: b.assumptions ?? base.assumptions,
     source: 'manual',
     v: 2,

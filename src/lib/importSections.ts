@@ -27,7 +27,7 @@ export const IMPORT_SECTION_KEYS: Record<ImportSectionKey, PersistedKey[]> = {
     'accountLabels', 'categoryRules', 'labelRules', 'transferRules', 'outlayRules', 'categoryBudgets', 'recurringTemplates',
   ],
   assetsDebt: [
-    'debts', 'netWorthHistory', 'balanceSnapshots', 'goals', 'savingsAllocations', 'residences', 'secondHomeScenarios',
+    'debts', 'netWorthHistory', 'netWorthHistoryDeductions', 'balanceSnapshots', 'goals', 'savingsAllocations', 'residences', 'secondHomeScenarios',
     'boligAssumptions', 'holdings', 'companies',
   ],
   included: [

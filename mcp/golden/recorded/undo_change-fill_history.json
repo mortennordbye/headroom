@@ -1,0 +1,232 @@
+{
+  "id": "undo_change-fill_history",
+  "tool": "undo_change",
+  "args": {
+    "rev": 2
+  },
+  "setup": {
+    "note": "three past months filled in first",
+    "calls": [
+      {
+        "tool": "edit_assets",
+        "args": {
+          "action": "fill_history",
+          "history_fill": {
+            "from": "2026-04",
+            "to": "2026-06",
+            "totalHasDebt": false
+          }
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "undid": "<rev>",
+    "keys": [
+      "balanceSnapshots",
+      "netWorthHistoryDeductions"
+    ]
+  },
+  "saved": {
+    "balanceSnapshots": {
+      "before": {
+        "2026-06": {
+          "assets": {
+            "portfolio": 500000,
+            "unrealizedGain": 100000,
+            "shieldingDeduction": 0,
+            "taxRate": 37.84,
+            "crypto": 50000,
+            "cryptoUnrealizedGain": 10000,
+            "cryptoTaxRate": 37.84,
+            "bsu": 30000,
+            "bsuAnnualContribution": 0,
+            "savings": 0,
+            "savingsAccounts": [
+              {
+                "id": "s1",
+                "name": "Rainy day",
+                "balance": 80000
+              }
+            ],
+            "houseValue": 4000000,
+            "houseDebt": 2500000,
+            "bufferAccount": 120000
+          },
+          "loan": {
+            "arslonn": 720000,
+            "eksisterendeGjeld": 0,
+            "egenkapital": 800000,
+            "laanebelop": 2500000,
+            "rente": 5.5,
+            "nedbetalingstid": 25,
+            "termingebyr": 65,
+            "etableringsgebyr": 5000,
+            "betingetLaan": 0,
+            "kjoepesum": 4000000,
+            "gyldigTil": "2026-12"
+          },
+          "pension": {
+            "otpBalance": 250000,
+            "otpEmployerPct": 5,
+            "otpEmployeePct": 0,
+            "otpGrowthRate": 5,
+            "otpIncludesBonuses": false,
+            "otpIncludesOvertime": false,
+            "ipsBalance": 40000,
+            "ipsAnnualContribution": 15000,
+            "ipsGrowthRate": 5,
+            "birthYear": 1990,
+            "retirementAge": 67,
+            "folketrygdBeholdning": 0,
+            "folketrygdSingle": true,
+            "pensionPayoutYears": 10,
+            "afpEligible": false,
+            "otpAutoPost": false,
+            "ipsAutoPost": false,
+            "otpBonusPostedByYear": {}
+          },
+          "homeowner": {
+            "originalLoanAmount": 3000000,
+            "rente": 5.5,
+            "nedbetalingstid": 25,
+            "termingebyr": 65,
+            "accountLabel": "Boliglån",
+            "nedbetalingstidAsOf": "2026-06",
+            "currentMortgageBalanceAsOf": "2026-06",
+            "startDate": "2020-01",
+            "notifiedRate": 5.7,
+            "notifiedRateFrom": "2099-01"
+          },
+          "transition": {
+            "currentHouseValue": 4000000,
+            "agentFeePercent": 1.5,
+            "documentFee": 12000,
+            "otherSaleCosts": 20000,
+            "bridgeMonths": 3,
+            "bridgeLoanRate": 6.5
+          },
+          "housingMode": "homeowner",
+          "source": "manual",
+          "debts": [
+            {
+              "balance": 200000,
+              "rate": 0,
+              "minPayment": 2000,
+              "id": "d1",
+              "name": "Student loan",
+              "type": "student",
+              "interestFreeUntil": "2027-01"
+            },
+            {
+              "balance": 40000,
+              "rate": 20,
+              "minPayment": 1500,
+              "id": "d2",
+              "name": "Credit card",
+              "type": "credit_card",
+              "revolving": true
+            }
+          ],
+          "debtsEstimated": true
+        }
+      },
+      "after": {
+        "2026-06": {
+          "assets": {
+            "portfolio": 500000,
+            "unrealizedGain": 100000,
+            "shieldingDeduction": 0,
+            "taxRate": 37.84,
+            "crypto": 50000,
+            "cryptoUnrealizedGain": 10000,
+            "cryptoTaxRate": 37.84,
+            "bsu": 30000,
+            "bsuAnnualContribution": 0,
+            "savings": 0,
+            "savingsAccounts": [
+              {
+                "id": "s1",
+                "name": "Rainy day",
+                "balance": 80000
+              }
+            ],
+            "houseValue": 4000000,
+            "houseDebt": 2500000,
+            "bufferAccount": 120000
+          },
+          "loan": {
+            "arslonn": 720000,
+            "eksisterendeGjeld": 0,
+            "egenkapital": 800000,
+            "laanebelop": 2500000,
+            "rente": 5.5,
+            "nedbetalingstid": 25,
+            "termingebyr": 65,
+            "etableringsgebyr": 5000,
+            "betingetLaan": 0,
+            "kjoepesum": 4000000,
+            "gyldigTil": "2026-12"
+          },
+          "pension": {
+            "otpBalance": 250000,
+            "otpEmployerPct": 5,
+            "otpEmployeePct": 0,
+            "otpGrowthRate": 5,
+            "otpIncludesBonuses": false,
+            "otpIncludesOvertime": false,
+            "ipsBalance": 40000,
+            "ipsAnnualContribution": 15000,
+            "ipsGrowthRate": 5,
+            "birthYear": 1990,
+            "retirementAge": 67,
+            "folketrygdBeholdning": 0,
+            "folketrygdSingle": true,
+            "pensionPayoutYears": 10,
+            "afpEligible": false,
+            "otpAutoPost": false,
+            "ipsAutoPost": false,
+            "otpBonusPostedByYear": {}
+          },
+          "homeowner": {
+            "originalLoanAmount": 3000000,
+            "rente": 5.5,
+            "nedbetalingstid": 25,
+            "termingebyr": 65,
+            "accountLabel": "Boliglån",
+            "nedbetalingstidAsOf": "2026-06",
+            "currentMortgageBalanceAsOf": "2026-06",
+            "startDate": "2020-01",
+            "notifiedRate": 5.7,
+            "notifiedRateFrom": "2099-01"
+          },
+          "transition": {
+            "currentHouseValue": 4000000,
+            "agentFeePercent": 1.5,
+            "documentFee": 12000,
+            "otherSaleCosts": 20000,
+            "bridgeMonths": 3,
+            "bridgeLoanRate": 6.5
+          },
+          "housingMode": "homeowner",
+          "source": "manual"
+        }
+      }
+    },
+    "netWorthHistoryDeductions": {
+      "before": {
+        "2026-04": {
+          "debt": 240000
+        },
+        "2026-05": {
+          "debt": 240000
+        }
+      },
+      "after": null
+    }
+  },
+  "savedOutside": {}
+}

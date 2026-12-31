@@ -104,6 +104,15 @@ const isSecondHomeUse = (s) => !isPlainObject(s) || (
   Object.entries(SECOND_HOME_ENUMS).every(([k, values]) => s[k] === undefined || values.includes(s[k]))
   && Object.entries(SECOND_HOME_MAX).every(([k, max]) => s[k] === undefined || (isAmount(s[k]) && s[k] <= max))
   && (s.wealthTaxFromBalances === undefined || typeof s.wealthTaxFromBalances === 'boolean'));
+// What the user said to take out of a month's recorded net worth: { month: { debt?, coOwners? } }, kr.
+const isKr = (v) => typeof v === 'number' && Number.isFinite(v);
+const isHistoryDeductions = (v) => isPlainObject(v)
+  && Object.entries(v).every(([m, d]) => isMonthKey(m) && isPlainObject(d)
+    && (d.debt === undefined || isAmount(d.debt)) && (d.coOwners === undefined || isKr(d.coOwners))
+    && (d.ownPct === undefined || isAmount(d.ownPct)) && (d.debtPct === undefined || isAmount(d.debtPct)));
+// A stored month whose debts are an estimate the user confirmed. The app only stores true.
+const isSnapshots = (v) => !isPlainObject(v)
+  || Object.values(v).every((s) => !isPlainObject(s) || s.debtsEstimated === undefined || typeof s.debtsEstimated === 'boolean');
 
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
@@ -166,6 +175,9 @@ function isValidFinancePayload(body) {
     (!Array.isArray(body.jobs) || body.jobs.every((j) => !isPlainObject(j)
       || ['billingRate', 'commissionPct'].every((k) => j[k] === undefined || typeof j[k] === 'number'))) &&
     (!Array.isArray(body.secondHomeScenarios) || body.secondHomeScenarios.every(isSecondHomeUse)) &&
+    // Optional; older blobs don't carry it.
+    (body.netWorthHistoryDeductions === undefined || isHistoryDeductions(body.netWorthHistoryDeductions)) &&
+    isSnapshots(body.balanceSnapshots) &&
     (body.reminders === undefined || isReminders(body.reminders)) &&
     (body.companies === undefined || isCompanies(body.companies)) &&
     // Optional; older blobs don't carry it. Field path → month the user set it.

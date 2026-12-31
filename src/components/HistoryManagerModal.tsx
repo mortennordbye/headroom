@@ -2,10 +2,13 @@ import { useMemo, useState } from 'react';
 import { format, parse } from 'date-fns';
 import { Plus, Pencil, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
 import { useFinance, type BalanceSnapshot, type CoOwner } from '../context/FinanceContext';
+import HistoryFillModal from './HistoryFillModal';
 import { ModalShell } from './ui/ModalShell';
 import { NumberRow } from './ui/NumberRow';
 import { netWorthFromSnapshot } from '../lib/netWorth';
+import { gapText, historyRuns, isFilledMonth } from '../lib/historyGaps';
 import { snapshotCoOwners } from '../lib/ownership';
+import { useMonthNames } from '../hooks/useMonthNames';
 import { currentMonthKey } from '../lib/date';
 import {
   nearestSnapshot,
@@ -24,6 +27,8 @@ interface HistoryManagerModalProps {
   /** When set, open directly into that month's balances editor (e.g. the
    *  balance-page "edit this month" action) instead of the month grid. */
   initialMonth?: string;
+  /** Open directly into the dialog that fills in what these months lack. */
+  fill?: string[];
 }
 
 /** Row status pill: distinguishes the live month, an auto-recorded snapshot, a
@@ -51,10 +56,22 @@ function StatePill({ state, hm, liveLabel }: {
   );
 }
 
-export default function HistoryManagerModal({ onClose, initialMonth }: HistoryManagerModalProps) {
+/** What the month's figure lacks, or that it rests on a filled-in estimate. */
+function GapPill({ label, estimate }: { label: string; estimate: boolean }) {
+  return (
+    <span
+      className="inline-flex items-center rounded-[4px] font-semibold h-[18px] px-[7px] text-[10px] shrink-0"
+      style={estimate ? { background: 'var(--surface-5)', color: 'var(--text-2)' } : { background: 'var(--warning-bg)', color: 'var(--warning)' }}
+    >
+      {label}
+    </span>
+  );
+}
+
+export default function HistoryManagerModal({ onClose, initialMonth, fill }: HistoryManagerModalProps) {
   const {
     t, lang, formatCurrency,
-    balanceSnapshots, netWorthHistory, setManualSnapshot, deleteManualSnapshot, clearHistory,
+    balanceSnapshots, netWorthHistory, setManualSnapshot, deleteManualSnapshot, clearHistory, historyStores, historyGaps,
     assets, loan, pension, transition, housingMode, debts, fixedExpenses, categoryBudgets, liveBalanceSnapshot,
     savingsTargetPercent, growthReturnRate, houseGrowthRate,
   } = useFinance();
@@ -64,6 +81,7 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
 
   const [monthsBefore, setMonthsBefore] = useState(0);
   const [editing, setEditing] = useState<string | null>(initialMonth ?? null); // month being edited
+  const [filling, setFilling] = useState(fill !== undefined);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -93,12 +111,23 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
   const monthLabel = (key: string) =>
     format(parse(key, 'yyyy-MM', new Date()), 'MMM yyyy', { locale: dateLocale });
 
+  const runs = useMemo(() => historyRuns(historyStores, nowKey), [historyStores, nowKey]);
+  const { rangeLabel } = useMonthNames();
+  // One group at a time: the asked-for months first, then a group that lacks something.
+  const run = runs.find(r => r.open.some(m => fill?.includes(m))) ?? runs.find(r => r.open.length > 0) ?? runs[0];
+  const missing = runs.flatMap(r => r.open).sort();
+
   const refValue = (key: string): number | null => {
     const snap = balanceSnapshots[key];
     if (snap) return netWorthFromSnapshot(snap);
     if (key in netWorthHistory) return netWorthHistory[key];
     return null;
   };
+
+  if (filling && run) {
+    // The key starts it over when the history changes under it (another tab, a new month).
+    return <HistoryFillModal key={JSON.stringify(run)} run={run} onClose={fill ? onClose : () => setFilling(false)} />;
+  }
 
   if (editing) {
     const base = balanceSnapshots[editing] ?? borrowedSnapshotBase(nearestSnapshot(balanceSnapshots, editing) ?? liveSnapshot);
@@ -113,6 +142,7 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
         initial={snapshotBalances(base, { savingsTargetPercent, growthReturnRate, houseGrowthRate })}
         base={base}
         coOwners={coOwners}
+        noDebts={base.debts === undefined && historyGaps[editing]?.includes('debt') === true}
         onCancel={done}
         onSave={(balances) => {
           setManualSnapshot(editing, buildManualSnapshot(base, balances, editing, coOwners));
@@ -131,17 +161,42 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
     >
       <p className="text-[12px] leading-relaxed shrink-0" style={{ color: 'var(--text-3)' }}>{hm.desc}</p>
 
+      {run && (
+        <div className="shrink-0 rounded-[8px] border p-3 flex items-center justify-between gap-3" style={{ borderColor: 'var(--border)' }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-2)' }}>
+            {missing.length
+              ? t.historyFill.note[gapText(missing.map(m => historyGaps[m]))].replace('{months}', rangeLabel(missing))
+              : t.historyFill.again.replace('{months}', rangeLabel(run.months))}
+          </p>
+          <button
+            onClick={() => setFilling(true)}
+            className="shrink-0 px-3 py-1.5 rounded-[6px] text-[12px] font-semibold border"
+            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+          >
+            {missing.length ? t.historyFill.open : hm.edit}
+          </button>
+        </div>
+      )}
+
       <div className="space-y-1 overflow-y-auto -mx-1 px-1">
         {rows.map(row => {
           const isCurrent = row.monthKey === nowKey;
           const ref = refValue(row.monthKey);
+          const gap = historyGaps[row.monthKey];
+          const filled = isFilledMonth(historyStores, row.monthKey);
           return (
             <div key={row.monthKey} className="flex items-center gap-3 py-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
               <div className="w-[76px] shrink-0">
                 <span className="text-[12px] font-medium capitalize" style={{ color: 'var(--text-2)' }}>{monthLabel(row.monthKey)}</span>
               </div>
-              <div className="flex-1 min-w-0 flex items-center gap-2">
+              <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <StatePill state={isCurrent ? 'live' : row.state} hm={hm} liveLabel={t.netWorthEditor.live} />
+                {(gap || filled) && (
+                  <GapPill
+                    estimate={!gap}
+                    label={!gap ? t.historyFill.pillEstimate : row.state === 'missing' ? t.historyFill.pillTotal : t.historyFill.pillDebt}
+                  />
+                )}
                 <span className="text-[12px] font-mono" style={{ color: ref === null ? 'var(--text-3)' : 'var(--text-1)' }}>
                   {ref === null ? '—' : formatCurrency(ref)}
                 </span>
@@ -234,13 +289,15 @@ export default function HistoryManagerModal({ onClose, initialMonth }: HistoryMa
 // ── The per-month balances editor ────────────────────────────────────────────
 
 function SnapshotEditor({
-  monthKey, monthTitle, initial, base, coOwners, onCancel, onSave,
+  monthKey, monthTitle, initial, base, coOwners, noDebts, onCancel, onSave,
 }: {
   monthKey: string;
   monthTitle: string;
   initial: SnapshotBalances;
   base: BalanceSnapshot;
   coOwners: CoOwner[];
+  /** The month's debts were never recorded, so the figure has none in it. */
+  noDebts: boolean;
   onCancel: () => void;
   onSave: (balances: SnapshotBalances) => void;
 }) {
@@ -288,7 +345,7 @@ function SnapshotEditor({
     >
       <div className="overflow-y-auto -mx-1 px-1 space-y-3">
         <div className="flex items-center justify-between text-[12px]" style={{ color: 'var(--text-3)' }}>
-          <span>{hm.note}</span>
+          <span>{noDebts ? t.historyFill.monthNoDebt : hm.note}</span>
           <span className="font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(preview)}</span>
         </div>
 
