@@ -1,0 +1,15 @@
+{
+  "id": "update_fixed_expense-loan-waits",
+  "tool": "update_fixed_expense",
+  "args": {
+    "id": "f-inst",
+    "amount": 5000
+  },
+  "setup": {
+    "note": "a plan paydown and a smaller instalment on the mortgage last posted 2026-09: two catch-up questions on one loan"
+  },
+  "isError": true,
+  "result": "Error: the mortgage waits for an answer to the catch-up of \"f-inst\" (Instalment), \"f-extra\" (Extra). This change would alter those payments: call monthly_work action run and monthly_work action answer_catch_up first",
+  "saved": {},
+  "savedOutside": {}
+}

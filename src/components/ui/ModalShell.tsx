@@ -3,13 +3,15 @@ import ReactDOM from 'react-dom';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { createModalHistory } from '../../lib/modalHistory';
+import { dialogOpened } from '../../lib/openDialogs';
 
 // Shared by every modal; created on first open so importing this needs no window.
 let openModalEntry: ReturnType<typeof createModalHistory> | undefined;
 
 interface ModalShellProps {
   title: string;
-  onClose: () => void;
+  /** Escape, Back, the X and a click outside. Returns false when the dialog stays open. */
+  onClose: () => void | false;
   /** aria-label for the header X button; omit to render no X (e.g. ConfirmModal). */
   closeLabel?: string;
   /** Optional leading icon in the header row. */
@@ -26,6 +28,8 @@ interface ModalShellProps {
   /** When true, a backdrop click is ignored so a mis-tap can't discard unsaved
    *  edits; Escape / X / the footer buttons still close. */
   preventBackdropClose?: boolean;
+  /** False when a new month's work may run under it: it holds no draft and shows live figures. */
+  holdsMonthWork?: boolean;
 }
 
 /**
@@ -36,7 +40,7 @@ interface ModalShellProps {
  */
 export function ModalShell({
   title, onClose, closeLabel, icon, panelClassName, describedBy, initialFocus, children, footer,
-  preventBackdropClose,
+  preventBackdropClose, holdsMonthWork = true,
 }: ModalShellProps) {
   const dialogRef = useFocusTrap<HTMLDivElement>(onClose, initialFocus);
   const titleId = useId();
@@ -47,8 +51,13 @@ export function ModalShell({
     onCloseRef.current = onClose;
   });
   useEffect(() => (openModalEntry ??= createModalHistory(window))(() => onCloseRef.current()), []);
+  useEffect(() => (holdsMonthWork ? dialogOpened() : undefined), [holdsMonthWork]);
 
-  const onBackdrop = (e: MouseEvent) => { if (e.target === e.currentTarget && !preventBackdropClose) onClose(); };
+  const onBackdrop = (e: MouseEvent) => {
+    if (e.target !== e.currentTarget || preventBackdropClose) return;
+    // Still open: the click took the focus out of the dialog, so put it back.
+    if (onClose() === false) (initialFocus?.current ?? dialogRef.current)?.focus();
+  };
 
   // The overlay scrolls, not the page: a panel taller than the viewport (a long
   // EditModal form) stays reachable top to bottom instead of being clipped by a

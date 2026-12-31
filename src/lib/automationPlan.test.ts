@@ -9,7 +9,7 @@ import type {
   Assets, Debt, ExportPayload, FixedExpense, HomeownerData, Pension, Saving, JobEntry, SalaryEntry,
 } from '../context/FinanceContext';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postsMortgage, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, liveBalanceSnapshot, netWorthSnapshotValue,
   type AutomationRulesInput, type PendingCatchup,
 } from './automationPlan';
@@ -420,6 +420,10 @@ const SETS: [string, () => Partial<ExportPayload>][] = [
   ['seed with debt paydowns, departed stamp, OTP bonus and BSU credit, 3 months back', () => rich(seed, 3)],
 ];
 
+// The old code posted each expense on a loan by itself. Several on one loan now
+// post together (loanCatchUpOrder.test.ts), so one of the two is left out here.
+const onePerLoan = (rules: AutomationRule[]) => rules.filter(r => r.id !== 'g-debt-b');
+
 describe.each(SETS)('the moved automation equals the old inline code: %s', (_name, data) => {
   it('derives the same net income for every month of the year', () => {
     const { net } = inputsFor(data());
@@ -438,7 +442,7 @@ describe.each(SETS)('the moved automation equals the old inline code: %s', (_nam
 
   it.each([true, false])('the runner gives the same pending prompts, postings and written slices (automation on: %s)', (enabled) => {
     const { slices, housingMode, mortgage, net, ruleInput } = inputsFor(data());
-    const rules = buildAutomationRules(ruleInput(m => netMonthlyIncome(net, m)));
+    const rules = onePerLoan(buildAutomationRules(ruleInput(m => netMonthlyIncome(net, m))));
     const state = buildAutomationState({ ...slices, housingMode, mortgage });
     const oldSt = clone(slices);
     const old = oldRunner(oldSt, rules, state, NOW, enabled);
@@ -455,12 +459,12 @@ describe.each(SETS)('the moved automation equals the old inline code: %s', (_nam
 
   it.each(['all', 'one'] as const)('answering every catch-up with "%s" writes the same slices', (choice) => {
     const { slices, housingMode, mortgage, net, ruleInput } = inputsFor(data());
-    const rules = buildAutomationRules(ruleInput(m => netMonthlyIncome(net, m)));
+    const rules = onePerLoan(buildAutomationRules(ruleInput(m => netMonthlyIncome(net, m))));
     const state = buildAutomationState({ ...slices, housingMode, mortgage });
     for (const p of planMonthlyRun(rules, state, NOW, true).pending) {
       const [old] = computeAutomationPostings(
         rules.filter(r => r.id === p.expenseId), state, NOW, choice === 'one' ? 1 : undefined, rules);
-      const posting = catchupPosting(rules, state, NOW, p.expenseId, choice);
+      const [posting] = catchupPostings(rules, state, NOW, { [p.expenseId]: choice });
       expect(posting).toEqual(old);
       const oldSt = clone(slices);
       if (old) oldApply(oldSt, [old], NOW);
@@ -505,7 +509,7 @@ describe('the rich data sets exercise the paths they are for', () => {
     const rules1 = buildAutomationRules(one.ruleInput(m => netMonthlyIncome(one.net, m)));
     expect(rules1.some(r => r.id === 'departed:debt:gd1' && r.paused)).toBe(true);
     const state1 = buildAutomationState({ ...one.slices, housingMode: one.housingMode, mortgage: one.mortgage });
-    const run1 = planMonthlyRun(rules1, state1, NOW, true);
+    const run1 = planMonthlyRun(onePerLoan(rules1), state1, NOW, true);
     // The bonus month is due in the one-month run: the OTP posting carries its share.
     expect(run1.immediate.find(p => p.rule.id === PENSION_OTP_RULE_ID)?.rule.otpBonusByYear).toBeTruthy();
     const st = clone(one.slices);
@@ -519,7 +523,7 @@ describe('the rich data sets exercise the paths they are for', () => {
     const state3 = buildAutomationState({ ...three.slices, housingMode: three.housingMode, mortgage: three.mortgage });
     expect(planMonthlyRun(rules3, state3, NOW, true).pending.some(p => p.expenseId === 'g-debt-a')).toBe(true);
     // Declining the debt catch-up skips months another rule on the loan still owes, so they are recorded.
-    const declined = catchupPosting(rules3, state3, NOW, 'g-debt-a', 'one');
+    const declined = catchupPostings(rules3, state3, NOW, { 'g-debt-a': 'one', 'g-debt-b': 'all' }).find(p => p.rule.id === 'g-debt-a');
     expect(Object.keys(declined?.uncoveredMonths ?? {}).length).toBeGreaterThan(0);
   });
 });
@@ -572,5 +576,27 @@ describe('stampFixedExpenses records what a plan paydown moved free of interest'
     const charged = [{ rule: { id: 'plan' }, movedCharged: { '2026-08': 4500 } }] as unknown as Parameters<typeof stampFixedExpenses>[3];
     const [withCharged] = stampFixedExpenses([cleared], new Set(['plan']), '2026-08', charged);
     expect(withCharged.movedCharged).toEqual({ '2026-08': 4500 });
+  });
+});
+
+describe('the order of the catch-up questions', () => {
+  it('is loans before savings, instalments before plan paydowns, then the largest amount', () => {
+    const rule = (id: string, amount: number, over: Partial<AutomationRule>): AutomationRule =>
+      ({ id, name: id, amount, targetKind: 'debt', debtId: id, startMonth: NOW, lastPostedMonth: addMonthsKey(NOW, -3), ...over });
+    const rules = [
+      rule('buffer', 900, { targetKind: 'bufferAccount', debtId: undefined }),
+      rule('plan', 9000, { extraPrincipal: true }),
+      rule('small', 1000, {}),
+      rule('portfolio', 5000, { targetKind: 'portfolio', debtId: undefined }),
+      rule('big', 3000, {}),
+      rule('home', 2000, { targetKind: 'mortgage', debtId: undefined }),
+    ];
+    const debts = Object.fromEntries(['plan', 'small', 'big'].map(id => [id, { balance: 50_000, rate: 6, minPayment: 2000 }]));
+    const state: AutomationState = {
+      savings: {}, scalars: { bufferAccount: 0, portfolio: 0, bsu: 0, pensionOtp: 0, pensionIps: 0 },
+      mortgage: 100_000, mortgageRate: 5, debts, housingMode: 'homeowner',
+    };
+    expect(planMonthlyRun(rules, state, NOW, true).pending.map(p => p.expenseId))
+      .toEqual(['big', 'home', 'small', 'plan', 'buffer', 'portfolio']);
   });
 });

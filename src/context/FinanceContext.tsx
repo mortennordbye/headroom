@@ -46,6 +46,7 @@ import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discreti
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
 import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/provenance';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey, yearOf } from '../lib/date';
+import { isDialogOpen, onDialogsClosed } from '../lib/openDialogs';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
 import { interestSplitOf, spouseWealthOf, type InterestSplit } from '../lib/spouse';
@@ -57,9 +58,9 @@ import {
   monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type ResolvedPosting,
 } from '../lib/automation';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postsMortgage, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
-  liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
+  liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
 import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { otpPayBasis } from '../lib/pension';
@@ -2290,10 +2291,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const pullIfNewer = useCallback(async (notify: boolean) => {
     const busy = () => !loaded.current || demoModeRef.current || !!inFlight.current || unanswered.current.length > 0 || hasUnsavedEdits();
     if (busy()) return;
+    // A request that never answers must not hold back a new month's work for good.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(),
+      SAVE_TIMEOUT_MS + ((lastSyncedRef.current?.length ?? 0) / 1_048_576) * SAVE_TIMEOUT_PER_MIB_MS);
     try {
-      const head = await fetch('/api/data', { method: 'HEAD' });
+      const head = await fetch('/api/data', { method: 'HEAD', signal: timeout.signal });
       if (!head.ok || Number(head.headers.get('X-Data-Rev') ?? 0) <= revRef.current) return;
-      const r = await fetch('/api/data');
+      const r = await fetch('/api/data', { signal: timeout.signal });
       if (!r.ok) return;
       const serverRev = Number(r.headers.get('X-Data-Rev') ?? 0);
       if (serverRev > revRef.current && !busy()) {
@@ -2310,30 +2315,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           setDataReloaded(true);
         }
       }
-    } catch { /* offline — ignore */ }
+    } catch { /* offline or no answer: ignore */ } finally { clearTimeout(timer); }
   }, [applyPayload, hasUnsavedEdits]);
+
+  // The real month. A tab left open into a new month runs that month's work when
+  // it is looked at, so a question is asked before anything it counts on is edited.
+  const [realMonth, setRealMonth] = useState(currentMonthKey);
+  const pulling = useRef(0);
 
   // Pull the latest before this window can autosave stale data over a newer
   // write (another tab or device, the bank sync, the server's morning monthly
   // work): when a backgrounded tab becomes visible or the window gets focus
   // (banner), and every few minutes while it stays visible (silent, since
   // nothing local is lost: an always-visible desktop window never fires the
-  // other two).
+  // other two). A new month's work runs after that, on the data another client
+  // or the server may have posted already, and never under an open dialog: it
+  // waits until the dialog closes.
   useEffect(() => {
-    const refetchIfNewer = (notify: boolean) => {
+    const refetchIfNewer = async (notify: boolean) => {
       if (document.visibilityState !== 'visible') return;
-      void pullIfNewer(notify);
+      pulling.current++;
+      await pullIfNewer(notify);
+      pulling.current--;
+      if (pulling.current === 0 && !isDialogOpen()) setRealMonth(currentMonthKey());
     };
-    const onShow = () => { refetchIfNewer(true); };
+    const onShow = () => { void refetchIfNewer(true); };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
-    const timer = setInterval(() => { refetchIfNewer(false); }, REV_CHECK_MS);
+    const timer = setInterval(() => { void refetchIfNewer(false); }, REV_CHECK_MS);
+    // Only for a month that waited: closing a dialog is no reason to ask the server.
+    const unsubscribe = onDialogsClosed(() => { if (currentMonthKey() !== realMonth) void refetchIfNewer(false); });
     return () => {
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('focus', onShow);
       clearInterval(timer);
+      unsubscribe();
     };
-  }, [pullIfNewer]);
+  }, [pullIfNewer, realMonth]);
 
   // Manual retry from the banner.
   const retrySave = useCallback(() => { saveRetries.current = 0; pumpSave(); }, [pumpSave]);
@@ -3291,7 +3309,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // the mortgage / a debt each month by its amount. See src/lib/automation.ts.
 
   // Multi-month catch-ups awaiting confirmation (view state, not persisted).
-  const [pendingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
+  const [waitingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
+  // Answers on a loan with more questions wait here until its last one, then post together.
+  const [catchupAnswers, setCatchupAnswers] = useState<CatchupAnswers>({});
 
   // The runner's rules (src/lib/automationPlan.ts). The runner always targets the
   // real current month, so pensionable income is read there too, not at the
@@ -3318,7 +3338,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       savingsAccounts: savingsAccountList,
       pensionRuleNames: { otp: t.pensionAutomation.otpRuleName, ips: t.pensionAutomation.ipsRuleName },
     });
-  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList]);
+  // `realMonth`: the rules are built for the real month, read above.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savings, savingsMonthOverrides, fixedExpenses, budgetMonthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent, savingsAllocations, debts, housingMode, pension, salaries, jobs, bonuses, overtime, t, assets.departedPaydowns, savingsAccountList, realMonth]);
 
   // Build the runner's balance/rate snapshot from live state (memoized so the
   // effect and the confirm/decline handlers share one source).
@@ -3364,27 +3386,40 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded.current) return;
     const currentMonth = currentMonthKey();
+    // A new month waits for the open dialog to close (see `realMonth`).
+    if (currentMonth !== realMonth && isDialogOpen()) return;
     const { pending, immediate } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendingCatchups(prev => (stableStringify(prev) === stableStringify(pending) ? prev : pending));
     if (immediate.length === 0) return;
     // Deliberate: post this month's automations into persisted state. The
     // lastPostedMonth stamp + no-op guard make a re-run converge (monthsDue → 0),
     // same shape as the balance-snapshot effect above.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     applyPostingBalances(immediate);
     stampPosted(new Set(immediate.map(p => p.rule.id)), currentMonth, immediate);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [automationRules, automationState, automationEnabled]);
 
+  // The prompts still to answer.
+  const pendingCatchups = useMemo(
+    () => catchupsToAsk(waitingCatchups, automationRules, automationState, currentMonthKey(), catchupAnswers),
+    [waitingCatchups, automationRules, automationState, catchupAnswers],
+  );
+
   // Answer a catch-up prompt: confirm posts every due month, decline posts one
-  // and stamps to current so the skipped months don't re-prompt.
+  // and stamps to current so the skipped months don't re-prompt. On a loan with
+  // more questions, the answer to the last one posts them all in one calculation.
   const answerCatchup = useCallback((expenseId: string, choice: 'all' | 'one') => {
     const currentMonth = currentMonthKey();
-    const posting = catchupPosting(automationRules, automationState, currentMonth, expenseId, choice);
-    if (posting) applyPostingBalances([posting]);
-    stampPosted(new Set([expenseId]), currentMonth, posting ? [posting] : []);
-    setPendingCatchups(prev => prev.filter(p => p.expenseId !== expenseId));
-  }, [automationRules, automationState, applyPostingBalances, stampPosted]);
+    const { pending } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    const { answers, postings, ids } = resolveCatchup(
+      pending, automationRules, automationState, currentMonth, catchupAnswers, expenseId, choice);
+    setCatchupAnswers(answers);
+    if (ids.size === 0) return;
+    applyPostingBalances(postings);
+    stampPosted(ids, currentMonth, postings);
+    setPendingCatchups(prev => prev.filter(p => !ids.has(p.expenseId)));
+  }, [automationRules, automationState, automationEnabled, catchupAnswers, applyPostingBalances, stampPosted]);
   const confirmCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'all'), [answerCatchup]);
   const declineCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'one'), [answerCatchup]);
 

@@ -10,11 +10,11 @@
 
 import type { ExportPayload, Pension } from '../src/context/FinanceContext';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postsMortgage, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue, liveBalanceSnapshot,
-  catchUpToAnswerFirst, type PendingCatchup,
+  type CatchupChoice, type PendingCatchup,
 } from '../src/lib/automationPlan';
-import { pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
+import { loanOf, pruneDepartedPaydowns, type AutomationRule, type AutomationState, type ResolvedPosting } from '../src/lib/automation';
 import { finiteDebt } from '../src/lib/debt';
 import { autoCategorizeRows } from '../src/lib/categorize';
 import { syncCardBalances } from '../src/lib/cardBills';
@@ -91,6 +91,12 @@ export interface CatchUpQuestion {
   /** What answering "all" moves on the target, kr (+ saving, − loan paydown). */
   amountAll: number;
   monthsShort: number;
+  /** More questions on the same loan: answer all these rules in one call. amountAll is then the loan's change with all of them. */
+  answerTogether?: string[];
+  /** Payments on the same loan that wait for the answer and post with it. */
+  alsoPosts?: string[];
+  /** The rule whose question kept this one from posting: when it was paid every month, answer "all". */
+  heldBy?: string;
 }
 
 export interface PendingQuestions {
@@ -102,7 +108,30 @@ export interface PendingQuestions {
 const toQuestion = (p: PendingCatchup): CatchUpQuestion => ({
   ruleId: p.expenseId, name: p.name, targetKind: p.targetKind, monthsDue: p.monthsDue,
   amountAll: Math.round(p.deltaFull), monthsShort: p.monthsShort,
+  ...(p.shared && p.shared.ids.length > 1 ? { answerTogether: p.shared.ids } : {}),
+  ...(p.shared?.alsoPosts.length ? { alsoPosts: p.shared.alsoPosts.map((r) => r.id) } : {}),
+  ...(p.shared?.heldBy ? { heldBy: p.shared.heldBy.id } : {}),
 });
+
+/** One line per loan nothing posts to until its catch-up questions are answered. */
+function waitingLoans(blob: ExportPayload, pending: PendingCatchup[]): string[] {
+  const label = (id: string) => {
+    const e = blob.fixedExpenses.find((x) => x.id === id);
+    return `"${id}" (${e?.name ?? ''})`;
+  };
+  const byLoan = new Map<string, PendingCatchup[]>();
+  for (const p of pending) {
+    const e = blob.fixedExpenses.find((x) => x.id === p.expenseId);
+    if (p.targetKind !== 'mortgage' && p.targetKind !== 'debt') continue;
+    const loan = p.targetKind === 'mortgage' ? 'the mortgage' : `the debt "${(blob.debts ?? []).find((d) => d.id === e?.debtId)?.name ?? e?.debtId}"`;
+    byLoan.set(loan, [...(byLoan.get(loan) ?? []), p]);
+  }
+  return [...byLoan].map(([loan, ps]) => {
+    const also = ps[0].shared?.alsoPosts ?? [];
+    return `${loan} waits for an answer to the catch-up of ${ps.map((p) => label(p.expenseId)).join(', ')}`
+      + (also.length ? `; ${also.map((r) => label(r.id)).join(', ')} posts with it` : '');
+  });
+}
 
 const targetKey = (p: ResolvedPosting) => (p.targetKind === 'savingsAccount' ? `sa:${p.savingsAccountId}`
   : p.targetKind === 'debt' ? `debt:${p.debtId}` : p.targetKind);
@@ -149,6 +178,52 @@ function applyPostings(blob: ExportPayload, postings: ResolvedPosting[], ids: Se
   if (blob.pension) blob.pension = stampPension(blob.pension, ids, month, postings);
 }
 
+/** What the waiting postings on a loan are worked out from: its rules by id and its own figures. */
+function loanFigures(blob: ExportPayload, month: string) {
+  const { rules, state } = automationInputs(blob, month);
+  const { coOwners, housingMode, mortgage, mortgageRate } = state;
+  return {
+    rules, state,
+    // The name is only shown; a card's balance comes from its bank rows.
+    rule: (id: string) => ({ ...rules.find((r) => r.id === id), name: undefined }),
+    figures: (loan: string, isLinked: (debtId: string) => boolean) => {
+      if (loan !== 'mortgage') {
+        const id = loan.slice('debt:'.length);
+        return { ...state.debts[id], ...(isLinked(id) ? { balance: undefined } : {}) };
+      }
+      // Co-owners count only for a payment of the user's share.
+      const shares = rules.some((r) => r.targetKind === 'mortgage' && r.mortgagePaymentScope === 'myShare');
+      return { housingMode, mortgage, mortgageRate, ...(shares ? { coOwners: coOwners?.map((c) => ({ ...c, name: undefined })) } : {}) };
+    },
+  };
+}
+
+/**
+ * Refuse a write that changes what a waiting catch-up on a loan comes to: any
+ * change to a payment on that loan (its amount, pause, loan, stamp or plan row,
+ * or a delete), or to the loan's balance, rate or terms. The months wait
+ * unposted, so they would post with the new figures or not at all. The app
+ * can't make such a change either: its prompt covers every page. A new payment
+ * on the loan is allowed, and so are undo and restore, which put stored data back.
+ */
+export function assertWaitingLoansKept(before: ExportPayload, after: ExportPayload, month: string): void {
+  const was = loanFigures(before, month);
+  const { pending } = planMonthlyRun(was.rules, was.state, month, before.automationEnabled ?? true);
+  const onLoans = pending.filter((p) => p.targetKind === 'mortgage' || p.targetKind === 'debt');
+  if (!onLoans.length) return;
+  const now = loanFigures(after, month);
+  // Linking a card to its bank account sets the balance from the rows: no payment changes.
+  const isLinked = (id: string) => [before, after].some((b) => b.debts?.some((d) => d.id === id && d.bankAccount));
+  const changed = (loan: string) => stableStringify(was.figures(loan, isLinked)) !== stableStringify(now.figures(loan, isLinked))
+    || was.rules.some((r) => loanOf(r) === loan && stableStringify(was.rule(r.id)) !== stableStringify(now.rule(r.id)));
+  const loans = new Set(onLoans.map((p) => loanOf(was.rules.find((r) => r.id === p.expenseId)!)!));
+  for (const loan of loans) {
+    if (!changed(loan)) continue;
+    const questions = onLoans.filter((p) => loanOf(was.rules.find((r) => r.id === p.expenseId)!) === loan);
+    throw new Error(`${waitingLoans(before, questions).join('; ')}. This change would alter those payments: call monthly_work action run and monthly_work action answer_catch_up first`);
+  }
+}
+
 /** One FieldChange per top-level key whose value changed. */
 function changedKeys(before: ExportPayload, after: ExportPayload): FieldChange[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof ExportPayload>;
@@ -183,12 +258,15 @@ export interface MonthlyWorkSummary {
   bufferBuildersRemoved: string[];
   snapshotsSaved: string[];
   pendingQuestions: PendingQuestions;
+  /** Loans nothing posts to until their catch-up questions are answered; absent when none. */
+  loansWaiting?: string[];
 }
 
 /**
  * Run the open-app work on `blob` for `month` (this month in Oslo), in the
  * app's order. Rules due for exactly one month post; a rule due for two months
- * or more posts nothing and comes back as a catch-up question. With automation
+ * or more posts nothing and comes back as a catch-up question, and the other
+ * payments on its loan wait with it. With automation
  * off nothing posts and nothing is asked.
  */
 export function runMonthlyWork(blob: ExportPayload, month: string): { changes: FieldChange[]; summary: MonthlyWorkSummary } {
@@ -254,6 +332,7 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
     snapshotsSaved.push(`balanceSnapshots.${month}`);
   }
 
+  const loansWaiting = waitingLoans(blob, pending);
   return {
     changes: changedKeys(before, blob),
     summary: {
@@ -266,6 +345,7 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
       bufferBuildersRemoved: done,
       snapshotsSaved,
       pendingQuestions: { catchUps: pending.map(toQuestion), gainReview: pendingGainReview(blob.assets) },
+      ...(loansWaiting.length ? { loansWaiting } : {}),
     },
   };
 }
@@ -273,6 +353,7 @@ export function runMonthlyWork(blob: ExportPayload, month: string): { changes: F
 export interface MonthlyWorkStatus {
   /** monthly_work action run would change the stored data. */
   due: boolean;
+  /** Why it is due, and which loans wait for an answer (also when nothing is due). */
   reasons: string[];
   /** The questions the app would ask now (catch-ups, the stored gain review). */
   questions: PendingQuestions;
@@ -298,6 +379,7 @@ export function monthlyWorkStatus(blob: ExportPayload, month: string): MonthlyWo
   if (summary.bufferBuildersRemoved.length) reasons.push('a buffer builder reached its target');
   if (summary.snapshotsSaved.length) reasons.push(`snapshots to save: ${summary.snapshotsSaved.join(', ')}`);
   if (changes.length && !reasons.length) reasons.push('stored data to update');
+  reasons.push(...(summary.loansWaiting ?? []));
   const questions = { catchUps: summary.pendingQuestions.catchUps, gainReview: pendingGainReview(blob.assets) };
   return {
     due: changes.length > 0,
@@ -311,7 +393,7 @@ export function monthlyWorkStatus(blob: ExportPayload, month: string): MonthlyWo
 export function statusFlags(st: MonthlyWorkStatus) {
   return {
     monthlyWorkDue: st.due,
-    ...(st.due ? { monthlyWorkReason: st.reasons.join('; ') } : {}),
+    ...(st.reasons.length ? { monthlyWorkReason: st.reasons.join('; ') } : {}),
     questionsWaiting: st.questionsWaiting,
   };
 }
@@ -337,39 +419,42 @@ export function readFlags(
  * Answer catch-up questions as the app's prompt does: 'all' posts every due
  * month (confirm), 'one' posts only the latest month (decline). Either way the
  * rule is then stamped with this month, so the skipped months don't ask again.
- * Several rules are answered one after another, each from the balances the
- * previous answer left, as clicking through the prompts does. On one loan the
- * questions are answered in the order they are asked; a later one is refused.
+ * The questions on one loan are answered in one call and posted in one
+ * calculation, as the app does after its last prompt; a part of them is refused.
  */
 export function answerCatchUp(
   blob: ExportPayload,
-  args: { ruleId?: string; all?: boolean; choice: 'all' | 'one' },
+  args: { ruleId?: string; all?: boolean; choice?: CatchupChoice; answers?: { ruleId: string; choice: CatchupChoice }[] },
   month: string,
 ): { changes: FieldChange[]; answered: PostingSummary[] } {
-  if ((args.ruleId === undefined) === !args.all) throw new Error('give either ruleId or all: true');
+  if ([args.ruleId !== undefined, !!args.all, args.answers !== undefined].filter(Boolean).length !== 1) {
+    throw new Error('give either ruleId or all: true with a choice, or answers');
+  }
+  if ((args.choice === undefined) !== (args.answers !== undefined)) {
+    throw new Error(args.answers ? 'each of the answers has its own choice: leave choice out' : 'choice is required with ruleId or all');
+  }
   const automationEnabled = blob.automationEnabled ?? true;
   if (!automationEnabled) throw new Error('automation is off, so there is nothing to catch up');
   const first = automationInputs(blob, month);
   const run = planMonthlyRun(first.rules, first.state, month, true);
   // The app posts the one-month rules on open, before any prompt is answered.
   if (run.immediate.length) throw new Error('this month\'s automatic transfers have not run yet: call monthly_work action run first');
-  const ids = args.all ? run.pending.map((p) => p.expenseId) : [args.ruleId!];
+  const given = args.answers ?? (args.all ? run.pending.map((p) => p.expenseId) : [args.ruleId!]).map((ruleId) => ({ ruleId, choice: args.choice! }));
+  const ids = given.map((a) => a.ruleId);
+  if (new Set(ids).size !== ids.length) throw new Error('answers names a rule twice');
   if (ids.length === 0) throw new Error('no catch-up question waits for an answer');
   for (const id of ids) {
     if (!run.pending.some((p) => p.expenseId === id)) throw new Error(`no catch-up question waits for rule "${id}" (see get_overview view questions)`);
   }
-  // The app asks one question at a time; on one loan the order changes the balance.
-  const earlier = args.all ? undefined : catchUpToAnswerFirst(run.pending, first.rules, args.ruleId!);
-  if (earlier) throw new Error(`answer rule "${earlier.expenseId}" (${earlier.name}) first: it waits on the same loan, and the order changes the balance`);
-  const before = structuredClone(blob);
-  const answered: PostingSummary[] = [];
-  for (const id of ids) {
-    const { rules, state } = automationInputs(blob, month);
-    const posting = catchupPosting(rules, state, month, id, args.choice);
-    applyPostings(blob, posting ? [posting] : [], new Set([id]), month);
-    if (posting) answered.push(...summarize([posting], state));
+  // A loan's balance is right only with every payment of a month in one calculation.
+  const missing = run.pending.filter((p) => !ids.includes(p.expenseId) && p.shared?.ids.some((id) => ids.includes(id)));
+  if (missing.length) {
+    throw new Error(`the questions on one loan are answered in one call (answers, or all: true); missing: ${missing.map((p) => `"${p.expenseId}" (${p.name})`).join(', ')}`);
   }
-  return { changes: changedKeys(before, blob), answered };
+  const before = structuredClone(blob);
+  const postings = catchupPostings(first.rules, first.state, month, Object.fromEntries(given.map((a) => [a.ruleId, a.choice])));
+  applyPostings(blob, postings, new Set([...ids, ...postings.map((p) => p.rule.id)]), month);
+  return { changes: changedKeys(before, blob), answered: summarize(postings, first.state) };
 }
 
 /** The edit_pension fields that change what the pension auto-post posts. */

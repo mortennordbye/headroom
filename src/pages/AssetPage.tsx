@@ -27,7 +27,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
-import { useFinance, DEFAULT_TAX_RATES, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
+import { useFinance, DEFAULT_TAX_RATES, type Assets, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
 import { ChartSkeleton } from '../components/ui/Skeleton';
@@ -77,7 +77,9 @@ import { privatePensionBalance } from '../lib/pension';
 interface ModalConfig {
   title: string;
   fields: ModalField[];
-  onSave: (values: Record<string, string>) => void;
+  /** `live` = the stored balances at the save. A field the user left alone keeps them: a
+   *  posting or another client can have moved them while the dialog was open. */
+  onSave: (values: Record<string, string>, changed: (key: string) => boolean, live: { assets: Assets; pension: Pension }) => void;
   error?: string;
 }
 
@@ -245,21 +247,21 @@ const AssetPage: React.FC = () => {
     openModal({
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
-      onSave: (vals) => {
+      onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (!isNaN(n) && (allowNegative || n >= 0)) updateAsset(key, n);
+        if (!isNaN(n) && (allowNegative || n >= 0)) updateAsset(key, changed('value') ? n : live.assets[key] ?? n);
         closeModal();
       },
     });
     };
 
-    const openPensionEdit = (label: string, currentVal: number, key: keyof Pension) => {
+    const openPensionEdit = (label: string, currentVal: number, key: 'otpBalance' | 'ipsBalance' | 'pkbBalance') => {
     openModal({
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
-      onSave: (vals) => {
+      onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (!isNaN(n) && n >= 0) updatePension(key, n);
+        if (!isNaN(n) && n >= 0) updatePension(key, changed('value') ? n : live.pension[key] ?? n);
         closeModal();
       },
     });
@@ -273,11 +275,11 @@ const AssetPage: React.FC = () => {
         { key: 'name', label: t.assetPage.accountName, type: 'text', value: acc?.name ?? '' },
         { key: 'balance', label: t.savings, type: 'number', value: (acc?.balance ?? 0).toString() },
       ],
-      onSave: (vals) => {
+      onSave: (vals, changed) => {
         const name = vals.name.trim() || t.savings;
         const parsed = parseLocaleNumber(vals.balance, lang);
         const balance = isNaN(parsed) || parsed < 0 ? 0 : parsed;
-        if (acc) updateSavingsAccount(acc.id, { name, balance });
+        if (acc) updateSavingsAccount(acc.id, changed('balance') ? { name, balance } : { name });
         else addSavingsAccount(name, balance);
         closeModal();
       },
@@ -331,7 +333,8 @@ const AssetPage: React.FC = () => {
         key: 'value', label: t.assetPage.bsuTotalDeposited, type: 'number',
         value: liveAssets.bsuTotalDeposited?.toString() ?? '', hint: t.assetPage.bsuTotalDepositedHint,
       }],
-      onSave: (vals) => {
+      onSave: (vals, changed) => {
+        if (!changed('value')) { closeModal(); return; }
         if (vals.value.trim() === '') setBsuTotalDeposited(undefined);
         else {
           const n = parseLocaleNumber(vals.value, lang);
@@ -370,10 +373,12 @@ const AssetPage: React.FC = () => {
           hint: account.type === 'both' ? p.portfolioDepositsBothHint : p.portfolioDepositsHint, showWhen: (v) => knownAsk || v.type === 'aksjesparekonto',
         },
       ],
-      onSave: (vals) => {
-        const type = knownAsk ? 'aksjesparekonto' : isPortfolioAccountType(vals.type) ? vals.type : undefined;
-        const typed = type === 'aksjesparekonto' ? vals.deposits.trim() : '';
-        const n = typed === '' ? undefined : parseLocaleNumber(typed, lang);
+      onSave: (vals, changed, live) => {
+        const picked = changed('type') ? vals.type : live.assets.portfolioAccountType;
+        const type = knownAsk ? 'aksjesparekonto' : isPortfolioAccountType(picked) ? picked : undefined;
+        const typed = type === 'aksjesparekonto' && changed('deposits') ? vals.deposits.trim() : '';
+        const n = type === 'aksjesparekonto' && !changed('deposits') ? live.assets.portfolioDeposits
+          : typed === '' ? undefined : parseLocaleNumber(typed, lang);
         if (n !== undefined && !(Number.isFinite(n) && n >= 0)) {
           setModal({ ...config, error: t.balanceCheck.invalid });
           return;
@@ -1162,7 +1167,13 @@ const AssetPage: React.FC = () => {
         </p>
       </Card>
 
-      {modal && <EditModal {...modal} onCancel={closeModal} />}
+      {modal && (
+        <EditModal
+          {...modal}
+          onSave={(vals, changed) => modal.onSave(vals, changed, { assets: liveAssets, pension: livePension })}
+          onCancel={closeModal}
+        />
+      )}
       {holdingsImport && (
         <Suspense fallback={null}>
           <HoldingsImportModal

@@ -33,7 +33,9 @@ export interface ModalField {
 interface EditModalProps {
   title: string;
   fields: ModalField[];
-  onSave: (values: Record<string, string>) => void;
+  /** `changed` says whether the user changed a field: an untouched one shows the value from when
+   *  the dialog opened, which can have moved on since (a posting, another client). */
+  onSave: (values: Record<string, string>, changed: (key: string) => boolean) => void;
   onCancel: () => void;
   cancelLabel?: string;
   saveLabel?: string;
@@ -82,7 +84,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
         if (n !== null) canonical[f.key] = n;
       }
     }
-    onSave(canonical);
+    onSave(canonical, key => values[key] !== initialValues[key]);
   };
 
   return (

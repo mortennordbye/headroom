@@ -13,21 +13,29 @@
         "name": "Instalment",
         "targetKind": "mortgage",
         "monthsDue": 3,
-        "amountAll": 0,
-        "monthsShort": 3
+        "amountAll": -4646,
+        "monthsShort": 0,
+        "answerTogether": [
+          "f-inst",
+          "f-extra"
+        ]
       },
       {
         "ruleId": "f-extra",
         "name": "Extra",
         "targetKind": "mortgage",
         "monthsDue": 3,
-        "amountAll": -27000,
-        "monthsShort": 0
+        "amountAll": -4646,
+        "monthsShort": 0,
+        "answerTogether": [
+          "f-inst",
+          "f-extra"
+        ]
       }
     ],
     "gainReview": null,
     "monthlyWorkDue": true,
-    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12; the mortgage waits for an answer to the catch-up of \"f-inst\" (Instalment), \"f-extra\" (Extra)",
     "questionsWaiting": true
   },
   "saved": {},

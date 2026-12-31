@@ -6,9 +6,17 @@
 
 import type { ExportPayload } from '../../src/context/FinanceContext';
 import { applyMutation, RevConflictError } from '../client';
-import { assertSettingsSettled } from '../monthlyWork';
+import { assertSettingsSettled, assertWaitingLoansKept } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { jsonResult, errorResult, type FieldChange } from '../util';
+
+/** Run the builder, and refuse what it made when it changes a loan whose catch-up question waits. */
+function guarded<R>(blob: ExportPayload, build: (blob: ExportPayload) => R): R {
+  const before = structuredClone(blob);
+  const out = build(blob);
+  assertWaitingLoansKept(before, blob, osloMonthKey());
+  return out;
+}
 
 /** `warn` reads the data after the write: something the user must still do for the change to count. */
 export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: (blob: ExportPayload) => string | undefined) {
@@ -17,7 +25,7 @@ export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: 
     let warning: string | undefined;
     const { rev, unchanged } = await applyMutation(
       (blob) => {
-        changes = build(blob);
+        changes = guarded(blob, build);
         warning = warn?.(blob);
         return blob;
       },
@@ -40,15 +48,19 @@ export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: 
  * plan button). One rev-checked write, so undo action undo reverts all of it. The
  * result lists the changed top-level fields and the builder's own report
  * instead of every before/after value (a categorized month of bank rows would
- * be thousands of lines).
+ * be thousands of lines). `postsLoans`: the monthly work and the answers to its
+ * questions, which may change a loan whose question waits.
  */
-export async function runReport<R extends object>(build: (blob: ExportPayload) => { changes: FieldChange[]; report: R }) {
+export async function runReport<R extends object>(
+  build: (blob: ExportPayload) => { changes: FieldChange[]; report: R },
+  { postsLoans = false }: { postsLoans?: boolean } = {},
+) {
   try {
     let out: { changes: FieldChange[]; report: R } = { changes: [], report: {} as R };
     const fields = () => [...new Set(out.changes.map((c) => c.field.replace(/\[[^\]]*\]/g, '').split('.')[0]))];
     const { rev, unchanged } = await applyMutation(
       (blob) => {
-        out = build(blob);
+        out = postsLoans ? build(blob) : guarded(blob, build);
         return blob;
       },
       () => fields().join(', '),

@@ -4,7 +4,7 @@ import {
   pensionBeforePayChange, type OtpPostedRecord,
   stampUnstampedAutoPost, stampLoadedPension, applyOtpRecordChange, PENSION_OTP_RULE_ID, type PensionAccrualInput,
 } from './pensionAccrual';
-import { catchupPosting, stampPension } from './automationPlan';
+import { catchupPostings, stampPension } from './automationPlan';
 import { computeAutomationPostings, type AutomationState } from './automation';
 import { addMonthsKey } from './date';
 import { otpPayBasis, otpSchemeFor } from './pension';
@@ -277,7 +277,7 @@ describe('pensionAccrualRules — OTP bonuses', () => {
     }), LABELS);
     // Last posted in October; the app is next opened in February and the user declines.
     let pension = { otpLastPostedMonth: '2025-10', otpBonusPostedByYear: { '2025': 0 } } as Partial<Pension> as Pension;
-    const declined = catchupPosting(rulesAt('2026-02', pension, [nov, jan]), STATE, '2026-02', PENSION_OTP_RULE_ID, 'one')!;
+    const [declined] = catchupPostings(rulesAt('2026-02', pension, [nov, jan]), STATE, '2026-02', { [PENSION_OTP_RULE_ID]: 'one' });
     expect(declined.monthsDue).toBe(1);
     expect(declined.newBalance).toBe(2_500 + 5_000 + 2_000);   // one fixed twelfth plus the bonus share to date
     pension = stampPension(pension, new Set([PENSION_OTP_RULE_ID]), '2026-02', [declined]);
@@ -316,10 +316,10 @@ describe('pensionAccrualRules — OTP bonuses', () => {
     const pension = { otpLastPostedMonth: '2025-10', otpBonusPostedByYear: { '2025': 0 } } as Partial<Pension> as Pension;
     const rules = rulesAt('2027-02', pension, [nov, jun, jan]);
     expect(rules[0].otpBonusByYear).toEqual({ '2025': 5_000, '2026': 5_000, '2027': 2_000 });
-    const all = catchupPosting(rules, STATE, '2027-02', PENSION_OTP_RULE_ID, 'all')!;
+    const [all] = catchupPostings(rules, STATE, '2027-02', { [PENSION_OTP_RULE_ID]: 'all' });
     expect(all.monthsDue).toBe(16);
     expect(all.newBalance).toBeCloseTo(16 * 2_500 + 12_000, 6);
-    const declined = catchupPosting(rules, STATE, '2027-02', PENSION_OTP_RULE_ID, 'one')!;
+    const [declined] = catchupPostings(rules, STATE, '2027-02', { [PENSION_OTP_RULE_ID]: 'one' });
     expect(declined.monthsDue).toBe(1);
     expect(declined.newBalance).toBe(2_500 + 12_000);   // one fixed twelfth plus every year's bonus share
     const stamped = stampPension(pension, new Set([PENSION_OTP_RULE_ID]), '2027-02', [declined]);

@@ -28,13 +28,6 @@ const DEBT_TYPE_COLOR: Record<DebtType, string> = {
   other: CHART.textDim,
 };
 
-interface ModalConfig {
-  title: string;
-  fields: ModalField[];
-  onSave: (values: Record<string, string>) => void;
-  error?: string;
-}
-
 interface DebtSectionProps {
   /**
    * The rows to show. Defaults to the live debts. A recorded or projected month
@@ -77,7 +70,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     window.addEventListener('hashchange', show);
     return () => window.removeEventListener('hashchange', show);
   }, []);
-  const [modal, setModal] = useState<ModalConfig | null>(null);
+  const [modal, setModal] = useState<{ editing?: Debt; error?: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Debt | null>(null);
   const [strategy, setStrategy] = useState<PayoffStrategy>('avalanche');
   const [extra, setExtra] = useState(0);
@@ -191,21 +184,23 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const badPaymentDay = (v: Record<string, string>) =>
     linked(v) && v.paymentDay.trim() !== '' && !isCardDay(parseNum(v.paymentDay), 31);
 
-  const openAdd = () => setModal({
-    title: d.add, fields: debtFields({}),
-    onSave: v => { if (badPaymentDay(v)) return err(d.paymentDayInvalid); const parsed = validate(v); if (!parsed) return err(); setDebts([...debts, { id: crypto.randomUUID(), ...parsed }]); setModal(null); },
-  });
-  const openEdit = (debt: Debt) => setModal({
-    title: debt.name, fields: debtFields(debt),
-    // The balance is stamped only when it changes, so editing the rate or name keeps its age.
-    onSave: v => {
-      if (badPaymentDay(v)) return err(d.paymentDayInvalid);
-      const parsed = validate(v); if (!parsed) return err();
-      setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x));
-      if (parsed.balance !== debt.balance) markTouched(`debts.${debt.id}.balance`);
-      setModal(null);
-    },
-  });
+  const openAdd = () => setModal({});
+  const openEdit = (debt: Debt) => setModal({ editing: debt });
+  // Saves on the live debts, not the rows shown: a month that turned while the
+  // dialog was open makes those the last month's. A posting can have moved the
+  // balance meanwhile, so it is written, and stamped, only when changed.
+  const save = (v: Record<string, string>, changed: (key: string) => boolean) => {
+    if (badPaymentDay(v)) return err(d.paymentDayInvalid);
+    const parsed = validate(v); if (!parsed) return err();
+    const id = modal?.editing?.id;
+    if (!id) setDebts([...liveDebts, { id: crypto.randomUUID(), ...parsed }]);
+    else {
+      const balanceOf = (x: Debt) => (changed('balance') ? parsed.balance : x.balance);
+      setDebts(liveDebts.map(x => x.id === id ? clearPaymentUnknown({ ...x, ...parsed, balance: balanceOf(x) }) : x));
+      if (liveDebts.some(x => x.id === id && x.balance !== balanceOf(x))) markTouched(`debts.${id}.balance`);
+    }
+    setModal(null);
+  };
 
   const plan = planPayoff(paidDebts, extra, strategy, nowKey);
   const baseline = planPayoff(paidDebts, 0, strategy, nowKey);
@@ -387,7 +382,15 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
         </>
       )}
 
-      {modal && <EditModal {...modal} onCancel={() => setModal(null)} />}
+      {modal && (
+        <EditModal
+          title={modal.editing?.name ?? d.add}
+          fields={debtFields(modal.editing ?? {})}
+          error={modal.error}
+          onSave={save}
+          onCancel={() => setModal(null)}
+        />
+      )}
       {pendingDelete && (
         <ConfirmModal
           title={t.confirmDelete}
@@ -395,7 +398,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
           confirmLabel={t.delete}
           cancelLabel={t.cancel}
           danger
-          onConfirm={() => { setDebts(debts.filter(x => x.id !== pendingDelete.id)); setPendingDelete(null); }}
+          onConfirm={() => { setDebts(liveDebts.filter(x => x.id !== pendingDelete.id)); setPendingDelete(null); }}
           onCancel={() => setPendingDelete(null)}
         />
       )}

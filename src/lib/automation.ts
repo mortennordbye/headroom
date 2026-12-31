@@ -148,10 +148,10 @@ export interface ResolvedPosting {
   /** Set when a loan posting has (or had) moves another rule behind needs:
    *  the rule's new `movedCharged`. Empty = nothing to keep. */
   movedCharged?: Record<string, number>;
-  /** Paydown with months whose interest the payment can't cover. Those months
+  /** Paydown with months whose interest no payment in the call covered. Those months
    *  leave the balance unchanged, so the debt never grows; the UI surfaces a warning. */
   infeasible?: boolean;
-  /** How many of the applied months the payment couldn't cover. */
+  /** How many of the applied months that is. */
   monthsShort?: number;
   /** Nothing moves (a 'myShare' mortgage rule while the user carries none of
    *  the loan); the months are only stamped as posted, never caught up later. */
@@ -194,18 +194,8 @@ const amountOf = (r: AutomationRule) => (Number.isFinite(r.amount) ? r.amount : 
 
 /**
  * The order the catch-up questions are asked in (a sort comparator): loans
- * before savings, and on a loan the regular instalments before the plan
- * paydowns, the largest amount first, then by id. The app and the MCP both
- * answer in this order.
- *
- * It matters because an answer is worked out on what the earlier ones posted.
- * A plan paydown answered first moves its whole amount, which an instalment
- * below the month's interest can't take back. In this order the balance is what
- * working out each month once with every payment in it gives, to the krone,
- * except in rare cases where a payment is, or in an earlier month was, below
- * the interest: a later answer can lower a month's balance so that a payment
- * already counted as too small would have covered it, or a plan paydown that is
- * up to date posted by itself in the months the instalment waited for its answer.
+ * before savings, and among loans the regular instalments before the plan
+ * paydowns, the largest amount first, then by id.
  */
 export function compareCatchUps(a: AutomationRule, b: AutomationRule): number {
   const [loanA, loanB] = [loanOf(a) !== undefined, loanOf(b) !== undefined];
@@ -219,6 +209,7 @@ export function compareCatchUps(a: AutomationRule, b: AutomationRule): number {
  * Resolve the postings due this month. `capMonths` limits how many months are
  * applied (used for the "decline catch-up → post one month only" path); the
  * stamp still advances to `currentMonth`, so the skipped months don't re-prompt.
+ * One number for every rule, or one per rule id (absent = every month due).
  * A rule whose linked target no longer exists is skipped WITHOUT a stamp, so it
  * resumes cleanly if the target reappears. `others` are rules not posted in this
  * call whose stamps still count: a month another rule already paid into the
@@ -241,14 +232,15 @@ export function computeAutomationPostings(
   rules: AutomationRule[],
   state: AutomationState,
   currentMonth: string,
-  capMonths?: number,
+  capMonths?: number | Record<string, number>,
   others: AutomationRule[] = [],
 ): ResolvedPosting[] {
   // Working copies so two rules pointed at the same savings target stack rather
   // than clobber (each posting's newBalance already includes the earlier ones).
   const savings = { ...state.savings };
   const scalars = { ...state.scalars };
-  const participants = [...rules, ...others];
+  // A caller may list a posting rule among the others too: its stamp counts once.
+  const participants = [...rules, ...others.filter(r => !rules.includes(r))];
   // Every rule on each loan, as stamped before this call.
   const loanRules: Record<string, AutomationRule[]> = {};
   for (const r of participants) {
@@ -273,7 +265,8 @@ export function computeAutomationPostings(
     const fromMonth = rule.lastPostedMonth ? addMonthsKey(rule.lastPostedMonth, 1) : rule.startMonth;
     const dueMonths = monthsBetween(fromMonth, currentMonth);
     const due = dueMonths.length;
-    const monthsDue = capMonths != null ? Math.min(due, capMonths) : due;
+    const cap = typeof capMonths === 'number' ? capMonths : capMonths?.[rule.id];
+    const monthsDue = cap != null ? Math.min(due, cap) : due;
     // The months applied — the most recent ones when capped.
     return { dueMonths, due, monthsDue, appliedMonths: dueMonths.slice(due - monthsDue) };
   };
@@ -383,12 +376,19 @@ export function computeAutomationPostings(
       const chargedMoved: Record<string, number> = {};
       return { rule, ...months, paying, pay, short, freeMoved, chargedMoved };
     });
+    // Months whose interest some payment in this call covered.
+    const covered = new Set<string>();
     let bal = start;
     for (const m of [...new Set(plans.flatMap(p => [...p.paying]))].sort()) {
       if (!(bal > 0)) break;
       const unpaid = unpaidByStamps(m);
+      // The largest payment first, so a small extra payment is never judged
+      // alone against the month's whole interest.
+      const payers = plans.filter(p => p.paying.has(m)).sort((a, b) => b.pay(m) - a.pay(m));
       // Only plan paydowns pay the month: the instalment outside the app covered the interest.
-      const extraOnly = unpaid && !plans.some(p => !p.rule.extraPrincipal && p.paying.has(m));
+      // A 0 kr instalment pays nothing, so it does not make a plan paydown's month a charged one.
+      const extraOnly = unpaid && (payers.every(p => p.rule.extraPrincipal)
+        || (payers[0].pay(m) > 0 && payers.every(p => p.rule.extraPrincipal || !(p.pay(m) > 0))));
       const free = extraOnly || (loan === 'mortgage' && coOwnersPaid(m));
       // A month whose interest is charged here: charge it on the balance before
       // the moves plan paydowns posted free of interest from it on (a negative
@@ -405,16 +405,16 @@ export function computeAutomationPostings(
         bal = Math.max(0, bal - (start - bal) * rateAt(m) / 1200);
         givenBack = before - bal;
       }
-      // The largest payment first, so a small extra payment is never judged
-      // alone against the month's whole interest.
-      const payers = plans.filter(p => p.paying.has(m)).sort((a, b) => b.pay(m) - a.pay(m));
       for (const p of payers) {
         const amount = p.pay(m);
         const res = applyAmortization(bal, rateAt(m), amount, 1, [paid]);
         const kr = bal - res.balance + givenBack;
         givenBack = 0;
         if (Number.isFinite(kr) && kr > 0) (extraOnly ? p.freeMoved : p.chargedMoved)[m] = kr;
-        if (res.infeasible) { p.short[m] = amount; paid += amount; } else { bal = res.balance; paid = Infinity; }
+        // A 0 kr payment covers nothing, also in a month another payment covers.
+        if (res.infeasible || !(amount > 0)) p.short[m] = amount;
+        if (res.infeasible) paid += amount;
+        else { bal = res.balance; paid = Infinity; covered.add(m); }
       }
     }
     const newBalance = Math.round(bal);
@@ -432,9 +432,10 @@ export function computeAutomationPostings(
           : undefined);
       const moved = keep(rule.moved, freeMoved);
       const movedCharged = keep(rule.movedCharged, chargedMoved);
-      const monthsShort = Object.keys(short).length;
+      // Short alone, but not when another payment in the same call covered the rest of the month's interest.
+      const monthsShort = Object.keys(short).filter(m => !covered.has(m)).length;
       let uncoveredMonths: Record<string, number> | undefined;
-      if (monthsDue < dueCount || monthsShort > 0) {
+      if (monthsDue < dueCount || Object.keys(short).length > 0) {
         // A 'myShare' rule's months at a 0 % share are not uncovered: the co-owners paid them.
         const skipped = Object.fromEntries(dueMonths.slice(0, dueCount - monthsDue)
           .filter(m => !isMyShare(rule) || debtShareAt(state, m) > 0).map(m => [m, 0]));

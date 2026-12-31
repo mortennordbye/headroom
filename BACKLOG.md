@@ -97,13 +97,6 @@ in git and the CHANGELOG, not here.
 
 ## Housing
 
-- **Catch-up answers on one loan can still miss the exact balance when a payment is below the
-  interest.** The app asks in a fixed order (`compareCatchUps`), which gives the right balance when
-  every payment covers the interest. With a payment below the interest, under 1 % of random cases
-  were more than 1 kr off, a few by some thousand kroner. **Why deferred**: an exact result needs the
-  loan's balance and payments per month, and a stored record for that can go stale and then give a
-  wrong balance. **Unblock**: a stored payment history per loan. **Where**: `compareCatchUps` and
-  `computeAutomationPostings` in `src/lib/automation.ts`.
 - **Loan modelling.** Annuity only (no serial loans), annual-granularity amortization (no bank
   schedule import), no rate-change history. **Where**: `src/lib/calculations.ts`.
 - **Sekundærbolig tax model is simplified** (no Airbnb regime, no owner-occupied rental rule, no

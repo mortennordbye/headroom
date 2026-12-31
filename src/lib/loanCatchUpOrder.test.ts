@@ -3,15 +3,15 @@ import { EMPTY_HOLDINGS } from './holdings/model';
 import fc from 'fast-check';
 import type { Assets, Debt, FixedExpense } from '../context/FinanceContext';
 import {
-  buildAutomationRules, buildAutomationState, catchupPosting, planMonthlyRun, postToAssets, postToDebts, stampFixedExpenses,
+  buildAutomationRules, buildAutomationState, answerCatchup, catchupsToAsk, planMonthlyRun, type CatchupAnswers, postToAssets, postToDebts, stampFixedExpenses,
 } from './automationPlan';
 import type { SavingsAllocation } from './savingsAllocation';
 import { addMonthsKey, monthsBetween } from './date';
 import { DEFAULT_PENSION } from './appDefaults';
 
-// Several catch-up questions on one loan are asked in one fixed order. Each test
-// answers them as the app and the MCP do: the first question the monthly run
-// asks, the posting and its stamps written back, then the run again.
+// Several catch-up questions on one loan post in one calculation, when the last
+// one is answered. Each test answers them as the app does: the monthly run posts
+// what it can, then the first question left is answered, until none is left.
 
 const NOW = '2026-12';
 const back = (n: number) => addMonthsKey(NOW, -n);
@@ -60,64 +60,203 @@ const write = (s: Slices, postings: Parameters<typeof postToDebts>[1], ids: stri
   fixedExpenses: stampFixedExpenses(s.fixedExpenses, new Set(ids), month, postings),
 });
 
-const answer = (s: Slices, id: string, choice: Choice, month = NOW): Slices => {
+// Saved and loaded, as in the app.
+const saved = (s: Slices) => JSON.parse(JSON.stringify(s)) as Slices;
+/** What the monthly run posts by itself. */
+const run = (s: Slices, month = NOW): Slices => {
   const { rules, state } = inputs(s, month);
-  const p = catchupPosting(rules, state, month, id, choice);
-  // Saved and loaded between the prompts, as in the app.
-  return JSON.parse(JSON.stringify(write(s, p ? [p] : [], [id], month))) as Slices;
+  const { immediate } = planMonthlyRun(rules, state, month, true);
+  return immediate.length ? saved(write(s, immediate, immediate.map(p => p.rule.id), month)) : s;
 };
-const asked = (s: Slices, month = NOW) => {
+const waiting = (s: Slices, month = NOW) => {
   const { rules, state } = inputs(s, month);
-  return planMonthlyRun(rules, state, month, true).pending.map(p => p.expenseId);
+  return planMonthlyRun(rules, state, month, true).pending;
 };
-/** Answer every question in the order they are asked; returns that order too. */
-const answerInTurn = (s: Slices, choices: Record<string, Choice>) => {
+const asked = (s: Slices, answers: CatchupAnswers = {}, month = NOW) => {
+  const { rules, state } = inputs(s, month);
+  return catchupsToAsk(waiting(s, month), rules, state, month, answers);
+};
+const answer = (s: Slices, answers: CatchupAnswers, id: string, choice: Choice, month = NOW) => {
+  const { rules, state } = inputs(s, month);
+  const done = answerCatchup(waiting(s, month), rules, state, month, answers, id, choice);
+  return { answers: done.answers, s: done.ids.size ? saved(write(s, done.postings, [...done.ids], month)) : s };
+};
+/** Run the month and answer every question in the order they are asked. */
+const answerInTurn = (s: Slices, choices: Record<string, Choice>, month = NOW) => {
   const order: string[] = [];
-  for (let [id] = asked(s); id; [id] = asked(s)) {
-    order.push(id);
-    s = answer(s, id, choices[id]);
+  let at = { s: run(s, month), answers: {} as CatchupAnswers };
+  for (let [q] = asked(at.s, at.answers, month); q; [q] = asked(at.s, at.answers, month)) {
+    order.push(q.expenseId);
+    at = answer(at.s, at.answers, q.expenseId, choices[q.expenseId], month);
   }
-  return { s, order };
+  return { s: at.s, order };
 };
 const balances = (s: Slices) => [s.assets.houseDebt, s.debts[0].balance];
 
-describe('the order catch-up questions on one loan are asked in', () => {
-  const plan = { allocationId: 'row-debt' };
+const plan = { allocationId: 'row-debt' };
 
-  it('asks for the instalment before a larger plan paydown, so the interest is charged once', () => {
+describe('catch-up questions on one loan', () => {
+  it('post together at the last answer, with the interest charged once', () => {
     // 100 000 at 12 %. R pays 600 and P 1000 in each of three months, against 1000 of interest.
     const s = slices([expense('P', 1000, 3, plan), expense('R', 600, 3)]);
     let bal = 100_000;
     for (let i = 0; i < 3; i++) bal = bal * 1.01 - 1600;
-    const done = answerInTurn(s, { R: 'all', P: 'all' });
-    expect(done.order).toEqual(['R', 'P']);
-    expect(done.s.debts[0].balance).toBe(Math.round(bal)); // 98 182; with P first it was 97 000
+    const first = asked(s);
+    expect(first.map(q => q.expenseId)).toEqual(['R', 'P']); // the instalment before the plan paydown
+    expect(first.every(q => q.shared?.open)).toBe(true);
+    const half = answer(s, {}, 'R', 'all');
+    expect(half.s).toBe(s); // nothing is written yet
+    const [last, ...none] = asked(half.s, half.answers);
+    expect(none).toEqual([]);
+    expect(last).toMatchObject({ expenseId: 'P', deltaFull: Math.round(bal) - 100_000 });
+    expect(last.shared?.open).toBeUndefined();
+    const done = answer(half.s, half.answers, 'P', 'all');
+    expect(done.s.debts[0].balance).toBe(Math.round(bal));
+    expect(done.answers).toEqual({});
+    expect(asked(done.s)).toEqual([]);
   });
 
-  it('instalments first, then the largest amount, then the id, whatever order they are stored in', () => {
-    const rows = [expense('b', 500, 3), expense('p', 9000, 3, plan), expense('a', 500, 4), expense('c', 800, 2), expense('q', 9500, 3, plan)];
-    expect(asked(slices(rows))).toEqual(['c', 'a', 'b', 'q', 'p']);
-    expect(asked(slices([...rows].reverse()))).toEqual(['c', 'a', 'b', 'q', 'p']);
-    expect(asked(slices([...rows, expense('bad', NaN, 3)]))).toEqual(['c', 'a', 'b', 'bad', 'q', 'p']);
+  it('say what the loan changes by with the answers already given', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3)]);
+    const half = answer(s, {}, asked(s)[0].expenseId, 'one');
+    const [last] = asked(half.s, half.answers);
+    const done = answer(half.s, half.answers, last.expenseId, 'all');
+    expect(done.s.debts[0].balance).toBe(100_000 + last.deltaFull);
   });
 
-  it('keeps the order for the ones that remain after a decline', () => {
-    let s = slices([expense('p', 9000, 3, plan), expense('b', 700, 3), expense('a', 2000, 3)]);
-    expect(asked(s)).toEqual(['a', 'b', 'p']);
-    s = answer(s, 'a', 'one');
-    expect(asked(s)).toEqual(['b', 'p']);
-    expect(asked(answer(s, 'b', 'one'))).toEqual(['p']);
+  it('are asked again after a reload, because nothing was posted', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3)]);
+    const { s: same } = answer(s, {}, 'P', 'one');
+    expect(asked(saved(same)).map(q => q.expenseId)).toEqual(asked(s).map(q => q.expenseId));
+  });
+
+  it('a balance changed between two answers is the one the posting starts from', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3)]);
+    const half = answer(s, {}, 'P', 'all');
+    const corrected = { ...half.s, debts: [debt({ balance: 80_000 })] };
+    expect(asked(corrected, half.answers).map(q => q.expenseId)).toEqual(['R']);
+    const done = answer(corrected, half.answers, 'R', 'all');
+    expect(done.s).toEqual(answerInTurn(corrected, { P: 'all', R: 'all' }).s);
+  });
+
+  it('an expense changed after its answer is asked about again', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3)]);
+    const half = answer(s, {}, 'P', 'all');
+    const edited = { ...half.s, fixedExpenses: [expense('P', 1200, 3), expense('R', 3000, 3)] };
+    expect(asked(edited, half.answers).map(q => q.expenseId).sort()).toEqual(['P', 'R']);
+    const more = answer(edited, half.answers, 'R', 'all');
+    expect(more.s).toBe(edited);
+    expect(answer(more.s, more.answers, 'P', 'all').s).toEqual(answerInTurn(edited, { P: 'all', R: 'all' }).s);
+  });
+
+  it('another client that answered first leaves nothing to answer', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3)]);
+    const half = answer(s, {}, 'P', 'all');
+    const { s: theirs } = answerInTurn(s, { P: 'one', R: 'one' });
+    expect(asked(theirs, half.answers)).toEqual([]);
+    expect(answer(theirs, half.answers, 'R', 'all').s).toBe(theirs);
+  });
+
+  it('an answer does not carry over when the other question on the loan is gone', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3)]);
+    const half = answer(s, {}, 'P', 'all');
+    const removed = { ...half.s, fixedExpenses: half.s.fixedExpenses.filter(e => e.id === 'P') };
+    const [q] = asked(removed, half.answers);
+    expect(q.expenseId).toBe('P');
+    expect(q.shared).toBeUndefined();
+  });
+
+  // The open question goes away (paused, deleted or moved by another client)
+  // after the others were answered: one is asked again, and its answer posts.
+  const four = [expense('A', 4000, 3), expense('B', 3000, 3), expense('C', 2000, 3), expense('D', 1000, 3)];
+  const gone: [string, (e: FixedExpense) => FixedExpense[]][] = [
+    ['deleted', () => []],
+    ['paused', e => [{ ...e, automationPaused: true }]],
+    ['moved', e => [{ ...e, destinationKind: 'mortgage', debtId: undefined, lastPostedMonth: NOW }]],
+  ];
+  it.each([3, 4].flatMap(n => four.slice(0, n).flatMap(e => gone.map(([how, change]) => [n, e.id, how, change] as const))))(
+    'with %i questions, the answers post when %s is %s before its answer', (n, open, _how, change) => {
+      let at = { s: slices(four.slice(0, n)), answers: {} as CatchupAnswers };
+      for (const e of four.slice(0, n)) if (e.id !== open) at = answer(at.s, at.answers, e.id, 'all');
+      expect(asked(at.s, at.answers).map(q => q.expenseId)).toEqual([open]);
+      const left = saved({ ...at.s, fixedExpenses: at.s.fixedExpenses.flatMap(e => (e.id === open ? change(e) : [e])) });
+      const [again, ...none] = asked(left, at.answers);
+      expect(none).toEqual([]);
+      expect(again.shared?.open).toBeUndefined();
+      const done = answer(left, at.answers, again.expenseId, 'all');
+      expect(asked(done.s, done.answers)).toEqual([]);
+      const all = Object.fromEntries(four.map(e => [e.id, 'all' as const]));
+      expect(done.s).toEqual(answerInTurn(left, all).s);
+      expect(done.s.debts[0].balance).toBe(100_000 + again.deltaFull);
+    });
+
+  it('do not hold another loan or its question', () => {
+    const s = slices([expense('P', 1000, 3), expense('R', 3000, 3), expense('M', 9000, 3, { destinationKind: 'mortgage', debtId: undefined })]);
+    const done = answer(s, {}, 'M', 'all');
+    expect(done.s.assets.houseDebt).toBeLessThan(1_000_000);
+    expect(done.s.debts[0].balance).toBe(100_000);
+    expect(asked(done.s).map(q => q.expenseId).sort()).toEqual(['P', 'R']);
+  });
+});
+
+describe('payments on a loan with a waiting question', () => {
+  // P was linked to the loan last month, so it paid nothing before this one.
+  const late = [expense('R', 3000, 3), expense('P', 1000, 1, { ...plan, uncoveredMonths: { [back(2)]: 0, [back(1)]: 0 } })];
+
+  it('stay due and post with the answer, without a question of their own', () => {
+    const s = slices(late);
+    expect(run(s)).toBe(s);
+    const [q, ...none] = asked(s);
+    expect(none).toEqual([]);
+    expect(q).toMatchObject({ expenseId: 'R', shared: { ids: ['R'], alsoPosts: [{ id: 'P', name: 'P' }] } });
+    let bal = 100_000;
+    for (const paid of [3000, 3000, 4000]) bal = bal * 1.01 - paid;
+    const done = answer(s, {}, 'R', 'all');
+    expect(done.s.debts[0].balance).toBe(Math.round(bal));
+    expect(q.deltaFull).toBe(Math.round(bal) - 100_000);
+    expect(done.s.fixedExpenses.map(e => e.lastPostedMonth)).toEqual([NOW, NOW]);
+  });
+
+  it('left for months become questions that name the one that holds them, and nothing is lost', () => {
+    let s = slices(late);
+    let month = NOW;
+    for (let i = 0; i < 3; i++) { s = run(s, month); month = addMonthsKey(month, 1); }
+    s = run(s, month);
+    expect(s).toEqual(slices(late));
+    const [first, second] = asked(s, {}, month);
+    expect(first).toMatchObject({ expenseId: 'R', monthsDue: 6 });
+    expect(first.shared?.heldBy).toBeUndefined();
+    expect(second).toMatchObject({ expenseId: 'P', monthsDue: 4, shared: { heldBy: { id: 'R', name: 'R' } } });
+    let bal = 100_000;
+    for (const paid of [3000, 3000, 4000, 4000, 4000, 4000]) bal = bal * 1.01 - paid;
+    expect(answerInTurn(s, { R: 'all', P: 'all' }, month).s.debts[0].balance).toBe(Math.round(bal));
+  });
+
+  it('two that fell behind together do not name each other', () => {
+    expect(asked(slices([expense('R', 3000, 3), expense('P', 1000, 3)])).map(q => q.shared?.heldBy)).toEqual([undefined, undefined]);
+  });
+
+  it('nothing is asked or posted with the automation off, and it resumes the same', () => {
+    const { rules, state } = inputs(slices(late));
+    expect(planMonthlyRun(rules, state, NOW, false)).toEqual({ pending: [], immediate: [] });
   });
 });
 
 describe('a broken or empty amount', () => {
+  it('alone on its loan, says that its months move nothing', () => {
+    for (const over of [{}, { destinationKind: 'mortgage' as const, debtId: undefined }]) {
+      const [q] = asked(slices([expense('R', 0, 3, over)]));
+      expect(q).toMatchObject({ deltaFull: 0, monthsShort: 3 });
+    }
+  });
+
   it('counts as 0 and leaves its months uncovered, as a 0 kr instalment does', () => {
     for (const amount of [NaN, 0]) {
-      const s = slices([expense('R', amount, 3), expense('P', 1000, 3, { allocationId: 'row-debt' })]);
-      const one = answer(s, 'R', 'all');
-      expect(one.debts[0].balance).toBe(100_000);
-      expect(one.fixedExpenses[0].uncoveredMonths).toEqual({ [back(2)]: 0, [back(1)]: 0, [NOW]: 0 });
-      expect(answer(one, 'P', 'all').debts[0].balance).toBe(97_000);
+      const s = slices([expense('R', amount, 3), expense('P', 1000, 3, plan)]);
+      // Not saved in between: JSON has no NaN.
+      const done = answerInTurn(s, { R: 'all', P: 'all' }).s;
+      expect(done.debts[0].balance).toBe(97_000);
+      expect(done.fixedExpenses[0].uncoveredMonths).toEqual({ [back(2)]: 0, [back(1)]: 0, [NOW]: 0 });
     }
   });
 });
@@ -160,7 +299,7 @@ function expected(s: Slices, choices: Record<string, Choice>, kind: 'debt' | 'mo
 
 const anyRule = fc.record({
   amount: fc.oneof(fc.integer({ min: 50, max: 1500 }), fc.integer({ min: 1500, max: 9000 })),
-  monthsBehind: fc.integer({ min: 2, max: 14 }),
+  monthsBehind: fc.integer({ min: 1, max: 14 }),
   onMortgage: fc.boolean(),
   kind: fc.constantFrom('regular', 'plan', 'myShare'),
   choice: fc.constantFrom<Choice>('all', 'one'),
@@ -207,26 +346,22 @@ describe('any answers, against each month worked out once with everything paid i
     }), { ...SEEDED, numRuns: 500 });
   });
 
-  it('are exact to rounding when every payment covers the interest', () => {
-    let checked = 0;
+  it('are exact to rounding, with several expenses and payments below the interest too', () => {
     fc.assert(fc.property(anyCase, ({ s, choices }) => {
-      const interest = (e: FixedExpense) => (e.destinationKind === 'mortgage' ? s.assets.houseDebt * s.mortgageRate : s.debts[0].balance * s.debts[0].rate) / 1200;
-      const noShort = s.fixedExpenses.every(e => e.amount > interest(e) && !e.uncoveredMonths);
-      fc.pre(noShort);
-      checked++;
-      // Each answer rounds the balance it writes to whole kroner.
       expect(missBy(s, choices)).toBeLessThanOrEqual(1);
-    }), { ...SEEDED, numRuns: 500, maxSkipsPerRun: 1000 });
-    expect(checked).toBe(500);
+    }), SEEDED);
   });
 
-  it('are off by more than rounding in at most 1 of 100 cases with payments below the interest', () => {
-    let off = 0;
+  it('the last question says what the loan changes by when it is caught up', () => {
     fc.assert(fc.property(anyCase, ({ s, choices }) => {
-      const miss = missBy(s, choices);
-      expect(Number.isFinite(miss)).toBe(true);
-      if (miss > 1) off++;
-    }), SEEDED);
-    expect(off / SEEDED.numRuns).toBeLessThan(0.01);
+      let at = { s: run(s), answers: {} as CatchupAnswers };
+      for (let [q] = asked(at.s, at.answers); q; [q] = asked(at.s, at.answers)) {
+        const before = balances(at.s);
+        const next = answer(at.s, at.answers, q.expenseId, 'all');
+        const moved = balances(next.s).reduce((sum, b, i) => sum + b - before[i], 0);
+        if (q.shared?.open) { expect(next.s).toBe(at.s); at = answer(at.s, at.answers, q.expenseId, choices[q.expenseId]); }
+        else { expect(moved).toBe(q.deltaFull); at = next; }
+      }
+    }), { ...SEEDED, numRuns: 500 });
   });
 });
