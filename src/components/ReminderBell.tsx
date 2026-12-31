@@ -64,6 +64,8 @@ export default function ReminderBell() {
 
   // A card bill is paid in the bank, so its button shows the card instead of an import.
   const startImport = (id: ReminderId) => {
+    // The panel closes with the focus in it: the import dialog gives it back to the bell.
+    if (open) buttonRef.current?.focus();
     setOpen(false);
     if (id === 'card') void navigate('/assets#debt');
     else setImporting(id);
