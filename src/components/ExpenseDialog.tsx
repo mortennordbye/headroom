@@ -140,12 +140,12 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
           ? 'border-[var(--forest)] bg-[var(--positive-bg)]'
           : 'border-[var(--border)] bg-[var(--bg-raised)] hover:border-[var(--border-strong)]'}`}
       >
-        <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--forest-light)]' : 'text-[var(--text-2)]'}`}
+        <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--positive)]' : 'text-[var(--text-2)]'}`}
           style={{ background: on ? 'color-mix(in srgb, var(--forest) 22%, transparent)' : 'var(--surface-4)' }}>
           <Icon size={16} />
         </span>
         <span className="block text-[12.5px] font-semibold text-[var(--text-1)]">{title}</span>
-        <span className={`block text-[10.5px] mt-0.5 leading-snug ${on ? 'text-[color-mix(in_srgb,var(--forest)_70%,white)]' : 'text-[var(--text-3)]'}`}>{desc}</span>
+        <span className={`block text-[10.5px] mt-0.5 leading-snug ${on ? 'text-[var(--positive)]' : 'text-[var(--text-3)]'}`}>{desc}</span>
       </button>
     );
   };
