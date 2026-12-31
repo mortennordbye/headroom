@@ -19,6 +19,38 @@ describe('dedupeBankTransactions', () => {
     expect(out[0].account).toBe('dddd4444:acc');
   });
 
+  it('gives the same result on a second run when one prefixed row has two legacy rows', () => {
+    const once = dedupeBankTransactions([
+      tx({ id: 'eb-9' }), tx({ id: 'eb-9--0000000077' }), tx({ id: 'eb-aaaa1111-9', account: 'aaaa1111:a' }),
+    ]);
+    expect(dedupeBankTransactions(once)).toEqual(once);
+    expect(once.map((t) => t.id)).toEqual(['eb-aaaa1111-9']);
+  });
+
+  it('takes two spellings of one account number for one account', () => {
+    for (const accountNumber of ['1111.22.22333', 'NO12 1111 2222 333']) {
+      const out = dedupeBankTransactions([
+        tx({ id: 'eb-9', accountNumber }), tx({ id: 'eb-aaaa1111-9', account: 'aaaa1111:a', accountNumber: '11112222333' }),
+      ]);
+      expect(out.map((t) => t.id)).toEqual(['eb-aaaa1111-9']);
+    }
+  });
+
+  it('reads only ten digits after the double dash as account digits', () => {
+    const rows = [tx({ id: 'eb-R--1' }), tx({ id: 'eb-aaaa1111-R', account: 'aaaa1111:a' })];
+    expect(dedupeBankTransactions(rows)).toEqual(rows);
+  });
+
+  it('keeps a legacy row when another bank only reuses its reference', () => {
+    const rows = [
+      tx({ id: 'eb-2026-06-28-0', amount: 500, account: 'legacy:a', category: 'housing', categorySource: 'manual' }),
+      tx({ id: 'eb-dddd4444-2026-06-28-0', amount: 77.3, account: 'dddd4444:b' }),
+      tx({ id: 'eb-2026-06-29-0', amount: 90, kind: 'income', account: 'legacy:a' }),
+      tx({ id: 'eb-dddd4444-2026-06-29-0', amount: 90, account: 'dddd4444:b' }),
+    ];
+    expect(dedupeBankTransactions(rows)).toEqual(rows);
+  });
+
   it('NEVER merges two different prefixed connections that reuse an entry_reference', () => {
     const out = dedupeBankTransactions([
       tx({ id: 'eb-aaaa1111-ref-1', account: 'aaaa1111:a' }),
@@ -273,6 +305,11 @@ describe('addDeletedBankTombstones', () => {
     expect(addDeletedBankTombstones([], [row])).toEqual([
       { id: 'eb-aaaa1111-2026-10-27-0', date: '2026-06-28', amount: 100, account: 'aaaa1111:1', description: 'REMA 1000', kind: 'expense' },
     ]);
+  });
+
+  it('keeps the account number, which finds the account after its key changed', () => {
+    const [t] = addDeletedBankTombstones([], [tx({ id: 'eb-1', accountNumber: '11112222333' })]);
+    expect(t.accountNumber).toBe('11112222333');
   });
 
   it('keeps the pending flag so a pending tombstone never matches', () => {

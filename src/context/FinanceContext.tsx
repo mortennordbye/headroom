@@ -1275,6 +1275,8 @@ export interface DeletedBankTombstone {
   date: string;
   amount: number;
   account?: string;
+  /** Finds the account again when its key changed. Absent on older tombstones. */
+  accountNumber?: string;
   description: string;
   kind?: 'income' | 'expense';
   pending?: boolean;
