@@ -42,6 +42,12 @@ export function spouseDebtShare(a: Pick<Assets, 'coOwners'> | null | undefined, 
   return spouse ? Math.min(clamp01(debtPct(spouse) / 100), 1 - ownershipShares(a, month).debt) : 0;
 }
 
+/** The spouse's share (0..1) of the property; 0 when no active co-owner is marked as the spouse. */
+export function spouseHomeShare(a: Pick<Assets, 'coOwners'> | null | undefined, month?: string): number {
+  const spouse = activeCoOwners(a?.coOwners, month).find(c => c.spouse === true);
+  return spouse ? Math.min(clamp01(pct(spouse.ownershipPct) / 100), 1 - ownershipShares(a, month).own) : 0;
+}
+
 export function myHouseValue(a: Pick<Assets, 'coOwners' | 'houseValue'>, month?: string): number {
   return pct(a.houseValue) * ownershipShares(a, month).own;
 }
