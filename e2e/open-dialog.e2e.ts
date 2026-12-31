@@ -138,3 +138,47 @@ test('a balance dialog saved untouched keeps what another client wrote', async (
     });
   }
 });
+
+test('the dialogs of a serial loan and of past rates save on what another client wrote', async ({ page, request }) => {
+  const blob = seedBlob();
+  blob.debts = [{ id: 'loan', name: 'Billån', type: 'consumer', balance: 100_000, rate: 12, minPayment: 3000, loanType: 'serial' }];
+  blob.fixedExpenses = [{ id: 'R', name: 'Avdrag', amount: 3000, type: 'fixed', destinationKind: 'debt', debtId: 'loan', followsLoan: true, lastPostedMonth: month(0) }];
+  blob.savings = [];
+  blob.savingsAllocations = [];
+  blob.housingMode = 'homeowner';
+  blob.homeowner = { ...(blob.homeowner as Row), rente: 5, rateHistory: undefined };
+  await putBlob(request, blob);
+  const start = (await getBlob(request)).rev;
+  await page.goto('/budget');
+  await expect.poll(async () => (await getBlob(request)).rev).toBeGreaterThan(start);
+  await page.waitForLoadState('networkidle');
+  const other = async (write: (b: Row) => void) => {
+    const now = (await getBlob(request)).blob;
+    write(now);
+    await putBlob(request, now);
+    const pulled = page.waitForResponse((r) => r.url().endsWith('/api/data') && r.request().method() === 'GET');
+    await look(page);
+    await pulled;
+  };
+
+  // The followed amount falls while the expense is open for a new name.
+  await editName(page);
+  await other((b) => {
+    Object.assign((b.debts as Row[])[0], { balance: 98_000, minPayment: 2980 });
+    (b.fixedExpenses as Row[])[0].amount = 2980;
+  });
+  await save(page);
+  await expect.poll(async () => (await stored(request)).expense.name).toBe('Avdrag bil');
+  expect((await stored(request)).expense.amount).toBe(2980);
+
+  // A past rate added here keeps the one another client added meanwhile.
+  await page.goto('/bolig');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Legg til tidligere rente' }).click();
+  await page.getByRole('dialog').getByLabel('Rente').first().fill('4');
+  await page.getByRole('dialog').getByLabel('Siste måned med denne renten').fill('2024-05');
+  await other((b) => { (b.homeowner as Row).rateHistory = [{ ratePct: 6, until: '2025-02' }]; });
+  await save(page);
+  await expect.poll(async () => ((await getBlob(request)).blob.homeowner as Row).rateHistory)
+    .toEqual([{ ratePct: 4, until: '2024-05' }, { ratePct: 6, until: '2025-02' }]);
+});

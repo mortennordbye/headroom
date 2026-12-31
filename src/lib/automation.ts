@@ -13,9 +13,12 @@
 // balance/rate snapshot and returns resolved absolute new balances.
 import { addMonthsKey, monthsBetween } from './date';
 import type { CurrentMortgage } from './existingMortgage';
-import type { CoOwner, FixedExpense } from '../context/FinanceContext';
+import type { CoOwner, Debt, DebtType, FixedExpense } from '../context/FinanceContext';
 import type { OtpPostedRecord } from './pensionAccrual';
 import { ownershipShares } from './ownership';
+import { rateAt as pastRateAt, type PastRate } from './rateHistory';
+import { calcLoanPayment, type LoanType } from './calculations';
+import { serialPayment, serialPrincipal } from './debt';
 import { isPlanPaydown, type PaydownDebts, type SavingsAllocation } from './savingsAllocation';
 
 /**
@@ -57,6 +60,9 @@ export interface AutomationRule {
    *  joint instalment, so the loan is paid down by amount ÷ debt share.
    *  Absent = 'whole'. */
   mortgagePaymentScope?: 'whole' | 'myShare';
+  /** The payment of a serial loan, worked out each month: principal, that month's
+   *  interest and the mortgage's fee, instead of `amount`. No effect on an annuity. */
+  followsLoan?: boolean;
   startMonth: string;         // 'yyyy-MM', first eligible month (fallback when never posted)
   lastPostedMonth?: string;   // 'yyyy-MM' last applied; absent = never. Double-apply guard.
   /** Loan rules only: 'yyyy-MM' → kr for months up to `lastPostedMonth` whose
@@ -103,6 +109,10 @@ export interface AutomationState {
   scalars: Record<ScalarTargetKind, number>;
   mortgage: number;                                      // the whole loan (automationMortgage)
   mortgageRate: number;                                  // annual %, the current loan's (automationMortgage)
+  /** The mortgage's earlier rates: a month before a change is charged at its own. */
+  mortgageRateHistory?: PastRate[];
+  /** Set for a serial mortgage: the payments left after its balance, and the fee per payment. */
+  mortgageSerial?: { monthsLeft: number; fee: number };
   /** The home's co-owners (`assets.coOwners`). The user's share of the joint
    *  mortgage is read per month from it, so a co-owner's since/until counts in
    *  every month a catch-up or projection applies; absent = the whole loan. */
@@ -113,7 +123,7 @@ export interface AutomationState {
    *  is the first month of interest after an interest-free period (a deferred
    *  student loan or any other debt): months before it accrue none, so a
    *  payment then all goes to principal. */
-  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number; interestFreeUntil?: string }>;
+  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number; interestFreeUntil?: string; rateHistory?: PastRate[]; loanType?: LoanType; type?: DebtType }>;
   housingMode: HousingMode;
   /** The BSU is used (`assets.bsuUsed`): the account is closed, so a BSU rule posts nothing. */
   bsuUsed?: boolean;
@@ -126,8 +136,61 @@ const debtShareAt = (state: Pick<AutomationState, 'coOwners'>, month: string): n
 /** The runner's mortgage balance and rate, from the shared resolver: the whole
  *  loan, at the current loan's rate in both owner modes (the planned purchase
  *  loan is never paid). */
-export function automationMortgage(m: CurrentMortgage): Pick<AutomationState, 'mortgage' | 'mortgageRate'> {
-  return { mortgage: m.fullBalance, mortgageRate: m.ratePct };
+export function automationMortgage(m: CurrentMortgage): Pick<AutomationState, 'mortgage' | 'mortgageRate' | 'mortgageRateHistory' | 'mortgageSerial'> {
+  return {
+    mortgage: m.fullBalance, mortgageRate: m.ratePct,
+    ...(m.rateHistory ? { mortgageRateHistory: m.rateHistory } : {}),
+    ...(m.loanType === 'serial' ? { mortgageSerial: { monthsLeft: m.paymentTermMonths, fee: m.serialFee ?? 0 } } : {}),
+  };
+}
+
+/** What an expense that follows its loan (`followsLoan`) pays next, whole kroner: a serial
+ *  loan's next payment with the mortgage's fee, at the user's `share` for a 'myShare'
+ *  expense. Undefined when the loan is not a serial one, so there is nothing to follow. */
+export function followedAmount(
+  e: Pick<FixedExpense, 'destinationKind' | 'debtId' | 'mortgagePaymentScope'>, m: CurrentMortgage, debts: readonly Debt[], share: number,
+): number | undefined {
+  if (e.destinationKind === 'mortgage') {
+    if (m.loanType !== 'serial') return undefined;
+    const whole = calcLoanPayment(m.fullBalance, m.ratePct, m.paymentTermMonths / 12, 'serial') + (m.fullBalance > 0 ? m.serialFee ?? 0 : 0);
+    return Math.round(e.mortgagePaymentScope === 'myShare' ? whole * share : whole);
+  }
+  const debt = e.destinationKind === 'debt' ? debts.find(d => d.id === e.debtId) : undefined;
+  return debt && serialPrincipal(debt) !== undefined ? Math.round(debt.minPayment) : undefined;
+}
+
+/**
+ * The fixed expenses after the type of a loan changed, or a move replaced the
+ * mortgage: one that followed the loan (`followsLoan`) stops when the loan is no
+ * longer serial, at the loan's new monthly payment (with the mortgage's fee, and
+ * the user's `share` of it for a 'myShare' expense). After a move to another serial
+ * loan (`replaced`) it follows that one, at its next payment. Returns its input
+ * when nothing follows.
+ */
+export function followersAfterLoanChange(
+  expenses: FixedExpense[], m: CurrentMortgage, debts: readonly Debt[], { share, fee, replaced }: { share: number; fee: number; replaced?: boolean },
+  /** The debt that changed; absent = the mortgage. */
+  debtId?: string,
+): FixedExpense[] {
+  let changed = false;
+  const next = expenses.map(e => {
+    if (!e.followsLoan || (debtId === undefined ? e.destinationKind !== 'mortgage' : e.debtId !== debtId)) return e;
+    const debt = e.destinationKind === 'debt' ? debts.find(d => d.id === e.debtId) : undefined;
+    if ((e.destinationKind === 'mortgage' ? m.loanType : debt?.loanType) === 'serial') {
+      const amount = replaced && e.destinationKind === 'mortgage' ? followedAmount(e, m, debts, share) : undefined;
+      if (amount === undefined || amount === e.amount) return e;
+      changed = true;
+      return { ...e, amount };
+    }
+    changed = true;
+    const whole = e.destinationKind === 'mortgage'
+      ? (m.fullBalance > 0 ? calcLoanPayment(m.fullBalance, m.ratePct, m.paymentTermMonths / 12) + (Number.isFinite(fee) ? Math.max(0, fee) : 0) : 0) * (e.mortgagePaymentScope === 'myShare' ? share : 1)
+      : debt?.minPayment ?? 0;
+    const { followsLoan: _follows, ...rest } = e;
+    // Nothing to pay on it (paid off, or no term): the amount stays for the user to change.
+    return whole > 0 ? { ...rest, amount: Math.round(whole) } : rest;
+  });
+  return changed ? next : expenses;
 }
 
 export interface ResolvedPosting {
@@ -153,6 +216,13 @@ export interface ResolvedPosting {
   infeasible?: boolean;
   /** How many of the applied months that is. */
   monthsShort?: number;
+  /** What a rule that follows a serial loan paid in the newest month: the expense's new amount. */
+  expenseAmount?: number;
+  /** A serial debt's payment after the posting (`Debt.minPayment`): its principal stays. */
+  minPayment?: number;
+  /** Months that extra payments took off a serial mortgage: its monthly principal
+   *  stays and the term is shorter, as in the repayment plan (calcAmortizationSchedule). */
+  termShorter?: number;
   /** Nothing moves (a 'myShare' mortgage rule while the user carries none of
    *  the loan); the months are only stamped as posted, never caught up later. */
   noChange?: boolean;
@@ -334,10 +404,10 @@ export function computeAutomationPostings(
     const balance = debt ? debt.balance : state.mortgage;
     // Nothing owed on a balance at or below 0 (or a broken one), as in applyAmortization.
     const start = balance > 0 ? balance : 0;
-    const ratePct = debt ? debt.rate : state.mortgageRate;
     // A debt in an interest-free period accrues no interest before its end month.
     const freeUntil = debt?.interestFreeUntil;
-    const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0 : ratePct);
+    const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0
+      : debt ? pastRateAt(debt.rateHistory, debt.rate, m) : pastRateAt(state.mortgageRateHistory, state.mortgageRate, m));
     // A month no regular instalment rule has paid: the instalment outside the
     // app covers its interest, so a plan paydown pays none of it. A regular
     // rule has paid a month its stamp covers without a 0 in `uncoveredMonths`
@@ -361,6 +431,17 @@ export function computeAutomationPostings(
       }
       return Number.isFinite(kr) ? kr : 0;
     };
+    // A serial loan's fixed principal: a debt's own, or the mortgage balance over
+    // the payments left.
+    const debtPrincipal = debt && serialPrincipal(debt as Debt, addMonthsKey(due.map(r => monthsOf(r).dueMonths[0]).sort()[0], -1));
+    const fee = debt ? 0 : state.mortgageSerial?.fee ?? 0;
+    let serial: number | undefined;
+    // What the payments beside the loan's own moved off a serial mortgage. In a month
+    // no rule that follows the loan pays, only a plan paydown is known to be extra.
+    let extraMoved = 0;
+    const ownPaid = (m: string) => (loanRules[loan] ?? []).some(r => r.followsLoan
+      && (plans.some(p => p.rule === r && p.paying.has(m)) || (!!r.lastPostedMonth && m <= r.lastPostedMonth && r.uncoveredMonths?.[m] !== 0)));
+    let interest = 0; // this month's, before anyone pays
     const plans = due.map(rule => {
       // A 'myShare' amount is the user's part of the joint instalment: the loan
       // receives the whole instalment, at the share in force each month. A
@@ -368,7 +449,8 @@ export function computeAutomationPostings(
       const myShare = isMyShare(rule);
       const months = monthsOf(rule);
       const paying = new Set(myShare ? months.appliedMonths.filter(m => debtShareAt(state, m) > 0) : months.appliedMonths);
-      const pay = (m: string) => (myShare ? amountOf(rule) / debtShareAt(state, m) : amountOf(rule));
+      const pay = (m: string) => (rule.followsLoan && serial !== undefined ? serial + interest
+        : myShare ? amountOf(rule) / debtShareAt(state, m) : amountOf(rule));
       // Months whose interest this payment couldn't cover → what it put toward it.
       const short: Record<string, number> = {};
       // Months a plan paydown posted free of interest → what it moved; other months → what it moved.
@@ -379,8 +461,13 @@ export function computeAutomationPostings(
     // Months whose interest some payment in this call covered.
     const covered = new Set<string>();
     let bal = start;
-    for (const m of [...new Set(plans.flatMap(p => [...p.paying]))].sort()) {
+    const payMonths = [...new Set(plans.flatMap(p => [...p.paying]))].sort();
+    const followed: Record<string, number> = {};
+    const principal = debt ? debtPrincipal : state.mortgageSerial && start / Math.max(1, state.mortgageSerial.monthsLeft);
+    for (const m of payMonths) {
       if (!(bal > 0)) break;
+      serial = principal;
+      interest = bal * rateAt(m) / 1200;
       const unpaid = unpaidByStamps(m);
       // The largest payment first, so a small extra payment is never judged
       // alone against the month's whole interest.
@@ -405,10 +492,19 @@ export function computeAutomationPostings(
         bal = Math.max(0, bal - (start - bal) * rateAt(m) / 1200);
         givenBack = before - bal;
       }
+      if (serial !== undefined) {
+        serial = Math.min(serial, bal);
+        interest = bal * rateAt(m) / 1200;
+        followed[m] = serial + interest + fee;
+        // The loan's own payment before any other: it carries the interest.
+        payers.sort((a, b) => Number(!!b.rule.followsLoan) - Number(!!a.rule.followsLoan));
+      }
       for (const p of payers) {
-        const amount = p.pay(m);
+        // A rule that follows the loan moves the principal, whatever interest others have paid.
+        const amount = p.rule.followsLoan && serial !== undefined ? serial + Math.max(0, bal * rateAt(m) / 1200 - paid) : p.pay(m);
         const res = applyAmortization(bal, rateAt(m), amount, 1, [paid]);
         const kr = bal - res.balance + givenBack;
+        if (p.rule.extraPrincipal || (!p.rule.followsLoan && ownPaid(m))) extraMoved += kr;
         givenBack = 0;
         if (Number.isFinite(kr) && kr > 0) (extraOnly ? p.freeMoved : p.chargedMoved)[m] = kr;
         // A 0 kr payment covers nothing, also in a month another payment covers.
@@ -418,6 +514,7 @@ export function computeAutomationPostings(
       }
     }
     const newBalance = Math.round(bal);
+    const termShorter = !debt && principal && newBalance > 0 && Number.isFinite(extraMoved) ? extraMoved / principal : 0;
 
     for (const { rule, dueMonths, due: dueCount, monthsDue, paying, short, freeMoved, chargedMoved } of plans) {
       // A capped loan catch-up skips its earliest months, and a short payment
@@ -449,9 +546,14 @@ export function computeAutomationPostings(
         ...(uncoveredMonths ? { uncoveredMonths } : {}),
         ...(moved ? { moved } : {}),
         ...(movedCharged ? { movedCharged } : {}),
+        ...(termShorter > 0 ? { termShorter } : {}),
         infeasible: monthsShort > 0,
         ...(monthsShort > 0 ? { monthsShort } : {}),
         ...(paying.size === 0 ? { noChange: true } : {}),
+        // A loan paid off before the newest month asks nothing in it.
+        ...(rule.followsLoan && (debt ? debtPrincipal !== undefined : state.mortgageSerial) && paying.has(currentMonth)
+          ? { expenseAmount: Math.round((followed[currentMonth] ?? 0) * (isMyShare(rule) ? debtShareAt(state, currentMonth) : 1)) } : {}),
+        ...(debtPrincipal !== undefined ? { minPayment: serialPayment({ ...(debt as Debt), balance: newBalance }, debtPrincipal, currentMonth) } : {}),
       });
     }
   }
@@ -465,6 +567,7 @@ export interface PaydownExpense {
   debtId?: string;
   mortgagePaymentScope?: 'whole' | 'myShare';
   automationPaused?: boolean;
+  followsLoan?: boolean;
   /** The allocation row that created it: a plan paydown (`isPlanPaydown`). */
   allocationId?: string;
 }
@@ -689,7 +792,7 @@ export function departedPaydownRules(record: Record<string, PaydownStamp> | unde
  */
 export function monthlyPaydownPrincipal(
   expenses: readonly PaydownExpense[],
-  state: Pick<AutomationState, 'mortgage' | 'mortgageRate' | 'coOwners' | 'debts' | 'housingMode'>,
+  state: Pick<AutomationState, 'mortgage' | 'mortgageRate' | 'mortgageSerial' | 'coOwners' | 'debts' | 'housingMode'>,
   month: string,
   allocations?: readonly SavingsAllocation[],
 ): number {
@@ -703,6 +806,7 @@ export function monthlyPaydownPrincipal(
       ...(isPlanPaydown(e, byId, debts, state.housingMode) ? { extraPrincipal: true } : {}),
       id: `paydown:${i}`, name: '', amount: e.amount, targetKind: e.destinationKind!,
       debtId: e.debtId, mortgagePaymentScope: e.mortgagePaymentScope,
+      ...(e.followsLoan ? { followsLoan: true } : {}),
       startMonth: month, lastPostedMonth: prev,
     }));
   if (rules.length === 0) return 0;

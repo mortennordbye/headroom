@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { createRoot, type Root } from 'react-dom/client';
-import type { CoOwner, Residence } from '../../context/FinanceContext';
+import type { CoOwner, Residence, FixedExpense } from '../../context/FinanceContext';
 import { translations } from '../../i18n/translations';
 import { DEFAULT_ASSETS, DEFAULT_LOAN, DEFAULT_TRANSITION } from '../../lib/appDefaults';
 import { addMonthsKey, currentMonthKey } from '../../lib/date';
@@ -22,6 +22,7 @@ const ctx = {
   homeowner: { originalLoanAmount: 2_500_000, rente: 5.2, nedbetalingstid: 30, nedbetalingstidAsOf: MONTH, termingebyr: 55 },
   transition: { ...DEFAULT_TRANSITION, currentHouseValue: 4_000_000, agentFeePercent: 0, documentFee: 0, nextHomeOwnershipPct: 100 },
   loan: { ...DEFAULT_LOAN, kjoepesum: 6_000_000, egenkapital: 500_000, rente: 5.2, nedbetalingstid: 30, termingebyr: 55 },
+  balanceSnapshots: {}, profile: undefined, region: 'no' as const, fixedExpenses: [] as FixedExpense[], debts: [],
   netWorth: 3_000_000,
   completeMove: vi.fn(),
   formatCurrency: (n: number) => `${n} kr`,
@@ -68,6 +69,8 @@ describe('CompleteMoveCard form', () => {
     expect(text()).toContain('3900000 kr');
     expect(field(m.moveOut)).toBeNull();
     expect(field(m.salePrice)).toBeNull();
+    // Sold in an earlier year: no interest on the old loan this year.
+    expect(text()).toContain(m.priorInterestAuto.replace('{amount}', '0 kr'));
     fillNewHome();
     click(m.next);
     expect(text()).toContain(m.confirmTitle);
@@ -98,6 +101,31 @@ describe('CompleteMoveCard confirmation', () => {
     confirm();
     for (const label of [t.loanPage.nominalRate, t.yearsRemaining, t.loanPage.termFee]) expect(text()).toContain(label);
     expect(text()).toContain(m.paydownRestart.slice(-40).split('{')[0]);
+  });
+
+  it('shows the interest on the old loan in one line, and takes what the user types instead', () => {
+    confirm();
+    const row = () => [...document.querySelectorAll('[role="dialog"] div')].find(d => d.firstElementChild?.textContent === t.loanPage.priorInterest)?.textContent ?? '';
+    expect(row()).toMatch(/\d+ kr$/);
+    click(m.back);
+    fill(t.loanPage.priorInterest, '37270');
+    click(m.next);
+    expect(row()).toContain('37270 kr');
+    click(m.confirm);
+    expect(ctx.completeMove).toHaveBeenLastCalledWith(expect.objectContaining({
+      homeowner: expect.objectContaining({ priorLoanInterest: { year: Number(MONTH.slice(0, 4)), amount: 37_270 } }),
+    }));
+    open(); fillNewHome(); fill(m.moveOut, MONTH); fill(t.loanPage.priorInterest, '-5');
+    click(m.next);
+    expect(text()).toContain(m.errors.priorInterest);
+  });
+
+  it('says that an expense stops following the old serial loan', () => {
+    ctx.fixedExpenses = [{ id: 'e', name: 'Lån', amount: 22_600, destinationKind: 'mortgage', followsLoan: true }];
+    confirm();
+    // 3 500 000 kr at 5.2 % over 30 years: 19 218.86 a month, and a fee of 55.
+    expect(text()).toContain(t.loanPage.followerStops.replace('{name}', 'Lån').replace('{amount}', '19274 kr'));
+    ctx.fixedExpenses = [];
   });
 
   it('lists the co-owner rows and always the loan share', () => {

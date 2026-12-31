@@ -97,6 +97,17 @@ describe('calcRentalCashflow', () => {
     expect(cf.netYieldPct).toBe(0);
   });
 
+  it('pays a serial loan with fixed principal', () => {
+    // 2 400 000 over 20 years at 6 %: 10 000 principal a month; interest
+    // 12 000 falling 50 a month: 12 x 12 000 - 50 x 66 = 140 700.
+    const s = scenario({ purchasePrice: 3_200_000, equityShare: 0.25, mortgageRatePct: 6, termYears: 20, loanType: 'serial' });
+    const cf = calcRentalCashflow(s, 2_400_000);
+    expect(cf.annualPrincipal).toBeCloseTo(120_000, 6);
+    expect(cf.annualInterest).toBeCloseTo(140_700, 6);
+    expect(summarizeScenario(s).afterTaxMonthlyCashflow).toBe(cf.afterTaxMonthlyCashflow);
+    expect(calcRentalCashflow({ ...s, loanType: 'annuity' }, 2_400_000)).toEqual(calcRentalCashflow({ ...s, loanType: undefined }, 2_400_000));
+  });
+
   it('has no debt service when there is no loan', () => {
     const cf = calcRentalCashflow(scenario(), 0);
     expect(cf.annualInterest).toBe(0);

@@ -250,7 +250,7 @@ const DashboardPage: React.FC = () => {
   const mortgageTermYears = mortgage.paymentTermMonths / 12;
   // The plan's mortgage paydown, extra principal on top of the annuity.
   const mortgageExtra = mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations);
-  const houseByYear = calcHouseEquityByYear(myValue, mortgage.balance, houseGrowthRate, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra);
+  const houseByYear = calcHouseEquityByYear(myValue, mortgage.balance, houseGrowthRate, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra, mortgage.loanType);
 
   // ─── Assets ───
   const assetRows = useMemo(() => [
@@ -344,11 +344,11 @@ const DashboardPage: React.FC = () => {
   // ─── Insight 3: 15-year projection ───
   const projection15y = useMemo(() => {
     const debtByYear = calcDebtBalanceByYear(withLinkedPayments(debts, fixedExpenses, savingsAllocations), 15, currentMonthKey());
-    const mortgageByYear = calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra);
+    const mortgageByYear = calcMortgageBalanceByYear(mortgage.balance, mortgage.ratePct, mortgageTermYears, 15, mortgageExtra, mortgage.loanType);
     const run = (rates: typeof projectionRates) => calcNetWorthProjectionByBucket(projectionStart, annualSavings, rates, 15, houseByYear, debtByYear, { mortgageByYear, region, ownShare, spouse: spouseWealth, foreignWealthByYear: foreignWealthByYear(pension, new Date().getFullYear(), 15), year: taxYear });
     return withTotalBand(run(projectionRates), projectionRates, BAND_DELTA_PP, run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region, taxYear, spouseWealth, pension]);
+  }, [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, annualSavings, growthReturnRate, cryptoGrowthRate, cashGrowthRate, houseGrowthRate, myValue, ownShare, mortgage.balance, mortgage.ratePct, mortgage.loanType, mortgageTermYears, mortgageExtra, debts, fixedExpenses, savingsAllocations, region, taxYear, spouseWealth, pension]);
 
   const projectionEndYear = projection15y[projection15y.length - 1]?.year;
   const projectionEndValue = projection15y[projection15y.length - 1]?.total ?? 0;

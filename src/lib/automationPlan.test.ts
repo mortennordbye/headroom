@@ -9,7 +9,7 @@ import type {
   Assets, Debt, ExportPayload, FixedExpense, HomeownerData, Pension, Saving, JobEntry, SalaryEntry,
 } from '../context/FinanceContext';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postToHomeowner, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, liveBalanceSnapshot, netWorthSnapshotValue,
   type AutomationRulesInput, type PendingCatchup,
 } from './automationPlan';
@@ -74,7 +74,8 @@ function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
   const surplus = holidaySurplusFor(Number(mKey.slice(0, 4)));
   // Each month is taxed with its own year's figures since the 2027 figures came in.
   const year = Number(mKey.slice(0, 4));
-  const baseNetAnnual = calcTaxByRegion(totalAnnual + surplus, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit, year).netAnnual;
+  const interest = typeof i.annualMortgageInterest === 'number' ? i.annualMortgageInterest : i.annualMortgageInterest(year);
+  const baseNetAnnual = calcTaxByRegion(totalAnnual + surplus, region, customTaxRatePct, i.ipsAnnualContribution, interest, bsuCredit, year).netAnnual;
   const extraGross =
     bonuses.reduce((s, b) => (b.includeInBudget && b.date.startsWith(mKey) ? s + b.amount : s), 0) +
     overtime.reduce((s, o) => (o.includeInBudget && o.date.startsWith(mKey) ? s + o.amount : s), 0);
@@ -84,7 +85,7 @@ function oldDerivedNetMonthlyFor(i: NetIncomeInput, mKey: string): number {
     region === 'no' ? holidayPayYear(Number(mKey.slice(0, 4)), jobGrossFor(salaries, jobs), i.feriepengesatsPct, jobExtraPay(salaries, jobs, bonuses, overtime)) : null);
   if (onCard != null) return onCard;
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
-  const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, bsuCredit, year).netAnnual;
+  const netWithExtra = calcTaxByRegion(totalAnnual + surplus + extraGross, region, customTaxRatePct, i.ipsAnnualContribution, interest, bsuCredit, year).netAnnual;
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
 }
 
@@ -276,7 +277,7 @@ function oldRunner(st: Slices, rules: AutomationRule[], state: AutomationState, 
 
 function newApply(st: Slices, postings: ResolvedPosting[], month: string) {
   st.assets = postToAssets(st.assets, postings, month, EMPTY_HOLDINGS);
-  if (postsMortgage(postings)) st.homeowner = { ...st.homeowner, currentMortgageBalanceAsOf: month };
+  st.homeowner = postToHomeowner(st.homeowner, postings, month);
   st.pension = postToPension(st.pension, postings);
   st.debts = postToDebts(st.debts, postings);
 }

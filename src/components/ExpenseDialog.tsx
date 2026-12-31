@@ -3,7 +3,7 @@ import { ChevronDown, Minus, ArrowLeft, Info } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { useFinance, type FixedExpense, type ExpenseType, type ExpenseDestinationKind } from '../context/FinanceContext';
 import { currentMonthKey } from '../lib/date';
-import { paydownStampOnSave } from '../lib/automation';
+import { followedAmount, paydownStampOnSave } from '../lib/automation';
 import { paydownTargetOptions } from '../lib/savingsAllocation';
 import { parseLocaleNumber, isNonEmpty } from '../lib/validators';
 import { CATEGORIES, isCategoryKey } from '../lib/categories';
@@ -36,7 +36,7 @@ const lbl = `${lblBare} mb-2`;
 const input = 'w-full bg-[var(--bg-raised)] border border-[var(--border)] rounded-[10px] px-3.5 py-3 text-[15px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--forest)_30%,transparent)] placeholder:text-[var(--text-3)] transition-colors';
 
 export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
-  const { t, lang, debts, housingMode, assets, formatCurrency, fixedExpenses } = useFinance();
+  const { t, lang, debts, housingMode, assets, formatCurrency, fixedExpenses, currentMortgage } = useFinance();
   const uid = useId();
   // With a joint mortgage the amount may be the whole instalment (paid from a
   // joint account) or only the user's share of it; the rule engine grosses a
@@ -75,9 +75,28 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const showScope = flow === 'debt' && debtTarget === 'mortgage' && !invalidTarget && debtShare < 1;
   const loanPaydown = scope === 'myShare' && debtShare > 0 ? typedAmount / debtShare : typedAmount;
 
+  // A serial loan's payment falls every month: the expense can follow it, and the
+  // monthly posting then writes the amount. One expense per loan does; a new
+  // one starts so, a stored one keeps its choice.
+  const target: Pick<FixedExpense, 'destinationKind' | 'debtId' | 'mortgagePaymentScope'> = flow !== 'debt' || invalidTarget ? {}
+    : debtTarget === 'mortgage' ? { destinationKind: 'mortgage', mortgagePaymentScope: showScope && scope === 'myShare' ? 'myShare' : undefined }
+    : { destinationKind: 'debt', debtId: debtTarget.slice(5) };
+  const nextPayment = fixedExpenses.some(e => e.id !== expense?.id && e.followsLoan
+    && e.destinationKind === target.destinationKind && e.debtId === target.debtId) ? undefined
+    : followedAmount(target, currentMortgage, debts, debtShare);
+  const [follow, setFollow] = useState<boolean>();
+  const follows = nextPayment !== undefined && (follow ?? (storedTarget === debtTarget ? !!expense?.followsLoan : true));
+
+  // The live row: a posting can have stamped it, or moved a followed amount,
+  // while the dialog was open.
+  const live = fixedExpenses.find(e => e.id === expense?.id) ?? expense;
+  // Already following: the amount is this month's, as posted.
+  const followed = live?.followsLoan && storedTarget === debtTarget && live.mortgagePaymentScope === target.mortgagePaymentScope
+    ? live.amount : nextPayment ?? 0;
+
   const submit = () => {
     if (!isNonEmpty(name)) { setError(t.newExpenseName + t.validation.requiredSuffix); return; }
-    if (!(typedAmount > 0)) { setError(t.newAmount + t.validation.positiveAmountSuffix); return; }
+    if (!follows && !(typedAmount > 0)) { setError(t.newAmount + t.validation.positiveAmountSuffix); return; }
 
     let destinationKind: ExpenseDestinationKind | undefined;
     let debtId: string | undefined;
@@ -85,8 +104,6 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
     else if (flow === 'debt' && debtTarget.startsWith('debt:')) { destinationKind = 'debt'; debtId = debtTarget.slice(5) || undefined; }
 
     const automationPaused = destinationKind && paused ? true : undefined;
-    // The live row: a posting can have stamped it while the dialog was open.
-    const live = fixedExpenses.find(e => e.id === expense?.id) ?? expense;
     const { lastPostedMonth, uncoveredMonths, moved, movedCharged } = paydownStampOnSave(
       live, { destinationKind, debtId, automationPaused }, currentMonthKey(), fixedExpenses);
     // Hidden without co-owners: keep whatever the rule had.
@@ -94,7 +111,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
 
     onSave({
       name: name.trim(),
-      amount: typedAmount,
+      amount: follows ? followed : typedAmount,
       type,
       category: isCategoryKey(category) ? category : undefined,
       match: match.trim() || undefined,
@@ -102,6 +119,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
       destinationKind,
       debtId,
       mortgagePaymentScope: chosenScope === 'myShare' ? 'myShare' : undefined,
+      followsLoan: follows ? true : undefined,
       automationPaused,
       lastPostedMonth,
       uncoveredMonths,
@@ -157,9 +175,10 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
           <label className={lbl}>{t.expenseDialog.amountLabel}</label>
           <div className="relative">
             <input
-              className={`${input} font-mono tabular-nums text-[17px] font-semibold pr-[72px]`}
+              className={`${input} font-mono tabular-nums text-[17px] font-semibold pr-[72px] disabled:opacity-60`}
               inputMode="decimal"
-              value={amount}
+              disabled={follows}
+              value={follows ? String(followed) : amount}
               aria-label={t.expenseDialog.amountLabel}
               onChange={e => setAmount(e.target.value)}
               placeholder="0"
@@ -219,6 +238,30 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                     <ChevronDown size={15} className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-2)]" />
                   </div>
                   <Explainer text={t.expenseDialog.explainDebt} />
+                  {nextPayment !== undefined && (
+                    <fieldset className="mt-3">
+                      <legend className={lbl}>{t.expenseDialog.amountLabel}</legend>
+                      <div className="space-y-1.5">
+                        {([true, false] as const).map(v => (
+                          <label key={String(v)} className="flex items-center gap-2.5 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="followsLoan"
+                              checked={follows === v}
+                              onChange={() => setFollow(v)}
+                              className="w-4 h-4 shrink-0 accent-[var(--forest)] cursor-pointer"
+                            />
+                            <span className="text-[12.5px] text-[var(--text-1)]">{v ? t.expenseDialog.followLoan : t.expenseDialog.fixedAmount}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-[var(--text-3)] mt-1.5 leading-snug">
+                        {!follows ? t.expenseDialog.fixedAmountHint
+                          : (debtTarget === 'mortgage' ? t.expenseDialog.followLoanHintMortgage : t.expenseDialog.followLoanHint)
+                            .replace('{amount}', formatCurrency(nextPayment))}
+                      </p>
+                    </fieldset>
+                  )}
                   {showScope && (
                     <fieldset className="mt-3">
                       <legend className={lbl}>{t.ownership.scopeLabel}</legend>
@@ -240,7 +283,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                           </label>
                         ))}
                       </div>
-                      {typedAmount > 0 && (
+                      {typedAmount > 0 && !follows && (
                         <p className="text-[11px] text-[var(--text-3)] mt-1.5 leading-snug">
                           {t.ownership.scopeHint.replace('{amount}', formatCurrency(Math.round(loanPaydown)))}
                         </p>

@@ -104,6 +104,28 @@ describe('isValidFinancePayload', () => {
     }
   });
 
+  it('accepts followsLoan on a fixed expense as absent or a boolean', () => {
+    expect(isValidFinancePayload(blob({}, [{ id: 'e', followsLoan: true }, { id: 'f' }]))).toBe(true);
+    for (const followsLoan of [null, 'true', 1]) expect(isValidFinancePayload(blob({}, [{ id: 'e', followsLoan }]))).toBe(false);
+  });
+
+  it('accepts loan types and past rates as absent or well-formed, nothing else', () => {
+    const ok = { homeowner: { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }, loan: { loanType: 'annuity' }, debts: [{ id: 'd', loanType: 'serial', rateHistory: [{ ratePct: 0, until: '2026-06' }] }, { id: 'e' }] };
+    expect(isValidFinancePayload({ ...blob(), ...ok })).toBe(true);
+    expect(isValidFinancePayload({ ...blob(), homeowner: { rateHistory: [] }, loan: {}, debts: [] })).toBe(true);
+    for (const bad of [
+      { homeowner: { loanType: 'x' } }, { secondHomeScenarios: [{ id: 's', loanType: 1 }] }, { loan: { loanType: null } }, { debts: [{ id: 'd', loanType: 1 }] }, { debts: [{ id: 'd', rateHistory: [{ ratePct: 1 }] }] },
+      ...[{}, [null], [{ ratePct: '4', until: '2026-06' }], [{ ratePct: -1, until: '2026-06' }], [{ ratePct: 4, until: '2026-13' }]]
+        .map((rateHistory) => ({ homeowner: { rateHistory } })),
+    ]) expect(isValidFinancePayload({ ...blob(), ...bad })).toBe(false);
+  });
+
+  it('accepts the interest on the loan before a move as absent or a year with an amount, nothing else', () => {
+    const on = (priorLoanInterest) => isValidFinancePayload({ ...blob(), homeowner: { priorLoanInterest } });
+    for (const ok of [undefined, { year: 2026, amount: 0 }, { year: 2026, amount: 37270.5 }]) expect(on(ok)).toBe(true);
+    for (const bad of [null, 5, [], {}, { year: 2026 }, { year: '2026', amount: 1 }, { year: 2026.5, amount: 1 }, { year: 2026, amount: -1 }, { year: 2026, amount: '1' }]) expect(on(bad)).toBe(false);
+  });
+
   it('accepts assets.bsuUsed as absent or a boolean, nothing else', () => {
     expect(isValidFinancePayload(blob({ bsuUsed: true }))).toBe(true);
     expect(isValidFinancePayload(blob({ bsuUsed: false }))).toBe(true);

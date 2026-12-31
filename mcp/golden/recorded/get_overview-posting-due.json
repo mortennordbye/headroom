@@ -32,7 +32,7 @@
     ],
     "netWorth": 3998376,
     "grossAnnualIncome": 720000,
-    "monthlyNetIncome": 47001,
+    "monthlyNetIncome": 47025,
     "equityBreakdown": {
       "taxOnGain": 37840.00000000001,
       "shieldingUsed": 0,
@@ -66,7 +66,7 @@
       "monthlyPaymentCalc": 15352.18730703668,
       "monthlyInterest": 11458.333333333334,
       "monthlyPrincipal": 3893.853973703346,
-      "annualTaxDeduction": 29986.86386768146,
+      "annualTaxDeduction": 30272.19921291255,
       "originalLoanRepaidPercent": 16.666666666666664
     },
     "monthlyWorkDue": true,

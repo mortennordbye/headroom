@@ -77,8 +77,12 @@ in git and the CHANGELOG, not here.
 
 ## Housing
 
-- **Loan modelling.** Annuity only (no serial loans), annual-granularity amortization (no bank
-  schedule import), no rate-change history. **Where**: `src/lib/calculations.ts`.
+- **Import of a bank's payment schedule (nedbetalingsplan).** The loan's schedule is worked out from
+  balance, rate and term; the bank's own rows (dates, fees, rounding) cannot be read in.
+  **Why deferred**: no sample file, so the format (CSV, PDF, columns) is not known.
+  **Unblock**: one sample schedule from a bank, with the figures changed. **Where**: the schedule
+  is `calcAmortizationSchedule` in `src/lib/calculations.ts`; a parser would go beside
+  `src/lib/holdings/`.
 - **Sekundærbolig tax model is simplified** (no Airbnb regime, no owner-occupied rental rule, no
   household formuesskatt, no loss benefit, no botid exemption). **Where**: `src/lib/secondHome.ts`.
 - **Market data, phases 2 and 3.** Listing search/compare tools, more filters, watch status, price

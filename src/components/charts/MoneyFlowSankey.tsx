@@ -45,7 +45,7 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
  */
 export default function MoneyFlowSankey({ wealthTaxAnnual = 0 }: { wealthTaxAnnual?: number }) {
   const {
-    t, region, grossAnnualIncome, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
+    t, region, grossAnnualIncome, customTaxRatePct, pension, mortgageInterestFor, fullYearMortgageInterest, bsuTaxCredit,
     totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, formatCurrency,
     salaries, jobs, currentMonth, holidaySurplusFor,
   } = useFinance();
@@ -54,9 +54,9 @@ export default function MoneyFlowSankey({ wealthTaxAnnual = 0 }: { wealthTaxAnnu
   // budget. Only with real salaries: a gross backed out of a flat net has it.
   const monthKey = monthKeyFromDate(currentMonth);
   const year = Number(monthKey.slice(0, 4));
-  const holidaySurplus = calcActiveGrossAnnual(salaries, jobs, monthKey) > 0
-    ? holidaySurplusFor(year)
-    : 0;
+  const salaried = calcActiveGrossAnnual(salaries, jobs, monthKey) > 0;
+  const holidaySurplus = salaried ? holidaySurplusFor(year) : 0;
+  const annualMortgageInterest = salaried ? mortgageInterestFor : fullYearMortgageInterest;
 
   const data = useMemo(() => {
     const grossAnnual = grossAnnualIncome + holidaySurplus;

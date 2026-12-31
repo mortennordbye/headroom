@@ -150,6 +150,7 @@ export function buildAutomationRules(i: AutomationRulesInput): AutomationRule[] 
       targetKind: e.destinationKind!,
       debtId: e.debtId,
       mortgagePaymentScope: e.mortgagePaymentScope,
+      ...(e.followsLoan ? { followsLoan: true } : {}),
       startMonth: addMonthsKey(nowKey, 1),
       lastPostedMonth: e.lastPostedMonth,
       uncoveredMonths: e.uncoveredMonths,
@@ -210,6 +211,8 @@ export function buildAutomationState(i: {
     coOwners: assets.coOwners,
     debts: Object.fromEntries(debts.map(d => [d.id, {
       balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment, interestFreeUntil: d.interestFreeUntil,
+      ...(d.rateHistory?.length ? { rateHistory: d.rateHistory } : {}),
+      ...(d.loanType === 'serial' ? { loanType: d.loanType, type: d.type } : {}),
     }])),
     housingMode: i.housingMode,
     bsuUsed: assets.bsuUsed,
@@ -407,9 +410,17 @@ export function postToAssets(assets: Assets, postings: ResolvedPosting[], month:
   return a;
 }
 
-/** True when a posting writes the mortgage balance: the homeowner slice then stamps its month. */
-export function postsMortgage(postings: ResolvedPosting[]): boolean {
-  return postings.some(p => !p.noChange && p.targetKind === 'mortgage');
+/** The homeowner slice after the postings: a new mortgage balance is dated to `month`, and
+ *  extra payments on a serial loan make its term shorter (`termShorter`). */
+export function postToHomeowner<T extends { nedbetalingstid: number; currentMortgageBalanceAsOf?: string }>(homeowner: T, postings: ResolvedPosting[], month: string): T {
+  // Every posting on a loan carries the same figures.
+  const posted = postings.find(p => !p.noChange && p.targetKind === 'mortgage');
+  if (!posted) return homeowner;
+  const shorter = posted.termShorter ?? 0;
+  return {
+    ...homeowner, currentMortgageBalanceAsOf: month,
+    ...(shorter > 0 ? { nedbetalingstid: Math.max(0, homeowner.nedbetalingstid - shorter / 12) } : {}),
+  };
 }
 
 /** The pension after the postings (the OTP and IPS balances). */
@@ -425,14 +436,15 @@ export function postToPension(pension: Pension, postings: ResolvedPosting[]): Pe
 
 /** The debts after the postings, or `debts` itself when none is paid. */
 export function postToDebts(debts: Debt[], postings: ResolvedPosting[]): Debt[] {
-  const patch: Record<string, number> = {};
+  const patch: Record<string, Pick<Debt, 'balance'> & Partial<Pick<Debt, 'minPayment'>>> = {};
   let any = false;
   for (const p of postings) {
     if (p.noChange || p.targetKind !== 'debt' || !p.debtId) continue;
-    patch[p.debtId] = p.newBalance;
+    // A serial debt's payment falls with the balance.
+    patch[p.debtId] = { balance: p.newBalance, ...(p.minPayment !== undefined ? { minPayment: p.minPayment } : {}) };
     any = true;
   }
-  return any ? debts.map(d => (d.id in patch ? { ...d, balance: patch[d.id] } : d)) : debts;
+  return any ? debts.map(d => (d.id in patch ? { ...d, ...patch[d.id] } : d)) : debts;
 }
 
 // Stamps: savings and fixed expenses carry their own `lastPostedMonth`; the two
@@ -463,7 +475,8 @@ export function stampFixedExpenses(
   return expenses.map(e => {
     if (!rowIds.has(e.id)) return e;
     const p = byId.get(e.id);
-    let out: FixedExpense = { ...e, lastPostedMonth: month };
+    // An expense that follows a serial loan shows what it paid this month.
+    let out: FixedExpense = { ...e, lastPostedMonth: month, ...(p?.expenseAmount !== undefined ? { amount: p.expenseAmount } : {}) };
     if (p?.uncoveredMonths) {
       const { uncoveredMonths: _old, ...rest } = out;
       out = { ...rest, ...(Object.keys(p.uncoveredMonths).length ? { uncoveredMonths: p.uncoveredMonths } : {}) };

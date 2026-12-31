@@ -20,7 +20,7 @@ vi.mock('./ResponsiveContainer', () => ({ ResponsiveContainer: ({ children }: { 
 
 const mockCtx = {
   t: translations.nb, region: 'no', grossAnnualIncome: 750_000, customTaxRatePct: 0,
-  pension: { ipsAnnualContribution: 0 }, annualMortgageInterest: 0, bsuTaxCredit: 0,
+  pension: { ipsAnnualContribution: 0 }, mortgageInterestFor: () => 0, fullYearMortgageInterest: 0, bsuTaxCredit: 0,
   totalFixedExpenses: 20_000, savingsContributions: 0, plannedMonthlySaving: 5_000, planPaydown: 0,
   formatCurrency: (n: number) => `kr ${Math.round(n)}`,
   salaries: [], jobs: [], currentMonth: new Date('2026-06-15T12:00:00'), holidaySurplusFor: () => 0,
@@ -51,11 +51,11 @@ describe('MoneyFlowSankey tax year', () => {
 
   it('taxes with the budget\'s deductions, the BSU credit included', () => {
     vi.mocked(calcTaxByRegion).mockClear();
-    Object.assign(mockCtx, { annualMortgageInterest: 40_000, bsuTaxCredit: 2_750 });
+    Object.assign(mockCtx, { mortgageInterestFor: () => 40_000, fullYearMortgageInterest: 40_000, bsuTaxCredit: 2_750 });
     try {
       renderToStaticMarkup(<MoneyFlowSankey />);
     } finally {
-      Object.assign(mockCtx, { annualMortgageInterest: 0, bsuTaxCredit: 0 });
+      Object.assign(mockCtx, { mortgageInterestFor: () => 0, fullYearMortgageInterest: 0, bsuTaxCredit: 0 });
     }
     const calls = vi.mocked(calcTaxByRegion).mock.calls;
     expect(calls.length).toBeGreaterThan(0);

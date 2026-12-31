@@ -39,7 +39,7 @@ const ForecastPage: React.FC = () => {
   const {
     t, totalFixedExpenses, salaries, jobs, bonuses, overtime, loan, income,
     formatCurrency, region, customTaxRatePct, pension,
-    projectionMonthlySaving, projectionSavingsSplit, savingsContributions, growthReturnRate, inflation, annualMortgageInterest, interestSplit, spouseWealth, currentMortgage, bsuTaxCredit,
+    projectionMonthlySaving, projectionSavingsSplit, savingsContributions, growthReturnRate, inflation, fullYearMortgageInterest, interestSplit, spouseWealth, currentMortgage, bsuTaxCredit,
     assets, houseGrowthRate, netInvestment, netCrypto, netWorth, debts, fixedExpenses, savingsAllocations,
     forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig, companies,
   } = useFinance();
@@ -57,8 +57,8 @@ const ForecastPage: React.FC = () => {
   // Without salaries, the gross that nets the monthly-net `income` (as the context).
   const salaryGross = useMemo(() => calcActiveGrossAnnual(salaries, jobs, today), [salaries, jobs, today]);
   const currentGross = useMemo(() => (
-    salaryGross > 0 ? salaryGross : grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, startYear)
-  ), [salaryGross, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, startYear]);
+    salaryGross > 0 ? salaryGross : grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit, startYear)
+  ), [salaryGross, income, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit, startYear]);
   // Holiday pay above salary, taxed with it as the budget does. Only with real
   // salaries: the gross backed out of a flat net income already contains it.
   const startHolidaySurplus = salaryGross > 0 ? holidaySurplusFor(startYear) : 0;
@@ -151,13 +151,13 @@ const ForecastPage: React.FC = () => {
 
   const savingsSeed = useMemo(() => {
     const net = budgetTax(
-      { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+      { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest: fullYearMortgageInterest, bsuCredit: bsuTaxCredit },
       currentGross + startHolidaySurplus, startYear,
     ).netAnnual;
     if (net <= 0) return 25;
     const pct = (projectionMonthlySaving * 12 / net) * 100;
     return Number.isFinite(pct) && pct > 0 ? Math.min(90, Math.round(pct)) : 25;
-  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, projectionMonthlySaving, startYear]);
+  }, [currentGross, startHolidaySurplus, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit, projectionMonthlySaving, startYear]);
 
   // Assumptions are persisted per scenario (null-until-dragged, so each slider
   // keeps following its live-data seed until the user sets it). Scenario B seeds

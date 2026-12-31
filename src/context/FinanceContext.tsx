@@ -11,10 +11,11 @@ import {
 import { calcRecommendations, planMonthlySavingFor, typicalIncome } from '../lib/calculations';
 import { savingsSplit, type SavingsSplit, savingsContributionTotal, savingsBase, resolveSavingsAmounts, resolveSavingsForMonth, savingsForMonth } from '../lib/savingsRate';
 import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocation';
-import type { ConservativeReason } from '../lib/calculations';
+import type { ConservativeReason, LoanType } from '../lib/calculations';
+import type { PastRate, PriorLoanInterest } from '../lib/rateHistory';
 import { computeEquityBreakdown } from '../lib/equity';
-import { rewriteSnapshotCoOwners } from '../lib/ownership';
-import type { MovePlan } from '../lib/move';
+import { ownershipShares, rewriteSnapshotCoOwners } from '../lib/ownership';
+import { movedFollowers, type MovePlan } from '../lib/move';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
@@ -48,21 +49,21 @@ import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/pro
 import { lastNMonthKeys, currentMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { isDialogOpen, onDialogsClosed } from '../lib/openDialogs';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
+import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, type CurrentMortgage } from '../lib/existingMortgage';
 import { interestSplitOf, spouseWealthOf, type InterestSplit } from '../lib/spouse';
 import type { SpouseWealth } from '../lib/norwegianTax';
 import { withNotifiedRate } from '../lib/notifiedRate';
 import { grossFromNetAnnual } from '../lib/grossFromNet';
 import {
-  computeAutomationPostings, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
+  computeAutomationPostings, followersAfterLoanChange, recordDepartedPaydowns, pruneDepartedPaydowns, type PaydownStamp,
   monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type ResolvedPosting,
 } from '../lib/automation';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postToHomeowner, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
-import { cardYearMeanNet, commissionInBudget, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
+import { cardYearMeanNet, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
@@ -153,6 +154,10 @@ export interface FixedExpense {
   /** Mortgage destination with co-owners: whether `amount` is the whole joint
    *  instalment or the user's share of it. Absent = 'whole'. */
   mortgagePaymentScope?: 'whole' | 'myShare';
+  /** The expense follows a serial loan: `amount` is the payment of the month
+   *  (principal, interest and the mortgage's fee), which the monthly posting works
+   *  out and writes. Absent = a fixed amount. No effect on an annuity loan. */
+  followsLoan?: boolean;
   /**
    * Pause this expense's automation without losing its destination config: the
    * expense keeps its budget line, but stops moving the balance. Resuming
@@ -273,6 +278,8 @@ export interface Debt {
   balance: number;      // current outstanding principal
   rate: number;         // annual nominal interest rate, %
   minPayment: number;   // normal monthly payment
+  /** The rates before `rate`, as on the mortgage. A caught-up payment uses the rate of its month. */
+  rateHistory?: PastRate[];
   /**
    * The payment was never entered: loading filled an absent or unparseable
    * `minPayment` with 0 (see `sanitizePayload`). The 0 then stands in for an
@@ -313,6 +320,9 @@ export interface Debt {
    * debt the payment goes on as normal. Not used on a revolving line.
    */
   interestFreeUntil?: string;
+  /** 'serial': the same principal each month, so the payment falls;
+   *  `minPayment` is then the payment now. Absent = annuity. */
+  loanType?: LoanType;
   /**
    * The rate was not known when the debt was entered, so its `rate` (often 0)
    * is a placeholder. With `interestFreeUntil` it is the rate after the period
@@ -600,6 +610,8 @@ export interface LoanData {
   betingetLaan: number;
   kjoepesum: number;
   gyldigTil: string;
+  /** Absent = annuity. */
+  loanType?: LoanType;
 }
 
 
@@ -626,6 +638,14 @@ export interface HomeownerData {
   /** Month 'YYYY-MM' a completed move put this loan in place of the old home's
    *  (move.ts). Absent = no move recorded; the paydown history reads it. */
   loanSince?: string;
+  /** The year of a completed move: what the user can deduct of the interest on
+   *  the old home's loan. Absent = not known. Read through src/lib/rateHistory.ts. */
+  priorLoanInterest?: PriorLoanInterest;
+  /** 'serial' = the same principal each month (serielån). Absent = annuity. */
+  loanType?: LoanType;
+  /** The rates before `rente`, each with the last month it applied, oldest
+   *  first. Read through src/lib/rateHistory.ts. */
+  rateHistory?: PastRate[];
   /** Notified upcoming nominal rate ("Varslet nominell rente"). From its month on
    *  it is the current rate: read the live slice through notifiedRate.ts. */
   notifiedRate?: number;
@@ -1084,7 +1104,7 @@ interface FinanceDataContextType {
   housingMode: HousingMode;
   setHousingMode: (mode: HousingMode) => void;
   homeowner: HomeownerData;
-  updateHomeowner: (key: keyof HomeownerData, value: number | string) => void;
+  updateHomeowner: (key: keyof HomeownerData, value: number | string | PastRate[] | PriorLoanInterest | undefined) => void;
   transition: TransitionData;
   updateTransition: (key: keyof TransitionData, value: number) => void;
   residences: Residence[];
@@ -1252,8 +1272,10 @@ interface FinanceDerivedContextType {
    *  debt is held flat (`amortises: false`). */
   currentMortgage: CurrentMortgage;
   /** The rentefradrag base: the interest on the user's part of the mortgage, or
-   *  the part of the couple's a married user chose (`interestSplit`). */
-  annualMortgageInterest: number;
+   *  the part of the couple's a married user chose (`interestSplit`), in a calendar year. */
+  mortgageInterestFor: (year: number) => number;
+  /** The same for a normal year from now: for a projection, or a month × 12. */
+  fullYearMortgageInterest: number;
   /** The spouses' interest split; null = none chosen, or single. */
   interestSplit: InterestSplit | null;
   /** The spouse in the wealth tax; undefined = single. */
@@ -2463,18 +2485,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (homeowner rate and term, also while transitioning), a first buyer's Assets
   // debt held flat. Every projection and the rentefradrag read it.
   const currentMortgageNow = useMemo(
-    () => currentMortgage(housingMode, assets, homeowner, transition, currentMonthKey()),
-    [housingMode, assets, homeowner, transition],
+    () => currentMortgage(housingMode, assets, homeowner, transition, currentMonthKey(), balanceSnapshots),
+    [housingMode, assets, homeowner, transition, balanceSnapshots],
   );
 
-  // Year-one mortgage interest (rentefradrag): reduces alminnelig inntekt at 22%,
-  // so it's fed into every income-tax calc as an interest deduction.
+  // The mortgage interest (rentefradrag) reduces alminnelig inntekt at 22%, so it's
+  // fed into every income-tax calc as an interest deduction: a month's tax with the
+  // interest of its own year, a yearly projection with that of a normal year.
   const interestSplit = useMemo(
     () => interestSplitOf(profile, region, assets, currentMonthKey()),
     [profile, region, assets],
   );
-  const annualMortgageInterest = useMemo(
-    () => yearOneMortgageInterest(currentMortgageNow, interestSplit),
+  const mortgageInterestFor = useMemo(
+    () => mortgageInterestByYear({ housingMode, assets, homeowner, transition, snapshots: balanceSnapshots, profile, region }, currentMonthKey()),
+    [housingMode, assets, homeowner, transition, balanceSnapshots, profile, region],
+  );
+  const fullYearMortgageInterest = useMemo(
+    () => fullYearInterestOf(currentMortgageNow, interestSplit),
     [currentMortgageNow, interestSplit],
   );
   const spouseWealth = useMemo(() => spouseWealthOf(profile, region), [profile, region]);
@@ -2502,12 +2529,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const netIncomeInput = useMemo((): NetIncomeInput => ({
     salaries, jobs, income, region, customTaxRatePct,
     ipsAnnualContribution: pension.ipsAnnualContribution,
-    annualMortgageInterest,
+    annualMortgageInterest: mortgageInterestFor,
     bsuCredit: bsuTaxCredit,
     bonuses, overtime, taxCard,
     feriepengesatsPct: employerCostConfig.feriepengesatsPct,
     dividends: companyDividends,
-  }), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, annualMortgageInterest, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct, companyDividends]);
+  }), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, mortgageInterestFor, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct, companyDividends]);
+  const projectionIncomeInput = useMemo((): NetIncomeInput => ({ ...netIncomeInput, annualMortgageInterest: fullYearMortgageInterest }), [netIncomeInput, fullYearMortgageInterest]);
   const derivedNetMonthlyFor = useCallback((mKey: string): number => netMonthlyIncome(netIncomeInput, mKey), [netIncomeInput]);
 
   const derivedMonthlyIncome = useMemo(
@@ -2521,17 +2549,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const grossAnnualIncome = useMemo(() => {
     const fromSalaries = calcActiveGrossAnnual(salaries, jobs, monthKey);
     if (fromSalaries > 0) return fromSalaries;
-    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, yearOf(monthKey));
-  }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
+    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit, yearOf(monthKey));
+  }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit]);
 
   // The holiday pay above salary is taxed income on top of a real salary; a
-  // gross backed out of a flat net already holds it.
-  const seasonalIncomeShape = useMemo(() => seasonalShape(
-    netIncomeInput,
-    grossAnnualIncome,
-    calcActiveGrossAnnual(salaries, jobs, monthKey) > 0 ? holidaySurplusFor(yearOf(monthKey)) : 0,
-    yearOf(monthKey),
-  ), [netIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
+  // gross backed out of a flat net already holds it, and is taxed as it was backed out.
+  const seasonalIncomeShape = useMemo(() => {
+    const salaried = calcActiveGrossAnnual(salaries, jobs, monthKey) > 0;
+    return seasonalShape(
+      salaried ? netIncomeInput : projectionIncomeInput,
+      grossAnnualIncome,
+      salaried ? holidaySurplusFor(yearOf(monthKey)) : 0,
+      yearOf(monthKey),
+    );
+  }, [netIncomeInput, projectionIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
 
   const isMonthlyIncomeOverridden = monthlyIncomes[monthKey] !== undefined;
 
@@ -2681,40 +2712,41 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // always uses the live expenses and plan, never a snapshot or an adjustment.
   // A skattekort month uses the card year's mean (see cardYearMeanNet): the
   // Assets projection multiplies this by 12, so a planned dividend and a
-  // commission paid this month are left out of a derived month. A net set by
-  // hand or from a payslip is used as it is, a commission or bonus in it too.
+  // commission paid this month are left out of a derived month, and its mortgage
+  // interest is that of a normal year. A net set by hand or from a payslip is
+  // used as it is, a commission or bonus in it too.
   const currentPlanMonthlySaving = useMemo(() => {
     const nowKey = currentMonthKey();
     const income = budgetMonthlyIncomes[nowKey]
       ?? cardYearMeanNet(netIncomeInput, nowKey)
-      ?? projectionNetMonthlyIncome(netIncomeInput, nowKey);
+      ?? projectionNetMonthlyIncome(projectionIncomeInput, nowKey);
     const consumption = fixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const paydown = planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode);
     const planContributions = savingsContributionTotal(
       resolveSavingsAmounts(savings, savingsBase(income, fixedExpenses), savingsTargetPercent, paydown, savingsAccountList),
     );
     return planMonthlySavingFor(income, consumption, planContributions, savingsTargetPercent, paydown);
-  }, [budgetMonthlyIncomes, netIncomeInput, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
+  }, [budgetMonthlyIncomes, netIncomeInput, projectionIncomeInput, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
 
   // `planMonthlySaving` for views that multiply it by 12 (Dashboard projection,
   // Forecast seed). A skattekort month with no income set by hand has June's
   // holiday pay or December's half trekk in it, so it uses the card year's mean.
-  // A month with a planned dividend or a commission uses the income without it,
-  // unless its income is set by hand or from a payslip: that net is used as it is.
+  // Any other month is taxed with the mortgage interest of a normal year, without
+  // a planned dividend or a commission, unless its income is set by hand or from
+  // a payslip: that net is used as it is.
   const { monthly: projectionMonthlySaving, split: projectionSavingsSplit } = useMemo(() => {
     const plan = (monthly: number, transfers: Saving[]) => ({ monthly, split: savingsSplit(transfers, monthly) });
     const mean = budgetMonthlyIncomes[monthKey] === undefined
       ? cardYearMeanNet(netIncomeInput, monthKey)
-        ?? (companyDividends[monthKey] || commissionInBudget(netIncomeInput.bonuses, monthKey)
-          ? projectionNetMonthlyIncome(netIncomeInput, monthKey) : null)
+        ?? projectionNetMonthlyIncome(projectionIncomeInput, monthKey)
       : null;
-    if (mean === null) return plan(planMonthlySaving, planViewSavings);
+    if (mean === null || mean === effectiveIncome) return plan(planMonthlySaving, planViewSavings);
     const consumption = viewFixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const transfers = fixedExpensesFromSnapshot
       ? planViewSavings
       : resolveSavingsAmounts(savings, savingsBase(mean, viewFixedExpenses), savingsTargetPercent, planPaydown, savingsAccountList);
     return plan(planMonthlySavingFor(mean, consumption, savingsContributionTotal(transfers), savingsTargetPercent, planPaydown), transfers);
-  }, [budgetMonthlyIncomes, monthKey, netIncomeInput, companyDividends, planMonthlySaving, viewFixedExpenses,
+  }, [budgetMonthlyIncomes, monthKey, netIncomeInput, projectionIncomeInput, effectiveIncome, planMonthlySaving, viewFixedExpenses,
       fixedExpensesFromSnapshot, planViewSavings, savings, savingsTargetPercent, planPaydown, savingsAccountList]);
 
   const setMonthlyIncomeForMonth = useCallback((key: string, amount: number) => {
@@ -3209,14 +3241,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setConservativeNudgeDismissedMonth('');
   }, []);
 
-  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string) => {
+  const updateHomeowner = useCallback((key: keyof HomeownerData, value: number | string | PastRate[] | PriorLoanInterest | undefined) => {
     // The term carries the month it was written (see loanTerm.ts).
     const stamp = key === 'nedbetalingstid' ? { nedbetalingstidAsOf: currentMonthKey() } : {};
     // Edit the slice as it reads today, so a rate typed after a notified rate
     // took effect replaces it instead of being overridden by it.
     setHomeowner(prev => ({ ...withNotifiedRate(prev, currentMonthKey()), [key]: value, ...stamp }));
+    // An expense that followed a serial loan stops when it becomes an annuity.
+    if (key === 'loanType') {
+      const month = currentMonthKey();
+      const next = { ...withNotifiedRate(homeowner, month), loanType: value as LoanType };
+      setFixedExpenses(prev => followersAfterLoanChange(prev, currentMortgage(housingMode, assets, next, transition, month), debts,
+        { share: ownershipShares(assets, month).debt, fee: next.termingebyr }));
+    }
     if (typeof value === 'number') markTouched(`homeowner.${key}`);
-  }, [markTouched]);
+  }, [markTouched, homeowner, housingMode, assets, transition, debts]);
 
   const updateTransition = useCallback((key: keyof TransitionData, value: number) => {
     setTransition(prev => ({ ...prev, [key]: value }));
@@ -3282,12 +3321,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }));
     setTransition(prev => ({ ...prev, currentHouseValue: plan.houseValue }));
     setHomeowner(plan.homeowner);
+    setFixedExpenses(prev => movedFollowers(prev, plan, debts, currentMonthKey()));
     setHousingMode('homeowner');
     markTouched(
       'assets.houseValue', 'assets.houseDebt', 'transition.currentHouseValue', 'homeowner.originalLoanAmount',
       'homeowner.rente', 'homeowner.nedbetalingstid', 'homeowner.termingebyr',
     );
-  }, [markTouched]);
+  }, [markTouched, debts]);
 
   const addSecondHomeScenario = secondHomeCrud.add;
   const updateSecondHomeScenario = secondHomeCrud.update;
@@ -3400,7 +3440,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const applyPostingBalances = useCallback((postings: ResolvedPosting[]) => {
     const month = currentMonthKey();
     setAssets(prev => postToAssets(prev, postings, month, holdings));
-    if (postsMortgage(postings)) setHomeowner(prev => ({ ...prev, currentMortgageBalanceAsOf: month }));
+    setHomeowner(prev => postToHomeowner(prev, postings, month));
     setPension(prev => postToPension(prev, postings));
     const nextDebts = postToDebts(debts, postings);
     if (nextDebts !== debts) setDebts(nextDebts);
@@ -4050,7 +4090,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor, plannedDividends: companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
@@ -4060,7 +4100,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor, companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,

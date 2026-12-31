@@ -228,6 +228,10 @@ export const CASES: GoldenCase[] = [
   c('get_recommendations', 'get_recommendations'),
   c('get_savings_and_goals', 'get_savings_and_goals'),
   c('get_debt_analysis', 'get_debt_analysis'),
+  c('get_debt_analysis-rate-history', 'get_debt_analysis', {}, {
+    note: 'the first debt has an earlier rate',
+    blob: (b) => { b.debts![0] = { ...b.debts![0], rateHistory: [{ ratePct: 4, until: '2026-05' }] }; },
+  }),
   c('get_debt_analysis-snowball-extra', 'get_debt_analysis', { extraMonthly: 2000, strategy: 'snowball' }),
   c('get_year_review', 'get_year_review'),
   c('get_year_review-2025', 'get_year_review', { year: 2025 }),
@@ -261,6 +265,14 @@ export const CASES: GoldenCase[] = [
 
   // Housing
   c('get_mortgage', 'get_mortgage'),
+  c('get_mortgage-serial-rate-history', 'get_mortgage', {}, {
+    note: 'a serial loan whose rate changed in 2026-07',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }; },
+  }),
+  c('get_mortgage-prior-interest', 'get_mortgage', {}, {
+    note: 'a move completed in August 2026, with the interest on the loan before it',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08', priorLoanInterest: { year: 2026, amount: 37000 } }; },
+  }),
   c('get_mortgage-first-buyer', 'get_mortgage', {}, { note: 'housing mode first_buyer (planned loan)', blob: (b) => { b.housingMode = 'first_buyer'; } }),
   c('get_housing', 'get_housing'),
   c('get_residences_and_scenarios', 'get_residences_and_scenarios'),
@@ -389,6 +401,10 @@ export const CASES: GoldenCase[] = [
   c('set_category_budget-unchanged', 'set_category_budget', { category: 'groceries', amount: 6000 }),
   c('add_fixed_expense', 'add_fixed_expense', { name: 'Gym', amount: 500, type: 'subscription', category: 'health' }),
   c('add_fixed_expense-debt', 'add_fixed_expense', { name: 'Card payoff', amount: 1000, destinationKind: 'debt', debtId: 'd2' }),
+  c('add_fixed_expense-follows-serial', 'add_fixed_expense', { name: 'Mortgage', destinationKind: 'mortgage', followsLoan: true }, {
+    note: 'a serial mortgage: the amount is worked out from the loan',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial' }; },
+  }),
   c('add_fixed_expense-mortgage', 'add_fixed_expense', { name: 'Extra mortgage', amount: 2000, destinationKind: 'mortgage', mortgagePaymentScope: 'whole' }),
   c('update_fixed_expense', 'update_fixed_expense', { id: 'f2', amount: 199, match: 'STREAMCO' }),
   c('update_fixed_expense-rollover', 'update_fixed_expense', { id: 'f4', rollover: true }),
@@ -497,6 +513,8 @@ export const CASES: GoldenCase[] = [
 
   // Debts
   c('upsert_debt-create', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }),
+  c('upsert_debt-serial', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000, loanType: 'serial' }),
+  c('upsert_debt-rate-from', 'upsert_debt', { id: 'd1', rate: 5.1, rateFrom: '2026-10' }),
   c('upsert_debt-update', 'upsert_debt', { id: 'd1', balance: 195000, interestFreeUntil: null }),
   c('upsert_debt-card', 'upsert_debt', { id: 'd2', rateUnknown: true, creditLimit: 50000 }),
   c('upsert_debt-unknown', 'upsert_debt', { id: 'nope', balance: 1 }),
@@ -564,6 +582,14 @@ export const CASES: GoldenCase[] = [
   // Mortgage and housing writes
   c('update_loan', 'update_loan', { rente: 5.2, kjoepesum: 4200000, gyldigTil: '2027-03' }),
   c('update_current_mortgage', 'update_current_mortgage', { rente: 5.4, balance: 2450000, balanceAsOf: '2026-12' }),
+  c('update_current_mortgage-rate-from', 'update_current_mortgage', { rente: 5.1, renteFrom: '2026-10' }),
+  c('update_current_mortgage-rate-history', 'update_current_mortgage', { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2025-06' }] }),
+  c('update_current_mortgage-prior-interest', 'update_current_mortgage', { priorLoanInterest: 37000 }, {
+    note: 'a move completed in August 2026', blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08' }; },
+  }),
+  c('update_current_mortgage-prior-interest-no-move', 'update_current_mortgage', { priorLoanInterest: 37000 }),
+  c('update_current_mortgage-refinanced', 'update_current_mortgage', { startDate: '2026-08' }),
+  c('update_current_mortgage-rate-from-later', 'update_current_mortgage', { rente: 5.1, renteFrom: '2027-02' }),
   c('update_current_mortgage-term', 'update_current_mortgage', { termYears: 20, termMonths: 6, accountLabel: 'Huslån' }),
   c('set_housing_mode-transitioning', 'set_housing_mode', { mode: 'transitioning' }),
   c('set_housing_mode-first-buyer', 'set_housing_mode', { mode: 'first_buyer' }),
@@ -591,6 +617,10 @@ export const CASES: GoldenCase[] = [
     action: 'complete_move',
     move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
   }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
+  c('complete_move-prior-interest', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000, priorLoanInterest: 41000 },
+  }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
   c('complete_move-not-transitioning', 'edit_residences', {
     action: 'complete_move',
     move: { moveOutDate: '2026-11-30', salePrice: null, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
@@ -598,6 +628,7 @@ export const CASES: GoldenCase[] = [
   c('add_second_home_scenario-defaults', 'add_second_home_scenario', {}),
   c('add_second_home_scenario-brrr', 'add_second_home_scenario', { name: 'BRRR test', strategy: 'brrr', mortgageRatePct: 5.5, renovationCost: 300000, afterRepairValue: 3600000 }),
   c('update_second_home_scenario', 'update_second_home_scenario', { id: 'sh1', monthlyRent: 16000, committed: false }),
+  c('update_second_home_scenario-serial', 'update_second_home_scenario', { id: 'sh1', loanType: 'serial' }),
   c('update_second_home_scenario-unknown', 'update_second_home_scenario', { id: 'nope', monthlyRent: 1 }),
   c('delete_second_home_scenario', 'delete_second_home_scenario', { id: 'sh1' }),
 

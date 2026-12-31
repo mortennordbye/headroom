@@ -210,11 +210,26 @@ describe('revertChange', () => {
       ['debts', { rate: 5 }, { rate: 6 }, { revolving: true }],
       ['bonuses', { type: 'other' }, { type: 'commission' }, { includeInBudget: true }],
       ['residences', { purchasePrice: 5 }, { purchasePrice: 6 }, { jointDebtShare: 2 }],
+      ['fixedExpenses', { amount: 20000 }, { amount: 10000 }, { followsLoan: true }],
+      ['fixedExpenses', { mortgagePaymentScope: undefined }, { mortgagePaymentScope: 'myShare' }, { followsLoan: true }],
+      ['fixedExpenses', { destinationKind: 'debt', debtId: 'd1' }, { debtId: 'd2' }, { followsLoan: true }],
+      ['debts', { rate: 5 }, { rate: 6 }, { rateHistory: [{ ratePct: 4, until: '2026-01' }] }],
+      ['debts', { rate: 5, rateHistory: undefined }, { rateHistory: [{ ratePct: 4, until: '2026-01' }] }, { rate: 6 }],
+      ['debts', { loanType: undefined }, { loanType: 'serial' }, { rate: 6 }],
+      ['debts', { loanType: undefined, balance: 100 }, { loanType: 'serial' }, { balance: 95 }],
+      ['debts', { minPayment: 5 }, { minPayment: 6 }, { loanType: 'serial' }],
+      ['debts', { minPayment: 5, loanType: 'serial' }, { minPayment: 6 }, { rate: 6 }],
+      ['debts', { minPayment: 5, loanType: 'serial' }, { minPayment: 6 }, { balance: 95 }],
     ])('%s: does not split fields that belong together (%o)', (key, before, change, later) => {
       const b = { id: 'a', ...before };
       const a = { ...b, ...change };
       expect(undoKey(key, [b], [a], [{ ...a, ...later }]).conflicts).toEqual([`${key}[a]`]);
       expect(undoKey(key, [b], [a], [{ ...a, name: 'Renamed' }]).blob[key]).toEqual([{ ...b, name: 'Renamed' }]);
+    });
+
+    it('keeps a payment and a later balance apart on an annuity', () => {
+      const b = { id: 'd', balance: 100, minPayment: 5 };
+      expect(undoKey('debts', [b], [{ ...b, minPayment: 6 }], [{ ...b, minPayment: 6, balance: 95 }]).blob.debts).toEqual([{ ...b, balance: 95 }]);
     });
 
     it('looks at the fields the change wrote, not at fields that only share a group with them', () => {
@@ -246,6 +261,78 @@ describe('revertChange', () => {
       expect(revertChange(renamed, after, before, ['fixedExpenses', 'debts']).blob).toEqual({
         fixedExpenses: [{ id: 'e', lastPostedMonth: '2026-01', name: 'New' }, before.fixedExpenses[1]], debts: [{ id: 'd', balance: 100, name: 'Renamed' }],
       });
+    });
+  });
+
+  describe('the mortgage', () => {
+    const undo = (before, change, later) => {
+      const after = { ...before, ...change };
+      return undoKey('homeowner', before, after, { ...after, ...later });
+    };
+    const prior = { year: 2026, amount: 90_000 };
+
+    it.each([
+      // The interest before the start month would count beside the whole year.
+      ['a start month and the interest before it', { startDate: '2020-01' }, { startDate: '2026-09' }, { priorLoanInterest: prior }, 'priorLoanInterest'],
+      ['a start month that was not known', {}, { startDate: '2026-09' }, { priorLoanInterest: prior }, 'priorLoanInterest'],
+      ['a move and the interest before it', { rente: 5 }, { loanSince: '2026-06' }, { priorLoanInterest: prior }, 'priorLoanInterest'],
+      // A move gives another loan: what is said of the new one does not fit the old, and the other way round.
+      ['a move and a later rate', { rente: 5 }, { loanSince: '2026-06' }, { rente: 4 }, 'rente'],
+      ['a move and a later past rate', { rente: 5 }, { loanSince: '2026-06' }, { rateHistory: [{ ratePct: 6, until: '2026-07' }] }, 'rateHistory'],
+      ['a move and a later loan type', { rente: 5 }, { loanSince: '2026-06' }, { loanType: 'serial' }, 'loanType'],
+      ['a rate and a later move to a loan at the same rate', { rente: 5 }, { rente: 4 }, { loanSince: '2026-06' }, 'loanSince'],
+    ])('does not split %s', (_what, before, change, later, path) => {
+      expect(undo(before, change, later).conflicts).toEqual([`homeowner.${path}`]);
+    });
+
+    it('still undoes one field beside a later edit of another', () => {
+      expect(undo({ startDate: '2020-01', rente: 5 }, { startDate: '2026-09' }, { rente: 4 }).blob.homeowner).toEqual({ startDate: '2020-01', rente: 4 });
+      expect(undo({ rente: 5 }, { startDate: '2026-09', priorLoanInterest: prior }, { accountLabel: 'x' }).blob.homeowner).toEqual({ rente: 5, accountLabel: 'x' });
+    });
+  });
+
+  describe('an expense that follows a serial loan', () => {
+    const follower = (over) => ({ id: 'e', destinationKind: 'mortgage', amount: 9, followsLoan: true, ...over });
+    const fixed = (over) => { const e = follower(over); delete e.followsLoan; return e; };
+    const undoBlob = (before, after, current) => revertChange(current, after, before, changedKeys(before, after));
+
+    it.each([
+      ['the mortgage', { homeowner: {} }, { homeowner: { loanType: 'serial' } }, {}],
+      ['a debt', { debts: [{ id: 'd' }] }, { debts: [{ id: 'd', loanType: 'serial' }] }, { destinationKind: 'debt', debtId: 'd' }],
+      ['a debt that was added', { debts: [] }, { debts: [{ id: 'd', loanType: 'serial' }] }, { destinationKind: 'debt', debtId: 'd' }],
+    ])('blocks the undo that would make %s no serial loan', (_what, before, after, over) => {
+      expect(undoBlob({ ...before, fixedExpenses: [fixed(over)] }, { ...after, fixedExpenses: [fixed(over)] }, { ...after, fixedExpenses: [follower(over)] }).conflicts)
+        .toEqual(['fixedExpenses[e].followsLoan']);
+      // A fixed amount does not: the loan alone goes back.
+      expect(undoBlob({ ...before, fixedExpenses: [] }, { ...after, fixedExpenses: [] }, { ...after, fixedExpenses: [fixed(over)] }).blob).toEqual({ ...before, fixedExpenses: [fixed(over)] });
+    });
+
+    it('does not come back on a loan that is an annuity now', () => {
+      const [on, off] = [[follower()], [fixed()]];
+      expect(undoBlob({ homeowner: { loanType: 'serial' }, fixedExpenses: on }, { homeowner: { loanType: 'serial' }, fixedExpenses: off }, { homeowner: { loanType: 'annuity' }, fixedExpenses: off }).conflicts)
+        .toEqual(['homeowner.loanType']);
+      const debt = (loanType) => [{ id: 'd', loanType }];
+      const over = { destinationKind: 'debt', debtId: 'd' };
+      expect(undoBlob({ debts: debt('serial'), fixedExpenses: [follower(over)] }, { debts: debt('serial'), fixedExpenses: [fixed(over)] }, { debts: debt('annuity'), fixedExpenses: [fixed(over)] }).conflicts)
+        .toEqual(['debts[d].loanType']);
+    });
+
+    it('blocks the undo of a rate that its amount was worked out at since', () => {
+      const e = [follower({ amount: 12 })];
+      const [before, after] = [5, 4].map((rente) => ({ homeowner: { loanType: 'serial', rente }, assets: { houseDebt: 100 }, fixedExpenses: e }));
+      expect(undoBlob(before, after, { ...after, fixedExpenses: [follower({ amount: 11, lastPostedMonth: '2026-02' })] }).conflicts).toEqual(['fixedExpenses[e].amount']);
+      // The loan became an annuity since, and the expense got that payment as a fixed amount.
+      expect(undoBlob(before, after, { ...after, homeowner: { rente: 4, loanType: 'annuity' }, fixedExpenses: [fixed({ amount: 8 })] }).conflicts).toEqual(['fixedExpenses[e].followsLoan']);
+      // The amount is still the one from before the change.
+      expect(undoBlob(before, after, { ...after, fixedExpenses: [follower({ amount: 12, name: 'New' })] }).blob.homeowner.rente).toBe(5);
+    });
+
+    it('comes back with the loan type when one change took both', () => {
+      const before = { homeowner: { loanType: 'serial', rente: 5 }, fixedExpenses: [follower({ amount: 12 })] };
+      const after = { homeowner: { loanType: 'annuity', rente: 5 }, fixedExpenses: [fixed({ amount: 10 })] };
+      const now = { homeowner: { ...after.homeowner, accountLabel: 'x' }, fixedExpenses: [{ ...after.fixedExpenses[0], name: 'New' }] };
+      expect(undoBlob(before, after, now).blob).toEqual({ homeowner: { ...before.homeowner, accountLabel: 'x' }, fixedExpenses: [{ ...before.fixedExpenses[0], name: 'New' }] });
+      expect(undoBlob(before, after, { ...now, fixedExpenses: [{ ...now.fixedExpenses[0], amount: 11 }] }).conflicts).toEqual(['fixedExpenses[e]']);
     });
   });
 

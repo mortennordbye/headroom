@@ -1,4 +1,5 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
+import { Link } from 'react-router';
 import {
   TrendingUp,
   Briefcase,
@@ -59,7 +60,7 @@ import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
 import { wealthTaxFor } from '../lib/wealthTax';
 import { foreignTaxedWealth } from '../lib/foreignPension';
-import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
+import { currentMonthKey as localMonthKey, addMonthsKey, monthKeyFromDate, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
 import { mainSalaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
@@ -76,6 +77,7 @@ import { SKATTEETATEN_IMPORT_HASH } from '../lib/skatteetaten/bookmarklet';
 import { decodeLinkPayload } from '../lib/bookmarklet/link';
 import { useImportHash } from '../hooks/useImportHash';
 import { intlLocale } from '../i18n/locale';
+import { loanYear } from '../lib/loanYear';
 
 const MoneyFlowSankey = lazy(() => import('../components/charts/MoneyFlowSankey'));
 const SkatteetatenImportModal = lazy(() => import('../components/SkatteetatenImportModal'));
@@ -126,10 +128,14 @@ const SalaryPage: React.FC = () => {
     billedHours, removeBilledHours,
     inflation, inflationStale, refreshInflation,
     wageStats, wageStatsStale, payslips,
-    region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
+    region, customTaxRatePct, pension, mortgageInterestFor, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
     lang, skatteetaten, taxCard, currentMonth, assets, totalDebt, spouseWealth,
+    housingMode, homeowner, residences,
   } = useFinance();
+  // The calculated net pay of this year is too low until that interest is typed on Bolig.
+  const priorInterestMissing = region === 'no' && housingMode === 'homeowner'
+    && yearOf(monthKeyFromDate(currentMonth)) === yearOf(localMonthKey()) && loanYear(homeowner, residences, localMonthKey()).priorMissing;
   const reduced = useReducedMotion();
   const isGeneric = region === 'generic';
   // Today's wealth at the figures of the month on screen's year, as the money flow taxes the salary.
@@ -248,7 +254,7 @@ const SalaryPage: React.FC = () => {
   // deduction the budget uses (budgetTax), so it is the budget's net.
   const currentNetMonthly = current
     ? budgetTax(
-        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest: mortgageInterestFor, bsuCredit: bsuTaxCredit },
         current.totalAnnual + holidaySurplusFor(yearOf(current.month)),
         yearOf(current.month),
       ).netMonthly
@@ -557,7 +563,7 @@ const SalaryPage: React.FC = () => {
   // Marginal rate on the next krone — the "is the extra shift worth it" number.
   // Norwegian model only; in generic mode the marginal rate is just the flat rate.
   const marginalRate = !isGeneric && current
-    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), annualMortgageInterest)
+    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), mortgageInterestFor(yearOf(current.month)))
     : null;
 
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected
@@ -576,11 +582,11 @@ const SalaryPage: React.FC = () => {
       payslips,
       year,
       // The year's own tax figures, as the card's withholding uses that year's tables.
-      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, year).totalTax,
+      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, mortgageInterestFor(year), bsuTaxCredit, year).totalTax,
       cardMonths,
       ameldingThrough,
     );
-  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
+  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, mortgageInterestFor, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
 
   // Skatteetaten: where the payslips came from, and whether the skattekort's
   // forecast income is far from this year's projection.
@@ -902,6 +908,12 @@ const SalaryPage: React.FC = () => {
           </p>
         )}
         <SpouseAssumedNote className="mt-2 text-[11px]" />
+        {priorInterestMissing && (
+          <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            {t.loanPage.priorInterestNetPay}{' '}
+            <Link to="/bolig#tax-relief" className="underline" style={{ color: 'var(--accent)' }}>{t.loanPage.priorInterestNetPayCta}</Link>
+          </p>
+        )}
       </Card>
 
       {/* The live region stays mounted so screen readers announce the text when it appears. */}

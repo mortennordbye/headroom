@@ -8,7 +8,8 @@
 // arrays of plain values (sets like deletedBankIds) and plain objects are merged
 // per row / element / field, so undoing one transaction edit survives a later
 // bank sync adding other rows. In the lists of ROW_LINKS a row that was edited is
-// merged per field too, so it keeps what was changed in its other fields since. Pure: no DB, no Express — tested in revert.test.js.
+// merged per field too, so it keeps what was changed in its other fields since.
+// Pure: no DB, no Express — tested in revert.test.js.
 
 const { isMonthKey, migrateMortgageBalance } = require('./mortgageSlices');
 
@@ -47,7 +48,8 @@ const isScalarSet = (v) => Array.isArray(v) && v.every(isScalar) && new Set(v).s
  * The lists whose edited rows are merged per field, with the fields that say what
  * another one means: when the save changed one field of a `groups` entry, none of
  * the entry may have changed since. A field can be in more than one. `follow` names
- * fields that describe another one: they go back with it, whatever they are now. A
+ * fields that describe another one: they go back with it, whatever they are now.
+ * `serialGroups` count too when the row is a serial loan before or after the save. A
  * row in any other list is one value.
  */
 const ROW_LINKS = {
@@ -66,10 +68,11 @@ const ROW_LINKS = {
   fixedExpenses: {
     groups: [
       ['category', 'match', 'rollover'],
-      // The whole instalment or the user's part of it, and the last month that moved it.
-      ['amount', 'mortgagePaymentScope', 'lastPostedMonth'],
+      // The whole instalment or the user's part of it, worked out from a serial loan or
+      // not, and the last month that moved it.
+      ['amount', 'mortgagePaymentScope', 'followsLoan', 'lastPostedMonth'],
       // The loan it pays, and which months it has paid.
-      ['destinationKind', 'debtId', 'mortgagePaymentScope', 'automationPaused', 'lastPostedMonth', 'uncoveredMonths', 'moved', 'movedCharged'],
+      ['destinationKind', 'debtId', 'mortgagePaymentScope', 'automationPaused', 'followsLoan', 'lastPostedMonth', 'uncoveredMonths', 'moved', 'movedCharged'],
     ],
   },
   savings: {
@@ -81,13 +84,15 @@ const ROW_LINKS = {
   savingsAllocations: { groups: [['mode', 'percent', 'amount'], ['destinationKind', 'savingsAccountId', 'debtId']] },
   debts: {
     groups: [
-      ['type', 'revolving', 'bankAccount', 'balance'], // a linked card's balance follows its rows
+      ['type', 'revolving', 'bankAccount', 'balance', 'loanType'], // a linked card's balance follows its rows, a posted one the loan type
       ['type', 'revolving', 'creditLimit'],
       ['revolving', 'bankAccount', 'closingDay', 'paymentDay'],
       // No interest on a card paid in full, and a balance has had interest added at the rate.
-      ['type', 'revolving', 'rate', 'rateUnknown', 'interestFreeUntil', 'balance'],
-      ['revolving', 'minPayment', 'minPaymentUnknown', 'interestFreeUntil'],
+      ['type', 'revolving', 'rate', 'rateHistory', 'loanType', 'rateUnknown', 'interestFreeUntil', 'balance'],
+      ['revolving', 'minPayment', 'loanType', 'minPaymentUnknown', 'interestFreeUntil'],
     ],
+    // A serial loan's payment is worked out again from the balance and the rate.
+    serialGroups: [['minPayment', 'balance', 'rate', 'rateHistory']],
   },
   jobs: { groups: [['startDate', 'endDate']] },
   salaries: { groups: [['jobId', 'effectiveDate', 'changeType']] },
@@ -98,12 +103,61 @@ const ROW_LINKS = {
   goals: { groups: [['source', 'manualCurrent', 'savingsAccountId']] },
 };
 
+/** The same for the fields of a plain object: groups that are taken back together. */
+const OBJECT_GROUPS = {
+  homeowner: [
+    // The interest on the loan before this one, until the month this one started.
+    ['startDate', 'priorLoanInterest'],
+    // A completed move (`loanSince`) puts another loan in the same fields.
+    ...['priorLoanInterest', 'rente', 'rateHistory', 'notifiedRate', 'notifiedRateFrom', 'loanType', 'nedbetalingstid', 'termingebyr', 'originalLoanAmount', 'startDate']
+      .map((f) => ['loanSince', f]),
+  ],
+};
+
+/** What the payment of an expense's loan is worked out from, and the path of its loan type. */
+function loanOf(blob, e) {
+  const pick = (o, fields) => fields.map((f) => (isObj(o) ? o[f] : undefined));
+  if (e.destinationKind === 'mortgage') {
+    const { homeowner: h, assets } = blob;
+    return {
+      path: 'homeowner.loanType', serial: isObj(h) && h.loanType === 'serial',
+      basis: [...pick(h, ['loanType', 'rente', 'notifiedRate', 'notifiedRateFrom', 'nedbetalingstid', 'termingebyr']), ...pick(assets, ['houseDebt', 'coOwners'])],
+    };
+  }
+  const debt = Array.isArray(blob.debts) ? blob.debts.find((d) => isObj(d) && d.id === e.debtId) : undefined;
+  return {
+    path: `debts[${e.debtId}].loanType`, serial: isObj(debt) && debt.loanType === 'serial',
+    basis: pick(debt, ['loanType', 'type', 'revolving', 'balance', 'rate', 'rateUnknown', 'minPayment', 'interestFreeUntil']),
+  };
+}
+
+/**
+ * The amount of an expense that follows a serial loan (`followsLoan`) is worked out from
+ * that loan, which is in another list. So an undo of the loan alone is a conflict when the
+ * expense was set to follow it, stopped, or got its amount, since; and an expense does not follow
+ * again on a loan that became an annuity since.
+ */
+function followerConflicts(current, after, out) {
+  const rows = (b) => (Array.isArray(b.fixedExpenses) ? b.fixedExpenses.filter(isObj) : []);
+  const find = (b, id) => rows(b).find((e) => e.id === id) || {};
+  return rows(out).flatMap((e) => {
+    const [now, saved] = [find(current, e.id), find(after, e.id)];
+    // Also one that stopped following since: its fixed amount is the loan's payment then.
+    if (![e, saved].some((x) => x.followsLoan === true)) return [];
+    const [loan, was] = [loanOf(out, e), loanOf(current, e)];
+    if (e.followsLoan === true && now.followsLoan !== true) return loan.serial ? [] : [loan.path];
+    const since = ['followsLoan', 'amount'].find((f) => now[f] === e[f] && !deepEqual(now[f], saved[f]));
+    return since && !deepEqual(loan.basis, was.basis) ? [`fixedExpenses[${e.id}].${since}`] : [];
+  });
+}
+
 /** One edited row with the save's change taken back, or null when that part changed since. */
 function revertRow(links, current, after, before) {
   if (deepEqual(current, after)) return before;
   if (!links) return null;
   const changed = changedKeys(before, after);
-  const together = links.groups.filter((g) => g.some((f) => changed.includes(f))).flat();
+  const serial = [before, after].some((r) => r.loanType === 'serial');
+  const together = [...links.groups, ...(serial ? links.serialGroups || [] : [])].filter((g) => g.some((f) => changed.includes(f))).flat();
   if ([...changed, ...together].some((f) => !deepEqual(current[f], after[f]))) return null;
   const followers = Object.entries(links.follow || {}).filter(([f]) => changed.includes(f)).flatMap(([, f]) => f);
   const row = { ...current };
@@ -174,7 +228,8 @@ function revertValue(path, current, after, before) {
 
   if (isObj(current) && isObj(aft) && isObj(bef)) {
     const touched = [...new Set([...Object.keys(aft), ...Object.keys(bef)])].filter((k) => !deepEqual(aft[k], bef[k]));
-    const conflicts = touched.filter((k) => !deepEqual(current[k], aft[k])).map((k) => `${path}.${k}`);
+    const together = (OBJECT_GROUPS[path] || []).filter((g) => g.some((k) => touched.includes(k))).flat();
+    const conflicts = [...new Set([...touched, ...together])].filter((k) => !deepEqual(current[k], aft[k])).map((k) => `${path}.${k}`);
     if (conflicts.length) return { conflicts };
     const value = { ...current };
     for (const k of touched) {
@@ -245,6 +300,7 @@ function revertChange(currentBlob, afterBlob, beforeBlob, keys) {
     if (r.absent) delete out[k];
     else out[k] = r.value;
   }
+  if (!conflicts.length) conflicts.push(...followerConflicts(current, after, out));
   return conflicts.length ? { conflicts } : { blob: out, skipped };
 }
 

@@ -8,7 +8,8 @@ import EditModal, { type ModalField } from './EditModal';
 import ConfirmModal from './ConfirmModal';
 import ChartTooltip from './ChartTooltip';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
-import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, unknownRateDebtIds, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
+import { amortize, planPayoff, formatMonths, withLinkedPayments, paymentUnknown, clearPaymentUnknown, paymentDeferred, keepSerialPrincipal, debtRateStatus, unknownRateDebtIds, interestFreeEndingSoon, DEBT_TYPES, type PayoffStrategy, type DebtRateStatus } from '../lib/debt';
+import { followersAfterLoanChange } from '../lib/automation';
 import { currentMonthKey } from '../lib/date';
 import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
 import DebtPaydownVsPlanChart from './charts/DebtPaydownVsPlanChart';
@@ -16,6 +17,9 @@ import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { DeltaChip } from './ui/DeltaChip';
 import { ProvenanceBadge } from './ui/ProvenanceBadge';
+import { sanitizeRateHistory, withDebtRateChange, type PastRate } from '../lib/rateHistory';
+import { badRateFrom, pastRateFields, rateFromField, readPastRate } from '../lib/pastRateFields';
+import { intlLocale } from '../i18n/locale';
 import { isCardDay, isLinkedCard } from '../lib/cardBills';
 import { CardBills } from './CardBills';
 import { useBalanceAges } from '../hooks/useBalanceAges';
@@ -47,7 +51,7 @@ interface DebtSectionProps {
 }
 
 export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesProp, readOnly = false }: DebtSectionProps = {}) {
-  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched, accountLabels, dailyTransactions, dataAccounts } = useFinance();
+  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, setFixedExpenses, currentMortgage, savingsAllocations, setDebts, formatCurrency, markTouched, accountLabels, dailyTransactions, dataAccounts } = useFinance();
   const balanceAges = useBalanceAges();
   const debts = debtsProp ?? liveDebts;
   // What each debt is actually paid: its linked fixed expenses, never under the
@@ -71,11 +75,13 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     return () => window.removeEventListener('hashchange', show);
   }, []);
   const [modal, setModal] = useState<{ editing?: Debt; error?: string } | null>(null);
+  const [pastRate, setPastRate] = useState<{ debt: Debt; row?: PastRate; error?: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Debt | null>(null);
   const [strategy, setStrategy] = useState<PayoffStrategy>('avalanche');
   const [extra, setExtra] = useState(0);
 
   const d = t.debt;
+  const lp = t.loanPage;
   const typeOptions = DEBT_TYPES.map(v => ({ value: v, label: d.types[v] }));
   const parseNum = (s: string) => { const n = parseLocaleNumber(s, lang); return isNaN(n) || n < 0 ? null : n; };
 
@@ -133,7 +139,15 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       hintFor: (v) => (v.rateStatus === 'interestFree' ? d.rateAfterHint : v.rateStatus === 'unknown' ? d.rateUnknownHint : ''),
       showWhen: notRevolving,
     },
+    ...(val.id && !val.rateUnknown ? [{ ...rateFromField(lp), showWhen: (v: Record<string, string>) => notRevolving(v) && v.rateStatus === 'known' }] : []),
     { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '', showWhen: notRevolving },
+    {
+      key: 'loanType', label: d.loanTypeLabel, type: 'select', value: val.loanType ?? 'annuity', showWhen: notRevolving,
+      hintFor: v => [d.loanTypeHint, ...(v.loanType === 'serial' ? [] : liveExpenses
+        .filter(e => e.followsLoan && e.destinationKind === 'debt' && e.debtId === val.id)
+        .map(e => d.followerStops.replace('{name}', e.name)))].join(' '),
+      options: [{ value: 'annuity', label: t.loanPage.loanTypeAnnuity }, { value: 'serial', label: t.loanPage.loanTypeSerial }],
+    },
     // Credit frame — only meaningful for a card / revolving line. The lending-rule
     // debt (gjeldsgrad) counts the full frame, so record it to size headroom right.
     {
@@ -171,6 +185,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       rate: revolving ? 0 : rate ?? 0,
       minPayment: revolving ? 0 : minPayment!,
       revolving,
+      loanType: !revolving && v.loanType === 'serial' ? 'serial' as const : undefined,
       creditLimit: isCard && creditLimit !== null ? creditLimit : undefined,
       bankAccount: isLinked ? v.bankAccount : undefined,
       closingDay: isLinked && v.closingDay ? Number(v.closingDay) : undefined,
@@ -192,14 +207,34 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const save = (v: Record<string, string>, changed: (key: string) => boolean) => {
     if (badPaymentDay(v)) return err(d.paymentDayInvalid);
     const parsed = validate(v); if (!parsed) return err();
+    const from = modal?.editing && !parsed.revolving && v.rateStatus === 'known' ? v.from ?? '' : '';
+    if (badRateFrom(from)) return err(lp.rateFromInvalid);
     const id = modal?.editing?.id;
     if (!id) setDebts([...liveDebts, { id: crypto.randomUUID(), ...parsed }]);
     else {
       const balanceOf = (x: Debt) => (changed('balance') ? parsed.balance : x.balance);
-      setDebts(liveDebts.map(x => x.id === id ? clearPaymentUnknown({ ...x, ...parsed, balance: balanceOf(x) }) : x));
+      const edited = (x: Debt): Debt => keepSerialPrincipal(x, {
+        ...x, ...parsed, balance: balanceOf(x), minPayment: changed('minPayment') ? parsed.minPayment : x.minPayment,
+        ...(from ? { rateHistory: withDebtRateChange(x, parsed.rate, from).rateHistory } : {}),
+      }, nowKey);
+      const next = liveDebts.map(x => x.id === id ? clearPaymentUnknown(edited(x)) : x);
+      setDebts(next);
+      const expenses = followersAfterLoanChange(liveExpenses, currentMortgage, next, { share: 1, fee: 0 }, id);
+      if (expenses !== liveExpenses) setFixedExpenses(expenses);
       if (liveDebts.some(x => x.id === id && x.balance !== balanceOf(x))) markTouched(`debts.${id}.balance`);
     }
     setModal(null);
+  };
+
+  const setRateHistory = (id: string, change: (rows: PastRate[]) => PastRate[]) =>
+    setDebts(liveDebts.map(x => (x.id === id ? { ...x, rateHistory: change(x.rateHistory ?? []) } : x)));
+  const editPastRate = (debt: Debt, row?: PastRate) => setPastRate({ debt, row });
+  const savePastRate = (v: Record<string, string>) => {
+    if (!pastRate) return;
+    const rate = readPastRate(v, lang);
+    if (!rate) return setPastRate({ ...pastRate, error: lp.pastRateInvalid });
+    setRateHistory(pastRate.debt.id, rows => sanitizeRateHistory([...rows.filter(r => r.until !== pastRate.row?.until), rate]));
+    setPastRate(null);
   };
 
   const plan = planPayoff(paidDebts, extra, strategy, nowKey);
@@ -239,7 +274,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
               // interest-free debt is planned month by month (0% until the end).
               const a = debt.revolving || deferred || debt.rateUnknown ? null
                 : rateStatus === 'interestFree' ? planPayoff([paidDebts[i]], 0, strategy, nowKey)
-                : amortize(debt.balance, debt.rate, payment);
+                : amortize(debt.balance, debt.rate, payment, debt.loanType);
               const age = readOnly ? undefined : balanceAges.get(`debts.${debt.id}.balance`);
               return (
                 <div key={debt.id} className="py-3 border-b border-[var(--border)] last:border-0">
@@ -280,6 +315,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                           </>
                         ) : (
                           <>
+                            {debt.loanType === 'serial' && `${t.loanPage.loanTypeSerial} · `}
                             {rateStatus === 'interestFree'
                               ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
                               : `${debt.rate.toFixed(1)}%`} · {formatCurrency(payment)}/{t.common.moAbbr}
@@ -308,6 +344,25 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       )}
                     </div>
                   </div>
+                  {!readOnly && !debt.revolving && !!debt.rateHistory?.length && (
+                    <div className="mt-1 ml-[15px] flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]" style={{ color: 'var(--text-3)' }}>
+                      {[...debt.rateHistory].reverse().map(r => {
+                        const month = new Date(`${r.until}-15`).toLocaleDateString(intlLocale(lang), { month: 'short', year: 'numeric' });
+                        return (
+                          <span key={r.until} className="inline-flex items-center gap-1">
+                            <button type="button" onClick={() => editPastRate(debt, r)} className="hover:text-[var(--text-1)] transition-colors">
+                              {lp.pastRateUntil.replace('{month}', month)}: {r.ratePct.toFixed(2)}%
+                            </button>
+                            <button type="button" onClick={() => setRateHistory(debt.id, rows => rows.filter(x => x.until !== r.until))}
+                              aria-label={`${lp.pastRateRemove.replace('{month}', month)} — ${debt.name}`} className="p-1 hover:text-[var(--negative)] transition-colors">
+                              <Trash2 size={12} />
+                            </button>
+                          </span>
+                        );
+                      })}
+                      <button type="button" onClick={() => editPastRate(debt)} className="text-[var(--accent)] hover:opacity-80 transition-opacity">{lp.pastRateAdd}</button>
+                    </div>
+                  )}
                   {!readOnly && isLinkedCard(debt) && <CardBills card={debt} />}
                 </div>
               );
@@ -389,6 +444,15 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
           error={modal.error}
           onSave={save}
           onCancel={() => setModal(null)}
+        />
+      )}
+      {pastRate && (
+        <EditModal
+          title={`${pastRate.debt.name}: ${lp.pastRateTitle}`}
+          fields={pastRateFields(lp, pastRate.row).map(f => (f.key === 'until' ? { ...f, hint: d.pastRateHint } : f))}
+          error={pastRate.error}
+          onSave={savePastRate}
+          onCancel={() => setPastRate(null)}
         />
       )}
       {pendingDelete && (

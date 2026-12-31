@@ -1,11 +1,15 @@
 import type { BalanceSnapshot } from '../context/FinanceContext';
-import { calcMonthlyPayment } from './calculations';
+import { calcLoanPayment, calcMonthlyPayment, type LoanType } from './calculations';
+import { addMonthsKey } from './date';
 import { currentMortgage } from './existingMortgage';
 import { settlesOnLegacyPlaceholder } from './mortgageSlices';
+import { balanceAfterPayment, rateAt } from './rateHistory';
 
 // Mortgage plan-vs-actual (HISTORY_PLAN §6.3). The plan curve is anchored at the
 // earliest recorded owner-mode mortgage balance using that month's rate/term; the actual
-// curve is each recorded month's mortgage balance. All computed from snapshots so
+// curve is each recorded month's mortgage balance. When past rates are recorded
+// (rateHistory.ts), each month is charged at its own rate and the plan reprices
+// the payment when the rate changes, as the bank does. All computed from snapshots so
 // nothing is stored twice.
 
 export interface PaydownPoint {
@@ -28,7 +32,8 @@ export interface PaydownVsPlan {
   /** Estimated interest paid along the actual path to date (trapezoidal over
    *  recorded months; approximate when months are missing). */
   interestPaid: number;
-  /** The scheduled monthly payment of the anchored plan. */
+  /** The scheduled monthly payment of the anchored plan. With past rates or a
+   *  serial loan, where it changes: the one due after the latest recorded month. */
   monthlyPayment: number;
 }
 
@@ -63,6 +68,24 @@ function planBalanceAfter(principal: number, monthlyRate: number, payment: numbe
   return Math.max(0, b);
 }
 
+/** The plan stepped month by month at each month's rate and the loan's type:
+ *  the balance after 0..`steps` payments, and the payment due after the last. */
+function steppedPlan(
+  principal: number, anchorMonth: string, termMonths: number, steps: number,
+  rateIn: (month: string) => number, loanType: LoanType | undefined,
+): { balances: number[]; payment: number } {
+  const balances = [principal];
+  for (let k = 1; k <= steps; k++) {
+    balances.push(balanceAfterPayment(balances[k - 1], rateIn(addMonthsKey(anchorMonth, k)), termMonths - k + 1, loanType));
+  }
+  // A plan already paid off has no next payment: use its first one.
+  const left = termMonths - steps;
+  const payment = left > 0
+    ? calcLoanPayment(balances[steps], rateIn(addMonthsKey(anchorMonth, steps + 1)), left / 12, loanType)
+    : calcLoanPayment(principal, rateIn(addMonthsKey(anchorMonth, 1)), termMonths / 12, loanType);
+  return { balances, payment };
+}
+
 export function paydownVsPlan(snapshots: Record<string, BalanceSnapshot>): PaydownVsPlan {
   const recorded = Object.keys(snapshots).sort();
   // A completed move replaced the loan (homeowner.loanSince): the months before
@@ -92,23 +115,39 @@ export function paydownVsPlan(snapshots: Record<string, BalanceSnapshot>): Paydo
   const rate = anchor.ratePct;
   const term = anchor.paymentTermMonths / 12;
   const monthlyRate = rate / 100 / 12;
-  const monthlyPayment = calcMonthlyPayment(anchorBalance, rate, term);
   const anchorIdx = monthIndex(anchorMonth);
+  // The loan's type and past rates as last recorded: the months before they
+  // were entered are the same loan.
+  const { loanType, rateHistory, ratePct: latestRate } = snapshotMortgage(snapshots[lastMonth], lastMonth);
+  const stepped = anchor.amortises && anchor.paymentTermMonths > 0 && (loanType || rateHistory)
+    ? steppedPlan(anchorBalance, anchorMonth, anchor.paymentTermMonths, monthIndex(lastMonth) - anchorIdx,
+      m => (rateHistory ? rateAt(rateHistory, latestRate, m) : rate), loanType)
+    : null;
+  const monthlyPayment = stepped ? stepped.payment : calcMonthlyPayment(anchorBalance, rate, term);
 
   const points: PaydownPoint[] = months
     .filter(m => monthIndex(m) >= anchorIdx)
     .map(m => ({
       monthKey: m,
       actual: mortgageBalance(snapshots[m], m),
-      plan: planBalanceAfter(anchorBalance, monthlyRate, monthlyPayment, monthIndex(m) - anchorIdx),
+      plan: stepped
+        ? stepped.balances[monthIndex(m) - anchorIdx]
+        : planBalanceAfter(anchorBalance, monthlyRate, monthlyPayment, monthIndex(m) - anchorIdx),
     }));
 
   // Trapezoidal interest estimate along the actual balances between recorded months.
   let interestPaid = 0;
   for (let i = 1; i < points.length; i++) {
     const gap = monthIndex(points[i].monthKey) - monthIndex(points[i - 1].monthKey);
-    const avg = (points[i - 1].actual + points[i].actual) / 2;
-    interestPaid += avg * monthlyRate * gap;
+    const [from, to] = [points[i - 1].actual, points[i].actual];
+    if (!rateHistory) {
+      interestPaid += (from + to) / 2 * monthlyRate * gap;
+      continue;
+    }
+    for (let j = 1; j <= gap; j++) {
+      const avg = from + (to - from) * (j - 0.5) / gap;
+      interestPaid += avg * rateAt(rateHistory, latestRate, addMonthsKey(points[i - 1].monthKey, j)) / 1200;
+    }
   }
 
   const latest = points[points.length - 1];

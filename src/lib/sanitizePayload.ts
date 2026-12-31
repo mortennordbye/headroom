@@ -6,6 +6,9 @@
 // caller's `{...DEFAULT, ...data}` merge fills the gap. It never removes or
 // rewrites non-numeric data. Pure + unit-tested; applied at the apply boundary.
 
+import { currentMonthKey } from './date';
+import { repairLoanFields } from './rateHistory';
+
 /**
  * A finite number, or undefined if the value can't be one.
  *
@@ -120,6 +123,14 @@ function withPaymentFlag(key: string, raw: object, item: Record<string, unknown>
   return item;
 }
 
+// A fixed expense's switches are true, false or absent: the server refuses to save
+// anything else, so another value is dropped (off).
+function dropBadSwitches(e: unknown): unknown {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return e;
+  const bad = (['followsLoan', 'rollover'] as const).filter(k => k in e && typeof (e as Record<string, unknown>)[k] !== 'boolean');
+  return bad.length ? Object.fromEntries(Object.entries(e).filter(([k]) => !(bad as string[]).includes(k))) : e;
+}
+
 // Schemas (default objects) for the nested numeric objects, keyed by their
 // payload field name. Passed in by the caller so this stays decoupled from the
 // context (no import cycle) — only the numeric-typed keys are coerced. `object`
@@ -186,6 +197,16 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     out.pension = rest;
   }
 
+  // The mortgage, the planned loan and the debts: loan type and past rates.
+  const repairLoans = (slices: Record<string, unknown>, month: string) => {
+    for (const key of ['homeowner', 'loan'] as const) if (slices[key]) slices[key] = repairLoanFields(slices[key], month);
+    for (const key of ['debts', 'secondHomeScenarios'] as const) {
+      if (Array.isArray(slices[key])) slices[key] = slices[key].map((x: unknown) => repairLoanFields(x, month));
+    }
+    if (Array.isArray(slices.fixedExpenses)) slices.fixedExpenses = slices.fixedExpenses.map(dropBadSwitches);
+  };
+  repairLoans(out, currentMonthKey());
+
   for (const key of NUMBER_RECORDS) {
     if (out[key] && typeof out[key] === 'object') {
       out[key] = coerceNumberRecord(out[key]);
@@ -248,6 +269,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
         if (s.categoryBudgets && typeof s.categoryBudgets === 'object' && !Array.isArray(s.categoryBudgets)) {
           s.categoryBudgets = coerceNumberRecord(s.categoryBudgets);
         }
+        repairLoans(s, month);
         cleaned[month] = s;
       } else {
         cleaned[month] = snap;

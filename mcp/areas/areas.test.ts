@@ -798,6 +798,7 @@ describe('guards stay per action', () => {
   it('a due posting refuses only the fields that change what posts; the other fields of the same action save', async () => {
     const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
       ['edit_mortgage', { action: 'update_mortgage', current_mortgage: { rente: 5.1 } }, { action: 'update_mortgage', current_mortgage: { accountLabel: 'Boliglån' } }],
+      ['edit_mortgage', { action: 'update_mortgage', current_mortgage: { rateHistory: [] } }, { action: 'update_mortgage', current_mortgage: { loanType: 'serial' } }],
       ['edit_assets', { action: 'update_balances', balances: { houseDebt: 2400000 } }, { action: 'update_balances', balances: { bufferAccount: 90000 } }],
       ['edit_mortgage', { action: 'set_mode', housing_mode: { mode: 'first_buyer' } }, { action: 'set_mode', housing_mode: { mode: 'homeowner' } }],
       ['edit_mortgage', { action: 'set_bsu_used', bsu_used: { used: true } }, { action: 'set_bsu_used', bsu_used: { used: false } }],

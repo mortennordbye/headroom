@@ -79,7 +79,7 @@ export function projectSnapshotBalances(
       if (acc) acc.balance = p.newBalance;
     } else if (p.targetKind === 'debt') {
       const debt = out.debts.find(d => d.id === p.debtId);
-      if (debt) debt.balance = p.newBalance;
+      if (debt) Object.assign(debt, { balance: p.newBalance, ...(p.minPayment !== undefined ? { minPayment: p.minPayment } : {}) });
     } else if (p.targetKind === 'mortgage') {
       out.houseDebt = p.newBalance;
     } else if (p.targetKind === 'pensionOtp') {

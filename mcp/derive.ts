@@ -31,7 +31,7 @@ import {
   calcHomeownerMortgageStatus,
   calcAmortizationSchedule,
   calcBorrowingCapacity,
-  calcMonthlyPayment,
+  calcLoanPayment,
   calcTransitionNewLoan,
   typicalIncome,
 } from '../src/lib/calculations';
@@ -60,7 +60,9 @@ import { openOutlays, outlayAdjustedIncomes, outlayRefunded, outlayRemainder, ou
 import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { loanYear } from '../src/lib/loanYear';
+import { priorLoanInterestOf } from '../src/lib/rateHistory';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
   calcMarginalTaxRate,
@@ -173,7 +175,7 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
     blob.region ?? 'no',
     customTaxRate(blob),
     blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest(blob),
+    fullYearMortgageInterest(blob),
     bsuCredit(blob),
     yearOf(monthKey),
   );
@@ -185,15 +187,18 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
  * term an old blob lacks, as the app's load merges them in.
  */
 export function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
-  const h = blob.homeowner;
-  const homeowner = { ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 };
-  return currentMortgage(blob.housingMode, blob.assets, homeowner, blob.transition, monthKey);
+  return currentMortgage(blob.housingMode, blob.assets, homeownerOf(blob), blob.transition, monthKey, blob.balanceSnapshots);
 }
+const homeownerOf = ({ homeowner: h }: ExportPayload) => ({ ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 });
 
-/** Year-one mortgage interest on the loan owed today. Mirrors FinanceContext `annualMortgageInterest`. */
-export function annualMortgageInterest(blob: ExportPayload): number {
-  return yearOneMortgageInterest(mortgageOwed(blob), interestSplit(blob));
-}
+/** The mortgage interest deducted in a calendar year. Mirrors FinanceContext `mortgageInterestFor`. */
+const mortgageInterestFor = (blob: ExportPayload) => mortgageInterestByYear({
+  housingMode: blob.housingMode, assets: blob.assets, homeowner: homeownerOf(blob), transition: blob.transition,
+  snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region,
+}, osloMonthKey());
+
+/** The same for a normal year, for a projection. Mirrors FinanceContext `fullYearMortgageInterest`. */
+const fullYearMortgageInterest = (blob: ExportPayload) => fullYearInterestOf(mortgageOwed(blob), interestSplit(blob));
 
 /** The spouses' interest split (null = none). Mirrors FinanceContext `interestSplit`. */
 const interestSplit = (blob: ExportPayload, monthKey = osloMonthKey()) =>
@@ -210,9 +215,11 @@ export function interestShareWarning(blob: ExportPayload, monthKey = osloMonthKe
 /** The spouse in the wealth tax (undefined = single). Mirrors FinanceContext `spouseWealth`. */
 export const spouseWealth = (blob: ExportPayload) => spouseWealthOf(blob.profile, blob.region ?? 'no');
 
-/** The part of the whole loan's interest the user deducts. Mirrors BoligPage. */
-const deductionShare = (blob: ExportPayload, monthKey: string) =>
-  interestDeductionShare(blob.profile, blob.region ?? 'no', blob.assets, monthKey);
+/** The user's part of the whole loan's tax deduction, plus the one on the loan
+ *  before a move this year (their own part already). Mirrors BoligPage. */
+const userTaxDeduction = (blob: ExportPayload, wholeLoan: number, monthKey: string) =>
+  wholeLoan * interestDeductionShare(blob.profile, blob.region ?? 'no', blob.assets, monthKey)
+  + (mortgageOwed(blob, monthKey).priorLoanInterest ?? 0) * rentefradragRatePct() / 100;
 
 /** BSU tax credit for the year. Mirrors the credit inside FinanceContext `derivedNetMonthlyFor`. */
 function bsuCredit(blob: ExportPayload): number {
@@ -227,13 +234,14 @@ function bsuCredit(blob: ExportPayload): number {
 /** The flat rate for region 'generic'. Mirrors DEFAULT_TAX_RATES.customTaxRatePct. */
 const customTaxRate = (blob: ExportPayload): number => blob.customTaxRatePct ?? 30;
 
-/** Income tax on a gross annual for a tax year, with every deduction the budget applies (`budgetTax`). */
-export function taxFor(blob: ExportPayload, grossAnnual: number, year: number) {
+/** Income tax on a gross annual for a tax year, with every deduction the budget applies
+ *  (`budgetTax`): that year's mortgage interest, or a normal year's for a projection. */
+export function taxFor(blob: ExportPayload, grossAnnual: number, year: number, normalYear = false) {
   return budgetTax({
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
     ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest: annualMortgageInterest(blob),
+    annualMortgageInterest: normalYear ? fullYearMortgageInterest(blob) : mortgageInterestFor(blob),
     bsuCredit: bsuCredit(blob),
   }, grossAnnual, year);
 }
@@ -274,7 +282,7 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
     ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest: annualMortgageInterest(blob),
+    annualMortgageInterest: mortgageInterestFor(blob),
     bsuCredit: bsuCredit(blob),
     bonuses: blob.bonuses ?? [],
     overtime: blob.overtime ?? [],
@@ -283,6 +291,10 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     dividends: dividendNetByMonth(sanitizeCompanies(blob.companies)),
   };
 }
+
+/** `netIncomeInputOf` with a normal year's mortgage interest. Mirrors FinanceContext `projectionIncomeInput`. */
+const projectionIncomeInputOf = (blob: ExportPayload): NetIncomeInput =>
+  ({ ...netIncomeInputOf(blob), annualMortgageInterest: fullYearMortgageInterest(blob) });
 
 export function netMonthlyFor(blob: ExportPayload, monthKey: string): number {
   return netMonthlyIncome(netIncomeInputOf(blob), monthKey);
@@ -409,14 +421,15 @@ export function incomeStats(blob: ExportPayload, monthKey: string) {
 /**
  * The income a yearly view (one month's saving × 12) uses: the month's income
  * set by hand, else the card year's mean when the skattekort sets the month,
- * else the month's own net without a commission paid in it. An income set by
- * hand or from a payslip keeps any commission in it. Mirrors FinanceContext `projectionMonthlySaving`
+ * else the month's own net without a commission paid in it and with a normal
+ * year's mortgage interest. An income set by hand or from a payslip keeps any
+ * commission in it. Mirrors FinanceContext `projectionMonthlySaving`
  * and `currentPlanMonthlySaving`.
  */
 export function projectionIncome(blob: ExportPayload, monthKey: string): number {
   return budgetIncomes(blob)[monthKey]
     ?? cardYearMeanNet(netIncomeInputOf(blob), monthKey)
-    ?? projectionNetMonthlyIncome(netIncomeInputOf(blob), monthKey);
+    ?? projectionNetMonthlyIncome(projectionIncomeInputOf(blob), monthKey);
 }
 
 /**
@@ -485,10 +498,12 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
         m.ratePct,
         m.paymentTermMonths / 12,
         rentefradragRatePct(),
+        m.loanType,
+        m.yearInterest,
       )
     : null;
   const mortgage = mortgageStatus
-    ? { ...mortgageStatus, annualTaxDeduction: mortgageStatus.annualTaxDeduction * deductionShare(blob, monthKey) }
+    ? { ...mortgageStatus, annualTaxDeduction: userTaxDeduction(blob, mortgageStatus.annualTaxDeduction, monthKey) }
     : null;
   const currentJob = (blob.jobs ?? []).find((j) => !j.endDate);
   return {
@@ -542,10 +557,11 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
 /** Feriepenger/half-trekk shaping of un-overridden months (Norway only). Mirrors FinanceContext `seasonalIncomeShape`. */
 function seasonalConfig(blob: ExportPayload, monthKey: string) {
   const year = yearOf(monthKey);
+  const salaried = activeGrossAnnual(blob, monthKey) > 0;
   return seasonalShape(
-    netIncomeInputOf(blob),
+    salaried ? netIncomeInputOf(blob) : projectionIncomeInputOf(blob),
     grossAnnualIncome(blob, monthKey),
-    activeGrossAnnual(blob, monthKey) > 0 ? holidaySurplus(blob, year) : 0,
+    salaried ? holidaySurplus(blob, year) : 0,
     year,
   );
 }
@@ -794,6 +810,8 @@ export function debtAnalysis(
       type: d.type,
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
+      ...(d.loanType === 'serial' && !d.revolving ? { loanType: d.loanType } : {}),
+      ...(d.rateHistory?.length && !d.revolving ? { rateHistory: d.rateHistory } : {}),
       // What rate means: 'interestFree' (rate is the rate after the period),
       // 'unknown' (rate is a placeholder) or 'known'.
       rateStatus: debtRateStatus(d, monthKey),
@@ -992,7 +1010,7 @@ export function whatIfExtraDebtPayment(
   const basePayment = debt.minPayment;
   return {
     debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate, minPaymentUnknown: paymentUnknown(found) },
-    ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly),
+    ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly, debt.loanType),
   };
 }
 
@@ -1053,9 +1071,9 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginalTaxRatePct: gross <= 0
       ? null
       : region === 'no'
-        ? calcMarginalTaxRate(gross, ips, year, annualMortgageInterest(blob))
+        ? calcMarginalTaxRate(gross, ips, year, mortgageInterestFor(blob)(year))
         : customTaxRate(blob),
-    annualMortgageInterestDeduction: Math.round(annualMortgageInterest(blob)),
+    annualMortgageInterestDeduction: Math.round(mortgageInterestFor(blob)(year)),
     netMonthlyDerived: netMonthlyFor(blob, monthKey),
     netMonthlyEffective: Math.round(effectiveIncome(blob, monthKey)),
     netMonthlyOverridden: blob.monthlyIncomes?.[monthKey] !== undefined,
@@ -1234,7 +1252,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   });
   const pensionTax = retirementIncomeTax(income.gross, foreign, region, customRate, taxYearNow());
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
-  const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey)).netAnnual;
+  const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey), true).netAnnual;
   const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.net / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
@@ -1356,6 +1374,7 @@ function activeMortgage(blob: ExportPayload, monthKey: string) {
     ratePct: homeowner ? h?.rente ?? 5.5 : loanRate,
     termYears: homeowner ? (hasTerm ? paymentTermMonths(h) / 12 : 25) : loanTerm,
     remainingMonths: homeowner ? (hasTerm ? effectiveRemainingMonths(h, monthKey) : 300) : termMonthsFromYears(loanTerm),
+    loanType: homeowner ? h?.loanType : blob.loan?.loanType,
   };
 }
 
@@ -1394,7 +1413,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
   const feriepengesatsPct = fromSalaries && (blob.region ?? 'no') === 'no'
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
-  const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey)).netAnnual;
+  const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey), true).netAnnual;
   const { view, planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
   const spouse = spouseWealth(blob);
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;
@@ -1452,6 +1471,7 @@ function transitionPlan(blob: ExportPayload, monthKey: string) {
   return calcTransitionNewLoan({ ...DEFAULT_TRANSITION, ...blob.transition }, mortgageOwed(blob, monthKey).fullBalance, {
     kjoepesum: blob.loan?.kjoepesum ?? 0, egenkapital: blob.loan?.egenkapital ?? 0,
     rente: blob.loan?.rente ?? 5.5, nedbetalingstid: blob.loan?.nedbetalingstid ?? 25, termingebyr: blob.loan?.termingebyr ?? 0,
+    loanType: blob.loan?.loanType,
   }, ownershipShares(blob.assets, monthKey));
 }
 
@@ -1477,13 +1497,13 @@ function transitionLoans(blob: ExportPayload, monthKey: string) {
       ratePct: c.ratePct,
       remainingMonths: c.remainingMonths,
       remainingTerm: { years: remaining.years, months: remaining.months },
-      monthlyPayment: Math.round(calcMonthlyPayment(c.fullBalance, c.ratePct, c.paymentTermMonths / 12) + (blob.homeowner?.termingebyr ?? 0)),
+      monthlyPayment: Math.round(calcLoanPayment(c.fullBalance, c.ratePct, c.paymentTermMonths / 12, c.loanType) + (blob.homeowner?.termingebyr ?? 0)),
     },
     planned: {
       balance: Math.round(p.balance),
       ratePct: p.ratePct,
       termYears: p.termYears,
-      monthlyPayment: Math.round(calcMonthlyPayment(p.balance, p.ratePct, p.termYears) + (blob.loan?.termingebyr ?? 0)),
+      monthlyPayment: Math.round(calcLoanPayment(p.balance, p.ratePct, p.termYears, p.loanType) + (blob.loan?.termingebyr ?? 0)),
     },
   };
 }
@@ -1499,7 +1519,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const planPaydown = housingMode === 'homeowner'
     ? mortgagePlanPaydown(mortgageOwed(blob, monthKey), blob.fixedExpenses ?? [], blob.savingsAllocations, { wholeLoan: true })
     : 0;
-  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown);
+  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown, m.loanType);
   const paydownRemaining = Math.max(0, m.remainingMonths - paydownSaved);
   // The contract timeline (term elapsed is against it); the payoff month follows the paydown.
   const timeline = housingMode === 'homeowner'
@@ -1508,13 +1528,14 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const payoffWithPaydown = housingMode === 'homeowner' && paydownSaved > 0
     ? loanTimeline(blob.homeowner?.startDate, paydownRemaining / 12, monthKey).payoffDate
     : timeline?.payoffDate ?? null;
-  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown) : [];
+  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown, m.loanType) : [];
   const houseValue = blob.assets.houseValue;
   const monthlyFee = housingMode === 'homeowner' ? blob.homeowner?.termingebyr ?? 0 : blob.loan?.termingebyr ?? 0;
-  const monthlyPayment = calcMonthlyPayment(m.balance, m.ratePct, m.termYears) + monthlyFee;
+  const monthlyPayment = calcLoanPayment(m.balance, m.ratePct, m.termYears, m.loanType) + monthlyFee;
   const shares = ownershipShares(blob.assets, monthKey);
   // The rate as of monthKey: a notified rate whose month has come is the rate.
   const h = withNotifiedRate(blob.homeowner, monthKey);
+  const prior = priorLoanInterestOf(blob.homeowner, Number(monthKey.slice(0, 4)));
   const status = housingMode === 'homeowner' && h
     ? calcHomeownerMortgageStatus(
         mortgageOwed(blob, monthKey).fullBalance,
@@ -1522,6 +1543,8 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
         h.rente,
         paymentTermMonths(h) / 12,
         rentefradragRatePct(),
+        h.loanType,
+        mortgageOwed(blob, monthKey).yearInterest,
       )
     : null;
   return {
@@ -1530,6 +1553,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     // 'current' = the homeowner's real mortgage; 'planned' = the loan being planned
     // for a purchase (first-buyer / transitioning), not a debt that exists yet.
     loanKind: housingMode === 'homeowner' ? 'current' : 'planned',
+    ...(m.loanType === 'serial' ? { loanType: m.loanType } : {}),
     balance: Math.round(m.balance),
     ratePct: m.ratePct,
     // Contract term left at monthKey (counts down for the current mortgage).
@@ -1563,7 +1587,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
       myHouseDebt: Math.round(myHouseDebt(blob.assets, monthKey)),
       myMonthlyPayment: housingMode === 'homeowner' ? Math.round(monthlyPayment * shares.debt) : null,
     },
-    status: status ? { ...status, annualTaxDeduction: status.annualTaxDeduction * deductionShare(blob, monthKey) } : null,
+    status: status ? { ...status, annualTaxDeduction: userTaxDeduction(blob, status.annualTaxDeduction, monthKey) } : null,
     notifiedRate: h?.notifiedRate != null
       ? { ratePct: h.notifiedRate, from: h.notifiedRateFrom ?? null }
       : null,
@@ -1575,6 +1599,10 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
           balanceAsOf: blob.homeowner.currentMortgageBalanceAsOf ?? null,
           startDate: blob.homeowner.startDate ?? null,
           termingebyr: blob.homeowner.termingebyr,
+          // Absent = annuity, and no earlier rate recorded.
+          ...(h?.loanType ? { loanType: h.loanType } : {}),
+          ...(h?.rateHistory?.length ? { rateHistory: h.rateHistory } : {}),
+          ...(loanYear(blob.homeowner, blob.residences, monthKey).asksPrior ? { priorLoanInterest: prior ?? null } : {}),
         }
       : null,
     timeline,
@@ -1620,7 +1648,7 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
       inputs,
       // The stored overrides (edit_mortgage action set_capacity_overrides); null = derived from the data.
       overrides: { ...DEFAULT_CAPACITY_OVERRIDES, ...o },
-      result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears),
+      result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears, blob.loan?.loanType),
     },
     plannedPurchase: blob.loan ?? null,
     secondHome: {

@@ -103,6 +103,14 @@
         "after": "2026-12"
       },
       {
+        "field": "homeowner.priorLoanInterest",
+        "before": null,
+        "after": {
+          "year": 2026,
+          "amount": 126233
+        }
+      },
+      {
         "field": "housingMode",
         "before": "transitioning",
         "after": "homeowner"
@@ -113,6 +121,7 @@
       "after": 4398376
     },
     "savingsAdjustment": -344250,
+    "priorLoanInterest": 126233,
     "undo": "undo action undo with rev <rev+1>"
   },
   "saved": {
@@ -193,7 +202,11 @@
         "nedbetalingstidAsOf": "2026-12",
         "currentMortgageBalanceAsOf": "2026-12",
         "startDate": "2026-11",
-        "loanSince": "2026-12"
+        "loanSince": "2026-12",
+        "priorLoanInterest": {
+          "year": 2026,
+          "amount": 126233
+        }
       }
     },
     "housingMode": {

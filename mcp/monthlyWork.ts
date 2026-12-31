@@ -10,7 +10,7 @@
 
 import type { ExportPayload, Pension } from '../src/context/FinanceContext';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPostings, postToAssets, postToHomeowner, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue, liveBalanceSnapshot,
   type CatchupChoice, type PendingCatchup,
 } from '../src/lib/automationPlan';
@@ -168,7 +168,7 @@ function summarize(postings: ResolvedPosting[], state: AutomationState): Posting
 /** Write the postings and their stamps to the blob, as applyPostingBalances + stampPosted do. */
 function applyPostings(blob: ExportPayload, postings: ResolvedPosting[], ids: Set<string>, month: string): void {
   blob.assets = postToAssets(blob.assets, postings, month, sanitizeHoldings(blob.holdings));
-  if (postsMortgage(postings) && blob.homeowner) blob.homeowner = { ...blob.homeowner, currentMortgageBalanceAsOf: month };
+  if (blob.homeowner) blob.homeowner = postToHomeowner(blob.homeowner, postings, month);
   if (blob.pension) blob.pension = postToPension(blob.pension, postings);
   const debts = blob.debts ?? [];
   const nextDebts = postToDebts(debts, postings);
@@ -181,19 +181,21 @@ function applyPostings(blob: ExportPayload, postings: ResolvedPosting[], ids: Se
 /** What the waiting postings on a loan are worked out from: its rules by id and its own figures. */
 function loanFigures(blob: ExportPayload, month: string) {
   const { rules, state } = automationInputs(blob, month);
-  const { coOwners, housingMode, mortgage, mortgageRate } = state;
+  const { coOwners, housingMode, mortgage, mortgageRate, mortgageRateHistory, mortgageSerial } = state;
   return {
     rules, state,
     // The name is only shown; a card's balance comes from its bank rows.
     rule: (id: string) => ({ ...rules.find((r) => r.id === id), name: undefined }),
-    figures: (loan: string, isLinked: (debtId: string) => boolean) => {
+    // The type, term and fee of a serial loan count only for a payment that follows it.
+    follows: rules.some((r) => r.targetKind === 'mortgage' && r.followsLoan),
+    figures: (loan: string, isLinked: (debtId: string) => boolean, follows: boolean) => {
       if (loan !== 'mortgage') {
         const id = loan.slice('debt:'.length);
         return { ...state.debts[id], ...(isLinked(id) ? { balance: undefined } : {}) };
       }
       // Co-owners count only for a payment of the user's share.
       const shares = rules.some((r) => r.targetKind === 'mortgage' && r.mortgagePaymentScope === 'myShare');
-      return { housingMode, mortgage, mortgageRate, ...(shares ? { coOwners: coOwners?.map((c) => ({ ...c, name: undefined })) } : {}) };
+      return { housingMode, mortgage, mortgageRate, mortgageRateHistory, ...(follows ? { mortgageSerial } : {}), ...(shares ? { coOwners: coOwners?.map((c) => ({ ...c, name: undefined })) } : {}) };
     },
   };
 }
@@ -214,7 +216,7 @@ export function assertWaitingLoansKept(before: ExportPayload, after: ExportPaylo
   const now = loanFigures(after, month);
   // Linking a card to its bank account sets the balance from the rows: no payment changes.
   const isLinked = (id: string) => [before, after].some((b) => b.debts?.some((d) => d.id === id && d.bankAccount));
-  const changed = (loan: string) => stableStringify(was.figures(loan, isLinked)) !== stableStringify(now.figures(loan, isLinked))
+  const changed = (loan: string) => stableStringify(was.figures(loan, isLinked, was.follows)) !== stableStringify(now.figures(loan, isLinked, was.follows))
     || was.rules.some((r) => loanOf(r) === loan && stableStringify(was.rule(r.id)) !== stableStringify(now.rule(r.id)));
   const loans = new Set(onLoans.map((p) => loanOf(was.rules.find((r) => r.id === p.expenseId)!)!));
   for (const loan of loans) {
@@ -475,7 +477,13 @@ export function assertPensionPostingsSettled(blob: ExportPayload, fields: object
 }
 
 /** The fields of the housing and BSU tools that change what posts this month. */
-export const MORTGAGE_POSTING_FIELDS = ['rente', 'balance', 'balanceAsOf', 'houseDebt'] as const;
+export const MORTGAGE_POSTING_FIELDS = ['rente', 'rateHistory', 'balance', 'balanceAsOf', 'houseDebt'] as const;
+
+/** The mortgage fields a due posting holds: also what a serial loan's payment is
+ *  worked out from, while a fixed expense follows it. */
+export const mortgagePostingFields = (blob: ExportPayload): readonly string[] =>
+  ((blob.fixedExpenses ?? []).some((e) => e.followsLoan && e.destinationKind === 'mortgage')
+    ? [...MORTGAGE_POSTING_FIELDS, 'loanType', 'termYears', 'termingebyr'] : MORTGAGE_POSTING_FIELDS);
 
 /**
  * The settings that change what posts this month, as the diff paths their

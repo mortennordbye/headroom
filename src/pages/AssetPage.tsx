@@ -246,10 +246,10 @@ const AssetPage: React.FC = () => {
     // `allowNegative` is for unrealized gain/loss fields: a loss is a legitimate
     // negative value (it carries a deductible latent tax benefit). All other
     // asset amounts stay non-negative.
-    const openAssetEdit = (label: string, currentVal: number, key: NumericAssetKey, allowNegative = false) => {
+    const openAssetEdit = (label: string, currentVal: number, key: NumericAssetKey, allowNegative = false, hint?: string) => {
     openModal({
       title: label,
-      fields: [{ key: 'value', label, type: 'number', value: currentVal.toString() }],
+      fields: [{ key: 'value', label, type: 'number', value: currentVal.toString(), hint }],
       onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
         if (!isNaN(n) && (allowNegative || n >= 0)) updateAsset(key, changed('value') ? n : live.assets[key] ?? n);
@@ -424,7 +424,7 @@ const AssetPage: React.FC = () => {
       start: { stocks: netInvestment, crypto: netCrypto, cash: cashStart, house: houseEquity, companies: assets.companies },
       homeValue: myValue,
       mortgage: {
-        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm,
+        balance: mortgage.balance, ratePct: mortgage.ratePct, termYears: projMortgageTerm, loanType: mortgage.loanType,
         extraMonthly: mortgagePlanPaydown(mortgage, fixedExpenses, savingsAllocations),
       },
       annualSavings,
@@ -616,7 +616,7 @@ const AssetPage: React.FC = () => {
               <AssetRow
                 label={t.houseDebt}
                 value={assets.houseDebt}
-                onEdit={() => openAssetEdit(t.houseDebt, assets.houseDebt, 'houseDebt')}
+                onEdit={() => openAssetEdit(t.houseDebt, assets.houseDebt, 'houseDebt', false, mortgage.loanType === 'serial' ? t.loanPage.serialBalanceHint : undefined)}
                 formatCurrency={formatCurrency}
                 isNegative
                 badge={<>{hasCoOwners && <ShareNote label={t.ownership.yourShare} value={formatCurrency(Math.round(myDebt))} />}{staleBadge('assets.houseDebt')}</>}

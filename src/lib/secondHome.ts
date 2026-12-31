@@ -18,7 +18,7 @@
  *   • capital gains: 22% on (sale − purchase − improvements − sale costs), no
  *     botid exemption for a pure rental secondary home.
  */
-import { calcAmortizationSchedule, calcDebtToIncome, MAX_DEBT_TO_INCOME, STRESS_TEST_ADD_PCT } from './calculations';
+import { calcAmortizationSchedule, calcDebtToIncome, MAX_DEBT_TO_INCOME, STRESS_TEST_ADD_PCT, type LoanType } from './calculations';
 import { rentefradragRatePct, wealthTaxParams } from './norwegianTax';
 import { lendingDebtTotal } from './debt';
 import type { Debt } from '../context/FinanceContext';
@@ -53,6 +53,8 @@ export interface SecondHomeScenario {
   equityShare: number; // 0..1 share of price covered by equity
   mortgageRatePct: number;
   termYears: number;
+  /** Absent = annuity. */
+  loanType?: LoanType;
   // Rental
   monthlyRent: number;
   vacancyPct: number;
@@ -209,7 +211,7 @@ export function calcRentalCashflow(s: SecondHomeScenario, loanAmount: number): R
   const loan = Math.max(0, loanAmount);
   const grossAnnualRent = Math.max(0, s.monthlyRent) * 12;
   const effectiveRent = grossAnnualRent * (1 - Math.min(1, Math.max(0, s.vacancyPct) / 100));
-  const schedule = loan > 0 && s.termYears > 0 ? calcAmortizationSchedule(loan, s.mortgageRatePct, s.termYears) : [];
+  const schedule = loan > 0 && s.termYears > 0 ? calcAmortizationSchedule(loan, s.mortgageRatePct, s.termYears, 0, s.loanType) : [];
   const annualInterest = schedule[0]?.interestPaid ?? 0;
   const annualPrincipal = schedule[0]?.principalPaid ?? 0;
   const annualDebtService = annualInterest + annualPrincipal;

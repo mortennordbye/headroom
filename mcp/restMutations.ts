@@ -21,8 +21,9 @@ import { normalizeMonthOrDay } from '../src/lib/dateInput';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { makeId } from '../src/lib/savingsMigration';
 import { DEFAULT_LOAN, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
+import type { LoanType } from '../src/lib/calculations';
 import { osloMonthKey } from '../src/lib/date';
-import { planMove, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
+import { movedFollowers, planMove, refinancedLoanInterest, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
 import { netWorth } from './derive';
@@ -36,7 +37,7 @@ import {
 } from '../src/lib/reminders';
 import { isValidYearMonthDay } from '../src/lib/validators';
 import { diff, type FieldChange } from './util';
-import { removeById, rowChanges, setOpt } from './mutations';
+import { removeById, rowChanges, setFollowers, setOpt } from './mutations';
 
 // ── Residences (Bolig page: «Boligen din» and the home history) ─────────────
 
@@ -146,26 +147,45 @@ const MOVE_ERRORS: Record<MoveError, string> = {
   salePrice: 'salePrice must be 0 or more, or null when unknown',
   purchasePrice: 'purchasePrice must be more than 0',
   loan: 'loanAmount must be 0 or more',
+  priorInterest: 'priorLoanInterest must be 0 or more',
   notCurrent: 'another home without a move-out date was taken over after the new one, and the app reads the last one taken over as the current home. The history is for homes the user has lived in: ask the user whether to delete the other home from it (delete_record kind residence), or to set its move-out date if they have left it',
   coOwners: 'the co-owners cannot be carried over: correct them with edit_mortgage action set_co_owners first',
 };
 
+/** The slices a move reads (src/lib/move.ts), as CompleteMoveCard passes them. */
+const moveState = (blob: ExportPayload) => ({
+  residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition: blob.transition ?? DEFAULT_TRANSITION,
+  loan: { ...DEFAULT_LOAN, ...blob.loan }, snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region,
+});
+
+/** For the result of a start month set to this year (called before the write): what the old
+ *  terms give for the interest until then, which the page asks the user to confirm. */
+export function refinancingNote(
+  blob: ExportPayload, args: { startDate?: string; priorLoanInterest?: number | null }, monthKey = osloMonthKey(),
+): string | undefined {
+  if (args.startDate === undefined || args.priorLoanInterest !== undefined) return undefined;
+  const suggested = refinancedLoanInterest(moveState(blob), args.startDate, monthKey);
+  return suggested === undefined ? undefined
+    : `the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about ${suggested.amount} kr deductible until then, worked out at ${suggested.ratesPct.map((r) => `${r} %`).join(' and ')} interest (wrong if the user already entered the new loan's rate): ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.`;
+}
+
 /**
  * Complete the move planned in the transitioning mode, as the Bolig page's
  * «Fullfør flyttingen» does (planMove, FinanceContext.completeMove). Touches
- * residences, assets, transition, homeowner and housingMode; stored snapshots
+ * residences, assets, transition, homeowner, housingMode and an expense that
+ * follows the loan; stored snapshots
  * stay. Only in the transitioning mode, so a repeated call is refused. The
  * report has what the page's confirmation shows beside the changes.
  */
 export function completeMove(
   blob: ExportPayload, args: Omit<MoveInput, 'moveInDate'> & { moveInDate?: string }, monthKey = osloMonthKey(),
-): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null; warning?: string } } {
+): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null; priorLoanInterest: number | null; warning?: string } } {
   if (blob.housingMode !== 'transitioning') {
     throw new Error('a move is completed from the housing mode "transitioning" (edit_mortgage action set_mode); after a completed move the mode is "homeowner"');
   }
-  const transition = blob.transition ?? DEFAULT_TRANSITION;
+  const state = moveState(blob);
+  const { transition } = state;
   const name = translations[blob.lang ?? 'nb'].ownership.defaultName.replace('{n}', String((blob.assets.coOwners ?? []).length + 1));
-  const state = { residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition, loan: { ...DEFAULT_LOAN, ...blob.loan } };
   const plan = planMove(
     state,
     { ...args, moveInDate: args.moveInDate ?? args.moveOutDate },
@@ -197,11 +217,12 @@ export function completeMove(
   });
   setSlice('transition', { ...transition, currentHouseValue: plan.houseValue });
   setSlice('homeowner', plan.homeowner);
+  changes.push(...setFollowers(blob, movedFollowers(blob.fixedExpenses ?? [], plan, blob.debts ?? [], monthKey)));
   changes.push(diff('housingMode', blob.housingMode, 'homeowner'));
   blob.housingMode = 'homeowner';
   return {
     changes,
-    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment,
+    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment, priorLoanInterest: plan.homeowner.priorLoanInterest?.amount ?? null,
       ...(plan.spouseMarkLost ? { warning: 'the spouse mark is not carried over: one row now holds the share of several co-owners. If it is the spouse, mark it again (edit_mortgage action set_co_owners, spouse true).' } : {}) },
   };
 }
@@ -222,6 +243,7 @@ type ScenarioNumberKey = (typeof SCENARIO_NUMBER_KEYS)[number];
 export type ScenarioFields = Partial<Record<ScenarioNumberKey, number>> & {
   name?: string;
   strategy?: SecondHomeStrategy;
+  loanType?: LoanType;
   committed?: boolean;
   arvPostalCode?: string;
 };
@@ -237,6 +259,7 @@ function applyScenarioFields(s: SecondHomeScenario, f: ScenarioFields): void {
     if (!SECOND_HOME_STRATEGIES.includes(f.strategy)) throw new Error(`strategy must be one of ${SECOND_HOME_STRATEGIES.join(', ')}`);
     s.strategy = f.strategy;
   }
+  if (f.loanType !== undefined) s.loanType = f.loanType;
   if (f.committed !== undefined) s.committed = f.committed;
   if (f.arvPostalCode !== undefined) s.arvPostalCode = f.arvPostalCode.replace(/\D/g, '').slice(0, 4);
   for (const k of SCENARIO_NUMBER_KEYS) {

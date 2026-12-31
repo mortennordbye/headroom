@@ -1560,6 +1560,55 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
     expect(b.homeowner).not.toHaveProperty('notifiedRateFrom');
     // The diff starts from the rate in force (the notified one).
     expect(changes).toContainEqual({ field: 'homeowner.rente', before: 5.7, after: 5.2 });
+    // The rate before the notice is a past rate now.
+    expect(b.homeowner?.rateHistory).toEqual([{ ratePct: 5.5, until: '2026-07' }]);
+  });
+
+  it('renteFrom keeps the old rate for the months before it', () => {
+    const b = fixture();
+    const changes = updateCurrentMortgage(b, { rente: 5.2, renteFrom: '2026-05' }, '2026-07');
+    expect(b.homeowner).toMatchObject({ rente: 5.2, rateHistory: [{ ratePct: 5.5, until: '2026-04' }], notifiedRate: 5.7 });
+    expect(changes).toContainEqual({ field: 'homeowner.rateHistory', before: [], after: [{ ratePct: 5.5, until: '2026-04' }] });
+  });
+
+  it('rateHistory replaces the whole list, and a due notice is written as the rate', () => {
+    const b = fixture();
+    const changes = updateCurrentMortgage(b, { rateHistory: [{ ratePct: 5.5, until: '2026-07' }, { ratePct: 4, until: '2025-01' }] }, '2026-09');
+    expect(b.homeowner).toMatchObject({ rente: 5.7, rateHistory: [{ ratePct: 4, until: '2025-01' }, { ratePct: 5.5, until: '2026-07' }] });
+    expect(changes).toContainEqual({ field: 'homeowner.rente', before: 5.5, after: 5.7 });
+    updateCurrentMortgage(b, { rateHistory: [] }, '2026-09');
+    expect(b.homeowner?.rateHistory).toEqual([]);
+  });
+
+  it('refuses a rate month that is later, alone or with a list, and a past rate that is not past', () => {
+    const month = '2026-07';
+    for (const [args, message] of [
+      [{ renteFrom: '2026-05' }, /needs rente/],
+      [{ rente: 5, renteFrom: '2026-08' }, /this month or earlier/],
+      [{ rente: 5, renteFrom: '2026-05', rateHistory: [] }, /not both/],
+      [{ rateHistory: [{ ratePct: 5, until: month }] }, /before this month/],
+    ] as const) {
+      const b = fixture();
+      const before = structuredClone(b);
+      expect(() => updateCurrentMortgage(b, args as Parameters<typeof updateCurrentMortgage>[1], month)).toThrow(message);
+      expect(b).toEqual(before);
+    }
+  });
+
+  it('priorLoanInterest is stored for the year the loan is new, and null clears it', () => {
+    const b = fixture();
+    b.homeowner = { ...b.homeowner!, startDate: '2020-01' };
+    expect(() => updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09')).toThrow(/refinancing/);
+    // Refinanced in the same home: its start month is this year, also when given in the same call.
+    updateCurrentMortgage(b, { startDate: '2026-06', priorLoanInterest: 60_000 }, '2026-09');
+    expect(b.homeowner).toMatchObject({ startDate: '2026-06', priorLoanInterest: { year: 2026, amount: 60_000 } });
+    b.homeowner = { ...b.homeowner, startDate: '2020-01', priorLoanInterest: undefined };
+    b.homeowner = { ...b.homeowner, loanSince: '2026-05' };
+    updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2026-09');
+    expect(b.homeowner?.priorLoanInterest).toEqual({ year: 2026, amount: 30_000 });
+    updateCurrentMortgage(b, { priorLoanInterest: null }, '2026-09');
+    expect(b.homeowner?.priorLoanInterest).toBeUndefined();
+    expect(() => updateCurrentMortgage(b, { priorLoanInterest: 30_000 }, '2027-01')).toThrow(/refinancing/);
   });
 
   it('a non-rate edit leaves the notice alone', () => {
@@ -1571,6 +1620,57 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
 
 describe('fixed expenses: the loan link mirrors the edit dialog', () => {
   const fresh = () => structuredClone(fullFixture());
+
+  it('followsLoan works the amount out from a serial loan, keeps it, and gives way to a fixed amount', () => {
+    const blob = fresh();
+    blob.fixedExpenses = [];
+    blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }, { id: 'a', name: 'B', type: 'other', balance: 1_000, rate: 5, minPayment: 100 }];
+    const link = { destinationKind: 'debt', debtId: 's' } as const;
+    addFixedExpense(blob, { id: 'e', name: 'Car', ...link, followsLoan: true }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 1_120, followsLoan: true, lastPostedMonth: '2026-07' });
+    updateFixedExpense(blob, { id: 'e', name: 'Car loan' }, '2026-07');
+    updateFixedExpense(blob, { id: 'e', automationPaused: true }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 1_120, followsLoan: true });
+    for (const [args, message] of [
+      [{ id: 'e', amount: 900 }, /follows the serial loan/],
+      [{ id: 'e', amount: 900, automationPaused: false }, /follows the serial loan/],
+    ] as const) expect(() => updateFixedExpense(blob, args, '2026-07')).toThrow(message);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', ...link, followsLoan: true }, '2026-07')).toThrow(/already follows/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', amount: 5, ...link, followsLoan: true }, '2026-07')).toThrow(/leave out amount/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F', destinationKind: 'debt', debtId: 'a', followsLoan: true }, '2026-07')).toThrow(/serial/);
+    expect(() => addFixedExpense(blob, { id: 'f', name: 'F' }, '2026-07')).toThrow(/amount is required/);
+    updateFixedExpense(blob, { id: 'e', amount: 900, followsLoan: false }, '2026-07');
+    expect(blob.fixedExpenses[0]).toMatchObject({ amount: 900 });
+    expect(blob.fixedExpenses[0]).not.toHaveProperty('followsLoan');
+  });
+
+  it('rateFrom keeps a debt\'s old rate, rateHistory replaces the list, and neither writes on a refusal', () => {
+    const blob = fresh();
+    const debt = { id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' } as const;
+    blob.debts = [debt];
+    upsertDebt(blob, { id: 's', create: false, rate: 24, rateFrom: '2026-02' });
+    // The principal stays 1 000: 240 interest now.
+    expect(blob.debts[0]).toMatchObject({ rate: 24, minPayment: 1_240, rateHistory: [{ ratePct: 12, until: '2026-01' }] });
+    upsertDebt(blob, { id: 's', create: false, rateHistory: [{ ratePct: 9, until: '2025-06' }] });
+    expect(blob.debts[0].rateHistory).toEqual([{ ratePct: 9, until: '2025-06' }]);
+    for (const [args, message] of [
+      [{ rateFrom: '2026-02' }, /rateFrom needs rate/],
+      [{ rate: 5, rateFrom: '2999-01' }, /this month or earlier/],
+      [{ rateHistory: [{ ratePct: 5, until: '2999-01' }] }, /before this month/],
+    ] as const) {
+      const before = structuredClone(blob);
+      expect(() => upsertDebt(blob, { id: 's', create: false, ...args } as Parameters<typeof upsertDebt>[1])).toThrow(message);
+      expect(blob).toEqual(before);
+    }
+  });
+
+  it('a serial debt keeps its principal when only its balance is written', () => {
+    const blob = fresh();
+    blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }];
+    const changes = upsertDebt(blob, { id: 's', create: false, balance: 6_000 });
+    expect(blob.debts[0]).toMatchObject({ balance: 6_000, minPayment: 1_060 });
+    expect(changes).toContainEqual({ field: 'debts[s].minPayment', before: 1_120, after: 1_060 });
+  });
 
   it('an unchanged link keeps its stamp; a resume restamps to this month', () => {
     const blob = fresh();
@@ -3178,5 +3278,41 @@ describe('edit_pension foreignPensions', () => {
     refused({ taxPct: 10 }, /taxPct/);
     refused({ country: ' ' }, /name and country/);
     expect(JSON.stringify(b)).toBe(before);
+  });
+});
+
+describe('an expense that follows a loan that stops being serial', () => {
+  const serial = () => {
+    const b = structuredClone(fullFixture());
+    b.assets = { ...b.assets, houseDebt: 3_000_000, coOwners: [] };
+    b.housingMode = 'homeowner';
+    b.homeowner = { ...b.homeowner!, rente: 5, loanType: 'serial', termingebyr: 50, nedbetalingstid: 25, nedbetalingstidAsOf: '2026-12', currentMortgageBalanceAsOf: '2026-12', notifiedRate: undefined };
+    b.debts = [{ id: 'd', name: 'Car', type: 'consumer', balance: 100_000, rate: 6, minPayment: 2_500, loanType: 'serial' }];
+    b.fixedExpenses = [
+      { id: 'e', name: 'Mortgage', amount: 22_600, destinationKind: 'mortgage', followsLoan: true, lastPostedMonth: '2026-12' },
+      { id: 'c', name: 'Car loan', amount: 2_500, destinationKind: 'debt', debtId: 'd', followsLoan: true, lastPostedMonth: '2026-12' },
+    ];
+    return b;
+  };
+
+  it('gets the annuity payment as a fixed amount, which can then be changed', () => {
+    const b = serial();
+    const changes = updateCurrentMortgage(b, { loanType: 'annuity' }, '2026-12');
+    expect(b.fixedExpenses[0]).toEqual({ id: 'e', name: 'Mortgage', amount: 17_588, destinationKind: 'mortgage', lastPostedMonth: '2026-12' });
+    expect(changes.map((c) => c.field)).toEqual(expect.arrayContaining(['fixedExpenses[e].amount', 'fixedExpenses[e].followsLoan']));
+    expect(b.fixedExpenses[1].followsLoan).toBe(true);
+    updateFixedExpense(b, { id: 'e', amount: 17_600 }, '2026-12');
+    expect(b.fixedExpenses[0].amount).toBe(17_600);
+    const kept = serial();
+    updateCurrentMortgage(kept, { termingebyr: 60, loanType: 'serial' }, '2026-12');
+    expect(kept.fixedExpenses).toEqual(serial().fixedExpenses);
+  });
+
+  it('gets the debt\'s own payment', () => {
+    const b = serial();
+    const changes = upsertDebt(b, { id: 'd', create: false, loanType: 'annuity', minPayment: 2_100 });
+    expect(b.fixedExpenses[1]).toEqual({ id: 'c', name: 'Car loan', amount: 2_100, destinationKind: 'debt', debtId: 'd', lastPostedMonth: '2026-12' });
+    expect(changes.map((c) => c.field)).toContain('fixedExpenses[c].followsLoan');
+    expect(b.fixedExpenses[0].followsLoan).toBe(true);
   });
 });

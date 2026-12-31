@@ -75,7 +75,7 @@ const AutoPostToggle: React.FC<{
 };
 
 const PensionPage: React.FC = () => {
-  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, annualMortgageInterest, bsuTaxCredit } = useFinance();
+  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, fullYearMortgageInterest, bsuTaxCredit } = useFinance();
   const pa = t.pensionAutomation;
   const reduced = useReducedMotion();
 
@@ -207,9 +207,9 @@ const PensionPage: React.FC = () => {
   // Replacement ratio vs current net salary.
   // Holiday pay above salary is part of today's taxed income, as in the budget.
   const holidaySurplus = pensionableIncome > 0 ? holidaySurplusFor(Number(asOfMonth.slice(0, 4))) : 0;
-  // Taxed with the viewed month's year and the budget's deductions, as the budget's net for that month.
+  // Taxed with the viewed month's year and the budget's deductions, with a normal year's mortgage interest.
   const currentNetAnnual = budgetTax(
-    { region, customTaxRatePct, ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+    { region, customTaxRatePct, ipsAnnualContribution, annualMortgageInterest: fullYearMortgageInterest, bsuCredit: bsuTaxCredit },
     pensionableIncome + holidaySurplus, asOfYear,
   ).netAnnual;
   const replacementPct = currentNetAnnual > 0 ? (netPensionAnnual / currentNetAnnual) * 100 : 0;

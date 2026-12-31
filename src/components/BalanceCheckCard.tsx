@@ -5,6 +5,8 @@ import { useBalanceAges } from '../hooks/useBalanceAges';
 import { growthSuggestion, type BalanceAge, type BalanceRef } from '../lib/balanceStaleness';
 import { withForeignAmount } from '../lib/foreignPension';
 import { parseLocaleNumber } from '../lib/validators';
+import { currentMonthKey } from '../lib/date';
+import { keepSerialPrincipal } from '../lib/debt';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -19,7 +21,7 @@ import { intlLocale } from '../i18n/locale';
 // never posts by itself. Hidden when nothing is stale.
 export default function BalanceCheckCard() {
   const {
-    t, lang, formatCurrency, debts, setDebts, updateAsset, updateSavingsAccount, pension, updatePension, markTouched,
+    t, lang, formatCurrency, debts, setDebts, updateAsset, updateSavingsAccount, pension, updatePension, markTouched, currentMortgage,
   } = useFinance();
   const bc = t.balanceCheck;
   const ages = useBalanceAges();
@@ -52,7 +54,7 @@ export default function BalanceCheckCard() {
     else if (ref.type === 'savingsAccount') updateSavingsAccount(ref.id, { balance: value });
     else if (ref.type === 'pension') updatePension(ref.key, value);
     else if (ref.type === 'foreignPension') updatePension('foreignPensions', withForeignAmount(pension.foreignPensions, ref.id, value));
-    else setDebts(debts.map(d => (d.id === ref.id ? { ...d, balance: value } : d)));
+    else setDebts(debts.map(d => (d.id === ref.id ? keepSerialPrincipal(d, { ...d, balance: value }, currentMonthKey()) : d)));
     markTouched(b.path);
   };
 
@@ -127,7 +129,9 @@ export default function BalanceCheckCard() {
             value: String(editing.value),
             hint: (() => {
               const s = suggestionFor(editing);
-              return s !== null ? suggestionText(editing, s) : undefined;
+              const { ref } = editing;
+              const keepsTerm = ref.type === 'asset' && ref.key === 'houseDebt' && currentMortgage.loanType === 'serial';
+              return [s !== null && suggestionText(editing, s), keepsTerm && t.loanPage.serialBalanceHint].filter(Boolean).join(' ') || undefined;
             })(),
           }]}
           error={error}

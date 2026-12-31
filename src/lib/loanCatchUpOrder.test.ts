@@ -48,7 +48,7 @@ const inputs = (s: Slices, month = NOW) => ({
   }),
   state: buildAutomationState({
     assets: s.assets, pension: DEFAULT_PENSION, debts: s.debts, housingMode: 'homeowner',
-    mortgage: { fullBalance: s.assets.houseDebt, balance: s.assets.houseDebt, ratePct: s.mortgageRate,
+    mortgage: { fullBalance: s.assets.houseDebt, balance: s.assets.houseDebt, debtShare: 1, ratePct: s.mortgageRate,
       paymentTermMonths: 0, remainingMonths: 0, balanceAsOf: null, amortises: true },
   }),
 });

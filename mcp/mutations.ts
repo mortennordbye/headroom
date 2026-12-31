@@ -85,7 +85,8 @@ import type {
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
 import { birthYearFrom, type CivilStatus, type RiskProfile, type IncomeStability } from '../src/lib/profile';
-import { clearPaymentUnknown } from '../src/lib/debt';
+import { clearPaymentUnknown, keepSerialPrincipal } from '../src/lib/debt';
+import { currentMortgage } from '../src/lib/existingMortgage';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import {
@@ -105,12 +106,16 @@ import {
   type PayslipRefundResult,
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
+import { loanYear } from '../src/lib/loanYear';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
+import { sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
+import type { LoanType } from '../src/lib/calculations';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { parseAccountNumber } from '../src/lib/transfers';
 import {
+  followedAmount, followersAfterLoanChange,
   recordDepartedPaydowns,
   paydownStampOnSave,
   computeAutomationPostings,
@@ -295,6 +300,8 @@ export interface ExpenseLinkFields {
   debtId?: string;
   mortgagePaymentScope?: MortgagePaymentScope;
   automationPaused?: boolean;
+  /** The amount follows the serial loan the expense pays; false = a fixed amount. */
+  followsLoan?: boolean;
   /** Envelope rollover ("Overfør ubrukt"); false clears it. */
   rollover?: boolean;
 }
@@ -334,8 +341,11 @@ function applyExpenseLink(
     delete next.rollover;
   }
   const linkGiven = args.destinationKind !== undefined || args.debtId !== undefined
-    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined;
-  if (!linkGiven) return;
+    || args.mortgagePaymentScope !== undefined || args.automationPaused !== undefined || args.followsLoan !== undefined;
+  if (!linkGiven) {
+    if (prev?.followsLoan && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
+    return;
+  }
 
   let kind = prev?.destinationKind;
   let debtId = prev?.debtId;
@@ -378,6 +388,35 @@ function applyExpenseLink(
   setOpt(next, 'uncoveredMonths', stamp.uncoveredMonths);
   setOpt(next, 'moved', stamp.moved);
   setOpt(next, 'movedCharged', stamp.movedCharged);
+  applyFollowsLoan(blob, prev, next, args, monthKey);
+}
+
+/** The dialog's "Følger serielånet": the amount is the loan's payment, worked out here and at
+ *  each posting. It stays while the expense stays on the loan, and only one expense per loan has it. */
+function applyFollowsLoan(blob: ExportPayload, prev: FixedExpense | undefined, next: FixedExpense, args: ExpenseLinkFields, monthKey: string): void {
+  const sameLoan = prev?.destinationKind === next.destinationKind && prev?.debtId === next.debtId;
+  const wanted = args.followsLoan ?? (sameLoan && prev?.followsLoan === true);
+  const amount = wanted
+    ? followedAmount(next, currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), blob.debts ?? [], ownershipShares(blob.assets, monthKey).debt) : undefined;
+  if (args.followsLoan) {
+    if (amount === undefined) throw new Error('followsLoan needs a destinationKind whose loan has loanType "serial"');
+    if ((blob.fixedExpenses ?? []).some((e) => e.id !== next.id && e.followsLoan
+      && e.destinationKind === next.destinationKind && e.debtId === next.debtId)) throw new Error('another fixed expense already follows this loan');
+  }
+  const follows = amount !== undefined;
+  // Already following: the amount is this month's, as posted.
+  const kept = follows && sameLoan && prev?.followsLoan && prev.mortgagePaymentScope === next.mortgagePaymentScope;
+  if (follows && prev && next.amount !== prev.amount) throw new Error('the amount follows the serial loan: set followsLoan to false to give a fixed amount');
+  if (follows && !kept) next.amount = amount;
+  setOpt(next, 'followsLoan', follows || undefined);
+}
+
+/** Store the expenses a changed loan gave new amounts or a stopped `followsLoan`. */
+export function setFollowers(blob: ExportPayload, next: FixedExpense[]): FieldChange[] {
+  const before = blob.fixedExpenses ?? [];
+  if (next === before || !blob.fixedExpenses) return [];
+  blob.fixedExpenses = next;
+  return next.flatMap((e, i) => (e === before[i] ? [] : rowChanges('fixedExpenses', e.id, before[i], e)));
 }
 
 /** The other expenses of a shared category envelope whose rollover switch followed `id`. */
@@ -397,14 +436,15 @@ function requirePositiveAmount(amount: number): number {
 
 export function addFixedExpense(
   blob: ExportPayload,
-  args: { id: string; name: string; amount: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
+  args: { id: string; name: string; amount?: number; type?: ExpenseType; category?: CategoryKey } & ExpenseLinkFields,
   monthKey = osloMonthKey(),
 ): FieldChange[] {
-  requirePositiveAmount(args.amount);
+  if (args.followsLoan && args.amount !== undefined) throw new Error('leave out amount with followsLoan: it is worked out from the loan');
+  if (!args.followsLoan && args.amount === undefined) throw new Error('amount is required');
   const expense: FixedExpense = {
     id: args.id,
     name: args.name,
-    amount: args.amount,
+    amount: args.followsLoan ? 0 : requirePositiveAmount(args.amount!),
     ...(args.type ? { type: args.type } : {}),
     ...(args.category ? { category: args.category } : {}),
   };
@@ -1664,7 +1704,21 @@ type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil' | CardField>> & 
 } & {
   /** 'YYYY-MM', or null to end the interest-free period. */
   interestFreeUntil?: string | null;
+  /** With `rate`: the month it applies from; the rate before it becomes a past rate. */
+  rateFrom?: string;
 };
+
+/** The rate fields of a loan write: a new rate's month, or the whole list of past rates. */
+function checkRateArgs(a: { rate?: number; from?: string; history?: PastRate[] }, rateName: string, fromName: string, monthKey: string): void {
+  if (a.from !== undefined) {
+    if (a.rate === undefined) throw new Error(`${fromName} needs ${rateName}`);
+    if (a.history !== undefined) throw new Error(`give ${fromName} or rateHistory, not both`);
+    if (!isValidYearMonth(a.from) || a.from > monthKey) throw new Error(`${fromName} must be 'YYYY-MM', this month or earlier`);
+  }
+  if (a.history?.some((r) => !(r.ratePct >= 0) || !isValidYearMonth(r.until) || r.until >= monthKey)) {
+    throw new Error("rateHistory rows need ratePct 0 or more and until 'YYYY-MM' before this month");
+  }
+}
 
 /**
  * Create (create=true, caller supplies a fresh id) or update a debt. On create,
@@ -1698,16 +1752,20 @@ export function upsertDebt(blob: ExportPayload, args: { id: string; create: bool
 }
 
 function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolean } & Omit<DebtFields, CardField>): FieldChange[] {
-  const { id, create, interestFreeUntil, rateUnknown, ...rest } = args;
+  const { id, create, interestFreeUntil, rateUnknown, rateFrom, ...rest } = args;
   const debts = blob.debts ?? [];
+  const monthKey = osloMonthKey();
+  checkRateArgs({ rate: rest.rate, from: rateFrom, history: rest.rateHistory }, 'rate', 'rateFrom', monthKey);
   if (!create) {
     const current = debts.find((d) => d.id === id);
     if (!current) throw new Error(`no debt with id "${id}"`);
     if (rest.balance !== undefined && isLinkedCard(current)) {
       throw new Error('the balance of a card linked to a bank account is worked out from its rows: set bankAccount to null first');
     }
+    if (rateFrom && (current.rateUnknown || current.revolving)) throw new Error('rateFrom needs a debt with a known rate');
+    const history = rateFrom ? withDebtRateChange(current, rest.rate!, rateFrom).rateHistory ?? [] : rest.rateHistory && sanitizeRateHistory(rest.rateHistory);
     const fields: Partial<Debt> = {
-      ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
+      ...rest, ...(history ? { rateHistory: history } : {}), ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
     };
     // The mark is stored only as true (absent = known, as the debt form stores
     // it). It goes when the caller says the rate is known, or saves a rate
@@ -1715,6 +1773,11 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     const clearUnknown = current.rateUnknown === true
       && (rateUnknown === false || (rateUnknown === undefined && rest.rate !== undefined));
     const clearFree = interestFreeUntil === null && current.interestFreeUntil !== undefined;
+    // A serial debt's payment follows a new balance or rate, unless it is given too.
+    const kept = keepSerialPrincipal(current, {
+      ...current, balance: fields.balance ?? current.balance, rate: fields.rate ?? current.rate, loanType: fields.loanType ?? current.loanType,
+    }, monthKey);
+    if (fields.minPayment === undefined && kept.minPayment !== current.minPayment) fields.minPayment = kept.minPayment;
     const patched = Object.values(fields).some((v) => v !== undefined)
       ? patchById(debts, id, fields, 'debts', 'debt')
       : { list: [...debts], changes: [] as FieldChange[] };
@@ -1740,9 +1803,13 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
       list[i] = ended;
     }
     blob.debts = list;
+    // An expense that followed the serial debt stops when it becomes another kind.
+    changes.push(...setFollowers(blob, followersAfterLoanChange(blob.fixedExpenses ?? [],
+      currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), list, { share: 1, fee: 0 }, id)));
     return changes;
   }
   const { name, type, balance, revolving, rate, minPayment } = rest;
+  if (rateFrom) throw new Error('rateFrom is for a rate change on an existing debt: give rateHistory instead');
   if (!name || !type || balance === undefined) throw new Error('name, type and balance are required to create a debt');
   if (!revolving && ((rate === undefined && !rateUnknown) || minPayment === undefined)) {
     throw new Error('rate (or rateUnknown: true) and minPayment are required unless the debt is revolving');
@@ -1755,6 +1822,8 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     ...(rest.creditLimit !== undefined ? { creditLimit: rest.creditLimit } : {}),
     ...(interestFreeUntil && !revolving ? { interestFreeUntil } : {}),
     ...(rateUnknown && !revolving ? { rateUnknown: true } : {}),
+    ...(rest.loanType && !revolving ? { loanType: rest.loanType } : {}),
+    ...(rest.rateHistory?.length && !revolving ? { rateHistory: sanitizeRateHistory(rest.rateHistory) } : {}),
   };
   blob.debts = [...debts, debt];
   return [diff(`debts[${id}]`, null, debt)];
@@ -1775,11 +1844,11 @@ export type LoanNumberKey = (typeof LOAN_NUMBER_KEYS)[number];
 
 export function updateLoan(
   blob: ExportPayload,
-  fields: Partial<Record<LoanNumberKey, number>> & { gyldigTil?: string },
+  fields: Partial<Record<LoanNumberKey, number>> & { gyldigTil?: string; loanType?: LoanType },
 ): FieldChange[] {
   const after = { ...blob.loan };
   const changes: FieldChange[] = [];
-  for (const key of [...LOAN_NUMBER_KEYS, 'gyldigTil'] as const) {
+  for (const key of [...LOAN_NUMBER_KEYS, 'gyldigTil', 'loanType'] as const) {
     const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`loan.${key}`, blob.loan[key], v));
@@ -1802,6 +1871,13 @@ export interface CurrentMortgageFields {
   accountLabel?: string;
   /** The month the balance is as of ('YYYY-MM'). */
   balanceAsOf?: string;
+  loanType?: LoanType;
+  /** With `rente`: the month it applies from; the rate before it becomes a past rate. */
+  renteFrom?: string;
+  /** The whole list of past rates; replaces the stored one. */
+  rateHistory?: PastRate[];
+  /** Deductible interest this year on the loan before a completed move or a refinancing; null clears it. */
+  priorLoanInterest?: number | null;
 }
 
 /**
@@ -1809,7 +1885,8 @@ export interface CurrentMortgageFields {
  * years + months and stamps the month it was entered, so it counts down; the
  * balance is written to assets.houseDebt and stamps its month, as the app's
  * updateAsset does. A balanceAsOf in the same call is applied after that stamp,
- * as when the page's two rows are edited one after the other.
+ * as when the page's two rows are edited one after the other. `renteFrom` keeps
+ * the old rate for the months before it, as the page's rate editor does.
  */
 export function updateCurrentMortgage(
   blob: ExportPayload,
@@ -1826,21 +1903,39 @@ export function updateCurrentMortgage(
   }
   // A rate written after a notified rate took effect replaces it: consume the
   // notice so it can't override the new rate when read (notifiedRate.ts).
-  const before = args.rente !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
+  checkRateArgs({ rate: args.rente, from: args.renteFrom, history: args.rateHistory }, 'rente', 'renteFrom', monthKey);
+  const before = args.rente !== undefined || args.rateHistory !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
   const after = { ...before };
   const changes: FieldChange[] = [];
   if (before !== blob.homeowner) {
     changes.push(diff('homeowner.notifiedRate', blob.homeowner.notifiedRate, undefined));
     changes.push(diff('homeowner.notifiedRateFrom', blob.homeowner.notifiedRateFrom, undefined));
+    if (args.rente === undefined) changes.push(diff('homeowner.rente', blob.homeowner.rente, before.rente));
   }
   if (args.startDate !== undefined && !isValidYearMonth(args.startDate)) throw new Error("startDate must be 'YYYY-MM'");
   if (args.balanceAsOf !== undefined && !isValidYearMonth(args.balanceAsOf)) throw new Error("balanceAsOf must be 'YYYY-MM'");
+  const rateHistory = args.renteFrom !== undefined
+    ? withRateChange(before, args.rente!, args.renteFrom).rateHistory ?? []
+    : args.rateHistory !== undefined ? sanitizeRateHistory(args.rateHistory) : before.rateHistory;
+  if (JSON.stringify(rateHistory ?? []) !== JSON.stringify(blob.homeowner.rateHistory ?? []) || args.rateHistory !== undefined) {
+    changes.push(diff('homeowner.rateHistory', blob.homeowner.rateHistory ?? [], rateHistory ?? []));
+    after.rateHistory = rateHistory;
+  }
   const fields = { ...args, ...(args.accountLabel !== undefined ? { accountLabel: args.accountLabel.trim() } : {}) };
-  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel'] as const) {
+  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel', 'loanType'] as const) {
     const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`homeowner.${key}`, before[key], v));
     (after[key] as unknown) = v;
+  }
+  if (args.priorLoanInterest !== undefined) {
+    const year = monthKey.slice(0, 4);
+    if (args.priorLoanInterest !== null && !loanYear(after, blob.residences, monthKey).asksPrior) {
+      throw new Error('priorLoanInterest is for the year the loan is new (a completed move or a refinancing): give startDate this year with it');
+    }
+    const next = args.priorLoanInterest === null ? undefined : { year: Number(year), amount: args.priorLoanInterest };
+    changes.push(diff('homeowner.priorLoanInterest', before.priorLoanInterest ?? null, next ?? null));
+    after.priorLoanInterest = next;
   }
   if (termYears !== undefined) {
     const years = yearsFromParts(termYears, termMonths!);
@@ -1858,6 +1953,12 @@ export function updateCurrentMortgage(
   if (balance !== undefined) {
     changes.push(diff('assets.houseDebt', blob.assets.houseDebt, balance));
     blob.assets = { ...blob.assets, houseDebt: balance };
+  }
+  // An expense that followed the serial loan stops when it becomes an annuity.
+  if (args.loanType !== undefined) {
+    changes.push(...setFollowers(blob, followersAfterLoanChange(blob.fixedExpenses ?? [],
+      currentMortgage(blob.housingMode, blob.assets, blob.homeowner, blob.transition, monthKey), blob.debts ?? [],
+      { share: ownershipShares(blob.assets, monthKey).debt, fee: after.termingebyr })));
   }
   return changes;
 }

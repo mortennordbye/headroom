@@ -584,7 +584,7 @@ const BudgetPage: React.FC = () => {
               </div>
               {expense.destinationKind && destinationLabelFor(expense) && (
                 <div className="mt-1 pl-[15px] flex items-center gap-1 text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                  <span aria-hidden>→</span> {destinationLabelFor(expense)}
+                  <span aria-hidden>→</span> {destinationLabelFor(expense)}{expense.followsLoan && ` · ${t.budgetPage.followsLoan}`}
                 </div>
               )}
               {showEnvelope && <EnvelopeBar envelope={envelope} formatCurrency={formatCurrency} labels={{ left: t.envelopeLeft, over: t.envelopeOver, carried: t.envelopeCarried }} />}

@@ -87,6 +87,15 @@ const isAmount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isBilledHours = (v) => Array.isArray(v) && v.every((r) => isPlainObject(r)
   && typeof r.id === 'string' && typeof r.jobId === 'string' && isMonthKey(r.periodMonth)
   && isAmount(r.hours) && isAmount(r.rate));
+// Optional loan type, on the mortgage, the planned loan and a debt.
+const isLoanType = (v) => v === undefined || v === 'annuity' || v === 'serial';
+// The earlier rates of the mortgage or a debt: { ratePct >= 0, until: 'YYYY-MM' }.
+const isRateHistory = (v) => Array.isArray(v) && v.length <= 600 && v.every((r) => isPlainObject(r)
+  && typeof r.ratePct === 'number' && Number.isFinite(r.ratePct) && r.ratePct >= 0 && isMonthKey(r.until));
+
+// Optional on the mortgage: the interest on the loan before a move, with its year.
+const isPriorLoanInterest = (v) => isPlainObject(v) && Number.isInteger(v.year)
+  && typeof v.amount === 'number' && Number.isFinite(v.amount) && v.amount >= 0;
 
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
@@ -118,6 +127,13 @@ function isValidFinancePayload(body) {
     (!Array.isArray(body.assets.coOwners) || body.assets.coOwners.every(isSpouseMark)) &&
     (!isPlainObject(body.pension) || body.pension.foreignPensions === undefined || isForeignPensions(body.pension.foreignPensions)) &&
     (body.profile === undefined || body.profile === null || isProfile(body.profile)) &&
+    // Optional; older blobs don't carry them.
+    isLoanType(body.homeowner?.loanType) && isLoanType(body.loan?.loanType) &&
+    (body.homeowner?.rateHistory === undefined || isRateHistory(body.homeowner.rateHistory)) &&
+    (body.homeowner?.priorLoanInterest === undefined || isPriorLoanInterest(body.homeowner.priorLoanInterest)) &&
+    (!Array.isArray(body.debts) || body.debts.every((d) => isLoanType(d?.loanType)
+      && (d?.rateHistory === undefined || isRateHistory(d.rateHistory)))) &&
+    (!Array.isArray(body.secondHomeScenarios) || body.secondHomeScenarios.every((s) => isLoanType(s?.loanType))) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined
@@ -131,6 +147,9 @@ function isValidFinancePayload(body) {
     // Optional per expense: envelope rollover switch.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.rollover === undefined
       || typeof e.rollover === 'boolean') &&
+    // Optional per expense: the amount follows a serial loan.
+    body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.followsLoan === undefined
+      || typeof e.followsLoan === 'boolean') &&
     Array.isArray(body.dailyTransactions) && body.dailyTransactions.every(isTransaction) &&
     (body.skatteetaten === undefined || isSkatteetaten(body.skatteetaten)) &&
     // Optional; older blobs don't carry it.

@@ -1,9 +1,16 @@
-import type { Assets, CoOwner, HomeownerData, LoanData, Residence, TransitionData } from '../context/FinanceContext';
+import type { Assets, CoOwner, Debt, FixedExpense, HomeownerData, LoanData, Residence, TransitionData } from '../context/FinanceContext';
+import { followersAfterLoanChange } from './automation';
 import { calcNetSaleProceeds, calcTransitionNewLoan } from './calculations';
-import { currentMonthKey } from './date';
+import { addMonthsKey, currentMonthKey } from './date';
 import { normalizeMonthOrDay } from './dateInput';
+import { currentMortgage, type MortgageSnapshots } from './existingMortgage';
+import { loanYear } from './loanYear';
+import { rateAt } from './rateHistory';
+import type { Region } from './norwegianTax';
 import { activeCoOwners, mySaleProceeds, nextHomeCoOwners, ownershipShares } from './ownership';
 import { currentResidence, isOpenResidence, sortResidences } from './property';
+import type { Profile } from './profile';
+import { interestDeductionShare } from './spouse';
 
 // Completing a move ("Kjøpe & selge"): the sold home gets its end date and sale
 // price in the residence history, the new home becomes the current one, and the
@@ -18,6 +25,10 @@ export interface MoveState {
   homeowner?: HomeownerData;
   transition: TransitionData;
   loan: LoanData;
+  /** `balanceSnapshots`, `profile` and `region`: for the interest on the old loan. */
+  snapshots?: MortgageSnapshots;
+  profile?: Profile;
+  region?: Region;
 }
 
 export interface MoveInput {
@@ -35,10 +46,13 @@ export interface MoveInput {
   purchasePrice: number;
   /** The whole new mortgage. */
   loanAmount: number;
+  /** What the user can deduct of this year's interest on the loans before the
+   *  new one, kr. Left out = worked out (`oldLoanInterest`). */
+  priorLoanInterest?: number;
 }
 
 export type MoveError =
-  | 'noHome' | 'whichHome' | 'closedSale' | 'address' | 'sameHome' | 'date' | 'future' | 'dateOrder' | 'salePrice' | 'purchasePrice' | 'loan' | 'notCurrent' | 'coOwners';
+  | 'noHome' | 'whichHome' | 'closedSale' | 'address' | 'sameHome' | 'date' | 'future' | 'dateOrder' | 'salePrice' | 'purchasePrice' | 'loan' | 'priorInterest' | 'notCurrent' | 'coOwners';
 
 /** What a move writes; everything else stays as it is. */
 export interface MovePlan {
@@ -98,6 +112,44 @@ export function suggestedNewLoan(s: MoveState, month: string = currentMonthKey()
 }
 
 /**
+ * What the user can deduct on the old loan in the year of the move: its interest
+ * from January to the month it was sold (`end`), with its past rates and
+ * recorded balances, at the user's share of it then. An earlier move in the same
+ * year is added. Undefined when it is not known: the balance was already set to
+ * 0 with no month recorded before it, or the loan is new this year and the
+ * interest before it was never given.
+ */
+export function oldLoanInterest(s: MoveState, end: string, month: string): number | undefined {
+  const year = month.slice(0, 4);
+  const old = currentMortgage('transitioning', s.assets, s.homeowner, s.transition, month, s.snapshots, end);
+  if (loanYear(s.homeowner, s.residences, month).priorMissing) return undefined;
+  const earlier = old.priorLoanInterest ?? 0;
+  if (end < year || (old.fullBalance === 0 && !Object.entries(s.snapshots ?? {}).some(([m, snap]) => (
+    m >= addMonthsKey(`${year}-01`, -1) && finiteOr0(snap?.assets?.houseDebt) > 0)))) return earlier;
+  if (old.yearInterest === undefined) return undefined;
+  return Math.round(old.yearInterest * interestDeductionShare(s.profile, s.region ?? 'no', s.assets, end) + earlier);
+}
+
+/**
+ * The figure to suggest for the interest on the loan before this one, when the
+ * user sets the start month `startDate` of a loan they had already (they
+ * refinanced it in the same home): the interest until then, from the terms in
+ * `s`, as they were before the change, and the rates it was worked out at (the user
+ * can have typed the new one already). Undefined when there is nothing to
+ * suggest: not this year, a figure is stored, or the loan was new this year.
+ */
+export function refinancedLoanInterest(s: MoveState, startDate: string, month: string): { amount: number; ratesPct: number[] } | undefined {
+  if (startDate.slice(0, 4) !== month.slice(0, 4) || startDate > month || loanYear(s.homeowner, s.residences, month).asksPrior) return undefined;
+  if (!loanYear({ ...s.homeowner, startDate }, s.residences, month).priorMissing) return undefined;
+  const end = startDate.slice(0, 7);
+  const amount = oldLoanInterest(s, end, month);
+  if (!amount) return undefined;
+  const { ratePct, rateHistory } = currentMortgage('homeowner', s.assets, s.homeowner, s.transition, month);
+  const months = Array.from({ length: Number(end.slice(5)) }, (_, i) => addMonthsKey(end, -i)).reverse();
+  return { amount, ratesPct: [...new Set(months.map(m => rateAt(rateHistory, ratePct, m)))] };
+}
+
+/**
  * Plan a completed move in `month` (today's month: the balances written are
  * today's). Nothing is guessed: a move that would rewrite the wrong home, make
  * a second entry for the new one or leave another home as the current one is
@@ -135,6 +187,7 @@ export function planMove(
   // The price becomes the home's value, so 0 would wipe it from net worth.
   if (!isAmount(input.purchasePrice) || input.purchasePrice === 0) return fail('purchasePrice');
   if (!isAmount(input.loanAmount)) return fail('loan');
+  if (input.priorLoanInterest !== undefined && !isAmount(input.priorLoanInterest)) return fail('priorInterest');
 
   const soldAfter: Residence = { ...sold, moveOutDate: closed ? sold.moveOutDate : moveOutDate, salePrice: input.salePrice ?? sold.salePrice ?? null };
   const known = residences.find(r => r !== sold && isOpenResidence(r) && sameAddress(r.address, address));
@@ -150,8 +203,10 @@ export function planMove(
   const marked = (list: CoOwner[] | undefined) => activeCoOwners(list, month).some(c => c.spouse);
   const spouseMarkLost = marked(s.assets.coOwners) && activeCoOwners(coOwners, month).length > 0 && !marked(coOwners);
 
-  // The old loan's account name and notified rate go with it.
-  const { accountLabel: _label, notifiedRate: _rate, notifiedRateFrom: _from, ...kept } = s.homeowner ?? ({} as HomeownerData);
+  const priorInterest = input.priorLoanInterest ?? oldLoanInterest(s, soldAfter.moveOutDate!.slice(0, 7), month);
+
+  // The old loan's account name, type, past rates and notified rate go with it.
+  const { accountLabel: _label, notifiedRate: _rate, notifiedRateFrom: _from, rateHistory: _past, loanType: _type, priorLoanInterest: _prior, ...kept } = s.homeowner ?? ({} as HomeownerData);
   return {
     ok: true,
     sold: soldAfter,
@@ -169,12 +224,22 @@ export function planMove(
       rente: finiteOr0(s.loan.rente),
       nedbetalingstid: finiteOr0(s.loan.nedbetalingstid),
       termingebyr: finiteOr0(s.loan.termingebyr),
+      ...(s.loan.loanType === 'serial' ? { loanType: s.loan.loanType } : {}),
       nedbetalingstidAsOf: month,
       currentMortgageBalanceAsOf: month,
       startDate: moveInDate.slice(0, 7),
       loanSince: month,
+      ...(priorInterest !== undefined ? { priorLoanInterest: { year: Number(month.slice(0, 4)), amount: priorInterest } } : {}),
     },
   };
+}
+
+/** The fixed expenses after the move: one that followed the old loan follows a serial new
+ *  one, or stops at the new monthly payment (followersAfterLoanChange). */
+export function movedFollowers(expenses: FixedExpense[], plan: MovePlan, debts: readonly Debt[], month: string): FixedExpense[] {
+  const assets = { houseDebt: plan.houseDebt, coOwners: plan.coOwners };
+  return followersAfterLoanChange(expenses, currentMortgage('homeowner', assets, plan.homeowner, undefined, month), debts,
+    { share: ownershipShares(assets, month).debt, fee: plan.homeowner.termingebyr, replaced: true });
 }
 
 /**

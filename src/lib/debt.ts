@@ -3,6 +3,7 @@
 // they can be unit-tested and reused by the UI without React.
 
 import type { Debt, DebtType, BalanceSnapshot, FixedExpense } from '../context/FinanceContext';
+import type { LoanType } from './calculations';
 import { planPaydownRow, type SavingsAllocation } from './savingsAllocation';
 
 const MAX_MONTHS = 600; // 50 years — anything beyond this counts as "never pays off"
@@ -43,6 +44,40 @@ function defermentMonths(debt: Debt, nowMonthKey?: string): number {
 /** True while a student loan's payment is deferred (see `defermentMonths`). */
 export function paymentDeferred(debt: Debt, nowMonthKey: string): boolean {
   return defermentMonths(debt, nowMonthKey) > 0;
+}
+
+/**
+ * What a serial debt pays off each month: its payment (`minPayment`) less a
+ * month's interest at today's rate, or the whole payment in a period paid
+ * without interest. `month` is the month the payment was last worked out in.
+ * Undefined for an annuity, or when the payment does not cover the interest.
+ */
+export function serialPrincipal(
+  d: Pick<Debt, 'balance' | 'rate' | 'minPayment' | 'loanType' | 'revolving' | 'interestFreeUntil' | 'type'>, month?: string,
+): number | undefined {
+  if (d.loanType !== 'serial' || d.revolving) return undefined;
+  const principal = finite(d.minPayment) - serialInterest(d, month);
+  return principal > 0 ? principal : undefined;
+}
+
+/** A month's interest in a serial debt's payment. */
+function serialInterest(d: Pick<Debt, 'balance' | 'rate' | 'revolving' | 'interestFreeUntil' | 'type'>, month?: string): number {
+  const debt = d as Debt;
+  const free = interestFreeMonths(debt, month) > 0 && defermentMonths(debt, month) === 0;
+  return free ? 0 : Math.max(0, finite(d.balance)) * finite(d.rate) / 1200;
+}
+
+/** A serial debt's payment (`minPayment`) for `principal` a month on its balance now. */
+export function serialPayment(d: Pick<Debt, 'balance' | 'rate' | 'revolving' | 'interestFreeUntil' | 'type'>, principal: number, month?: string): number {
+  return Math.round((principal + serialInterest(d, month)) * 100) / 100;
+}
+
+/** A serial debt after an edit of its balance or rate alone: the principal stays, so the
+ *  payment follows. A payment the edit changed, or an annuity, is left as it is. */
+export function keepSerialPrincipal(prev: Debt, next: Debt, month: string): Debt {
+  if (next.loanType !== 'serial' || next.minPayment !== prev.minPayment || (next.balance === prev.balance && next.rate === prev.rate)) return next;
+  const principal = serialPrincipal(prev, month);
+  return principal === undefined ? next : { ...next, minPayment: serialPayment(next, principal, month) };
 }
 
 export type DebtRateStatus = 'known' | 'unknown' | 'interestFree';
@@ -88,8 +123,12 @@ export interface AmortizationResult {
   schedule: number[];     // remaining balance after each month (for charting)
 }
 
-/** Amortize one debt at a fixed monthly payment. */
-export function amortize(balance: number, annualRatePct: number, monthlyPayment: number): AmortizationResult {
+/**
+ * Amortize one debt at a fixed monthly payment. On a serial loan (`loanType`)
+ * `monthlyPayment` is the first one: its principal part is paid every month and
+ * the interest comes on top, so the payment falls.
+ */
+export function amortize(balance: number, annualRatePct: number, monthlyPayment: number, loanType?: LoanType): AmortizationResult {
   if (balance <= EPS) return { months: 0, totalInterest: 0, feasible: true, schedule: [0] };
   const r = annualRatePct / 1200;
   let bal = balance;
@@ -100,12 +139,13 @@ export function amortize(balance: number, annualRatePct: number, monthlyPayment:
   if (r > 0 && monthlyPayment <= bal * r) {
     return { months: Infinity, totalInterest: Infinity, feasible: false, schedule: [] };
   }
+  const serialPrincipal = loanType === 'serial' ? monthlyPayment - balance * r : undefined;
   let months = 0;
   while (bal > EPS && months < MAX_MONTHS) {
     const interest = bal * r;
     bal += interest;
     totalInterest += interest;
-    bal -= Math.min(monthlyPayment, bal);
+    bal -= Math.min(serialPrincipal === undefined ? monthlyPayment : serialPrincipal + interest, bal);
     months += 1;
     schedule.push(Math.max(0, bal));
   }
@@ -117,7 +157,7 @@ export function amortize(balance: number, annualRatePct: number, monthlyPayment:
 }
 
 export interface ExtraPaymentSavings {
-  baseMonths: number;      // months to pay off at the scheduled annuity payment
+  baseMonths: number;      // months to pay off at the scheduled payment
   extraMonths: number;     // months to pay off with the extra added each month
   monthsSaved: number;     // baseMonths − extraMonths (0 when infeasible)
   baseInterest: number;
@@ -128,9 +168,9 @@ export interface ExtraPaymentSavings {
 
 /**
  * What one fixed extra monthly payment does to a mortgage: months and interest
- * saved versus paying only the scheduled annuity. Both legs run through
+ * saved versus paying only the scheduled payment. Both legs run through
  * `amortize`, so the comparison is internally consistent. `basePayment` is the
- * scheduled annuity (from `calcMonthlyPayment`, passed in to avoid a cross-module
+ * scheduled payment (from `calcLoanPayment`, passed in to avoid a cross-module
  * import); `extraMonthly` is clamped at 0 since a negative "extra" is meaningless.
  */
 export function extraPaymentSavings(
@@ -138,10 +178,11 @@ export function extraPaymentSavings(
   annualRatePct: number,
   basePayment: number,
   extraMonthly: number,
+  loanType?: LoanType,
 ): ExtraPaymentSavings {
   const extra = Math.max(0, extraMonthly);
-  const base = amortize(balance, annualRatePct, basePayment);
-  const withExtra = amortize(balance, annualRatePct, basePayment + extra);
+  const base = amortize(balance, annualRatePct, basePayment, loanType);
+  const withExtra = amortize(balance, annualRatePct, basePayment + extra, loanType);
   const feasible = base.feasible && withExtra.feasible;
   return {
     baseMonths: base.months,
@@ -202,6 +243,11 @@ function simulatePayoff(
   // What goes into a debt while it is deferred: only the voluntary payments
   // (`withLinkedPayments`), never the minimum, which waits for the deferment to end.
   const deferredP = active.map(d => Math.max(0, finite((d as PaidDebt).paidWhileDeferred)));
+  // A serial loan's fixed principal: the first payment less its interest (none
+  // while the debt is paid as normal through an interest-free period). The
+  // interest comes on top each month. A payment that does not cover the interest
+  // has no principal part, so it runs as a fixed payment like any other.
+  const serialP = active.map(d => serialPrincipal(d, nowMonthKey));
   const interest = active.map(() => 0);
   const payoffMonth = active.map(() => 0);
   // Months each debt's payment is still deferred (Lånekassen studielån):
@@ -233,9 +279,12 @@ function simulatePayoff(
     // deferment has ended, its voluntary payment while deferred (a deferred
     // student loan's minimum joins the budget only once repayment starts).
     // `paidWhileDeferredAt`, when given, says the voluntary payment month by month.
+    const opening = [...bal];
     const voluntary = (i: number) =>
       (paidWhileDeferredAt ? Math.max(0, finite(paidWhileDeferredAt(active[i].id, month))) : deferredP[i]);
-    const due = (i: number) => (month >= defer[i] && !clearedDeferred[i] ? minP[i] : voluntary(i));
+    const payment = (i: number) => (serialP[i] === undefined ? minP[i]
+      : serialP[i] + (opening[i] > EPS && month >= free[i] ? opening[i] * rate[i] : 0));
+    const due = (i: number) => (month >= defer[i] && !clearedDeferred[i] ? payment(i) : voluntary(i));
     let budget = extra;
     // The part of it a still-deferred loan with a balance takes for itself: it
     // pays none of the other debts' interest.
@@ -329,6 +378,9 @@ export interface PaidDebt extends Debt {
  * instalment rather than standing in for it. That is what lets the budget count
  * its whole amount as saving: the instalment already covers the interest.
  *
+ * An expense that follows a serial debt (`followsLoan`) pays exactly the debt's
+ * own payment, so it doesn't stand in for it.
+ *
  * On a loan with `interestFreeUntil`, both also set `paidWhileDeferred`: the
  * payment the projections put in while the loan is deferred.
  */
@@ -342,6 +394,7 @@ export function withLinkedPayments(
   const extra = new Map<string, number>();
   for (const e of fixedExpenses) {
     if (e.destinationKind !== 'debt' || !e.debtId || e.automationPaused) continue;
+    if (e.followsLoan && debts.some(d => d.id === e.debtId && d.loanType === 'serial' && !d.revolving)) continue;
     const amount = finite(e.amount);
     if (!(amount > 0)) continue;
     const into = planPaydownRow(e, byId, debts) ? extra : linked;
@@ -480,7 +533,12 @@ export function debtPaydownVsPlan(
 
   const anchorIdx = monthIndex(anchorMonth);
   // Deferment is measured from the plan's anchor month, not "now".
-  const anchorDebts = snapshots[anchorMonth].debts ?? [];
+  // The loan type as last recorded: the months before it was entered are the same loan.
+  const latestDebts = snapshots[months[months.length - 1]].debts ?? [];
+  const anchorDebts = (snapshots[anchorMonth].debts ?? []).map(d => {
+    const loanType = latestDebts.find(x => x.id === d.id)?.loanType;
+    return loanType && loanType !== d.loanType ? { ...d, loanType } : d;
+  });
   // A loan still deferred is paid what its linked expenses put in, month by
   // month as the snapshots recorded them: the move into a month comes from the
   // expenses in force at the latest snapshot before it (an expense linked in a

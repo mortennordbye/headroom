@@ -364,3 +364,26 @@ describe('sanitizePayload: next-home ownership share', () => {
     expect('nextHomeOwnershipPct' in run('abc')).toBe(false);
   });
 });
+
+describe('switches and past rates that the server or the maths cannot use', () => {
+  it('drops a followsLoan or rollover that is not true or false', () => {
+    const fixedExpenses = [
+      { id: 'a', amount: 1, followsLoan: 'yes', rollover: 1 }, { id: 'b', amount: 1, followsLoan: true, rollover: false }, { id: 'c', amount: 1 }, null,
+    ];
+    const s = sanitizePayload({ fixedExpenses, balanceSnapshots: { '2026-01': { fixedExpenses } } }, {});
+    const want = [{ id: 'a', amount: 1 }, fixedExpenses[1], fixedExpenses[2], null];
+    expect(s.fixedExpenses).toStrictEqual(want);
+    expect((s.balanceSnapshots as Record<string, unknown>)['2026-01']).toStrictEqual({ fixedExpenses: want });
+  });
+
+  it('drops a past rate that ends this month or later, in a recorded month by that month', () => {
+    const rateHistory = [{ ratePct: 3, until: '2024-01' }, { ratePct: 4, until: '2099-01' }];
+    const s = sanitizePayload({
+      homeowner: { rateHistory }, debts: [{ id: 'd', balance: 1, rate: 1, minPayment: 1, rateHistory: [rateHistory[1]] }],
+      balanceSnapshots: { '2023-05': { homeowner: { rateHistory } } },
+    }, {});
+    expect(s.homeowner).toEqual({ rateHistory: [rateHistory[0]] });
+    expect(s.debts).toEqual([{ id: 'd', balance: 1, rate: 1, minPayment: 1 }]);
+    expect((s.balanceSnapshots as Record<string, unknown>)['2023-05']).toEqual({ homeowner: {} });
+  });
+});

@@ -5,9 +5,9 @@
 import { foreignWealthByYear, type ForeignPensionPerson } from './foreignPension';
 import type { Debt } from '../context/FinanceContext';
 import { calcTaxByRegion, calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
-import { calcAmortizationSchedule, calcMortgageBalanceByYear } from './calculations';
+import { calcAmortizationSchedule, calcMortgageBalanceByYear, type LoanType } from './calculations';
 import { calcDebtBalanceByYear } from './debt';
-import type { CurrentMortgage } from './existingMortgage';
+import { annualMortgageInterest, type CurrentMortgage } from './existingMortgage';
 import type { InterestSplit } from './spouse';
 import { savingsSharesRatio, type SavingsSplit } from './savingsRate';
 import { feriepengerSurplus, holidayPayYear, type JobExtraPay, type JobGross } from './feriepenger';
@@ -84,16 +84,31 @@ export interface ForecastMortgage {
    *  the part (%) of both's interest the user deducts. Absent = the user deducts
    *  the interest on `balance`. */
   deduction?: { spouseBalance: number; pct: number };
+  /** 'serial' for a serial loan; absent = annuity. */
+  loanType?: LoanType;
+  /** This calendar year's interest per krone of the balance
+   *  (`CurrentMortgage.yearInterest`): year 0's deduction, as in the budget. */
+  yearInterestPerKr?: number;
+  /** Month of the balance, set with `yearInterestPerKr`: the later years are
+   *  then calendar years too. */
+  balanceAsOf?: string;
+  /** Year 0's deduction on a loan that is gone: the one before a move this year
+   *  (`CurrentMortgage.priorLoanInterest`), or one paid off this year. */
+  priorLoanInterest?: number;
 }
 
 /** The forecast's mortgage input from the shared resolver (Forecast page and
  *  MCP), with the plan's paydown (`mortgagePlanPaydown`) as extra principal and
  *  the spouses' interest split (`interestSplitOf`). */
 export function forecastMortgage(m: CurrentMortgage, extraMonthly = 0, split?: InterestSplit | null): ForecastMortgage {
+  const gone = m.fullBalance > 0 ? m.priorLoanInterest ?? 0 : annualMortgageInterest(m, split);
   return {
     balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12, amortises: m.amortises,
     ...(m.amortises && extraMonthly > 0 ? { extraMonthly } : {}),
     ...(m.amortises && split ? { deduction: { spouseBalance: m.fullBalance * split.spouseDebtShare, pct: split.pct } } : {}),
+    ...(m.loanType ? { loanType: m.loanType } : {}),
+    ...(m.yearInterest !== undefined && m.fullBalance > 0 ? { yearInterestPerKr: m.yearInterest / m.fullBalance, balanceAsOf: m.balanceAsOf ?? undefined } : {}),
+    ...(gone ? { priorLoanInterest: gone } : {}),
   };
 }
 
@@ -204,12 +219,19 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
   // The interest actually paid each year on the amortising schedule, the plan's
   // paydown included, so it falls as the extra principal lowers the balance: the
   // rentefradrag base. Year 0 is today's tax, so it keeps the app's
-  // `annualMortgageInterest` (the plain annuity's first year), as the budget does.
+  // `annualMortgageInterest` (without the plan's paydown), as the budget does.
   const extraMonthly = m.amortises ? m.extraMonthly ?? 0 : 0;
-  const interestOn = (balance: number, extra: number) => (
-    m.amortises && balance > 0 && m.ratePct > 0 && m.termYears > 0
-      ? calcAmortizationSchedule(balance, m.ratePct, m.termYears, extra).map(y => y.interestPaid)
-      : []);
+  // With a balance date the years are calendar years: the first row is what is
+  // left of the balance's year, and years before `startYear` are dropped.
+  const [asOfYear, asOfMonth] = m.balanceAsOf ? m.balanceAsOf.split('-').map(Number) : [startYear, 0];
+  const interestOn = (balance: number, extra: number) => {
+    const years = m.amortises && balance > 0 && m.ratePct > 0 && m.termYears > 0
+      ? calcAmortizationSchedule(balance, m.ratePct, m.termYears, extra, m.loanType, 12 - asOfMonth)
+        .slice(Math.max(0, startYear - asOfYear)).map(y => y.interestPaid)
+      : [];
+    if (m.yearInterestPerKr !== undefined) years[0] = m.yearInterestPerKr * balance;
+    return years;
+  };
   let interestByYear = interestOn(m.balance, extraMonthly);
   if (interestByYear.length > 0 && extraMonthly > 0) interestByYear[0] = interestOn(m.balance, 0)[0] ?? 0;
   if (m.deduction) {
@@ -220,9 +242,10 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     interestByYear = Array.from({ length: Math.max(own.length, spouse.length) },
       (_, y) => ((own[y] ?? 0) + (spouse[y] ?? 0)) * (pct / 100));
   }
+  if (m.priorLoanInterest) interestByYear[0] = (interestByYear[0] ?? 0) + m.priorLoanInterest;
   const financialBase = Math.max(0, startShares + startOtherAssets);
   const sharesRatio = financialBase > 0 ? Math.max(0, startShares) / financialBase : 0;
-  const homeDebtByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.amortises ? m.termYears : 0, s.years, extraMonthly);
+  const homeDebtByYear = calcMortgageBalanceByYear(m.balance, m.ratePct, m.amortises ? m.termYears : 0, s.years, extraMonthly, m.loanType);
   const otherDebtByYear = calcDebtBalanceByYear(debts, s.years, monthKey);
   const foreignWealth = foreignWealthByYear(inputs.foreignPension, startYear, s.years);
   const out: ForecastRow[] = [];
