@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.62.2](https://github.com/mortennordbye/headroom/compare/v3.62.1...v3.62.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* convert bank rows in another currency and keep equal pending payments ([#693](https://github.com/mortennordbye/headroom/issues/693)) ([17513c5](https://github.com/mortennordbye/headroom/commit/17513c572d5960c07f2c84c9588c629fe0c4cdde))
+
 ## [3.62.1](https://github.com/mortennordbye/headroom/compare/v3.62.0...v3.62.1) (2026-12-31)
 
 
