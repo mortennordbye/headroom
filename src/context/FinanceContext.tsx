@@ -1631,11 +1631,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // Exposed setter that records soft-deletes: when a bank-imported (eb-) row is
   // removed, remember its id in `deletedBankIds` so the server won't re-add it on
   // the next sync/reconcile, and forget it again when the row comes back (undo).
-  // Edits (row still present) are unaffected.
-  const setDailyTransactionsTracked = useCallback((val: DailyTransaction[]) => {
+  // Edits (row still present) are unaffected. With `bySync` a bank sync removed the
+  // rows, not the user: a pending one is then not recorded, because the payment can
+  // still book under the same id. A booked one is the twin of another row, and stays
+  // away also when the user later changes or deletes that row.
+  const setDailyTransactionsTracked = useCallback((val: DailyTransaction[], bySync = false) => {
     const nextIds = new Set(val.map((t) => t.id));
     const removedEb = dailyTransactions
-      .filter((t) => typeof t.id === 'string' && t.id.startsWith('eb-') && !nextIds.has(t.id));
+      .filter((t) => typeof t.id === 'string' && t.id.startsWith('eb-') && !nextIds.has(t.id) && !(bySync && t.pending));
     if (removedEb.length) {
       setDeletedBankIds((ids) => Array.from(new Set([...ids, ...removedEb.map((t) => t.id)])));
       setDeletedBankTombstones((prev) => addDeletedBankTombstones(prev, removedEb));
@@ -3568,7 +3571,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         .filter((t) => !(t.pending && !synced.has(t.id) && known.get(t.id) === stableStringify(t)))
         .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
-      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))));
+      setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))), true);
       applied = true;
     })();
     syncWait.current = apply;

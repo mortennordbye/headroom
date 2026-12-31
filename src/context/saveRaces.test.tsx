@@ -12,6 +12,7 @@ import { reloadApp, setServerReplacing } from '../lib/appReload';
 import { currentMonthKey } from '../lib/date';
 import { netWorthSnapshotValue } from '../lib/automationPlan';
 import { fullFixture } from '../../mcp/fixture';
+import { mapEBTransactions, mergeTransactions, withNokAmounts } from '../../server/bank.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -168,6 +169,115 @@ describe('a pending row the bank sync dropped', () => {
     await settle();
     expect(server.blob.payday).toBe(27);
     expect((server.blob.dailyTransactions as DailyTransaction[]).some((t) => t.id === 'eb-7')).toBe(false);
+  });
+});
+
+// "Sync now" in this tab: the bank's feed through the server's merge, then
+// applied here and saved, as many times as the test asks.
+describe('rows a bank sync drops', () => {
+  const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 864e5).toISOString().slice(0, 10);
+  const ACCOUNT = 'abab1212:1';
+  const id = (ref: string) => `eb-abab1212-${ref}`;
+  const raw = (ref: string, daysAgo: number, status: 'PDNG' | 'BOOK', amount: string, currency = 'NOK', name = 'Shop') => ({
+    entry_reference: ref, status, booking_date: day(daysAgo), credit_debit_indicator: 'DBIT' as const,
+    transaction_amount: { currency, amount }, creditor: { name },
+  });
+  type Raw = ReturnType<typeof raw>;
+  const rowsOf = (blob: Record<string, unknown>) => blob.dailyTransactions as DailyTransaction[];
+  /** The server's part of a sync; returns what the tab applies. */
+  const serverSync = (feed: Raw[]) => {
+    const prevRev = server.rev;
+    const rows = withNokAmounts(
+      mapEBTransactions(feed, { idPrefix: 'eb-abab1212-', account: ACCOUNT, includePending: true }),
+      new Map(feed.map((t) => [`EUR|${t.booking_date}`, 11])),
+    );
+    const txs = mergeTransactions(
+      rowsOf(server.blob) as never, rows, server.blob.deletedBankIds as string[], server.blob.deletedBankTombstones as never,
+      ['eb-abab1212-'], [ACCOUNT], [], { [ACCOUNT]: { from: day(8), overlapFrom: day(8) } },
+    ) as DailyTransaction[];
+    remoteWrite({ dailyTransactions: txs });
+    return () => act(async () => { await latest!.applyBankSync(txs, server.rev, prevRev); });
+  };
+  let payday = 1;
+  const save = async () => { payday += 1; act(() => latest!.setPayday(payday)); await settle(); expect(server.blob.payday).toBe(payday); };
+  const syncNow = async (feed: Raw[]) => { await serverSync(feed)(); await save(); };
+  const refs = () => rowsOf(server.blob).filter((t) => t.account === ACCOUNT).map((t) => t.id.replace('eb-abab1212-', '')).sort();
+  const deletedIds = () => [
+    ...(server.blob.deletedBankIds as string[]),
+    ...(server.blob.deletedBankTombstones as { id: string }[]).map((t) => t.id),
+  ];
+  beforeEach(async () => { payday = 1; await save(); });
+
+  it('imports a euro payment that books under its own id after the sync dropped its pending row', async () => {
+    await syncNow([raw('hotel', 9, 'PDNG', '100', 'EUR')]);
+    expect(refs()).toEqual(['hotel']);
+    await syncNow([]);
+    expect(refs()).toEqual([]);
+    expect(deletedIds()).not.toContain(id('hotel'));
+    await syncNow([raw('hotel', 0, 'BOOK', '100', 'EUR')]);
+    expect(refs()).toEqual(['hotel']);
+  });
+
+  it('imports the second of two equal tickets when it books after a sync without it', async () => {
+    await syncNow([raw('t1', 1, 'BOOK', '44')]);
+    await syncNow([raw('t1', 1, 'BOOK', '44'), raw('t2', 0, 'PDNG', '44')]);
+    expect(refs()).toEqual(['t1', 't2']);
+    await syncNow([raw('t1', 1, 'BOOK', '44')]);
+    expect(refs()).toEqual(['t1']);
+    expect(deletedIds()).not.toContain(id('t2'));
+    await syncNow([raw('t1', 1, 'BOOK', '44'), raw('t2', 0, 'BOOK', '44')]);
+    expect(refs()).toEqual(['t1', 't2']);
+  });
+
+  it('does not record a pending row that its booked row replaced', async () => {
+    await syncNow([raw('p1', 1, 'PDNG', '44')]);
+    await syncNow([raw('b1', 0, 'BOOK', '44'), raw('p1', 1, 'PDNG', '44')]);
+    expect(refs()).toEqual(['b1']);
+    expect(deletedIds()).not.toContain(id('p1'));
+    await syncNow([raw('b1', 0, 'BOOK', '44'), raw('p1', 1, 'PDNG', '44')]);
+    expect(refs()).toEqual(['b1']);
+  });
+
+  it.each(['PDNG', 'BOOK'] as const)('keeps a row (%s) deleted that the user deletes while the sync runs', async (status) => {
+    const feed = [raw('t1', 1, 'BOOK', '44'), raw('mine', 1, status, '70')];
+    await syncNow(feed);
+    const apply = serverSync(feed);
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions.filter((t) => t.id !== id('mine'))));
+    await apply();
+    await save();
+    expect(refs()).toEqual(['t1']);
+    expect(deletedIds().filter((x) => x === id('mine'))).toHaveLength(2);
+    await syncNow(feed);
+    expect(refs()).toEqual(['t1']);
+  });
+
+  // The bank sends one booked payment under a numeric reference and then under a
+  // tagged one. The numeric row is dropped for good: once the user changes or
+  // deletes the tagged row, nothing else says that the two are one payment.
+  it.each(['edits', 'deletes'])('keeps a dropped twin away when the user %s the other and the bank sends it again', async (how) => {
+    const numeric = raw('12345', 1, 'BOOK', '90', 'NOK', 'Shop');
+    await syncNow([numeric]);
+    await syncNow([raw('enc!!abc', 1, 'BOOK', '90', 'NOK', 'Shop, Main Street')]);
+    expect(refs()).toEqual(['enc!!abc']);
+    await syncNow([numeric]);
+    expect(refs()).toEqual(['enc!!abc']);
+    act(() => latest!.setDailyTransactions(latest!.dailyTransactions.flatMap((t) => {
+      if (t.id !== id('enc!!abc')) return [t];
+      return how === 'edits' ? [{ ...t, amount: 30 }] : [];
+    })));
+    await save();
+    await syncNow([numeric]);
+    expect(refs()).toEqual(how === 'edits' ? ['enc!!abc'] : []);
+  });
+
+  it('keeps a dropped twin with an old bare id away', async () => {
+    const bare = { id: 'eb-ref1', date: day(1), description: 'Shop', amount: 90, kind: 'expense' as const, account: ACCOUNT };
+    act(() => latest!.setDailyTransactions([...latest!.dailyTransactions, bare]));
+    await save();
+    for (let i = 0; i < 2; i += 1) {
+      await syncNow([raw('ref1', 1, 'BOOK', '90')]);
+      expect(refs()).toEqual(['ref1']);
+    }
   });
 });
 
