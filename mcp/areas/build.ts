@@ -200,7 +200,7 @@ function singleHandler(t: SingleWriteTool) {
   return (args: Args): Promise<ToolResult> => {
     const input = singleSchema(t).parse(args);
     if (t.call) return guarded(() => t.call!(input));
-    return run((blob) => t.build!(blob, input));
+    return run((blob) => t.build!(blob, input), (_blob, changes) => t.warn?.(changes));
   };
 }
 

@@ -441,6 +441,20 @@ describe('rows a read returns are taken back by the write', () => {
     const r = await call('edit_pension', { foreignPensions: read.settings.foreignPensions, retirementAge: 68 });
     expect(r.isError, r.text).toBe(false);
     expect(blob.pension!.foreignPensions).toEqual(stored);
+    expect(JSON.parse(r.text)).not.toHaveProperty('warning');
+    // A row left out is deleted, and the result says which.
+    const one = JSON.parse((await call('edit_pension', { foreignPensions: [read.settings.foreignPensions[1]] })).text) as { warning?: string };
+    expect(one.warning).toMatch(/removed: "401\(k\)" \(id fp-1\)/);
+    expect(one.warning).not.toMatch(/State pension/);
+  });
+
+  it('a foreign pension row an import left without a name or country goes back as it is read', async () => {
+    blob = startData();
+    blob.pension!.foreignPensions = [{ id: 'fp-1', name: '', country: '', kind: 'income', amount: 6000, per: 'month', startAge: 67, tax: 'pension' }];
+    const read = JSON.parse((await call('get_pension', {})).text) as { settings: { foreignPensions: Record<string, unknown>[] } };
+    const r = await call('edit_pension', { foreignPensions: read.settings.foreignPensions.map((f) => ({ ...f, amount: 7000 })) });
+    expect(r.isError, r.text).toBe(false);
+    expect(blob.pension!.foreignPensions).toMatchObject([{ id: 'fp-1', name: '–', country: '–', amount: 7000 }]);
   });
 
   it('get_company_model model.owners and model.salaryTarget back into edit_company_model action update_model_settings', async () => {

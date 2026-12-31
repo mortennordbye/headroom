@@ -1233,7 +1233,9 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       if (!p.configured) throw new Error('no pension');
       expect(p.balanceNow).toBe(none.balanceNow + 100_000);
       expect(p.balanceAtRetirement).toBe(none.balanceAtRetirement + 100_000);
-      expect(p.retirementIncomeAnnual).toMatchObject({ foreign: 60_000, gross: none.retirementIncomeAnnual.gross + 60_000, net: none.retirementIncomeAnnual.net + 60_000 });
+      expect(p.retirementIncomeAnnual).toMatchObject({ foreign: 60_000, gross: none.retirementIncomeAnnual.gross + 60_000 });
+      // The tax-free pension still gives trygdeavgift (5.1 %) and a smaller pension tax credit.
+      expect(p.retirementIncomeAnnual.net).toBeLessThan(none.retirementIncomeAnnual.net + 60_000 - 3_059);
       expect(p.foreignPayouts?.map((f) => [f.id, f.status])).toEqual([['a', 'later'], ['i', 'paid']]);
       expect(derive.balanceAgesOf(b, MONTH).map((x) => x.path)).toContain('pension.foreignPensions.a.amount');
     });

@@ -2940,10 +2940,14 @@ describe('balance history mirrors the history manager', () => {
     expect(b.balanceSnapshots?.['2026-06']).toMatchObject({ source: 'manual', assets: { houseValue: 4100000 }, transition: { currentHouseValue: 4100000 } });
   });
 
-  it('with no snapshots at all the month starts from today\'s state', () => {
+  it('with no snapshots at all the month starts from today\'s state, without the companies and the pension from abroad', () => {
     const b = fresh();
     b.balanceSnapshots = {};
+    b.assets.companies = { value: 900000, wealthShares: 0, wealthOther: 0 };
+    b.pension!.foreignPensions = [{ id: 'a', name: 'IRA', country: 'USA', kind: 'account', amount: 100000, startAge: 67, growthRate: 5, payoutYears: 10, tax: 'free' }];
     setHistoryMonth(b, { month: '2026-01' }, NOW);
+    expect(b.balanceSnapshots['2026-01'].assets).not.toHaveProperty('companies');
+    expect(b.balanceSnapshots['2026-01'].pension).not.toHaveProperty('foreignPensions');
     expect(b.balanceSnapshots['2026-01']).toMatchObject({ source: 'manual', v: 2, assets: { portfolio: 500000, houseDebt: 2500000 } });
   });
 

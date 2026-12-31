@@ -159,7 +159,7 @@ import { untouchPaths } from '../src/lib/provenance';
 import { readForeignPensions, type ForeignPension } from '../src/lib/foreignPension';
 import { DEFAULT_CAPACITY_OVERRIDES, type CapacityOverrides } from '../src/lib/capacityOverrides';
 import {
-  nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
+  borrowedSnapshotBase, nearestSnapshot, snapshotBalances, assumptionsToSave, buildManualSnapshot, type SnapshotBalances,
 } from '../src/lib/snapshots';
 import { netWorthFromSnapshot } from '../src/lib/netWorth';
 import { parseTableNumber, sanitizeTaxCard, type TaxCard, type PayPeriod } from '../src/lib/forskuddstrekk';
@@ -2056,11 +2056,11 @@ export function setHistoryMonth(
     growthReturnRate: view.growthReturnRate ?? DEFAULT_GROWTH_RATES.growthReturnRate,
     houseGrowthRate: view.houseGrowthRate ?? DEFAULT_GROWTH_RATES.houseGrowthRate,
   };
-  const base: BalanceSnapshot = snapshots[month] ?? nearestSnapshot(snapshots, month) ?? {
+  const base: BalanceSnapshot = snapshots[month] ?? borrowedSnapshotBase(nearestSnapshot(snapshots, month) ?? {
     assets: view.assets!, loan: view.loan!, pension: view.pension!, homeowner: view.homeowner!, transition: view.transition!,
     housingMode: view.housingMode!, debts: view.debts!, fixedExpenses: view.fixedExpenses!, categoryBudgets: view.categoryBudgets!,
     assumptions: live, v: 2, source: 'manual',
-  };
+  });
   const initial = snapshotBalances(base, live);
   const assumptions = definedOnly(args.assumptions);
   for (const [k, v] of Object.entries(assumptions)) {

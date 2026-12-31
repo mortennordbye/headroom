@@ -1241,7 +1241,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   const otpMonthly = otpContribution(otpFixed, p.otpEmployerPct + p.otpEmployeePct, taxYearNow()) / 12;
   return {
     configured: true as const,
-    settings: p,
+    settings: p.foreignPensions ? { ...p, foreignPensions: foreignRows } : p,
     // When the profile has a birth date, the birth year follows it (edit_settings action set_profile).
     birthYearFromProfile: Boolean(blob.profile?.birthDate),
     hasBirthYear,

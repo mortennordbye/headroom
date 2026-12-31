@@ -324,7 +324,7 @@ Notes on a few of them:
   an auto-post on stamps this month: the first contribution posts next month and
   the months it was off are not caught up. It is refused when the page disables
   the switch (no salary or OTP rate, no IPS contribution). `foreignPensions` replaces the whole list of pension from
-  abroad (accounts and lifelong pensions, amounts in kroner). The birth year is
+  abroad (accounts and lifelong pensions, amounts in kroner); a row left out is deleted and named in `warning`. The birth year is
   refused when the profile has a birth date (use `edit_settings` action `set_profile`); the stored year
   is accepted as a no-op. In one call the rates apply before the OTP base
   rebase. The auto-post switches, the OTP base and the OTP rates (and

@@ -9,7 +9,7 @@ import { getData, getInflation } from '../client';
 import { pensionSummary } from '../derive';
 import { assertPensionPostingsSettled } from '../monthlyWork';
 import { PENSION_NUMBER_RANGES, type PensionNumberKey, updatePension } from '../mutations';
-import { FOREIGN_PENSION_RANGES, MAX_FOREIGN_PENSIONS } from '../../src/lib/foreignPension';
+import { FOREIGN_PENSION_RANGES, MAX_FOREIGN_PENSIONS, readForeignPensions } from '../../src/lib/foreignPension';
 import { jsonResult } from '../util';
 import { singleTool, view, type Area } from './types';
 
@@ -34,7 +34,7 @@ export const pensionArea: Area = {
             + 'settings holds every stored pension field (what edit_pension changes). folketrygd gives the NAV beholdning used (stored or estimated), the estimate the page offers, and the delingstall. '
             + 'otpBase is the pay this year\'s OTP is taken on; otpJobsWithoutLastYear lists the job ids that use this year\'s pay although otpUsesLastYearPay is on. '
             + 'autoPost gives each auto-post switch, what it posts a month, the last posted month and why it cannot be switched on (blockedReason). balanceHistory lists the recorded OTP/IPS/PKB balances per month. '
-            + 'settings.foreignPensions (only when there are any) is pension from abroad: accounts count in the balances and the projection. foreignPayouts gives what each row pays a year; only status paid counts in retirementIncomeAnnual, later = starts after the retirement age.',
+            + 'settings.foreignPensions (only when there are any) is pension from abroad: accounts count in the balances and the projection. foreignPayouts gives what each row pays a year; only status paid counts in retirementIncomeAnnual; later = starts after the retirement age, ended = the last payment is before it (paid until endAge), so annual is 0.',
           args: {},
           run: async () => {
             const { blob } = await getData();
@@ -52,7 +52,7 @@ export const pensionArea: Area = {
       name: 'edit_pension',
       title: 'Change the pension settings',
       about: 'Change pension (Pensjon): OTP, IPS and PKB balances, the OTP rates and what pay the OTP counts, the IPS contribution, the auto-posts, pension from abroad (401(k), IRA, foreign state pension), folketrygd, AFP, payout years, birth year and retirement age, as the Pension page edits them. '
-        + 'Only given fields change; ranges are the page\'s own. The current values are in get_pension settings.',
+        + 'Only given fields change; ranges are the page\'s own. The current values are in get_pension settings. foreignPensions replaces the whole list: a row left out is deleted, and the result warns which.',
       purpose: 'pension settings',
       notes: 'Rates are percent (5 = 5 %). A change to the OTP rates or to which pay the OTP counts applies from the next unposted month. For the rates, bonuses, overtime, on-call and the job link, bonus and overtime OTP already posted is neither posted again nor held back. '
         + 'otpUsesLastYearPay moves bonuses and overtime to the base of the year after they are paid, so a switch in the middle of a year can count one in two years or in none; full years after it are right. '
@@ -94,11 +94,11 @@ export const pensionArea: Area = {
           amount: kr.describe('kr. account: the balance today. income: the pension per `per`, before tax, in today\'s kroner. The app does not convert currency.'),
           per: z.enum(['month', 'year']).optional().describe('income only, required there.'),
           startAge: foreignRange('startAge').int().describe('Age at the first payment.'),
-          growthRate: foreignRange('growthRate').optional().describe('account only, required there: expected yearly return, %.'),
+          growthRate: foreignRange('growthRate').optional().describe('account only, required there: expected yearly return, %. After tax for an account the user controls (IRA, 401(k)): dividends and interest are taxed as they come, gains when sold, and no figure subtracts that tax.'),
           payoutYears: foreignRange('payoutYears').int().optional().describe('account only, required there.'),
-          tax: z.enum(['pension', 'free', 'percent']).describe('Tax on the payout: as other pension, tax-free, or taxPct. The tax treaty decides; a withdrawal from an IRA the user controls is usually tax-free in Norway.'),
-          taxPct: foreignRange('taxPct').optional().describe('Total tax, %. Only with tax percent.'),
-          inWealthTax: z.boolean().optional().describe('account only: the balance counts in the wealth tax (an account the user controls, such as an IRA). Never in net worth. Default false.'),
+          tax: z.enum(['pension', 'free', 'percent']).describe('Tax on the payout: as other pension, tax-free, or taxPct. The tax treaty decides. free on an account = the withdrawal is not pension (usual in Norway for an IRA or 401(k) the user controls). free on an income, and percent, are pension: in Norway they still give trygdeavgift and a smaller pension tax credit. A pension account a treaty exempts: percent with taxPct 0.'),
+          taxPct: foreignRange('taxPct').optional().describe('Total income tax, %, without trygdeavgift. Only with tax percent.'),
+          inWealthTax: z.boolean().optional().describe('account only: the balance counts in the wealth tax (an account the user controls, such as an IRA or 401(k)). Never in net worth. Default false.'),
           currency: z.string().optional().describe('Note only, e.g. USD.'),
           foreignAmount: kr.optional().describe('Note only: the amount in that currency.'),
         })).max(MAX_FOREIGN_PENSIONS).optional()
@@ -110,6 +110,12 @@ export const pensionArea: Area = {
         const month = osloMonthKey();
         assertPensionPostingsSettled(blob, input, month);
         return updatePension(blob, input, month);
+      },
+      warn: (changes) => {
+        const list = changes.find((c) => c.field === 'pension.foreignPensions');
+        const left = new Set(readForeignPensions(list?.after).map((r) => r.id));
+        const gone = readForeignPensions(list?.before).filter((r) => !left.has(r.id));
+        return gone.length > 0 ? `foreignPensions replaced the whole list; removed: ${gone.map((r) => `"${r.name}" (id ${r.id})`).join(', ')}` : undefined;
       },
       example: { pkbBalance: 18000, afpEligible: true },
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
