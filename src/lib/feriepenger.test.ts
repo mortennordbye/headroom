@@ -356,3 +356,30 @@ describe('overtime and bonus in the holiday-pay basis (ferieloven § 10)', () =>
     expect(added(2026, [bonus({ type: 'holiday_pay', holidayPay: true })], [])).toBe(0);
   });
 });
+
+describe('pay without a job when several jobs overlap', () => {
+  const job = (id: string, startDate: string, endDate: string | null): JobEntry => ({ id, startDate, endDate, employer: id, role: 'R', contractedHoursPerWeek: 37.5 });
+  const sal = (jobId: string, effectiveDate: string, grossAnnual: number): SalaryEntry => ({ id: jobId, jobId, effectiveDate, grossAnnual, changeType: 'initial' });
+  // Main job A goes on; side job B, with the newest salary row, has ended.
+  const jobs = [job('A', '2024-01', null), job('B', '2025-07', '2025-10')];
+  const salaries = [sal('A', '2024-01', 600000), sal('B', '2025-07', 120000)];
+  const surplus = (y: number, bonuses: BonusEntry[], ot: OvertimeEntry[]) =>
+    holidayPayYear(y, jobGrossFor(salaries, jobs), 12, jobExtraPay(salaries, jobs, bonuses, ot));
+  const overtime = (date: string): OvertimeEntry[] => [{ id: 'o', date, hours: 10, amount: 10000 }];
+
+  it('goes to the job that is active, not to the newest salary of a job that ended', () => {
+    expect(surplus(2025, [], overtime('2025-12-10')).surplus).toBeCloseTo(19108, 0);
+    expect(surplus(2026, [], overtime('2025-12-10')).surplus).toBeCloseTo(15508, 0);
+    expect(surplus(2025, [], overtime('2025-12-10')).exitPayouts).toEqual(surplus(2025, [], []).exitPayouts);
+  });
+
+  it('goes to the active job with the highest base when several are, a bonus and a commission too', () => {
+    const row = (type: BonusEntry['type']): BonusEntry => ({ id: 'b', date: '2025-08-10', amount: 10000, type, holidayPay: true });
+    expect(jobExtraPay(salaries, jobs, [row('annual'), row('commission')], overtime('2025-08-10')).map((r) => r.jobId)).toEqual(['A', 'A', 'A']);
+  });
+
+  it('goes to the newest salary when no job is active', () => {
+    const ended = [job('A', '2024-01', '2025-06')];
+    expect(jobExtraPay([salaries[0]], ended, [], overtime('2025-07-10'))).toMatchObject([{ jobId: 'A', endDate: '2025-06' }]);
+  });
+});

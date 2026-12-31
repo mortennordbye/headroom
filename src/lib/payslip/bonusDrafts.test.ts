@@ -54,7 +54,8 @@ describe('payslipBonusDrafts', () => {
   it('marks a line whose amount is already stored in the month, once per stored bonus', () => {
     const stored: BonusEntry[] = [{ id: 'b1', date: '2026-10-05', amount: 8000, type: 'other' }];
     const two = { ...slip, bonuses: [slip.bonuses[0], { text: 'Bonus', amount: 8000 }] };
-    expect(payslipBonusDrafts(two, jobs, stored, 0).map((d) => d.registered)).toEqual([true, false]);
+    // The stored row is 'other', as the second line, so it answers for that one.
+    expect(payslipBonusDrafts(two, jobs, stored, 0).map((d) => d.registered)).toEqual([false, true]);
     expect(payslipBonusDrafts(slip, jobs, [{ ...stored[0], date: '2026-09-30' }], 0)[0].registered).toBe(false);
     expect(payslipBonusDrafts(slip, jobs, [{ ...stored[0], amount: 7999 }], 0)[0].registered).toBe(false);
   });
@@ -116,5 +117,32 @@ describe('the month\'s commission against the slip\'s, per job', () => {
     const other: BonusEntry = { id: 'o', date: '2026-10-15', amount: 4200, type: 'commission', jobId: 'x' };
     expect(run([7200], [3000], [other])[0]).toMatchObject({ registered: true, storedAmount: 3000, slipAmount: 7200 });
     expect(run([7200], [], [{ ...other, jobId: 'j', type: 'performance' }])[0].registered).toBe(false);
+  });
+});
+
+describe('pairing with what is stored', () => {
+  const job = (id: string): JobEntry => ({ id, startDate: '2024-01', endDate: null, employer: `Employer ${id}`, role: 'R', contractedHoursPerWeek: 37.5 });
+  const jobs = [job('A'), job('B')];
+  const row = (id: string, type: BonusEntry['type'], amount: number, jobId?: string): BonusEntry => ({ id, date: '2026-10-05', amount, type, jobId });
+  const registered = (bonuses: { text: string; amount: number }[], stored: BonusEntry[], employer = 'EMPLOYER A AS') =>
+    payslipBonusDrafts({ month: '2026-10', payDate: '2026-10-20', employer, bonuses }, jobs, stored, 0).map((d) => d.registered);
+
+  it('leaves another job\'s row of the same amount out, for commission and bonus', () => {
+    expect(registered([{ text: 'Provisjon', amount: 5000 }], [row('b', 'commission', 5000, 'B')])).toEqual([false]);
+    expect(registered([{ text: 'Årsbonus', amount: 5000 }], [row('b', 'annual', 5000, 'B')])).toEqual([false]);
+  });
+
+  it('pairs with the same job, or when one side has no job', () => {
+    expect(registered([{ text: 'Årsbonus', amount: 5000 }], [row('b', 'annual', 5000, 'A')])).toEqual([true]);
+    expect(registered([{ text: 'Årsbonus', amount: 5000 }], [row('b', 'annual', 5000)])).toEqual([true]);
+    expect(registered([{ text: 'Årsbonus', amount: 5000 }], [row('b', 'annual', 5000, 'B')], 'Unknown')).toEqual([true]);
+  });
+
+  it('pairs equal types first, whatever the order of the lines', () => {
+    const lines = [{ text: 'Provisjon', amount: 3000 }, { text: 'Årsbonus', amount: 3000 }];
+    expect(registered(lines, [row('b', 'annual', 3000, 'A')])).toEqual([false, true]);
+    expect(registered([...lines].reverse(), [row('b', 'annual', 3000, 'A')])).toEqual([true, false]);
+    // A row the user stored under another type still stands for the line.
+    expect(registered([lines[0]], [row('b', 'other', 3000, 'A')])).toEqual([true]);
   });
 });

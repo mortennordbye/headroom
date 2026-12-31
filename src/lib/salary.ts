@@ -74,6 +74,19 @@ export function activeJobBreakdown(
   ));
 }
 
+/**
+ * The salary of the month's main job: of the jobs active then, the one with the
+ * highest base (the newest salary when equal). With no active job, the newest
+ * salary. With one job at a time it is `salaryAt`.
+ */
+export function mainSalaryAt(month: string, salaries: SalaryEntry[], jobs: JobEntry[]): SalaryEntry | null {
+  const active = activeJobBreakdown(salaries, jobs, month);
+  if (active.length === 0) return salaryAt(month, salaries);
+  const highest = Math.max(...active.map(c => c.base));
+  const main = new Set(active.filter(c => c.base === highest).map(c => c.jobId));
+  return salaryAt(month, salaries.filter(s => main.has(s.jobId)));
+}
+
 /** What says that two jobs are at the same employer: the name, without case or outer spaces. Empty = unknown. */
 export const employerKey = (job: JobEntry): string => (job.employer ?? '').trim().toLowerCase();
 
@@ -105,7 +118,8 @@ export const givesHolidayPay = (b: Pick<BonusEntry, 'type' | 'holidayPay'>): boo
 /**
  * Overtime and the bonus rows that give holiday pay (`givesHolidayPay`), for the
  * holiday-pay split, on the employment that paid them, as `jobGrossFor` names
- * it. A row without a job belongs to the job of the salary in effect that month.
+ * it. A row without a job goes to the month's main job (`mainSalaryAt`): of
+ * several active jobs, the one with the highest base.
  */
 export function jobExtraPay(
   salaries: SalaryEntry[], jobs: JobEntry[], bonuses: readonly BonusEntry[], overtime: readonly OvertimeEntry[],
@@ -115,7 +129,7 @@ export function jobExtraPay(
   const { employment, lastMonth } = employmentsOf(salaries, jobs);
   return rows.flatMap(r => {
     const month = r.date.slice(0, 7);
-    const jobId = r.jobId || salaryAt(month, salaries)?.jobId;
+    const jobId = r.jobId || mainSalaryAt(month, salaries, jobs)?.jobId;
     if (!jobId) return [];
     const own = jobs.find(j => j.id === jobId);
     const job = own && employment(own);

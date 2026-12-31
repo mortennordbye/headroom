@@ -455,6 +455,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
             </div>
           </div>
           {includeToggle(otInclude, setOtInclude)}
+          {region === 'no' && <p className="text-[11px] leading-snug text-[var(--text-2)]">{t.salary.overtimeHolidayHint}</p>}
         </>)}
 
         {/* ── HOURS ── */}

@@ -52,8 +52,9 @@ function dateFor(month: string, payDate: string | null, payday: number): string 
 
 /**
  * The bonus lines of one payslip as bonuses to save. A line is `registered`
- * when a stored bonus dated in the same month has the same amount; each stored
- * bonus answers for one line only, so two equal lines need two stored bonuses.
+ * when a stored bonus dated in the same month has the same amount, on the same
+ * job or with no job on one side; a row of the same type is taken first. Each
+ * stored bonus answers for one line only, so two equal lines need two of them.
  *
  * Commission is compared first, and as the month's total for the slip's job: one
  * stored amount can be two lines on the slip and the other way round, and a
@@ -84,8 +85,9 @@ export function payslipBonusDrafts(
   };
   const sum = (rows: readonly { amount: number }[]) => Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100;
 
-  // Another employer's commission says nothing about this slip's.
-  const ownCommission = (b: BonusEntry) => b.type === 'commission' && (!b.jobId || !jobId || b.jobId === jobId);
+  // Another job's bonus says nothing about this slip's.
+  const own = (b: BonusEntry) => !b.jobId || !jobId || b.jobId === jobId;
+  const ownCommission = (b: BonusEntry) => b.type === 'commission' && own(b);
   const commissions = drafts.filter((d) => d.type === 'commission');
   commissions.forEach((d) => pair(d, ownCommission));
   const linesLeft = commissions.filter((d) => !d.registered);
@@ -95,6 +97,7 @@ export function payslipBonusDrafts(
     linesLeft.forEach((d) => Object.assign(d, { registered: true, storedAmount, slipAmount }));
     pool = pool.filter((b) => !storedLeft.includes(b));
   }
-  drafts.forEach((d) => pair(d, () => true));
+  drafts.forEach((d) => pair(d, (b) => own(b) && b.type === d.type));
+  drafts.forEach((d) => pair(d, own));
   return drafts;
 }
