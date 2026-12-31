@@ -211,11 +211,13 @@ async function getAspsps() {
   return aspsps.map((a) => ({ name: a.name, country: a.country, logo: a.logo || null }));
 }
 
-async function fetchTransactions(accountUid, dateFrom) {
+// `strategy` 'longest' (Enable Banking): start at the oldest row the bank still
+// serves, not before `dateFrom`, in place of an error for a day it no longer has.
+async function fetchTransactions(accountUid, dateFrom, strategy) {
   const all = [];
   let cont = null;
   do {
-    const q = new URLSearchParams({ date_from: dateFrom });
+    const q = new URLSearchParams({ date_from: dateFrom, ...(strategy ? { strategy } : {}) });
     if (cont) q.set('continuation_key', cont);
     const page = await api('GET', `/accounts/${accountUid}/transactions?${q}`);
     all.push(...(page.transactions || []));
@@ -973,6 +975,18 @@ function dropRelinkFormatTwins(existing, incoming) {
 // its category to another. An id deleted before tombstones were kept says nothing
 // about its account, and stays blocked for every account. Pure.
 const OWN_ID_SUFFIX = /--\d{10}$/;
+// Whether a stored row `x` and a bank row `t` are of one account, or could be: the
+// account of `x` is unknown. A row with no number of its own takes the one seen on
+// another row in `rows` with its key. Also used by backfillRows.
+function accountMatcher(rows, linked) {
+  const numbers = new Map();
+  for (const t of rows) if (t.account && t.accountNumber) numbers.set(t.account, normalizeAccountNumber(t.accountNumber));
+  const numberOf = (t) => normalizeAccountNumber(t.accountNumber) || numbers.get(t.account) || '';
+  return {
+    sameAccount: (x, t) => x.account === t.account || (numberOf(x) !== '' && numberOf(x) === numberOf(t)),
+    unknownAccount: (x, t) => !linked.has(x.account) && !(numberOf(x) && numberOf(t)),
+  };
+}
 const accountDigits = (key) => String(crypto.createHash('sha256').update(key).digest().readUInt32BE(0)).padStart(10, '0');
 function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAccounts) {
   const linked = new Set([...linkedAccounts, ...incoming.map((t) => t.account)]);
@@ -982,12 +996,7 @@ function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAc
   const knownIds = new Set(known.map((t) => t.id));
   const blocked = new Set(deletedIds.filter((id) => !knownIds.has(id)));
 
-  // A row with no number of its own takes the one seen on another row with its key.
-  const numbers = new Map();
-  for (const t of [...known, ...incoming]) if (t.account && t.accountNumber) numbers.set(t.account, normalizeAccountNumber(t.accountNumber));
-  const numberOf = (t) => normalizeAccountNumber(t.accountNumber) || numbers.get(t.account) || '';
-  const sameAccount = (x, t) => x.account === t.account || (numberOf(x) !== '' && numberOf(x) === numberOf(t));
-  const unknownAccount = (x, t) => !linked.has(x.account) && !(numberOf(x) && numberOf(t));
+  const { sameAccount, unknownAccount } = accountMatcher([...known, ...incoming], linked);
   const samePayment = (x, t) => (x.kind || 'expense') === (t.kind || 'expense')
     && sameMoney(x, t)
     && (x.description === t.description || (x.pending && onlyPair(t)))
@@ -1152,6 +1161,162 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
     .map((t) => (firstSeen.has(t.id) && t.replacedPending === undefined ? { ...t, replacedPending: '' } : t));
 }
 
+// The fields a re-fetch of older rows may fill in, and only where a row has none.
+const BACKFILL_FIELDS = ['account', 'bank', 'accountNumber', 'counterpartyAccountNumber'];
+const isBankRow = (t) => Boolean(t) && typeof t.id === 'string' && t.id.startsWith(EB_ID_PREFIX);
+const missingFields = (t) => BACKFILL_FIELDS.filter((f) => !t[f]);
+
+// The id prefix of the connection an id names. A bare 'eb-' id can be from any of them.
+const prefixReader = (prefixes) => {
+  const named = prefixes.filter((p) => p && p !== EB_ID_PREFIX);
+  return (id) => named.find((p) => id.startsWith(p)) || EB_ID_PREFIX;
+};
+
+/**
+ * Fill in the account fields that stored bank rows miss, from `incoming`, a long
+ * history of the same accounts. Nothing else changes: no row is added, removed or
+ * moved, and a field that has a value keeps it.
+ *
+ * A stored row and a bank row are the same payment only when that is certain:
+ *   - by id (as mergeTransactions gives it, separateAccountIds): of one account,
+ *     when amount and text are the stored ones. The user can have edited one of
+ *     them: then the day must be the same, with no other bank row that day that
+ *     fits as well. When the stored row's account is unknown, rule 2 applies;
+ *   - else by content: same day, direction, amount and text, one such row on each
+ *     side (a deleted row counts as stored), and an id in an older format.
+ * `unanswered` holds the id prefixes of the connections that did not send all
+ * their rows. A row of unknown account that can be from one of them is not certain.
+ *
+ * The balance of a linked credit card is worked out from its rows, so older rows
+ * must not join them: a row of `cardAccounts` is left alone, and so is any fill that
+ * changes `cardState(rows)`, for example a payment that then becomes a transfer.
+ *
+ * Returns `rows`, `filled` (each row's id and the fields it got), `uncertain`: how
+ * many rows were left alone although the bank sent a row that can be theirs, and
+ * `held`: the ids of those left alone because of a linked card. Pure.
+ */
+function backfillRows(existing, incoming, { deletedIds = [], tombstones = [], prefixes = [], linkedAccounts = [], unanswered = [], cardAccounts = new Set(), cardState = () => '' } = {}) {
+  const sent = separateAccountIds(existing, incoming.filter((t) => !t.cancelled), deletedIds, tombstones, linkedAccounts);
+  const storedIds = new Set(existing.map((t) => t.id));
+  const deleted = new Set(deletedIds);
+  const gone = tombstones.filter((t) => t && typeof t.id === 'string' && !storedIds.has(t.id));
+  const { sameAccount, unknownAccount } = accountMatcher([...existing, ...gone, ...sent], new Set([...linkedAccounts, ...sent.map((t) => t.account)]));
+
+  const prefixOf = prefixReader(prefixes);
+  const refOf = (id) => id.slice(prefixOf(id).length).replace(OWN_ID_SUFFIX, '');
+  const samePrefix = (x, t) => prefixOf(x.id) === EB_ID_PREFIX || prefixOf(x.id) === prefixOf(t.id);
+  const mayBeUnanswered = (x) => unanswered.some((p) => prefixOf(x.id) === EB_ID_PREFIX || prefixOf(x.id) === p);
+  const oldFormat = (x, t) => refOf(x.id) === refOf(t.id) || refFormat(refOf(x.id)) !== refFormat(refOf(t.id));
+
+  const dayKey = (t) => `${String(t.date).slice(0, 10)}|${t.kind || 'expense'}`;
+  const group = (rows) => {
+    const by = new Map();
+    for (const t of rows) by.set(dayKey(t), [...(by.get(dayKey(t)) || []), t]);
+    return (t) => by.get(dayKey(t)) || [];
+  };
+  const sameText = (x, t) => x.description === t.description;
+  const samePayment = (x, t) => dayKey(x) === dayKey(t) && sameMoney(x, t) && sameText(x, t);
+  const possible = (x, t) => samePrefix(x, t)
+    && (sameAccount(x, t) || (unknownAccount(x, t) && !(x.bank && t.bank && x.bank !== t.bank)));
+
+  const byId = new Map();
+  for (const t of sent) if (storedIds.has(t.id) && !(byId.has(t.id) && t.pending)) byId.set(t.id, t);
+  const sentThatDay = group(sent);
+
+  const sameById = (x, t) => {
+    if ((x.kind || 'expense') !== t.kind) return false;
+    const twins = sentThatDay(t).filter((o) => o !== t && o.account === t.account);
+    // A counter or a date|amount|text id can name another row of an equal pair
+    // when the bank sends them in another order.
+    if (['numeric', 'fallback'].includes(refFormat(refOf(t.id)))
+      && twins.some((o) => samePayment(o, t) && o.counterpartyAccountNumber !== t.counterpartyAccountNumber)) return false;
+    if (!sameAccount(x, t)) {
+      return possible(x, t) && samePayment(x, t) && !mayBeUnanswered(x) && sentThatDay(t).filter((o) => samePayment(x, o) && possible(x, o)).length === 1;
+    }
+    const [money, text] = [sameMoney(x, t), sameText(x, t)];
+    if (money && text) return true;
+    return (money || text) && dayKey(x) === dayKey(t) && !twins.some((o) => (money ? sameMoney(x, o) : sameText(x, o)));
+  };
+  // A row found by its id takes no part in the search by content, but only when that
+  // match is certain: else one of two equal rows would look like the only one.
+  const sure = new Map(existing.filter((x) => byId.has(x.id) && sameById(x, byId.get(x.id))).map((x) => [x.id, byId.get(x.id)]));
+  const openThatDay = group(sent.filter((t) => !t.pending && !sure.has(t.id) && !deleted.has(t.id)));
+  const unmatchedThatDay = group([...existing.filter((t) => isBankRow(t) && !sure.has(t.id)), ...gone]);
+  const byContent = (x) => {
+    const fits = openThatDay(x).filter((t) => samePayment(x, t) && possible(x, t));
+    if (x.pending || fits.length !== 1 || !oldFormat(x, fits[0])) return undefined;
+    const [t] = fits;
+    if (!sameAccount(x, t) && mayBeUnanswered(x)) return undefined;
+    return unmatchedThatDay(x).some((o) => o.id !== x.id && samePayment(o, t) && possible(o, t)) ? undefined : t;
+  };
+
+  // A loan account is known by the type on its rows (src/lib/transfers.ts). With no
+  // such row stored, its key alone would make a loan payment look like a transfer.
+  const typedLoans = new Set(existing.filter((t) => t.accountType === 'LOAN').map((t) => t.account));
+  const untypedLoan = (t) => t.accountType === 'LOAN' && !typedLoans.has(t.account);
+
+  let uncertain = 0;
+  const held = [];
+  const filled = new Map();
+  const rows = existing.map((x) => {
+    const missing = isBankRow(x) ? missingFields(x) : [];
+    if (missing.length === 0) return x;
+    const own = byId.get(x.id);
+    const t = own ? sure.get(x.id) : byContent(x);
+    const offers = (o) => missing.some((f) => o[f]);
+    if (!t || untypedLoan(t)) {
+      if (t || (own && offers(own)) || openThatDay(x).some((o) => sameMoney(x, o) && possible(x, o) && offers(o))) uncertain += 1;
+      return x;
+    }
+    const fields = missing.filter((f) => t[f]);
+    if (fields.length === 0) return x;
+    if (cardAccounts.has(t.account) || cardAccounts.has(x.account)) { held.push(x.id); return x; }
+    filled.set(x.id, fields);
+    return { ...x, ...Object.fromEntries(fields.map((f) => [f, t[f]])) };
+  });
+
+  // Every save drops copies of one payment, and it knows them by their account. A
+  // row that would go away because of what was filled in is left as it was,
+  // together with the filled rows it can be a copy of.
+  const kept = (txs) => new Set(evictSupersededPending(dropMixedFormatTwins(dropStaleBareTwins(txs, prefixes))).map((t) => t.id));
+  const keptBefore = kept(existing);
+  let out = rows;
+  for (;;) {
+    const keptNow = kept(out);
+    const lost = existing.filter((t) => keptBefore.has(t.id) && !keptNow.has(t.id));
+    const undo = new Set(out.filter((t) => filled.has(t.id) && lost.some((l) => sameMoney(l, t) || sameMoney(t, l))).map((t) => t.id));
+    if (undo.size === 0) break;
+    out = out.map((t, i) => (undo.has(t.id) ? existing[i] : t));
+    for (const id of undo) filled.delete(id);
+    uncertain += undo.size;
+  }
+
+  const state = cardState(existing);
+  const withFills = (ids) => out.map((t, i) => (filled.has(t.id) && !ids.has(t.id) ? existing[i] : t));
+  const fits = (ids) => {
+    const txs = withFills(ids);
+    const now = kept(txs);
+    return cardState(txs) === state && [...keptBefore].every((id) => now.has(id));
+  };
+  // Halve the fills that do not fit until the ones that change a card are alone.
+  let good = new Set();
+  const add = (ids) => {
+    const next = new Set([...good, ...ids]);
+    if (fits(next)) good = next;
+    else if (ids.length > 1) { add(ids.slice(0, ids.length / 2)); add(ids.slice(ids.length / 2)); }
+  };
+  if (cardState(out) !== state) {
+    add([...filled.keys()]);
+    out = withFills(good);
+    for (const id of filled.keys()) {
+      if (good.has(id)) continue;
+      filled.delete(id);
+      held.push(id);
+    }
+  }
+  return { rows: out, filled: [...filled].map(([id, fields]) => ({ id, fields })), uncertain, held };
+}
+
 // "Always outlay" rules (blob.outlayRules), applied to the rows a sync adds: a
 // new payment to a matching merchant is marked `segment: 'outlay'`. Only money
 // out with no segment yet ('notTransfer' counts as none), and a transfer rule wins (a payment to an own account
@@ -1302,6 +1467,38 @@ async function enrichAccountTypes(accounts) {
 // keeps failing it doesn't eat into the PSD2 daily request allowance.
 const ACCOUNT_TYPE_ATTEMPTS = 3;
 
+// Accounts linked before the account type was captured fetch their details, so a
+// loan account stops counting as "own" (ownAccountNumber). Same consent, no
+// re-link. Done once it succeeds; at most one try per sync or re-fetch of older
+// rows, and ACCOUNT_TYPE_ATTEMPTS in all while calls fail. Updates `c` and the store.
+async function readAccountTypes(c) {
+  const typeAttempts = c.accounts_type_attempts || 0;
+  if (!Array.isArray(c.accounts) || !c.accounts.some((a) => !a.cash_account_type)
+    || c.accounts_typed || typeAttempts >= ACCOUNT_TYPE_ATTEMPTS) return;
+  const { accounts: typed, failed } = await enrichAccountTypes(c.accounts);
+  c.accounts = typed;
+  const patch = { accounts: typed };
+  if (failed === 0) {
+    c.accounts_typed = patch.accounts_typed = true;
+  } else {
+    c.accounts_type_attempts = patch.accounts_type_attempts = typeAttempts + 1;
+    console.log('[bank] %s: account details failed for %d account(s) (attempt %d/%d)', c.aspsp, failed, typeAttempts + 1, ACCOUNT_TYPE_ATTEMPTS);
+  }
+  updateConnection(c.id, c.session_id, patch);
+}
+
+// The known type of every linked account, by row key, so the caller can stamp
+// it on rows stored before the type was (stampAccountTypes).
+function typesByKey(connections) {
+  const types = {};
+  for (const c of connections) {
+    for (const acc of c.accounts || []) {
+      if (acc && acc.cash_account_type) types[accountKey(c, acc)] = acc.cash_account_type;
+    }
+  }
+  return types;
+}
+
 // Accounts as returned when the session was created, with a GET fallback for
 // ASPSPs that don't inline them in the POST /sessions response. Returns a
 // `note` explaining why the list is empty, surfaced in the UI for diagnosis.
@@ -1367,6 +1564,7 @@ async function finishLink(code, state) {
   if (idx >= 0) store.connections[idx] = connection;
   else store.connections.push(connection);
   if (store.removed) store.removed = store.removed.filter((c) => c.id !== connection.id);
+  delete store.card_held;
   writeStore(store);
   try {
     fs.unlinkSync(PENDING_PATH);
@@ -1459,6 +1657,20 @@ function heldFromMs(connection) {
   return Number.isFinite(ms) ? ms : Infinity;
 }
 
+// How the rows of one account of a connection are mapped.
+function mapOptions(c, acc) {
+  return {
+    includePending: INCLUDE_PENDING,
+    idPrefix: c.idPrefix,
+    account: accountKey(c, acc),
+    bank: c.aspsp || undefined,
+    accountName: acc.name || acc.product || '',
+    accountNumber: ownAccountNumber(acc),
+    accountType: acc.cash_account_type,
+    currency: acc.currency,
+  };
+}
+
 /**
  * Fetch new transactions and return them mapped, as `{ rows, synced }`. `synced`
  * lists each connection the run tried, with the session it used and whether
@@ -1514,24 +1726,7 @@ async function fetchMappedTransactions() {
         console.log('[bank] account refresh failed for %s: %s', c.aspsp, err.message);
       }
     }
-    // Accounts linked before the account type was captured fetch their details,
-    // so a loan account stops counting as "own" (ownAccountNumber).
-    // Same consent, no re-link. Done once it succeeds; at most one try per sync
-    // and ACCOUNT_TYPE_ATTEMPTS in all while calls fail.
-    const typeAttempts = c.accounts_type_attempts || 0;
-    if (Array.isArray(c.accounts) && c.accounts.some((a) => !a.cash_account_type)
-      && !c.accounts_typed && typeAttempts < ACCOUNT_TYPE_ATTEMPTS) {
-      const { accounts: typed, failed } = await enrichAccountTypes(c.accounts);
-      c.accounts = typed;
-      const patch = { accounts: typed };
-      if (failed === 0) {
-        c.accounts_typed = patch.accounts_typed = true;
-      } else {
-        c.accounts_type_attempts = patch.accounts_type_attempts = typeAttempts + 1;
-        console.log('[bank] %s: account details failed for %d account(s) (attempt %d/%d)', c.aspsp, failed, typeAttempts + 1, ACCOUNT_TYPE_ATTEMPTS);
-      }
-      updateConnection(c.id, c.session_id, patch);
-    }
+    await readAccountTypes(c);
     const lastSync = c.last_sync ? new Date(c.last_sync).getTime() : null;
     // Never further back than EB_DAYS: a connection whose sync keeps failing
     // keeps its old last_sync, and an ever-growing window would end in an error
@@ -1547,16 +1742,7 @@ async function fetchMappedTransactions() {
         const raw = await fetchTransactions(acc.uid, from);
         windows[accountKey(c, acc)] = { from, overlapFrom };
         mapped = mapped.concat(
-          mapEBTransactions(raw, {
-            includePending: INCLUDE_PENDING,
-            idPrefix: c.idPrefix,
-            account: accountKey(c, acc),
-            bank: c.aspsp || undefined,
-            accountName: acc.name || acc.product || '',
-            accountNumber: ownAccountNumber(acc),
-            accountType: acc.cash_account_type,
-            currency: acc.currency,
-          }).map((row) => (c.relinked ? { ...row, relinkPrefix: c.idPrefix } : row)),
+          mapEBTransactions(raw, mapOptions(c, acc)).map((row) => (c.relinked ? { ...row, relinkPrefix: c.idPrefix } : row)),
         );
       }
       sync.complete = (c.accounts || []).length > 0;
@@ -1574,16 +1760,177 @@ async function fetchMappedTransactions() {
     e.needsRelink = true;
     throw e;
   }
-  // The known type of every linked account, by row key, so the caller can stamp
-  // it on rows stored before the type was (stampAccountTypes).
-  const accountTypes = {};
-  for (const c of store.connections) {
-    for (const acc of c.accounts || []) {
-      if (acc && acc.cash_account_type) accountTypes[accountKey(c, acc)] = acc.cash_account_type;
+  const linkedAccounts = store.connections.flatMap((c) => (c.accounts || []).map((acc) => accountKey(c, acc)));
+  return { rows: mapped, synced, accountTypes: typesByKey(store.connections), linkedAccounts, windows };
+}
+
+// After a bank was asked for its older rows it is not asked again for this long: many
+// banks answer only about four requests a day for an account, and the daily sync
+// needs its own. After an error at the bank the wait is short. A new link of the bank
+// starts afresh (finishLink drops `backfill`).
+const BACKFILL_WAIT_MS = 24 * 3600_000;
+const BACKFILL_ERROR_WAIT_MS = 3600_000;
+
+/** The keys of the accounts that are a linked credit card (src/lib/cardBills.ts `cardRows`). */
+function linkedCardAccounts({ debts, accountLabels, dailyTransactions }) {
+  const labels = accountLabels || {};
+  const own = readStore().connections.flatMap((c) => (c.accounts || []).map((acc) => ({ account: accountKey(c, acc), accountNumber: ownAccountNumber(acc) })));
+  const rows = [...own, ...(Array.isArray(dailyTransactions) ? dailyTransactions : [])];
+  const out = new Set();
+  for (const d of Array.isArray(debts) ? debts : []) {
+    if (!d || d.revolving !== true || !d.bankAccount) continue;
+    const same = (t) => t.account === d.bankAccount || Boolean(labels[d.bankAccount] && labels[t.account] === labels[d.bankAccount]);
+    const numbers = new Set(rows.filter(same).map((t) => normalizeAccountNumber(t.accountNumber)).filter(Boolean));
+    out.add(d.bankAccount);
+    for (const t of rows) if (t.account && (same(t) || numbers.has(normalizeAccountNumber(t.accountNumber)))) out.add(t.account);
+  }
+  return out;
+}
+
+/**
+ * Remember the rows that backfillRows held back because of a linked card: asking the
+ * bank for them again would change nothing. They count again when one of these cards
+ * is no longer linked, or a bank is linked again (finishLink drops `card_held`).
+ */
+function holdForCards(ids, cardAccounts) {
+  if (ids.length === 0) return;
+  const store = readStore();
+  writeStore({ ...store, card_held: { ids: [...new Set([...heldForCards(store, cardAccounts), ...ids])], cards: [...cardAccounts] } });
+}
+const heldForCards = ({ card_held: h }, cardAccounts) => new Set(h && h.cards.every((k) => cardAccounts.has(k)) ? h.ids : []);
+
+/**
+ * Which stored bank rows miss their account or its number, and which banks can be
+ * asked for them. Returns `missing`, the count of those a linked account can own,
+ * and `banks`, one for each connection that can own one:
+ *   - state: 'ready'; 'relink' (no valid consent); 'waiting' (asked a
+ *     short time ago, `retryAt` says when it is over); 'tooOld' (all of its
+ *     rows are older than what it sent the last time);
+ *   - from: the oldest day it sent the last time; older: its rows from before that;
+ *   - ask: the accounts to ask, each with the day to ask from.
+ * Not missing: rows of a loan, of a linked card (`cardAccounts`), rows held back
+ * because of one (holdForCards), and rows of an account whose bank gives no number.
+ */
+function backfillPlan(txs, cardAccounts, now = Date.now()) {
+  const store = readStore();
+  const { connections } = store;
+  const held = heldForCards(store, cardAccounts);
+  const prefixOf = prefixReader(connectionPrefixes());
+  const accounts = connections.flatMap((c) => (c.accounts || []).map((acc) => ({ c, acc, key: accountKey(c, acc), number: normalizeAccountNumber(ownAccountNumber(acc)) })));
+  const linked = new Set(accounts.map((a) => a.key));
+  const settled = new Set([...cardAccounts, ...accounts.filter((a) => !a.number).map((a) => a.key)]);
+  const numbers = new Map();
+  for (const t of txs) if (t.account && t.accountNumber) numbers.set(t.account, normalizeAccountNumber(t.accountNumber));
+
+  const canOwn = (a, x) => {
+    if (linked.has(x.account)) return a.key === x.account;
+    if (numbers.has(x.account)) return a.number === numbers.get(x.account);
+    return (prefixOf(x.id) === EB_ID_PREFIX || prefixOf(x.id) === a.c.idPrefix) && !(x.bank && a.c.aspsp && x.bank !== a.c.aspsp);
+  };
+  // What the account sent the last time says that it no longer has a row that old.
+  const past = (a, day) => {
+    const last = a.c.backfill && a.c.backfill.accounts[a.key];
+    return Boolean(last) && day >= last.from && (last.oldest === null || day < last.oldest);
+  };
+
+  let missing = 0;
+  const work = new Map(connections.map((c) => [c, { rows: 0, older: 0, ask: new Map() }]));
+  for (const x of txs) {
+    if (!isBankRow(x) || held.has(x.id) || x.accountType === 'LOAN' || (x.account && (x.accountNumber || settled.has(x.account)))) continue;
+    const day = String(x.date).slice(0, 10);
+    const owners = /^\d{4}-\d{2}-\d{2}$/.test(day) ? accounts.filter((a) => canOwn(a, x)) : [];
+    if (owners.length) missing += 1;
+    for (const c of new Set(owners.map((a) => a.c))) {
+      const w = work.get(c);
+      const mine = owners.filter((a) => a.c === c);
+      w.rows += 1;
+      if (mine.every((a) => past(a, day))) w.older += 1;
+      else for (const { acc } of mine) if (!w.ask.has(acc) || day < w.ask.get(acc)) w.ask.set(acc, day);
     }
   }
-  const linkedAccounts = store.connections.flatMap((c) => (c.accounts || []).map((acc) => accountKey(c, acc)));
-  return { rows: mapped, synced, accountTypes, linkedAccounts, windows };
+  const banks = [...work].filter(([, w]) => w.rows > 0).map(([c, w]) => {
+    const asked = c.backfill ? Date.parse(c.backfill.askedAt) : NaN;
+    const waiting = asked <= now && now < Date.parse(c.backfill.retryAt);
+    const oldest = Object.values((c.backfill && c.backfill.accounts) || {}).map((a) => a.oldest).filter(Boolean).sort()[0] || null;
+    const state = w.older === w.rows ? 'tooOld' : !sessionValid(c) ? 'relink' : waiting ? 'waiting' : 'ready';
+    return {
+      connection: c, bank: c.aspsp || null, state, from: oldest, older: w.older, ask: w.ask,
+      retryAt: state === 'waiting' ? c.backfill.retryAt : null,
+    };
+  });
+  return { missing, banks };
+}
+
+/** `backfillPlan` as the app and the MCP server read it. */
+function backfillStatus(txs, cardAccounts) {
+  const { missing, banks } = backfillPlan(txs, cardAccounts);
+  return { missing, banks: banks.map(({ connection, bank, state, from, older, retryAt }) => ({ id: connection.id, bank, state, from, older, retryAt })) };
+}
+
+/**
+ * The older rows of the accounts that can own a row in `txs` that misses its account
+ * or number, for backfillRows. Each account is asked from its oldest such row, or
+ * from the oldest day the bank still serves. Most banks give a year or more in about
+ * the first hour after a BankID link, and 90 days after that. The store keeps when a
+ * bank was asked and how far back it went; the sync log and the time of the last
+ * sync stay as they are.
+ *
+ * One bank that fails does not stop the others. `asked` says how each one went:
+ * status 'ok', 'rateLimited' (the bank takes no more requests now), 'failed', or as
+ * the plan's state when it was not asked. An account that fails part-way gives no
+ * rows. `unanswered` has the id prefix of each bank that can have more rows than it
+ * sent, and `from` is the oldest day it sent. Throws { needsRelink } when no bank has a valid consent.
+ */
+async function fetchHistory(txs, cardAccounts) {
+  const { connections } = readStore();
+  const plan = backfillPlan(txs, cardAccounts).banks;
+  if (plan.length ? plan.every((b) => b.state === 'relink') : connections.length === 0) {
+    const e = new Error(connections.length ? 'consent expired' : 'not linked');
+    e.needsRelink = true;
+    throw e;
+  }
+  const rows = [];
+  const asked = [];
+  // A connection that shares no accounts can have had rows too.
+  const unanswered = connections.filter((c) => !(c.accounts || []).length).map((c) => c.idPrefix);
+  if (plan.some((b) => b.state === 'ready')) {
+    for (const c of connections) if (sessionValid(c)) await readAccountTypes(c);
+  }
+  for (const b of plan) {
+    // The plan has its own copy of the store: take the account types read above.
+    const c = connections.find((x) => x.id === b.connection.id);
+    let status = b.state === 'ready' ? 'ok' : b.state;
+    let answered = false;
+    let from = b.state === 'ready' ? null : b.from;
+    const reached = {};
+    for (const [{ uid }, day] of status === 'ok' ? b.ask : []) {
+      const acc = c.accounts.find((a) => a.uid === uid);
+      try {
+        const got = mapEBTransactions(await fetchTransactions(uid, day, 'longest'), mapOptions(c, acc));
+        answered = true;
+        rows.push(...got);
+        const oldest = got.map((t) => t.date.slice(0, 10)).sort()[0] || null;
+        reached[accountKey(c, acc)] = { from: day, oldest };
+        if (oldest && (!from || oldest < from)) from = oldest;
+      } catch (err) {
+        console.error('[bank] history of %s failed:', c.aspsp, err.message);
+        if (err.status) answered = true;
+        status = err.status === 401 || err.status === 403 ? 'relink' : err.status === 429 ? 'rateLimited' : 'failed';
+        if (status !== 'failed') break;
+      }
+    }
+    // A bank that could not be reached used no request, so it can be tried again at once.
+    if (answered) {
+      const accounts = { ...((c.backfill && c.backfill.accounts) || {}), ...reached };
+      const askedAt = new Date();
+      const retryAt = new Date(askedAt.getTime() + (status === 'failed' ? BACKFILL_ERROR_WAIT_MS : BACKFILL_WAIT_MS));
+      updateConnection(c.id, c.session_id, { backfill: { askedAt: askedAt.toISOString(), retryAt: retryAt.toISOString(), accounts } });
+    }
+    if (status !== 'ok' && status !== 'tooOld') unanswered.push(c.idPrefix);
+    asked.push({ id: c.id, bank: b.bank, status, from });
+  }
+  const linkedAccounts = connections.flatMap((c) => (c.accounts || []).map((acc) => accountKey(c, acc)));
+  return { rows, asked, unanswered, linkedAccounts, accountTypes: typesByKey(connections) };
 }
 
 // How many recent sync outcomes to keep in the rolling log (oldest pruned).
@@ -1687,6 +2034,10 @@ module.exports = {
   mapEBTransactions,
   withNokAmounts,
   mergeTransactions,
+  backfillRows,
+  linkedCardAccounts,
+  backfillStatus,
+  holdForCards,
   applyOutlayRules,
   dropRelinkFormatTwins,
   dropMixedFormatTwins,
@@ -1705,6 +2056,7 @@ module.exports = {
   getStatus,
   isFreshPending,
   fetchMappedTransactions,
+  fetchHistory,
   recordSync,
   makeSyncEntry,
   appendSyncLog,

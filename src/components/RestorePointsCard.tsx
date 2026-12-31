@@ -30,6 +30,9 @@ export interface Revision {
 
 type Action = 'restore' | 'undo';
 
+/** How many transactions the last undo skipped, kept over the reload that follows it. */
+const SKIPPED_KEY = 'headroom-undo-skipped';
+
 /** First few changed keys, then a count, so a first save touching everything stays one line. */
 const summarizeKeys = (keys: string[]) =>
   keys.length <= 3 ? keys.join(', ') : `${keys.slice(0, 3).join(', ')} +${keys.length - 3}`;
@@ -53,6 +56,10 @@ export function RestorePointsCard() {
   const [busyRev, setBusyRev] = useState<number | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
+  // Said once, after the reload of the undo that skipped them.
+  const [skipped] = useState(() => Number(sessionStorage.getItem(SKIPPED_KEY)) || 0);
+  useEffect(() => sessionStorage.removeItem(SKIPPED_KEY), []);
+
   // Bumped after a failed undo/restore, so a list that went stale (a revision
   // folded or pruned since it was loaded) is fetched again.
   const [reloadKey, setReloadKey] = useState(0);
@@ -74,11 +81,11 @@ export function RestorePointsCard() {
     };
   }, [reloadKey]);
 
-  // Linked to with #restore-points: scroll here once the list has loaded (the page opens at the top).
+  // Linked to with #restore-points, or back with a message: scroll here once the list has loaded (the page opens at the top).
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (status !== 'loading' && window.location.hash === `#${RESTORE_POINTS_ANCHOR}`) ref.current?.scrollIntoView({ block: 'start' });
-  }, [status]);
+    if (status !== 'loading' && (skipped > 0 || window.location.hash === `#${RESTORE_POINTS_ANCHOR}`)) ref.current?.scrollIntoView({ block: 'start' });
+  }, [status, skipped]);
 
   const locale = dateFnsLocale(lang);
   const fmtTime = (ts: string) => format(new Date(ts), 'd MMM yyyy HH:mm', { locale });
@@ -96,6 +103,10 @@ export function RestorePointsCard() {
         throw new Error(rp.undoConflict.replace('{fields}', () => (body.conflicts ?? []).join(', ')));
       }
       if (!res.ok) throw new Error(action === 'undo' ? rp.undoError : rp.restoreError);
+      if (action === 'undo') {
+        const { skipped: ids } = (await res.json()) as { skipped: string[] };
+        if (ids.length) sessionStorage.setItem(SKIPPED_KEY, String(ids.length));
+      }
       await reloadApp(); // re-run the initial data-load with the new blob
     } catch (e) {
       setServerReplacing(false);
@@ -112,6 +123,11 @@ export function RestorePointsCard() {
       <p className="mt-1 text-[13px]" style={{ color: 'var(--text-3)' }}>
         {rp.desc}
       </p>
+      {skipped > 0 && (
+        <p role="status" className="mt-3 text-[13px]" style={{ color: 'var(--warning)' }}>
+          {rp.undoSkipped.replace('{n}', String(skipped))}
+        </p>
+      )}
 
       {status === 'loading' && (
         <p className="mt-4 text-[13px]" style={{ color: 'var(--text-3)' }}>
@@ -138,7 +154,7 @@ export function RestorePointsCard() {
             return (
               <div
                 key={r.rev}
-                className="rounded-[8px] border p-3 flex items-center gap-3"
+                className="rounded-[8px] border p-3 flex flex-wrap items-center gap-3"
                 style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
               >
                 <div
@@ -182,7 +198,7 @@ export function RestorePointsCard() {
                 </div>
 
                 {!action && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
                     {canUndo && (
                       <Button
                         variant="secondary"
@@ -215,7 +231,7 @@ export function RestorePointsCard() {
                 )}
 
                 {action && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
                     <span className="text-[12px] hidden sm:block" style={{ color: 'var(--text-2)' }}>
                       {action === 'undo' ? rp.undoConfirmQuestion : rp.confirmQuestion}
                     </span>

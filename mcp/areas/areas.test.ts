@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ExportPayload } from '../../src/context/FinanceContext';
+import type { BackfillResult } from '../../src/lib/bankBackfill';
 import { addMonthsKey, osloMonthKey } from '../../src/lib/date';
 import { fullFixture } from '../fixture';
 import { BANK_ACCOUNT_KEY, BANK_CONNECTION_ID, startData } from '../golden/cases';
@@ -29,6 +30,9 @@ let serverRev = 1;
 /** What the server's bank sync does: by default it finds nothing new and keeps the rev. */
 const nothingNew = (): { added: number; fetched: number; total: number; rev: number } => ({ added: 0, fetched: 0, total: 0, rev: serverRev });
 let bankSync = nothingNew;
+/** What the server's re-fetch of older rows does: by default nothing is missing. */
+const nothingMissing = (): BackfillResult => ({ filled: [], uncertain: 0, cards: 0, banks: [], olderRows: { missing: 0, banks: [] }, dailyTransactions: blob.dailyTransactions, rev: serverRev, prevRev: serverRev });
+let backfill = nothingMissing;
 /** The bank status the server would give: one connection with one account (the golden start data's). */
 const bankStatus = () => ({
   linked: true, autoSyncDaily: false, syncLog: [],
@@ -53,10 +57,11 @@ vi.mock('../client', async (orig) => ({
   getBankStatus: () => Promise.resolve(bankStatus()),
   setBankAutoSync: (enabled: boolean) => Promise.resolve({ ...bankStatus(), autoSyncDaily: enabled }),
   syncBank: () => Promise.resolve(bankSync()),
+  backfillBank: () => Promise.resolve(backfill()),
   disconnectBank: () => Promise.resolve({ removed: 1, status: { ...bankStatus(), connections: [] } }),
   listHistory: () => Promise.resolve(history),
   getHistoryRevision: (rev: number) => Promise.resolve({ rev, ts: '2026-12-01T10:00:00.000Z', content: blob }),
-  undoRevision: (rev: number) => Promise.resolve({ rev: 2, undid: rev, keys: ['goals'] }),
+  undoRevision: (rev: number) => Promise.resolve({ rev: 2, undid: rev, keys: ['goals'], skipped: [] }),
   restoreRevision: (rev: number) => Promise.resolve({ rev: 2, restoredFrom: rev }),
   getMarketStatus: () => Promise.resolve({ enabled: marketOn }),
   importMarketListings: (listings: unknown[]) => Promise.resolve({ added: listings.length, updated: 0, priceChanges: [] }),
@@ -584,6 +589,33 @@ describe('rows a read returns are taken back by the write', () => {
     const { revisions } = JSON.parse((await call('get_history', { view: 'revisions' })).text) as { revisions: { rev: number }[] };
     const undone = await call('undo', { action: 'undo', revision: { rev: revisions[0].rev } });
     expect(undone.isError, undone.text).toBe(false);
+  });
+});
+
+describe('bank action fill_older_rows', () => {
+  afterEach(() => { backfill = nothingMissing; });
+
+  it('says how many rows were filled in, how many now are transfers, and the one rev to undo', async () => {
+    blob = startData();
+    serverRev = 50;
+    const own = { account: BANK_ACCOUNT_KEY, accountNumber: '12345678903' };
+    blob.dailyTransactions.push(
+      { id: 'eb-demo-s', date: '2026-12-01', description: 'Interest', amount: 5, kind: 'income', account: 'a1b2c3d4:acc-2', accountNumber: '12345678911' },
+      { id: 'eb-demo-m', date: '2026-02-01', description: 'Move', amount: 900, kind: 'expense', ...own, counterpartyAccountNumber: '12345678911' },
+      { id: 'eb-demo-old', date: '2024-02-01', description: 'Shop', amount: 90, kind: 'expense' },
+    );
+    backfill = () => ({
+      filled: [{ id: 'eb-demo-m', fields: ['account', 'accountNumber', 'counterpartyAccountNumber'] }], uncertain: 2, cards: 3,
+      banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02', older: 1, retryAt: null }], olderRows: { missing: 1, banks: [] }, dailyTransactions: blob.dailyTransactions, rev: 51, prevRev: 50,
+    });
+    expect(JSON.parse((await call('bank', { action: 'fill_older_rows' })).text)).toEqual({
+      ok: true, filled: 1, nowTransfers: 1, uncertain: 2, leftForCard: 3, stillMissing: 1, banks: [{ bank: 'Demo Bank', status: 'ok', from: '2026-01-02', older: 1, retryAt: null }],
+      rev: 51, undo: 'undo action undo with rev 51 takes all of it back',
+    });
+  });
+
+  it('names no rev to undo when nothing changed', async () => {
+    expect(JSON.parse((await call('bank', { action: 'fill_older_rows' })).text)).toMatchObject({ filled: 0, undo: 'no row changed: nothing to undo' });
   });
 });
 

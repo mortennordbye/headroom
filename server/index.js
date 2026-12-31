@@ -17,7 +17,7 @@ const { fetchPolicyRate, fetchExchangeRates, rateOn, isIsoDay } = require('./nor
 const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
-const { createBankSyncController, singleFlight } = require('./bankSync');
+const { createBankSyncController, singleFlight, oneAtATime } = require('./bankSync');
 const { resolveAuth, hashPassword, safeEqual, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
 const { isDemoMode, makeDemoGate, parseTrustProxy } = require('./demo');
 const { isWindowComplete, osloMonthKey } = require('./cpiWindow');
@@ -881,7 +881,8 @@ app.post('/api/history/:rev/restore', requireAppHeader, (req, res) => {
 // POST /api/history/:rev/undo → revert only what that revision changed, keeping
 // everything saved after it. A three-way merge (server/revert.js): each touched
 // value goes back only if it still equals what that revision wrote; otherwise
-// 409 with the conflicting paths and nothing is written. Recorded as a new
+// 409 with the conflicting paths and nothing is written. `skipped`: the ids of
+// transactions it left out because they were deleted since. Recorded as a new
 // revision, so the undo itself can be undone.
 app.post('/api/history/:rev/undo', requireAppHeader, (req, res) => {
   const row = historyGetStmt.get(Number(req.params.rev));
@@ -913,7 +914,7 @@ app.post('/api/history/:rev/undo', requireAppHeader, (req, res) => {
   }
   const rev = writeBlob('headroom', JSON.stringify(result.blob), current.rev, { source: 'undo', label: `#${row.rev}` });
   res.set('X-Data-Rev', String(rev));
-  res.json({ ok: true, rev, undid: row.rev, keys: change.keys });
+  res.json({ ok: true, rev, undid: row.rev, keys: change.keys, skipped: result.skipped });
 });
 
 // In-app restore from a SQLite backup file (what `make backup` copies out), so
@@ -1413,8 +1414,15 @@ function bankRoute(status, handler) {
   };
 }
 
+const rowsOf = (blob) => (Array.isArray(blob.dailyTransactions) ? blob.dailyTransactions : []);
+// With which older rows miss their account, when there are any, and which banks can be asked for them.
+const bankStatus = () => {
+  const content = readBlob()?.content ?? {};
+  const olderRows = bank.backfillStatus(rowsOf(content), bank.linkedCardAccounts(content));
+  return { ...bank.getStatus(), ...(olderRows.missing > 0 ? { olderRows } : {}) };
+};
 app.get('/api/bank/status', (_req, res) => {
-  res.json(bank.getStatus());
+  res.json(bankStatus());
 });
 
 // The connectable banks for the picker (proxied so the client never needs the key).
@@ -1424,7 +1432,7 @@ app.get('/api/bank/aspsps', bankRoute(500, async (_req, res) => {
 
 // Disconnect one bank. Its already-imported rows stay in the ledger.
 app.delete('/api/bank/connection/:id', bankRoute(400, (req, res) => {
-  res.json({ ok: true, ...bank.removeConnection(String(req.params.id)), ...bank.getStatus() });
+  res.json({ ok: true, ...bank.removeConnection(String(req.params.id)), ...bankStatus() });
 }));
 
 // Upload the app's private key (write-only — never read back). Validates the
@@ -1436,7 +1444,7 @@ app.post('/api/bank/key', bankRoute(400, async (req, res) => {
     return res.status(400).json({ error: 'expected a PEM private key' });
   }
   const { verified, encrypted } = await bank.saveKey(pem);
-  res.json({ ok: true, verified, encrypted, ...bank.getStatus() });
+  res.json({ ok: true, verified, encrypted, ...bankStatus() });
 }));
 
 // Set non-secret bank settings stored server-side: the redirect (callback)
@@ -1455,7 +1463,7 @@ app.post('/api/bank/config', bankRoute(400, (req, res) => {
     bank.setAutoSyncDaily(body.autoSyncDaily);
     applyBankSyncSchedule();
   }
-  res.json({ ok: true, ...bank.getStatus() });
+  res.json({ ok: true, ...bankStatus() });
 }));
 
 // Start BankID for the chosen bank: returns the redirect url the client sends the browser to.
@@ -1573,8 +1581,56 @@ async function runBankSyncUnlocked() {
 
 // Single flight: a manual "Sync now" during a scheduled sync (or a double click)
 // joins the running sync instead of starting a second one, so two syncs can't
-// interleave their blob writes and session-store updates.
-const runBankSync = singleFlight(runBankSyncUnlocked);
+// interleave their blob writes and session-store updates. A sync and a re-fetch of
+// older rows wait for each other.
+const bankQueue = oneAtATime();
+const runBankSync = singleFlight(() => bankQueue(runBankSyncUnlocked));
+
+// The re-fetch of older bank rows (bank.backfillRows): ask the banks that can have
+// them for the history of the rows that miss their account, and fill it in. The data
+// is read again after the fetch, so an edit made meanwhile is kept. All of it is one
+// revision, so one undo takes it back. Nothing to fill in: no request, no write.
+// The stored rows of a loan account also get its type, as a sync gives them: without
+// it a payment to the loan would count as a transfer.
+async function runBankBackfillUnlocked() {
+  const start = readBlob();
+  if (!start) { const e = new Error('no finance data yet — open the app first'); e.noBlob = true; throw e; }
+  cardStateReader(start.content); // a server without the bundle stops here, before it asks a bank
+  const history = await bank.fetchHistory(rowsOf(start.content), bank.linkedCardAccounts(start.content));
+  const stored = readBlob();
+  const blob = stored.content;
+  const cardState = cardStateReader(blob);
+  const cardAccounts = bank.linkedCardAccounts(blob);
+  const loans = Object.fromEntries(Object.entries(history.accountTypes).filter(([, type]) => type === 'LOAN'));
+  const { rows, filled, uncertain, held } = bank.backfillRows(bank.stampAccountTypes(rowsOf(blob), loans), history.rows, {
+    deletedIds: Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [],
+    tombstones: Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [],
+    prefixes: bank.connectionPrefixes(),
+    linkedAccounts: history.linkedAccounts,
+    unanswered: history.unanswered,
+    cardAccounts,
+    cardState,
+  });
+  const dailyTransactions = filled.length === 0 ? rowsOf(blob) : rows;
+  const rev = filled.length === 0
+    ? stored.rev
+    : writeBlob('headroom', JSON.stringify({ ...blob, dailyTransactions }), stored.rev, { source: 'bank-sync', label: null });
+  bank.holdForCards(held, cardAccounts);
+  const olderRows = bank.backfillStatus(dailyTransactions, cardAccounts);
+  const now = new Map(olderRows.banks.map((b) => [b.id, b]));
+  const banks = history.asked.map(({ id, ...b }) => ({ ...b, older: now.get(id)?.older ?? 0, retryAt: now.get(id)?.retryAt ?? null }));
+  return { filled, uncertain, cards: held.length, banks, olderRows, dailyTransactions, rev, prevRev: stored.rev };
+}
+// What the linked cards of a blob say today with other bank rows, as one text to
+// compare, or undefined when no card is linked.
+function cardStateReader(content) {
+  if (!Array.isArray(content.debts) || !content.debts.some((d) => d && d.revolving === true && d.bankAccount)) return undefined;
+  const { linkedCardStates } = require(MONTHLY_WORK_BUNDLE);
+  const today = new Date();
+  const day = `${localMonthKey(today)}-${String(today.getDate()).padStart(2, '0')}`;
+  return (txs) => JSON.stringify(linkedCardStates({ ...content, dailyTransactions: txs }, day));
+}
+const runBankBackfill = singleFlight(() => bankQueue(runBankBackfillUnlocked));
 
 // The in-process bank-sync schedule (see bankSync.js). Created only when the
 // server runs directly and not in demo mode (below); until then, and in tests
@@ -1586,18 +1642,21 @@ function applyBankSyncSchedule() {
   console.log(handle ? `[bank] scheduled sync enabled → every ${handle.intervalHours}h` : '[bank] scheduled sync off');
 }
 
-app.post('/api/bank/sync', requireAppHeader, async (_req, res) => {
+// Run a bank job for a request and send its result with the rev it left.
+const bankJobRoute = (name, job) => async (_req, res) => {
   try {
-    const r = await runBankSync();
+    const r = await job();
     res.set('X-Data-Rev', String(r.rev));
-    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, held: r.held, dailyTransactions: r.dailyTransactions, rev: r.rev, prevRev: r.prevRev });
+    res.json({ ok: true, ...r });
   } catch (err) {
     if (err.noBlob) return res.status(409).json({ error: err.message });
     if (err.needsRelink) return res.status(409).json({ error: err.message, needsRelink: true });
-    console.error('[bank] sync failed:', err.message);
+    console.error('[bank] %s failed:', name, err.message);
     res.status(500).json({ error: err.message });
   }
-});
+};
+app.post('/api/bank/sync', requireAppHeader, bankJobRoute('sync', runBankSync));
+app.post('/api/bank/backfill', requireAppHeader, bankJobRoute('backfill', runBankBackfill));
 
 // The monthly work (mcp/monthlyWork.ts, bundled by `npm run build:server`) on
 // the stored blob for this local month (see monthlyWorkJob.js), saved as one `auto` revision when it

@@ -1,0 +1,14 @@
+{
+  "id": "bank_fill_older_rows-consent-expired",
+  "tool": "bank",
+  "args": {
+    "action": "fill_older_rows"
+  },
+  "setup": {
+    "note": "a bank row with no account"
+  },
+  "isError": true,
+  "result": "Error: consent expired",
+  "saved": {},
+  "savedOutside": {}
+}

@@ -149,6 +149,12 @@ describe('matchSavingsToTransactions by account number', () => {
     expect(ids(buffer, [toAcc({ id: 't1', counterpartyAccountNumber: 'NO71 1234 5678 903' })])).toEqual(['s1:t1']);
   });
 
+  it('matches a manual row with the number, and leaves one without it to the name match', () => {
+    const manual = tx({ id: 'm1', description: 'Flyttet penger', amount: 4500 });
+    expect(amounts(buffer, [manual])).toEqual([]);
+    expect(amounts(buffer, [{ ...manual, counterpartyAccountNumber: ACC }])).toEqual(['s1:m1:4500']);
+  });
+
   it('takes any drift from the plan and counts what the row moved', () => {
     expect(amounts(buffer, [toAcc({ id: 't1', amount: 4500 })])).toEqual(['s1:t1:4500']);
     expect(amounts(buffer, [toAcc({ id: 't1', amount: 120 })])).toEqual(['s1:t1:120']);

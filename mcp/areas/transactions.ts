@@ -35,6 +35,9 @@ const BULK_DELETE_CONFIRM_OVER = 20;
 const segmentHelp =
   'How the row counts: "transfer" = a move between your own accounts (not spending, not income), "oneOff" = spending outside the normal month (expenses only), "outlay" = paid for the employer and paid back (on an expense: an outlay, open until edit_transactions action mark_refunded; on income: the refund of one). Outlays count as neither spending nor income. "notTransfer" = ordinary spending or income that the transfer matcher or a transfer rule would net out; the other leg of a matched pair counts again too, unless it is marked "transfer". Absent = ordinary.';
 
+const counterpartyHelp =
+  'The other account of a manual transaction: a Norwegian account number (11 digits) or an IBAN. An expense to the account number of a savings transfer (get_savings) counts as that saving, whatever its amount. Not on a bank row: there it comes from the bank.';
+
 const templateDescription = z.string().min(1).max(200);
 const monthOrDay = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/);
 
@@ -114,6 +117,7 @@ export const transactionsArea: Area = {
             category: categoryEnum.optional().describe('On update null makes the row uncategorized.'),
             kind: kindEnum.optional().describe('"expense" (default on create) or "income".'),
             segment: segmentEnum.optional().describe(segmentHelp),
+            counterpartyAccountNumber: z.string().min(1).max(40).optional().describe(counterpartyHelp),
           },
           update: {
             id: z.string().min(1).describe('For update only: the transaction\'s id (from query_transactions).'),
@@ -123,6 +127,7 @@ export const transactionsArea: Area = {
             category: categoryEnum.nullable().optional().describe('On update null makes the row uncategorized.'),
             kind: kindEnum.optional().describe('"expense" (default on create) or "income".'),
             segment: segmentEnum.nullable().optional().describe(`${segmentHelp} On update null makes it ordinary again.`),
+            counterpartyAccountNumber: z.string().min(1).max(40).nullable().optional().describe(`${counterpartyHelp} On update null removes it.`),
           },
           newId: () => crypto.randomUUID(),
           build: (blob, input) => (input.create ? addTransaction(blob, fieldsOf(input)) : updateTransaction(blob, fieldsOf(input))),

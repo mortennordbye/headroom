@@ -5,6 +5,7 @@ import type { DailyTransaction } from '../context/FinanceContext';
 
 const ctx = {
   t: translations.nb, lang: 'nb', fixedExpenses: [], dailyTransactions: [], transferRules: [], outlayRules: [], internalTransferIds: new Set<string>(),
+  savings: [], assets: {},
 };
 vi.mock('../context/FinanceContext', () => ({ useFinance: () => ctx }));
 vi.mock('./ui/ModalShell', () => ({ ModalShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));

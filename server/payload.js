@@ -66,12 +66,13 @@ const isForeignPension = (f) => isPlainObject(f)
 const isForeignPensions = (v) => Array.isArray(v) && v.length <= 50 && v.every(isForeignPension);
 
 // Optional on a bank row: what the bank sent in another currency, and which
-// pending row it replaced.
+// pending row it replaced. On any row: the other party's account number.
 const isTransaction = (t) => !isPlainObject(t) || (
   (t.originalAmount === undefined) === (t.originalCurrency === undefined)
   && (t.originalAmount === undefined || (Number.isFinite(t.originalAmount) && t.originalAmount >= 0))
   && (t.originalCurrency === undefined || (typeof t.originalCurrency === 'string' && /^[A-Z]{3}$/.test(t.originalCurrency)))
-  && (t.replacedPending === undefined || typeof t.replacedPending === 'string'));
+  && (t.replacedPending === undefined || typeof t.replacedPending === 'string')
+  && (t.counterpartyAccountNumber === undefined || typeof t.counterpartyAccountNumber === 'string'));
 // Optional user profile (src/lib/profile.ts reads an unknown choice as unset);
 // here the outer shape, and that the two tax figures are usable numbers.
 const isProfile = (v) => isPlainObject(v)

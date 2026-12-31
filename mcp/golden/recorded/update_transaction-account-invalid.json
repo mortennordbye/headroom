@@ -1,0 +1,12 @@
+{
+  "id": "update_transaction-account-invalid",
+  "tool": "update_transaction",
+  "args": {
+    "id": "t7",
+    "counterpartyAccountNumber": "12345678901"
+  },
+  "isError": true,
+  "result": "Error: counterpartyAccountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)",
+  "saved": {},
+  "savedOutside": {}
+}

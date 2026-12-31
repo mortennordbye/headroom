@@ -66,7 +66,7 @@ import { cardYearMeanNet, commissionInBudget, netMonthlyIncome, projectionNetMon
 import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
-import { accountGroupLabel, accountGroupKey } from '../lib/account';
+import { accountGroupLabel, accountGroupKey, withAccountOf } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
 import { activeJobBreakdown, jobExtraPay, jobGrossFor, splitJobRows } from '../lib/salary';
@@ -357,8 +357,9 @@ export interface DailyTransaction {
   /**
    * Account numbers from bank sync (an IBAN, a BBAN, or another identifier the
    * bank uses): this row's own account, and the other party's. Used to spot moves between the user's own
-   * accounts (src/lib/transfers.ts). Absent on manual rows, legacy rows, and
-   * when the bank doesn't share them.
+   * accounts (src/lib/transfers.ts). Absent on legacy rows, and when the bank doesn't
+   * share them. A manual row has only the other party's, when the user gave it: it
+   * matches the row to the saving with that number (src/lib/savingsMatch.ts).
    */
   accountNumber?: string;
   counterpartyAccountNumber?: string;
@@ -2908,6 +2909,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const key = accountGroupKey(tx, accountLabels);
       if (!key) continue;
       const existing = map.get(key);
+      // A row whose account was filled in later (server backfillRows) has no account name.
+      if (existing && tx.accountName) existing.label = accountGroupLabel(tx, accountLabels) || key;
       if (existing) existing.count++;
       else map.set(key, { key, label: accountGroupLabel(tx, accountLabels) || key, count: 1 });
     }
@@ -2927,7 +2930,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const dataAccounts = useMemo(() => {
     const seen = new Map<string, { key: string; bank?: string; accountName?: string }>();
     for (const tx of dailyTransactions) {
-      if (tx.account && !seen.has(tx.account)) seen.set(tx.account, { key: tx.account, bank: tx.bank, accountName: tx.accountName });
+      if (tx.account && !seen.get(tx.account)?.accountName) seen.set(tx.account, { key: tx.account, bank: tx.bank, accountName: tx.accountName });
     }
     return [...seen.values()];
   }, [dailyTransactions]);
@@ -3675,7 +3678,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const kept = current
         // A pending row the sync dropped is gone here too, or the next save puts it back.
         .filter((t) => !(t.pending && !synced.has(t.id) && known.get(t.id) === stableStringify(t)))
-        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : t));
+        // A row edited here since the last save stays as it is, but takes the account
+        // fields it has none of: they are filled in once, and a save would drop them.
+        .map((t) => (known.get(t.id) === stableStringify(t) ? synced.get(t.id) ?? t : withAccountOf(t, synced.get(t.id))));
       const added = txs.filter((t) => !have.has(t.id) && !known.has(t.id) && !deleted.has(t.id));
       setTracked(evictSupersededPending(dropMixedFormatTwins(dedupeBankTransactions([...kept, ...added]))), true);
       applied = true;

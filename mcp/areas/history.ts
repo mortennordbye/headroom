@@ -56,9 +56,15 @@ export const historyArea: Area = {
         action({
           name: 'undo',
           object: 'revision',
-          line: 'revert only what revision rev changed, keeping everything saved after it (the user\'s own edits and bank syncs too). Refused with the conflicting fields when one of them changed again since: then undo the later revisions first, or use action restore.',
+          line: 'revert only what revision rev changed, keeping everything saved after it (the user\'s own edits and bank syncs too). Refused with the conflicting fields when one of them changed again since: then undo the later revisions first, or use action restore. A changed transaction deleted since stays deleted: skipped lists those ids.',
           shape: { rev },
-          call: async ({ rev: r }) => jsonResult({ ok: true, ...(await undoRevision(r)) }),
+          call: async ({ rev: r }) => {
+            const { skipped = [], ...done } = await undoRevision(r); // an older server sends no list
+            return jsonResult({
+              ok: true, ...done,
+              ...(skipped.length ? { skipped, note: `Changed transactions that were deleted since, and stay deleted: ${skipped.length}. The rest is undone.` } : {}),
+            });
+          },
           example: { rev: 7 },
         }),
         action({

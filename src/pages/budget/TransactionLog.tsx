@@ -4,11 +4,12 @@ import { PlusCircle, Trash2, Edit2, Download, ChevronDown, Wallet, X, ArrowLeftR
 import { useFinance, type TransactionTemplate, type DailyTransaction } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import EditTransactionModal from '../../components/EditTransactionModal';
+import { counterpartyFields, readCounterparty } from '../../components/counterpartyFields';
 import ConfirmModal from '../../components/ConfirmModal';
 import { AccountBadge } from '../../components/AccountBadge';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
-import { accountGroupKey } from '../../lib/account';
+import { accountGroupKey, savingsAccountNumbers } from '../../lib/account';
 import { cardPayments } from '../../lib/cardBills';
 import { txDisplayName } from '../../lib/labelRules';
 import { buildMatchHaystack, normalizeMatchText } from '../../lib/text';
@@ -68,7 +69,7 @@ type Undo = { message: string; onUndo: () => void };
 export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => void }) {
   const {
     t, lang, currentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
-    reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency,
+    reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency, savings, assets,
   } = useFinance();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const openModal = (config: ModalConfig) => setModal(config);
@@ -150,11 +151,15 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
         { key: 'amount', label: t.impact, type: 'number', value: prefill?.amount?.toString() ?? '', placeholder: '0' },
         { key: 'category', label: t.category, type: 'select', value: defaultCategory, options: categoryOptions },
         kindField(defaultKind),
+        ...counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? [])),
         { key: 'saveTemplate', label: t.budgetPage.saveAsTemplate, type: 'checkbox', value: 'false', hint: t.budgetPage.saveAsTemplateHint },
       ],
       onSave: (vals) => {
         const amount = parsePositiveNumber(vals.amount, lang);
-        if (vals.description.trim() && amount !== null) {
+        const counterparty = readCounterparty(vals);
+        if (counterparty === null) {
+          setModal(prev => prev ? { ...prev, error: t.savingDialog.accountNumberInvalid } : null);
+        } else if (vals.description.trim() && amount !== null) {
           const kind = vals.kind === 'income' ? 'income' : 'expense';
           lastAddDefaults = { category: vals.category.trim(), kind };
           setDailyTransactions([...txRef.current, {
@@ -165,6 +170,7 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
             category: vals.category.trim() || undefined,
             categorySource: vals.category.trim() ? 'manual' : undefined,
             kind,
+            ...(counterparty ? { counterpartyAccountNumber: counterparty } : {}),
           }]);
           if (vals.saveTemplate === 'true') {
             const next = [...templatesRef.current, {

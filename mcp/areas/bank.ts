@@ -4,7 +4,8 @@
 // /api/bank/* routes, not the finance data.
 
 import { z } from 'zod';
-import { applyMutation, disconnectBank, getBankStatus, getData, RevConflictError, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { applyMutation, backfillBank, disconnectBank, getBankStatus, getData, RevConflictError, setBankAutoSync, syncBank, type BankStatus } from '../client';
+import { newTransferCount } from '../../src/lib/bankBackfill';
 import { categorizeRows } from '../monthlyWork';
 import { renameBankAccount } from '../mutations';
 import { removeAccountData } from '../restMutations';
@@ -28,6 +29,7 @@ function bankSummary(s: BankStatus, labels: Record<string, string>, includeItems
       consentDaysLeft: c.daysLeft,
       needsRelink: c.needsRelink,
     })),
+    ...(s.olderRows ? { olderRows: { missing: s.olderRows.missing, banks: s.olderRows.banks.map(({ id: _id, ...b }) => b) } } : {}),
     // The whole log the server keeps (its newest 20), newest first. The Settings
     // card shows the first five and opens an entry's rows on a click.
     syncLog: s.syncLog.map((e) => ({
@@ -95,6 +97,28 @@ async function sync() {
   }
 }
 
+async function fillOlderRows() {
+  let r: Awaited<ReturnType<typeof backfillBank>>;
+  try {
+    r = await backfillBank();
+  } catch (e) {
+    return errorResult(String((e as Error).message));
+  }
+  const { blob } = await getData();
+  const filled = r.filled.length;
+  return jsonResult({
+    ok: true,
+    filled,
+    nowTransfers: newTransferCount(r, blob.transferRules ?? []),
+    uncertain: r.uncertain,
+    leftForCard: r.cards,
+    stillMissing: r.olderRows.missing,
+    banks: r.banks,
+    rev: r.rev,
+    undo: filled > 0 ? `undo action undo with rev ${r.rev} takes all of it back` : 'no row changed: nothing to undo',
+  });
+}
+
 export const bankArea: Area = {
   name: 'Bank',
   tools: [
@@ -108,7 +132,8 @@ export const bankArea: Area = {
         view({
           name: 'status',
           line: 'syncLog: every sync the server keeps, newest first, up to 20: at, ok, added = new rows, fetched = rows the banks sent, total = rows stored after, held = rows in another currency held back because no exchange rate was found (only when there are any; the next sync tries again), error. autoSyncDaily: whether the app syncs by itself once a day. '
-            + 'Each account has key, label (the user\'s own name, set with bank action rename_account; null when none) and name (the bank\'s own); the app shows label when set, else name.',
+            + 'Each account has key, label (the user\'s own name, set with bank action rename_account; null when none) and name (the bank\'s own); the app shows label when set, else name. '
+            + 'olderRows (only when there are any): missing = stored bank rows with no account or number, and per bank whether bank action fill_older_rows can ask it: state ready, relink, waiting (until retryAt) or tooOld (only a re-link helps).',
           args: { includeItems: z.boolean().optional().describe('Add the rows each sync added (date, description, amount; at most 50 an entry); default false.') },
           run: async ({ includeItems }) => {
             const [status, labels] = await Promise.all([getBankStatus(), accountLabels()]);
@@ -122,9 +147,9 @@ export const bankArea: Area = {
     {
       kind: 'write',
       name: 'bank',
-      title: 'Sync the banks, the daily sync and account names',
-      about: 'Bank sync: fetch new transactions from every connected bank now, turn the daily sync on or off, or give a bank account the user\'s own name.',
-      purpose: 'sync now, daily sync, account names',
+      title: 'Sync the banks, older rows, the daily sync and account names',
+      about: 'Bank sync: fetch new transactions from every connected bank now, fill in account numbers on older rows, turn the daily sync on or off, or give a bank account the user\'s own name.',
+      purpose: 'sync now, account numbers on older rows, daily sync, account names',
       actions: [
         action({
           name: 'sync',
@@ -132,6 +157,15 @@ export const bankArea: Area = {
             + 'Up to two revisions. rev is a new revision (the bank rows) only when bankRowsStored is true; when the sync brought nothing new, rev is an older revision that is not this sync\'s. categorizeRev is the categories\' revision, or null when the categorizer changed nothing. undo in the result says which revs to undo. Fails with a message when a bank needs a re-link with BankID.',
           shape: {},
           call: sync,
+        }),
+        action({
+          name: 'fill_older_rows',
+          line: 'ask the banks once for as old rows as they give, as «Fyll inn fra banken», and fill in what stored bank rows miss of account, bank, accountNumber and counterpartyAccountNumber. Nothing else changes and no row is added. '
+            + 'Rows can then count as own-account transfers (out of spending and income) or as saving, in past months too. Run it only when the user asks. Most banks give more than 90 days only in the first hour after a re-link with BankID. '
+            + 'Returns filled, nowTransfers, uncertain (left alone: more than one payment fits), leftForCard (left alone: they would change what a linked credit card owes), stillMissing (rows with no account or number), and per bank: status, from (the oldest day it sent), older (rows still missing that are older than that; a move to that bank can still count on one side) and retryAt. '
+            + 'status: ok, relink, rateLimited, failed, waiting (asked less than a day ago: not asked again before retryAt), tooOld (all its rows are older than what it sends: only a re-link helps). A re-link ends the wait. One revision.',
+          shape: {},
+          call: fillOlderRows,
         }),
         action({
           name: 'set_auto_sync',
@@ -162,7 +196,7 @@ export const bankArea: Area = {
           example: { key: 'a1b2c3d4:acc-1', name: 'Daily account' },
         }),
       ],
-      notes: 'Undo reverts a sync (the revs its result names in undo) and a name; it cannot reverse the daily sync switch.',
+      notes: 'Undo reverts a sync or fill_older_rows (the revs the result names in undo) and a name; it cannot reverse the daily sync switch.',
       undoLine: '',
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

@@ -900,15 +900,23 @@ function checkSegment(kind: TransactionKind, segment: TransactionSegment | undef
   if (kind === 'income' && segment === 'oneOff') throw new Error('segment "oneOff" is only for expenses, not income');
 }
 
+/** An account number in the form rows are compared on; throws when it is not a valid one. */
+function checkedAccountNumber(field: string, raw: string): string {
+  const n = parseAccountNumber(raw);
+  if (n === null) throw new Error(`${field} must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)`);
+  return n;
+}
+
 export function addTransaction(
   blob: ExportPayload,
   args: {
     id: string; date: string; description: string; amount: number; category?: CategoryKey; kind?: TransactionKind;
-    segment?: TransactionSegment;
+    segment?: TransactionSegment; counterpartyAccountNumber?: string;
   },
 ): FieldChange[] {
   const kind = args.kind ?? 'expense';
   checkSegment(kind, args.segment);
+  const counterparty = args.counterpartyAccountNumber === undefined ? undefined : checkedAccountNumber('counterpartyAccountNumber', args.counterpartyAccountNumber);
   // Same shape the Budget page's add-transaction modal writes.
   const tx: DailyTransaction = {
     id: args.id,
@@ -918,6 +926,7 @@ export function addTransaction(
     ...(args.category ? { category: args.category, categorySource: 'manual' as const } : {}),
     kind,
     ...(args.segment ? { segment: args.segment } : {}),
+    ...(counterparty ? { counterpartyAccountNumber: counterparty } : {}),
   };
   blob.dailyTransactions = [...(blob.dailyTransactions ?? []), tx];
   return [diff(`dailyTransactions[${tx.id}]`, null, tx)];
@@ -935,14 +944,14 @@ export function updateTransaction(
   blob: ExportPayload,
   args: {
     id: string; date?: string; description?: string; amount?: number; category?: CategoryKey | null;
-    kind?: TransactionKind; segment?: TransactionSegment | null;
+    kind?: TransactionKind; segment?: TransactionSegment | null; counterpartyAccountNumber?: string | null;
   },
 ): FieldChange[] {
   const { id } = args;
   const list = [...(blob.dailyTransactions ?? [])];
   const idx = list.findIndex((t) => t.id === id);
   if (idx === -1) throw new Error(`no transaction with id "${id}"`);
-  const given = (['date', 'description', 'amount', 'category', 'kind', 'segment'] as const).some((k) => args[k] !== undefined);
+  const given = (['date', 'description', 'amount', 'category', 'kind', 'segment', 'counterpartyAccountNumber'] as const).some((k) => args[k] !== undefined);
   if (!given) throw new Error('no transaction fields provided');
   const before = list[idx];
   const after: DailyTransaction = { ...before };
@@ -950,6 +959,10 @@ export function updateTransaction(
   if (args.description !== undefined) after.description = args.description;
   if (args.amount !== undefined) after.amount = args.amount;
   if (args.kind !== undefined) after.kind = args.kind;
+  if (args.counterpartyAccountNumber !== undefined) {
+    if (id.startsWith(BANK_ID_PREFIX) || before.account) throw new Error('counterpartyAccountNumber is only for a manual transaction: on a bank row it comes from the bank');
+    setOpt(after, 'counterpartyAccountNumber', args.counterpartyAccountNumber === null ? undefined : checkedAccountNumber('counterpartyAccountNumber', args.counterpartyAccountNumber));
+  }
   if (args.category !== undefined) {
     setOpt(after, 'category', args.category ?? undefined);
     setOpt(after, 'categorySource', args.category ? 'manual' : undefined);
@@ -1185,9 +1198,7 @@ function buildSaving(
   setOpt(row, 'lastPostedMonth', keepStamp ? prev?.lastPostedMonth : month.monthKey);
   setOpt(row, 'postedAmount', keepStamp ? prev?.postedAmount : undefined);
   if (args.accountNumber !== undefined) {
-    const accountNumber = args.accountNumber ? parseAccountNumber(args.accountNumber) : undefined;
-    if (accountNumber === null) throw new Error('accountNumber must be a valid Norwegian account number (11 digits, MOD11) or IBAN (mod-97)');
-    setOpt(row, 'accountNumber', accountNumber);
+    setOpt(row, 'accountNumber', args.accountNumber ? checkedAccountNumber('accountNumber', args.accountNumber) : undefined);
   } else if (!sameDest) {
     // The number belongs to the destination, as in the dialog: a new one starts blank.
     setOpt(row, 'accountNumber', undefined);

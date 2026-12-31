@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import EditModal, { type ModalField } from './EditModal';
+import { counterpartyFields, readCounterparty } from './counterpartyFields';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { intlLocale } from '../i18n/locale';
 import { parseLocaleNumber } from '../lib/validators';
@@ -8,6 +9,7 @@ import { matchesTransferRule } from '../lib/transferRules';
 import { findInternalTransfers } from '../lib/transfers';
 import { isTransactionSegment } from '../lib/segments';
 import { matchesOutlayRule, withSegment } from '../lib/outlays';
+import { savingsAccountNumbers } from '../lib/account';
 
 /**
  * The single transaction editor, shared by the Budget ledger and the Dashboard
@@ -25,7 +27,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
   const {
     t, lang, fixedExpenses, setFixedExpenses, dailyTransactions, setDailyTransactions,
     addCategoryRule, addLabelRule, transferRules, addTransferRule, removeTransferRule,
-    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, internalTransferIds,
+    outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, internalTransferIds, savings, assets,
   } = useFinance();
   const [error, setError] = useState<string | undefined>();
 
@@ -66,6 +68,9 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
       ].join(' ')
     : '';
 
+  // Bank rows have the number the bank gave; a sync would overwrite another one.
+  const isManual = !id.startsWith('eb-') && !tx.account;
+
   const fields: ModalField[] = [
     { key: 'description', label: t.editDescription, type: 'text', value: description },
     { key: 'amount', label: t.editAmount, type: 'number', value: amount.toString(),
@@ -77,6 +82,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
       { value: 'expense', label: t.txExpense },
       { value: 'income', label: t.txIncome },
     ] },
+    ...(isManual ? counterpartyFields(t, savingsAccountNumbers(savings, assets.savingsAccounts ?? []), tx.counterpartyAccountNumber) : []),
     // Per-row override; a one-off only makes sense for money going out. An
     // outlay on money in is the refund of one (src/lib/segments.ts). Options and
     // hint follow the kind chosen in the form.
@@ -104,6 +110,11 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
       setError(!vals.description.trim() ? t.editDescription + t.validation.requiredSuffix : t.editAmount + t.validation.positiveAmountSuffix);
       return;
     }
+    const counterparty = isManual ? readCounterparty(vals) : undefined;
+    if (counterparty === null) {
+      setError(t.savingDialog.accountNumberInvalid);
+      return;
+    }
     const newKind = vals.kind === 'income' ? 'income' : 'expense';
     const nowAlwaysOutlay = vals.alwaysOutlay === 'true' && newKind === 'expense';
     // Unticking "always an outlay" removes the rule and makes this payment ordinary.
@@ -111,7 +122,7 @@ export default function EditTransactionModal({ tx, onClose, setUndo }: {
     const chosen = isTransactionSegment(vals.segment) ? vals.segment : undefined;
     const requested = untickedAlways && chosen === 'outlay' ? undefined : chosen;
     setDailyTransactions(dailyTransactions.map(x => x.id === id
-      ? withSegment({ ...x, description: vals.description.trim(), amount: newAmount, category: vals.category.trim() || undefined, categorySource: vals.category.trim() ? 'manual' : undefined }, newKind, requested)
+      ? withSegment({ ...x, description: vals.description.trim(), amount: newAmount, category: vals.category.trim() || undefined, categorySource: vals.category.trim() ? 'manual' : undefined, ...(isManual ? { counterpartyAccountNumber: counterparty } : {}) }, newKind, requested)
       : x
     ));
     // "Always an outlay": add a rule when newly ticked (it also marks this

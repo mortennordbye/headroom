@@ -83,4 +83,16 @@ function singleFlight(fn) {
   };
 }
 
-module.exports = { startBankSyncSchedule, singleFlight, effectiveIntervalHours, createBankSyncController };
+// One at a time: a job given to the returned function starts when the one before it
+// is done, also when that one failed. Two bank jobs then never ask the same bank at
+// the same time.
+function oneAtATime() {
+  let last = Promise.resolve();
+  return (fn) => {
+    const run = last.then(fn);
+    last = run.catch(() => {});
+    return run;
+  };
+}
+
+module.exports = { startBankSyncSchedule, singleFlight, oneAtATime, effectiveIntervalHours, createBankSyncController };

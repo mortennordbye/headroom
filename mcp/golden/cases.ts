@@ -406,6 +406,12 @@ export const CASES: GoldenCase[] = [
   c('add_transaction-outlay', 'add_transaction', { date: '2026-12-11', description: 'Hotel for client', amount: 1800, category: 'travel', segment: 'outlay' }),
   c('update_transaction', 'update_transaction', { id: 't2', amount: 2100, category: 'groceries' }),
   c('update_transaction-segment', 'update_transaction', { id: 't1', segment: 'oneOff' }),
+  c('add_transaction-to-account', 'add_transaction', { date: '2026-12-10', description: 'Moved to savings', amount: 1500, counterpartyAccountNumber: '1234.56.78903' }),
+  c('update_transaction-account-clear', 'update_transaction', { id: 't7', counterpartyAccountNumber: null }, {
+    note: 'the row has the other account\'s number',
+    blob: (b) => { b.dailyTransactions = b.dailyTransactions.map((t) => (t.id === 't7' ? { ...t, counterpartyAccountNumber: '12345678903' } : t)); },
+  }),
+  c('update_transaction-account-invalid', 'update_transaction', { id: 't7', counterpartyAccountNumber: '12345678901' }),
   c('update_transaction-unknown', 'update_transaction', { id: 'nope', amount: 1 }),
   c('delete_transaction', 'delete_transaction', { id: 't3' }),
   c('delete_transaction-unknown', 'delete_transaction', { id: 'nope' }),
@@ -663,6 +669,11 @@ export const CASES: GoldenCase[] = [
   }),
   c('set_bank_auto_sync-off-already', 'set_bank_auto_sync', { enabled: false }),
   c('sync_bank-consent-expired', 'sync_bank'),
+  c('bank_fill_older_rows-nothing-missing', 'bank', { action: 'fill_older_rows' }),
+  c('bank_fill_older_rows-consent-expired', 'bank', { action: 'fill_older_rows' }, {
+    note: 'a bank row with no account',
+    blob: (b) => { b.dailyTransactions.push({ id: 'eb-a1b2c3d4-8', date: '2026-01-09', description: 'Move', amount: 500, kind: 'expense' }); },
+  }),
   c('rename_bank_account', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: 'Daily account' }),
   c('rename_bank_account-clear', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: '' }),
   c('rename_bank_account-old-account', 'rename_bank_account', { key: OLD_ACCOUNT_KEY, name: 'Old card' }),
@@ -698,6 +709,10 @@ export const CASES: GoldenCase[] = [
   c('undo_change-conflict', 'undo_change', { rev: 2 }, {
     note: 'transport budget set twice, then the first write undone',
     calls: [...oneWrite.calls, { tool: 'set_category_budget', args: { category: 'transport', amount: 1800 } }],
+  }),
+  c('undo_change-skipped', 'undo_change', { rev: 2 }, {
+    note: 'two transactions given a category, then one of them deleted',
+    calls: [{ tool: 'set_transactions_category', args: { ids: ['t1', 't2'], category: 'travel' } }, { tool: 'delete_transaction', args: { id: 't1' } }],
   }),
   c('undo_change-missing', 'undo_change', { rev: 999 }),
   c('restore_revision', 'restore_revision', { rev: 1 }, oneWrite),

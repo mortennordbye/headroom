@@ -13,6 +13,7 @@ import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import type { ComparableSale } from '../src/lib/marketValuation';
 import { parseBrregResponse, type BrregLookup } from '../src/lib/companyAccounts';
 import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/companies';
+import type { BackfillResult, OlderRows } from '../src/lib/bankBackfill';
 
 /** The app this server talks to, fixed when the module loads (exported for the golden test's guard). */
 export const BASE_URL = (process.env.HEADROOM_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -212,6 +213,14 @@ export async function restoreRevision(
   return (await res.json()) as { rev: number; restoredFrom: number };
 }
 
+export interface UndoResult {
+  rev: number;
+  undid: number;
+  keys: string[];
+  /** Ids of transactions the undo left out: deleted since, so they stay deleted. */
+  skipped?: string[];
+}
+
 /**
  * Undo just what one revision changed, keeping everything saved after it. The
  * server refuses (conflict) if a touched value was changed again since.
@@ -219,7 +228,7 @@ export async function restoreRevision(
 export async function undoRevision(
   rev: number,
   retryOnAuth = true,
-): Promise<{ rev: number; undid: number; keys: string[] }> {
+): Promise<UndoResult> {
   const res = await fetch(`${BASE_URL}/api/history/${rev}/undo`, {
     method: 'POST',
     headers: authHeaders({ 'x-headroom-source': 'mcp' }),
@@ -236,7 +245,7 @@ export async function undoRevision(
     );
   }
   if (!res.ok) throw new Error(body.error ?? `undo of revision ${rev} failed (${res.status})`);
-  return body as unknown as { rev: number; undid: number; keys: string[] };
+  return body as unknown as UndoResult;
 }
 
 /**
@@ -368,6 +377,8 @@ export async function getBrreg(orgnr: string): Promise<BrregLookup> {
 
 /** The bank-sync status the Settings card shows (GET /api/bank/status). */
 export interface BankStatus {
+  /** Only when a stored bank row misses its account. */
+  olderRows?: OlderRows;
   linked: boolean;
   autoSyncDaily: boolean;
   connections: {
@@ -409,6 +420,14 @@ export function setBankAutoSync(enabled: boolean): Promise<BankStatus> {
 export async function syncBank(): Promise<{ added: number; fetched: number; total: number; held?: number; rev: number }> {
   const r = await requestJson<{ added: number; fetched: number; total: number; held?: number; rev: number }>('POST', '/api/bank/sync', {});
   return { added: r.added, fetched: r.fetched, total: r.total, ...(r.held ? { held: r.held } : {}), rev: r.rev };
+}
+
+/**
+ * «Fyll inn fra banken»: POST /api/bank/backfill. The server asks the banks for
+ * older rows and fills in the account fields its stored rows miss, as one revision.
+ */
+export function backfillBank(): Promise<BackfillResult> {
+  return requestJson<BackfillResult>('POST', '/api/bank/backfill', {});
 }
 
 /**
