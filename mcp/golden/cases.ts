@@ -228,6 +228,10 @@ export const CASES: GoldenCase[] = [
   c('get_recommendations', 'get_recommendations'),
   c('get_savings_and_goals', 'get_savings_and_goals'),
   c('get_debt_analysis', 'get_debt_analysis'),
+  c('get_debt_analysis-rate-history', 'get_debt_analysis', {}, {
+    note: 'the first debt has an earlier rate',
+    blob: (b) => { b.debts![0] = { ...b.debts![0], rateHistory: [{ ratePct: 4, until: '2026-05' }] }; },
+  }),
   c('get_debt_analysis-snowball-extra', 'get_debt_analysis', { extraMonthly: 2000, strategy: 'snowball' }),
   c('get_year_review', 'get_year_review'),
   c('get_year_review-2025', 'get_year_review', { year: 2025 }),
@@ -506,6 +510,7 @@ export const CASES: GoldenCase[] = [
   // Debts
   c('upsert_debt-create', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }),
   c('upsert_debt-serial', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000, loanType: 'serial' }),
+  c('upsert_debt-rate-from', 'upsert_debt', { id: 'd1', rate: 5.1, rateFrom: '2026-10' }),
   c('upsert_debt-update', 'upsert_debt', { id: 'd1', balance: 195000, interestFreeUntil: null }),
   c('upsert_debt-card', 'upsert_debt', { id: 'd2', rateUnknown: true, creditLimit: 50000 }),
   c('upsert_debt-unknown', 'upsert_debt', { id: 'nope', balance: 1 }),

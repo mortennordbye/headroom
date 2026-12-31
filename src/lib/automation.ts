@@ -124,7 +124,7 @@ export interface AutomationState {
    *  is the first month of interest after an interest-free period (a deferred
    *  student loan or any other debt): months before it accrue none, so a
    *  payment then all goes to principal. */
-  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number; interestFreeUntil?: string; loanType?: LoanType; type?: DebtType }>;
+  debts: Record<string, { balance: number; rate: number; revolving?: boolean; minPayment?: number; interestFreeUntil?: string; rateHistory?: PastRate[]; loanType?: LoanType; type?: DebtType }>;
   housingMode: HousingMode;
   /** The BSU is used (`assets.bsuUsed`): the account is closed, so a BSU rule posts nothing. */
   bsuUsed?: boolean;
@@ -371,7 +371,7 @@ export function computeAutomationPostings(
     // A debt in an interest-free period accrues no interest before its end month.
     const freeUntil = debt?.interestFreeUntil;
     const rateAt = (m: string) => (freeUntil && m < freeUntil ? 0
-      : debt ? debt.rate : pastRateAt(state.mortgageRateHistory, state.mortgageRate, m));
+      : debt ? pastRateAt(debt.rateHistory, debt.rate, m) : pastRateAt(state.mortgageRateHistory, state.mortgageRate, m));
     // A month no regular instalment rule has paid: the instalment outside the
     // app covers its interest, so a plan paydown pays none of it. A regular
     // rule has paid a month its stamp covers without a 0 in `uncoveredMonths`

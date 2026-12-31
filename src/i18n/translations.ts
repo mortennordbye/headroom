@@ -96,6 +96,7 @@ export const translations = {
     debt: {
       title: 'Gjeld', add: 'Legg til gjeld', none: 'Ingen gjeld registrert.',
       name: 'Navn:', balance: 'Saldo:', rate: 'Rente (% p.a.):', minPayment: 'Månedlig betaling:', typeLabel: 'Type:',
+      pastRateHint: 'En betaling som tas igjen for en tidligere måned, regnes med renten som gjaldt da.',
       loanTypeLabel: 'Lånetype:', loanTypeHint: 'Annuitetslån: lik betaling hver måned. Serielån: likt avdrag hver måned, så betalingen synker. Skriv da betalingen denne måneden; endrer du bare saldo eller rente senere, regnes den ut på nytt.',
       sum: 'Sum gjeld', payoffIn: 'Nedbetalt om', interestLabel: 'renter', never: 'Dekker ikke renten',
       duration: { never: 'aldri', paidOff: 'nedbetalt', year: 'år', years: 'år', month: 'mnd' },
@@ -3852,6 +3853,7 @@ export const translations = {
     debt: {
       title: 'Debt', add: 'Add debt', none: 'No debt recorded.',
       name: 'Name:', balance: 'Balance:', rate: 'Rate (% p.a.):', minPayment: 'Monthly payment:', typeLabel: 'Type:',
+      pastRateHint: 'A payment caught up for an earlier month uses the rate that applied then.',
       loanTypeLabel: 'Loan type:', loanTypeHint: 'Annuity loan: the same payment every month. Serial loan: the same principal every month, so the payment falls. Enter this month\'s payment then; if you later change only the balance or the rate, it is worked out again.',
       sum: 'Total debt', payoffIn: 'Paid off in', interestLabel: 'interest', never: "Doesn't cover interest",
       duration: { never: 'never', paidOff: 'paid off', year: 'yr', years: 'yrs', month: 'mo' },

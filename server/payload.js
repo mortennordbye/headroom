@@ -89,7 +89,7 @@ const isBilledHours = (v) => Array.isArray(v) && v.every((r) => isPlainObject(r)
   && isAmount(r.hours) && isAmount(r.rate));
 // Optional loan type, on the mortgage, the planned loan and a debt.
 const isLoanType = (v) => v === undefined || v === 'annuity' || v === 'serial';
-// The mortgage's earlier rates: { ratePct >= 0, until: 'YYYY-MM' }.
+// The earlier rates of the mortgage or a debt: { ratePct >= 0, until: 'YYYY-MM' }.
 const isRateHistory = (v) => Array.isArray(v) && v.length <= 600 && v.every((r) => isPlainObject(r)
   && typeof r.ratePct === 'number' && Number.isFinite(r.ratePct) && r.ratePct >= 0 && isMonthKey(r.until));
 
@@ -126,7 +126,8 @@ function isValidFinancePayload(body) {
     // Optional; older blobs don't carry them.
     isLoanType(body.homeowner?.loanType) && isLoanType(body.loan?.loanType) &&
     (body.homeowner?.rateHistory === undefined || isRateHistory(body.homeowner.rateHistory)) &&
-    (!Array.isArray(body.debts) || body.debts.every((d) => isLoanType(d?.loanType))) &&
+    (!Array.isArray(body.debts) || body.debts.every((d) => isLoanType(d?.loanType)
+      && (d?.rateHistory === undefined || isRateHistory(d.rateHistory)))) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined

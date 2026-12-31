@@ -11,14 +11,22 @@ import { deleteKind, recordId, recordKind, view, type Area } from './types';
 
 const kr = z.number().min(0);
 
+const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
 const debtFields = {
   name: z.string().min(1).optional().describe('Required on create.'),
   type: z.enum(DEBT_TYPES as unknown as [DebtType, ...DebtType[]]).optional().describe('Required on create.'),
   balance: kr.optional().describe('Outstanding principal in kr. Required on create.'),
   rate: z.number().min(0).optional()
     .describe('Annual nominal interest rate %. With interestFreeUntil, the rate after the period. Required on create unless revolving or rateUnknown: true. On update a rate marks the rate known unless rateUnknown is given.'),
+  rateFrom: yearMonth.optional()
+    .describe('On update with rate: the month the new rate applies from, this month or earlier. The old rate is kept in rateHistory for the months before. Leave out only to correct a wrong rate.'),
+  rateHistory: z.array(z.strictObject({
+    ratePct: z.number().min(0).describe('Nominal rate %.'),
+    until: yearMonth.describe("Last month it applied 'YYYY-MM', before this month."),
+  })).max(600).optional().describe('The whole list of earlier rates (get_debts rateHistory; absent = none). It replaces the stored list; [] clears it. Not with rateFrom. A payment caught up for an earlier month uses the rate of that month.'),
   rateUnknown: z.boolean().optional().describe('true: the rate (or, with interestFreeUntil, the rate after the period) is not known, so rate is a placeholder.'),
-  minPayment: kr.optional().describe('Normal monthly payment in kr. Required on create unless revolving. On update it also clears minPaymentUnknown.'),
+  minPayment: kr.optional().describe('Normal monthly payment in kr. Required on create unless revolving. On update it also clears minPaymentUnknown. For a serial loan, a new balance or rate alone keeps the principal and works the payment out again.'),
   loanType: z.enum(['annuity', 'serial']).optional()
     .describe('"serial" = the same principal every month, so the payment falls; minPayment is then this month\'s payment. Never set = annuity (the same payment every month). Not used on a revolving card.'),
   revolving: z.boolean().optional()
@@ -46,7 +54,7 @@ export const debtsArea: Area = {
           name: 'debts',
           line: 'debts lists each debt with its id and the monthly payment the plan uses; minPaymentUnknown is true when no payment was ever entered, so its 0 is a placeholder. rateStatus says what rate means: "known", "unknown" (rate is a placeholder) or "interestFree" (interest from interestFreeUntil, the first month interest is charged; rate is the rate after the period). '
             + 'rateUnknown is true when rate is a placeholder, also for an interest-free debt whose later rate is not known. planPartial is true when any debt in the plan has rateUnknown: then the totals, the avalanche order and interestSaved are incomplete (too low); say so with the figures. '
-            + 'interestFreeEndsInMonths is set when the period ends within 3 months: warn the user. loanType is "serial" for a serial loan (monthlyPayment is its next, highest payment), absent for an annuity. revolving: true is a card paid in full every month: it is in totalBalance (and paidInFullBalance) and in net worth, but it is a bill that is due, not debt being paid down, and the plan leaves it out. '
+            + 'interestFreeEndsInMonths is set when the period ends within 3 months: warn the user. loanType is "serial" for a serial loan (monthlyPayment is its next, highest payment), absent for an annuity. rateHistory lists earlier rates, when recorded. revolving: true is a card paid in full every month: it is in totalBalance (and paidInFullBalance) and in net worth, but it is a bill that is due, not debt being paid down, and the plan leaves it out. '
             + 'card is set on a card linked to a bank account: used, left and usedPct of creditLimit, open (the period so far and its payment day), unpaid (the oldest bill to pay) and bills (closed periods, newest first; state paid, part, waiting, late or none).',
           args: {
             extraMonthly: z.number().min(0).optional().describe('Extra kr/month above the minimums to throw at the debts (default 0).'),

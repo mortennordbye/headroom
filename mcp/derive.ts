@@ -797,6 +797,7 @@ export function debtAnalysis(
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
       ...(d.loanType === 'serial' && !d.revolving ? { loanType: d.loanType } : {}),
+      ...(d.rateHistory?.length && !d.revolving ? { rateHistory: d.rateHistory } : {}),
       // What rate means: 'interestFree' (rate is the rate after the period),
       // 'unknown' (rate is a placeholder) or 'known'.
       rateStatus: debtRateStatus(d, monthKey),

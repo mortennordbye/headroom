@@ -278,6 +278,8 @@ export interface Debt {
   balance: number;      // current outstanding principal
   rate: number;         // annual nominal interest rate, %
   minPayment: number;   // normal monthly payment
+  /** The rates before `rate`, as on the mortgage. A caught-up payment uses the rate of its month. */
+  rateHistory?: PastRate[];
   /**
    * The payment was never entered: loading filled an absent or unparseable
    * `minPayment` with 0 (see `sanitizePayload`). The 0 then stands in for an

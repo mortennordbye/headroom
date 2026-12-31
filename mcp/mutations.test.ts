@@ -1628,6 +1628,26 @@ describe('fixed expenses: the loan link mirrors the edit dialog', () => {
     expect(blob.fixedExpenses[0]).not.toHaveProperty('followsLoan');
   });
 
+  it('rateFrom keeps a debt\'s old rate, rateHistory replaces the list, and neither writes on a refusal', () => {
+    const blob = fresh();
+    const debt = { id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' } as const;
+    blob.debts = [debt];
+    upsertDebt(blob, { id: 's', create: false, rate: 24, rateFrom: '2026-02' });
+    // The principal stays 1 000: 240 interest now.
+    expect(blob.debts[0]).toMatchObject({ rate: 24, minPayment: 1_240, rateHistory: [{ ratePct: 12, until: '2026-01' }] });
+    upsertDebt(blob, { id: 's', create: false, rateHistory: [{ ratePct: 9, until: '2025-06' }] });
+    expect(blob.debts[0].rateHistory).toEqual([{ ratePct: 9, until: '2025-06' }]);
+    for (const [args, message] of [
+      [{ rateFrom: '2026-02' }, /rateFrom needs rate/],
+      [{ rate: 5, rateFrom: '2999-01' }, /this month or earlier/],
+      [{ rateHistory: [{ ratePct: 5, until: '2999-01' }] }, /before this month/],
+    ] as const) {
+      const before = structuredClone(blob);
+      expect(() => upsertDebt(blob, { id: 's', create: false, ...args } as Parameters<typeof upsertDebt>[1])).toThrow(message);
+      expect(blob).toEqual(before);
+    }
+  });
+
   it('a serial debt keeps its principal when only its balance is written', () => {
     const blob = fresh();
     blob.debts = [{ id: 's', name: 'Car', type: 'consumer', balance: 12_000, rate: 12, minPayment: 1_120, loanType: 'serial' }];

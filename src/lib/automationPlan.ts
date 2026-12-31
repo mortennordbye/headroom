@@ -211,6 +211,7 @@ export function buildAutomationState(i: {
     coOwners: assets.coOwners,
     debts: Object.fromEntries(debts.map(d => [d.id, {
       balance: d.balance, rate: d.rate, revolving: d.revolving, minPayment: d.minPayment, interestFreeUntil: d.interestFreeUntil,
+      ...(d.rateHistory?.length ? { rateHistory: d.rateHistory } : {}),
       ...(d.loanType === 'serial' ? { loanType: d.loanType, type: d.type } : {}),
     }])),
     housingMode: i.housingMode,

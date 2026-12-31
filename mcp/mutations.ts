@@ -107,7 +107,7 @@ import {
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
-import { sanitizeRateHistory, withRateChange, type PastRate } from '../src/lib/rateHistory';
+import { sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
 import type { LoanType } from '../src/lib/calculations';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
@@ -1695,7 +1695,21 @@ type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil' | CardField>> & 
 } & {
   /** 'YYYY-MM', or null to end the interest-free period. */
   interestFreeUntil?: string | null;
+  /** With `rate`: the month it applies from; the rate before it becomes a past rate. */
+  rateFrom?: string;
 };
+
+/** The rate fields of a loan write: a new rate's month, or the whole list of past rates. */
+function checkRateArgs(a: { rate?: number; from?: string; history?: PastRate[] }, rateName: string, fromName: string, monthKey: string): void {
+  if (a.from !== undefined) {
+    if (a.rate === undefined) throw new Error(`${fromName} needs ${rateName}`);
+    if (a.history !== undefined) throw new Error(`give ${fromName} or rateHistory, not both`);
+    if (!isValidYearMonth(a.from) || a.from > monthKey) throw new Error(`${fromName} must be 'YYYY-MM', this month or earlier`);
+  }
+  if (a.history?.some((r) => !(r.ratePct >= 0) || !isValidYearMonth(r.until) || r.until >= monthKey)) {
+    throw new Error("rateHistory rows need ratePct 0 or more and until 'YYYY-MM' before this month");
+  }
+}
 
 /**
  * Create (create=true, caller supplies a fresh id) or update a debt. On create,
@@ -1729,16 +1743,20 @@ export function upsertDebt(blob: ExportPayload, args: { id: string; create: bool
 }
 
 function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolean } & Omit<DebtFields, CardField>): FieldChange[] {
-  const { id, create, interestFreeUntil, rateUnknown, ...rest } = args;
+  const { id, create, interestFreeUntil, rateUnknown, rateFrom, ...rest } = args;
   const debts = blob.debts ?? [];
+  const monthKey = osloMonthKey();
+  checkRateArgs({ rate: rest.rate, from: rateFrom, history: rest.rateHistory }, 'rate', 'rateFrom', monthKey);
   if (!create) {
     const current = debts.find((d) => d.id === id);
     if (!current) throw new Error(`no debt with id "${id}"`);
     if (rest.balance !== undefined && isLinkedCard(current)) {
       throw new Error('the balance of a card linked to a bank account is worked out from its rows: set bankAccount to null first');
     }
+    if (rateFrom && (current.rateUnknown || current.revolving)) throw new Error('rateFrom needs a debt with a known rate');
+    const history = rateFrom ? withDebtRateChange(current, rest.rate!, rateFrom).rateHistory ?? [] : rest.rateHistory && sanitizeRateHistory(rest.rateHistory);
     const fields: Partial<Debt> = {
-      ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
+      ...rest, ...(history ? { rateHistory: history } : {}), ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
     };
     // The mark is stored only as true (absent = known, as the debt form stores
     // it). It goes when the caller says the rate is known, or saves a rate
@@ -1749,7 +1767,7 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     // A serial debt's payment follows a new balance or rate, unless it is given too.
     const kept = keepSerialPrincipal(current, {
       ...current, balance: fields.balance ?? current.balance, rate: fields.rate ?? current.rate, loanType: fields.loanType ?? current.loanType,
-    }, osloMonthKey());
+    }, monthKey);
     if (fields.minPayment === undefined && kept.minPayment !== current.minPayment) fields.minPayment = kept.minPayment;
     const patched = Object.values(fields).some((v) => v !== undefined)
       ? patchById(debts, id, fields, 'debts', 'debt')
@@ -1779,6 +1797,7 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     return changes;
   }
   const { name, type, balance, revolving, rate, minPayment } = rest;
+  if (rateFrom) throw new Error('rateFrom is for a rate change on an existing debt: give rateHistory instead');
   if (!name || !type || balance === undefined) throw new Error('name, type and balance are required to create a debt');
   if (!revolving && ((rate === undefined && !rateUnknown) || minPayment === undefined)) {
     throw new Error('rate (or rateUnknown: true) and minPayment are required unless the debt is revolving');
@@ -1792,6 +1811,7 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     ...(interestFreeUntil && !revolving ? { interestFreeUntil } : {}),
     ...(rateUnknown && !revolving ? { rateUnknown: true } : {}),
     ...(rest.loanType && !revolving ? { loanType: rest.loanType } : {}),
+    ...(rest.rateHistory?.length && !revolving ? { rateHistory: sanitizeRateHistory(rest.rateHistory) } : {}),
   };
   blob.debts = [...debts, debt];
   return [diff(`debts[${id}]`, null, debt)];
@@ -1869,14 +1889,7 @@ export function updateCurrentMortgage(
   }
   // A rate written after a notified rate took effect replaces it: consume the
   // notice so it can't override the new rate when read (notifiedRate.ts).
-  if (args.renteFrom !== undefined) {
-    if (args.rente === undefined) throw new Error('renteFrom needs rente');
-    if (args.rateHistory !== undefined) throw new Error('give renteFrom or rateHistory, not both');
-    if (!isValidYearMonth(args.renteFrom) || args.renteFrom > monthKey) throw new Error("renteFrom must be 'YYYY-MM', this month or earlier");
-  }
-  if (args.rateHistory?.some((r) => !(r.ratePct >= 0) || !isValidYearMonth(r.until) || r.until >= monthKey)) {
-    throw new Error("rateHistory rows need ratePct 0 or more and until 'YYYY-MM' before this month");
-  }
+  checkRateArgs({ rate: args.rente, from: args.renteFrom, history: args.rateHistory }, 'rente', 'renteFrom', monthKey);
   const before = args.rente !== undefined || args.rateHistory !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
   const after = { ...before };
   const changes: FieldChange[] = [];

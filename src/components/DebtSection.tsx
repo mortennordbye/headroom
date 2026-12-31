@@ -16,6 +16,9 @@ import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { DeltaChip } from './ui/DeltaChip';
 import { ProvenanceBadge } from './ui/ProvenanceBadge';
+import { sanitizeRateHistory, withDebtRateChange, type PastRate } from '../lib/rateHistory';
+import { badRateFrom, pastRateFields, rateFromField, readPastRate } from '../lib/pastRateFields';
+import { intlLocale } from '../i18n/locale';
 import { isCardDay, isLinkedCard } from '../lib/cardBills';
 import { CardBills } from './CardBills';
 import { useBalanceAges } from '../hooks/useBalanceAges';
@@ -71,11 +74,13 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
     return () => window.removeEventListener('hashchange', show);
   }, []);
   const [modal, setModal] = useState<{ editing?: Debt; error?: string } | null>(null);
+  const [pastRate, setPastRate] = useState<{ debt: Debt; row?: PastRate; error?: string } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Debt | null>(null);
   const [strategy, setStrategy] = useState<PayoffStrategy>('avalanche');
   const [extra, setExtra] = useState(0);
 
   const d = t.debt;
+  const lp = t.loanPage;
   const typeOptions = DEBT_TYPES.map(v => ({ value: v, label: d.types[v] }));
   const parseNum = (s: string) => { const n = parseLocaleNumber(s, lang); return isNaN(n) || n < 0 ? null : n; };
 
@@ -133,6 +138,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       hintFor: (v) => (v.rateStatus === 'interestFree' ? d.rateAfterHint : v.rateStatus === 'unknown' ? d.rateUnknownHint : ''),
       showWhen: notRevolving,
     },
+    ...(val.id && !val.rateUnknown ? [{ ...rateFromField(lp), showWhen: (v: Record<string, string>) => notRevolving(v) && v.rateStatus === 'known' }] : []),
     { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '', showWhen: notRevolving },
     {
       key: 'loanType', label: d.loanTypeLabel, type: 'select', value: val.loanType ?? 'annuity', hint: d.loanTypeHint, showWhen: notRevolving,
@@ -197,17 +203,31 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const save = (v: Record<string, string>, changed: (key: string) => boolean) => {
     if (badPaymentDay(v)) return err(d.paymentDayInvalid);
     const parsed = validate(v); if (!parsed) return err();
+    const from = modal?.editing && !parsed.revolving && v.rateStatus === 'known' ? v.from ?? '' : '';
+    if (badRateFrom(from)) return err(lp.rateFromInvalid);
     const id = modal?.editing?.id;
     if (!id) setDebts([...liveDebts, { id: crypto.randomUUID(), ...parsed }]);
     else {
       const balanceOf = (x: Debt) => (changed('balance') ? parsed.balance : x.balance);
       const edited = (x: Debt): Debt => keepSerialPrincipal(x, {
         ...x, ...parsed, balance: balanceOf(x), minPayment: changed('minPayment') ? parsed.minPayment : x.minPayment,
+        ...(from ? { rateHistory: withDebtRateChange(x, parsed.rate, from).rateHistory } : {}),
       }, nowKey);
       setDebts(liveDebts.map(x => x.id === id ? clearPaymentUnknown(edited(x)) : x));
       if (liveDebts.some(x => x.id === id && x.balance !== balanceOf(x))) markTouched(`debts.${id}.balance`);
     }
     setModal(null);
+  };
+
+  const setRateHistory = (id: string, change: (rows: PastRate[]) => PastRate[]) =>
+    setDebts(liveDebts.map(x => (x.id === id ? { ...x, rateHistory: change(x.rateHistory ?? []) } : x)));
+  const editPastRate = (debt: Debt, row?: PastRate) => setPastRate({ debt, row });
+  const savePastRate = (v: Record<string, string>) => {
+    if (!pastRate) return;
+    const rate = readPastRate(v, lang);
+    if (!rate) return setPastRate({ ...pastRate, error: lp.pastRateInvalid });
+    setRateHistory(pastRate.debt.id, rows => sanitizeRateHistory([...rows.filter(r => r.until !== pastRate.row?.until), rate]));
+    setPastRate(null);
   };
 
   const plan = planPayoff(paidDebts, extra, strategy, nowKey);
@@ -317,6 +337,25 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                       )}
                     </div>
                   </div>
+                  {!readOnly && !debt.revolving && !!debt.rateHistory?.length && (
+                    <div className="mt-1 ml-[15px] flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]" style={{ color: 'var(--text-3)' }}>
+                      {[...debt.rateHistory].reverse().map(r => {
+                        const month = new Date(`${r.until}-15`).toLocaleDateString(intlLocale(lang), { month: 'short', year: 'numeric' });
+                        return (
+                          <span key={r.until} className="inline-flex items-center gap-1">
+                            <button type="button" onClick={() => editPastRate(debt, r)} className="hover:text-[var(--text-1)] transition-colors">
+                              {lp.pastRateUntil.replace('{month}', month)}: {r.ratePct.toFixed(2)}%
+                            </button>
+                            <button type="button" onClick={() => setRateHistory(debt.id, rows => rows.filter(x => x.until !== r.until))}
+                              aria-label={`${lp.pastRateRemove.replace('{month}', month)} — ${debt.name}`} className="p-1 hover:text-[var(--negative)] transition-colors">
+                              <Trash2 size={12} />
+                            </button>
+                          </span>
+                        );
+                      })}
+                      <button type="button" onClick={() => editPastRate(debt)} className="text-[var(--accent)] hover:opacity-80 transition-opacity">{lp.pastRateAdd}</button>
+                    </div>
+                  )}
                   {!readOnly && isLinkedCard(debt) && <CardBills card={debt} />}
                 </div>
               );
@@ -398,6 +437,15 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
           error={modal.error}
           onSave={save}
           onCancel={() => setModal(null)}
+        />
+      )}
+      {pastRate && (
+        <EditModal
+          title={`${pastRate.debt.name}: ${lp.pastRateTitle}`}
+          fields={pastRateFields(lp, pastRate.row).map(f => (f.key === 'until' ? { ...f, hint: d.pastRateHint } : f))}
+          error={pastRate.error}
+          onSave={savePastRate}
+          onCancel={() => setPastRate(null)}
         />
       )}
       {pendingDelete && (

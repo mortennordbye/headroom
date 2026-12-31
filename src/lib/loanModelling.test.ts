@@ -8,10 +8,11 @@ import {
 import { amortize, calcDebtBalanceByYear, extraPaymentSavings, planPayoff } from './debt';
 import { annualMortgageInterest, currentMortgage, paydownMonthsSaved } from './existingMortgage';
 import { automationMortgage, computeAutomationPostings, type AutomationRule, type AutomationState } from './automation';
+import { buildAutomationState } from './automationPlan';
 import { forecastMortgage, projectForecast } from './forecastProjection';
 import { paydownVsPlan } from './paydown';
 import { withNotifiedRate } from './notifiedRate';
-import { rateAt, repairLoanFields, sanitizeRateHistory, withRateChange, yearInterest, type PastRate } from './rateHistory';
+import { rateAt, repairLoanFields, sanitizeRateHistory, withDebtRateChange, withRateChange, yearInterest, type PastRate } from './rateHistory';
 import { sanitizePayload } from './sanitizePayload';
 import { addMonthsKey } from './date';
 
@@ -235,6 +236,26 @@ describe('monthly postings after a rate change', () => {
     expect(computeAutomationPostings([rule], state([{ ratePct: 12, until: '2026-11' }]), '2026-12')[0].newBalance).toBe(92_920);
     // No history: both months at today's rate, as before.
     expect(computeAutomationPostings([rule], state(), '2026-12')[0].newBalance).toBe(Math.round((97_000 * 1.02) - 5_000));
+  });
+});
+
+describe('past rates of a debt', () => {
+  const debt: Debt = { id: 'd', name: 'D', type: 'consumer', balance: 100_000, rate: 24, minPayment: 5_000 };
+  const post = (d: Debt) => computeAutomationPostings(
+    [{ id: 'e', name: 'E', amount: 5_000, targetKind: 'debt', debtId: 'd', startMonth: '2026-01', lastPostedMonth: '2026-10' }],
+    buildAutomationState({ assets: { savingsAccounts: [] } as never, pension: {} as never, debts: [d], housingMode: 'homeowner', mortgage: currentMortgage('homeowner', {}, {}, null, '2026-12') }), '2026-12')[0].newBalance;
+
+  it('charge a caught-up month at its own rate', () => {
+    const changed = withDebtRateChange({ ...debt, rate: 12 }, 24, '2026-12');
+    expect(changed).toEqual({ ...debt, rateHistory: [{ ratePct: 12, until: '2026-11' }] });
+    // November 1 %, December 2 %, as for the mortgage above.
+    expect(post(changed)).toBe(92_920);
+    expect(post(debt)).toBe(Math.round(97_000 * 1.02 - 5_000));
+  });
+
+  it('leave an interest-free month at 0 %', () => {
+    // November 0 %, December 24 % of 95 000.
+    expect(post({ ...debt, interestFreeUntil: '2026-12', rateHistory: [{ ratePct: 12, until: '2026-11' }] })).toBe(95_000 * 1.02 - 5_000);
   });
 });
 

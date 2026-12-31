@@ -54,7 +54,8 @@ import {
   calcBorrowingCapacity,
   type LoanType,
 } from '../lib/calculations';
-import { parseLocaleNumber, isValidYearMonth } from '../lib/validators';
+import { parseLocaleNumber } from '../lib/validators';
+import { badRateFrom, pastRateFields, rateFromField, readPastRate } from '../lib/pastRateFields';
 import type { CapacityOverrides } from '../lib/capacityOverrides';
 import { rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
@@ -554,11 +555,11 @@ const BoligPage: React.FC = () => {
       title: lp.rateEditTitle,
       fields: [
         { key: 'value', label: lp.rateEditTitle, type: 'number', value: homeowner.rente.toString() },
-        { key: 'from', label: lp.rateFromField, type: 'monthpicker', pickerMode: 'month', value: '', placeholder: currentMonthKey(), hint: lp.rateFromHint },
+        rateFromField(lp),
       ],
       onSave: (vals) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (vals.from && (!isValidYearMonth(vals.from) || vals.from > currentMonthKey())) {
+        if (badRateFrom(vals.from)) {
           setModal(prev => (prev ? { ...prev, error: lp.rateFromInvalid } : prev));
           return;
         }
@@ -575,17 +576,14 @@ const BoligPage: React.FC = () => {
   const editPastRate = (row?: PastRate) => {
     openModal({
       title: lp.pastRateTitle,
-      fields: [
-        { key: 'value', label: lp.rateEditTitle, type: 'number', value: row ? String(row.ratePct) : '' },
-        { key: 'until', label: lp.pastRateLastMonth, type: 'monthpicker', pickerMode: 'month', value: row?.until ?? '', placeholder: '2022-07', hint: lp.pastRateHint },
-      ],
+      fields: pastRateFields(lp, row),
       onSave: (vals) => {
-        const n = parseLocaleNumber(vals.value, lang);
-        if (isNaN(n) || n < 0 || !isValidYearMonth(vals.until) || vals.until >= currentMonthKey()) {
+        const rate = readPastRate(vals, lang);
+        if (!rate) {
           setModal(prev => (prev ? { ...prev, error: lp.pastRateInvalid } : prev));
           return;
         }
-        updateHomeowner('rateHistory', sanitizeRateHistory([...pastRates.filter(r => r !== row), { ratePct: n, until: vals.until }]));
+        updateHomeowner('rateHistory', sanitizeRateHistory([...pastRates.filter(r => r !== row), rate]));
         closeModal();
       },
     });

@@ -1,4 +1,4 @@
-// Past rates on the current mortgage. `homeowner.rente` is always today's rate;
+// Past rates on the current mortgage and on the debts. `rente` / `rate` is always today's rate;
 // a past rate says until which month (that month included) it applied. The rate
 // a month is charged at is the rate of the payment made in that month, as the
 // monthly postings charge it.
@@ -58,6 +58,13 @@ export function withRateChange<T extends { rente?: number; rateHistory?: PastRat
   ];
   const { rateHistory: _old, ...rest } = h;
   return { ...rest, rente: ratePct, ...(rateHistory.length ? { rateHistory } : {}) } as T;
+}
+
+/** `withRateChange` for a debt, whose rate is `rate`. */
+export function withDebtRateChange<T extends { rate: number; rateHistory?: PastRate[] }>(d: T, ratePct: number, from: string): T {
+  const { rente, rateHistory } = withRateChange({ rente: d.rate, rateHistory: d.rateHistory }, ratePct, from);
+  const { rateHistory: _old, ...rest } = d;
+  return { ...rest, rate: rente, ...(rateHistory ? { rateHistory } : {}) } as T;
 }
 
 export interface YearInterestLoan {

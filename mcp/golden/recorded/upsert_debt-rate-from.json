@@ -1,0 +1,82 @@
+{
+  "id": "upsert_debt-rate-from",
+  "tool": "upsert_debt",
+  "args": {
+    "id": "d1",
+    "rate": 5.1,
+    "rateFrom": "2026-10"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "debts[d1].rate",
+        "before": 0,
+        "after": 5.1
+      },
+      {
+        "field": "debts[d1].rateHistory",
+        "after": [
+          {
+            "ratePct": 0,
+            "until": "2026-09"
+          }
+        ]
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "debts": {
+      "before": [
+        {
+          "id": "d1",
+          "name": "Student loan",
+          "type": "student",
+          "balance": 200000,
+          "rate": 0,
+          "minPayment": 2000,
+          "interestFreeUntil": "2027-01"
+        },
+        {
+          "id": "d2",
+          "name": "Credit card",
+          "type": "credit_card",
+          "balance": 40000,
+          "rate": 20,
+          "minPayment": 1500,
+          "revolving": true
+        }
+      ],
+      "after": [
+        {
+          "id": "d1",
+          "name": "Student loan",
+          "type": "student",
+          "balance": 200000,
+          "rate": 5.1,
+          "minPayment": 2000,
+          "interestFreeUntil": "2027-01",
+          "rateHistory": [
+            {
+              "ratePct": 0,
+              "until": "2026-09"
+            }
+          ]
+        },
+        {
+          "id": "d2",
+          "name": "Credit card",
+          "type": "credit_card",
+          "balance": 40000,
+          "rate": 20,
+          "minPayment": 1500,
+          "revolving": true
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}
