@@ -10,6 +10,7 @@ import {
   FinanceProvider, useFinance, type Assets, type BalanceSnapshot, type DailyTransaction, type Debt, type FixedExpense, type Saving,
 } from '../context/FinanceContext';
 import { translations } from '../i18n/translations';
+import { ONBOARDING_TOPICS } from '../lib/onboarding';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -127,6 +128,11 @@ afterEach(() => {
 });
 
 describe('the fixed-expenses card', () => {
+  it('is the card the onboarding tour points at', () => {
+    const { target } = ONBOARDING_TOPICS.find(topic => topic.id === 'fixedExpenses')!;
+    expect(host.querySelector(`[data-tour="${target}"]`)).toBe(expenses());
+  });
+
   it('groups the rows by type, in tab order, with the total', () => {
     expect(labels(expenses())).toEqual([
       `${t.add} — ${t.fixedCosts}`,

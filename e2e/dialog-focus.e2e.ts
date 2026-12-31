@@ -60,6 +60,38 @@ test('the Budget dialogs give the focus back', async ({ page }) => {
   await roundTrip(page, main.getByRole('button', { name: 'Importer lønnsslipp' })); // PayslipImportModal
 });
 
+test('a dialog opens on the field that asks for the focus, else on its first control or its safe button', async ({ page }) => {
+  await open(page, '/budget');
+  const main = page.getByRole('main');
+  const field = (name: string) => dialog(page).getByRole('textbox', { name });
+  const selection = () => page.evaluate(() => {
+    const el = document.activeElement as HTMLInputElement;
+    return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+  });
+  // The phone, and the phone with its keyboard open.
+  for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 390, height: 480 }]) {
+    await page.setViewportSize(size);
+    for (const [opener, name, value] of [
+      ['Rediger — Trening', 'Navn på utgift', 'Trening'], ['Legg til — Faste Utgifter', 'Navn på utgift', ''],
+      ['Rediger — Fond', 'Navn på sparing', 'Fond'], ['Legg til — Sparing', 'Navn på sparing', ''],
+    ]) {
+      await press(page, main.getByRole('button', { name: opener }).first());
+      await expect(field(name)).toBeFocused();
+      await expect(field(name)).toHaveValue(value);
+      expect(await selection()).toBe('');
+      await expect(field(name)).toBeInViewport({ ratio: 1 });
+      await expect(dialog(page).getByRole('button', { name: /^Lagre/ })).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toHaveCount(0);
+    }
+  }
+  await press(page, main.getByRole('button', { name: 'Slett — Trening' }));
+  await expect(dialog(page).getByRole('button', { name: 'Avbryt' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await press(page, main.getByRole('button', { name: /^Fordeling av sparemålet/ }));
+  await expect(dialog(page).getByRole('button', { name: 'Lukk' })).toBeFocused();
+});
+
 test('a confirm over a dialog gives the focus back to the dialog, then to the page', async ({ page }) => {
   await open(page, '/budget');
   const opener = page.getByRole('main').getByRole('button', { name: /^Fordeling av sparemålet/ });

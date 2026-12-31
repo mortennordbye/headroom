@@ -2,7 +2,7 @@
 // Parents pass a new onClose on each render. That must not move the focus: a
 // dialog under another one would take it back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, type ReactNode } from 'react';
+import { act, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { useFocusTrap } from './useFocusTrap';
@@ -27,6 +27,34 @@ it('a render with a new onClose keeps the focus, and Escape calls the new one', 
   expect(before).not.toHaveBeenCalled();
   expect(after).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
+});
+
+describe('the focus when a dialog opens', () => {
+  function Form({ autoFocus, initial }: { autoFocus?: boolean; initial?: boolean }) {
+    const second = useRef<HTMLInputElement>(null);
+    const ref = useFocusTrap<HTMLDivElement>(() => {}, initial ? second : undefined);
+    return (
+      <div ref={ref}>
+        <button id="x">X</button>
+        <input id="name" defaultValue="Rent" autoFocus={autoFocus} />
+        <input id="second" defaultValue="100" ref={second} />
+      </div>
+    );
+  }
+  it.each([
+    ['the field with autoFocus, with its text not selected', { autoFocus: true }, 'name', ''],
+    ['the first control without one', {}, 'x', ''],
+    ['the control the dialog names, before autoFocus, with its text selected', { autoFocus: true, initial: true }, 'second', '100'],
+  ])('is on %s', (_name, props, id, selected) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    act(() => root.render(<Form {...props} />));
+    const at = document.activeElement as HTMLInputElement;
+    expect(at.id).toBe(id);
+    if (at.tagName === 'INPUT') expect(at.value.slice(at.selectionStart!, at.selectionEnd!)).toBe(selected);
+    act(() => root.unmount());
+    host.remove();
+  });
 });
 
 describe('the focus after a dialog closes', () => {

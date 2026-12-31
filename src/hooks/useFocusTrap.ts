@@ -46,7 +46,7 @@ function restoreFocus(opener: HTMLElement | null, around: Element[]) {
  * role="dialog" aria-modal="true" and a label).
  *
  * `initialFocus` — element to focus on open (e.g. the first input). Falls back to
- * the first focusable child, then the container itself.
+ * the field with `autoFocus`, the first focusable child, then the container itself.
  * `active` — gate for conditionally-rendered dialogs mounted by an always-mounted
  * parent (e.g. a sheet toggled by state): pass the open flag so the trap engages
  * when the element appears. Defaults to true for dialogs rendered only when open.
@@ -80,10 +80,13 @@ export function useFocusTrap<T extends HTMLElement>(
 
     const focusables = () => focusablesIn(node);
 
-    const target = initialFocus?.current ?? focusables()[0] ?? node;
-    if (target === node) node.setAttribute('tabindex', '-1');
-    target.focus();
-    if (target instanceof HTMLInputElement) target.select();
+    // A field with `autoFocus` already has the focus: leave it there.
+    if (initialFocus?.current || !node.contains(current)) {
+      const target = initialFocus?.current ?? focusables()[0] ?? node;
+      if (target === node) node.setAttribute('tabindex', '-1');
+      target.focus();
+      if (target instanceof HTMLInputElement) target.select();
+    }
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
