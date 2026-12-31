@@ -121,29 +121,36 @@ export function withOwnershipShare(
 
 /**
  * The co-owner list once the user has moved to a home they own `sharePct` % of,
- * from `month` on. The same share keeps the list as it is (the same people buy
- * on). A changed share ends the old home's rows last month (withOwnershipShare),
- * also when there are several: they are then replaced by one row holding the
- * rest. A row that starts this month or later never counted for a stored month
- * and is dropped. Earlier months keep their split. null = the share cannot be
- * written (not a number, or the stored list is itself invalid).
+ * from `month` on. Dates of the old home never reach the new one:
+ * - The same share: the people who own it now buy on, with a planned last month
+ *   cleared.
+ * - A changed share: every row ends last month, and one row holds the rest (the
+ *   only co-owner's name, else `newRow.name`). It has no loan share of its own:
+ *   an uneven split belonged to the old loan.
+ * - A row that has not counted for an earlier month (one that starts later, or
+ *   this month when the share changes) is dropped.
+ * Earlier months keep their split. null = the share cannot be written (not a
+ * number, or the stored list is itself invalid).
  */
 export function nextHomeCoOwners(
   list: CoOwner[], sharePct: number, month: string, newRow: Pick<CoOwner, 'id' | 'name'>,
 ): CoOwner[] | null {
   if (!Number.isFinite(sharePct)) return null;
+  const others = 100 - Math.min(100, Math.max(0, sharePct));
   const active = activeCoOwners(list, month);
-  const othersPct = active.reduce((s, c) => s + pct(c.ownershipPct), 0);
-  if (Math.abs(100 - othersPct - sharePct) < 0.005) return list;
-  const direct = withOwnershipShare(list, sharePct, month, newRow);
-  if (direct) return direct;
-  const lastMonth = addMonthsKey(month, -1);
-  const ended = list.flatMap((c): CoOwner[] => {
-    if (isMonthKey(c.until) && c.until <= lastMonth) return [c];
-    if (isMonthKey(c.since) && c.since >= month) return [];
-    return [{ ...c, until: lastMonth }];
+  const same = Math.abs(active.reduce((s, c) => s + pct(c.ownershipPct), 0) - others) < 0.005;
+  const next = list.flatMap((c): CoOwner[] => {
+    if (isMonthKey(c.until) && c.until < month) return [c];
+    if (same && active.includes(c)) {
+      const { until: _until, ...row } = c;
+      return [row];
+    }
+    return isMonthKey(c.since) && c.since >= month ? [] : [{ ...c, until: addMonthsKey(month, -1) }];
   });
-  return withOwnershipShare(ended, sharePct, month, newRow);
+  if (!same && others > 0) {
+    next.push({ id: newRow.id, name: active.length === 1 ? active[0].name : newRow.name, ownershipPct: others, since: month });
+  }
+  return validateCoOwners(next).ok ? next : null;
 }
 
 /** The co-owners to store in `month`'s snapshot: rows active then, dates stripped. */

@@ -107,14 +107,15 @@ test('completing a move shows the changes first, then writes it once into the hi
   const confirm = page.getByRole('dialog', { name: 'Dette endres' });
   await expect(confirm).toContainText('Prøvegata 12');
   await expect(confirm).toContainText('Nyveien 7');
+  await expect(confirm).toContainText('Nettoformue');
   expect((await getBlob(request)).blob.residences).toEqual(start.residences); // nothing saved yet
   await confirm.getByRole('button', { name: 'Lagre flyttingen' }).click();
 
   await expect.poll(async () => (await getBlob(request)).blob.housingMode).toBe('homeowner');
   const { blob } = await getBlob(request);
   expect(blob.residences).toMatchObject([
-    { id: 'res-now', moveOutDate: '2026-01-31', salePrice: 4_750_000, purchasePrice: 3_900_000 },
     { address: 'Nyveien 7', moveInDate: '2026-01-15', moveOutDate: null, purchasePrice: 6_200_000 },
+    { id: 'res-now', moveOutDate: '2026-01-31', salePrice: 4_750_000, purchasePrice: 3_900_000 },
   ]);
   expect(blob.assets).toMatchObject({ houseValue: 6_200_000, houseDebt: 4_100_000 });
   await expect(page.getByRole('button', { name: 'Fullfør flyttingen' })).toBeHidden();

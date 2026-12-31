@@ -20,9 +20,10 @@ import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { makeId } from '../src/lib/savingsMigration';
 import { DEFAULT_LOAN, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
 import { osloMonthKey } from '../src/lib/date';
-import { planMove, type MoveError, type MoveInput } from '../src/lib/move';
+import { planMove, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
+import { netWorth } from './derive';
 import { diff, type FieldChange } from './util';
 import { removeById, rowChanges, setOpt } from './mutations';
 
@@ -123,7 +124,9 @@ export function deleteResidence(blob: ExportPayload, args: { id: string }): Fiel
 }
 
 const MOVE_ERRORS: Record<MoveError, string> = {
-  noHome: 'no home to sell: soldId must be a home without a move-out date (get_housing view residences); with an empty history, create the home first',
+  noHome: 'no such home to sell: soldId must be a home without a move-out date (get_housing view residences). If the home being sold is not in the history, create it first with edit_residences action create',
+  whichHome: 'soldId is required: several homes have no move-out date, or none has. Ask the user which home is sold (get_housing view residences). If it is not in the history, create it first with edit_residences action create',
+  closedSale: 'that home already has a move-out date or sale price, and a move does not change them: give the stored ones (salePrice null keeps the stored price), or create the home being sold if it is another one',
   address: 'address must not be blank',
   sameHome: 'the new home has the address of the home being sold: this move is already recorded, or soldId is the wrong home',
   date: 'moveOutDate and moveInDate must be dates (YYYY-MM or YYYY-MM-DD)',
@@ -132,7 +135,7 @@ const MOVE_ERRORS: Record<MoveError, string> = {
   salePrice: 'salePrice must be 0 or more, or null when unknown',
   purchasePrice: 'purchasePrice must be more than 0',
   loan: 'loanAmount must be 0 or more',
-  notCurrent: 'another home without a move-out date was taken over in the same month or later, so the new home would not be the current one: correct its dates first',
+  notCurrent: 'another home without a move-out date was taken over after the new one, and the app reads the last one taken over as the current home. The history is for homes the user has lived in: ask the user whether to delete the other home from it (delete_record kind residence), or to set its move-out date if they have left it',
   coOwners: 'the co-owners cannot be carried over: correct them with edit_mortgage action set_co_owners first',
 };
 
@@ -140,23 +143,27 @@ const MOVE_ERRORS: Record<MoveError, string> = {
  * Complete the move planned in the transitioning mode, as the Bolig page's
  * «Fullfør flyttingen» does (planMove, FinanceContext.completeMove). Touches
  * residences, assets, transition, homeowner and housingMode; stored snapshots
- * stay. Only in the transitioning mode, so a repeated call is refused.
+ * stay. Only in the transitioning mode, so a repeated call is refused. The
+ * report has what the page's confirmation shows beside the changes.
  */
 export function completeMove(
   blob: ExportPayload, args: Omit<MoveInput, 'moveInDate'> & { moveInDate?: string }, monthKey = osloMonthKey(),
-): FieldChange[] {
+): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null } } {
   if (blob.housingMode !== 'transitioning') {
     throw new Error('a move is completed from the housing mode "transitioning" (edit_mortgage action set_mode); after a completed move the mode is "homeowner"');
   }
   const transition = blob.transition ?? DEFAULT_TRANSITION;
   const name = translations[blob.lang ?? 'nb'].ownership.defaultName.replace('{n}', String((blob.assets.coOwners ?? []).length + 1));
+  const state = { residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition, loan: { ...DEFAULT_LOAN, ...blob.loan } };
   const plan = planMove(
-    { residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition, loan: { ...DEFAULT_LOAN, ...blob.loan } },
+    state,
     { ...args, moveInDate: args.moveInDate ?? args.moveOutDate },
     monthKey,
     { residence: makeId('res'), coOwner: { id: makeId('coo'), name } },
   );
   if (!plan.ok) throw new Error(MOVE_ERRORS[plan.error]);
+  const adjustment = savingsAdjustment(state, plan, monthKey);
+  const netWorthBefore = Math.round(netWorth(blob, monthKey));
   const before = (blob.residences ?? []);
   const changes: FieldChange[] = [];
   for (const r of plan.residences) {
@@ -181,7 +188,10 @@ export function completeMove(
   setSlice('homeowner', plan.homeowner);
   changes.push(diff('housingMode', blob.housingMode, 'homeowner'));
   blob.housingMode = 'homeowner';
-  return changes;
+  return {
+    changes,
+    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment },
+  };
 }
 
 // ── Second-home scenarios (Bolig page: «Sekundærbolig») ─────────────────────

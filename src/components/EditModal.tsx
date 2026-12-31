@@ -58,14 +58,19 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
   // Dirty = any field diverged from its initial value; used to guard a
   // backdrop mis-tap from discarding a half-typed edit.
   const [initialValues] = useState(values);
+  // An error is about the values last saved: it goes when one of them changes.
+  const [changedSinceSave, setChangedSinceSave] = useState(false);
   const isDirty = fields.some(f => values[f.key] !== initialValues[f.key]);
   // Fields can conditionally hide based on the current values (e.g. a manual
   // field that's moot once a source is selected). Hidden fields keep their value.
   const visibleFields = fields.filter(f => !f.showWhen || f.showWhen(values));
-  const setValue = (key: string, v: string) => setValues(prev => {
-    const next = { ...prev, [key]: v };
-    return transform ? transform(next, key) : next;
-  });
+  const setValue = (key: string, v: string) => {
+    setChangedSinceSave(true);
+    setValues(prev => {
+      const next = { ...prev, [key]: v };
+      return transform ? transform(next, key) : next;
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,6 +84,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
         if (n !== null) canonical[f.key] = n;
       }
     }
+    setChangedSinceSave(false);
     onSave(canonical);
   };
 
@@ -196,7 +202,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
               )}
             </div>
           ))}
-          {error && (
+          {error && !changedSinceSave && (
             <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>
           )}
           </form>

@@ -1,23 +1,26 @@
 import { useState } from 'react';
 import { ArrowLeftRight, ArrowRight } from 'lucide-react';
-import { useFinance } from '../../context/FinanceContext';
+import { useFinance, type Assets, type Residence } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import { useDateFormatter } from '../../components/ResidenceHistory';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { currentMonthKey } from '../../lib/date';
+import { computeEquityBreakdown } from '../../lib/equity';
 import { effectiveRemainingMonths, formatTerm } from '../../lib/loanTerm';
-import { planMove, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan } from '../../lib/move';
+import { planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan } from '../../lib/move';
 import { ownershipShares } from '../../lib/ownership';
+import { isOpenResidence } from '../../lib/property';
 import { makeId } from '../../lib/savingsMigration';
 import { parseLocaleNumber } from '../../lib/validators';
 
 /** Completes the move planned in "Kjøpe & selge": asks for what the page does
  *  not know, shows every change, and writes it only when the user confirms. */
 export default function CompleteMoveCard() {
-  const { t, lang, residences, assets, homeowner, transition, loan, completeMove } = useFinance();
+  const { t, lang, residences, assets, homeowner, transition, loan, completeMove, formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
+  const fmtDate = useDateFormatter();
   const [step, setStep] = useState<'closed' | 'form' | 'confirm'>('closed');
   // What was typed, so "back" from the confirmation keeps it.
   const [values, setValues] = useState<Record<string, string>>({});
@@ -28,14 +31,16 @@ export default function CompleteMoveCard() {
 
   const state = { residences, assets, homeowner, transition, loan };
   const homes = sellableHomes(residences);
+  // Named in the form. A sale already recorded is shown, not asked for again.
+  const only = homes.length === 1 ? homes[0] : undefined;
+  const recorded = only && !isOpenResidence(only) ? only : undefined;
   const plan = step === 'confirm' && draft ? planMove(state, draft.input, currentMonthKey(), draft.ids) : null;
 
   const open = () => {
-    const sold = homes[0];
     setValues({
-      soldId: sold.id,
-      moveOutDate: sold.moveOutDate || '',
-      salePrice: String(sold.salePrice ?? Math.round(transition.currentHouseValue)),
+      soldId: only?.id ?? '',
+      moveOutDate: recorded?.moveOutDate || '',
+      salePrice: '',
       address: '',
       moveInDate: '',
       purchasePrice: String(loan.kjoepesum),
@@ -47,10 +52,10 @@ export default function CompleteMoveCard() {
 
   const fields: ModalField[] = [
     ...(homes.length > 1
-      ? [{ key: 'soldId', label: m.soldHome, type: 'select' as const, options: homes.map(h => ({ value: h.id, label: h.address })) }]
+      ? [{ key: 'soldId', label: m.soldHome, type: 'select' as const, options: [{ value: '', label: m.pickHome }, ...homes.map(h => ({ value: h.id, label: h.address }))] }]
       : []),
-    { key: 'moveOutDate', label: m.moveOut, type: 'monthpicker' as const, pickerMode: 'day' as const, placeholder: '2024-09-01' },
-    { key: 'salePrice', label: m.salePrice, type: 'number' as const, hint: m.salePriceHint },
+    ...(recorded ? [] : [{ key: 'moveOutDate', label: m.moveOut, type: 'monthpicker' as const, pickerMode: 'day' as const, placeholder: '2024-09-01' }]),
+    ...(recorded?.salePrice != null ? [] : [{ key: 'salePrice', label: m.salePrice, type: 'number' as const, hint: m.salePriceHint }]),
     // A new home already in the history is picked, not entered again.
     { key: 'address', label: m.newAddress, type: 'text' as const, placeholder: lp.propertyAddressPlaceholder, suggestions: homes.length > 1 ? homes.map(h => h.address) : undefined },
     { key: 'moveInDate', label: m.moveIn, type: 'monthpicker' as const, pickerMode: 'day' as const, placeholder: '2024-09-01' },
@@ -58,10 +63,11 @@ export default function CompleteMoveCard() {
     { key: 'loanAmount', label: m.newLoan, type: 'number' as const, hint: m.newLoanHint },
   ].map(f => ({ ...f, value: values[f.key] ?? '' }));
 
-  const review = (vals: Record<string, string>) => {
-    setValues({ ...values, ...vals });
+  const review = (typed: Record<string, string>) => {
+    const vals = { ...values, ...typed };
+    setValues(vals);
     const input: MoveInput = {
-      soldId: vals.soldId ?? values.soldId,
+      soldId: vals.soldId || undefined,
       moveOutDate: vals.moveOutDate,
       salePrice: vals.salePrice.trim() ? parseLocaleNumber(vals.salePrice, lang) : null,
       address: vals.address,
@@ -100,7 +106,23 @@ export default function CompleteMoveCard() {
       )}
 
       {step === 'form' && (
-        <EditModal title={m.title} fields={fields} error={error} saveLabel={m.next} onSave={review} onCancel={() => setStep('closed')} />
+        <EditModal
+          title={m.title}
+          fields={fields}
+          error={error}
+          header={only && (
+            <div className="text-[13px] text-[var(--text-1)] space-y-1">
+              <div className="text-[12px] text-[var(--text-2)]">{m.soldHome}</div>
+              <div className="font-medium">{only.address}</div>
+              {recorded && (
+                <p className="text-[12px] text-[var(--text-2)]">{soldText(recorded, m, fmtDate, formatCurrency)}. {m.soldRecorded}</p>
+              )}
+            </div>
+          )}
+          saveLabel={m.next}
+          onSave={review}
+          onCancel={() => setStep('closed')}
+        />
       )}
       {plan?.ok && (
         <EditModal
@@ -117,9 +139,15 @@ export default function CompleteMoveCard() {
   );
 }
 
+type MoveText = ReturnType<typeof useFinance>['t']['loanPage']['move'];
+
+const soldText = (r: Residence, m: MoveText, fmtDate: (key?: string | null) => string, formatCurrency: (n: number) => string) =>
+  (r.salePrice != null ? m.soldLinePrice : m.soldLine)
+    .replace('{date}', fmtDate(r.moveOutDate)).replace('{amount}', formatCurrency(Math.round(r.salePrice ?? 0)));
+
 /** Every change the plan makes, before and after. */
 function MoveChanges({ plan: p }: { plan: MovePlan }) {
-  const { t, assets, homeowner, formatCurrency } = useFinance();
+  const { t, assets, homeowner, transition, loan, netWorth, formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
@@ -136,41 +164,82 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
     [lp.nominalRate, pct(homeowner.rente), pct(p.homeowner.rente)],
     [t.yearsRemaining, term(homeowner), term(p.homeowner)],
     [lp.termFee, money(homeowner.termingebyr), money(p.homeowner.termingebyr)],
+    [lp.balanceAsOf, fmtDate(homeowner.currentMortgageBalanceAsOf) || '–', fmtDate(p.homeowner.currentMortgageBalanceAsOf)],
     [lp.loanStartDate, fmtDate(homeowner.startDate) || '–', fmtDate(p.homeowner.startDate) || '–'],
     [lp.accountLabel, homeowner.accountLabel || '–', p.homeowner.accountLabel || '–'],
-    [lp.notifiedRate, homeowner.notifiedRate ? pct(homeowner.notifiedRate) : '–', '–'],
-    [m.myShare, pct(before.own * 100), pct(after.own * 100)],
-    [m.myDebtShare, pct(before.debt * 100), pct(after.debt * 100)],
+    ...(homeowner.notifiedRate ? [[lp.notifiedRate, pct(homeowner.notifiedRate), '–'] as [string, string, string]] : []),
+    ...((assets.coOwners?.length || p.coOwners.length) ? [
+      [m.myShare, pct(before.own * 100), pct(after.own * 100)],
+      [m.myDebtShare, pct(before.debt * 100), pct(after.debt * 100)],
+    ] as [string, string, string][] : []),
     [m.mode, t.housingModeTransitioning, t.housingModeHomeowner],
   ];
-  const soldLine = (p.sold.salePrice != null ? m.soldLinePrice : m.soldLine)
-    .replace('{date}', fmtDate(p.sold.moveOutDate)).replace('{amount}', money(p.sold.salePrice ?? 0));
+  const owners = [
+    ...(assets.coOwners ?? []).flatMap(c => {
+      const now = p.coOwners.find(x => x.id === c.id);
+      if (!now) return [m.coOwnerDropped.replace('{name}', c.name)];
+      if (now.until === c.until) return [];
+      return [(now.until ? m.coOwnerEnds : m.coOwnerStays).replace('{name}', c.name).replace('{month}', fmtDate(now.until ?? c.until))];
+    }),
+    ...p.coOwners.filter(c => !assets.coOwners?.some(x => x.id === c.id))
+      .map(c => m.coOwnerNew.replace('{name}', c.name).replace('{pct}', String(c.ownershipPct)).replace('{month}', fmtDate(c.since))),
+  ];
+  // The same helper as the net worth on every page; only the home's equity changes.
+  const equity = (a: Assets) => computeEquityBreakdown(a, month).totalEquity;
+  const netWorthAfter = netWorth - equity(assets)
+    + equity({ ...assets, houseValue: p.houseValue, houseDebt: p.houseDebt, coOwners: p.coOwners });
+  const toSavings = savingsAdjustment({ assets, homeowner, transition, loan }, p, month);
+  const savingsLine = toSavings === null ? m.savingsUnknown
+    : toSavings === 0 ? m.savingsNone
+      : (toSavings > 0 ? m.savingsAdd : m.savingsTake).replace('{amount}', money(Math.abs(toSavings)));
+  const soldKept = p.soldBefore.moveOutDate === p.sold.moveOutDate && (p.soldBefore.salePrice ?? null) === p.sold.salePrice;
   return (
     <div className="space-y-4 text-[13px] text-[var(--text-1)]">
       <div className="space-y-2">
         <SectionLabel>{m.historyHeading}</SectionLabel>
-        <div><span className="font-medium">{p.sold.address}</span><div className="text-[12px] text-[var(--text-2)]">{soldLine}</div></div>
+        <div><span className="font-medium">{p.sold.address}</span><div className="text-[12px] text-[var(--text-2)]">{soldText(p.sold, m, fmtDate, formatCurrency)}{soldKept && `. ${m.soldKept}`}</div></div>
         <div>
           <span className="font-medium">{p.home.address}</span>
           <div className="text-[12px] text-[var(--text-2)]">
             {m.newLine.replace('{date}', fmtDate(p.home.moveInDate)).replace('{amount}', money(p.houseValue))}
           </div>
+          {p.homeBefore && (
+            <div className="text-[12px] text-[var(--text-2)]">
+              {m.homeWas.replace('{date}', fmtDate(p.homeBefore.moveInDate) || '–')
+                .replace('{amount}', p.homeBefore.purchasePrice != null ? money(p.homeBefore.purchasePrice) : '–')}
+            </div>
+          )}
         </div>
       </div>
       <div className="space-y-2">
         <SectionLabel>{m.currentHeading}</SectionLabel>
-        {rows.filter(([, a, b]) => a !== b).map(([label, a, b]) => (
-          <div key={label}>
-            <div className="text-[12px] text-[var(--text-2)]">{label}</div>
-            <div className="font-mono flex items-center gap-1.5 flex-wrap">
-              <span>{a}</span>
-              <ArrowRight size={12} className="text-[var(--text-3)] shrink-0" aria-hidden="true" />
-              <span>{b}</span>
-            </div>
-          </div>
-        ))}
+        {rows.map(([label, a, b]) => <Change key={label} label={label} from={a} to={b} same={m.same} />)}
+        {owners.map((line, i) => <p key={i}>{line}</p>)}
+        <p className="text-[12px] text-[var(--text-2)]">
+          {m.loanSource.replace('{card}', t.newHouseCard)} {m.paydownRestart.replace('{chart}', t.charts.paydownTitle).replace('{month}', fmtDate(month))}
+        </p>
+      </div>
+      <div className="space-y-2">
+        <SectionLabel>{m.netWorthHeading}</SectionLabel>
+        <Change label={m.netWorthNow} from={money(netWorth)} to={money(netWorthAfter)} same={m.same} />
+        <p>{savingsLine}</p>
+        {toSavings !== null && <p className="text-[12px] text-[var(--text-2)]">{m.savingsBasis}</p>}
       </div>
       <p className="text-[12px] text-[var(--text-2)]">{m.unchanged}</p>
+    </div>
+  );
+}
+
+function Change({ label, from, to, same }: { label: string; from: string; to: string; same: string }) {
+  return (
+    <div>
+      <div className="text-[12px] text-[var(--text-2)]">{label}</div>
+      <div className="font-mono flex items-center gap-1.5 flex-wrap">
+        <span>{from}</span>
+        {from === to
+          ? <span className="font-sans text-[12px] text-[var(--text-2)]">({same})</span>
+          : <><ArrowRight size={12} className="text-[var(--text-3)] shrink-0" aria-hidden="true" /><span>{to}</span></>}
+      </div>
     </div>
   );
 }
