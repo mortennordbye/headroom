@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.63.1](https://github.com/mortennordbye/headroom/compare/v3.63.0...v3.63.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* exact loan balance after a catch-up, and dialogs that save on live data ([#699](https://github.com/mortennordbye/headroom/issues/699)) ([ab0fd43](https://github.com/mortennordbye/headroom/commit/ab0fd43b57f8ad09f271d21efc488ce51c18f0ee))
+
 ## [3.63.0](https://github.com/mortennordbye/headroom/compare/v3.62.2...v3.63.0) (2026-12-31)
 
 
