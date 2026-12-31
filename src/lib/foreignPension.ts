@@ -8,13 +8,16 @@
 // says otherwise. The tax treaty with the country can give the tax to the other
 // state or split it (skatteetaten.no, samhandlingsrutine Nav-Skatteetaten utland,
 // "Særlig om pensjon og uføreytelse"). There is no treaty engine here: the user
-// picks tax-free or a percent instead.
+// picks tax-free or a percent instead. Such a pension still counts in the pension
+// tax credit and the trygdeavgift (calcPensionIncomeTax); for an account, tax-free
+// means that the withdrawal is not pension at all, so it counts in neither.
 //
 // Wealth. The right to a pension is not taxable wealth (skatteloven § 4-2), as
 // for OTP. An account the owner controls is another case: Skatteklagenemnda,
 // stor avdeling, 01 NS 16/2016 found that a US IRA is neither pension nor IPS, so
 // a withdrawal is not taxed, the return is taxed as it comes, and the balance
-// counts in the wealth tax. Skatteetaten's exit-tax page puts IRA and 401(k)
+// counts in the wealth tax. That yearly tax is not in any figure, so the user
+// types the return after tax. Skatteetaten's exit-tax page puts IRA and 401(k)
 // accounts in the same group when they are seen as a regular investment account. So
 // `inWealthTax` is a choice per account, off by default. The balance counts in full.
 // Like OTP it stays out of net worth: it is locked until the start age.
@@ -40,7 +43,7 @@ export interface ForeignPension {
   /** Account only: years it is paid out over. */
   payoutYears?: number;
   tax: ForeignPensionTax;
-  /** With tax 'percent': the total tax, % of the payout. */
+  /** With tax 'percent': the income tax in all countries, % of the payout. Trygdeavgift comes on top. */
   taxPct?: number;
   /** Account only: the balance counts in the wealth tax. Absent = no. */
   inWealthTax?: boolean;
@@ -58,12 +61,17 @@ export const FOREIGN_PENSION_RANGES = {
 export const FOREIGN_PENSION_DEFAULTS = { startAge: 67, growthRate: 5, payoutYears: 10 } as const;
 export const MAX_FOREIGN_PENSIONS = 50;
 
+/** The name or country of a stored row that has none, so that it can be shown and sent back. */
+const UNNAMED = '–';
+
 const TAXES: readonly ForeignPensionTax[] = ['pension', 'free', 'percent'];
 
 const inRange = (v: unknown, [min, max]: readonly [number, number], fallback: number): number => {
   const n = coerceNumber(v);
   return n === undefined ? fallback : Math.min(max, Math.max(min, n));
 };
+
+const textOr = (v: unknown) => (typeof v === 'string' && v.trim() ? v : UNNAMED);
 
 /**
  * The stored rows as usable figures: a row without an id is dropped, numbers are
@@ -79,8 +87,8 @@ export function readForeignPensions(raw: unknown): ForeignPension[] {
     const foreignAmount = coerceNumber(row.foreignAmount);
     return [{
       id: row.id,
-      name: typeof row.name === 'string' ? row.name : '',
-      country: typeof row.country === 'string' ? row.country : '',
+      name: textOr(row.name),
+      country: textOr(row.country),
       kind,
       amount: Math.max(0, coerceNumber(row.amount) ?? 0),
       startAge: Math.round(inRange(row.startAge, FOREIGN_PENSION_RANGES.startAge, FOREIGN_PENSION_DEFAULTS.startAge)),
@@ -118,16 +126,23 @@ function payoutSpan(row: ForeignPension, age: number) {
 /**
  * An account's balance `years` from now. It grows until the first payment, then
  * falls in equal parts to 0, with no return while it is paid out (as the
- * OTP/IPS payout). With no birth year (`age` null) it only grows.
+ * OTP/IPS payout). With no birth year (`age` null) it only grows. So does a balance
+ * left after the payout period (`payoutPeriodOver`): the ages are out of date, and
+ * the money is still there.
  */
 function accountBalance(row: ForeignPension, age: number | null, years: number): number {
   const growth = row.growthRate ?? FOREIGN_PENSION_DEFAULTS.growthRate;
   const grown = (y: number) => row.amount * (1 + growth / 100) ** y;
   if (age === null) return grown(years);
   const { first, end } = payoutSpan(row, age);
-  if (age + years <= first) return grown(years);
-  if (end <= first) return 0;
+  if (age + years <= first || end <= first) return grown(years);
   return grown(first - age) * Math.max(0, end - (age + years)) / (end - first);
+}
+
+/** An account that still has a balance although its payout period is over: the user must correct one of them. */
+export function payoutPeriodOver(row: ForeignPension, birthYear: number, currentYear: number): boolean {
+  const age = ageIn({ birthYear }, currentYear);
+  return row.kind === 'account' && row.amount > 0 && age !== null && payoutSpan(row, age).end <= age;
 }
 
 /** The accounts' summed balance today. */
@@ -167,6 +182,8 @@ export interface ForeignPayout {
   /** Whether it is paid at the retirement age (at today's age, when that is higher):
    *  only a 'paid' row counts in the retirement income. */
   status: 'paid' | 'later' | 'ended';
+  /** On an 'ended' row: the age the payout ends at, at or before the retirement age. */
+  endAge?: number;
 }
 
 /** What each row pays a year at retirement. [] without a birth year. */
@@ -182,7 +199,7 @@ export function foreignPayouts(p: ForeignPensionPerson, currentYear: number, inf
       return { ...base, annual: row.amount * (row.per === 'month' ? 12 : 1), status: later ? 'later' : 'paid' };
     }
     const { first, end } = payoutSpan(row, age);
-    if (retired >= end) return { ...base, annual: 0, status: 'ended' };
+    if (retired >= end) return { ...base, annual: 0, status: 'ended', endAge: end };
     // The payout is a fixed amount from the first payment, so it is worth less each year.
     const nominal = accountBalance(row, age, first - age) / (end - first);
     return {

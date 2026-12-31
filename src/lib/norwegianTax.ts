@@ -358,10 +358,22 @@ function pensionTaxCredit(gross: number, PP: PensionTaxParams): number {
  * Tax on gross annual pension income in drawdown. Norwegian model only (in
  * generic mode the caller should apply its flat rate). Returns the same shape as
  * calcNorwegianTax so tiles/memos stay uniform.
+ *
+ * `abroadApart` is pension from abroad whose income tax is not worked out here (a
+ * tax treaty exempts or limits it). It is not in `gross`, but it still counts twice:
+ *   - skatteloven § 16-1 (3): "Pensjonsinntekt fra utlandet som ikke er
+ *     skattepliktig hit, inngår i samlet pensjonsinntekt mv. etter dette ledd", so
+ *     it reduces the credit.
+ *   - Trygdeavgift: "Skatteetaten beregner trygdeavgift av bruttoytelsen uavhengig
+ *     av om en eventuell skatteavtale begrenser norsk beskatningsrett" (samhandlings-
+ *     rutine Nav-Skatteetaten utland, "Skatteberegningen", 1 December 2026). The
+ *     page's exception (pension only from another EEA country, no Norwegian pension,
+ *     pay or business income) is not modelled: the app does not know the EEA countries.
  */
 export function calcPensionIncomeTax(
   grossPensionAnnual: number,
   year: number = taxYearNow(),
+  abroadApart = 0,
 ): NorwegianTaxBreakdown {
   const P = taxParams(year);
   const PP = PENSION_TAX_PARAMS[knownYear(PENSION_TAX_PARAMS, year)];
@@ -374,11 +386,12 @@ export function calcPensionIncomeTax(
 
   // Pension is personinntekt, so the trinnskatt brackets apply.
   const trinn = trinnskatt(gross, P.trinnskatt);
-  const trygde = gross * PP.trygdeavgiftRate;
+  const trygde = (gross + abroadApart) * PP.trygdeavgiftRate;
 
   const rawTax = inntektsskatt + trinn + trygde;
   // The credit is non-refundable — it can only cancel tax already owed.
-  const credit = Math.min(pensionTaxCredit(gross, PP), rawTax);
+  // Without a pension taxed here there is none (§ 16-1 (1)).
+  const credit = gross > 0 ? Math.min(pensionTaxCredit(gross + abroadApart, PP), rawTax) : 0;
   const totalTax = Math.max(0, rawTax - credit);
 
   const netAnnual = gross - totalTax;

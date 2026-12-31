@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   foreignAccountsBalance, foreignAccountsTotal, foreignPayouts, foreignTaxedWealth, foreignWealthByYear,
-  readForeignPensions, withForeignAmount, type ForeignPension,
+  payoutPeriodOver, readForeignPensions, withForeignAmount, type ForeignPension,
 } from './foreignPension';
 import { calcPensionIncomeTax } from './norwegianTax';
 import { privatePensionBalance, projectPensionWealth } from './pension';
@@ -48,7 +48,7 @@ describe('foreignPayouts', () => {
     const [p] = foreignPayouts(person([account({ startAge: 60 })]), 2026, 3);
     expect(p.annual).toBeCloseTo(197_993.2 / 1.03 ** 21, -1);
     // From 57 over 10 years: the last payment is at 66.
-    expect(foreignPayouts(person([account({ startAge: 57 })]), 2026, 3)[0]).toMatchObject({ annual: 0, status: 'ended' });
+    expect(foreignPayouts(person([account({ startAge: 57 })]), 2026, 3)[0]).toMatchObject({ annual: 0, status: 'ended', endAge: 67 });
   });
 
   it('splits what is left over the years left when the payout has started', () => {
@@ -72,6 +72,18 @@ describe('balances', () => {
     const p = person([account({ startAge: 50, growthRate: 0 })]);
     expect([0, 4, 5, 9, 14, 20].map(y => foreignAccountsTotal(p, 2026, y))).toEqual([1_000_000, 1_000_000, 900_000, 500_000, 0, 0]);
     expect(foreignAccountsTotal(person([account()]), 2026, 2)).toBeCloseTo(1_102_500, 6);
+  });
+
+  it('keeps the balance of an account whose payout period is already over', () => {
+    // 70 years old, paid from 55 over 10 years, and still a balance: the periods are wrong, not the money.
+    const p = { birthYear: 1956, retirementAge: 67, foreignPensions: [account({ startAge: 55, growthRate: 0, inWealthTax: true })] };
+    expect(foreignPayouts(p, 2026, 3)[0]).toMatchObject({ annual: 0, status: 'ended', endAge: 65 });
+    expect([0, 1, 5].map(y => foreignAccountsTotal(p, 2026, y))).toEqual([1_000_000, 1_000_000, 1_000_000]);
+    expect(foreignWealthByYear(p, 2026, 1)).toEqual([1_000_000, 1_000_000]);
+    expect(payoutPeriodOver(p.foreignPensions[0], p.birthYear, 2026)).toBe(true);
+    expect(payoutPeriodOver(account({ amount: 0, startAge: 55 }), 1956, 2026)).toBe(false);
+    expect(payoutPeriodOver(account(), 1956, 2026)).toBe(false);
+    expect(payoutPeriodOver(account({ startAge: 55 }), 0, 2026)).toBe(false);
   });
 
   it('counts in the wealth tax only when the account is marked', () => {
@@ -110,11 +122,39 @@ describe('retirementIncomeTax', () => {
     expect(r.tax).toBeCloseTo(calcPensionIncomeTax(360_000, 2026).totalTax, 6);
   });
 
-  it('leaves a tax-free row out of the tax, and takes a percent apart', () => {
-    expect(run([income({ tax: 'free' })])).toMatchObject({ gross: 360_000, tax: alone.totalTax, net: alone.netAnnual + 60_000 });
-    const pct = run([income({ tax: 'percent', taxPct: 15 })]);
-    expect(pct.tax).toBeCloseTo(alone.totalTax + 9_000, 6);
-    expect(pct.net).toBeCloseTo(alone.netAnnual + 51_000, 6);
+  it('counts a tax-free pension in the pension credit and the trygdeavgift (2026, by hand)', () => {
+    // 300 000 of folketrygd alone: minstefradrag 75 400, personfradrag 114 540, so 110 060 x 22 % = 24 213.2;
+    // trinnskatt (300 000 - 226 100) x 1.7 % = 1 256.3; trygdeavgift 5.1 % = 15 300; sum 40 769.5.
+    // Credit 39 100 - (300 000 - 294 200) x 19.1 % = 37 992.2. Tax 2 777.3.
+    expect(alone.totalTax).toBeCloseTo(2_777.3, 6);
+    // With 200 000 tax-free the credit is reduced on 500 000 (skatteloven section 16-1 (3)):
+    // 39 100 - 142 900 x 19.1 % - 62 900 x 6 % = 8 032.1, and trygdeavgift is 10 200 more:
+    // 40 769.5 - 8 032.1 = 32 737.4, + 10 200 = 42 937.4.
+    const r = run([income({ tax: 'free', per: 'year', amount: 200_000 })]);
+    expect(r).toMatchObject({ gross: 500_000 });
+    expect(r.tax).toBeCloseTo(42_937.4, 6);
+    expect(r.net).toBeCloseTo(500_000 - 42_937.4, 6);
+  });
+
+  it('adds the typed percent to that, for a pension and for a pension account', () => {
+    // 15 % of 200 000 = 30 000 on top of the 42 937.4 above.
+    expect(run([income({ tax: 'percent', taxPct: 15, per: 'year', amount: 200_000 })]).tax).toBeCloseTo(72_937.4, 6);
+    // Two million over 10 years, paid now: 0 % is a pension account the treaty exempts.
+    const p = { birthYear: 1959, retirementAge: 67, foreignPensions: [account({ amount: 2_000_000, tax: 'percent', taxPct: 0 })] };
+    const foreign = foreignPayouts(p, 2026, 3);
+    expect(retirementIncomeTax(500_000, foreign, 'no', 30, 2026).tax).toBeCloseTo(42_937.4, 6);
+  });
+
+  it('keeps a tax-free account outside: a withdrawal is not pension', () => {
+    const r = run([account({ tax: 'free' })]);
+    expect(r.tax).toBeCloseTo(alone.totalTax, 6);
+    expect(r.net).toBeCloseTo(r.gross - alone.totalTax, 6);
+  });
+
+  it('gives no credit without a pension taxed here', () => {
+    // Only 200 000 from abroad, tax-free: the trygdeavgift alone.
+    const foreign = foreignPayouts(person([income({ tax: 'free', per: 'year', amount: 200_000 })]), 2026, 3);
+    expect(retirementIncomeTax(200_000, foreign, 'no', 30, 2026)).toEqual({ tax: 10_200, net: 189_800 });
   });
 
   it('leaves a later row out of the income', () => {
@@ -132,7 +172,7 @@ describe('readForeignPensions', () => {
     const [r] = readForeignPensions([
       { id: 'x', amount: '1 000,5', startAge: 99, growthRate: 'x', payoutYears: NaN, tax: 'other', inWealthTax: 'yes' }, { name: 'no id' }, null, 5,
     ]);
-    expect(r).toEqual({ id: 'x', name: '', country: '', kind: 'account', amount: 1000.5, startAge: 80, growthRate: 5, payoutYears: 10, tax: 'pension' });
+    expect(r).toEqual({ id: 'x', name: '–', country: '–', kind: 'account', amount: 1000.5, startAge: 80, growthRate: 5, payoutYears: 10, tax: 'pension' });
     expect(readForeignPensions('x')).toEqual([]);
   });
 
