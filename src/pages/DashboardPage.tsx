@@ -54,7 +54,7 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../l
 import { foreignWealthByYear } from '../lib/foreignPension';
 import { incomeDiffPct } from '../lib/income';
 import { categoryMoM, comparableThroughDay } from '../lib/categoryStats';
-import { isCategoryKey } from '../lib/categories';
+import { isCategoryKey, categoryMeta } from '../lib/categories';
 import { dateFnsLocale, intlLocale } from '../i18n/locale';
 
 const CashflowChart = lazy(() => import('../components/charts/CashflowChart'));
@@ -764,12 +764,11 @@ const DashboardPage: React.FC = () => {
           ) : (
             <div className="mt-4 space-y-2.5 text-[12px]">
               {categoryDeltas.map((row, i) => {
-                const colors = ['var(--warning)', 'var(--accent)', 'var(--pink)', 'var(--positive)', 'var(--chart-6)'];
                 return (
                   <div key={i} className="grid items-center gap-2" style={{ gridTemplateColumns: '64px 1fr auto auto' }}>
                     <span className="truncate" style={{ color: 'var(--text-1)' }}>{isCategoryKey(row.category) ? t.categoryLabels[row.category] : row.category}</span>
                     <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-elev)' }}>
-                      <div style={{ width: `${row.pctOfMax}%`, height: '100%', background: colors[i % colors.length], borderRadius: 999 }} />
+                      <div style={{ width: `${row.pctOfMax}%`, height: '100%', background: categoryMeta(row.category)?.color ?? 'var(--chart-6)', borderRadius: 999 }} />
                     </div>
                     <span className="font-semibold tabular-nums">{formatCurrencyShort(row.value)}</span>
                     {row.deltaPct === null ? (

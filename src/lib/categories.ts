@@ -37,15 +37,15 @@ export const CATEGORIES: CategoryMeta[] = [
   { key: 'groceries',     color: '#1F5A42' }, // forest
   { key: 'dining',        color: '#B5533A' }, // rust
   { key: 'transport',     color: '#5B7280' }, // slate
-  { key: 'travel',        color: '#5B7280' }, // slate
+  { key: 'travel',        color: '#8FA3B0' }, // light slate
   { key: 'health',        color: '#3F7373' }, // teal
-  { key: 'personalcare',  color: '#3F7373' }, // teal
+  { key: 'personalcare',  color: '#5E9A9A' }, // teal-light
   { key: 'entertainment', color: '#7FCBA0' }, // forest-light
-  { key: 'shopping',      color: '#B5533A' }, // rust
-  { key: 'utilities',     color: '#5B7280' }, // slate
-  { key: 'subscriptions', color: '#3F7373' }, // teal
-  { key: 'insurance',     color: '#5F6555' }, // text-dim
-  { key: 'housing',       color: '#1F5A42' }, // forest
+  { key: 'shopping',      color: '#D4745A' }, // rust-light
+  { key: 'utilities',     color: '#C9A24A' }, // brass
+  { key: 'subscriptions', color: '#9CC4C4' }, // pale teal
+  { key: 'insurance',     color: '#B8B49C' }, // sand
+  { key: 'housing',       color: '#3E8A67' }, // mid forest
   { key: 'transfers',     color: '#5F6555' }, // text-dim
   { key: 'income',        color: '#7FCBA0' }, // forest-light
   { key: 'other',         color: '#5F6555' }, // text-dim
