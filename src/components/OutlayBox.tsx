@@ -147,7 +147,7 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
           <ul className="flex flex-col">
             {open.map((tx) => (
               <li key={tx.id} className="border-t border-[var(--rule)]">
-                <label className="flex items-center gap-2.5 py-1.5 text-[13px] cursor-pointer">
+                <label className="flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 py-1.5 text-[13px] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={ticked.has(tx.id)}
@@ -155,12 +155,10 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
                     className="w-4 h-4 shrink-0 accent-[var(--forest)]"
                   />
                   <span className="font-mono text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-3)' }}>{day(tx.date)}</span>
-                  <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5">
-                    <span className="truncate" style={{ color: 'var(--text-1)' }}>{txDisplayName(tx, labelRules)}</span>
-                    {outlayRefunded(tx) > 0 && (
-                      <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{refundedOf(tx)}</span>
-                    )}
-                  </span>
+                  <span className="min-w-0 flex-1 sm:flex-none truncate" style={{ color: 'var(--text-1)' }}>{txDisplayName(tx, labelRules)}</span>
+                  {outlayRefunded(tx) > 0 && (
+                    <span className="order-last w-full sm:order-none sm:w-auto text-[11px]" style={{ color: 'var(--text-3)' }}>{refundedOf(tx)}</span>
+                  )}
                   <span className="ml-auto font-mono tabular-nums shrink-0" style={{ color: 'var(--text-1)' }}>{formatCurrency(outlayRemainder(tx))}</span>
                 </label>
               </li>
@@ -255,16 +253,14 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
               const own = outlayOwnShare(tx);
               const undoLabel = own > 0 ? t.budgetPage.outlayUndoSettle : t.budgetPage.outlayUndoRefund;
               return (
-              <li key={tx.id} className="flex items-center gap-2.5 text-[12px]" style={{ color: 'var(--text-2)' }}>
+              <li key={tx.id} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 text-[12px]" style={{ color: 'var(--text-2)' }}>
                 <span className="font-mono text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-3)' }}>{day(tx.date)}</span>
-                <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2.5">
-                  <span className="truncate">{txDisplayName(tx, labelRules)}</span>
-                  {own > 0 && (
-                    <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>
-                      {t.budgetPage.outlayOwnShare.replace('{amount}', formatCurrency(own))}
-                    </span>
-                  )}
-                </span>
+                <span className="min-w-0 flex-1 sm:flex-none truncate">{txDisplayName(tx, labelRules)}</span>
+                {own > 0 && (
+                  <span className="order-last w-full sm:order-none sm:w-auto text-[11px]" style={{ color: 'var(--text-3)' }}>
+                    {t.budgetPage.outlayOwnShare.replace('{amount}', formatCurrency(own))}
+                  </span>
+                )}
                 <span className="ml-auto font-mono tabular-nums shrink-0">{formatCurrency(outlayRefunded(tx))}</span>
                 <button
                   type="button"
