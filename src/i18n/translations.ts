@@ -486,7 +486,7 @@ export const translations = {
     pensionAtRetirement: 'Pensjonsformue ved pensjon',
     otpGrowthRate: 'OTP-avkastning',
     ipsGrowthRate: 'IPS-avkastning',
-    setBirthYearHint: 'Sett fødselsår i Innstillinger',
+    setBirthYearHint: 'Skriv fødselsåret ditt på Pensjon',
     amortizationSchedule: 'Nedbetalingsplan',
     year: 'År',
     annualPayment: 'Årsbeløp',
@@ -2074,6 +2074,7 @@ export const translations = {
       wealthNote: 'Pensjonskontoer i utlandet som teller, er med til full verdi.',
     },
     pensionPage: {
+      birthYearFirst: 'Skriv fødselsåret ditt. Da regner siden ut pensjonen.',
       birthYearFromProfile: 'Fra fødselsdatoen i profilen din',
       heroBefore: 'Når kan du ',
       heroEm: 'slutte',
@@ -4571,7 +4572,7 @@ export const translations = {
     pensionAtRetirement: 'Pension wealth at retirement',
     otpGrowthRate: 'OTP return',
     ipsGrowthRate: 'IPS return',
-    setBirthYearHint: 'Set birth year in Settings',
+    setBirthYearHint: 'Enter your birth year under Pension',
     amortizationSchedule: 'Amortization Schedule',
     year: 'Year',
     annualPayment: 'Annual Payment',
@@ -6159,6 +6160,7 @@ export const translations = {
       wealthNote: 'Pension accounts abroad that count are included at full value.',
     },
     pensionPage: {
+      birthYearFirst: 'Enter your birth year, and the page works out your pension.',
       birthYearFromProfile: 'From your profile date of birth',
       heroBefore: 'When can you ',
       heroEm: 'retire',
