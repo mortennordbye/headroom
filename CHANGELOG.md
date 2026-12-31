@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.72.1](https://github.com/mortennordbye/headroom/compare/v3.72.0...v3.72.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* readable text, visible row buttons, and phone and tablet layouts that fit ([#729](https://github.com/mortennordbye/headroom/issues/729)) ([c1531fe](https://github.com/mortennordbye/headroom/commit/c1531fe0e9408f9db02320b1a414cea5188bdd71))
+
 ## [3.72.0](https://github.com/mortennordbye/headroom/compare/v3.71.0...v3.72.0) (2026-12-31)
 
 
