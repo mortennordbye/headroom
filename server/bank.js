@@ -307,6 +307,19 @@ function carryAccountKeys(prevAccounts, nextAccounts) {
   });
 }
 
+// Every account a connection has had, the current ones first, with what
+// carryAccountKeys needs. A link can share fewer accounts than before, or none;
+// the ones left out keep their key here for the link that shares them again.
+function knownAccounts(connection) {
+  const { accounts, known_accounts: before } = connection || {};
+  const byKey = new Map();
+  for (const a of [...(accounts || []), ...(before || [])]) {
+    const key = a.key_uid || a.uid;
+    if (!byKey.has(key)) byKey.set(key, { uid: a.uid, key_uid: a.key_uid, iban: a.iban });
+  }
+  return [...byKey.values()];
+}
+
 // --- redirect URL + app id: env wins, else a UI setting in eb-config.json ---
 
 function getRedirect() {
@@ -471,11 +484,13 @@ function mapEBTransactions(txs, opts = {}) {
   // occurrences within the batch; the first keeps the unsuffixed id so it still
   // matches what earlier syncs stored.
   const fallbackSeen = new Map();
-  for (const tx of txs) {
+  // Cancelled rows are numbered after the live ones, so they never take a live row's id.
+  const dead = (tx) => tx.status === 'CNCL' || tx.status === 'RJCT';
+  for (const tx of [...txs.filter((t) => !dead(t)), ...txs.filter(dead)]) {
     if (!opts.includePending && tx.status !== 'BOOK') continue;
     try {
       const row = mapEBTransaction(tx, opts);
-      if (!tx.entry_reference && !row.cancelled) {
+      if (!tx.entry_reference) {
         const n = (fallbackSeen.get(row.id) || 0) + 1;
         fallbackSeen.set(row.id, n);
         if (n > 1) row.id = `${row.id}#${n}`;
@@ -552,29 +567,36 @@ function dropStaleBareTwins(txs, connectionPrefixes = []) {
     const m = typeof id === 'string' ? BARE.exec(id) : null;
     return m && prefixedRef(id) == null ? m[1] : null;
   };
-  const twinKey = (ref, t) => (ref == null ? null : JSON.stringify([ref, t.kind || 'expense', Math.round(t.amount * 100)]));
-  const prefixedRefs = new Set();
+  // An id can end in the digits of its account (separateAccountIds in server/bank.js).
+  const twinKey = (ref, t) => JSON.stringify([ref.replace(/--\d+$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
+  const prefixed = new Map();
   for (const t of txs) {
-    const r = twinKey(prefixedRef(t.id), t);
-    if (r) prefixedRefs.add(r);
+    const ref = prefixedRef(t.id);
+    if (ref != null) prefixed.set(twinKey(ref, t), [...(prefixed.get(twinKey(ref, t)) || []), t]);
   }
+  const taken = new Set();
   const rescue = new Map();
   const segmentRescue = new Map();
   const out = [];
   for (const t of txs) {
-    const br = twinKey(bareRef(t.id), t);
-    if (br && prefixedRefs.has(br)) {
-      if (t.categorySource === 'manual' && t.category != null) rescue.set(br, { category: t.category, categorySource: t.categorySource });
-      if (t.segment || t.outlayOptOut) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
+    const ref = bareRef(t.id);
+    const n = t.accountNumber;
+    // Each prefixed row replaces one bare row: the one with its account number,
+    // else one where a number is missing.
+    const open = ref == null ? [] : (prefixed.get(twinKey(ref, t)) || []).filter((p) => !taken.has(p.id));
+    const twin = open.find((p) => n && p.accountNumber === n) || open.find((p) => !n || !p.accountNumber);
+    if (twin) {
+      taken.add(twin.id);
+      if (t.categorySource === 'manual' && t.category != null) rescue.set(twin.id, { category: t.category, categorySource: t.categorySource });
+      if (t.segment || t.outlayOptOut) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
       continue;
     }
     out.push(t);
   }
   if (rescue.size === 0 && segmentRescue.size === 0) return out;
   return out.map((t) => {
-    const r = twinKey(prefixedRef(t.id), t);
-    const resc = r && rescue.get(r);
-    const s = r && segmentRescue.get(r);
+    const resc = rescue.get(t.id);
+    const s = segmentRescue.get(t.id);
     let row = resc && t.categorySource !== 'manual' ? { ...t, ...resc } : t;
     if (s) row = withSegmentMark(row, s);
     return row;
@@ -793,26 +815,77 @@ function dropRelinkFormatTwins(existing, incoming) {
 
 // Enable Banking: an entry_reference is unique within one account only ("same
 // entry references are likely to occur" on different accounts), so two accounts
-// of one connection can send two transactions under one id. The id stays with the
-// linked account that has it (stored, deleted, or first in the batch); the row of
-// another account gets the id plus digits from its account key, the same on every
-// sync. Digits, so a numeric ref still reads as numeric (dropMixedFormatTwins).
-// A stored row with no account, or with one that is not linked any more (an old
-// key of the same account), is updated in place, as is one with the same account
-// number. Pure.
+// of one connection can send two transactions under one id. The first keeps the
+// plain id; another account's row gets `<id>--<digits of its account key>`
+// (digits, so a numeric ref still reads as numeric in dropMixedFormatTwins).
+//
+// The id is given once. After that the row is found by its account, not by the
+// digits, since an account can get a new key when its bank is added again. Of the
+// stored and deleted rows with the same reference, an incoming row takes the id of:
+//   1. the one of its own account: the same key, or the same account number;
+//   2. else one whose account is unknown (its key is not linked any more and a
+//      number is missing on either side), only when day, amount, direction and
+//      text are the same. A pending row may be up to PENDING_SUPERSEDE_DAYS away.
+// Otherwise it is another payment and gets an id of its own. So without account
+// numbers, a row whose text or amount changed together with its key is stored
+// beside the old one: that shows a payment twice, but never drops one or moves
+// its category to another. An id deleted before tombstones were kept says nothing
+// about its account, and stays blocked for every account. Pure.
+const OWN_ID_SUFFIX = /--\d+$/;
 function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAccounts) {
   const linked = new Set([...linkedAccounts, ...incoming.map((t) => t.account)]);
-  const owner = new Map();
-  for (const t of [...tombstones, ...existing]) if (t && t.account && linked.has(t.account)) owner.set(t.id, t);
-  const taken = new Set([...existing.map((t) => t.id), ...deletedIds]);
+  const storedIds = new Set(existing.map((t) => t.id));
+  const gone = tombstones.filter((t) => t && typeof t.id === 'string' && !storedIds.has(t.id));
+  const known = [...existing, ...gone];
+  const knownIds = new Set(known.map((t) => t.id));
+  const blocked = new Set(deletedIds.filter((id) => !knownIds.has(id)));
+
+  // A Norwegian IBAN and the plain number in it are one account. A row with no
+  // number of its own takes the one seen on another row with its key.
+  const plain = (n) => (typeof n === 'string' ? n.replace(/^NO\d{2}(\d{11})$/i, '$1') : '');
+  const numbers = new Map();
+  for (const t of [...known, ...incoming]) if (t.account && t.accountNumber) numbers.set(t.account, plain(t.accountNumber));
+  const numberOf = (t) => plain(t.accountNumber) || numbers.get(t.account) || '';
+  const sameAccount = (x, t) => x.account === t.account || (numberOf(x) !== '' && numberOf(x) === numberOf(t));
+  const unknownAccount = (x, t) => !linked.has(x.account) && !(numberOf(x) && numberOf(t));
+  const samePayment = (x, t) => (x.kind || 'expense') === (t.kind || 'expense')
+    && Math.abs(x.amount - t.amount) < 0.005
+    && x.description === t.description
+    && (x.date === t.date || (x.pending && Math.abs(Date.parse(x.date) - Date.parse(t.date)) / 864e5 <= PENDING_SUPERSEDE_DAYS));
+
+  const byRef = new Map();
+  for (const t of known) {
+    if (typeof t.id !== 'string') continue;
+    const ref = t.id.replace(OWN_ID_SUFFIX, '');
+    byRef.set(ref, [...(byRef.get(ref) || []), t]);
+  }
+  const ids = new Map();
+  const claimed = new Set();
+  const keyOf = (t) => JSON.stringify([t.id, t.account]);
+  const give = (t, id) => { ids.set(keyOf(t), id); claimed.add(id); };
+  const open = () => incoming.filter((t) => t.account && !ids.has(keyOf(t)));
+  for (const t of open()) {
+    const own = (byRef.get(t.id) || []).find((x) => sameAccount(x, t));
+    if (own) give(t, own.id);
+  }
+  for (const t of open()) {
+    if (ids.has(keyOf(t))) continue;
+    const old = (byRef.get(t.id) || []).find((x) => !claimed.has(x.id) && unknownAccount(x, t) && samePayment(x, t));
+    if (old) give(t, old.id);
+  }
+  for (const t of open()) {
+    if (ids.has(keyOf(t)) || blocked.has(t.id)) continue;
+    const rows = byRef.get(t.id) || [];
+    const own = rows.find((x) => sameAccount(x, t));
+    const free = !rows.some((x) => x.id === t.id);
+    const id = own ? own.id
+      : free ? t.id : `${t.id}--${crypto.createHash('sha256').update(t.account).digest().readUInt32BE(0)}`;
+    give(t, id);
+    byRef.set(t.id, [...rows, { ...t, id }]);
+  }
   return incoming.map((t) => {
-    if (!t.account) return t;
-    const ownId = `${t.id}-${crypto.createHash('sha256').update(t.account).digest().readUInt32BE(0)}`;
-    const o = owner.get(t.id);
-    const same = !o || o.account === t.account || (o.accountNumber && o.accountNumber === t.accountNumber);
-    if (!same || taken.has(ownId)) return { ...t, id: ownId };
-    if (!o) owner.set(t.id, t);
-    return t;
+    const id = ids.get(keyOf(t));
+    return id && id !== t.id ? { ...t, id } : t;
   });
 }
 
@@ -821,9 +894,16 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
   const deleted = new Set(deletedIds);
   // A row the user soft-deleted in the UI must not come back on the next sync.
   const byId = new Map(existing.filter((t) => !deleted.has(t.id)).map((t) => [t.id, t]));
+  // A cancelled payment takes its stored pending row with it, unless the same
+  // batch also has a live row under that id.
+  const live = incoming.filter((t) => !t.cancelled);
+  const liveIds = new Set(live.map((t) => t.id));
+  for (const t of incoming) {
+    if (t.cancelled && !liveIds.has(t.id) && byId.get(t.id)?.pending) byId.delete(t.id);
+  }
   const deletedRows = tombstones.filter((t) => t && typeof t.id === 'string' && !byId.has(t.id));
   // `relinkPrefix` is a sync-only marker; it never reaches the stored ledger.
-  incoming = dropRelinkFormatTwins([...byId.values(), ...deletedRows], incoming)
+  incoming = dropRelinkFormatTwins([...byId.values(), ...deletedRows], live)
     .map((t) => {
       if (!('relinkPrefix' in t)) return t;
       const row = { ...t };
@@ -833,10 +913,6 @@ function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [],
   for (const t of incoming) {
     if (deleted.has(t.id)) continue; // honor client-side soft-deletes
     const prior = byId.get(t.id);
-    if (t.cancelled) {
-      if (prior && prior.pending) byId.delete(t.id);
-      continue;
-    }
     // Re-synced rows come back category-less from the bank. Carry forward any
     // label and segment the client already assigned (auto or manual) so a re-sync
     // never wipes them; the fresh bank fields (amount, etc.) still win.
@@ -1043,6 +1119,7 @@ async function finishLink(code, state) {
   const store = readStore();
   const idx = store.connections.findIndex((c) => c.id === pending.connectionId);
   const removed = (store.removed || []).find((c) => c.id === pending.connectionId);
+  const known = knownAccounts(store.connections[idx] || removed);
   const connection = {
     id: pending.connectionId,
     aspsp: pending.aspspName,
@@ -1056,7 +1133,8 @@ async function finishLink(code, state) {
     // A re-link (or a re-add of a removed bank) already has rows in the ledger;
     // the next sync checks its overlap for a changed reference format.
     ...(idx >= 0 || removed ? { relinked: true } : {}),
-    accounts: carryAccountKeys((store.connections[idx] || removed || {}).accounts, accounts),
+    accounts: carryAccountKeys(known, accounts),
+    known_accounts: known,
     accounts_note: note,
   };
   if (idx >= 0) store.connections[idx] = connection;
@@ -1085,8 +1163,8 @@ function removeConnection(id) {
     store.removed = (store.removed || []).filter((c) => c.aspsp !== gone.aspsp);
     store.removed.push({
       aspsp: gone.aspsp, id: gone.id, idPrefix: gone.idPrefix,
-      // For carryAccountKeys on a re-add: the kept rows carry these accounts' keys.
-      accounts: (gone.accounts || []).map((a) => ({ uid: a.uid, key_uid: a.key_uid, iban: a.iban })),
+      // The kept rows carry these accounts' keys; a re-add gives them back.
+      known_accounts: knownAccounts(gone),
     });
   }
   writeStore(store);
@@ -1183,11 +1261,14 @@ async function fetchMappedTransactions() {
     if (!hasAccounts || (missingIban && !c.accounts_enriched)) {
       try {
         const { accounts: refreshed, note } = await resolveSessionAccounts({ session_id: c.session_id });
-        if (refreshed.length) c.accounts = carryAccountKeys(c.accounts, refreshed);
+        if (refreshed.length) {
+          c.known_accounts = knownAccounts(c);
+          c.accounts = carryAccountKeys(c.known_accounts, refreshed);
+        }
         c.accounts_note = note;
         if (missingIban) c.accounts_enriched = true;
         updateConnection(c.id, c.session_id, {
-          accounts: c.accounts, accounts_note: c.accounts_note,
+          accounts: c.accounts, accounts_note: c.accounts_note, known_accounts: c.known_accounts,
           ...(c.accounts_enriched ? { accounts_enriched: true } : {}),
         });
         console.log('[bank] %s: %d account(s) after refresh%s', c.aspsp, refreshed.length, note ? ` (${note})` : '');

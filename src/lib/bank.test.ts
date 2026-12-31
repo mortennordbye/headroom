@@ -300,6 +300,24 @@ describe('mergeTransactions with cancelled and rejected payments', () => {
     expect(sync(booked, tx({ status: 'RJCT' }))).toEqual(booked);
   });
 
+  it('leaves a live row with the same id in the batch alone, in either order', () => {
+    const marks = { category: 'travel', categorySource: 'manual' as const, segment: 'outlay' as const };
+    for (const over of [{ entry_reference: undefined }, {}]) {
+      const live = tx({ ...over, status: 'PDNG' });
+      const dead = tx({ ...over, status: 'RJCT' });
+      const stored = sync([], live).map((t) => ({ ...t, ...marks }));
+      expect(sync(stored, live, dead)).toEqual(stored);
+      expect(sync(stored, dead, live)).toEqual(stored);
+    }
+  });
+
+  it('removes one of two identical pending rows when one was rejected', () => {
+    const noRef = { entry_reference: undefined };
+    const two = sync([], tx({ ...noRef, status: 'PDNG' }), tx({ ...noRef, status: 'PDNG' }));
+    expect(two).toHaveLength(2);
+    expect(sync(two, tx({ ...noRef, status: 'RJCT' }), tx({ ...noRef, status: 'PDNG' }))).toHaveLength(1);
+  });
+
   it('keeps an identical payment that did go through, with no reference on either', () => {
     const noRef = { entry_reference: undefined };
     const out = sync([], tx({ ...noRef, status: 'RJCT' }), tx(noRef));
@@ -350,6 +368,61 @@ describe('mergeTransactions with one entry_reference on two accounts', () => {
     expect(view(mergeTransactions(stored, from(A, '100.00'), [], [], [], [A.account]))).toEqual([[A.account, 100]]);
     const twice = [...from(A, '100.00'), ...from({ ...B, accountNumber: A.accountNumber }, '100.00')];
     expect(mergeTransactions([], twice)).toHaveLength(1);
+  });
+
+  // A bank that is added again can give its accounts new keys.
+  describe('after the account keys changed', () => {
+    const A2 = { ...A, account: 'aaaa1111:a2' };
+    const B2 = { ...B, account: 'aaaa1111:b2' };
+    const linked = [A2.account, B2.account];
+    const noIban = (o: typeof A) => ({ ...o, accountNumber: undefined as unknown as string });
+    const marks = { category: 'travel', categorySource: 'manual' as const, segment: 'outlay' as const, outlayRefund: { month: '2026-04', source: 'manual' as const } };
+    const each: [string, (o: typeof A) => typeof A][] = [['with account numbers', (o) => o], ['without account numbers', noIban]];
+
+    it.each(each)('keeps the marks on their own payment (%s)', (_n, o) => {
+      const stored = from(o(B), '200.00').map((t) => ({ ...t, ...marks }));
+      const out = mergeTransactions(stored, [...from(o(A2), '100.00'), ...from(o(B2), '200.00')], [], [], [], linked);
+      expect(view(out)).toEqual([[A2.account, 100], [B2.account, 200]]);
+      expect(out.find((t) => t.amount === 200)).toMatchObject({ id: stored[0].id, ...marks });
+      expect(out.find((t) => t.amount === 100)!.category).toBeUndefined();
+      expect(out.find((t) => t.amount === 100)!.segment).toBeUndefined();
+    });
+
+    it.each(each)('keeps a deleted row deleted, and only that one (%s)', (_n, o) => {
+      const [gone] = from(o(B), '200.00');
+      const out = mergeTransactions([], [...from(o(A2), '100.00'), ...from(o(B2), '200.00')], [gone.id], [gone], [], linked);
+      expect(view(out)).toEqual([[A2.account, 100]]);
+    });
+
+    it.each(each)('finds the row stored under an id of its own (%s)', (_n, o) => {
+      const stored = mergeTransactions([], [...from(o(A), '100.00'), ...from(o(B), '200.00')]);
+      const out = mergeTransactions(stored, [...from(o(B2), '200.00'), ...from(o(A2), '100.00')], [], [], [], linked);
+      expect(out.map((t) => [t.id, t.amount]).sort()).toEqual(stored.map((t) => [t.id, t.amount]).sort());
+    });
+
+    it.each(each)('keeps the row of an account that is not shared any more (%s)', (_n, o) => {
+      const stored = from(o(B), '200.00').map((t) => ({ ...t, ...marks }));
+      const out = mergeTransactions(stored, from(o(A2), '100.00'), [], [], [], [A2.account]);
+      expect(view(out)).toEqual([[A2.account, 100], [B.account, 200]]);
+      expect(out.find((t) => t.amount === 200)).toEqual(stored[0]);
+    });
+
+    // Same reference, day, amount and text, and no number: nothing tells the two
+    // payments apart, so the stored row takes one of them and none is lost.
+    it('keeps two payments when nothing tells them apart', () => {
+      const stored = mergeTransactions([], [...from(noIban(A), '100.00'), ...from(noIban(B), '100.00')]);
+      expect(stored).toHaveLength(2);
+      const batch = [...from(noIban(B2), '100.00'), ...from(noIban(A2), '100.00')];
+      const out = mergeTransactions(stored, batch, [], [], [], linked);
+      expect(out.map((t) => t.id).sort()).toEqual(stored.map((t) => t.id).sort());
+      const [only] = from(noIban(B), '100.00');
+      expect(mergeTransactions([only], batch, [], [], [], linked)).toHaveLength(2);
+    });
+
+    it('takes a number written as an IBAN and as a plain number for one account', () => {
+      const stored = from({ ...A, accountNumber: 'NO1211112222333' }, '100.00');
+      expect(mergeTransactions(stored, from(A2, '150.00'), [], [], [], linked).map((t) => [t.id, t.amount])).toEqual([[stored[0].id, 150]]);
+    });
   });
 
   it('still drops the numeric twin of a tagged row on the second account', () => {
@@ -719,8 +792,28 @@ describe('dropStaleBareTwins', () => {
     expect(byConnection.map((t) => t.id)).toEqual(['eb-a1b2c3d4-5678']);
   });
 
+  it('finds the twin whose id carries account digits, and moves the marks to that row only', () => {
+    const a = { account: 'aaaa1111:a', accountNumber: '11112222333' };
+    const b = { account: 'aaaa1111:b', accountNumber: '44445555666' };
+    for (const amount of [100, 200]) {
+      const out = dropStaleBareTwins([
+        row({ id: 'eb-9', amount: 200, accountNumber: b.accountNumber, category: 'travel', categorySource: 'manual', segment: 'oneOff' }),
+        row({ id: 'eb-aaaa1111-9', amount, ...a }),
+        row({ id: 'eb-aaaa1111-9--123456', amount: 200, ...b }),
+      ]);
+      expect(out.map((t) => [t.id, t.category, t.segment])).toEqual([
+        ['eb-aaaa1111-9', undefined, undefined], ['eb-aaaa1111-9--123456', 'travel', 'oneOff'],
+      ]);
+    }
+  });
+
   it('agrees with its client twin (dedupeBankTransactions)', () => {
     const cases: [MappedTransaction[], string[]?][] = [
+      [[
+        row({ id: 'eb-9', accountNumber: '44445555666', category: 'travel', categorySource: 'manual' }), row({ id: 'eb-9--77', segment: 'oneOff' }),
+        row({ id: 'eb-aaaa1111-9', account: 'aaaa1111:a', accountNumber: '11112222333' }),
+        row({ id: 'eb-aaaa1111-9--123456', account: 'aaaa1111:b', accountNumber: '44445555666' }),
+      ]],
       [[row({ id: 'eb-1' }), row({ id: 'eb-dddd4444-1', account: 'dddd4444:a' })]],
       [[row({ id: 'eb-aaaa1111-r', account: 'aaaa1111:a' }), row({ id: 'eb-bbbb2222-r', account: 'bbbb2222:b' })]],
       [[row({ id: 'eb-9', category: 'groceries', categorySource: 'manual', segment: 'oneOff' }), row({ id: 'eb-aaaaaaaa-9', account: 'aaaaaaaa:a' })]],

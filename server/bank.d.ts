@@ -56,7 +56,7 @@ export function mapEBTransaction(tx: any, opts?: MapOptions): MappedTransaction;
 export function mapEBTransactions(txs: any[], opts?: MapOptions): MappedTransaction[];
 // A deleted row's fingerprint (DeletedBankTombstone in src/context/FinanceContext.tsx).
 export type DeletedRowFingerprint = Pick<MappedTransaction, 'id' | 'date' | 'amount' | 'description'>
-  & Partial<Pick<MappedTransaction, 'account' | 'kind' | 'pending'>>;
+  & Partial<Pick<MappedTransaction, 'account' | 'accountNumber' | 'kind' | 'pending'>>;
 export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[]): MappedTransaction[];
 export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];

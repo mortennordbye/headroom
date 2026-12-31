@@ -285,6 +285,11 @@ describe('addDeletedBankTombstones', () => {
     ]);
   });
 
+  it('keeps the account number, which finds the account after its key changed', () => {
+    const [t] = addDeletedBankTombstones([], [tx({ id: 'eb-1', accountNumber: '11112222333' })]);
+    expect(t.accountNumber).toBe('11112222333');
+  });
+
   it('keeps the pending flag so a pending tombstone never matches', () => {
     expect(addDeletedBankTombstones([], [tx({ id: 'eb-p', pending: true })])[0].pending).toBe(true);
   });

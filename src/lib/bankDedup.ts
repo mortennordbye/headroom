@@ -80,38 +80,45 @@ function withSegmentMark(row: DailyTransaction, mark: SegmentMark): DailyTransac
   return out;
 }
 
-const twinKey = (ref: string | null, t: DailyTransaction) =>
-  (ref == null ? null : JSON.stringify([ref, t.kind || 'expense', Math.round(t.amount * 100)]));
+// An id can end in the digits of its account (separateAccountIds in server/bank.js).
+const twinKey = (ref: string, t: DailyTransaction) =>
+  JSON.stringify([ref.replace(/--\d+$/, ''), t.kind || 'expense', Math.round(t.amount * 100)]);
 
 // Idempotent: with no legacy twins it returns the list unchanged.
 export function dedupeBankTransactions(txs: DailyTransaction[], connectionPrefixes: string[] = []): DailyTransaction[] {
   const known = knownPrefixes(txs, connectionPrefixes);
-  const prefixedRefs = new Set<string>();
+  const prefixed = new Map<string, DailyTransaction[]>();
   for (const t of txs) {
-    const r = twinKey(prefixedRef(t.id, known), t);
-    if (r) prefixedRefs.add(r);
+    const ref = prefixedRef(t.id, known);
+    if (ref != null) prefixed.set(twinKey(ref, t), [...(prefixed.get(twinKey(ref, t)) || []), t]);
   }
   // A manual category or segment on a dropped bare twin is rescued onto its prefixed
   // survivor so cleanup never loses a hand-set category.
+  const taken = new Set<string>();
   const rescue = new Map<string, Pick<DailyTransaction, 'category' | 'categorySource'>>();
   const segmentRescue = new Map<string, SegmentMark>();
   const out: DailyTransaction[] = [];
   for (const t of txs) {
-    const br = twinKey(bareRef(t.id, known), t);
-    if (br && prefixedRefs.has(br)) {
+    const ref = bareRef(t.id, known);
+    const n = t.accountNumber;
+    // Each prefixed row replaces one bare row: the one with its account number,
+    // else one where a number is missing.
+    const open = ref == null ? [] : (prefixed.get(twinKey(ref, t)) || []).filter((p) => !taken.has(p.id));
+    const twin = open.find((p) => n && p.accountNumber === n) || open.find((p) => !n || !p.accountNumber);
+    if (twin) {
+      taken.add(twin.id);
       if (t.categorySource === 'manual' && t.category != null) {
-        rescue.set(br, { category: t.category, categorySource: t.categorySource });
+        rescue.set(twin.id, { category: t.category, categorySource: t.categorySource });
       }
-      if (t.segment || t.outlayOptOut) segmentRescue.set(br, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
+      if (t.segment || t.outlayOptOut) segmentRescue.set(twin.id, { segment: t.segment, outlayRefund: t.outlayRefund, outlayOptOut: t.outlayOptOut });
       continue; // stale legacy twin — its prefixed row survives
     }
     out.push(t);
   }
   if (rescue.size === 0 && segmentRescue.size === 0) return out;
   return out.map((t) => {
-    const r = twinKey(prefixedRef(t.id, known), t);
-    const resc = r ? rescue.get(r) : undefined;
-    const seg = r ? segmentRescue.get(r) : undefined;
+    const resc = rescue.get(t.id);
+    const seg = segmentRescue.get(t.id);
     let row = resc && t.categorySource !== 'manual' ? { ...t, ...resc } : t;
     if (seg) row = withSegmentMark(row, seg);
     return row;
@@ -261,6 +268,7 @@ export function addDeletedBankTombstones(prev: DeletedBankTombstone[], removed: 
     have.add(t.id);
     added.push({
       id: t.id, date: t.date, amount: t.amount, account: t.account, description: t.description, kind: t.kind,
+      ...(t.accountNumber ? { accountNumber: t.accountNumber } : {}),
       ...(t.pending ? { pending: true } : {}),
     });
   }
