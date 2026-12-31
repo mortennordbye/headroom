@@ -55,7 +55,7 @@ export function mapEBTransactions(txs: any[], opts?: MapOptions): MappedTransact
 // A deleted row's fingerprint (DeletedBankTombstone in src/context/FinanceContext.tsx).
 export type DeletedRowFingerprint = Pick<MappedTransaction, 'id' | 'date' | 'amount' | 'description'>
   & Partial<Pick<MappedTransaction, 'account' | 'kind' | 'pending'>>;
-export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[]): MappedTransaction[];
+export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[]): MappedTransaction[];
 export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];
 export function dropMixedFormatTwins(txs: MappedTransaction[]): MappedTransaction[];
@@ -75,7 +75,7 @@ export function finishLink(code: string, state: string): Promise<{ accounts: num
 export function getStatus(): Record<string, any>;
 export function isFreshPending(mtimeMs: number, now?: number): boolean;
 export interface SyncedConnection { connectionId: string; sessionId: string; complete: boolean }
-export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[]; accountTypes: Record<string, string> }>;
+export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[]; accountTypes: Record<string, string>; linkedAccounts: string[] }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function recordSync(outcome?: { ok?: boolean; synced?: SyncedConnection[]; [k: string]: any }): void;
 export function removeConnection(id: string): { removed: number };

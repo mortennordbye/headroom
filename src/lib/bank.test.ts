@@ -284,6 +284,58 @@ describe('mergeTransactions', () => {
   });
 });
 
+// Enable Banking: an entry_reference is unique within one account only, and the
+// same one is likely to occur on another account of the same connection.
+describe('mergeTransactions with one entry_reference on two accounts', () => {
+  const A = { idPrefix: 'eb-aaaa1111-', account: 'aaaa1111:a', accountNumber: '11112222333' };
+  const B = { idPrefix: 'eb-aaaa1111-', account: 'aaaa1111:b', accountNumber: '44445555666' };
+  const from = (opts: typeof A, amount: string, over = {}) =>
+    mapEBTransactions([tx({ entry_reference: '2026-04-06-0', transaction_amount: { currency: 'NOK', amount }, ...over })], opts);
+  const view = (rows: MappedTransaction[]) => rows.map((t) => [t.account, t.amount]).sort();
+
+  it('keeps both rows, and the same two ids on later syncs in any order', () => {
+    const first = mergeTransactions([], [...from(A, '100.00'), ...from(B, '200.00')]);
+    expect(view(first)).toEqual([[A.account, 100], [B.account, 200]]);
+    const ids = first.map((t) => t.id).sort();
+    const again = mergeTransactions(first, [...from(B, '200.00'), ...from(A, '100.00')]);
+    expect(again.map((t) => t.id).sort()).toEqual(ids);
+    expect(view(again)).toEqual(view(first));
+  });
+
+  it('does not overwrite a stored row of a linked account that sent nothing this time', () => {
+    const stored = mergeTransactions([], from(B, '200.00'));
+    const out = mergeTransactions(stored, from(A, '100.00'), [], [], [], [A.account, B.account]);
+    expect(view(out)).toEqual([[A.account, 100], [B.account, 200]]);
+    expect(out.find((t) => t.account === B.account)!.id).toBe(stored[0].id);
+  });
+
+  it('keeps the second row under its own id when the first one is gone', () => {
+    const both = mergeTransactions([], [...from(A, '100.00'), ...from(B, '200.00')]);
+    const onlyB = both.filter((t) => t.account === B.account);
+    expect(mergeTransactions(onlyB, from(B, '200.00')).map((t) => t.id)).toEqual(onlyB.map((t) => t.id));
+  });
+
+  it('a deleted row blocks only its own account', () => {
+    const [gone] = from(B, '200.00');
+    const out = mergeTransactions([], [...from(A, '100.00'), ...from(B, '200.00')], [gone.id], [gone]);
+    expect(view(out)).toEqual([[A.account, 100]]);
+  });
+
+  it('updates the stored row in place when the account key changed or the number is the same', () => {
+    const stored = from({ ...A, account: 'aaaa1111:old' }, '100.00');
+    expect(view(mergeTransactions(stored, from(A, '100.00'), [], [], [], [A.account]))).toEqual([[A.account, 100]]);
+    const twice = [...from(A, '100.00'), ...from({ ...B, accountNumber: A.accountNumber }, '100.00')];
+    expect(mergeTransactions([], twice)).toHaveLength(1);
+  });
+
+  it('still drops the numeric twin of a tagged row on the second account', () => {
+    const numeric = from(B, '200.00', { creditor: { name: 'Short' } });
+    const tagged = from(B, '200.00', { entry_reference: 'enc!!QUFB', creditor: { name: 'Long text' } });
+    const out = mergeTransactions([], [...from(A, '100.00'), ...numeric, ...tagged]);
+    expect(view(out)).toEqual([[A.account, 100], [B.account, 200]]);
+  });
+});
+
 describe('mergeTransactions after a re-link (reference format change)', () => {
   const prefix = 'eb-aaaa1111-';
   const opts = { idPrefix: prefix, account: 'aaaa1111:1' };

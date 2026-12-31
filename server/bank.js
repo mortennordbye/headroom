@@ -784,7 +784,33 @@ function dropRelinkFormatTwins(existing, incoming) {
   });
 }
 
-function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [], knownConnectionPrefixes = []) {
+// Enable Banking: an entry_reference is unique within one account only ("same
+// entry references are likely to occur" on different accounts), so two accounts
+// of one connection can send two transactions under one id. The id stays with the
+// linked account that has it (stored, deleted, or first in the batch); the row of
+// another account gets the id plus digits from its account key, the same on every
+// sync. Digits, so a numeric ref still reads as numeric (dropMixedFormatTwins).
+// A stored row with no account, or with one that is not linked any more (an old
+// key of the same account), is updated in place, as is one with the same account
+// number. Pure.
+function separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAccounts) {
+  const linked = new Set([...linkedAccounts, ...incoming.map((t) => t.account)]);
+  const owner = new Map();
+  for (const t of [...tombstones, ...existing]) if (t && t.account && linked.has(t.account)) owner.set(t.id, t);
+  const taken = new Set([...existing.map((t) => t.id), ...deletedIds]);
+  return incoming.map((t) => {
+    if (!t.account) return t;
+    const ownId = `${t.id}-${crypto.createHash('sha256').update(t.account).digest().readUInt32BE(0)}`;
+    const o = owner.get(t.id);
+    const same = !o || o.account === t.account || (o.accountNumber && o.accountNumber === t.accountNumber);
+    if (!same || taken.has(ownId)) return { ...t, id: ownId };
+    if (!o) owner.set(t.id, t);
+    return t;
+  });
+}
+
+function mergeTransactions(existing, incoming, deletedIds = [], tombstones = [], knownConnectionPrefixes = [], linkedAccounts = []) {
+  incoming = separateAccountIds(existing, incoming, deletedIds, tombstones, linkedAccounts);
   const deleted = new Set(deletedIds);
   // A row the user soft-deleted in the UI must not come back on the next sync.
   const byId = new Map(existing.filter((t) => !deleted.has(t.id)).map((t) => [t.id, t]));
@@ -1221,7 +1247,8 @@ async function fetchMappedTransactions() {
       if (acc && acc.cash_account_type) accountTypes[accountKey(c, acc)] = acc.cash_account_type;
     }
   }
-  return { rows: mapped, synced, accountTypes };
+  const linkedAccounts = store.connections.flatMap((c) => (c.accounts || []).map((acc) => accountKey(c, acc)));
+  return { rows: mapped, synced, accountTypes, linkedAccounts };
 }
 
 // How many recent sync outcomes to keep in the rolling log (oldest pruned).
