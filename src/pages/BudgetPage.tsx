@@ -1,8 +1,6 @@
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Link } from 'react-router';
 import {
-  PlusCircle,
-  Trash2,
   Edit2,
   FileUp,
   Info,
@@ -11,47 +9,35 @@ import {
   TrendingDown,
   Landmark,
   ArrowRight,
-  PiggyBank,
-  ShieldCheck,
-  Home,
-  TrendingUp,
-  Target,
-  type LucideIcon,
 } from 'lucide-react';
 import SmartRecommendations from '../components/SmartRecommendations';
 import SpendVsPlan from '../components/SpendVsPlan';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
-import { useFinance, type DailyTransaction, type Saving } from '../context/FinanceContext';
+import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
-import SavingDialog from '../components/SavingDialog';
 import EditTransactionModal from '../components/EditTransactionModal';
 import { parsePositiveNumber } from '../lib/validators';
 import { FixedExpensesCard } from './budget/FixedExpensesCard';
 import { expenseColor } from './budget/expenseColor';
+import { SavingsCard } from './budget/SavingsCard';
 import { TransactionLog } from './budget/TransactionLog';
 import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
-import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercentSavings, isRestSavings } from '../lib/savingsRate';
+import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries } from '../lib/savingsRate';
 import { estimatedMonthIncome } from '../lib/netIncome';
 import { lastNMonthKeys, isBeforePayday } from '../lib/date';
 import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
 import { incomeEditValue, outlayIncomeCut, withPayslipIncomes, withoutOutlays } from '../lib/outlays';
-import { savingRow, balanceAssetsForMonth, goalNamesLabel, type SavingRow, type SavingRowKind } from '../lib/savingRow';
-import { CHART } from '../lib/chartColors';
 import { CategoryBreakdown } from '../components/CategoryBreakdown';
 import { OutlayBox } from '../components/OutlayBox';
-import { ProgressBar } from '../components/ui/ProgressBar';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import BudgetDistributionChart from '../components/BudgetDistributionChart';
 import CategoryTrendChart from '../components/charts/CategoryTrendChart';
 import { CategoryBudgets } from '../components/CategoryBudgets';
 import { MonthlyAccountSpend } from '../components/MonthlyAccountSpend';
-import ConfirmModal from '../components/ConfirmModal';
-import { ModalShell } from '../components/ui/ModalShell';
-import { SavingsAllocationPanel } from '../components/SavingsAllocationPanel';
 import { UndoToast } from '../components/ui/UndoToast';
 import { StatCard } from '../components/ui/StatCard';
 import { Card } from '../components/ui/Card';
@@ -63,31 +49,12 @@ import { dateFnsLocale } from '../i18n/locale';
 const SavingsRateChart = lazy(() => import('../components/charts/SavingsRateChart'));
 const SpendingHeatmap = lazy(() => import('../components/charts/SpendingHeatmap'));
 
-// Money retained rather than spent. Not in the map above: a saving has no
-// expense type, and giving it one was how it kept being mistaken for a bill.
-const SAVING_COLOR = CHART.brass;
-
-// One glyph and tone per kind of savings destination, so a goal pot, the
-// buffer and an invested position don't read as the same row.
-const SAVING_KIND_STYLE: Record<SavingRowKind, { Icon: LucideIcon; color: string }> = {
-  goal: { Icon: Target, color: 'var(--brass)' },
-  account: { Icon: PiggyBank, color: 'var(--text-2)' },
-  buffer: { Icon: ShieldCheck, color: 'var(--slate)' },
-  bsu: { Icon: Home, color: 'var(--teal)' },
-  invested: { Icon: TrendingUp, color: 'var(--positive)' },
-};
-
 interface ModalConfig {
   title: string;
   fields: ModalField[];
   onSave: (values: Record<string, string>) => void;
   error?: string;
   header?: React.ReactNode;
-}
-
-interface PendingDelete {
-  id: string;
-  name: string;
 }
 
 const BudgetPage: React.FC = () => {
@@ -116,21 +83,17 @@ const BudgetPage: React.FC = () => {
     totalFixedExpenses,
     savingsContributions,
     viewFixedExpenses,
-    savings, setSavings, viewSavings, goals, balanceSnapshots,
-    assets,
     dailyTransactions: allTransactions,
     transferRules,
     accountGroups,
     accountFilter,
     setAccountFilter,
     savingsTargetPercent,
-    monthSavingsTargetPercent,
     planSavingsContributions, paydownPrincipal, planPaydown,
     payday,
     region,
     seasonalIncomeShape,
     formatCurrency,
-    formatCurrencyShort,
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
 
@@ -177,7 +140,6 @@ const BudgetPage: React.FC = () => {
   }, [currentMonth, monthlyIncomes, derivedNetMonthlyFor, plannedDividends, taxCard, totalFixedExpenses, savingsContributions, paydownPrincipal, savingsTargetRate, region, seasonalIncomeShape]);
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   // The bank layer below the divider only has something to say once there are
   // transactions. Gated on the whole ledger (not the viewed month) so paging
   // between months doesn't make the section appear and vanish. With none, a slim
@@ -204,23 +166,6 @@ const BudgetPage: React.FC = () => {
   );
   const spendFixedTotal = fixedListTotal - planPaydown;
 
-  // The savings target in kroner, resolved the same way calcRecommendations does
-  // it: a share of income minus CONSUMPTION (never of everything, or automating a
-  // transfer would shrink the target it is measured against). Shown beside the
-  // savings list, which is the one place it belongs. This month's target, so a
-  // month adjusted to save less isn't shown as falling short of the plan. The
-  // plan's own loan paydowns are saving, not consumption, so they are out of
-  // `spendFixedTotal` and count as automated.
-  const savingsTargetAmount = useMemo(
-    () => Math.max(0, Math.round((effectiveIncome - spendFixedTotal) * (monthSavingsTargetPercent / 100))),
-    [effectiveIncome, spendFixedTotal, monthSavingsTargetPercent],
-  );
-  const savingsAutomated = savingsContributions + planPaydown;
-  const savingsProgressPct = savingsTargetAmount > 0
-    ? (savingsAutomated / savingsTargetAmount) * 100
-    : 0;
-  const savingsRemaining = Math.max(0, savingsTargetAmount - savingsAutomated);
-
   // --- Validation helpers ---
 
   // Set (override) the selected month's income. Shared by the income stat card
@@ -241,43 +186,6 @@ const BudgetPage: React.FC = () => {
     },
   });
 
-  // --- Savings ---
-  // Its own dialog (src/components/SavingDialog.tsx), because a saving is its own
-  // record: no expense type, no envelope tracking, and the destination is the
-  // whole point rather than an option. The allocation panel is a second view of
-  // the same list — the plan behind it — reached from the target block below.
-  const [savingDialog, setSavingDialog] = useState<{ editing?: Saving } | null>(null);
-  const openSavingDialog = (editing?: Saving) => setSavingDialog({ editing });
-  const [allocationOpen, setAllocationOpen] = useState(false);
-  const saveSaving = (payload: Omit<Saving, 'id'>) => {
-    setSavings(
-      savingDialog?.editing
-        ? savings.map(sv => (sv.id === savingDialog.editing!.id ? { ...sv, ...payload } : sv))
-        : [...savings, { id: crypto.randomUUID(), ...payload }],
-    );
-    setSavingDialog(null);
-  };
-
-  // Display label for a saving's destination (its account already resolved).
-  const savingTargetLabel = (sv: Saving, row: SavingRow): string => {
-    if (sv.destinationKind === 'savingsAccount') {
-      return row.account ? `${t.expenseDestination.savings}: ${row.account.name}` : t.budgetPage.savingAccountMissing;
-    }
-    if (sv.destinationKind === 'bufferAccount') return t.expenseDestination.buffer;
-    if (sv.destinationKind === 'bsu') return assets.bsuUsed ? t.budgetPage.savingBsuUsed : t.expenseDestination.bsu;
-    return t.expenseDestination.portfolio;
-  };
-
-  const removeSaving = (id: string, name: string) => {
-    setPendingDelete({ id, name });
-  };
-
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    setSavings(savings.filter(sv => sv.id !== pendingDelete.id));
-    setPendingDelete(null);
-  };
-
   const removePayslipWithUndo = (key: string) => {
     const data = payslips[key];
     if (!data) return;
@@ -295,17 +203,14 @@ const BudgetPage: React.FC = () => {
 
   const today = new Date();
   const isCurrentMonth = isSameMonth(currentMonth, today);
+  // Both cards are read-only when viewing a past month: they show that month's
+  // recorded rows, which editing live config can't change. Transactions/income
+  // stay editable — they're dated timeline data.
   const isPast = currentMonth < startOfMonth(today);
-  // Where the savings rows read their destination balances for this month.
-  const savingsBalanceAssets = balanceAssetsForMonth(monthKey, format(today, 'yyyy-MM'), assets, balanceSnapshots);
   // Before payday on the current month, the paycheck hasn't landed — so nudges
   // that judge the month as incomplete (set-your-income, low savings rate) are
   // premature. See isBeforePayday for the exact rule.
   const beforePayday = isBeforePayday(payday, currentMonth, today);
-  // Fixed-expense config is read-only when viewing a past month: the list shows
-  // that month's recorded expenses (viewFixedExpenses), which editing live config
-  // can't change. Transactions/income stay editable — they're dated timeline data.
-  const expensesReadOnly = isPast;
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
   // Outlays refunded with this month's payslip, taken out of its net (src/lib/outlays.ts).
   const outlayCut = outlayIncomeCut(payslipIncomes, monthlyIncomes, monthKey);
@@ -331,110 +236,6 @@ const BudgetPage: React.FC = () => {
       {accountGroups.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
     </select>
   ) : null;
-
-  // The savings list. Its own renderer rather than a reuse of `renderGroup`:
-  // a saving has no expense type to colour by, no envelope to reconcile, and its
-  // destination is not an optional extra but the thing it IS — so the target
-  // reads as the second line of the row rather than as a footnote about
-  // automation. Sharing the expense renderer is what made a transfer look like a
-  // bill with a label stuck on it.
-  const renderSavings = () => (
-    <div
-      className="rounded-[10px] border border-[var(--border)] overflow-hidden"
-      style={{ borderLeft: `3px solid ${SAVING_COLOR}` }}
-    >
-      <div className="px-3.5">
-        {viewSavings.map((sv) => {
-          const row = savingRow(sv, goals, assets, savingsBalanceAssets);
-          const { Icon, color } = SAVING_KIND_STYLE[row.kind];
-          const target = savingTargetLabel(sv, row);
-          // A saving still pointing at a used (closed) BSU moves nothing: say so.
-          const bsuClosed = sv.destinationKind === 'bsu' && !!assets.bsuUsed;
-          const icon = <Icon size={12} strokeWidth={2.25} className="shrink-0 mt-[3px]" style={{ color }} aria-hidden />;
-          return (
-          <div key={sv.id} className="py-4 border-b border-[var(--border)] last:border-0">
-            {/* A long name wraps rather than truncates in the narrow column. */}
-            <div className="flex items-start justify-between gap-2 group">
-              {expensesReadOnly ? (
-                <span className="flex items-start gap-2 text-[13px] leading-snug font-medium text-[var(--text-1)] min-w-0">
-                  {icon}
-                  <span className="break-words min-w-0">{sv.name}</span>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={`${t.edit} — ${sv.name}`}
-                  className="flex items-start gap-2 text-[13px] leading-snug font-medium text-[var(--text-1)] cursor-pointer hover:text-[var(--accent)] transition-colors min-w-0 text-left"
-                  onClick={() => openSavingDialog(sv)}
-                >
-                  {icon}
-                  <span className="break-words min-w-0">{sv.name}</span>
-                </button>
-              )}
-              <div className="flex items-center gap-2 shrink-0 leading-snug">
-                {expensesReadOnly ? (
-                  <span className="text-[13px] font-mono font-medium text-[var(--text-1)]">{formatCurrency(sv.amount)}</span>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      aria-label={`${t.edit} — ${sv.name}`}
-                      className="text-[13px] font-mono font-medium text-[var(--text-1)] cursor-pointer hover:text-[var(--accent)] transition-colors"
-                      onClick={() => openSavingDialog(sv)}
-                    >
-                      {formatCurrency(sv.amount)}
-                    </button>
-                    <button
-                      onClick={() => removeSaving(sv.id, sv.name)}
-                      aria-label={`${t.delete} — ${sv.name}`}
-                      className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-            {/* Where it goes, and what was there in the month on screen. A goal
-                pot names its goals (the account stays in the tooltip and for
-                screen readers); the balance is left out when it isn't known. */}
-            <div className="mt-1 pl-5 flex items-baseline justify-between gap-2 text-[10px]" style={{ color: row.accountMissing ? 'var(--negative)' : bsuClosed ? 'var(--warning)' : 'var(--text-3)' }}>
-              <span className="flex items-center gap-1 uppercase tracking-wider min-w-0" title={target}>
-                <span aria-hidden>→</span>
-                <span className={row.accountMissing || bsuClosed ? undefined : 'truncate'}>
-                  {row.goals.length ? t.budgetPage.savingGoalPot.replace('{goal}', goalNamesLabel(row.goals)) : target}
-                </span>
-                {row.goals.length > 0 && <span className="sr-only">({target})</span>}
-              </span>
-              {row.balance !== null && (
-                <span className="font-mono tabular-nums shrink-0">
-                  <span className="sr-only">{t.budgetPage.savingBalance} </span>
-                  {formatCurrencyShort(row.balance)}
-                </span>
-              )}
-            </div>
-            {/* A derived amount is recomputed monthly, so say so — otherwise
-                next month's different figure looks like the app changed it.
-                Sentence case: in this narrow column the tracked capitals
-                wrapped into ragged lines. */}
-            {(isPercentSavings(sv) || isRestSavings(sv)) && (
-              <div className="mt-0.5 pl-5 text-[10px] leading-snug" style={{ color: 'var(--brass)' }}>
-                {isRestSavings(sv)
-                  ? t.budgetPage.savingsTakesRest
-                  : t.budgetPage.savingsFollowsIncome.replace('{percent}', String(sv.percent))}
-              </div>
-            )}
-            {sv.paused && (
-              <div className="mt-0.5 pl-5 text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                {t.expenseDestination.pausedLabel}
-              </div>
-            )}
-          </div>
-          );
-        })}
-      </div>
-    </div>
-  );
 
   return (
     // The bottom padding keeps the layout the page had when TransactionLog's
@@ -629,85 +430,7 @@ const BudgetPage: React.FC = () => {
           <BudgetDistributionChart expenses={viewFixedExpenses} expenseColor={expenseColor} />
         </Card>
 
-        {/* Saving — its own table, deliberately NOT part of the fixed-expense list.
-            Money moved to a savings account, funds or BSU is retained, not spent,
-            so it gets its own total and is excluded from "faste utgifter". Rows
-            render through the same renderGroup as the expenses table. */}
-        <Card padding="none" className="lg:col-span-3 p-5 md:p-7 space-y-5 flex flex-col">
-          <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.budgetPage.savingsCardTitle}</SectionLabel>
-            {!expensesReadOnly && (
-              <button
-                onClick={() => openSavingDialog()}
-                aria-label={`${t.add} — ${t.budgetPage.savingsCardTitle}`}
-                className="text-[var(--accent)] hover:opacity-70 transition-opacity"
-              >
-                <PlusCircle size={18} strokeWidth={2} />
-              </button>
-            )}
-          </div>
-          <p className="text-[11px] leading-snug" style={{ color: 'var(--text-3)' }}>
-            {t.budgetPage.savingsCardHint}
-          </p>
-
-          {/* Target progress. This is what makes the column worth its width: the
-              list alone is short, and the question it always raises — "is this
-              enough?" — is answered right here rather than on another page. */}
-          <div className="rounded-[10px] border border-[var(--border)] p-3.5 space-y-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
-                {t.budgetPage.savingsTargetLabel}
-              </span>
-              <span className="text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>{Math.round(monthSavingsTargetPercent)} %</span>
-            </div>
-            <div className="font-mono text-[19px] font-medium tabular-nums" style={{ color: 'var(--text-1)' }}>
-              {formatCurrency(savingsTargetAmount)}
-            </div>
-            <ProgressBar
-              pct={savingsProgressPct}
-              color={savingsRemaining === 0 ? 'var(--positive)' : 'var(--brass)'}
-              heightClass="h-1.5"
-            />
-            <div className="space-y-1.5 text-[12px]">
-              <div className="flex justify-between">
-                <span style={{ color: 'var(--text-2)' }}>{t.budgetPage.savingsAutomated}</span>
-                <span className="font-mono tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(savingsAutomated)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span style={{ color: 'var(--text-2)' }}>{t.budgetPage.savingsRemaining}</span>
-                <span className="font-mono tabular-nums" style={{ color: savingsRemaining > 0 ? 'var(--brass)' : 'var(--positive)' }}>
-                  {formatCurrency(savingsRemaining)}
-                </span>
-              </div>
-            </div>
-            {/* The plan behind the list: how the target should be split across
-                destinations, and what of it is already running. A second view of
-                the same savings, so it belongs with the target rather than on
-                the "+" that adds a single one. */}
-            {!expensesReadOnly && (
-              <button
-                onClick={() => setAllocationOpen(true)}
-                className="text-[11.5px] font-medium text-[var(--accent)] hover:opacity-70 transition-opacity"
-              >
-                {t.savingsAllocation.title} →
-              </button>
-            )}
-          </div>
-
-          <div className="flex-1 flex flex-col">
-            {viewSavings.length === 0 ? (
-              <p className="text-[13px]" style={{ color: 'var(--text-3)' }}>{t.budgetPage.savingsCardEmpty}</p>
-            ) : (
-              <>
-                {renderSavings()}
-                <div className="pt-5 mt-auto flex justify-between items-baseline">
-                  <SectionLabel>{t.aggregate}</SectionLabel>
-                  <span className="text-xl font-bold font-mono text-[var(--text-1)]">{formatCurrency(savingsContributions)}</span>
-                </div>
-              </>
-            )}
-          </div>
-        </Card>
+        <SavingsCard readOnly={isPast} fixedTotal={spendFixedTotal} />
       </div>
 
       <FunBudget />
@@ -842,36 +565,7 @@ const BudgetPage: React.FC = () => {
       )}
 
       {modal && <EditModal {...modal} onCancel={closeModal} />}
-      {savingDialog && (
-        <SavingDialog
-          saving={savingDialog.editing}
-          onSave={saveSaving}
-          onClose={() => setSavingDialog(null)}
-        />
-      )}
-      {allocationOpen && (
-        <ModalShell
-          // Named after the card it opens from, not after "fordeling" — it is now
-          // the whole savings view, not just the split.
-          title={t.budgetPage.savingsCardTitle}
-          onClose={() => setAllocationOpen(false)}
-          closeLabel={t.onboarding.close}
-          panelClassName="sm:min-w-[520px] sm:max-w-[600px] w-full max-h-[80vh] overflow-y-auto"
-        >
-          <SavingsAllocationPanel bare />
-        </ModalShell>
-      )}
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} setUndo={setUndo} />}
-      {pendingDelete && (
-        <ConfirmModal
-          title={t.confirmDelete}
-          message={t.confirmDeleteExpenseMsg}
-          confirmLabel={t.delete}
-          cancelLabel={t.cancel}
-          onConfirm={confirmDelete}
-          onCancel={() => setPendingDelete(null)}
-        />
-      )}
       {payslipOpen && <PayslipImportModal onClose={() => setPayslipOpen(false)} />}
       {undo && (
         <UndoToast
