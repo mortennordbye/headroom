@@ -1,11 +1,11 @@
 import type { BalanceSnapshot, CoOwner, Debt } from '../context/FinanceContext';
-import { calcMonthlyPayment } from './calculations';
 import { addMonthsKey } from './date';
-import { clearPaymentUnknown, paymentDeferred, paymentUnknown, withLinkedPayments } from './debt';
+import { clearPaymentUnknown, paymentDeferred, paymentUnknown, serialPayment, serialPrincipal, withLinkedPayments } from './debt';
 import { currentMortgage } from './existingMortgage';
 import { netWorthFromSnapshot } from './netWorth';
 import { ownershipShares } from './ownership';
 import { monthsAhead } from './projectBalances';
+import { balanceBeforePayment, rateAt } from './rateHistory';
 
 // History months that cannot be compared with the others, and the one way to
 // fill them in. Two kinds:
@@ -208,16 +208,28 @@ const heldLevel = (d: Debt): boolean => d.revolving === true || d.type === 'cred
 function backFrom(d: Debt, anchor: string, from: string): Map<string, number> {
   const out = new Map([[anchor, owed(d)]]);
   let balance = owed(d);
+  // A serial loan pays the same principal every month, the interest on top.
+  const principal = serialPrincipal(d, anchor);
   for (let m = anchor; m > from; m = addMonthsKey(m, -1)) {
     // A deferred student loan has no payment and no interest; any other
     // interest-free debt is paid as normal.
     if (balance > 0 && !heldLevel(d) && !paymentDeferred(d, m)) {
       const free = d.interestFreeUntil !== undefined && m < d.interestFreeUntil;
-      balance = balanceBefore(balance, free ? 0 : finite(d.rate), Math.max(0, finite(d.minPayment)));
+      balance = principal !== undefined ? balance + principal
+        : balanceBefore(balance, free ? 0 : finite(rateAt(d.rateHistory, d.rate, m)), Math.max(0, finite(d.minPayment)));
     }
     out.set(addMonthsKey(m, -1), balance);
   }
   return out;
+}
+
+/** The debt as it stood in `month`: its balance, the rate that applied, and a serial loan's payment then. */
+function debtIn(d: Debt, anchor: string, month: string, balance: number): Debt {
+  const { rateHistory, ...rest } = d;
+  const past = rateHistory?.filter(r => r.until < month) ?? [];
+  const then: Debt = { ...rest, balance, rate: rateAt(rateHistory, d.rate, month), ...(past.length ? { rateHistory: past } : {}) };
+  const principal = serialPrincipal(d, anchor);
+  return principal === undefined ? then : { ...then, minPayment: serialPayment(then, principal, month) };
 }
 
 /** The path moved to `value` in month `at`, less and less until it meets the recorded `anchor`. */
@@ -271,8 +283,11 @@ function coOwnerPartOf(s: HistoryStores, month: string, nowKey: string): number 
   const loan = currentMortgage(snap.housingMode, snap.assets, snap.homeowner, snap.transition, near);
   let balance = loan.fullBalance;
   if (balance > 0 && loan.amortises && loan.paymentTermMonths > 0) {
-    const payment = calcMonthlyPayment(balance, loan.ratePct, loan.paymentTermMonths / 12);
-    for (let i = monthsAhead(month, near); i > 0; i--) balance = balanceBefore(balance, loan.ratePct, payment);
+    let left = loan.paymentTermMonths;
+    for (let m = near; m > month; m = addMonthsKey(m, -1)) {
+      left += 1;
+      balance = balanceBeforePayment(balance, rateAt(loan.rateHistory, loan.ratePct, m), left, loan.loanType);
+    }
   }
   const { own, debt } = ownershipShares({ coOwners: s.coOwners }, month);
   return Math.round(houseValue * (1 - own) - balance * (1 - debt));
@@ -337,7 +352,7 @@ export function proposeHistoryFill(
   const totals = totalsAfterDeductions(s);
 
   const rows = months.map((month): FillMonth => {
-    const debts = paths.filter(p => month >= p.row.from).map(p => ({ ...p.stored, balance: Math.round(p.path.get(month) ?? 0) }));
+    const debts = paths.filter(p => month >= p.row.from).map(p => debtIn(p.stored, anchor, month, Math.round(p.path.get(month) ?? 0)));
     const snap = s.snapshots[month];
     if (snap) return { month, before: netWorthFromSnapshot(snap), after: netWorthFromSnapshot({ ...snap, debts }), debts };
     const deductions: TotalDeductions = {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { BalanceSnapshot, CoOwner, Debt } from '../context/FinanceContext';
+import { addMonthsKey } from './date';
 import { debtPaydownVsPlan } from './debt';
 import { goalPace } from './goalPace';
 import { goalSourceSeries } from './goalProgress';
@@ -94,6 +95,27 @@ describe('proposeHistoryFill', () => {
     const p = proposeHistoryFill(s, { ...range, debts: [{ id: 'car', from: '2026-07' }] }, NOW);
     expect(p.months.map(m => m.debts.length)).toEqual([0, 0, 1]);
     expect(p.months[0].after).toBe(p.months[0].before);
+  });
+
+  it('adds the fixed principal back to a serial loan', () => {
+    const months = Object.fromEntries(Array.from({ length: 36 }, (_, i) => [addMonthsKey(NOW, i - 36), snap()]));
+    const serial = debt({ loanType: 'serial', minPayment: 2_500 }); // 500 of it is interest
+    const p = proposeHistoryFill(stores({ snapshots: months, live: snap([serial]) }), { from: addMonthsKey(NOW, -36), to: addMonthsKey(NOW, -1) }, NOW);
+    expect(p.months[0].debts[0]).toMatchObject({ balance: 172_000, minPayment: 2_860 });
+    expect(p.months[35].debts[0]).toMatchObject({ balance: 102_000, minPayment: 2_510 });
+  });
+
+  it('works back at the rate of each month, and stores that rate', () => {
+    const d = debt({ rate: 6, rateHistory: [{ ratePct: 3, until: '2026-05' }, { ratePct: 4, until: '2026-07' }] });
+    const p = proposeHistoryFill(stores({ snapshots: { ...three, '2026-08': snap([d]) } }), range, NOW);
+    const [may, june, july] = p.months.map(m => m.debts[0]);
+    // The payment made in a month is charged that month's rate.
+    expect(forward(july.balance, 6, 2_500)).toBeCloseTo(100_000, -1);
+    expect(forward(june.balance, 4, 2_500)).toBeCloseTo(july.balance, -1);
+    expect(forward(may.balance, 4, 2_500)).toBeCloseTo(june.balance, -1);
+    expect([may.rate, june.rate, july.rate]).toEqual([3, 4, 4]);
+    expect(may.rateHistory).toBeUndefined();
+    expect(july.rateHistory).toEqual([{ ratePct: 3, until: '2026-05' }]);
   });
 
   it('takes a balance without a month as from the start, also when the month before has no such debt', () => {
@@ -213,6 +235,15 @@ describe('fillHistory', () => {
       expect(deductions['2026-11'].coOwners).toBeLessThan(500_000);
       expect(deductions['2026-11'].coOwners).toBeGreaterThan(490_000);
       expect(deductions['2026-11'].debt).toBeUndefined();
+    });
+
+    it('works a serial mortgage and its past rates back as the interest for the year does', () => {
+      const part = (over: object) => proposeHistoryFill(
+        { ...s, live: { ...live, homeowner: { ...live.homeowner, ...over } } }, { ...range, totalIsMine: false }, NOW).coOwnerPart!;
+      // 240 payments left of 2 000 000: 8 333 a month, three months back, half of it.
+      expect(part({ loanType: 'serial' })).toBe(Math.round(2_000_000 - (2_000_000 + 3 * (2_000_000 / 240)) / 2));
+      // A lower rate before pays more principal, so more was owed then.
+      expect(part({ rateHistory: [{ ratePct: 1, until: '2026-11' }] })).toBeLessThan(part({}));
     });
 
     it('stores 0 for "my own share", and moves every month by a changed amount', () => {
