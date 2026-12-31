@@ -355,7 +355,6 @@ export const translations = {
       groups: {
         essentials: 'Grunnleggende',
         wealth: 'Formue',
-        learn: 'Forstå appen',
       },
       topics: {
         prefs: { title: 'Språk og region', hint: 'Språk og skattemodell', body: 'Velg språk og region. Regionen bestemmer hvilken skattemodell Headroom bruker — Norge gir full norsk inntektsskatt, trinnskatt og trygdeavgift, mens Generisk bruker én flat sats du velger selv. Alt annet — valuta, lønns- og pensjonsberegning — følger av dette, så det er lurt å få det riktig først.' },
@@ -370,11 +369,6 @@ export const translations = {
         pension: { title: 'Pensjon', hint: 'OTP- og IPS-saldo', body: 'Saldo i tjenestepensjon (OTP, fra arbeidsgiver) og eventuell egen pensjonssparing (IPS). Dette er reell formue, men den er låst til pensjonsalder — derfor holder Headroom den utenfor likvid formue og viser den for seg, så dagens brukbare bilde forblir ærlig.' },
         debt: { title: 'Gjeld', hint: 'Lån utenom boliglånet', body: 'Lån utenom boliglånet — studielån, forbruksgjeld, kredittkort. Legg dem inn her så den reelle formuen trekker dem fra, og så nedbetalingsoversikten kan vise når du er kvitt dem. Hver gjeld følger sin egen saldo, rente og innbetaling.' },
         growth: { title: 'Vekstforutsetninger', hint: 'Slik vokser prognosen', body: 'Forutsetningene om årlig avkastning bak alle prognoser — egne rater for aksjer, bolig, kontanter og krypto, siden de ikke vokser likt. Forsiktige standardverdier er satt for deg; trykk på en rate for å justere. Disse styrer prognosen, så små endringer her flytter de langsiktige tallene mye.' },
-        dashboard: { title: 'Oversikt', hint: 'Økonomien på et blikk', body: 'Økonomien på et blikk — formue, kontantstrøm og hvordan måneden ligger an mot planen, samlet fra alt annet du legger inn. Dette er siden du åpner først hver gang: en rask peiling på om du er i rute før du graver i detaljene.' },
-        salary: { title: 'Lønn og skatt', hint: 'Jobber, lønnsøkning, skatt', body: 'Her registrerer du jobber, lønnshistorikk, lønnsøkninger og bonuser. Headroom gjør dette om til et nøyaktig brutto-til-netto-bilde med regionens skatteregler, og mater månedsinntekten og nettolønnen din. Over tid viser den også hvordan lønnen har vokst mot inflasjonen.' },
-        forecast: { title: 'Prognose', hint: 'Dit du er på vei', body: 'Projiserer formuen din år fram i tid fra dagens saldoer, den månedlige sparingen og vekstratene. Dette er det lange løpet — se omtrent hvor du havner om 5, 10 eller 15 år, og hvordan endret sparing eller forutsetninger flytter kurven.' },
-        loan: { title: 'Lånekalkulator', hint: 'Hva du kan låne og tåle', body: 'En kalkulator for lån — modellér terminbeløp, samlede renter og hvor mye bolig som passer inntekten og egenkapitalen din. Siden har tre moduser: førstegangskjøper (hva du kan kjøpe), boligeier (nedbetaling av eksisterende lån) og boligbytte (kjøpe og selge samtidig, med mellomfinansiering). Velg den som passer situasjonen din.' },
-        settings: { title: 'Innstillinger og backup', hint: 'Eksport, import, valg', body: 'Dataene dine bor på din egen enhet — ingenting sendes til en server. Eksportér en full JSON-backup når som helst, importér den på en annen enhet, bytt språk eller valuta, eller kjør denne guiden på nytt. Her ligger også demomodus og «tilbakestill alle data».' },
       },
       fields: {
         income: 'Månedlig nettoinntekt',
@@ -4443,7 +4437,6 @@ export const translations = {
       groups: {
         essentials: 'Essentials',
         wealth: 'Wealth',
-        learn: 'Understand the app',
       },
       topics: {
         prefs: { title: 'Language & region', hint: 'How the app speaks & taxes', body: 'Pick your language and region. Region sets the tax model Headroom uses — Norway applies full Norwegian income tax, bracket tax and national insurance, while Generic uses a single flat rate you choose. Everything else — currency, salary and pension math — follows from this, so it’s worth getting right first.' },
@@ -4458,11 +4451,6 @@ export const translations = {
         pension: { title: 'Pension', hint: 'OTP & IPS balances', body: 'Balances in your occupational pension (OTP, from your employer) and any private pension savings (IPS). This is real wealth, but it’s locked until retirement age — so Headroom keeps it out of your liquid net worth and shows it separately, so today’s spendable picture stays honest.' },
         debt: { title: 'Debt', hint: 'Loans beyond the mortgage', body: 'Loans beyond your mortgage — student loans, consumer debt, credit cards. Add them here so your true net worth nets them out, and so the debt-payoff view can show when you’ll be free of them. Each debt tracks its own balance, rate and payment.' },
         growth: { title: 'Growth assumptions', hint: 'How the forecast grows', body: 'The annual return assumptions behind every projection — separate rates for stocks, property, cash and crypto, since they don’t grow alike. Conservative defaults are set for you; tap any rate to tune it. These drive the forecast, so small changes here move the long-term numbers a lot.' },
-        dashboard: { title: 'Dashboard', hint: 'Your money at a glance', body: 'Your money at a glance — net worth, cashflow, and how this month is tracking against your plan, pulled together from everything else you enter. It’s the page to open first each time: a quick read on whether you’re on track before you dig into the details.' },
-        salary: { title: 'Salary & tax', hint: 'Jobs, raises, tax', body: 'Where you record jobs, salary history, raises and bonuses. Headroom turns this into an accurate gross-to-net picture using your region’s tax rules, and feeds your monthly income and take-home. Over time it also charts how your pay has grown against inflation.' },
-        forecast: { title: 'Forecast', hint: 'Where you’re heading', body: 'Projects your net worth years into the future from today’s balances, your monthly savings and the growth rates. It’s the long game — see roughly where you land in 5, 10 or 15 years, and how changing your savings or assumptions shifts the curve.' },
-        loan: { title: 'Loan calculator', hint: 'What you can borrow & afford', body: 'A calculator for borrowing — model a mortgage’s monthly payment, total interest, and how much home fits your income and equity. It has three modes: first-time buyer (what you can afford to buy), homeowner (paying down an existing mortgage), and moving (buying and selling at once, with bridge financing). Pick the one that matches your situation.' },
-        settings: { title: 'Settings & backup', hint: 'Export, import, preferences', body: 'Your data lives on your own device — nothing is sent to a server. Export a full JSON backup anytime, re-import it on another device, switch language or currency, or replay this guide. This is also where demo mode and ‘reset all data’ live.' },
       },
       fields: {
         income: 'Monthly net income',

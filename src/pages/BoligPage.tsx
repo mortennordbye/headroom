@@ -734,7 +734,7 @@ const BoligPage: React.FC = () => {
       >
 
       {/* Hero header */}
-      <header data-tour="loan-hero" className="max-w-4xl">
+      <header className="max-w-4xl">
         <div className="text-[12px] uppercase tracking-[0.16em] font-semibold mb-3" style={{ color: 'var(--accent)' }}>
           {t.loanPage.mortgage}
         </div>

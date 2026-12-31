@@ -339,7 +339,7 @@ export default function SettingsPage() {
       </header>
 
       {/* Bento grid */}
-      <div data-tour="settings-all" className="grid grid-cols-1 md:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
         {/* ═══════ About you ═══════ */}
         <GroupHeading>{t.settings.groups.profile}</GroupHeading>
 

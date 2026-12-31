@@ -154,7 +154,7 @@ function OnboardingHub() {
   const onBack = () => { if (isFirst) { setStarted(false); } else { setIndex(i => i - 1); } };
   // Finishing clears the resume marker so a later replay starts fresh; leaving
   // early (X / Escape) keeps it so re-opening resumes mid-setup.
-  const advance = () => { if (isLast) { resumeIndex = 0; completeOnboarding(); } else { setIndex(i => i + 1); } };
+  const advance = () => { if (isLast) { resumeIndex = 0; completeOnboarding(); void navigate('/'); } else { setIndex(i => i + 1); } };
   const onNext = () => { if (canProceed) advance(); };
 
   const topicCopy = t.onboarding.topics;
