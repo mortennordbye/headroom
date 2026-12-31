@@ -47,7 +47,9 @@
       "payout": 0,
       "kept": 6082449.26814213,
       "revenuePerFte": 1508452.8093179995,
-      "grossMarginPerFte": 675668.4176442304
+      "grossMarginPerFte": 675668.4176442304,
+      "lowestBalance": 752462,
+      "lowestBalanceMonth": 1
     },
     "simulated": {
       "realCost": 1076559.9622442091,
@@ -76,7 +78,9 @@
       "payout": 0,
       "kept": 5996162.912811441,
       "revenuePerFte": 1508452.8093179995,
-      "grossMarginPerFte": 616919.648710416
+      "grossMarginPerFte": 616919.648710416,
+      "lowestBalance": 762263,
+      "lowestBalanceMonth": 6
     },
     "delta": {
       "realCost": -437.98151498823427,
@@ -105,7 +109,8 @@
       "payout": 0,
       "kept": -86286.35533068888,
       "revenuePerFte": 0,
-      "grossMarginPerFte": -58748.76893381437
+      "grossMarginPerFte": -58748.76893381437,
+      "lowestBalance": 9801
     },
     "ranges": {
       "current": null,

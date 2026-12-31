@@ -143,6 +143,7 @@ import {
   type CompanyLevers,
   type CompanyOwner,
 } from '../src/lib/companyCost';
+import type { StoredCashFields } from '../src/lib/companyCashFields';
 import type { CompanyClientLoss } from '../src/lib/companyClientLoss';
 import { chooseScenario, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import {
@@ -3034,7 +3035,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
   field('self.hourlyRate', before.self?.hourlyRate ?? null, after.self?.hourlyRate ?? null);
   field('market.styrk', before.market?.styrk ?? null, after.market?.styrk ?? null);
   field('leave', before.leave ?? null, after.leave ?? null);
-  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget', 'clientLoss'] as const) field(k, before[k] ?? null, after[k] ?? null);
+  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget', 'clientLoss', 'cash'] as const) field(k, before[k] ?? null, after[k] ?? null);
   const bq = before.quick;
   const aq = after.quick;
   if (!bq || !aq) field('quick', bq ?? null, aq ?? null);
@@ -3190,6 +3191,8 @@ export interface CompanySettingsFields {
   scenario?: CompanyScenarioKey;
   /** The fields of the scenario "clientLoss"; null removes them and turns it off. */
   clientLoss?: Partial<Omit<CompanyClientLoss, 'active'>> | null;
+  /** "Penger på konto": only given fields change; null puts one field, or all of them, back to the default. An opening without a year is for the model's year. */
+  cash?: { [K in keyof StoredCashFields]: K extends 'openingYear' ? number : number | null } | null;
   /** Target margin on you for the fair salary, % (0-60); null = the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** Your own billable share and list rate where they differ from your group; null = use the group's. */
@@ -3240,17 +3243,26 @@ function withScenario(m: CompanyModel, scenario: CompanyScenarioKey | undefined,
   return { ...next, clientLoss: { ...next.clientLoss, ...given } };
 }
 
+/** The stored cash fields after a write. The money in the bank and its year go together. */
+function withCashFields(stored: StoredCashFields | undefined, given: NonNullable<CompanySettingsFields['cash']>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...stored, ...definedOnly(given) };
+  if (given.opening != null) next.openingYear = given.openingYear ?? taxYearNow();
+  if (given.openingYear !== undefined && next.opening == null) throw new Error('openingYear needs opening: the money in the bank on 1 January of that year');
+  // null = back to the default: the field is not stored.
+  return Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null));
+}
+
 /** Change the model's settings. Only given fields change; levers are clamped to their slider range. */
 export function updateCompanySettings(blob: ExportPayload, args: CompanySettingsFields): FieldChange[] {
   const {
     mode, selfGroupId, hours, bonus, levers, targetMarginPct, self, market, leave, applyLevers: apply,
-    resale, depreciation, financeNet, payoutPct, owners, salaryTarget, scenario, clientLoss,
+    resale, depreciation, financeNet, payoutPct, owners, salaryTarget, scenario, clientLoss, cash,
   } = args;
   if (mode === undefined && selfGroupId === undefined && hours === undefined && bonus === undefined
     && levers === undefined && targetMarginPct === undefined && self === undefined && market === undefined
     && leave === undefined && !apply && resale === undefined && depreciation === undefined && financeNet === undefined
     && payoutPct === undefined && owners === undefined && salaryTarget === undefined
-    && scenario === undefined && clientLoss === undefined) {
+    && scenario === undefined && clientLoss === undefined && cash === undefined) {
     throw new Error('no company settings provided');
   }
   return writeCompany(blob, (stored) => {
@@ -3271,6 +3283,7 @@ export function updateCompanySettings(blob: ExportPayload, args: CompanySettings
       market: market === null ? undefined : market ?? m.market,
       leave: leave === null ? undefined : leave === undefined ? m.leave : { count: 0, fullPay: true, ...m.leave, ...definedOnly(leave) },
       resale: resale === null ? undefined : resale === undefined ? m.resale : { cost: 0, markupPct: DEFAULT_RESALE_MARKUP_PCT, ...m.resale, ...definedOnly(resale) },
+      cash: cash ? withCashFields(m.cash, cash) : cash === null ? undefined : m.cash,
       depreciation: depreciation === null ? undefined : depreciation ?? m.depreciation,
       financeNet: financeNet === null ? undefined : financeNet ?? m.financeNet,
       payoutPct: payoutPct === null ? undefined : payoutPct ?? m.payoutPct,

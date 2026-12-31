@@ -1,5 +1,4 @@
 import { useId, useMemo, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { ChevronDown } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { calcCompany, onCommission, type CompanyContext, type CompanyModel, type CompanyResult } from '../lib/companyCost';
 import { CLIENT_LOSS_MAX_MONTHS, DEFAULT_CLIENT_LOSS, type CompanyClientLoss } from '../lib/companyClientLoss';
@@ -7,6 +6,7 @@ import { chooseScenario, companyScenarios, type CompanyScenarioKey } from '../li
 import { Gives, GivesNum } from './CompanyBlocks';
 import { fill } from './companyBlockNav';
 import { useCompanyFormat } from './companyFormat';
+import { MonthField } from './CompanyMonthField';
 import { leversMoved, useScenarioText } from './companyScenarioText';
 import { NumberRow } from './ui/NumberRow';
 import { SectionLabel } from './ui/SectionLabel';
@@ -21,18 +21,14 @@ export function CompanyScenarios({ model, setModel, ctx, result }: {
   const { t } = useFinance();
   const c = t.companyModel;
   const s = c.scenarios;
-  const { locale, short, amount, signed } = useCompanyFormat();
+  const { short, amount, month, signed } = useCompanyFormat();
   const { leversText } = useScenarioText();
   const uid = useId();
   const rows = useMemo(() => companyScenarios(model, ctx), [model, ctx]);
   const loss = model.clientLoss ?? DEFAULT_CLIENT_LOSS;
-  const months = useMemo(
-    () => Array.from({ length: 12 }, (_, m) => new Date(2020, m, 1).toLocaleDateString(locale, { month: 'long' })),
-    [locale],
-  );
 
   const lossText = (loss.fromMonth - 1 + loss.months > 12 ? s.lossRestOfYear : loss.months === 1 ? s.lossOneMonth : s.lossMonths)
-    .replace('{pct}', short(loss.sharePct)).replace('{months}', String(loss.months)).replace('{month}', months[loss.fromMonth - 1]);
+    .replace('{pct}', short(loss.sharePct)).replace('{months}', String(loss.months)).replace('{month}', month(loss.fromMonth));
   const text = (key: CompanyScenarioKey) => (key === 'baseline' ? c.whatIfLeversZero
     : key === 'clientLoss' ? lossText + (loss.active && leversMoved(model.levers) ? s.andOwnLevers : '')
       : leversText(key));
@@ -84,21 +80,7 @@ export function CompanyScenarios({ model, setModel, ctx, result }: {
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="client-loss">
             <NumberRow label={s.fieldShare} suffix={s.unitShare} value={loss.sharePct} onCommit={(v) => setLoss({ sharePct: Math.min(100, Math.max(0, v)) })} />
             <NumberRow label={s.fieldMonths} suffix={s.unitMonths} value={loss.months} onCommit={(v) => setLoss({ months: Math.round(Math.min(CLIENT_LOSS_MAX_MONTHS, Math.max(0, v))) })} />
-            <div>
-              <label htmlFor={`${uid}-from`} className="block mb-2 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{s.fieldFrom}</label>
-              <div className="relative">
-                <select
-                  id={`${uid}-from`}
-                  value={loss.fromMonth}
-                  onChange={(e) => setLoss({ fromMonth: Number(e.target.value) })}
-                  className="w-full h-10 pl-3 pr-9 rounded-[8px] text-[14px] border appearance-none"
-                  style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
-                >
-                  {months.map((name, m) => <option key={name} value={m + 1}>{name[0].toUpperCase() + name.slice(1)}</option>)}
-                </select>
-                <ChevronDown size={14} aria-hidden className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-3)' }} />
-              </div>
-            </div>
+            <MonthField label={s.fieldFrom} value={loss.fromMonth} onChange={(fromMonth) => setLoss({ fromMonth })} />
           </div>
           <LossGives model={model} ctx={ctx} result={result} />
         </>

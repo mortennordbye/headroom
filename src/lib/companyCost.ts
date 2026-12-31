@@ -49,6 +49,7 @@
 import { calcEmployerCost, calcFairGross, type EmployerCostConfig, type BillingRateConfig } from './employerCost';
 import { weekdaysInYear, weekdayHolidays, corporateTaxPct } from './norwegianCalendar';
 import { hoursKept, sanitizeClientLoss, type CompanyClientLoss } from './companyClientLoss';
+import { sanitizeCashFields, type StoredCashFields } from './companyCashFields';
 import { coerceNumber } from './sanitizePayload';
 import { sanitizeQuick, type CompanyQuick } from './companySetup';
 import { sanitizeAccounts, type CompanyAccounts } from './companyAccounts';
@@ -139,6 +140,8 @@ export interface CompanyModel {
   salaryTarget?: CompanySalaryTarget;
   /** "Mister største kunde" (a scenario): beside the levers, never written into the groups. Missing: never chosen. */
   clientLoss?: CompanyClientLoss;
+  /** "Penger på konto" (companyCash.ts): only the fields the user has set. It does not move the year's results. */
+  cash?: StoredCashFields;
 }
 
 export interface CompanyResale {
@@ -995,6 +998,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
   const rs = isObj(v.resale) ? v.resale : null;
   const st = isObj(v.salaryTarget) ? v.salaryTarget : null;
   const clientLoss = sanitizeClientLoss(v.clientLoss);
+  const cash = sanitizeCashFields(v.cash);
   const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = COMPANY_KR_MAX) => {
     const n = coerceNumber(v[key]);
     return n === undefined ? {} : { [key]: clamp(n, 0, hi) };
@@ -1049,5 +1053,6 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
       },
     } : {}),
     ...(clientLoss ? { clientLoss } : {}),
+    ...(cash ? { cash } : {}),
   };
 }

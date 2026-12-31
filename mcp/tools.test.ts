@@ -14,6 +14,7 @@ import { currentMortgage } from '../src/lib/existingMortgage';
 import { myHouseDebt, ownershipShares } from '../src/lib/ownership';
 import { calcPensionIncomeTax, calcTaxByRegion, taxYearNow } from '../src/lib/norwegianTax';
 import { fullFixture } from './fixture';
+import { updateCompanySettings } from './mutations';
 import { assetProjection, budgetMonth } from './deriveExtra';
 import { prepayVsInvestFor } from '../src/lib/prepayVsInvest';
 import { DEFAULT_FORECAST_ASSUMPTIONS, EMPTY_SCENARIO } from '../src/lib/forecastProjection';
@@ -1534,6 +1535,45 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect(sim.ranges.simulatedUnavailable).toMatch(/changed by hand/);
     });
 
+
+    it('get_company_model view cash and simulate: the months, and the lowest balance', () => {
+      const m = { ...blob.companyModel!, levers: { ...NEUTRAL_LEVERS }, cash: { opening: 1_000_000, openingYear: taxYearNow() } };
+      const at = { ...blob, companyModel: m };
+      const s = derive.companyCashSummary(at, MONTH);
+      expect(s.months).toHaveLength(12);
+      expect(s).toMatchObject({ scenario: 'baseline', opening: 1_000_000, fields: { opening: 1_000_000, payDays: 30 }, defaultFields: ['payDays', 'bufferMonths', 'holidayMonth', 'bonusMonth', 'dividendMonth'] });
+      expect(s.lowest.balance).toBe(Math.min(...s.months.map((x) => x.balance)));
+      expect(s.baseline).toEqual({ lowest: s.lowest, change: s.change });
+      const r = derive.companyModelSummary(at, MONTH).result;
+      expect(s.change).toBe(Math.round(r.kept + r.depreciation));
+
+      const sim = derive.simulateCompany(at, { scenario: 'clientLoss', clientLoss: { sharePct: 30, months: 6, fromMonth: 1 } }, MONTH);
+      expect(sim.current).toMatchObject({ lowestBalance: s.lowest.balance, lowestBalanceMonth: s.lowest.month });
+      expect(sim.simulated.lowestBalance).toBeLessThan(s.lowest.balance);
+      expect(sim.delta.lowestBalance).toBe(sim.simulated.lowestBalance - s.lowest.balance);
+      const lost = derive.companyCashSummary({ ...blob, companyModel: sim.simulatedModel }, MONTH);
+      expect(lost).toMatchObject({ scenario: 'clientLoss', lowest: { balance: sim.simulated.lowestBalance, month: sim.simulated.lowestBalanceMonth }, baseline: { lowest: s.lowest } });
+    });
+
+    it('get_company_model view cash: the money on 1 January is not used in the next year', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-12-31T12:00:00'));
+        const at = structuredClone({ ...blob, companyModel: { ...blob.companyModel!, cash: { payDays: 45 } } });
+        updateCompanySettings(at, { cash: { opening: 6_000_000 } });
+        const before = derive.companyCashSummary(at);
+        expect(before).toMatchObject({ year: 2026, opening: 6_000_000, fields: { opening: 6_000_000, openingYear: 2026 } });
+        expect(before).not.toHaveProperty('openingOtherYear');
+
+        vi.setSystemTime(new Date('2027-01-01T12:00:00'));
+        const s = derive.companyCashSummary(at);
+        expect(s).toMatchObject({ year: 2027, opening: 0, fields: { opening: 0, payDays: 45 }, openingOtherYear: { year: 2026, opening: 6_000_000, note: expect.stringMatching(/1 January 2027/) } });
+        expect(s.defaultFields).toContain('opening');
+        expect(s.fields).not.toHaveProperty('openingYear');
+        updateCompanySettings(at, { cash: { opening: 4_000_000 } });
+        expect(derive.companyCashSummary(at)).toMatchObject({ opening: 4_000_000, fields: { openingYear: 2027 } });
+      } finally { vi.useRealTimers(); }
+    });
 
     it('get_company_model and simulate: the ready scenarios, and every result with the one that is on', () => {
       const read = (m: Partial<NonNullable<ExportPayload['companyModel']>>) => derive.companyModelSummary({ ...blob, companyModel: { ...blob.companyModel!, ...m } }, MONTH);

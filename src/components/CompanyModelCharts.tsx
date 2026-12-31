@@ -8,6 +8,8 @@ import { useFinance } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../lib/chartColors';
 import { niceTicks } from '../lib/format';
+import type { CompanyCashYear } from '../lib/companyCash';
+import { useCompanyFormat } from './companyFormat';
 import type { BreakEven, HourWaterfall, CurvePoint } from '../lib/companyCost';
 import { intlLocale } from '../i18n/locale';
 
@@ -132,6 +134,7 @@ export function UtilizationCurveChart({
 }) {
   const { t, lang, formatCurrencyShort } = useFinance();
   const c = t.companyModel;
+  const { amount, nf } = useCompanyFormat();
   const reduced = useReducedMotion();
   const locale = intlLocale(lang);
   const values = points.flatMap((p) => [p.ebit, p.baselineEbit]);
@@ -154,7 +157,7 @@ export function UtilizationCurveChart({
   ] as const).flatMap((l) => (l.x != null && inRange(l.x) ? [{ ...l, x: l.x }] : []));
 
   return (
-    <div style={{ height: 280 }}>
+    <div role="img" aria-label={c.curveAria.replace('{ebit}', amount(nowEbit)).replace('{pct}', nf(nowUtil))} style={{ height: 280 }}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={points} margin={{ top: 22, right: 12, left: 4, bottom: 4 }}>
           <defs>
@@ -192,6 +195,58 @@ export function UtilizationCurveChart({
           ))}
           {inRange(baseUtil) && <ReferenceDot x={baseUtil} y={baseEbit} r={4} fill={CHART.bgCard} stroke={CHART.textSoft} strokeWidth={1.5} />}
           {inRange(nowUtil) && <ReferenceDot x={nowUtil} y={nowEbit} r={6} fill={CHART.brass} stroke={CHART.bgCard} strokeWidth={2} />}
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** "Saldo ved månedens slutt": a bar per month, the buffer goal, and the baseline when it is not the same. The lowest month has its figure. */
+export function CashBalanceChart({ cash, baseline }: { cash: CompanyCashYear; baseline: CompanyCashYear | null }) {
+  const { t, formatCurrencyShort } = useFinance();
+  const c = t.companyModel;
+  const { month, mill, amount, nf } = useCompanyFormat();
+  const reduced = useReducedMotion();
+  const narrow = useNarrow();
+  const data = cash.months.map((m, i) => ({ month: m.month, balance: m.balance, baseline: baseline?.months[i].balance }));
+  const values = [cash.goal, ...data.flatMap((d) => [d.balance, d.baseline ?? 0])];
+  const yTicks = niceTicks(Math.min(...values), Math.max(...values));
+  // No-break space, so Recharts does not wrap "−10 mill" onto two lines.
+  const tick = (v: number) => mill(v, Number.isInteger(v / 1e6) ? 0 : 1).replace(/ /g, '\u00a0');
+  // Below 0,1 mill a tick in millions says nothing, so a small company gets whole kroner.
+  const small = Math.max(...values.map(Math.abs)) < 500_000;
+
+  return (
+    <div
+      role="img" style={{ height: narrow ? 220 : 240 }}
+      aria-label={c.cash.chartAria.replace('{balance}', amount(cash.lowest.balance)).replace('{month}', month(cash.lowest.month))}
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 16, right: 8, left: 4, bottom: 4 }}>
+          <CartesianGrid {...GRID_PROPS} vertical={false} />
+          <XAxis dataKey="month" {...AXIS_PROPS} interval={0} tickFormatter={(m: number) => (narrow ? month(m)[0].toUpperCase() : month(m, true))} />
+          <YAxis {...AXIS_PROPS_Y} width={56} domain={[yTicks[0], yTicks[yTicks.length - 1]]} ticks={yTicks} tickFormatter={small ? (v: number) => nf(v) : tick} />
+          <Tooltip
+            cursor={{ fill: CHART.surface2 }}
+            content={<ChartTooltip valueFormatter={(v) => formatCurrencyShort(v)} labelFormatter={(m) => month(Number(m))} />}
+          />
+          <Bar dataKey="balance" name={c.cash.balance} radius={3} maxBarSize={62} isAnimationActive={!reduced}>
+            {data.map((d) => <Cell key={d.month} fill={d.balance < 0 ? CHART.rust : CHART.forest} />)}
+            <LabelList
+              dataKey="balance"
+              content={({ x, y, width, height, index }) => (data[index ?? -1]?.month !== cash.lowest.month ? null : (
+                <text
+                  x={Number(x) + Number(width) / 2} y={Math.min(Number(y), Number(y) + Number(height)) - 7} textAnchor="middle"
+                  fontSize={11} fontWeight={600} fill={CHART.text1} stroke={CHART.bgCard} strokeWidth={4} style={{ paintOrder: 'stroke' }}
+                >
+                  {amount(cash.lowest.balance)}
+                </text>
+              ))}
+            />
+          </Bar>
+          <ReferenceLine y={0} stroke={CHART.textSoft} />
+          {cash.goal > 0 && <ReferenceLine y={cash.goal} stroke={CHART.brass} strokeDasharray="5 4" />}
+          {baseline && <Line dataKey="baseline" name={c.curveBaseline} type="linear" stroke={CHART.textSoft} strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={!reduced} />}
         </ComposedChart>
       </ResponsiveContainer>
     </div>

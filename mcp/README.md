@@ -126,7 +126,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Prognose | `get_forecast` | read | net-worth forecast | one view |  |
 | Selskaper | `get_companies` | read | structure, dividends, plans | `structure`, `dividends`, `plans` |  |
 | Selskaper | `edit_companies` | write | companies, owners, ownership, plans | `create`, `update` of `owned_company`, `company_owner`, `company_plan`; `set_ownership` (`company_ownership`) | `owned_company`, `company_owner`, `company_ownership`, `company_plan` |
-| Selskapsmodell | `get_company_model` | read | company model, employer cost | `model` (default), `employer_cost` |  |
+| Selskapsmodell | `get_company_model` | read | company model, employer cost | `model` (default), `cash`, `employer_cost` |  |
 | Selskapsmodell | `edit_company_model` | write | model settings, employer cost, quick setup, calibration | `update_model_settings` (`model_settings`); `update_employer_cost` (`employer_cost`); `quick_setup` (`quick_setup`); `calibrate` (`calibrate`) |  |
 | Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines | `create`, `update` of `company_group`, `company_cost_line` | `company_group`, `company_cost_line` |
 | Beregn | `simulate` | read | what-if for mortgage, debt and company; saves nothing | `what_if`, `company` |  |

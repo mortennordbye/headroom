@@ -6,6 +6,7 @@
 // fixture — if any builder drops or reshapes an unrelated field, a test fails.
 
 import { describe, it, expect } from 'vitest';
+import { taxYearNow } from '../src/lib/norwegianTax';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
 import type { FieldChange } from './util';
@@ -738,6 +739,30 @@ const cases: {
       expect(b.companyModel?.clientLoss?.active).toBe(true);
       updateCompanySettings(b, { clientLoss: null });
       expect('clientLoss' in b.companyModel!).toBe(false);
+    },
+  },
+  {
+    name: 'edit_company_model update_model_settings (the monthly cash fields: set, one changed, one and all removed)',
+    touched: ['companyModel'],
+    mutate: (b) => {
+      updateCompanySettings(b, { cash: { opening: 500_000, openingYear: 2025, payDays: 30, bonusMonth: 4 } });
+      expect(b.companyModel?.cash).toEqual({ opening: 500_000, openingYear: 2025, payDays: 30, bonusMonth: 4 });
+      return updateCompanySettings(b, { cash: { payDays: 45 } });
+    },
+    assertChange: (b, changes) => {
+      const cash = { opening: 500_000, openingYear: 2025, payDays: 45, bonusMonth: 4 };
+      expect(changes).toEqual([{ field: 'companyModel.cash', before: { ...cash, payDays: 30 }, after: cash }]);
+      // null puts one field back to its default; the amount takes its year with it.
+      updateCompanySettings(b, { cash: { payDays: null } });
+      expect(b.companyModel?.cash).toEqual({ opening: 500_000, openingYear: 2025, bonusMonth: 4 });
+      updateCompanySettings(b, { cash: { opening: null } });
+      expect(b.companyModel?.cash).toEqual({ bonusMonth: 4 });
+      expect(() => updateCompanySettings(b, { cash: { openingYear: 2026 } })).toThrow(/openingYear needs opening/);
+      // An amount without a year is for the model's year.
+      updateCompanySettings(b, { cash: { opening: 700_000 } });
+      expect(b.companyModel?.cash).toEqual({ opening: 700_000, openingYear: taxYearNow(), bonusMonth: 4 });
+      updateCompanySettings(b, { cash: null });
+      expect('cash' in b.companyModel!).toBe(false);
     },
   },
   {

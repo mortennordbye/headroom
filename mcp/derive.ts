@@ -130,6 +130,8 @@ import {
   type CompanyLevers,
   type CompanyModel,
 } from '../src/lib/companyCost';
+import { cashDueDates, cashFieldsOf, companyCash, openingOfOtherYear, VAT_COST_SHARE_PCT } from '../src/lib/companyCash';
+import { CASH_KEYS } from '../src/lib/companyCashFields';
 import { DEFAULT_CLIENT_LOSS } from '../src/lib/companyClientLoss';
 import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
@@ -2096,6 +2098,37 @@ export function companyMarket(code: string, raw: unknown, modelYear: number) {
 
 export type CompanyGroupPatch = { id?: string; remove?: boolean } & CompanyGroupFields;
 export type CompanyCostLinePatch = { id?: string; remove?: boolean } & CompanyCostLineFields;
+/** The page's block "Penger på konto": the model's year month by month, with the scenario that is on, and the baseline beside it. */
+export function companyCashSummary(blob: ExportPayload, monthKey = osloMonthKey()) {
+  const model = sanitizeCompanyModel(blob.companyModel);
+  const ctx = companyContext(blob, monthKey);
+  const { opening, months, monthlyCosts, goal, missing, ...cash } = companyCash(model, ctx);
+  const baseline = companyCash(model, ctx, NEUTRAL_LEVERS);
+  const other = openingOfOtherYear(model, ctx.year);
+  const openingYear = other ? undefined : model.cash?.openingYear;
+  return {
+    year: ctx.year,
+    scenario: activeScenario(model),
+    fields: { ...cashFieldsOf(model, ctx.year), ...(openingYear !== undefined ? { openingYear } : {}) },
+    // The fields nobody has set: they are at the default.
+    defaultFields: CASH_KEYS.filter((k) => model.cash?.[k] === undefined || (k === 'opening' && other !== null)),
+    // Money entered for another 1 January: kept, not used.
+    ...(other ? { openingOtherYear: { ...other, note: `The stored opening is for 1 January ${other.year}, so it is not used and the account starts at 0. Ask the user for the money in the bank on 1 January ${ctx.year}, and set cash.opening.` } } : {}),
+    opening,
+    ...cash,
+    monthlyCosts: Math.round(monthlyCosts),
+    goal: Math.round(goal),
+    missing: Math.round(missing),
+    baseline: { lowest: baseline.lowest, change: baseline.change },
+    dueDates: cashDueDates(ctx.year),
+    months,
+    notes: 'kr, whole. The year before counts as the baseline, so what was unpaid on 1 January (clients, VAT, employer tax, holiday pay, bonus, tax, dividend) comes from it; with no scenario change = kept + depreciation. '
+      + `Estimates: all sales have 25 % VAT, ${VAT_COST_SHARE_PCT} % of other costs have VAT, holiday is 3 weeks in July, 1 in August and 1 in December, NAV refunds the month after. `
+      + 'salary has the pension and the tax withheld; commission is paid the month after the work. vat below 0 is money back. owed is what clients owe at the end of the month. '
+      + 'lowestInMonths = lowest balance / monthlyCosts; goal = bufferMonths x monthlyCosts; missing = what it takes to hold the goal. An overdraft and its interest are not included.',
+  };
+}
+
 export interface CompanySimulation {
   levers?: Partial<CompanyLevers>;
   /** As in edit_company_model: a ready scenario (its levers first, then `levers`), and the fields of "clientLoss". */
@@ -2156,15 +2189,16 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
   const money = { resale: sim.resale, depreciation: sim.depreciation, financeNet: sim.financeNet, payoutPct: sim.payoutPct };
   if (Object.values(money).some((v) => v !== undefined)) updateCompanySettings(scratch, money);
   const simulated = sanitizeCompanyModel(scratch.companyModel);
+  const [cashBefore, cashAfter] = [current, simulated].map((m) => companyCash(m, ctx).lowest);
   const before = companyNumbers(current, ctx, whatIfOf(current));
   const after = companyNumbers(simulated, ctx, whatIfOf(simulated));
   return {
     monthKey,
     saved: false,
     // severalRanges as in get_company_model's breakEvenUtilization: only when true, and not a number, so not in delta.
-    current: { ...before, ...severalRanges(current, ctx) },
-    simulated: { ...after, ...severalRanges(simulated, ctx) },
-    delta: companyDelta(before, after),
+    current: { ...before, ...severalRanges(current, ctx), lowestBalance: cashBefore.balance, lowestBalanceMonth: cashBefore.month },
+    simulated: { ...after, ...severalRanges(simulated, ctx), lowestBalance: cashAfter.balance, lowestBalanceMonth: cashAfter.month },
+    delta: { ...companyDelta(before, after), lowestBalance: cashAfter.balance - cashBefore.balance },
     ranges: {
       current: companyRanges(current, ctx),
       simulated: companyRanges(simulated, ctx),
