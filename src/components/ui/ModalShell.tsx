@@ -46,6 +46,8 @@ export function ModalShell({
 }: ModalShellProps) {
   const dialogRef = useFocusTrap<HTMLDivElement>(onClose, initialFocus);
   const titleId = useId();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
 
   // Back closes the top dialog instead of navigating away (see modalHistory).
   const onCloseRef = useRef(onClose);
@@ -54,6 +56,16 @@ export function ModalShell({
   });
   useEffect(() => (openModalEntry ??= createModalHistory(window))(() => onCloseRef.current()), []);
   useEffect(() => (holdsMonthWork ? dialogOpened() : undefined), [holdsMonthWork]);
+
+  // The footer's height, for the overlay's scroll padding: it grows with the error text.
+  const hasFooter = !!footer;
+  useEffect(() => {
+    const el = footerRef.current;
+    if (!hasFooter || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => overlayRef.current?.style.setProperty('--dialog-footer', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasFooter]);
 
   const onBackdrop = (e: MouseEvent) => {
     if (e.target !== e.currentTarget || preventBackdropClose) return;
@@ -64,8 +76,11 @@ export function ModalShell({
   // The overlay scrolls, not the page: a panel taller than the viewport (a long
   // EditModal form) stays reachable top to bottom instead of being clipped by a
   // fixed, vertically centred flex box. Short panels still sit centred.
+  // On the phone, scroll padding keeps a focused field above the sticky footer,
+  // and off the edge of a scrolling box inside the panel. The 2rem is for WebKit,
+  // which scrolls to the text cursor and leaves the field's own edge outside.
   const content = (
-    <div role="presentation" className="fixed inset-0 bg-black/60 z-50 overflow-y-auto overscroll-contain max-sm:scroll-pt-8 max-sm:scroll-pb-[calc(8rem+env(safe-area-inset-bottom))]" onClick={onBackdrop}>
+    <div ref={overlayRef} role="presentation" className="fixed inset-0 bg-black/60 z-50 overflow-y-auto overscroll-contain max-sm:scroll-pt-8 max-sm:scroll-pb-[calc(var(--dialog-footer,0px)+2rem)]" onClick={onBackdrop}>
       <div role="presentation" className="flex min-h-full items-end sm:items-center justify-center sm:p-4" onClick={onBackdrop}>
         <div
           ref={dialogRef}
@@ -73,7 +88,7 @@ export function ModalShell({
           aria-modal="true"
           aria-labelledby={titleId}
           aria-describedby={describedBy}
-          className={`w-full sm:w-auto bg-[var(--bg-card)] rounded-t-[8px] sm:rounded-[8px] p-6 border border-[var(--border)] ${panelClassName}`}
+          className={`w-full sm:w-auto bg-[var(--bg-card)] rounded-t-[8px] sm:rounded-[8px] p-6 max-sm:[&_.overflow-y-auto]:scroll-py-8 border border-[var(--border)] ${panelClassName}`}
         >
           <div className={`flex items-center shrink-0 ${closeLabel ? 'justify-between' : 'gap-3'}`}>
             <div className="flex items-center gap-2 min-w-0">
@@ -91,10 +106,9 @@ export function ModalShell({
             )}
           </div>
           {children}
-          {/* On the phone the panel is often taller than the screen: the buttons stay in view.
-              The overlay's scroll padding keeps a focused field above them. */}
+          {/* On the phone the panel is often taller than the screen: the buttons stay in view. */}
           {footer && (
-            <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:-mb-6 max-sm:px-6 max-sm:pt-1 max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-sm:bg-[var(--bg-card)]">
+            <div ref={footerRef} className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:-mb-6 max-sm:px-6 max-sm:pt-1 max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-sm:bg-[var(--bg-card)]">
               {error && <p role="alert" className="pt-2 text-[12px] font-medium text-[var(--negative)]">{error}</p>}
               {footer}
             </div>

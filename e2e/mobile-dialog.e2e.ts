@@ -32,13 +32,16 @@ for (const [name, path, opener] of DIALOGS) {
       while (e && getComputedStyle(e).position !== 'sticky') e = e.parentElement;
       return e!.getBoundingClientRect().top;
     });
-    for (const field of [...fields, ...fields.toReversed()]) {
-      if (!(await field.isEnabled())) continue;
-      await field.focus();
-      const box = (await field.boundingBox())!;
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(await footerTop());
-    }
+    const focusEach = async () => {
+      for (const field of [...fields, ...fields.toReversed()]) {
+        if (!(await field.isEnabled())) continue;
+        await field.focus();
+        const box = (await field.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(await footerTop());
+      }
+    };
+    await focusEach();
 
     for (const field of fields) if (await field.evaluate((e) => e.tagName === 'INPUT' && !(e as HTMLInputElement).disabled)) await field.fill('');
     await save.click();
@@ -49,5 +52,7 @@ for (const [name, path, opener] of DIALOGS) {
       const r = e.getBoundingClientRect();
       return document.elementFromPoint(r.x + 5, r.y + r.height / 2) === e;
     })).toBe(true);
+    // The error text makes the footer taller.
+    await focusEach();
   });
 }

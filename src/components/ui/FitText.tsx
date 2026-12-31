@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { fitFontScale, MIN_FIT_SCALE } from '../../lib/fitText';
+import { fitMeasured, MIN_FIT_SCALE } from '../../lib/fitText';
 
 // The test harness renders through renderToStaticMarkup, which has no layout
 // pass — useLayoutEffect only warns there.
@@ -41,8 +41,10 @@ export function FitText({
       // Only write when scaled: an unconditional write invalidates layout, so
       // every FitText on a page forced its own reflow on mount.
       if (text.style.fontSize) text.style.fontSize = '';
-      const scale = fitFontScale(box.clientWidth, Math.ceil(text.getBoundingClientRect().width), min);
-      text.style.fontSize = scale < 1 ? `${scale * 100}%` : '';
+      fitMeasured(box.clientWidth, (scale) => {
+        if (scale < 1) text.style.fontSize = `${scale * 100}%`;
+        return Math.ceil(text.getBoundingClientRect().width);
+      }, min);
     };
     fit();
 
