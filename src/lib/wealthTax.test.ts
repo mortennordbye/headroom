@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { wealthTaxFor } from './wealthTax';
+import { secondHomeHousehold, wealthTaxFor } from './wealthTax';
 import { projectForecast, type ForecastInputs } from './forecastProjection';
 import { calcNetWorthProjectionByBucket } from './calculations';
 import type { Assets } from '../context/FinanceContext';
@@ -38,5 +38,19 @@ describe('pension account abroad in the wealth tax', () => {
     );
     expect(run([500_000, 500_000])[0].wealthTax - run()[0].wealthTax).toBe(5_000);
     expect(run([500_000, 500_000])[0].total).toBe(run()[0].total);
+  });
+});
+
+describe('the household behind a second home', () => {
+  it('splits what can pay for it from locked savings and companies, and finds the spouse\'s part of the home', () => {
+    const a: Assets = {
+      ...assets, houseValue: 9_000_000, portfolio: 400_000, bsu: 300_000, bufferAccount: 100_000, crypto: 50_000,
+      savingsAccounts: [{ id: 's', name: 'S', balance: 200_000 }],
+      coOwners: [{ id: 'c', name: 'C', ownershipPct: 40, spouse: true }, { id: 'd', name: 'D', ownershipPct: 10 }],
+    };
+    const h = secondHomeHousehold(a, 0, { netWealth: 0 }, '2026-01', 500_000);
+    expect(h).toMatchObject({ cash: 300_000, funds: 400_000, homeValue: 9_000_000, spouseHomeShare: 0.4, primaryHomeValue: 4_500_000, primaryHomeShare: 0.5 });
+    expect(h.otherAssets).toBe(300_000 + 300_000 + 50_000 + 500_000);
+    expect(secondHomeHousehold({ ...a, coOwners: [{ id: 'd', name: 'D', ownershipPct: 50 }] }, 0).spouseHomeShare).toBe(0);
   });
 });

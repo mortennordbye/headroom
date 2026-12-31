@@ -36,6 +36,16 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload(blob({ coOwners: [{ id: 'a', name: 'A', ownershipPct: 50, spouse: 'yes' }] }))).toBe(false);
   });
 
+  it('accepts the own-use fields of a second home in their range, nothing else', () => {
+    const scenarios = (s) => ({ ...blob(), secondHomeScenarios: [{ id: 'sh1', name: 'A', ...s }] });
+    for (const ok of [{}, { homeUse: 'own', letTerm: 'short', letScope: 'whole', ownSharePct: 0, letMonths: 12, livedMonths: 24, wealthTaxFromBalances: false }, { homeUse: 'holiday', holidayYears: 8 }]) {
+      expect(isValidFinancePayload(scenarios(ok))).toBe(true);
+    }
+    for (const bad of [{ homeUse: 'x' }, { letTerm: null }, { letScope: 1 }, { ownSharePct: 101 }, { letMonths: 13 }, { livedMonths: -1 }, { holidayYears: '5' }, { wealthTaxFromBalances: 'yes' }]) {
+      expect(isValidFinancePayload(scenarios(bad))).toBe(false);
+    }
+  });
+
   it('accepts reminders as absent or an object of objects, nothing else', () => {
     expect(isValidFinancePayload({ ...blob(), reminders: { items: {}, snoozedUntil: {}, skipped: {} } })).toBe(true);
     for (const bad of [null, [], 'x', { items: [] }, { skipped: 'x' }]) {

@@ -196,7 +196,8 @@ Notes on a few of them:
 - `edit_residences` `create` of a `second_home_scenario` starts from the panel's defaults, named «Scenario n»,
   with the rate set to the policy rate + 2 points (when known) and the
   appreciation to the house growth assumption. The equity share is a fraction
-  (0-1) and is clamped, as in the panel.
+  (0-1) and is clamped, as in the panel. `homeUse` and the fields after it say how the user uses the
+  home and decide its tax; a scenario without them is a home that is only let.
 - `edit_residences` action `complete_move` finishes a move as the Bolig page's
   «Fullfør flyttingen» does: the sold home gets its end date and sale price, the
   new home becomes the current one, and the home value, mortgage, co-owners and

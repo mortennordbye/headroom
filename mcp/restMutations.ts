@@ -15,7 +15,7 @@ import type {
   ExportPayload, Residence, PropertyType, DwellingType, TransactionTemplate, DailyTransaction,
 } from '../src/context/FinanceContext';
 import {
-  DEFAULT_SECOND_HOME_SCENARIO, DEFAULT_BOLIG_ASSUMPTIONS, type SecondHomeScenario, type SecondHomeStrategy, type BoligAssumptions,
+  DEFAULT_SECOND_HOME_SCENARIO, DEFAULT_BOLIG_ASSUMPTIONS, HOME_USE_MAX, type SecondHomeScenario, type SecondHomeStrategy, type BoligAssumptions,
 } from '../src/lib/secondHome';
 import { normalizeMonthOrDay } from '../src/lib/dateInput';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
@@ -236,16 +236,19 @@ export const SCENARIO_NUMBER_KEYS = [
   'purchasePrice', 'dokumentavgiftPct', 'tinglysingsgebyr', 'otherPurchaseCosts', 'equityShare', 'mortgageRatePct',
   'termYears', 'monthlyRent', 'vacancyPct', 'monthlyOperatingCosts', 'deductibleCostsAnnual', 'renovationCost',
   'afterRepairValue', 'refinanceLtvPct', 'arvSizeSqm', 'holdYears', 'annualAppreciationPct', 'saleAgentFeePct',
-  'documentedImprovements', 'marginalWealthTaxPct',
+  'documentedImprovements', 'marginalWealthTaxPct', 'ownSharePct', 'letMonths', 'livedMonths', 'holidayYears',
 ] as const satisfies readonly (keyof SecondHomeScenario)[];
 type ScenarioNumberKey = (typeof SCENARIO_NUMBER_KEYS)[number];
 
-export type ScenarioFields = Partial<Record<ScenarioNumberKey, number>> & {
+export type ScenarioFields = Partial<Record<Exclude<ScenarioNumberKey, 'livedMonths'>, number>>
+  & Pick<Partial<SecondHomeScenario>, 'homeUse' | 'letTerm' | 'letScope' | 'wealthTaxFromBalances'> & {
   name?: string;
   strategy?: SecondHomeStrategy;
   loanType?: LoanType;
   committed?: boolean;
   arvPostalCode?: string;
+  /** null = back to the start value, as the emptied field in the panel. */
+  livedMonths?: number | null;
 };
 
 /** Apply the panel's inputs: the equity share is clamped to 0-1 and the postcode keeps 4 digits, as the panel does. */
@@ -261,11 +264,20 @@ function applyScenarioFields(s: SecondHomeScenario, f: ScenarioFields): void {
   }
   if (f.loanType !== undefined) s.loanType = f.loanType;
   if (f.committed !== undefined) s.committed = f.committed;
+  if (f.homeUse !== undefined) s.homeUse = f.homeUse;
+  if (f.letTerm !== undefined) s.letTerm = f.letTerm;
+  if (f.letScope !== undefined) s.letScope = f.letScope;
+  // The user's own rate is used only when the balances are not, so giving a rate turns them off.
+  if (f.wealthTaxFromBalances !== undefined) s.wealthTaxFromBalances = f.wealthTaxFromBalances;
+  else if (f.marginalWealthTaxPct !== undefined && s.wealthTaxFromBalances) s.wealthTaxFromBalances = false;
   if (f.arvPostalCode !== undefined) s.arvPostalCode = f.arvPostalCode.replace(/\D/g, '').slice(0, 4);
   for (const k of SCENARIO_NUMBER_KEYS) {
     const v = f[k];
     if (v === undefined) continue;
+    if (v === null) { delete s.livedMonths; continue; }
     if (!Number.isFinite(v) || (k !== 'annualAppreciationPct' && v < 0)) throw new Error(`${k} must be ${k === 'annualAppreciationPct' ? 'a number' : '0 or more'}`);
+    const max = (HOME_USE_MAX as Partial<Record<ScenarioNumberKey, number>>)[k];
+    if (max !== undefined && v > max) throw new Error(`${k} must be ${max} or less`);
     s[k] = k === 'equityShare' ? Math.min(1, Math.max(0, v)) : v;
   }
 }

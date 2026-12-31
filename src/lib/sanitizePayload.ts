@@ -8,6 +8,7 @@
 
 import { currentMonthKey } from './date';
 import { repairLoanFields } from './rateHistory';
+import { HOME_USE_MAX, HOME_USE_VALUES } from './secondHome';
 
 /**
  * A finite number, or undefined if the value can't be one.
@@ -131,6 +132,24 @@ function dropBadSwitches(e: unknown): unknown {
   return bad.length ? Object.fromEntries(Object.entries(e).filter(([k]) => !(bad as string[]).includes(k))) : e;
 }
 
+// How the owner uses a second home. A value the server would refuse is dropped, so
+// the field reads as its default; a 0 in its place would change the tax.
+function repairHomeUse(scenario: unknown): unknown {
+  if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) return scenario;
+  const s: Record<string, unknown> = { ...(scenario as Record<string, unknown>) };
+  for (const [k, values] of Object.entries(HOME_USE_VALUES)) {
+    if (k in s && !(values as readonly unknown[]).includes(s[k])) delete s[k];
+  }
+  for (const [k, max] of Object.entries(HOME_USE_MAX)) {
+    if (!(k in s)) continue;
+    const n = coerceNumber(s[k]);
+    if (n === undefined || n < 0 || n > max) delete s[k];
+    else s[k] = n;
+  }
+  if ('wealthTaxFromBalances' in s && typeof s.wealthTaxFromBalances !== 'boolean') delete s.wealthTaxFromBalances;
+  return s;
+}
+
 // Schemas (default objects) for the nested numeric objects, keyed by their
 // payload field name. Passed in by the caller so this stays decoupled from the
 // context (no import cycle) — only the numeric-typed keys are coerced. `object`
@@ -206,6 +225,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
     if (Array.isArray(slices.fixedExpenses)) slices.fixedExpenses = slices.fixedExpenses.map(dropBadSwitches);
   };
   repairLoans(out, currentMonthKey());
+  if (Array.isArray(out.secondHomeScenarios)) out.secondHomeScenarios = out.secondHomeScenarios.map(repairHomeUse);
 
   for (const key of NUMBER_RECORDS) {
     if (out[key] && typeof out[key] === 'object') {

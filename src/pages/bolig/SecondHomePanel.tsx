@@ -19,19 +19,20 @@ import {
   DEFAULT_SECOND_HOME_SCENARIO,
   calcPurchaseCosts,
   calcRentalCashflow,
-  calcWealthTaxImpact,
-  calcPropertyCapitalGains,
+  calcScenarioTax,
   calcBrrr,
-  projectValue,
   stressRate,
   calcPortfolio,
   portfolioExistingDebt,
   summarizeScenario,
   calcRealBorrowingCapacity,
-  capitalIncomeRatePct,
   type SecondHomeScenario,
 } from '../../lib/secondHome';
 import { rentefradragRatePct, taxYearNow } from '../../lib/norwegianTax';
+import { secondHomeHousehold } from '../../lib/wealthTax';
+import { foreignTaxedWealth } from '../../lib/foreignPension';
+import { ToggleRow } from '../../components/ui/ToggleRow';
+import { HomeUseChoices, HomeUseRentFields, HomeUseSaleField, RentTaxNote, SaleTaxNote, WealthTaxNote } from './SecondHomeUse';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { activeCoOwners } from '../../lib/ownership';
@@ -43,7 +44,7 @@ const SecondHomePanel: React.FC = () => {
     t, formatCurrency,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions: ba, updateBoligAssumptions,
-    grossAnnualIncome, totalDebt, debts, assets,
+    grossAnnualIncome, totalDebt, debts, assets, spouseWealth, region, pension, fullYearMortgageInterest,
     policyRate, houseGrowthRate,
     kvmpris, loadKvmpris,
   } = useFinance();
@@ -85,6 +86,13 @@ const SecondHomePanel: React.FC = () => {
 
   // The capital-income tax year, read at render and kept in the memo deps.
   const taxYear = taxYearNow();
+  // What a loss can be deducted from.
+  const own = useMemo(() => ({ gross: grossAnnualIncome, interest: fullYearMortgageInterest }), [grossAnnualIncome, fullYearMortgageInterest]);
+  // The household's balances behind the wealth tax; the rules are Norwegian.
+  const household = useMemo(
+    () => (region === 'no' ? secondHomeHousehold(assets, totalDebt, spouseWealth, undefined, foreignTaxedWealth(pension.foreignPensions)) : null),
+    [region, assets, totalDebt, spouseWealth, pension.foreignPensions],
+  );
   // ── All derived numbers for the selected scenario ──
   const derived = useMemo(() => {
     if (!scenario) return null;
@@ -95,17 +103,14 @@ const SecondHomePanel: React.FC = () => {
     // BRRR holds and rents at the refinanced balance; a plain rental at the initial loan.
     const loanAmount = isBrrr ? brrr.maxRefiLoan : s.purchasePrice * (1 - clamp(s.equityShare, 0, 1));
     const marketValue = isBrrr ? brrr.arv : s.purchasePrice;
-    const cashflow = calcRentalCashflow(s, loanAmount);
+    const cashflow = calcRentalCashflow(s, loanAmount, own);
     // DTI counts ALL debt: the existing home mortgage (assets.houseDebt), other
     // non-mortgage debt, and this new loan — matching the Dashboard's DTI.
     const dti = calcDebtToIncome(assets.houseDebt + totalDebt + loanAmount, grossAnnualIncome);
     const ltv = marketValue > 0 ? (loanAmount / marketValue) * 100 : 0;
     const stressPct = stressRate(s.mortgageRatePct);
     const stressedMonthly = calcLoanPayment(loanAmount, stressPct, s.termYears, s.loanType);
-    const wealth = calcWealthTaxImpact(marketValue, loanAmount, s.marginalWealthTaxPct);
-    const projectedSale = projectValue(marketValue, s.annualAppreciationPct, s.holdYears);
-    const improvements = s.documentedImprovements + (isBrrr ? s.renovationCost : 0);
-    const gains = calcPropertyCapitalGains(projectedSale, s.purchasePrice, purchaseCosts.total, improvements, s.saleAgentFeePct, capitalIncomeRatePct(taxYear));
+    const tax = calcScenarioTax(s, own, household);
     const interestDeductionValue = cashflow.annualInterest * (rentefradragRatePct(taxYear) / 100);
 
     // Cash needed up front (equity + purchase costs, plus renovation for BRRR).
@@ -119,11 +124,11 @@ const SecondHomePanel: React.FC = () => {
       .filter((r) => r >= 0)
       .map((r) => ({
         rate: `${r} %`,
-        cashflow: Math.round(calcRentalCashflow({ ...s, mortgageRatePct: r }, loanAmount).afterTaxMonthlyCashflow),
+        cashflow: Math.round(calcRentalCashflow({ ...s, mortgageRatePct: r }, loanAmount, own).afterTaxMonthlyCashflow),
       }));
 
-    return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, wealth, projectedSale, gains, interestDeductionValue, equity, cashNeeded, sensitivity };
-  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear]);
+    return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, tax, interestDeductionValue, equity, cashNeeded, sensitivity };
+  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear, household, own]);
 
   const liquid = useMemo(() => sumSavings(assets) + assets.bufferAccount + computeEquityBreakdown(assets).netInvestment, [assets]);
   const liquidValue = ba.liquidOverride ?? Math.round(liquid);
@@ -137,7 +142,7 @@ const SecondHomePanel: React.FC = () => {
       baseAnnualSalary: baseSalary,
       bonusAnnual: bonus,
       includeBonus,
-      grossAnnualRent: scenario.monthlyRent * 12,
+      grossAnnualRent: derived.cashflow.grossAnnualRent,
       rentalBankFactor: rentFactorPct / 100,
       existingMortgage: assets.houseDebt,
       otherDebt: nonFrameDebt,
@@ -167,13 +172,17 @@ const SecondHomePanel: React.FC = () => {
   // The detailed real-borrowing build-up above keeps `totalDebt` because it has
   // its own manual `creditFrames` row.
   const portfolio = useMemo(
-    () => calcPortfolio(secondHomeScenarios, grossAnnualIncome, portfolioExistingDebt(assets.houseDebt, debts)),
-    [secondHomeScenarios, grossAnnualIncome, assets.houseDebt, debts],
+    () => calcPortfolio(secondHomeScenarios, grossAnnualIncome, portfolioExistingDebt(assets.houseDebt, debts), own.interest),
+    [secondHomeScenarios, grossAnnualIncome, assets.houseDebt, debts, own.interest],
   );
   const comparison = useMemo(
-    () => secondHomeScenarios.map((s) => ({ s, sum: summarizeScenario(s) })),
-    [secondHomeScenarios],
+    () => secondHomeScenarios.map((s) => ({ s, sum: summarizeScenario(s, own) })),
+    [secondHomeScenarios, own],
   );
+
+  // Costs are deducted only when the rent is taxed after costs.
+  const costsCount = !!derived && ['net', 'netAllYear', 'ownOverLimit'].includes(derived.tax.rent.rule);
+  const rentTaxLabel = derived && derived.cashflow.rentalIncomeTax < 0 ? bp.use.rentTaxSaved : bp.rowRentalTax;
 
   return (
     <div className="space-y-6 md:space-y-7">
@@ -241,6 +250,9 @@ const SecondHomePanel: React.FC = () => {
             />
             <PortfolioStat label={bp.portfolioEquityIn} value={formatCurrency(Math.round(portfolio.totalEquityInvested))} />
           </div>
+          {portfolio.committedCount > 1 && (
+            <p className="text-[11px] leading-[1.5] mt-4" style={{ color: 'var(--text-3)' }}>{bp.use.portfolioOffset}</p>
+          )}
         </Card>
       )}
 
@@ -415,11 +427,13 @@ const SecondHomePanel: React.FC = () => {
             )}
 
             <SectionLabel className="pt-2">{bp.secRental}</SectionLabel>
+            <HomeUseChoices scenario={scenario} set={set} />
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <NumberRow label={bp.inMonthlyRent} value={scenario.monthlyRent} onCommit={(v) => set({ monthlyRent: v })} suffix="kr" />
               <NumberRow label={bp.inVacancy} value={scenario.vacancyPct} onCommit={(v) => set({ vacancyPct: v })} suffix="%" />
               <NumberRow label={bp.inOperatingCosts} value={scenario.monthlyOperatingCosts} onCommit={(v) => set({ monthlyOperatingCosts: v })} suffix={t.common.krPerMonth} />
-              <NumberRow label={bp.inDeductibleCosts} value={scenario.deductibleCostsAnnual} onCommit={(v) => set({ deductibleCostsAnnual: v })} suffix={t.common.krPerYear} />
+              <HomeUseRentFields scenario={scenario} set={set} />
+              {costsCount && <NumberRow label={bp.inDeductibleCosts} value={scenario.deductibleCostsAnnual} onCommit={(v) => set({ deductibleCostsAnnual: v })} suffix={t.common.krPerYear} />}
             </div>
 
             <SectionLabel className="pt-2">{bp.secSale}</SectionLabel>
@@ -428,8 +442,12 @@ const SecondHomePanel: React.FC = () => {
               <NumberRow label={bp.inAppreciation} value={scenario.annualAppreciationPct} onCommit={(v) => set({ annualAppreciationPct: v })} suffix={t.common.pctPerYear} />
               <NumberRow label={bp.inAgentFee} value={scenario.saleAgentFeePct} onCommit={(v) => set({ saleAgentFeePct: v })} suffix="%" />
               <NumberRow label={bp.inImprovements} value={scenario.documentedImprovements} onCommit={(v) => set({ documentedImprovements: v })} suffix="kr" />
-              <NumberRow label={bp.inWealthTaxRate} value={scenario.marginalWealthTaxPct} onCommit={(v) => set({ marginalWealthTaxPct: v })} suffix="%" />
+              <HomeUseSaleField scenario={scenario} set={set} />
+              {!derived.tax.wealth.fromBalances && <NumberRow label={bp.inWealthTaxRate} value={scenario.marginalWealthTaxPct} onCommit={(v) => set({ marginalWealthTaxPct: v })} suffix="%" />}
             </div>
+            {household && (
+              <ToggleRow label={bp.use.fromBalances} hint={bp.use.fromBalancesHint} checked={derived.tax.wealth.fromBalances} onChange={(v) => set({ wealthTaxFromBalances: v })} />
+            )}
           </Card>
 
           {/* BRRR flow */}
@@ -456,7 +474,7 @@ const SecondHomePanel: React.FC = () => {
               <Row label={bp.rowOperating} value={`− ${formatCurrency(Math.round(derived.cashflow.annualOperatingCosts))}`} />
               <Row label={bp.rowInterest} value={`− ${formatCurrency(Math.round(derived.cashflow.annualInterest))}`} />
               <Row label={bp.rowPrincipal} value={`− ${formatCurrency(Math.round(derived.cashflow.annualPrincipal))}`} />
-              <Row label={bp.rowRentalTax} value={`− ${formatCurrency(Math.round(derived.cashflow.rentalIncomeTax))}`} />
+              <Row label={rentTaxLabel} value={`${derived.cashflow.rentalIncomeTax < 0 ? '+' : '−'} ${formatCurrency(Math.abs(Math.round(derived.cashflow.rentalIncomeTax)))}`} />
               <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
                 <Row label={bp.rowNetAfterTax} value={formatCurrency(Math.round(derived.cashflow.afterTaxAnnualCashflow))} strong />
                 <Row label={bp.rowNetMonthly} value={formatCurrency(Math.round(derived.cashflow.afterTaxMonthlyCashflow))} />
@@ -478,12 +496,16 @@ const SecondHomePanel: React.FC = () => {
 
               <Card padding="none" className="p-6 space-y-3">
                 <SectionLabel>{bp.secTaxes}</SectionLabel>
-                <Row label={bp.rowRentalTax} value={`${formatCurrency(Math.round(derived.cashflow.rentalIncomeTax))} /${bp.year}`} />
+                <Row label={rentTaxLabel} value={`${formatCurrency(Math.abs(Math.round(derived.tax.rent.tax)))} /${bp.year}`} />
+                <RentTaxNote tax={derived.tax.rent} />
                 <Row label={bp.rowInterestDeduction} value={`${formatCurrency(Math.round(derived.interestDeductionValue))} /${bp.year}`} />
-                <Row label={bp.rowWealthTax} value={`${formatCurrency(Math.round(derived.wealth.marginalWealthTax))} /${bp.year}`} />
-                <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <Row label={`${bp.rowSaleValue} (${scenario.holdYears} ${bp.years})`} value={formatCurrency(Math.round(derived.projectedSale))} />
-                  <Row label={bp.rowGainTax} value={formatCurrency(Math.round(derived.gains.tax))} />
+                <Row label={derived.tax.wealth.fromBalances ? bp.use.wealthChange : bp.rowWealthTax} value={`${formatCurrency(Math.round(derived.tax.wealth.tax))} /${bp.year}`} />
+                <WealthTaxNote scenario={scenario} wealth={derived.tax.wealth} />
+                <div className="pt-2 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
+                  <Row label={`${bp.rowSaleValue} (${scenario.holdYears} ${bp.years})`} value={formatCurrency(Math.round(derived.tax.sale.salePrice))} />
+                  <Row label={derived.tax.sale.gain < 0 ? bp.use.saleLoss : bp.use.saleGain} value={formatCurrency(Math.abs(Math.round(derived.tax.sale.gain)))} />
+                  <Row label={derived.tax.sale.tax < 0 ? bp.use.saleLossTax : bp.rowGainTax} value={formatCurrency(Math.abs(Math.round(derived.tax.sale.tax)))} />
+                  <SaleTaxNote scenario={scenario} sale={derived.tax.sale} />
                 </div>
               </Card>
             </div>
@@ -680,7 +702,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   return (
     <div className="flex items-baseline justify-between gap-3">
       <span className="text-[13px]" style={{ color: 'var(--text-2)' }}>{label}</span>
-      <span className="text-[13px] font-mono tabular-nums" style={{ color: 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
+      <span className="text-[13px] font-mono tabular-nums whitespace-nowrap" style={{ color: 'var(--text-1)', fontWeight: strong ? 600 : 400 }}>{value}</span>
     </div>
   );
 }
