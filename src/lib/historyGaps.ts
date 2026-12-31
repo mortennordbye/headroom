@@ -268,12 +268,15 @@ export interface FillProposal {
   /** The co-owner's part of the first total, kr; null = not worked out (another
    *  home or loan then, or no home recorded), so the user must give it. */
   coOwnerPart: number | null;
+  /** A loan in it is a serial loan. Taken as one all the way back, as an earlier type is not stored. */
+  serial: boolean;
   /** What only the user can answer for the months with only a total. */
   asks: ('totalHasDebt' | 'totalIsMine')[];
 }
 
 /** The co-owners' part of the home's value less the loan in `month`, as whole kr:
- *  the nearest recorded home, its loan worked out back. */
+ *  the nearest recorded home, its loan worked out back from the month its balance is from.
+ *  A month after that has the same balance: nothing changed it since, so the total held it. */
 function coOwnerPartOf(s: HistoryStores, month: string, nowKey: string): number | null {
   const near = Object.keys(s.snapshots).filter(m => m > month && m < nowKey).sort()[0] ?? nowKey;
   const snap = near === nowKey ? s.live : s.snapshots[near];
@@ -284,7 +287,7 @@ function coOwnerPartOf(s: HistoryStores, month: string, nowKey: string): number 
   let balance = loan.fullBalance;
   if (balance > 0 && loan.amortises && loan.paymentTermMonths > 0) {
     let left = loan.paymentTermMonths;
-    for (let m = near; m > month; m = addMonthsKey(m, -1)) {
+    for (let m = loan.balanceAsOf ?? near; m > month; m = addMonthsKey(m, -1)) {
       left += 1;
       balance = balanceBeforePayment(balance, rateAt(loan.rateHistory, loan.ratePct, m), left, loan.loanType);
     }
@@ -372,12 +375,16 @@ export function proposeHistoryFill(
     ...(run.debt && rows.some(m => m.deductions) ? ['totalHasDebt' as const] : []),
     ...(firstShared !== undefined ? ['totalIsMine' as const] : []),
   ];
-  return { anchor, months: rows, debts: paths.map(p => p.row), coOwnerPart, asks };
+  const serial = paths.some(p => p.stored.loanType === 'serial')
+    || (fill.totalIsMine === false && worked !== null && s.live.homeowner?.loanType === 'serial');
+  return { anchor, months: rows, debts: paths.map(p => p.row), coOwnerPart, serial, asks };
 
-  /** The co-owner's part in a later month: worked out, moved by what the user changed in the first. */
+  /** The co-owner's part in a month: worked out, moved by what the user changed in the first; the
+   *  amount they gave only where it cannot be worked out. */
   function partIn(month: string): number {
     const own = coOwnerPartOf(s, month, nowKey);
-    return own === null || worked === null ? finite(coOwnerPart) : own + finite(coOwnerPart) - worked;
+    if (own === null) return finite(coOwnerPart);
+    return worked === null ? own : own + finite(coOwnerPart) - worked;
   }
 }
 

@@ -140,6 +140,8 @@ export default function HistoryFillModal({ run, onClose }: { run: HistoryRun; on
           </section>
         )}
 
+        {proposal.serial && <Hint>{c.serialHint}</Hint>}
+
         <table className="w-full text-[12px] tabular-nums">
           <caption className="text-left text-[13px] font-semibold pb-2" style={{ color: 'var(--text-1)' }}>{c.preview}</caption>
           <thead>

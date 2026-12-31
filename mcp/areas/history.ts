@@ -47,7 +47,7 @@ export const historyArea: Area = {
         view({
           name: 'history_gaps',
           line: 'the past months whose net worth cannot be compared with the others, in groups that are filled in together: missing "debt" (recorded before debts were, or a total nobody has said includes debt) or "share" (a total that may hold a co-owner\'s part of the home). They are left out of every growth figure. '
-            + 'Each group has the proposal for edit_assets action fill_history: each debt\'s balance worked out back from the recorded month workedOutFrom (level: true = held level, its rate or payment is not known, it is a card, or it was gone by then), the co-owner\'s part (null = the user must give it), and ask, the questions only the user can answer. The figures are estimates, not records. filledBefore: true = filled in already, can be filled again. Other reads mark a filled-in month estimated: true.',
+            + 'Each group has the proposal for edit_assets action fill_history: each debt\'s balance worked out back from the recorded month workedOutFrom (level: true = held level, its rate or payment is not known, it is a card, or it was gone by then), the co-owner\'s part (null = the user must give it), and ask, the questions only the user can answer. A serial loan is taken as serial all the way back. The figures are estimates, not records. filledBefore: true = filled in already, can be filled again. Other reads mark a filled-in month estimated: true.',
           args: {},
           run: async () => jsonResult(historyGapsView((await getData()).blob)),
           example: {},

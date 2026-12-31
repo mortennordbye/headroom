@@ -2206,9 +2206,11 @@ export function setHistoryMonth(
   const coOwners = snapshotCoOwners(view.assets?.coOwners, month);
   // As the app stores it: JSON, so no undefined values.
   const before = blob.balanceSnapshots?.[month];
-  // An empty list says the month had no debt, but only where none was recorded: it never drops recorded debts.
-  const noDebt = args.debts?.length === 0 && (before?.debts === undefined || before.debtsEstimated)
-    ? { debts: [], debtsEstimated: undefined } : {};
+  // An empty list says the month had no debt, but never drops recorded debts.
+  if (args.debts?.length === 0 && before?.debts?.length && !before.debtsEstimated) {
+    throw new Error(`debts are recorded for ${month}, so debts: [] is refused: leave debts out to keep them, or give each one with balance 0 to say it was paid off`);
+  }
+  const noDebt = args.debts?.length === 0 ? { debts: [], debtsEstimated: undefined } : {};
   const snap = JSON.parse(JSON.stringify({ ...buildManualSnapshot(base, balances, month, coOwners), ...noDebt, source: 'manual', v: 2 })) as BalanceSnapshot;
   blob.balanceSnapshots = { ...blob.balanceSnapshots, [month]: snap };
   return [diff(`balanceSnapshots.${month}`, before ? historyMonthSummary(before) : null, historyMonthSummary(snap))];

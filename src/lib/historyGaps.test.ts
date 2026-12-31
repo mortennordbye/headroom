@@ -237,6 +237,26 @@ describe('fillHistory', () => {
       expect(deductions['2026-11'].debt).toBeUndefined();
     });
 
+    it('uses a typed amount only for the months it cannot work out', () => {
+      const moved = { ...s, live: { ...live, homeowner: { ...live.homeowner, loanSince: '2026-10' } } };
+      const worked = fillHistory(s, { ...range, totalIsMine: false }, NOW).deductions;
+      const { deductions } = fillHistory(moved, { ...range, totalIsMine: false, coOwnerPart: 700_000 }, NOW);
+      expect(deductions['2026-09'].coOwners).toBe(700_000);
+      expect(deductions['2026-10'].coOwners).toBe(worked['2026-10'].coOwners);
+      expect(deductions['2026-11'].coOwners).toBe(worked['2026-11'].coOwners);
+    });
+
+    it('works the mortgage back from the month its balance is from', () => {
+      const entered = (month: string) => proposeHistoryFill(
+        { ...s, live: { ...live, homeowner: { ...live.homeowner, currentMortgageBalanceAsOf: month, nedbetalingstidAsOf: month } } },
+        { ...range, totalIsMine: false }, NOW).months.map(m => m.deductions!.coOwners);
+      // The balance has stood since September, so the totals after it hold that balance.
+      expect(entered('2026-09')).toEqual([1_000_000, 1_000_000, 500_000]);
+      const later = entered('2026-10');
+      expect(later[0]).toBeLessThan(1_000_000);
+      expect(later.slice(1)).toEqual([1_000_000, 500_000]);
+    });
+
     it('works a serial mortgage and its past rates back as the interest for the year does', () => {
       const part = (over: object) => proposeHistoryFill(
         { ...s, live: { ...live, homeowner: { ...live.homeowner, ...over } } }, { ...range, totalIsMine: false }, NOW).coOwnerPart!;

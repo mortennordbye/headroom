@@ -61,11 +61,12 @@ describe('writes', () => {
     expect(est.balanceSnapshots!['2026-06']).not.toHaveProperty('debtsEstimated');
   });
 
-  it('edit_assets action set_history_month debts [] never removes recorded debts', () => {
+  it('edit_assets action set_history_month debts [] is refused where debts are recorded, and changes nothing', () => {
     const b = fullFixture();
     b.balanceSnapshots!['2026-06'].debts = structuredClone(b.debts);
-    setHistoryMonth(b, { month: '2026-06', debts: [] }, NOW);
-    expect(b.balanceSnapshots!['2026-06'].debts).toEqual(b.debts);
+    const before = structuredClone(b);
+    expect(() => setHistoryMonth(b, { month: '2026-06', debts: [] }, NOW)).toThrow(/leave debts out.*balance 0/);
+    expect(b).toEqual(before);
   });
 
   it('fill_history waits for a due posting only when it works back from today', () => {

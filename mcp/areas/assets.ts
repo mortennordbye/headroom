@@ -155,7 +155,7 @@ export const assetsArea: Area = {
             savingsAccounts: z.array(historyRow('savings account')).optional()
               .describe('Balances of that month\'s savings accounts by id (the ids that month has; see get_assets view summary history).'),
             debts: z.array(historyRow('debt')).optional()
-              .describe('Balances of that month\'s debts by id (the ids that month has). [] = the month had no debt; it only counts where no debts were recorded.'),
+              .describe('Balances of that month\'s debts by id (the ids that month has). [] = the month had no debt; refused where debts are recorded.'),
             assumptions: z.strictObject({
               savingsTargetPercent: z.number().optional(),
               growthReturnRate: z.number().optional(),

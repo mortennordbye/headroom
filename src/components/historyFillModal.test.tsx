@@ -51,6 +51,18 @@ describe('HistoryFillModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('says that a serial loan is taken as serial all the way back, and only then', () => {
+    const at = (d: object[]) => ({ snapshots: { [back(2)]: snap(), [back(1)]: snap({ debts: d }) }, totals: {}, deductions: {}, live: snap({ debts: d }), coOwners: undefined }) as HistoryStores;
+    historyStores = at(debts);
+    open();
+    expect(document.body.textContent).toContain('Billån');
+    expect(document.body.textContent).not.toContain(translations.nb.historyFill.serialHint);
+    act(() => root.unmount());
+    historyStores = at([{ ...debts[0], loanType: 'serial' }]);
+    open();
+    expect(document.body.textContent).toContain(translations.nb.historyFill.serialHint);
+  });
+
   it('cannot save a month with only a total before the question is answered', () => {
     historyStores = { snapshots: { [back(1)]: snap({ debts }) }, totals: { [back(2)]: 900_000 }, deductions: {}, live: snap({ debts }), coOwners: undefined };
     open();
