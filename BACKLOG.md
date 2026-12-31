@@ -83,8 +83,6 @@ in git and the CHANGELOG, not here.
   **Unblock**: one sample schedule from a bank, with the figures changed. **Where**: the schedule
   is `calcAmortizationSchedule` in `src/lib/calculations.ts`; a parser would go beside
   `src/lib/holdings/`.
-- **Sekundærbolig tax model is simplified** (no Airbnb regime, no owner-occupied rental rule, no
-  household formuesskatt, no loss benefit, no botid exemption). **Where**: `src/lib/secondHome.ts`.
 - **Market data, phases 2 and 3.** Listing search/compare tools, more filters, watch status, price
   history, Entur transit distance; then market stats and a wait-or-switch Forecast scenario.
   **Unblock**: phase 1 accepted. **Where**: `mcp/areas/market.ts`, `server/market.js`,
