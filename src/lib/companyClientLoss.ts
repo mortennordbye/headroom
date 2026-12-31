@@ -38,6 +38,10 @@ export function monthHourShares(year: number, holidayDays: number): number[] {
   return worked.map((n) => (total > 0 ? n / total : 1 / 12));
 }
 
+/** The part of a month's hours (0 = January) that the loss takes, 0-1. */
+export const lostShare = (loss: Omit<CompanyClientLoss, 'active'> | undefined, month: number): number =>
+  (loss && month >= loss.fromMonth - 1 && month < loss.fromMonth - 1 + loss.months ? loss.sharePct / 100 : 0);
+
 /** The part of the year's billed hours that is left, 0-1. */
 export function hoursKept(loss: Omit<CompanyClientLoss, 'active'>, year: number, holidayDays: number): number {
   const gone = monthHourShares(year, holidayDays).slice(loss.fromMonth - 1, loss.fromMonth - 1 + loss.months);
