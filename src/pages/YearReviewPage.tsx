@@ -5,6 +5,7 @@ import { useFinance } from '../context/FinanceContext';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { SummaryTile } from '../components/ui/SummaryTile';
+import { isFilledMonth } from '../lib/historyGaps';
 import { yearReview, availableReportYears, reviewMonthIncome } from '../lib/yearReview';
 import { isCategoryKey, categoryMeta } from '../lib/categories';
 import { monthsBetween, yearOf, currentMonthKey } from '../lib/date';
@@ -17,7 +18,7 @@ const YearReviewPage: React.FC = () => {
   const {
     t, lang, formatCurrency,
     nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor,
-    fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, historyGaps, netWorth,
+    fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth,
     assets,
   } = useFinance();
   const ty = t.yearReview;
@@ -51,10 +52,10 @@ const YearReviewPage: React.FC = () => {
     return yearReview(year, {
       transactions: nonTransferTransactions, incomeByMonth, totalFixedExpenses: totalFor,
       fixedExpenses: fixedFor, savings: cashflowSavings,
-      payslips, snapshots: balanceSnapshots, netWorthHistory, historyGaps,
+      payslips, snapshots: balanceSnapshots, netWorthHistory, historyGaps, isFilled: m => isFilledMonth(historyStores, m),
       currentNetWorth: netWorth, nowMonthKey,
     });
-  }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, payslips, balanceSnapshots, netWorthHistory, historyGaps, netWorth, nowMonthKey]);
+  }, [year, nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor, fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, assets.savingsAccounts, payslips, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth, nowMonthKey]);
 
   const hasData = review.months.length > 0 && (review.totalIncome > 0 || review.totalSpending > 0 || review.totalSaved > 0);
   const monthLabel = (m: string) => format(new Date(`${m}-01T00:00:00`), 'MMM', { locale: dateLocale });
@@ -135,6 +136,7 @@ const YearReviewPage: React.FC = () => {
                 review.netWorthChange != null && review.netWorthStartMonth && review.netWorthStartMonth !== review.months[0]
                   && ty.netWorthFrom.replace('{month}', format(new Date(`${review.netWorthStartMonth}-01T00:00:00`), 'MMMM', { locale: dateLocale })),
                 review.netWorthLeftOut.length > 0 && ty.netWorthLeftOut,
+                review.netWorthEstimated && t.historyFill.estimated,
               ].filter(Boolean).join(', ') || undefined}
               color={review.netWorthChange == null ? undefined : review.netWorthChange >= 0 ? 'var(--positive)' : 'var(--negative)'}
             />

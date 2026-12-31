@@ -51,6 +51,8 @@ export interface YearReview {
   netWorthChange: number | null;
   /** Recorded months left out of the change: their net worth lacks debt or an own share. */
   netWorthLeftOut: string[];
+  /** The change starts or ends in an estimate the user filled in, not a recorded figure. */
+  netWorthEstimated: boolean;
   topCategories: YearCategorySpend[]; // biggest first, transfers and matched savings legs excluded
   monthly: MonthlyCashflowRow[]; // per-month rows for a small chart
 }
@@ -77,6 +79,8 @@ export interface YearReviewInput {
   netWorthHistory: Record<string, number>;
   /** Months whose net worth lacks debt or an own share: left out of the change. */
   historyGaps?: HistoryGaps;
+  /** Whether a month's net worth rests on an estimate the user filled in. */
+  isFilled?: (month: string) => boolean;
   currentNetWorth: number;
   /** 'yyyy-MM' of the current month — caps the year and anchors the end value. */
   nowMonthKey: string;
@@ -99,7 +103,7 @@ function recordedNetWorth(
 export function yearReview(year: number, input: YearReviewInput): YearReview {
   const {
     transactions, incomeByMonth, totalFixedExpenses, fixedExpenses, savings, payslips,
-    snapshots, netWorthHistory, historyGaps = {}, currentNetWorth, nowMonthKey, topN = 6,
+    snapshots, netWorthHistory, historyGaps = {}, isFilled = () => false, currentNetWorth, nowMonthKey, topN = 6,
   } = input;
 
   const months = monthsBetween(`${year}-01`, `${year}-12`).filter((m) => m <= nowMonthKey);
@@ -140,17 +144,20 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
     if (v != null) { netWorthStart = v; netWorthStartMonth = m; break; }
   }
   let netWorthEnd: number | null = null;
+  let netWorthEndMonth: string | null = null;
   const lastMonth = months[months.length - 1];
   if (lastMonth === nowMonthKey) {
     netWorthEnd = currentNetWorth;
+    netWorthEndMonth = nowMonthKey;
   } else {
     for (let i = months.length - 1; i >= 0; i--) {
       const v = netWorthAt(months[i]);
-      if (v != null) { netWorthEnd = v; break; }
+      if (v != null) { netWorthEnd = v; netWorthEndMonth = months[i]; break; }
     }
   }
+  // One month alone has nothing to be compared with.
   const netWorthChange =
-    netWorthStart != null && netWorthEnd != null ? netWorthEnd - netWorthStart : null;
+    netWorthStart != null && netWorthEnd != null && netWorthStartMonth !== netWorthEndMonth ? netWorthEnd - netWorthStart : null;
 
   // Top spending categories across the whole year. Transfers are internal moves
   // and a row matched to a saving is that saving, so neither is spending.
@@ -173,6 +180,7 @@ export function yearReview(year: number, input: YearReviewInput): YearReview {
     taxPaid, taxMonths,
     netWorthStart, netWorthStartMonth, netWorthEnd, netWorthChange,
     netWorthLeftOut: months.filter((m) => historyGaps[m]),
+    netWorthEstimated: netWorthChange != null && [netWorthStartMonth, netWorthEndMonth].some((m) => m !== null && m !== nowMonthKey && isFilled(m)),
     topCategories, monthly,
   };
 }

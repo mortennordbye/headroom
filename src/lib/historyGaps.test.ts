@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import type { BalanceSnapshot, CoOwner, Debt } from '../context/FinanceContext';
 import { debtPaydownVsPlan } from './debt';
+import { goalPace } from './goalPace';
 import { goalSourceSeries } from './goalProgress';
-import { fillHistory, historyGaps, historyRuns, proposeHistoryFill, totalsAfterDeductions, type HistoryStores } from './historyGaps';
+import { fillHistory, historyGaps, historyRuns, isFilledMonth, proposeHistoryFill, totalsAfterDeductions, type HistoryStores } from './historyGaps';
 import { computeHistoryInsights } from './historyInsights';
 import { comparableStart, netWorthFromSnapshot, netWorthSeriesFrom } from './netWorth';
 import { buildManualSnapshot, snapshotBalances } from './snapshots';
@@ -45,7 +46,8 @@ describe('historyGaps', () => {
 
   it('asks about the share only in a month with a co-owner, and not of a snapshot', () => {
     const coOwners: CoOwner[] = [{ id: 'a', name: 'Kari', ownershipPct: 50, since: '2026-05' }];
-    const s = stores({ totals: { '2026-04': 1, '2026-05': 1 }, snapshots: { '2026-06': snap() }, live: snap([]), coOwners });
+    const home = snap(undefined, { assets: { ...snap().assets, houseValue: 4_000_000 } });
+    const s = stores({ totals: { '2026-04': 1, '2026-05': 1 }, snapshots: { '2026-06': home }, live: snap([]), coOwners });
     expect(historyGaps(s, NOW)).toEqual({ '2026-05': ['share'] });
   });
 
@@ -94,6 +96,14 @@ describe('proposeHistoryFill', () => {
     expect(p.months[0].after).toBe(p.months[0].before);
   });
 
+  it('takes a balance without a month as from the start, also when the month before has no such debt', () => {
+    const s = stores({ snapshots: { '2026-04': snap([]), ...three, '2026-08': snap([debt()]) } });
+    expect(proposeHistoryFill(s, range, NOW).months[0].debts).toEqual([]);
+    const p = proposeHistoryFill(s, { ...range, debts: [{ id: 'car', balance: 120_000 }] }, NOW);
+    expect(p.debts[0]).toMatchObject({ from: '2026-05', balance: 120_000 });
+    expect(p.months.map(m => m.debts.length)).toEqual([1, 1, 1]);
+  });
+
   it('does not count a refinanced loan twice in a gap between two recorded months', () => {
     const s = stores({ snapshots: { '2026-04': snap([debt({ id: 'old', balance: 120_000 })]), ...three, '2026-08': snap([debt({ id: 'new', balance: 118_000 })]) } });
     const p = proposeHistoryFill(s, range, NOW);
@@ -111,6 +121,7 @@ describe('proposeHistoryFill', () => {
 
   it.each([
     ['a card', { revolving: true }],
+    ['a card that is not paid in full', { type: 'credit_card' as const }],
     ['an unknown rate', { rateUnknown: true, rate: 0 }],
     ['an unknown payment', { minPaymentUnknown: true, minPayment: 0 }],
     ['a payment that is not a number', { minPayment: NaN }],
@@ -169,8 +180,18 @@ describe('fillHistory', () => {
     expect(fillHistory(s, { ...range, totalHasDebt: true }, NOW).deductions).toEqual({ '2026-11': { debt: 0 } });
     const { deductions, snapshots } = fillHistory(s, { ...range, totalHasDebt: false }, NOW);
     expect(snapshots).toEqual({});
-    expect(totalsAfterDeductions(s.totals, deductions)['2026-11']).toBe(900_000 - deductions['2026-11'].debt!);
+    expect(totalsAfterDeductions({ ...s, deductions })['2026-11']).toBe(900_000 - deductions['2026-11'].debt!);
     expect(deductions['2026-11'].debt).toBeGreaterThan(100_000);
+  });
+
+  it('keeps an answered total in reach after the debt is paid off, without losing its amount', () => {
+    const s = stores({ totals: { '2026-11': 900_000 } });
+    const range = { from: '2026-11', to: '2026-11' };
+    const { deductions } = fillHistory(s, { ...range, totalHasDebt: false }, NOW);
+    const paid = { ...s, deductions, live: snap([]) };
+    expect(historyRuns(paid, NOW)[0]).toMatchObject({ months: ['2026-11'], open: [] });
+    expect(fillHistory(paid, { ...range, totalHasDebt: false }, NOW).deductions).toEqual(deductions);
+    expect(fillHistory(paid, { ...range, totalHasDebt: true }, NOW).deductions).toEqual({ '2026-11': { debt: 0 } });
   });
 
   describe('the share of a total', () => {
@@ -195,7 +216,7 @@ describe('fillHistory', () => {
     });
 
     it('stores 0 for "my own share", and moves every month by a changed amount', () => {
-      expect(fillHistory(s, { ...range, totalIsMine: true }, NOW).deductions['2026-09']).toEqual({ coOwners: 0 });
+      expect(fillHistory(s, { ...range, totalIsMine: true }, NOW).deductions['2026-09']).toEqual({ coOwners: 0, ownPct: 50, debtPct: 50 });
       const worked = fillHistory(s, { ...range, totalIsMine: false }, NOW).deductions;
       const given = fillHistory(s, { ...range, totalIsMine: false, coOwnerPart: worked['2026-09'].coOwners! + 50_000 }, NOW).deductions;
       expect(given['2026-11'].coOwners! - worked['2026-11'].coOwners!).toBe(50_000);
@@ -207,6 +228,30 @@ describe('fillHistory', () => {
       expect(() => fillHistory(moved, { ...range, totalIsMine: false }, NOW)).toThrow(/coOwnerPart/);
       expect(() => fillHistory(s, range, NOW)).toThrow(/totalIsMine/);
       expect(fillHistory(moved, { ...range, totalIsMine: false, coOwnerPart: 700_000 }, NOW).deductions['2026-10'].coOwners).toBe(700_000);
+    });
+
+    it('stops counting an answer when the co-owner is removed, and asks again when the share changes', () => {
+      const filled = { ...s, ...fillHistory(s, { ...range, totalIsMine: false }, NOW) };
+      expect(totalsAfterDeductions(filled)['2026-09']).toBeLessThan(1_100_000);
+      expect(isFilledMonth(filled, '2026-09')).toBe(true);
+
+      const alone = { ...filled, coOwners: [] };
+      expect(totalsAfterDeductions(alone)).toEqual(totals);
+      expect(historyGaps(alone, NOW)).toEqual({});
+      expect(isFilledMonth(alone, '2026-09')).toBe(false);
+
+      const changed = { ...filled, coOwners: [{ ...coOwners[0], ownershipPct: 40 }, coOwners[1]] };
+      expect(historyGaps(changed, NOW)).toEqual({ '2026-09': ['share'], '2026-10': ['share'] });
+      expect(totalsAfterDeductions(changed)).toMatchObject({ '2026-09': 2_000_000, '2026-11': totalsAfterDeductions(filled)['2026-11'] });
+      expect(historyRuns(changed, NOW)[0].months).toEqual(['2026-09', '2026-10', '2026-11']);
+      // The old split again: the old answer holds again.
+      expect(totalsAfterDeductions({ ...changed, coOwners })).toEqual(totalsAfterDeductions(filled));
+    });
+
+    it('does not ask about a co-owner when no home is recorded around the month', () => {
+      expect(historyGaps({ ...s, live: snap([]) }, NOW)).toEqual({});
+      const homeEarlier = { ...s, snapshots: { '2026-08': live }, live: snap([]) };
+      expect(historyGaps(homeEarlier, NOW)['2026-09']).toEqual(['share']);
     });
   });
 });
@@ -234,6 +279,30 @@ describe('the readers', () => {
     expect(review).toMatchObject({ netWorthStartMonth: '2026-07', netWorthChange: 50_000, netWorthLeftOut: ['2026-04', '2026-06', '2026-09'] });
     const goal = { id: 'g', name: 'g', source: 'totalEquity', targetAmount: 1 } as never;
     expect(goalSourceSeries(goal, s.snapshots, gaps).map(p => p.monthKey)).toEqual(['2026-07', '2026-10']);
+  });
+
+  it('say when a figure rests on an estimate', () => {
+    const filled = (m: string) => m === '2026-06';
+    expect(computeHistoryInsights(s.snapshots, s.totals, 1_000_000, NOW, {}, filled).equity6).toMatchObject({ estimated: true });
+    expect(computeHistoryInsights(s.snapshots, s.totals, 1_000_000, NOW).equity6).not.toHaveProperty('estimated');
+    const review = (over = {}) => yearReview(2026, {
+      transactions: [], incomeByMonth: {}, totalFixedExpenses: 0, payslips: {}, snapshots: s.snapshots,
+      netWorthHistory: {}, currentNetWorth: 950_000, nowMonthKey: NOW, ...over,
+    });
+    expect(review({ isFilled: filled }).netWorthEstimated).toBe(true);
+    expect(review({ isFilled: (m: string) => m === '2026-09' }).netWorthEstimated).toBe(false);
+    const goal = { id: 'g', name: 'g', source: 'totalEquity', targetAmount: 1 } as never;
+    expect(goalPace(goalSourceSeries(goal, s.snapshots, {}, filled), 1).estimated).toBe(true);
+    expect(goalPace(goalSourceSeries(goal, s.snapshots), 1)).not.toHaveProperty('estimated');
+    expect(goalPace(goalSourceSeries({ ...(goal as object), source: 'portfolio' } as never, s.snapshots, {}, filled), 1)).not.toHaveProperty('estimated');
+  });
+
+  it('the year has no change when only one month can be compared', () => {
+    const one = yearReview(2025, {
+      transactions: [], incomeByMonth: {}, totalFixedExpenses: 0, payslips: {}, netWorthHistory: {}, currentNetWorth: 1, nowMonthKey: NOW,
+      snapshots: { '2025-11': snap(), '2025-12': snap([debt()]) }, historyGaps: { '2025-11': ['debt'] },
+    });
+    expect(one).toMatchObject({ netWorthStartMonth: '2025-12', netWorthEnd: 900_000, netWorthChange: null });
   });
 
   it('debt against its plan reads recorded months only', () => {

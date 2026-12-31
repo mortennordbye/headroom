@@ -193,8 +193,8 @@ export default function HistoryManagerModal({ onClose, initialMonth, fill }: His
                 <StatePill state={isCurrent ? 'live' : row.state} hm={hm} liveLabel={t.netWorthEditor.live} />
                 {(gap || filled) && (
                   <GapPill
-                    estimate={filled}
-                    label={filled ? t.historyFill.pillEstimate : row.state === 'missing' ? t.historyFill.pillTotal : t.historyFill.pillDebt}
+                    estimate={!gap}
+                    label={!gap ? t.historyFill.pillEstimate : row.state === 'missing' ? t.historyFill.pillTotal : t.historyFill.pillDebt}
                   />
                 )}
                 <span className="text-[12px] font-mono" style={{ color: ref === null ? 'var(--text-3)' : 'var(--text-1)' }}>

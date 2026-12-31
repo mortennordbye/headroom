@@ -23,7 +23,9 @@
         "before": null,
         "after": {
           "debt": 0,
-          "coOwners": 746133
+          "coOwners": 746133,
+          "ownPct": 50,
+          "debtPct": 50
         }
       },
       {
@@ -31,7 +33,9 @@
         "before": null,
         "after": {
           "debt": 0,
-          "coOwners": 748062
+          "coOwners": 748062,
+          "ownPct": 50,
+          "debtPct": 50
         }
       }
     ],
@@ -43,11 +47,15 @@
       "after": {
         "2026-04": {
           "debt": 0,
-          "coOwners": 746133
+          "coOwners": 746133,
+          "ownPct": 50,
+          "debtPct": 50
         },
         "2026-05": {
           "debt": 0,
-          "coOwners": 748062
+          "coOwners": 748062,
+          "ownPct": 50,
+          "debtPct": 50
         }
       }
     }

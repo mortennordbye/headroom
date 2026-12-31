@@ -231,7 +231,7 @@ describe('isValidFinancePayload', () => {
   it('takes amounts out of a recorded total by month, and an estimate mark on a stored month', () => {
     const ok = (netWorthHistoryDeductions, balanceSnapshots) => isValidFinancePayload({ ...blob({}, []), netWorthHistoryDeductions, balanceSnapshots });
     expect(ok(undefined)).toBe(true);
-    expect(ok({ '2026-05': { debt: 0 }, '2026-06': { debt: 1000, coOwners: -5 } }, { '2026-07': { debtsEstimated: true } })).toBe(true);
+    expect(ok({ '2026-05': { debt: 0 }, '2026-06': { debt: 1000, coOwners: -5, ownPct: 50, debtPct: 0 } }, { '2026-07': { debtsEstimated: true } })).toBe(true);
     for (const bad of [[], 'x', { '2026-13': { debt: 1 } }, { '2026-05': 5 }, { '2026-05': { debt: -1 } }, { '2026-05': { debt: '1' } }, { '2026-05': { coOwners: null } }]) {
       expect(ok(bad)).toBe(false);
     }

@@ -764,8 +764,8 @@ describe('guards stay per action', () => {
       'edit_residences action complete_move': (b) => ({ ...b, housingMode: 'transitioning' }),
       'edit_budget action dismiss_suggestion': withInsuranceSpend,
     };
-    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move): refused while it waits, saved once nothing waits.
-    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move']);
+    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move, a history fill from today's balances): refused while it waits, saved once nothing waits.
+    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move', 'edit_assets action fill_history']);
     const calls = allExamples().filter(([tool]) => tool === DELETE_TOOL || AREA_TOOLS.some((t) => t.name === tool && t.kind !== 'read'));
     for (const [tool, args] of calls) {
       const entry = entryOf(tool, args);

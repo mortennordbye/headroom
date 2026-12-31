@@ -3067,7 +3067,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }), [balanceSnapshots, netWorthHistory, netWorthHistoryDeductions, liveBalanceSnapshot, assets.coOwners]);
   const historyGaps = useMemo(() => findHistoryGaps(historyStores, currentMonthKey()), [historyStores]);
   const correctedTotals = useMemo(
-    () => totalsAfterDeductions(netWorthHistory, netWorthHistoryDeductions), [netWorthHistory, netWorthHistoryDeductions],
+    () => totalsAfterDeductions({ totals: netWorthHistory, deductions: netWorthHistoryDeductions, coOwners: assets.coOwners }),
+    [netWorthHistory, netWorthHistoryDeductions, assets.coOwners],
   );
   const fillHistory = useCallback((fill: HistoryFill) => {
     const { snapshots, deductions } = filledHistory(historyStores, fill, currentMonthKey());

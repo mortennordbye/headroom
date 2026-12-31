@@ -749,7 +749,7 @@ export function yearReviewSummary(
   const txs = nonTransferTransactions(blob);
   const payslips = blob.payslips ?? {};
   const snapshots = blob.balanceSnapshots ?? {};
-  const { totals: history, gaps } = historyOf(blob, monthKey);
+  const { totals: history, gaps, isFilled } = historyOf(blob, monthKey);
   const years = availableReportYears({
     transactions: txs, payslips, snapshots, netWorthHistory: history, nowMonthKey: monthKey,
   });
@@ -772,6 +772,7 @@ export function yearReviewSummary(
     snapshots,
     netWorthHistory: history,
     historyGaps: gaps,
+    isFilled,
     currentNetWorth: netWorth(blob, monthKey),
     nowMonthKey: monthKey,
   });
@@ -870,14 +871,14 @@ export function savingsAndGoals(blob: ExportPayload, monthKey = osloMonthKey()) 
   // Measured as the Goals card does: net worth after all debt for a net-worth
   // goal, and each goal's pace from its own source in the recorded snapshots.
   const nw = netWorth(blob, monthKey);
-  const { gaps } = historyOf(blob, monthKey);
+  const { gaps, isFilled } = historyOf(blob, monthKey);
 
   const goals = (blob.goals ?? []).map((g) => {
     const current = goalCurrentValue(g, blob.assets, nw);
     const remaining = Math.max(0, g.target - current);
     const deadlineMonths =
       g.deadline && g.deadline >= monthKey ? monthIndex(g.deadline) - monthIndex(monthKey) : null;
-    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}, gaps), remaining, deadlineMonths);
+    const pace = goalPace(goalSourceSeries(g, blob.balanceSnapshots ?? {}, gaps, isFilled), remaining, deadlineMonths);
     return {
       id: g.id,
       name: g.name,
@@ -971,6 +972,7 @@ export function recommendations(blob: ExportPayload, monthKey = osloMonthKey()) 
       netWorth(blob, monthKey),
       monthKey,
       recorded.gaps,
+      recorded.isFilled,
     ),
   };
 }
@@ -1469,9 +1471,10 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
     .sort(([x], [y]) => x.localeCompare(y))
     .map(([month, value]) => ({
       month,
-      // Debts filled in later are in the month's balances, not in the total recorded then.
-      value: snaps[month]?.debtsEstimated ? netWorthFromSnapshot(snaps[month]) : value,
-      ...(recorded.gaps[month] ? { missing: recorded.gaps[month] } : {}),
+      // The month's balances count before the total, as in the app: debts filled in
+      // or corrected later are only there.
+      value: snaps[month]?.debts ? netWorthFromSnapshot(snaps[month]) : value,
+      ...historyMarks(recorded, month),
     }));
   // The spouse the wealth tax counts, held flat; netWealth null = taken as equal to the user's.
   return { monthKey, scenario, projection: rows, ...(spouse ? { wealthTaxSpouse: spouse } : {}), netWorthHistory: history };
@@ -1787,21 +1790,29 @@ function balanceCheck(blob: ExportPayload, monthKey: string) {
   }));
 }
 
+/** What a read says about a past month's net worth: what it `missing`, or that it is `estimated`. */
+function historyMarks({ gaps, isFilled }: ReturnType<typeof historyOf>, month: string) {
+  return { ...(gaps[month] ? { missing: gaps[month] } : {}), ...(isFilled(month) ? { estimated: true } : {}) };
+}
+
 /**
  * Every recorded month, newest first, as the history manager lists it: the
  * stored snapshot's source, net worth and balances (what edit_assets action set_history_month
  * edits), and the net-worth figure the app recorded that month. A month with
  * only a net-worth figure has `snapshot: null`. `missing` marks one whose net
- * worth lacks debt or an own share.
+ * worth lacks debt or an own share, and `correctedNetWorth` is a total less what
+ * the user said to take out of it.
  */
-function balanceHistory(blob: ExportPayload, { totals: nw, gaps }: ReturnType<typeof historyOf>) {
+function balanceHistory(blob: ExportPayload, recorded: ReturnType<typeof historyOf>) {
   const snaps = blob.balanceSnapshots ?? {};
+  const nw = blob.netWorthHistory ?? {};
   const months = [...new Set([...Object.keys(snaps), ...Object.keys(nw)])].sort().reverse();
   return months.map((month) => ({
     month,
     recordedNetWorth: nw[month] ?? null,
+    ...(!snaps[month] && recorded.totals[month] !== nw[month] ? { correctedNetWorth: recorded.totals[month] } : {}),
     snapshot: snaps[month] ? historyMonthSummary(snaps[month]) : null,
-    ...(gaps[month] ? { missing: gaps[month] } : {}),
+    ...historyMarks(recorded, month),
   }));
 }
 
@@ -1845,7 +1856,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
       ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions))
       : null,
     balanceCheck: balanceCheck(blob, monthKey),
-    recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]), ...(recorded.gaps[m] ? { missing: recorded.gaps[m] } : {}) })),
+    recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]), ...historyMarks(recorded, m) })),
     history: balanceHistory(blob, recorded),
     // Account type, deposits left and the tax-free room of an aksjesparekonto (Norway only).
     portfolioAccount: (blob.region ?? 'no') === 'no' ? portfolioAccount(blob.assets, sanitizeHoldings(blob.holdings)) : null,

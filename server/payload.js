@@ -108,7 +108,8 @@ const isSecondHomeUse = (s) => !isPlainObject(s) || (
 const isKr = (v) => typeof v === 'number' && Number.isFinite(v);
 const isHistoryDeductions = (v) => isPlainObject(v)
   && Object.entries(v).every(([m, d]) => isMonthKey(m) && isPlainObject(d)
-    && (d.debt === undefined || isAmount(d.debt)) && (d.coOwners === undefined || isKr(d.coOwners)));
+    && (d.debt === undefined || isAmount(d.debt)) && (d.coOwners === undefined || isKr(d.coOwners))
+    && (d.ownPct === undefined || isAmount(d.ownPct)) && (d.debtPct === undefined || isAmount(d.debtPct)));
 // A stored month whose debts are an estimate the user confirmed. The app only stores true.
 const isSnapshots = (v) => !isPlainObject(v)
   || Object.values(v).every((s) => !isPlainObject(s) || s.debtsEstimated === undefined || typeof s.debtsEstimated === 'boolean');

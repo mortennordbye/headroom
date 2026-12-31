@@ -27,6 +27,10 @@ export type HistoryGaps = Record<string, HistoryGap[]>;
 export interface TotalDeductions {
   debt?: number;
   coOwners?: number;
+  /** The user's share of the home and of its loan that `coOwners` was given for, %.
+   *  With another share now, the answer no longer holds. */
+  ownPct?: number;
+  debtPct?: number;
 }
 
 export interface HistoryStores {
@@ -43,14 +47,35 @@ export interface HistoryStores {
 const finite = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 const owed = (d: Debt): number => Math.max(0, finite(d.balance));
 
+type Shares = Pick<HistoryStores, 'coOwners'>;
+const sharePct = (s: Shares, month: string) => {
+  const { own, debt } = ownershipShares({ coOwners: s.coOwners }, month);
+  return { ownPct: own * 100, debtPct: debt * 100 };
+};
+const isShared = (s: Shares, month: string): boolean => {
+  const { ownPct, debtPct } = sharePct(s, month);
+  return ownPct < 100 || debtPct < 100;
+};
+
+/** What the user said about the month's total, as far as it holds: the co-owner's
+ *  part only while the home is shared as it was when they answered. */
+function answersFor(s: Pick<HistoryStores, 'deductions' | 'coOwners'>, month: string): Pick<TotalDeductions, 'debt' | 'coOwners'> {
+  const d = s.deductions[month];
+  if (!d) return {};
+  const now = sharePct(s, month);
+  const same = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.001;
+  const holds = d.coOwners !== undefined && isShared(s, month) && same(d.ownPct, now.ownPct) && same(d.debtPct, now.debtPct);
+  return { ...(d.debt !== undefined ? { debt: d.debt } : {}), ...(holds ? { coOwners: d.coOwners } : {}) };
+}
+
+const takenOut = (d: Pick<TotalDeductions, 'debt' | 'coOwners'>): number => finite(d.debt) + finite(d.coOwners);
+
 /** The recorded totals with what the user said to take out of them. */
-export function totalsAfterDeductions(
-  totals: Record<string, number>, deductions: Record<string, TotalDeductions>,
-): Record<string, number> {
-  const months = Object.keys(deductions).filter(m => m in totals);
-  if (months.length === 0) return totals;
-  const out = { ...totals };
-  for (const m of months) out[m] = Math.round(totals[m] - finite(deductions[m].debt) - finite(deductions[m].coOwners));
+export function totalsAfterDeductions(s: Pick<HistoryStores, 'totals' | 'deductions' | 'coOwners'>): Record<string, number> {
+  const months = Object.keys(s.deductions).filter(m => m in s.totals);
+  if (months.length === 0) return s.totals;
+  const out = { ...s.totals };
+  for (const m of months) out[m] = Math.round(s.totals[m] - takenOut(answersFor(s, m)));
   return out;
 }
 
@@ -72,18 +97,25 @@ const debtsAt = (s: HistoryStores, month: string | null, nowKey: string): Debt[]
 const pastMonths = (s: HistoryStores, nowKey: string): string[] =>
   [...new Set([...Object.keys(s.snapshots), ...Object.keys(s.totals)])].filter(m => m < nowKey).sort();
 
-const isShared = (s: HistoryStores, month: string): boolean => {
-  const { own, debt } = ownershipShares({ coOwners: s.coOwners }, month);
-  return own < 1 || debt < 1;
-};
+/** Whether the nearest recorded month before or after (or today) has a home, so the total can hold one. */
+function homeNear(s: HistoryStores, month: string, nowKey: string): boolean {
+  const known = Object.keys(s.snapshots).filter(m => m < nowKey).sort();
+  const before = known.filter(m => m < month).pop();
+  const after = known.find(m => m > month);
+  return [before && s.snapshots[before], after ? s.snapshots[after] : s.live]
+    .some(snap => snap && finite(snap.assets?.houseValue) > 0);
+}
 
-/** What the month's figure can lack before any answer; empty = it is like the others. */
+/** What the month's figure can lack before any answer; empty = it is like the others.
+ *  A total the user answered for stays in, so the answer can always be changed. */
 function openQuestions(s: HistoryStores, month: string, nowKey: string): HistoryGap[] {
   const snap = s.snapshots[month];
   if (recordedDebts(snap) !== undefined) return [];
   const { earlier, later } = neighbours(s, month, nowKey);
   const debt = [...debtsAt(s, earlier, nowKey), ...debtsAt(s, later, nowKey)].some(d => owed(d) > 0);
-  return [...(debt ? ['debt' as const] : []), ...(!snap && isShared(s, month) ? ['share' as const] : [])];
+  const answer = snap ? undefined : s.deductions[month];
+  const share = !snap && isShared(s, month) && (answer?.coOwners !== undefined || homeNear(s, month, nowKey));
+  return [...(debt || answer?.debt !== undefined ? ['debt' as const] : []), ...(share ? ['share' as const] : [])];
 }
 
 /** Every past month whose net worth cannot be compared with the others, with what it lacks. */
@@ -91,9 +123,9 @@ export function historyGaps(s: HistoryStores, nowKey: string): HistoryGaps {
   const out: HistoryGaps = {};
   for (const month of pastMonths(s, nowKey)) {
     if (s.snapshots[month]?.debts !== undefined) continue;
-    const answered = s.snapshots[month] ? undefined : s.deductions[month];
+    const answered = s.snapshots[month] ? {} : answersFor(s, month);
     const open = openQuestions(s, month, nowKey)
-      .filter(g => answered?.[g === 'debt' ? 'debt' : 'coOwners'] === undefined);
+      .filter(g => answered[g === 'debt' ? 'debt' : 'coOwners'] === undefined);
     if (open.length) out[month] = open;
   }
   return out;
@@ -107,11 +139,11 @@ export function gapText(gaps: HistoryGap[][]): 'debt' | 'share' | 'both' {
 }
 
 /** Whether the month's figure rests on an amount the user filled in here. */
-export function isFilledMonth(s: Pick<HistoryStores, 'snapshots' | 'deductions'>, month: string): boolean {
+export function isFilledMonth(s: Pick<HistoryStores, 'snapshots' | 'deductions' | 'coOwners'>, month: string): boolean {
   const snap = s.snapshots[month];
   if (snap) return snap.debtsEstimated === true;
-  const d = s.deductions[month];
-  return finite(d?.debt) !== 0 || finite(d?.coOwners) !== 0;
+  const { debt, coOwners } = answersFor(s, month);
+  return finite(debt) !== 0 || finite(coOwners) !== 0;
 }
 
 /** Months in a row that are filled in together, from the same recorded month after them. */
@@ -145,8 +177,8 @@ export function historyRuns(s: HistoryStores, nowKey: string): HistoryRun[] {
 }
 
 /** One debt in the fill: the first month it existed and its balance that month.
- *  Left out = from the start of the range, with the balance worked out. A `from`
- *  after the range = it did not exist in the range. */
+ *  Left out = as proposed; a balance without a month is the one at the start of
+ *  the range. A `from` after the range = it did not exist in the range. */
 export interface FillDebt {
   id: string;
   from?: string;
@@ -170,7 +202,7 @@ const balanceBefore = (balance: number, annualRatePct: number, payment: number):
   (balance + payment) / (1 + Math.max(0, annualRatePct) / 1200);
 
 /** Why a debt is held level instead of worked out back: a card, or its rate or payment is not known. */
-const heldLevel = (d: Debt): boolean => d.revolving === true || paymentUnknown(d) || d.rateUnknown === true;
+const heldLevel = (d: Debt): boolean => d.revolving === true || d.type === 'credit_card' || paymentUnknown(d) || d.rateUnknown === true;
 
 /** The debt's balance in each month from `from` to `anchor`, worked out back from the balance in `anchor`. */
 function backFrom(d: Debt, anchor: string, from: string): Map<string, number> {
@@ -202,7 +234,7 @@ export interface FillDebtRow {
   from: string;
   /** The balance in `from`, whole kr. */
   balance: number;
-  /** Held level, as its rate or payment is not known (or it is a card paid in full). */
+  /** Held level, as its rate or payment is not known (or it is a card). */
   level: boolean;
 }
 
@@ -217,6 +249,8 @@ export interface FillMonth {
 }
 
 export interface FillProposal {
+  /** The recorded month it is worked out back from (this month = today's debts). */
+  anchor: string;
   months: FillMonth[];
   debts: FillDebtRow[];
   /** The co-owner's part of the first total, kr; null = not worked out (another
@@ -281,7 +315,7 @@ export function proposeHistoryFill(
   const paths = sources.map((d) => {
     const given = fill.debts?.find(x => x.id === d.id);
     const known = before.find(x => x.id === d.id);
-    const from = given?.from !== undefined ? (given.from > start ? given.from : start) : earlier && !known ? anchor : start;
+    const from = given?.from !== undefined ? (given.from > start ? given.from : start) : earlier && !known && given?.balance === undefined ? anchor : start;
     let path: Map<string, number>;
     if (isGone(d)) {
       path = new Map(months.map(m => [m, given?.balance ?? owed(d)]));
@@ -296,10 +330,11 @@ export function proposeHistoryFill(
     return { row, path, stored };
   });
 
-  const firstShared = months.find(m => !s.snapshots[m] && isShared(s, m));
+  const sharedTotal = (m: string) => !s.snapshots[m] && openQuestions(s, m, nowKey).includes('share');
+  const firstShared = months.find(sharedTotal);
   const worked = firstShared === undefined ? null : coOwnerPartOf(s, firstShared, nowKey);
   const coOwnerPart = fill.coOwnerPart ?? worked;
-  const totals = totalsAfterDeductions(s.totals, s.deductions);
+  const totals = totalsAfterDeductions(s);
 
   const rows = months.map((month): FillMonth => {
     const debts = paths.filter(p => month >= p.row.from).map(p => ({ ...p.stored, balance: Math.round(p.path.get(month) ?? 0) }));
@@ -307,21 +342,22 @@ export function proposeHistoryFill(
     if (snap) return { month, before: netWorthFromSnapshot(snap), after: netWorthFromSnapshot({ ...snap, debts }), debts };
     const deductions: TotalDeductions = {
       ...(run.debt && fill.totalHasDebt !== undefined
-        ? { debt: fill.totalHasDebt ? 0 : debts.reduce((sum, d) => sum + d.balance, 0) } : {}),
-      ...(isShared(s, month) && fill.totalIsMine !== undefined
-        ? { coOwners: fill.totalIsMine ? 0 : partIn(month) } : {}),
+        // With every debt gone since, an amount filled in before is all that is known.
+        ? { debt: fill.totalHasDebt ? 0 : paths.length ? debts.reduce((sum, d) => sum + d.balance, 0) : finite(s.deductions[month]?.debt) } : {}),
+      ...(sharedTotal(month) && fill.totalIsMine !== undefined
+        ? { coOwners: fill.totalIsMine ? 0 : partIn(month), ...sharePct(s, month) } : {}),
     };
     const raw = s.totals[month];
     return {
       month, before: totals[month], debts, deductions,
-      after: Math.round(raw - finite(deductions.debt) - finite(deductions.coOwners)),
+      after: Math.round(raw - takenOut(deductions)),
     };
   });
   const asks: FillProposal['asks'] = [
     ...(run.debt && rows.some(m => m.deductions) ? ['totalHasDebt' as const] : []),
     ...(firstShared !== undefined ? ['totalIsMine' as const] : []),
   ];
-  return { months: rows, debts: paths.map(p => p.row), coOwnerPart, asks };
+  return { anchor, months: rows, debts: paths.map(p => p.row), coOwnerPart, asks };
 
   /** The co-owner's part in a later month: worked out, moved by what the user changed in the first. */
   function partIn(month: string): number {

@@ -733,7 +733,7 @@ export const translations = {
       coOwnerPartHint: 'Medeiers del av boligverdien minus medeiers del av lånet. Lånet er regnet bakover fra siste kjente saldo.',
       coOwnerPartUnknown: 'Du hadde en annen bolig eller et annet lån da, så appen kan ikke regne dette ut. Skriv inn beløpet.',
       debts: 'Gjeld',
-      debtsHint: 'Forslaget er regnet bakover fra {month} med lagret rente og betaling. Endre det som ikke stemmer. Har du refinansiert, kan det nye lånet stå for det gamle.',
+      debtsHint: 'Forslaget er regnet bakover fra {month} med lagret rente og betaling. Endre det som ikke stemmer. Et lån du tok opp senere enn første måned, blir regnet for høyt: sett da «Lånet fantes fra». Har du refinansiert, kan det nye lånet stå for det gamle.',
       existedFrom: 'Lånet fantes fra',
       notInRange: 'Fantes ikke i perioden',
       balanceIn: 'Saldo i {month}',
@@ -749,6 +749,7 @@ export const translations = {
       pillDebt: 'Uten gjeld',
       pillTotal: 'Bare total',
       pillEstimate: 'Anslag',
+      estimated: 'anslag',
       again: 'Endre anslag for {months}',
     },
     timeMachine: {
@@ -4644,7 +4645,7 @@ export const translations = {
       coOwnerPartHint: 'The co-owner\'s part of the home value less their part of the loan. The loan is worked out back from the last known balance.',
       coOwnerPartUnknown: 'You had another home or loan then, so the app cannot work this out. Enter the amount.',
       debts: 'Debt',
-      debtsHint: 'The proposal is worked out back from {month} with the stored rate and payment. Change what is wrong. If you refinanced, the new loan can stand in for the old one.',
+      debtsHint: 'The proposal is worked out back from {month} with the stored rate and payment. Change what is wrong. A loan taken later than the first month is worked out too high: set “The loan existed from”. If you refinanced, the new loan can stand in for the old one.',
       existedFrom: 'The loan existed from',
       notInRange: 'Not in this period',
       balanceIn: 'Balance in {month}',
@@ -4660,6 +4661,7 @@ export const translations = {
       pillDebt: 'Without debt',
       pillTotal: 'Total only',
       pillEstimate: 'Estimate',
+      estimated: 'estimate',
       again: 'Change the estimate for {months}',
     },
     timeMachine: {

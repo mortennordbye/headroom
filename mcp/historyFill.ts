@@ -5,7 +5,7 @@ import { DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState } from '.
 import { liveBalanceSnapshot } from '../src/lib/automationPlan';
 import { osloMonthKey } from '../src/lib/date';
 import {
-  fillHistory, historyGaps, historyRuns, proposeHistoryFill, totalsAfterDeductions, type HistoryFill, type HistoryStores,
+  fillHistory, historyGaps, historyRuns, isFilledMonth, proposeHistoryFill, totalsAfterDeductions, type HistoryFill, type HistoryStores,
 } from '../src/lib/historyGaps';
 import type { FieldChange } from './util';
 
@@ -28,10 +28,14 @@ function historyStores(blob: ExportPayload, month: string): HistoryStores {
   };
 }
 
-/** The recorded totals as the app shows them, and the months not to compare with the others. */
+/** The recorded totals as the app shows them, the months not to compare with the others, and those that rest on an estimate. */
 export function historyOf(blob: ExportPayload, month = osloMonthKey()) {
   const stores = historyStores(blob, month);
-  return { totals: totalsAfterDeductions(stores.totals, stores.deductions), gaps: historyGaps(stores, month) };
+  return {
+    totals: totalsAfterDeductions(stores),
+    gaps: historyGaps(stores, month),
+    isFilled: (m: string) => isFilledMonth(stores, m),
+  };
 }
 
 /** Each group of months that is filled in together, with the figures the dialog proposes. */
@@ -57,6 +61,11 @@ export function historyGapsView(blob: ExportPayload, month = osloMonthKey()) {
       };
     }),
   };
+}
+
+/** Whether a fill is worked out back from today's balances, which a due posting still has to change. */
+export function fillsFromToday(blob: ExportPayload, fill: HistoryFill, month = osloMonthKey()): boolean {
+  return proposeHistoryFill(historyStores(blob, month), fill, month).anchor === month;
 }
 
 /** Fill in one group of months, as the dialog's save does. */

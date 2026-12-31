@@ -249,9 +249,9 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
   if (isObject(out.netWorthHistoryDeductions)) {
     out.netWorthHistoryDeductions = Object.fromEntries(Object.entries(out.netWorthHistoryDeductions).flatMap(([month, d]) => {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !isObject(d)) return [];
-      const kept = Object.fromEntries(['debt', 'coOwners'].flatMap((k) => {
+      const kept = Object.fromEntries(['debt', 'coOwners', 'ownPct', 'debtPct'].flatMap((k) => {
         const n = coerceNumber(d[k]);
-        return n === undefined || (k === 'debt' && n < 0) ? [] : [[k, n]];
+        return n === undefined || (k !== 'coOwners' && n < 0) ? [] : [[k, n]];
       }));
       return Object.keys(kept).length ? [[month, kept]] : [];
     }));
