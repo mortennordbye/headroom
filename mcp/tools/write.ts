@@ -10,20 +10,23 @@ import { assertSettingsSettled } from '../monthlyWork';
 import { osloMonthKey } from '../../src/lib/date';
 import { jsonResult, errorResult, type FieldChange } from '../util';
 
-export async function run(build: (blob: ExportPayload) => FieldChange[]) {
+/** `warn` reads the data after the write: something the user must still do for the change to count. */
+export async function run(build: (blob: ExportPayload) => FieldChange[], warn?: (blob: ExportPayload) => string | undefined) {
   try {
     let changes: FieldChange[] = [];
+    let warning: string | undefined;
     const { rev, unchanged } = await applyMutation(
       (blob) => {
         changes = build(blob);
+        warning = warn?.(blob);
         return blob;
       },
       // The changed fields without row ids (debts[<uuid>].balance → debts.balance):
       // the history label is for people scanning the list, and ids are noise there.
       () => [...new Set(changes.map((c) => c.field.replace(/\[[^\]]*\]/g, '')))].join(', '),
     );
-    if (unchanged) return jsonResult({ ok: true, rev, unchanged: true, note: 'already set; nothing was saved' });
-    return jsonResult({ ok: true, rev, changed: changes, undo: `undo action undo with rev ${rev}` });
+    if (unchanged) return jsonResult({ ok: true, rev, unchanged: true, note: 'already set; nothing was saved', ...(warning ? { warning } : {}) });
+    return jsonResult({ ok: true, rev, changed: changes, ...(warning ? { warning } : {}), undo: `undo action undo with rev ${rev}` });
   } catch (e) {
     if (e instanceof RevConflictError) {
       return errorResult('the data changed on the server during the write; nothing was saved, try again');

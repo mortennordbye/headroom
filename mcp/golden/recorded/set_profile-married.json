@@ -1,0 +1,45 @@
+{
+  "id": "set_profile-married",
+  "tool": "set_profile",
+  "args": {
+    "civilStatus": "married",
+    "spouseNetWealth": 5000000,
+    "interestSharePct": 80
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "profile.civilStatus",
+        "after": "married"
+      },
+      {
+        "field": "profile.spouseNetWealth",
+        "after": 5000000
+      },
+      {
+        "field": "profile.interestSharePct",
+        "after": 80
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "profile": {
+      "before": {
+        "name": "Alex Doe",
+        "birthDate": "1990-05-01"
+      },
+      "after": {
+        "name": "Alex Doe",
+        "birthDate": "1990-05-01",
+        "civilStatus": "married",
+        "spouseNetWealth": 5000000,
+        "interestSharePct": 80
+      }
+    }
+  },
+  "savedOutside": {}
+}

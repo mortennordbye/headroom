@@ -13,12 +13,14 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
-import { readCompaniesSummary, sanitizeCompanies } from '../src/lib/companies';
+import { sanitizeCompanies } from '../src/lib/companies';
 import { dividendNetByMonth, forecastDividends } from '../src/lib/companyDividends';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../src/lib/ownership';
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
+import { interestDeductionShare, interestSplitOf, spouseNotMarked, spouseWealthOf, taxedAsSpouses } from '../src/lib/spouse';
+import { wealthTaxFor } from '../src/lib/wealthTax';
 import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
 import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
 import {
@@ -61,7 +63,6 @@ import {
   calcTaxByRegion,
   calcMarginalTaxRate,
   calcPensionIncomeTax,
-  calcWealthTax,
   ipsMaxDeduction,
   rentefradragRatePct,
   taxYearNow,
@@ -106,6 +107,7 @@ import {
   resolveSavingsForMonth,
   savingsContributionTotal,
   savingsForMonth,
+  savingsSplit,
   targetRateOfIncome,
   planSavingsRateSeries,
 } from '../src/lib/savingsRate';
@@ -187,8 +189,27 @@ export function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
 
 /** Year-one mortgage interest on the loan owed today. Mirrors FinanceContext `annualMortgageInterest`. */
 export function annualMortgageInterest(blob: ExportPayload): number {
-  return yearOneMortgageInterest(mortgageOwed(blob));
+  return yearOneMortgageInterest(mortgageOwed(blob), interestSplit(blob));
 }
+
+/** The spouses' interest split (null = none). Mirrors FinanceContext `interestSplit`. */
+const interestSplit = (blob: ExportPayload, monthKey = osloMonthKey()) =>
+  interestSplitOf(blob.profile, blob.region ?? 'no', blob.assets, monthKey);
+
+/** For the result of a write: a chosen interest part that is not used. */
+export function interestShareWarning(blob: ExportPayload, monthKey = osloMonthKey()): string | undefined {
+  if (!taxedAsSpouses(blob.profile, blob.region ?? 'no') || blob.profile?.interestSharePct === undefined) return undefined;
+  return spouseNotMarked(blob.assets, monthKey)
+    ? 'interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true; a spouse who is not a co-owner is added with 0 %), the user deducts the interest on their own loan share.'
+    : undefined;
+}
+
+/** The spouse in the wealth tax (undefined = single). Mirrors FinanceContext `spouseWealth`. */
+export const spouseWealth = (blob: ExportPayload) => spouseWealthOf(blob.profile, blob.region ?? 'no');
+
+/** The part of the whole loan's interest the user deducts. Mirrors BoligPage. */
+const deductionShare = (blob: ExportPayload, monthKey: string) =>
+  interestDeductionShare(blob.profile, blob.region ?? 'no', blob.assets, monthKey);
 
 /** BSU tax credit for the year. Mirrors the credit inside FinanceContext `derivedNetMonthlyFor`. */
 function bsuCredit(blob: ExportPayload): number {
@@ -303,6 +324,7 @@ export function savingsView(blob: ExportPayload, monthKey: string, income = effe
     monthSaving,
     planPaydown,
     savings: view,
+    planSavings: plan,
     contributions,
     planContributions,
     fixedTotal,
@@ -446,7 +468,6 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
   // DTI includes the mortgage and counts revolving lines at their full credit
   // frame (capacityDebt), mirroring DashboardPage.tsx: the headline uses the
   // user's share of a joint mortgage, `dtiFullLoan` the whole loan (the bank's view).
-  const shares = ownershipShares(blob.assets, monthKey);
   const myDebt = myHouseDebt(blob.assets, monthKey);
   const dti = calcDebtToIncome(myDebt + lendingDebtTotal(blob.debts ?? []), gross);
   const dtiFullLoan = calcDebtToIncome(blob.assets.houseDebt + lendingDebtTotal(blob.debts ?? []), gross);
@@ -463,7 +484,7 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       )
     : null;
   const mortgage = mortgageStatus
-    ? { ...mortgageStatus, annualTaxDeduction: mortgageStatus.annualTaxDeduction * shares.debt }
+    ? { ...mortgageStatus, annualTaxDeduction: mortgageStatus.annualTaxDeduction * deductionShare(blob, monthKey) }
     : null;
   const currentJob = (blob.jobs ?? []).find((j) => !j.endDate);
   return {
@@ -476,6 +497,15 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       // null = not set; the advice then treats it as 'medium' / 'stable'.
       riskProfile: riskProfileOf(blob.profile),
       incomeStability: incomeStabilityOf(blob.profile),
+      // Only when married (edit_settings action set_profile): how a spouse counts in the
+      // user's tax. null = not entered (wealth taken as equal to the user's; interest as the loan share).
+      ...(taxedAsSpouses(blob.profile, blob.region ?? 'no') ? {
+        civilStatus: 'married' as const,
+        spouseNetWealth: spouseWealth(blob)?.netWealth ?? null,
+        interestSharePct: blob.profile?.interestSharePct ?? null,
+        // A chosen part is not used while others share the loan and none is marked as the spouse.
+        ...(blob.profile?.interestSharePct !== undefined ? { interestShareUsed: interestSplit(blob, monthKey) !== null } : {}),
+      } : {}),
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
     // Free-text context the user keeps about their plans / long-term goals. Read
@@ -1351,7 +1381,8 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
   const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey)).netAnnual;
-  const { planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
+  const { view, planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
+  const spouse = spouseWealth(blob);
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;
   const savingsSeed = Number.isFinite(savingsPctRaw) && savingsPctRaw > 0 ? Math.min(90, Math.round(savingsPctRaw)) : 25;
 
@@ -1370,7 +1401,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
   const rows = projectForecast(
     {
       currentGross,
-      mortgage: forecastMortgage(owed, mortgagePlanPaydown(owed, blob.fixedExpenses ?? [], blob.savingsAllocations)),
+      mortgage: forecastMortgage(owed, mortgagePlanPaydown(owed, blob.fixedExpenses ?? [], blob.savingsAllocations), interestSplit(blob, monthKey)),
       region: blob.region ?? 'no',
       customTaxRatePct: customTaxRate(blob),
       ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
@@ -1380,6 +1411,8 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       houseGrowthPct: blob.houseGrowthRate ?? 3,
       startShares: eq.netInvestment,
       startOtherAssets: eq.netCrypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount,
+      savingsSplit: savingsSplit(view.planSavings, planMonthlySaving),
+      spouse,
       debts: withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations),
       monthKey,
       startHolidaySurplus,
@@ -1393,7 +1426,8 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
   const history = Object.entries(blob.netWorthHistory ?? {})
     .sort(([x], [y]) => x.localeCompare(y))
     .map(([month, value]) => ({ month, value }));
-  return { monthKey, scenario, projection: rows, netWorthHistory: history };
+  // The spouse the wealth tax counts, held flat; netWealth null = taken as equal to the user's.
+  return { monthKey, scenario, projection: rows, ...(spouse ? { wealthTaxSpouse: spouse } : {}), netWorthHistory: history };
 }
 
 /** Both loans of a transitioning user; null for the other modes. */
@@ -1513,7 +1547,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
       myHouseDebt: Math.round(myHouseDebt(blob.assets, monthKey)),
       myMonthlyPayment: housingMode === 'homeowner' ? Math.round(monthlyPayment * shares.debt) : null,
     },
-    status: status ? { ...status, annualTaxDeduction: status.annualTaxDeduction * shares.debt } : null,
+    status: status ? { ...status, annualTaxDeduction: status.annualTaxDeduction * deductionShare(blob, monthKey) } : null,
     notifiedRate: h?.notifiedRate != null
       ? { ratePct: h.notifiedRate, from: h.notifiedRateFrom ?? null }
       : null,
@@ -1706,13 +1740,7 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
     fixedExpenses: blob.fixedExpenses ?? [],
     // Formuesskatt estimate as AssetPage shows it (Norway only).
     wealthTax: (blob.region ?? 'no') === 'no'
-      ? calcWealthTax({
-          primaryHomeValue: myHouseValue(blob.assets, monthKey),
-          primaryHomeShare: ownershipShares(blob.assets, monthKey).own,
-          shares: blob.assets.portfolio + readCompaniesSummary(blob.assets.companies).wealthShares,
-          otherAssets: blob.assets.crypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount + readCompaniesSummary(blob.assets.companies).wealthOther,
-          debt: myHouseDebt(blob.assets, monthKey) + nonMortgageDebt,
-        }, taxYearNow())
+      ? wealthTaxFor(blob.assets, nonMortgageDebt, spouseWealth(blob), taxYearNow(), monthKey)
       : null,
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
     history: balanceHistory(blob),

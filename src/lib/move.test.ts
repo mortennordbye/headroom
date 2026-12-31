@@ -168,6 +168,20 @@ describe('co-owned homes', () => {
     expect(p.coOwners).toHaveLength(3);
   });
 
+  it('says when the spouse must be marked again', () => {
+    const spouse: CoOwner = { ...partner, ownershipPct: 30, spouse: true };
+    const parent: CoOwner = { ...partner, id: 'coo-2', ownershipPct: 20 };
+    // One row holds the rest for two people: who it is cannot be known.
+    const lost = plan(owned([spouse, parent], 60));
+    expect(lost.coOwners.at(-1)).not.toHaveProperty('spouse');
+    expect(lost.spouseMarkLost).toBe(true);
+    // The mark is kept with the same share or with one co-owner, and not needed when buying alone.
+    for (const [list, pct] of [[[spouse, parent], 50], [[spouse], 60], [[spouse, parent], 100], [[partner], 60]] as const) {
+      expect(plan(owned([...list], pct)).spouseMarkLost).toBe(false);
+    }
+    expect(plan(owned([spouse], 60)).coOwners.at(-1)?.spouse).toBe(true);
+  });
+
   it('a changed share drops the old loan share, and the suggested loan stays within the price', () => {
     const s = owned([{ ...partner, debtSharePct: 70 }], 60);
     const loan = suggestedNewLoan(s, MONTH);

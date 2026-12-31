@@ -261,6 +261,26 @@ const cases: {
     },
   },
   {
+    name: 'edit_settings action set_profile (married, with the spouse\'s wealth and the interest part)',
+    touched: ['profile'],
+    mutate: (b) => setProfile(b, { civilStatus: 'married', spouseNetWealth: -200_000, interestSharePct: 70 }),
+    assertChange: (b) => {
+      expect(b.profile).toEqual({ name: 'Alex Doe', birthDate: '1990-05-01', civilStatus: 'married', spouseNetWealth: -200_000, interestSharePct: 70 });
+    },
+  },
+  {
+    name: 'edit_settings action set_profile (null clears a spouse field)',
+    touched: ['profile'],
+    mutate: (b) => {
+      b.profile = { ...b.profile, civilStatus: 'married', spouseNetWealth: 5, interestSharePct: 70 };
+      return setProfile(b, { interestSharePct: null });
+    },
+    assertChange: (b) => {
+      expect(b.profile && 'interestSharePct' in b.profile).toBe(false);
+      expect(b.profile?.spouseNetWealth).toBe(5); // untouched
+    },
+  },
+  {
     name: 'edit_settings action set_profile (birth date also sets the pension birth year, as the app does)',
     touched: ['profile', 'pension'],
     mutate: (b) => setProfile(b, { birthDate: '1985-03-02' }),
@@ -1313,6 +1333,8 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_mortgage action update_mortgage (years without months)', () => updateCurrentMortgage(fresh(), { termYears: 20 }), /together/],
     ['edit_mortgage action update_mortgage (zero term)', () => updateCurrentMortgage(fresh(), { termYears: 0, termMonths: 0 }), /at least one month/],
     ['edit_mortgage action set_co_owners (since after until)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, since: '2026-05', until: '2026-01' }] }), /since <= until/],
+    ['edit_settings action set_profile (a spouse field for a single user)', () => setProfile(fresh(), { spouseNetWealth: 1 }), /set civilStatus "married"/],
+    ['edit_mortgage action set_co_owners (two spouses)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 10, spouse: true }, { name: 'B', ownershipPct: 10, spouse: true }] }), /only one co-owner/],
     ['edit_mortgage action set_co_owners (over 100 %)', () => setCoOwners(fresh(), { coOwners: [{ name: 'A', ownershipPct: 60 }, { name: 'B', ownershipPct: 50 }] }), /more than 100%/],
     ['edit_budget action set_month_income (neither)', () => setMonthlyIncome(fresh(), { month: '2026-07' }), /exactly one/],
     ['edit_budget action set_month_income (both)', () => setMonthlyIncome(fresh(), { month: '2026-07', amount: 1, clear: true }), /exactly one/],

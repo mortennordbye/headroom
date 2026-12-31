@@ -13,7 +13,18 @@ export interface Profile {
   riskProfile?: RiskProfile;
   /** 'variable' for self-employed or commission pay. Unset reads as 'stable'. */
   incomeStability?: IncomeStability;
+  /** 'married' = taxed as spouses (src/lib/spouse.ts). Unset reads as 'single'. */
+  civilStatus?: CivilStatus;
+  /** The spouse's own net wealth for tax, kr (negative when they owe more than
+   *  they own). Unset = not known. */
+  spouseNetWealth?: number;
+  /** The part of the couple's mortgage interest the user deducts, 0-100 %.
+   *  Unset = the user's own share of the loan. */
+  interestSharePct?: number;
 }
+
+export type CivilStatus = 'single' | 'married';
+export const CIVIL_STATUSES: readonly CivilStatus[] = ['single', 'married'];
 
 export type RiskProfile = 'low' | 'medium' | 'high';
 export type IncomeStability = 'stable' | 'variable';

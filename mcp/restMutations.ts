@@ -148,7 +148,7 @@ const MOVE_ERRORS: Record<MoveError, string> = {
  */
 export function completeMove(
   blob: ExportPayload, args: Omit<MoveInput, 'moveInDate'> & { moveInDate?: string }, monthKey = osloMonthKey(),
-): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null } } {
+): { changes: FieldChange[]; report: { changed: FieldChange[]; netWorth: { before: number; after: number }; savingsAdjustment: number | null; warning?: string } } {
   if (blob.housingMode !== 'transitioning') {
     throw new Error('a move is completed from the housing mode "transitioning" (edit_mortgage action set_mode); after a completed move the mode is "homeowner"');
   }
@@ -190,7 +190,8 @@ export function completeMove(
   blob.housingMode = 'homeowner';
   return {
     changes,
-    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment },
+    report: { changed: changes, netWorth: { before: netWorthBefore, after: Math.round(netWorth(blob, monthKey)) }, savingsAdjustment: adjustment,
+      ...(plan.spouseMarkLost ? { warning: 'the spouse mark is not carried over: one row now holds the share of several co-owners. If it is the spouse, mark it again (edit_mortgage action set_co_owners, spouse true).' } : {}) },
   };
 }
 

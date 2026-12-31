@@ -55,6 +55,14 @@ const isTransaction = (t) => !isPlainObject(t) || (
   && (t.originalAmount === undefined || (Number.isFinite(t.originalAmount) && t.originalAmount >= 0))
   && (t.originalCurrency === undefined || (typeof t.originalCurrency === 'string' && /^[A-Z]{3}$/.test(t.originalCurrency)))
   && (t.replacedPending === undefined || typeof t.replacedPending === 'string'));
+// Optional user profile (src/lib/profile.ts reads an unknown choice as unset);
+// here the outer shape, and that the two tax figures are usable numbers.
+const isProfile = (v) => isPlainObject(v)
+  && (v.civilStatus === undefined || ['single', 'married'].includes(v.civilStatus))
+  && (v.spouseNetWealth === undefined || (typeof v.spouseNetWealth === 'number' && Number.isFinite(v.spouseNetWealth)))
+  && (v.interestSharePct === undefined || (typeof v.interestSharePct === 'number' && v.interestSharePct >= 0 && v.interestSharePct <= 100));
+// The co-owner marked as the spouse. The app only stores true.
+const isSpouseMark = (c) => !isPlainObject(c) || c.spouse === undefined || typeof c.spouse === 'boolean';
 
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
@@ -74,6 +82,8 @@ function isValidFinancePayload(body) {
     // Optional; older blobs don't carry it.
     (body.assets.bufferEarmarks === undefined || isBufferEarmarks(body.assets.bufferEarmarks)) &&
     (body.assets.companies === undefined || isCompaniesSummary(body.assets.companies)) &&
+    (!Array.isArray(body.assets.coOwners) || body.assets.coOwners.every(isSpouseMark)) &&
+    (body.profile === undefined || body.profile === null || isProfile(body.profile)) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined

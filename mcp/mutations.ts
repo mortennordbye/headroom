@@ -81,7 +81,7 @@ import type {
   TransitionData,
 } from '../src/context/FinanceContext';
 import { diff, type FieldChange } from './util';
-import { birthYearFrom, type RiskProfile, type IncomeStability } from '../src/lib/profile';
+import { birthYearFrom, type CivilStatus, type RiskProfile, type IncomeStability } from '../src/lib/profile';
 import { clearPaymentUnknown } from '../src/lib/debt';
 import { shareEnvelopeRollover } from '../src/lib/envelopes';
 import { osloMonthKey, addMonthsKey } from '../src/lib/date';
@@ -459,7 +459,8 @@ export function setAiContext(blob: ExportPayload, args: { text: string }): Field
 
 /**
  * Update the user profile. Only provided fields change; a null risk profile or
- * income stability clears it (back to medium / stable). A birth date also writes
+ * income stability clears it (back to medium / stable), and null in a spouse
+ * field clears that one (src/lib/spouse.ts). A birth date also writes
  * its year through to `pension.birthYear`, as the app's updateProfile does (the
  * profile is the single source for it), so pension and BSU math see the age.
  * That second key is a documented exception to the one-key contract.
@@ -471,6 +472,9 @@ export function setProfile(
     birthDate?: string;
     riskProfile?: RiskProfile | null;
     incomeStability?: IncomeStability | null;
+    civilStatus?: CivilStatus;
+    spouseNetWealth?: number | null;
+    interestSharePct?: number | null;
   },
 ): FieldChange[] {
   const before = blob.profile ?? {};
@@ -486,6 +490,18 @@ export function setProfile(
   if (fields.incomeStability !== undefined) {
     changes.push(diff('profile.incomeStability', before.incomeStability, fields.incomeStability ?? undefined));
     if (fields.incomeStability === null) delete after.incomeStability; else after.incomeStability = fields.incomeStability;
+  }
+  if (fields.civilStatus !== undefined) {
+    changes.push(diff('profile.civilStatus', before.civilStatus, fields.civilStatus));
+    after.civilStatus = fields.civilStatus;
+  }
+  for (const key of ['spouseNetWealth', 'interestSharePct'] as const) {
+    const v = fields[key];
+    if (v === undefined) continue;
+    // The page has these fields only for a married user, so a value for a single one would do nothing.
+    if (v !== null && after.civilStatus !== 'married') throw new Error(`${key} only counts for a married user: set civilStatus "married" too`);
+    changes.push(diff(`profile.${key}`, before[key], v ?? undefined));
+    if (v === null) delete after[key]; else after[key] = v;
   }
   if (changes.length === 0) throw new Error('no profile fields provided');
   blob.profile = after;
@@ -1770,6 +1786,7 @@ const CO_OWNER_ERRORS: Record<CoOwnerError, string> = {
   sumOwnership: 'co-owners together own more than 100% of the home in some month',
   sumDebt: 'co-owners together carry more than 100% of the loan in some month',
   dates: "since/until must be 'YYYY-MM' with since <= until",
+  twoSpouses: 'only one co-owner can be the spouse in the same month',
 };
 
 /**

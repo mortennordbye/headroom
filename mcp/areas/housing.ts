@@ -267,11 +267,13 @@ export const housingArea: Area = {
               name: z.string().describe("Free text, e.g. 'Samboer'."),
               ownershipPct: z.number().min(0).max(100).describe('Their share of the property, %.'),
               debtSharePct: z.number().min(0).max(100).optional().describe('Their share of the joint loan as in the tax return, %. Leave out = same as ownershipPct.'),
+              spouse: z.literal(true).optional().describe('true = the user\'s spouse: their part of the loan then counts in the couple\'s interest that edit_settings action set_profile interestSharePct splits. Leave out for anyone else.'),
               since: yearMonth.optional().describe("First month as co-owner 'YYYY-MM'. Leave out on a new row = the current home's move-in month."),
               until: yearMonth.optional().describe("Last month as co-owner 'YYYY-MM' (for example after selling their share)."),
             })).describe('The whole list.'),
           },
           build: (blob, input) => setCoOwners(blob, input),
+          warn: (blob) => derive.interestShareWarning(blob),
           example: { coOwners: [{ name: 'Sibling', ownershipPct: 25, since: '2021-01' }] },
         }),
         action({
@@ -334,7 +336,7 @@ export const housingArea: Area = {
           object: 'move',
           line: 'finish a sale and purchase, as the page\'s «Fullfør flyttingen» (mode "transitioning" only, so a repeat is refused). It ends the sold home in the history, makes the new home the current one (an open home with the same address is used, not added again), '
             + 'and moves the home value, mortgage balance, loan terms (from the planned loan) and co-owners to the new home, then sets the mode "homeowner". The user\'s share of the new home is edit_mortgage action update_transition nextHomeOwnershipPct; not set means 100 %, which ends every co-owner. Savings, fixed expenses and past months stay. '
-            + 'The result has netWorth before and after, and savingsAdjustment: the kr the user should add to savings (negative = take out), before bridge loan and purchase costs; null without a sale price. Tell the user; it is not written. '
+            + 'The result has netWorth before and after, and savingsAdjustment: the kr the user should add to savings (negative = take out), before bridge loan and purchase costs; null without a sale price. Tell the user; it is not written. A warning says when the spouse must be marked as co-owner again. '
             + `Tell the user what it changes and get a yes first. It is ${waitsHelp}.`,
           shape: {
             soldId: z.string().min(1).optional().describe('The home being sold (id from get_housing view residences). Required unless exactly one home has no move-out date.'),

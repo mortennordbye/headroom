@@ -31,6 +31,7 @@ import {
   mortgageOwed,
   netWorth,
   savingsView,
+  spouseWealth,
   type ForecastOverrides,
 } from './derive';
 
@@ -150,11 +151,15 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
     monthKey: nowKey,
     region: blob.region ?? 'no',
     ownShare: ownershipShares(assets, nowKey).own,
+    spouse: spouseWealth(blob),
     years,
   });
+  const spouse = spouseWealth(blob);
   return {
     ratesPct: rates,
     annualSavings: round(annualSavings),
+    // The spouse the wealth tax counts, held flat; netWealth null = taken as equal to the user's.
+    ...(spouse ? { wealthTaxSpouse: spouse } : {}),
     points: points.map((p) => ({
       year: p.year,
       stocks: p.stocks,

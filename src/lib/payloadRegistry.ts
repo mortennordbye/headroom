@@ -19,7 +19,7 @@ import type { ExportPayload } from '../context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_FORECAST_ASSUMPTIONS } from './forecastProjection';
 import { DEFAULT_BOLIG_ASSUMPTIONS } from './secondHome';
-import { DEFAULT_PROFILE } from './profile';
+import { CIVIL_STATUSES, DEFAULT_PROFILE, type Profile } from './profile';
 import { DEFAULT_CAPACITY_OVERRIDES } from './capacityOverrides';
 import { sanitizeOutlayFields } from './outlays';
 import { dedupeBankTransactions, dropMixedFormatTwins } from './bankDedup';
@@ -115,6 +115,20 @@ export const mergedWith = <K extends PersistedKey>(key: K, base: FieldValue<K>):
 function readBsuTotalDeposited(v: unknown): { bsuTotalDeposited?: number } {
   const n = coerceNumber(v);
   return n !== undefined && n >= 0 ? { bsuTotalDeposited: n } : {};
+}
+
+/** The profile with its spouse fields (src/lib/spouse.ts) as the server accepts
+ *  them (`isProfile` in server/payload.js), or left out: a bad one from a
+ *  hand-edited backup would else make it refuse every save. */
+function readProfile({ civilStatus, spouseNetWealth, interestSharePct, ...rest }: Profile): Profile {
+  const wealth = coerceNumber(spouseNetWealth);
+  const pct = coerceNumber(interestSharePct);
+  return {
+    ...rest,
+    ...(civilStatus && CIVIL_STATUSES.includes(civilStatus) ? { civilStatus } : {}),
+    ...(wealth !== undefined ? { spouseNetWealth: wealth } : {}),
+    ...(pct !== undefined && pct >= 0 && pct <= 100 ? { interestSharePct: pct } : {}),
+  };
 }
 
 /** Optional `assets.bsuUsed`: only `true` is kept. Anything else (false, a
@@ -240,7 +254,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       read: (data) => (data.reminders === undefined ? ABSENT : sanitizeReminders(data.reminders)),
     },
     aiContext: { group: 'reset', demo: 'personal', read: whenString('aiContext'), default: '' },
-    profile: { group: 'preserve', demo: 'personal', read: mergedWith('profile', DEFAULT_PROFILE) },
+    profile: { group: 'preserve', demo: 'personal', read: (data) => (data.profile ? { ...DEFAULT_PROFILE, ...readProfile(data.profile) } : ABSENT) },
     // Manual overrides of an auto-derived figure. `null` means "follow auto" and
     // is a real value, so these read with `whenDefined` (not `whenTruthy`, which
     // would swallow both null and a legitimate 0).

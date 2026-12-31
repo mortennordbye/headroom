@@ -409,8 +409,15 @@ export function calcPensionIncomeTax(
 // primary-home discount gives no reduction; a secondary home is valued at 100 %,
 // so it gives none either.
 //
-// Simplification (a "good-enough" estimate, not a tax return): single-person
-// bunnfradrag (no spousal doubling).
+// Spouses (`WealthTaxComponents.spouse`) are taxed together: skatteloven § 2-10
+// assesses the couple's joint net wealth, with every threshold doubled
+// (`SPOUSE_THRESHOLD_FACTOR`), and § 2-13 splits the tax by each one's net
+// wealth. One with more debt than wealth passes the excess debt to the other
+// (§ 4-30 third paragraph) and pays none of the tax.
+//
+// Simplification: § 4-19 second paragraph reduces the debt on the couple's joint
+// assets and debt. The spouse is known only by their net wealth, so the user's
+// debt is reduced on the user's own assets.
 
 export interface WealthTaxParams {
   /** Personal deduction per person — net wealth below this is untaxed. */
@@ -466,6 +473,14 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
   },
 };
 
+/**
+ * Spouses taxed together get every threshold doubled. Stortingets skattevedtak
+ * §§ 2-1 and 2-3 state the doubled amounts each year: 3 520 000 and 41 400 000
+ * for 2025 (FOR-2024-12-13-3203), 3 800 000 and 43 000 000 for 2026
+ * (FOR-2025-12-18-2747), 3 980 000 and 43 000 000 for 2027 (FOR-2026-12-14-2922).
+ */
+export const SPOUSE_THRESHOLD_FACTOR = 2;
+
 /** A year's wealth-tax figures: the newest year at or before it (default: the active year). */
 export function wealthTaxParams(year: number = taxYearNow()): WealthTaxParams {
   return WEALTH_TAX_PARAMS[knownYear(WEALTH_TAX_PARAMS, year)];
@@ -486,6 +501,28 @@ export interface WealthTaxComponents {
   otherAssets: number;
   /** Total debt (mortgage + non-mortgage), before gjeldsreduksjon. */
   debt: number;
+  /** Set when the user is taxed together with a spouse. `netWealth` is the
+   *  spouse's own net wealth for tax (may be negative); null = not known, then
+   *  taken as equal to the user's, which gives the same tax as a single person's. */
+  spouse?: SpouseWealth;
+}
+
+export interface SpouseWealth {
+  netWealth: number | null;
+}
+
+/** The joint assessment behind a married user's figure. */
+export interface CoupleWealthTax {
+  /** The user's own net wealth with its sign: `WealthTaxBreakdown.netWealth` before the floor at 0. */
+  ownNetWealth: number;
+  /** The spouse's net wealth used: as entered, or the user's own when `assumed`. */
+  spouseNetWealth: number;
+  /** True when the spouse's net wealth is not known. */
+  assumed: boolean;
+  /** Joint net wealth, floored at 0. */
+  netWealth: number;
+  /** The couple's tax; the user's part is `WealthTaxBreakdown.tax`. */
+  tax: number;
 }
 
 export interface WealthTaxBreakdown {
@@ -493,13 +530,16 @@ export interface WealthTaxBreakdown {
   valuedAssets: number;
   /** Valued assets − debt after gjeldsreduksjon, floored at 0. */
   netWealth: number;
+  /** The deduction used: one person's, or the couple's when `couple` is set. */
   bunnfradrag: number;
-  /** Net wealth above the bunnfradrag (the taxed slice). */
+  /** Net wealth above the bunnfradrag (the taxed slice): the couple's joint one when `couple` is set. */
   taxableBase: number;
-  /** Annual formuesskatt. */
+  /** Annual formuesskatt: the user's part of it when `couple` is set. */
   tax: number;
   /** tax ÷ net wealth, as a percent (0 when there's no net wealth). */
   effectiveRatePct: number;
+  /** Only for a user taxed together with a spouse. */
+  couple?: CoupleWealthTax;
 }
 
 function valuePrimaryHome(marketValue: number, P: WealthTaxParams): number {
@@ -509,7 +549,7 @@ function valuePrimaryHome(marketValue: number, P: WealthTaxParams): number {
 }
 
 /**
- * Annual Norwegian wealth tax (formuesskatt) on a household's net wealth. See the
+ * Annual Norwegian wealth tax (formuesskatt) on the user's net wealth. See the
  * section header for the valuation rules and simplifications.
  */
 export function calcWealthTax(c: WealthTaxComponents, year: number = taxYearNow()): WealthTaxBreakdown {
@@ -525,17 +565,39 @@ export function calcWealthTax(c: WealthTaxComponents, year: number = taxYearNow(
   const deductibleDebt = grossAssets > 0
     ? debt * (1 - (1 - P.sharesRate) * (shares / grossAssets))
     : debt;
-  const netWealth = Math.max(0, valuedAssets - deductibleDebt);
-  const taxableBase = Math.max(0, netWealth - P.bunnfradrag);
-  // Each bracket taxes the slice of net wealth between its `from` and the next
-  // bracket's `from`; the first bracket starts at the bunnfradrag.
+  const ownNet = valuedAssets - deductibleDebt;
+  const netWealth = Math.max(0, ownNet);
+  if (!c.spouse) {
+    const tax = wealthTaxOf(netWealth, P, 1);
+    return {
+      valuedAssets, netWealth, bunnfradrag: P.bunnfradrag, taxableBase: Math.max(0, netWealth - P.bunnfradrag), tax,
+      effectiveRatePct: netWealth > 0 ? (tax / netWealth) * 100 : 0,
+    };
+  }
+  const assumed = c.spouse.netWealth === null || !Number.isFinite(c.spouse.netWealth);
+  const spouseNetWealth = assumed ? ownNet : c.spouse.netWealth as number;
+  const joint = Math.max(0, ownNet + spouseNetWealth);
+  const coupleTax = wealthTaxOf(joint, P, SPOUSE_THRESHOLD_FACTOR);
+  const positive = netWealth + Math.max(0, spouseNetWealth);
+  const tax = positive > 0 ? coupleTax * (netWealth / positive) : 0;
+  const bunnfradrag = P.bunnfradrag * SPOUSE_THRESHOLD_FACTOR;
+  return {
+    valuedAssets, netWealth, bunnfradrag, taxableBase: Math.max(0, joint - bunnfradrag), tax,
+    effectiveRatePct: netWealth > 0 ? (tax / netWealth) * 100 : 0,
+    couple: { ownNetWealth: ownNet, spouseNetWealth, assumed, netWealth: joint, tax: coupleTax },
+  };
+}
+
+/** The tax on `netWealth`. Each bracket taxes the slice between its `from` and
+ *  the next bracket's `from` (both times `factor`); the first bracket starts at
+ *  the bunnfradrag. */
+function wealthTaxOf(netWealth: number, P: WealthTaxParams, factor: number): number {
   let tax = 0;
   for (let i = 0; i < P.brackets.length; i++) {
-    const from = P.brackets[i].from;
+    const from = P.brackets[i].from * factor;
     if (netWealth <= from) break;
-    const to = P.brackets[i + 1]?.from ?? Infinity;
+    const to = (P.brackets[i + 1]?.from ?? Infinity) * factor;
     tax += (Math.min(netWealth, to) - from) * P.brackets[i].rate;
   }
-  const effectiveRatePct = netWealth > 0 ? (tax / netWealth) * 100 : 0;
-  return { valuedAssets, netWealth, bunnfradrag: P.bunnfradrag, taxableBase, tax, effectiveRatePct };
+  return tax;
 }

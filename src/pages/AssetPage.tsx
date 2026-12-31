@@ -26,6 +26,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import { useFinance, DEFAULT_TAX_RATES, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
@@ -49,7 +50,8 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../l
 import { assetGrowthProjection } from '../lib/assetProjection';
 import { sumDebtByType, withLinkedPayments } from '../lib/debt';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
-import { calcWealthTax, taxYearNow, wealthTaxParams } from '../lib/norwegianTax';
+import { taxYearNow, wealthTaxParams } from '../lib/norwegianTax';
+import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey } from '../lib/date';
 import { bsuStatus, calcBsuTaxCredit } from '../lib/bsu';
 import { parseLocaleNumber, parsePositiveNumber, isValidYearMonth } from '../lib/validators';
@@ -112,6 +114,7 @@ const AssetPage: React.FC = () => {
     pension: livePension,
     updatePension,
     currentMortgage: liveMortgage,
+    spouseWealth,
     restoreAssetTaxDefaults,
     restoreGrowthRateDefaults,
     balanceSnapshots,
@@ -195,16 +198,9 @@ const AssetPage: React.FC = () => {
   const myDebt = myHouseDebt(assets);
   // Norwegian wealth tax (formuesskatt): primary home at 25%/70%, shares at 80%,
   // deposits/crypto/BSU/buffer at full value, minus debt after gjeldsreduksjon. Norway region only.
-  // Unlisted shares count at their formuesverdi as shares, an ENK at full value (Selskaper).
   const wealthTax = useMemo(
-    () => calcWealthTax({
-      primaryHomeValue: myValue,
-      primaryHomeShare: shares.own,
-      shares: assets.portfolio + readCompaniesSummary(assets.companies).wealthShares,
-      otherAssets: assets.crypto + assets.bsu + sumSavings(assets) + assets.bufferAccount + readCompaniesSummary(assets.companies).wealthOther,
-      debt: myDebt + totalDebt,
-    }, taxYear),
-    [assets, myValue, myDebt, totalDebt, shares.own, taxYear],
+    () => wealthTaxFor(assets, totalDebt, spouseWealth, taxYear),
+    [assets, totalDebt, spouseWealth, taxYear],
   );
   // Summary "liabilities" figure: mortgage + other debt + net latent tax. Latent
   // tax can be negative (an unrealized-loss tax shield), so this can flip sign.
@@ -363,9 +359,10 @@ const AssetPage: React.FC = () => {
       monthKey: projectionMonth,
       region,
       ownShare: shares.own,
+      spouse: spouseWealth,
       years: 15,
     }),
-    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, projectionMonth]
+    [netInvestment, netCrypto, cashStart, houseEquity, assets.companies, myValue, mortgage, projMortgageTerm, annualSavings, projGrowthReturn, cryptoGrowthRate, cashGrowthRate, projHouseGrowth, debts, fixedExpenses, savingsAllocations, region, shares.own, spouseWealth, projectionMonth]
   );
   const projectionData = growth.points;
   const mortgageBalances = growth.mortgageByYear;
@@ -866,7 +863,7 @@ const AssetPage: React.FC = () => {
               >
                 {formatCurrency(Math.round(wealthTax.tax))}
               </div>
-              <div className="text-[12px] mt-1.5" style={{ color: 'var(--text-2)' }}>{t.wealthTax.perYear}</div>
+              <div className="text-[12px] mt-1.5" style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.perYearYours : t.wealthTax.perYear}</div>
             </div>
             {wealthTax.tax > 0 && (
               <span
@@ -879,19 +876,35 @@ const AssetPage: React.FC = () => {
           </div>
           <div className="mt-5 space-y-2.5 text-[13px] border-t pt-4 border-[var(--border)]">
             <div className="flex justify-between">
-              <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.taxableWealth}</span>
-              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.netWealth))}</span>
+              <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.yourWealth : t.wealthTax.taxableWealth}</span>
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple?.ownNetWealth ?? wealthTax.netWealth))}</span>
             </div>
+            {wealthTax.couple && (
+              <div className="flex justify-between gap-3">
+                <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple.assumed ? t.wealthTax.spouseWealthAssumed : t.wealthTax.spouseWealth}</span>
+                <span className="font-semibold tabular-nums whitespace-nowrap" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple.spouseNetWealth))}</span>
+              </div>
+            )}
             <div className="flex justify-between">
-              <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.bunnfradrag}</span>
+              <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.bunnfradragCouple : t.wealthTax.bunnfradrag}</span>
               <span className="tabular-nums" style={{ color: 'var(--text-2)' }}>−{formatCurrency(wealthTax.bunnfradrag)}</span>
             </div>
             <div className="flex justify-between">
               <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.taxedSlice}</span>
               <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.taxableBase))}</span>
             </div>
+            {wealthTax.couple && (
+              <div className="flex justify-between">
+                <span style={{ color: 'var(--text-2)' }}>{t.wealthTax.coupleTax}</span>
+                <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple.tax))}</span>
+              </div>
+            )}
           </div>
-          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>{t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}</p>
+          <SpouseAssumedNote className="text-[12px] leading-[1.5] pt-4" style={{ color: 'var(--warning)' }} />
+          <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>
+            {t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}
+            {' '}{wealthTax.couple ? t.wealthTax.noteCouple : t.wealthTax.noteSingle}
+          </p>
         </Card>
         )}
       </div>

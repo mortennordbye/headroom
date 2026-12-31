@@ -444,12 +444,28 @@ describe('rows a read returns are taken back by the write', () => {
 describe('rows the life-area reads return are taken back by the write', () => {
   it('get_housing view mortgage ownership.coOwners back into edit_mortgage action set_co_owners', async () => {
     blob = startData();
-    const stored = [{ id: 'coo-1', name: 'Partner', ownershipPct: 30, debtSharePct: 20, since: '2020-01' }];
+    const stored = [{ id: 'coo-1', name: 'Partner', ownershipPct: 30, debtSharePct: 20, spouse: true as const, since: '2020-01' }];
     blob.assets.coOwners = structuredClone(stored);
     const read = JSON.parse((await call('get_housing', { view: 'mortgage' })).text) as { ownership: { coOwners: unknown[] } };
     const r = await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: read.ownership.coOwners } });
     expect(r.isError, r.text).toBe(false);
     expect(blob.assets.coOwners).toEqual(stored);
+  });
+
+  it('says that an interest part does nothing until the spouse is marked', async () => {
+    blob = startData();
+    const row = { id: 'coo-1', name: 'Partner', ownershipPct: 50, since: '2020-01' };
+    blob.assets.coOwners = [row];
+    const first = JSON.parse((await call('edit_settings', { action: 'set_profile', profile: { civilStatus: 'married', interestSharePct: 80 } })).text) as { warning?: string };
+    expect(first.warning).toMatch(/no co-owner is marked as the spouse/);
+    // Read back: the stored part, and that it is not used.
+    const profile = async () => (JSON.parse((await call('get_overview', { view: 'overview' })).text) as { profile: Record<string, unknown> }).profile;
+    expect(await profile()).toMatchObject({ interestSharePct: 80, interestShareUsed: false });
+    const marked = JSON.parse((await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: [{ ...row, spouse: true }] } })).text) as object;
+    expect(marked).not.toHaveProperty('warning');
+    expect(await profile()).toMatchObject({ interestSharePct: 80, interestShareUsed: true });
+    const unmarked = JSON.parse((await call('edit_mortgage', { action: 'set_co_owners', co_owners: { coOwners: [row] } })).text) as { warning?: string };
+    expect(unmarked.warning).toMatch(/no co-owner is marked/);
   });
 
   it('get_assets view summary history savingsAccounts and debts (with name) back into edit_assets action set_history_month', async () => {

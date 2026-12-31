@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ExportPayload } from '../src/context/FinanceContext';
+import type { ExportPayload, Saving } from '../src/context/FinanceContext';
 import { DEFAULT_EMPLOYER_COST_CONFIG } from '../src/lib/employerCost';
 import * as derive from './derive';
-import { computeEquityBreakdown } from '../src/lib/equity';
+import { computeEquityBreakdown, sumSavings } from '../src/lib/equity';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { calcDebtToIncome } from '../src/lib/calculations';
 import { lendingDebtTotal } from '../src/lib/debt';
@@ -1825,5 +1825,47 @@ describe('derive: a plan-linked loan paydown is saving, as in the app', () => {
     // No salaries in the fixture, so no holiday pay on top of the gross.
     const net = derive.taxFor(blob, derive.grossAnnualIncome(blob, MONTH), Number(MONTH.slice(0, 4))).netAnnual;
     expect(f.scenario.savingsPct).toBe(Math.min(90, Math.round((6000 * 12 / net) * 100)));
+  });
+});
+
+describe('the forecast\'s wealth tax and the savings plan', () => {
+  const MONTH = '2026-12';
+  const rich = (savings: Saving[]) => {
+    const b = structuredClone(fullFixture());
+    return { ...b, savings, assets: { ...b.assets, portfolio: 4_000_000, bufferAccount: 2_000_000 } };
+  };
+  const move = (id: string, destinationKind: Saving['destinationKind'], amount: number) => ({ id, name: id, amount, destinationKind }) as Saving;
+  const tax = (b: ExportPayload, m = MONTH) => derive.forecast(b, { years: 20 }, m).projection.reduce((s, r) => s + r.wealthTax, 0);
+  const planned = (b: ExportPayload) => derive.budgetPlan(b, MONTH, derive.projectionIncome(b, MONTH)).planMonthlySaving;
+
+  it('splits only the transfers by the plan; the part not set up follows today\'s ratio', () => {
+    const one = rich([move('a', 'bufferAccount', 2_000)]);
+    const rest = planned(one) - 2_000;
+    expect(rest).toBeGreaterThan(1_000);
+    const eq = computeEquityBreakdown(one.assets, MONTH);
+    const today = eq.netInvestment / (eq.netInvestment + eq.netCrypto + sumSavings(one.assets) + one.assets.bsu + one.assets.bufferAccount);
+    // The same plan with the rest set up by hand at today's ratio.
+    const all = rich([move('a', 'bufferAccount', 2_000), move('b', 'portfolio', rest * today), move('c', 'bufferAccount', rest * (1 - today))]);
+    expect(planned(all)).toBeCloseTo(planned(one), 6);
+    expect(Math.abs(tax(one) - tax(all))).toBeLessThan(5);
+    // A buffer transfer raises the tax a little; it does not send the whole plan to the buffer.
+    const bufferOnly = rich([move('a', 'bufferAccount', planned(one))]);
+    expect(tax(rich([]))).toBeLessThan(tax(one));
+    expect(tax(one)).toBeLessThan(tax(bufferOnly));
+  });
+
+  it('gives the same tax whichever month it is read in, also with a percentage transfer', () => {
+    // On a tax card June and December are not normal months; the plan uses the card year's mean.
+    const b = rich([{ ...move('p', 'portfolio', 0), mode: 'percent', percent: 10 }, move('a', 'bufferAccount', 2_000)]);
+    b.debts = [];
+    b.housingMode = 'first_buyer';
+    b.monthlyIncomes = {};
+    b.payslips = {};
+    b.taxCard = { kind: 'table', table: '8130', year: 2026 };
+    b.salaries = b.salaries?.filter((s) => s.effectiveDate <= '2026-01');
+    b.bonuses = [];
+    b.overtime = [];
+    expect(derive.netMonthlyFor(b, '2026-12')).not.toBeCloseTo(derive.netMonthlyFor(b, '2026-10'), -2);
+    for (const m of ['2026-06', '2026-12']) expect(tax(b, m)).toBe(tax(b, '2026-10'));
   });
 });

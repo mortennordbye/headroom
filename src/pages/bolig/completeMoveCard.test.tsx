@@ -123,3 +123,22 @@ describe('CompleteMoveCard confirmation', () => {
     expect(text()).toContain('5555555 kr');
   });
 });
+
+describe('CompleteMoveCard and the spouse mark', () => {
+  const co = (id: string, ownershipPct: number, spouse?: true): CoOwner => ({ id, name: id, ownershipPct, since: '2020-01', ...(spouse ? { spouse } : {}) });
+  const confirmText = () => {
+    ctx.transition.nextHomeOwnershipPct = 60;
+    open(); fill(m.moveOut, MONTH); fillNewHome(); click(m.next);
+    return text();
+  };
+  it('asks to mark the spouse again when the new row cannot be known to be them', () => {
+    ctx.assets.coOwners = [co('A', 30, true), co('B', 20)];
+    expect(confirmText()).toContain(m.markSpouseAgain);
+  });
+  it('says nothing when the mark is kept', () => {
+    ctx.assets.coOwners = [co('A', 50, true)];
+    const shown = confirmText();
+    expect(shown).toContain(m.historyHeading);
+    expect(shown).not.toContain(m.markSpouseAgain);
+  });
+});

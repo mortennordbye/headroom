@@ -64,6 +64,8 @@ export interface Action {
   guard?: Guard;
   /** One revision-checked write. */
   build?(blob: ExportPayload, input: Args): FieldChange[];
+  /** With build: a warning in the result, from the data after the write. */
+  warn?(blob: ExportPayload): string | undefined;
   /** For an action that does more than build (a lookup before the write). */
   call?(input: Args): Promise<ToolResult>;
   /** The nested object of a working call. */

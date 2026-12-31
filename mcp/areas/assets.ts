@@ -40,7 +40,7 @@ export const assetsArea: Area = {
         view({
           name: 'summary',
           line: 'every balance with its id: assets (savings accounts included), equity breakdown, debts, mortgage and loan settings, savingsTransfers, savingsAllocations (the plan that splits the savings target), fixedExpenses (with any match pattern and loan link: destinationKind, debtId, mortgagePaymentScope, automationPaused, lastPostedMonth), '
-            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate and the last 12 snapshots\' net worth. '
+            + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures, assumed true while the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
             + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
             + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
             + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
@@ -51,7 +51,7 @@ export const assetsArea: Area = {
         view({
           name: 'projection',
           line: 'the Assets page\'s growth projection, one row a year from this year: stocks (net of latent tax, plus the planned yearly saving), crypto, cash (savings accounts, BSU, buffer), homeEquity (the user\'s share, the mortgage amortised), non-mortgage debt, wealthTax and total (assets less all debt), '
-            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used (the Assets page settings), annualSavings the yearly saving added to stocks. get_forecast is the separate salary-driven forecast.',
+            + 'with bandLow / bandHigh (the stock and crypto return 3 points lower and higher). ratesPct are the growth rates used (the Assets page settings), annualSavings the yearly saving added to stocks; wealthTaxSpouse, when married, the spouse the wealth tax counts (netWealth null = taken as equal to the user\'s). get_forecast is the separate salary-driven forecast.',
           args: { years: z.number().int().min(1).max(40).optional().describe('Years ahead; defaults to 15, as the page.') },
           run: async ({ years }) => jsonResult(assetProjection((await getData()).blob, years)),
           example: { years: 10 },

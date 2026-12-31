@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { savingsRateStatus, savingsContributionTotal, resolveSavingsForMonth, capSavingsToTotal, targetRateOfIncome, planSavingsRateSeries, savingsBase, resolveSavingsAmounts, percentOfSavingsBase, draftSavingsRows, savingsForMonth, savingsContributionsForMonth, type MonthSavingsInput } from './savingsRate';
+import { savingsSharesRatio, savingsSplit, savingsRateStatus, savingsContributionTotal, resolveSavingsForMonth, capSavingsToTotal, targetRateOfIncome, planSavingsRateSeries, savingsBase, resolveSavingsAmounts, percentOfSavingsBase, draftSavingsRows, savingsForMonth, savingsContributionsForMonth, type MonthSavingsInput } from './savingsRate';
 import { calcRecommendations } from './calculations';
 import type { MonthlyCashflowRow } from './monthlyCashflow';
 import type { BalanceSnapshot, FixedExpense, Saving } from '../context/FinanceContext';
@@ -58,6 +58,27 @@ describe('savingsRateStatus', () => {
 
 const sav = (amount: number, destinationKind: Saving['destinationKind'] = 'portfolio'): Saving =>
   ({ id: `s-${amount}-${destinationKind}`, name: 'x', amount, destinationKind });
+
+describe('savingsSplit and savingsSharesRatio', () => {
+  const s = (destinationKind: Saving['destinationKind'], amount: number, paused?: boolean) =>
+    ({ id: destinationKind, name: '', amount, destinationKind, paused }) as Saving;
+  const ratio = (savings: Saving[], planned: number, today = 0.5) => savingsSharesRatio(savingsSplit(savings, planned), today);
+  it('gives the transfers their own place and the rest of the plan today\'s ratio', () => {
+    // (3 000 to funds + 2 000 not set up x 0.5) / 6 000.
+    expect(ratio([s('portfolio', 3000), s('bufferAccount', 1000), s('bsu', 500, true)], 6000)).toBeCloseTo(4000 / 6000, 12);
+    expect(ratio([s('bufferAccount', 2000)], 6000, 0.75)).toBeCloseTo(4000 * 0.75 / 6000, 12);
+  });
+  it('uses the transfers alone when they fill the plan or are more than it', () => {
+    for (const planned of [4000, 3000, 0, -500, NaN]) expect(ratio([s('portfolio', 3000), s('savingsAccount', 1000)], planned)).toBe(0.75);
+  });
+  it('is today\'s ratio when no transfer moves anything', () => {
+    for (const planned of [5000, 0, -1, NaN]) {
+      expect(ratio([], planned, 0.3)).toBeCloseTo(0.3, 12);
+      expect(ratio([s('portfolio', 1000, true)], planned, 0.3)).toBeCloseTo(0.3, 12);
+    }
+    expect(savingsSharesRatio(undefined, 0.3)).toBe(0.3);
+  });
+});
 
 describe('savingsContributionTotal', () => {
   it('sums every savings destination', () => {
