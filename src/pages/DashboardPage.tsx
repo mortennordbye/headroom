@@ -1140,7 +1140,7 @@ function HeroChart({
   return (
     <div className="w-full h-[160px]">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={history} margin={{ top: 12, right: 64, left: 8, bottom: 8 }}>
+        <AreaChart data={history} margin={{ top: 12, right: 20 + 7 * fmtNice(last.value).length, left: 8, bottom: 8 }}>
           <defs>
             <linearGradient id="heroAreaGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={CHART.forestLight} stopOpacity={0.1} />
