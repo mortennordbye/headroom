@@ -560,13 +560,13 @@ const DashboardPage: React.FC = () => {
             </div>
           )}
           <div className="mt-4 rounded-[8px] border p-3" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1.5 mb-2">
               <div className="flex gap-3 text-[10px] uppercase tracking-[0.1em]" style={{ color: 'var(--text-3)' }}>
                 <span><span className="inline-block w-2 h-0.5 mr-1.5 align-middle" style={{ background: 'var(--accent)' }} /> {t.dashboardPage.actual}</span>
                 <span><span className="inline-block w-2 h-px mr-1.5 align-middle border-t border-dashed" style={{ borderColor: 'var(--text-3)' }} /> {t.dashboardPage.idealPace}</span>
               </div>
               {overshoot > 0 && (
-                <DeltaChip tone="warning" size="sm">+{formatCurrency(overshoot)}</DeltaChip>
+                <DeltaChip tone="warning" size="sm">{t.dashboardPage.paceOver.replace('{amount}', formatCurrency(Math.round(overshoot)))}</DeltaChip>
               )}
             </div>
             <BurnRateChart
