@@ -10,7 +10,7 @@ import { companyContext, employerCost } from '../derive';
 import { errorResult, jsonResult } from '../util';
 import { run, settled } from '../tools/write';
 import {
-  COMPANY_GROUP_KINDS, COST_LINE_PERS, upsertCompanyGroup, deleteCompanyGroup, upsertCompanyCostLine, deleteCompanyCostLine,
+  COMPANY_GROUP_KINDS, COMPANY_PAY_TYPES, COMMISSION_COVERS, COST_LINE_PERS, upsertCompanyGroup, deleteCompanyGroup, upsertCompanyCostLine, deleteCompanyCostLine,
   updateCompanySettings, setupCompanyQuick, calibrateCompanyFromAccounts, updateEmployerCost, EMPLOYER_COST_RANGES, BILLING_RANGES, SOLVE_FOR,
 } from '../mutations';
 import { osloMonthKey } from '../../src/lib/date';
@@ -21,7 +21,7 @@ import { QUICK_GUESS_KEYS, QUICK_RESALE_MAX_PCT, type QuickGuessKey } from '../.
 import type { SolveFor } from '../../src/lib/employerCost';
 import {
   LEVER_RANGES, BONUS_POOL_MAX_PCT, TARGET_MARGIN_RANGE, RESALE_MARKUP_MAX_PCT, DEFAULT_RESALE_MARKUP_PCT, MAX_OWNERS, MAX_MARKET_FIGURES, COMPANY_KR_MAX,
-  type CompanyGroupKind, type CostLinePer,
+  type CompanyGroupKind, type CompanyPayType, type CommissionCovers, type CostLinePer,
 } from '../../src/lib/companyCost';
 import { action, deleteKind, recordId, recordKind, view, type Area } from './types';
 
@@ -34,10 +34,15 @@ export const companyGroupFields = {
   kind: z.enum(COMPANY_GROUP_KINDS as unknown as [CompanyGroupKind, ...CompanyGroupKind[]]).optional()
     .describe('"delivery" bills clients and shares the overhead; "support" (management, HR) is overhead. Required on create. Your own group stays a delivery group: made support, your group moves to the first delivery group.'),
   count: z.number().min(0).max(100_000).optional().describe('FTE, decimals allowed. Your own group counts you too. Required on create.'),
-  avgGross: kr.optional().describe('Average fixed gross salary per FTE in kr per year. Required on create.'),
+  avgGross: kr.optional().describe('Average fixed gross salary per FTE in kr per year. Required on create, but not for a commission group: there it is not used, and is kept for a change back to fixed pay.'),
   billablePct: pct.optional().describe('Billable share of AVAILABLE hours (after holidays, sick and internal time), %. Required on create of a delivery group.'),
   hourlyRate: kr.optional().describe('List price per hour in kr. Required on create of a delivery group.'),
   realizationPct: pct.optional().describe('Share of the list price the client really pays, %. Default 100 on create.'),
+  payType: z.enum(COMPANY_PAY_TYPES as unknown as [CompanyPayType, ...CompanyPayType[]]).optional()
+    .describe('"fixed" (default): avgGross. "commission" (provisjon), a delivery group only: the pay is commissionPct of what the group invoices, with no fixed base pay, and the whole holiday-pay rate on top. It does not change your own pay, which comes from the salary page.'),
+  commissionPct: pct.optional().describe('Commission, % of what the group invoices (hours x rate x realization, without VAT). Needed for payType "commission".'),
+  commissionCovers: z.enum(COMMISSION_COVERS as unknown as [CommissionCovers, ...CommissionCovers[]]).optional()
+    .describe('What commissionPct covers. "pay" (default): the salary only; holiday pay, pension and employer tax come on top. "all": all of them are inside the %.'),
 };
 
 /** Fields of a company cost line; shared with simulate view company. */
@@ -50,7 +55,7 @@ export const companyCostLineFields = {
 export const companyLeversSchema = z.strictObject({
   utilizationPp: z.number().optional().describe(`Delivery groups' billable share, percentage points (${LEVER_RANGES.utilizationPp.min} to ${LEVER_RANGES.utilizationPp.max}; clamped).`),
   ratePct: z.number().optional().describe(`All hourly rates, % (${LEVER_RANGES.ratePct.min} to ${LEVER_RANGES.ratePct.max}; clamped).`),
-  salaryPct: z.number().optional().describe(`The groups' salaries, % (${LEVER_RANGES.salaryPct.min} to ${LEVER_RANGES.salaryPct.max}; clamped). Your own salary comes from the salary page.`),
+  salaryPct: z.number().optional().describe(`The groups' fixed salaries, % (${LEVER_RANGES.salaryPct.min} to ${LEVER_RANGES.salaryPct.max}; clamped). Commission pay does not move with it; it follows the rate, billable share and realization. Your own salary comes from the salary page.`),
   realizationPp: z.number().optional().describe(`All realization, percentage points (${LEVER_RANGES.realizationPp.min} to ${LEVER_RANGES.realizationPp.max}; clamped).`),
 });
 
@@ -200,7 +205,7 @@ export const companyModelArea: Area = {
         view({
           name: 'model',
           line: 'the model behind the page\'s Avansert mode: role groups, cost lines, hours, bonus and levers (ids for edit_company_model_rows), and its results. '
-            + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; result has every line. '
+            + 'summary: your own cost, your share of the overhead, your real cost, break-even rate and utilization, overhead per billable hour, revenue, people cost, bonus, EBIT, margin, estimated tax; break-even utilization null = no solution. result has every line; result.groups avgGross is the pay used, for a commission group the worked-out pay with its cost line by line in costParts. '
             + 'vsBaseline: the change against the levers at 0. forYou: keep and keepPct (what the company keeps on you), fairGross (gross where keepPct = targetMarginPct) and ceilingGross (keep = 0), null with no solution; '
             + 'salarySharePct, companySalarySharePct (lønnsandel); raise (employer cost of +100 000 kr gross and the bonus-pool drop). Your gross is the salary page\'s (or its override), as in get_company_model view employer_cost. '
             + 'model.self: your own share and rate where they differ from your group. quick: the quick setup (answers, uncertain, dontKnow, edited = changed by hand after it), or null. mode: the mode the page shows. '
@@ -290,7 +295,7 @@ export const companyModelArea: Area = {
       kinds: [
         recordKind({
           name: 'company_group',
-          line: 'a role group (ids in get_company_model model.groups). On create: name, kind, count, avgGross; a delivery group also billablePct and hourlyRate.',
+          line: 'a role group (ids in get_company_model model.groups). On create: name, kind, count, avgGross; a delivery group also billablePct and hourlyRate. A delivery group on commission: payType "commission" and commissionPct in place of avgGross.',
           create: companyGroupFields,
           update: { id: z.string().min(1).describe('For update only: the group\'s id (from get_company_model model.groups).'), ...companyGroupFields },
           newId: () => crypto.randomUUID(),

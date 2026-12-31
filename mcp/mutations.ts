@@ -128,11 +128,14 @@ import {
   quickReplacesHandEdits,
   ensureDeliverySelf,
   applyLevers,
+  onCommission,
   DEFAULT_RESALE_MARKUP_PCT,
   type CompanyModel,
   type CompanyContext,
   type CompanyGroup,
   type CompanyGroupKind,
+  type CompanyPayType,
+  type CommissionCovers,
   type CompanyCostLine,
   type CostLinePer,
   type CompanyLevers,
@@ -2982,6 +2985,8 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
 // ── Company model (employer-cost page, Avansert) ────────────────────────────
 
 export const COMPANY_GROUP_KINDS: readonly CompanyGroupKind[] = ['delivery', 'support'];
+export const COMPANY_PAY_TYPES: readonly CompanyPayType[] = ['fixed', 'commission'];
+export const COMMISSION_COVERS: readonly CommissionCovers[] = ['pay', 'all'];
 export const COST_LINE_PERS: readonly CostLinePer[] = ['company', 'head', 'pctOfSalary'];
 export type CompanyGroupFields = Partial<Omit<CompanyGroup, 'id'>>;
 export type CompanyCostLineFields = Partial<Omit<CompanyCostLine, 'id'>>;
@@ -3004,7 +3009,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
     for (const x of b) {
       const y = a.find((r) => r.id === x.id);
       if (!y) out.push(diff(`companyModel.${path}[${x.id}]`, x, null));
-      else for (const k of Object.keys(y) as (keyof T)[]) field(`${path}[${x.id}].${String(k)}`, x[k], y[k]);
+      else for (const k of Object.keys(y) as (keyof T)[]) field(`${path}[${x.id}].${String(k)}`, x[k] ?? null, y[k]);
     }
     for (const y of a) if (!b.some((x) => x.id === y.id)) out.push(diff(`companyModel.${path}[${y.id}]`, null, y));
   };
@@ -3065,10 +3070,18 @@ function checkCostLine(line: { per: CostLinePer; amount: number }) {
   }
 }
 
+/** Commission needs a delivery group and a %; a group that goes to fixed pay needs a salary, or its people would be free. */
+function checkGroupPay(g: CompanyGroup, fields: CompanyGroupFields, wasCommission: boolean) {
+  if (fields.payType === 'commission' && g.kind !== 'delivery') throw new Error('only a delivery group can be on commission: a support group has fixed pay');
+  if (onCommission(g) && g.commissionPct === undefined) throw new Error('commissionPct is required for payType "commission"');
+  if (wasCommission && !onCommission(g) && fields.avgGross === undefined && g.avgGross <= 0) throw new Error('avgGross is required when the group goes from commission to fixed pay');
+}
+
 /**
  * Create (create=true, caller supplies a fresh id) or update a role group. On
  * create, name/kind/count/avgGross are required, and billablePct/hourlyRate too
- * for a delivery group (a support group defaults to 0 for both).
+ * for a delivery group (a support group defaults to 0 for both). A delivery
+ * group on commission needs commissionPct in place of avgGross.
  */
 export function upsertCompanyGroup(
   blob: ExportPayload,
@@ -3083,22 +3096,26 @@ export function upsertCompanyGroup(
         && !((fields.billablePct ?? prev.billablePct) > 0 && (fields.hourlyRate ?? prev.hourlyRate) > 0)) {
         throw new Error('billablePct and hourlyRate are required for a delivery group');
       }
-      return { ...m, groups: patchById(m.groups, id, fields, 'companyModel.groups', 'company group').list };
+      const { list } = patchById(m.groups, id, fields, 'companyModel.groups', 'company group');
+      checkGroupPay(list.find((g) => g.id === id)!, fields, !!prev && onCommission(prev));
+      return { ...m, groups: list };
     }
     if (m.groups.some((g) => g.id === id)) throw new Error(`a company group with id "${id}" already exists`);
-    const { name, kind, count, avgGross, billablePct, hourlyRate, realizationPct } = fields;
-    if (!name || !kind || count === undefined || avgGross === undefined) {
+    const { name, kind, count, avgGross, billablePct, hourlyRate, realizationPct, payType, commissionPct, commissionCovers } = fields;
+    if (!name || !kind || count === undefined || (avgGross === undefined && payType !== 'commission')) {
       throw new Error('name, kind, count and avgGross are required to create a company group');
     }
     if (kind === 'delivery' && (billablePct === undefined || hourlyRate === undefined)) {
       throw new Error('billablePct and hourlyRate are required for a delivery group');
     }
     const group: CompanyGroup = {
-      id, name, kind, count, avgGross,
+      id, name, kind, count, avgGross: avgGross ?? 0,
       billablePct: billablePct ?? 0,
       hourlyRate: hourlyRate ?? 0,
       realizationPct: realizationPct ?? 100,
+      ...definedOnly<CompanyGroup>({ payType, commissionPct, commissionCovers }),
     };
+    checkGroupPay(group, fields, false);
     return { ...m, groups: [...m.groups, group] };
   });
 }

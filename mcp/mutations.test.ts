@@ -670,6 +670,27 @@ const cases: {
     },
   },
   {
+    name: 'edit_company_model_rows company_group (create on commission needs no avgGross)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg-new', create: true, name: 'Freelancers', kind: 'delivery', count: 2, billablePct: 80, hourlyRate: 1400, payType: 'commission', commissionPct: 50, commissionCovers: 'all' }),
+    assertChange: (b) => expect(b.companyModel?.groups.at(-1)).toEqual({
+      id: 'cg-new', name: 'Freelancers', kind: 'delivery', count: 2, avgGross: 0, billablePct: 80, hourlyRate: 1400, realizationPct: 100,
+      payType: 'commission', commissionPct: 50, commissionCovers: 'all',
+    }),
+  },
+  {
+    name: 'edit_company_model_rows company_group (to commission; the fixed pay is kept)',
+    touched: ['companyModel'],
+    mutate: (b) => upsertCompanyGroup(b, { id: 'cg2', create: false, payType: 'commission', commissionPct: 47 }),
+    assertChange: (b, changes) => {
+      expect(b.companyModel?.groups.find((g) => g.id === 'cg2')).toMatchObject({ avgGross: 950000, payType: 'commission', commissionPct: 47 });
+      expect(changes).toEqual([
+        { field: 'companyModel.groups[cg2].payType', before: null, after: 'commission' },
+        { field: 'companyModel.groups[cg2].commissionPct', before: null, after: 47 },
+      ]);
+    },
+  },
+  {
     name: 'edit_company_model_rows company_group (your group made support moves your group)',
     touched: ['companyModel'],
     mutate: (b) => upsertCompanyGroup(b, { id: 'cg1', create: false, kind: 'support' }),
@@ -1426,6 +1447,13 @@ describe('write builders reject bad references loudly (no silent no-op)', () => 
     ['edit_company_model_rows company_group (create with a taken id)', () => upsertCompanyGroup(fresh(), { id: 'cg1', create: true, name: 'A', kind: 'support', count: 1, avgGross: 1 }), /already exists/],
     ['edit_company_model_rows company_group (create without avgGross)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'support', count: 1 }), /required/],
     ['edit_company_model_rows company_group (delivery without rate)', () => upsertCompanyGroup(fresh(), { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, avgGross: 1, billablePct: 80 }), /billablePct and hourlyRate/],
+    ['edit_company_model_rows company_group (support on commission)', () => upsertCompanyGroup(fresh(), { id: 'cg3', create: false, payType: 'commission', commissionPct: 47 }), /only a delivery group/],
+    ['edit_company_model_rows company_group (commission without a %)', () => upsertCompanyGroup(fresh(), { id: 'cg2', create: false, payType: 'commission' }), /commissionPct is required/],
+    ['edit_company_model_rows company_group (from commission to fixed pay with no salary)', () => {
+      const b = fresh();
+      upsertCompanyGroup(b, { id: 'x', create: true, name: 'A', kind: 'delivery', count: 1, billablePct: 80, hourlyRate: 1000, payType: 'commission', commissionPct: 50 });
+      return upsertCompanyGroup(b, { id: 'x', create: false, payType: 'fixed' });
+    }, /avgGross is required/],
     ['delete_record company_group', () => deleteCompanyGroup(fresh(), { id: 'nope' }), /no company group/],
     ['edit_company_model_rows company_cost_line (unknown id)', () => upsertCompanyCostLine(fresh(), { id: 'nope', create: false, amount: 1 }), /no company cost line/],
     ['edit_company_model_rows company_cost_line (create without amount)', () => upsertCompanyCostLine(fresh(), { id: 'x', create: true, label: 'A' }), /required/],

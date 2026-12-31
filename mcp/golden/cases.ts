@@ -288,6 +288,10 @@ export const CASES: GoldenCase[] = [
   c('get_employer_cost', 'get_employer_cost'),
   c('get_company_model', 'get_company_model'),
   c('get_company_model-after-quick', 'get_company_model', {}, quickSetup),
+  c('get_company_model-commission', 'get_company_model', {}, {
+    note: 'the consultants on 47 % commission',
+    calls: [{ tool: 'upsert_company_group', args: { id: 'cg1', payType: 'commission', commissionPct: 47 } }],
+  }),
   c('simulate_company-levers', 'simulate_company', { levers: { utilizationPp: 5, ratePct: 2 } }),
   c('simulate_company-patches', 'simulate_company', {
     groups: [
@@ -298,6 +302,7 @@ export const CASES: GoldenCase[] = [
     costs: [{ id: 'cc2', amount: 30000 }, { label: 'Travel', amount: 200000, per: 'company' }],
     resale: { cost: 1000000, markupPct: 10 },
   }),
+  c('simulate_company-commission', 'simulate_company', { groups: [{ id: 'cg1', payType: 'commission', commissionPct: 47 }, { id: 'cg2', payType: 'commission', commissionPct: 60, commissionCovers: 'all' }] }),
   c('simulate_company-unknown-group', 'simulate_company', { groups: [{ id: 'nope', count: 1 }] }),
 
   // Assets, transactions, history, settings, raw
@@ -645,6 +650,9 @@ export const CASES: GoldenCase[] = [
   // Company model writes
   c('upsert_company_group-create', 'upsert_company_group', { name: 'Juniors', kind: 'delivery', count: 5, avgGross: 600000, billablePct: 80, hourlyRate: 1000, realizationPct: 95 }),
   c('upsert_company_group-update', 'upsert_company_group', { id: 'cg2', count: 4 }),
+  c('upsert_company_group-commission-create', 'upsert_company_group', { name: 'Freelancers', kind: 'delivery', count: 2, billablePct: 80, hourlyRate: 1400, payType: 'commission', commissionPct: 50, commissionCovers: 'all' }),
+  c('upsert_company_group-commission-update', 'upsert_company_group', { id: 'cg2', payType: 'commission', commissionPct: 47 }),
+  c('upsert_company_group-commission-support', 'upsert_company_group', { id: 'cg3', payType: 'commission', commissionPct: 47 }),
   c('upsert_company_group-unknown', 'upsert_company_group', { id: 'nope', count: 1 }),
   c('delete_company_group', 'delete_company_group', { id: 'cg3' }),
   c('delete_company_group-self', 'delete_company_group', { id: 'cg1' }),
