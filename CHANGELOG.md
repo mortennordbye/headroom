@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.68.0](https://github.com/mortennordbye/headroom/compare/v3.67.0...v3.68.0) (2026-12-31)
+
+
+### Features
+
+* mark history months without debt, and fill them in ([#716](https://github.com/mortennordbye/headroom/issues/716)) ([4ad361c](https://github.com/mortennordbye/headroom/commit/4ad361cece9b5148ed6ad9bdeac9d718921d2456))
+
+
+### Bug Fixes
+
+* give the focus back when a dialog closes, and ask about the saving when one is deleted ([#715](https://github.com/mortennordbye/headroom/issues/715)) ([884abc1](https://github.com/mortennordbye/headroom/commit/884abc127e070d381c67503a512eb366d752ebf3))
+
 ## [3.67.0](https://github.com/mortennordbye/headroom/compare/v3.66.0...v3.67.0) (2026-12-31)
 
 
