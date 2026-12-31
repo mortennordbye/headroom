@@ -15,9 +15,9 @@ interface SparklineProps {
 
 const toneColor: Record<Exclude<Tone, 'auto'>, string> = {
   positive: 'var(--positive)',
-  negative: 'var(--negative)',
+  negative: 'var(--rust)',
   accent: 'var(--accent)',
-  violet: 'var(--violet)',
+  violet: 'var(--teal)',
   warning: 'var(--warning)',
 };
 

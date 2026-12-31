@@ -265,7 +265,7 @@ const PensionPage: React.FC = () => {
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <TrendingUp size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.pensionWealthOverTime}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.pensionWealthOverTime}</SectionLabel>
         </div>
         {projection.length < 2 ? (
           <div className="h-[300px] grid place-items-center text-[13px]" style={{ color: 'var(--text-3)' }}>
@@ -311,7 +311,7 @@ const PensionPage: React.FC = () => {
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <Landmark size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.incomeAtRetirement}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.incomeAtRetirement}</SectionLabel>
         </div>
         {hasBirthYear ? (
           <>
@@ -369,7 +369,7 @@ const PensionPage: React.FC = () => {
           <div className="flex items-center justify-between gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-2">
               <Briefcase size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-              <SectionLabel>OTP — {t.pensionPage.employerPension}</SectionLabel>
+              <SectionLabel as="h2">OTP — {t.pensionPage.employerPension}</SectionLabel>
             </div>
             <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restorePensionAssumptionDefaults} />
           </div>
@@ -467,7 +467,7 @@ const PensionPage: React.FC = () => {
         <Card padding="lg">
           <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <Calculator size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-            <SectionLabel>IPS — {t.pensionPage.individualPensionSavings}</SectionLabel>
+            <SectionLabel as="h2">IPS — {t.pensionPage.individualPensionSavings}</SectionLabel>
           </div>
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
             <NumberRow label={t.ipsBalance} value={pension.ipsBalance} onCommit={(v) => updatePension('ipsBalance', v)} suffix="kr" />
@@ -505,7 +505,7 @@ const PensionPage: React.FC = () => {
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <Landmark size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.folketrygdTitle} — {t.pensionPage.stateProvided}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.folketrygdTitle} — {t.pensionPage.stateProvided}</SectionLabel>
         </div>
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
           <div>
@@ -572,7 +572,7 @@ const PensionPage: React.FC = () => {
       <Card padding="lg">
         <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <Lock size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-          <SectionLabel>{t.pensionPage.target}</SectionLabel>
+          <SectionLabel as="h2">{t.pensionPage.target}</SectionLabel>
         </div>
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
           {profile.birthDate ? (

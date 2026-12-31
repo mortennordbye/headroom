@@ -44,7 +44,7 @@ function StatePill({ state, hm, liveLabel }: {
     live: { label: liveLabel, bg: 'var(--violet-bg)', color: 'var(--violet)' },
     auto: { label: hm.recorded, bg: 'var(--accent-bg)', color: 'var(--accent)' },
     manual: { label: hm.entered, bg: 'var(--positive-bg)', color: 'var(--positive)' },
-    missing: { label: hm.missing, bg: 'var(--surface-5)', color: 'var(--text-3)' },
+    missing: { label: hm.missing, bg: 'var(--surface-5)', color: 'var(--text-2)' },
   }[state];
   return (
     <span

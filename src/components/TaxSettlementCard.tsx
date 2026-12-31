@@ -57,7 +57,7 @@ export default function TaxSettlementCard({ year }: { year: number }) {
     const x = Number(props.x), w = Number(props.width), y = Number(props.y);
     const cx = series === 'assessedTax' ? x + w + BAR_GAP / 2 : x - BAR_GAP / 2;
     const r = Math.round(d.result);
-    const fill = r > 0 ? CHART.forestLight : r < 0 ? CHART.rust : CHART.textSoft;
+    const fill = r > 0 ? CHART.forestLight : r < 0 ? CHART.rustLight : CHART.textSoft;
     return (
       <text x={cx} y={y - 6} textAnchor="middle" fontSize={11} fontWeight={600} fill={fill} opacity={opacity(d.year)}>
         {formatSignedThousands(d.result, locale)}
@@ -74,7 +74,7 @@ export default function TaxSettlementCard({ year }: { year: number }) {
     <Card padding="lg">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-4 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
         <div className="min-w-0">
-          <SectionLabel icon={<Landmark />}>{ty.settlementTitle}</SectionLabel>
+          <SectionLabel as="h2" icon={<Landmark />}>{ty.settlementTitle}</SectionLabel>
           <p className="mt-1 text-[13px]" style={{ color: 'var(--text-2)' }}>{ty.settlementSub}</p>
         </div>
         {avg && pillText && <DeltaChip tone={avg.average >= 0 ? 'positive' : 'warning'}>{pillText}</DeltaChip>}

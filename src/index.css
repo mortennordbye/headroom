@@ -95,7 +95,7 @@
   --chart-3: var(--slate);
   --chart-4: var(--rust);
   --chart-5: var(--forest-light);
-  --chart-6: var(--text-dim);
+  --chart-6: #767C6B;
 
   /* No radius > 8px in the old-money theme. */
   --radius-sm: 4px;
@@ -224,6 +224,11 @@ textarea,
 }
 .row-action {
   transition: opacity 0.15s, color 0.15s;
+}
+
+/* Recharts gives a legend's text the series colour, which is a fill colour. */
+.recharts-legend-item-text {
+  color: var(--text-2) !important;
 }
 
 ::selection {

@@ -300,7 +300,7 @@ const ForecastPage: React.FC = () => {
         <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <Activity size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.forecastPage.assumptions}</SectionLabel>
+            <SectionLabel as="h2">{t.forecastPage.assumptions}</SectionLabel>
           </div>
           <button
             onClick={toggleCompare}
@@ -316,7 +316,7 @@ const ForecastPage: React.FC = () => {
         </div>
 
         {compareOn && <SectionLabel style={{ color: 'var(--accent)' }}>{t.forecast.scenarioA}</SectionLabel>}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div role="group" aria-label={compareOn ? t.forecast.scenarioA : t.forecastPage.assumptions} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           <SliderInput label={t.forecast.raiseAssumption} value={effA.raisePct} onChange={(v) => setA({ raisePct: v })} min={0} max={15} step={0.5} suffix="%" />
           <SliderInput label={t.forecast.savingsRateAssumption} value={effA.savingsPct} onChange={(v) => setA({ savingsPct: v })} min={0} max={70} step={5} suffix="%" />
           <SliderInput label={t.forecast.returnAssumption} value={effA.returnPct} onChange={(v) => setA({ returnPct: v })} min={-2} max={12} step={0.5} suffix="%" />
@@ -328,7 +328,7 @@ const ForecastPage: React.FC = () => {
           <>
             <div className="pt-1 border-t border-[var(--border)]" />
             <SectionLabel style={{ color: 'var(--brass)' }}>{t.forecast.scenarioB}</SectionLabel>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div role="group" aria-label={t.forecast.scenarioB} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
               <SliderInput label={t.forecast.raiseAssumption} value={effB.raisePct} onChange={(v) => setB({ raisePct: v })} min={0} max={15} step={0.5} suffix="%" accent="var(--brass)" />
               <SliderInput label={t.forecast.savingsRateAssumption} value={effB.savingsPct} onChange={(v) => setB({ savingsPct: v })} min={0} max={70} step={5} suffix="%" accent="var(--brass)" />
               <SliderInput label={t.forecast.returnAssumption} value={effB.returnPct} onChange={(v) => setB({ returnPct: v })} min={-2} max={12} step={0.5} suffix="%" accent="var(--brass)" />
@@ -401,7 +401,7 @@ const ForecastPage: React.FC = () => {
         <Card padding="none" className="p-5 md:p-7 space-y-4">
           <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
             <Flame size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.forecast.fireTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.forecast.fireTitle}</SectionLabel>
           </div>
           <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.fireDesc}</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
@@ -444,7 +444,7 @@ const ForecastPage: React.FC = () => {
         <Card padding="none" className="p-5 md:p-7 space-y-4">
           <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
             <Scale size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.forecast.prepayTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.forecast.prepayTitle}</SectionLabel>
           </div>
           <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.prepayDesc.replace('{rate}', String(Math.round(prepay.interestDeductionRatePct * 10) / 10))}</p>
           <div className="max-w-xs">
@@ -482,7 +482,7 @@ const ForecastPage: React.FC = () => {
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
           <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.forecast.forecastChart}</SectionLabel>
+          <SectionLabel as="h2">{t.forecast.forecastChart}</SectionLabel>
         </div>
         <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.forecastChartDesc}</p>
         <div className="h-[320px] w-full">
@@ -494,8 +494,8 @@ const ForecastPage: React.FC = () => {
                   <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.12} />
                 </linearGradient>
                 <linearGradient id="forecastRealGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--violet)" stopOpacity={0.1} />
-                  <stop offset="100%" stopColor="var(--violet)" stopOpacity={0.1} />
+                  <stop offset="0%" stopColor="var(--teal)" stopOpacity={0.1} />
+                  <stop offset="100%" stopColor="var(--teal)" stopOpacity={0.1} />
                 </linearGradient>
               </defs>
               <CartesianGrid {...GRID_PROPS} />
@@ -509,7 +509,7 @@ const ForecastPage: React.FC = () => {
               {/* Uncertainty band (bear↔bull), drawn first so the lines sit on top. */}
               <Area type="monotone" dataKey="band" name={t.forecastPage.band} stroke="none" fill="var(--accent)" fillOpacity={0.09} isAnimationActive={false} activeDot={false} legendType="none" />
               <Area isAnimationActive={!reduced} type="monotone" dataKey="netWorth" name={compareOn ? t.forecast.scenarioA : t.forecastPage.nominal} stroke="var(--accent)" strokeWidth={2.5} fill="url(#forecastGradient)" />
-              <Area isAnimationActive={!reduced} type="monotone" dataKey="netWorthReal" name={t.forecastPage.todaysKroner} stroke="var(--violet)" strokeWidth={2} strokeDasharray="5 3" fill="url(#forecastRealGradient)" />
+              <Area isAnimationActive={!reduced} type="monotone" dataKey="netWorthReal" name={t.forecastPage.todaysKroner} stroke="var(--teal)" strokeWidth={2} strokeDasharray="5 3" fill="url(#forecastRealGradient)" />
               {compareOn && (
                 <Area isAnimationActive={!reduced} type="monotone" dataKey="netWorthB" name={t.forecast.scenarioB} stroke="var(--brass)" strokeWidth={2} strokeDasharray="6 3" fill="none" connectNulls />
               )}
@@ -519,7 +519,7 @@ const ForecastPage: React.FC = () => {
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)' }} />{compareOn ? t.forecast.scenarioA : t.forecastPage.nominal}</div>
           {compareOn && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--brass)' }} />{t.forecast.scenarioB}</div>}
-          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--violet)' }} />{t.forecastPage.todaysKroner}</div>
+          <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--teal)' }} />{t.forecastPage.todaysKroner}</div>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)', opacity: 0.25 }} />{t.forecastPage.band}</div>
         </div>
         <SpouseAssumedNote className="text-[11px]" />
@@ -532,7 +532,7 @@ const ForecastPage: React.FC = () => {
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
           <Wallet size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.forecast.salaryChart}</SectionLabel>
+          <SectionLabel as="h2">{t.forecast.salaryChart}</SectionLabel>
         </div>
         <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.salaryChartDesc}</p>
         <div className="h-[300px] w-full">
@@ -545,7 +545,7 @@ const ForecastPage: React.FC = () => {
               <Line isAnimationActive={!reduced} type="monotone" dataKey="gross" name={t.forecast.grossSalary} stroke="var(--accent)" strokeWidth={2.5} dot={false} />
               <Line isAnimationActive={!reduced} type="monotone" dataKey="net" name={t.forecast.netTakeHome} stroke="var(--chart-2)" strokeWidth={2.5} dot={false} />
               {startingMortgage > 0 && (
-                <Line isAnimationActive={!reduced} type="monotone" dataKey="mortgage" name={t.forecast.mortgageRemaining} stroke="var(--negative)" strokeWidth={2} strokeDasharray="4 3" dot={false} />
+                <Line isAnimationActive={!reduced} type="monotone" dataKey="mortgage" name={t.forecast.mortgageRemaining} stroke="var(--rust)" strokeWidth={2} strokeDasharray="4 3" dot={false} />
               )}
             </LineChart>
           </ResponsiveContainer>
@@ -553,7 +553,7 @@ const ForecastPage: React.FC = () => {
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]" style={{ color: 'var(--text-2)' }}>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)' }} />{t.forecast.grossSalary}</div>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--chart-2)' }} />{t.forecast.netTakeHome}</div>
-          {startingMortgage > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--negative)' }} />{t.forecast.mortgageRemaining}</div>}
+          {startingMortgage > 0 && <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--rust)' }} />{t.forecast.mortgageRemaining}</div>}
         </div>
       </Card>
     </div>
@@ -583,6 +583,7 @@ const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, 
     </div>
     <input
       type="range"
+      aria-label={label}
       min={min}
       max={max}
       step={step}

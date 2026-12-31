@@ -63,7 +63,7 @@ export default function BufferBuilderDialog({ recommendedMonthly, recommendedTar
         </div>
       }
     >
-      <div className="flex items-center gap-2.5 mt-1 mb-3 text-[var(--forest)]">
+      <div className="flex items-center gap-2.5 mt-1 mb-3 text-[var(--forest-light)]">
         <PiggyBank size={18} />
         <p className="text-[12.5px] leading-snug text-[var(--text-2)]">{t.bufferBuilder.intro}</p>
       </div>

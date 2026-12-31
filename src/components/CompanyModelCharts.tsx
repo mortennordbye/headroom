@@ -191,7 +191,7 @@ export function UtilizationCurveChart({
           {limits.map(({ x, text, position }) => (
             <ReferenceLine
               key={position} x={x} stroke={CHART.rust} strokeDasharray="3 3"
-              label={{ value: text.replace('{pct}', String(Math.round(x))), position, fill: CHART.rust, fontSize: 11 }}
+              label={{ value: text.replace('{pct}', String(Math.round(x))), position, fill: CHART.rustLight, fontSize: 11 }}
             />
           ))}
           {inRange(baseUtil) && <ReferenceDot x={baseUtil} y={baseEbit} r={4} fill={CHART.bgCard} stroke={CHART.textSoft} strokeWidth={1.5} />}

@@ -133,7 +133,7 @@ export default function ForeignPensionCard({ rows, readOnly }: { rows: ForeignPe
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-2">
               <Globe size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-              <SectionLabel>{f.title}</SectionLabel>
+              <SectionLabel as="h2">{f.title}</SectionLabel>
             </div>
             {add}
           </div>

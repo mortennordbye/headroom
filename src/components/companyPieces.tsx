@@ -65,7 +65,7 @@ export function Badge({ children, tone }: { children: ReactNode; tone?: 'brass' 
       className="text-[10px] font-medium px-1.5 py-0.5 rounded"
       style={tone === 'brass'
         ? { background: 'var(--warning-bg)', color: 'var(--brass)' }
-        : { background: 'var(--surface-5)', color: 'var(--text-3)' }}
+        : { background: 'var(--surface-5)', color: 'var(--text-2)' }}
     >
       {children}
     </span>

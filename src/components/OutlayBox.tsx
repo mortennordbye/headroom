@@ -136,7 +136,7 @@ export function OutlayBox({ setUndo }: { setUndo: (undo: Undo | null) => void })
   return (
     <Card padding="sm" className="flex flex-col" style={{ background: 'var(--bg-3)' }}>
       <div className="flex items-baseline gap-3">
-        <SectionLabel>{t.budgetPage.outlayBoxTitle}</SectionLabel>
+        <SectionLabel as="h2">{t.budgetPage.outlayBoxTitle}</SectionLabel>
         <span className="ml-auto font-mono tabular-nums text-[20px] font-medium shrink-0" style={{ color: 'var(--brass)' }}>
           {formatCurrency(outlayTotal(open))}
         </span>

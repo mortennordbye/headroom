@@ -425,7 +425,7 @@ const BoligPage: React.FC = () => {
       className="text-[9px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wide"
       style={{
         background: auto ? 'var(--accent-bg)' : 'var(--surface-5)',
-        color: auto ? 'var(--accent)' : 'var(--text-3)',
+        color: auto ? 'var(--accent)' : 'var(--text-2)',
       }}
     >
       {auto ? t.loanPage.autoBadge : t.loanPage.manualBadge}
@@ -533,7 +533,7 @@ const BoligPage: React.FC = () => {
       <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2 min-w-0">
           <Users size={14} strokeWidth={2} className="text-[var(--text-2)] shrink-0" />
-          <SectionLabel>{om.cardTitle}</SectionLabel>
+          <SectionLabel as="h2">{om.cardTitle}</SectionLabel>
         </div>
         <span className="text-[11px] text-[var(--text-3)] text-right">{om.sharesLegend}</span>
       </div>
@@ -750,7 +750,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Calculator size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{lp.borrowingPower}</SectionLabel>
+                <SectionLabel as="h2">{lp.borrowingPower}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={lp.annualSalary} notes={lp.annualSalaryNote}
@@ -789,7 +789,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{lp.loanCost}</SectionLabel>
+                <SectionLabel as="h2">{lp.loanCost}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={lp.loanAmount} notes={lp.loanAmountNote}
@@ -831,7 +831,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <ShieldCheck size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{lp.taxReliefTitle}</SectionLabel>
+                <SectionLabel as="h2">{lp.taxReliefTitle}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={lp.yearOneInterest} notes={lp.yearOneInterestNote}
@@ -848,7 +848,7 @@ const BoligPage: React.FC = () => {
               <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
                 <div className="flex items-center gap-2">
                   <Building2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                  <SectionLabel>{lp.financingProof}</SectionLabel>
+                  <SectionLabel as="h2">{lp.financingProof}</SectionLabel>
                 </div>
                 <button
                   onClick={() => editText(lp.validUntil, 'gyldigTil', loan.gyldigTil)}
@@ -946,7 +946,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Calculator size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{lp.currentLoanTitle}</SectionLabel>
+                <SectionLabel as="h2">{lp.currentLoanTitle}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={lp.accountLabel}
@@ -1034,7 +1034,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div id="tax-relief" className="scroll-mt-28 flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <ShieldCheck size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{lp.taxReliefTitle}</SectionLabel>
+                <SectionLabel as="h2">{lp.taxReliefTitle}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={lp.monthlyInterestLabel}
@@ -1069,7 +1069,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <TrendingDown size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{lp.compareRateTitle}</SectionLabel>
+                <SectionLabel as="h2">{lp.compareRateTitle}</SectionLabel>
               </div>
               <p className="text-[13px] text-[var(--text-2)]">
                 {lp.compareRateBody}
@@ -1136,7 +1136,7 @@ const BoligPage: React.FC = () => {
           {/* Loan-to-value over time */}
           <Card padding="none" className="p-5 md:p-7">
             <div className="pb-4 mb-2 border-b border-[var(--border)]">
-              <SectionLabel>{t.charts.ltvTitle}</SectionLabel>
+              <SectionLabel as="h2">{t.charts.ltvTitle}</SectionLabel>
               <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.ltvSub}</p>
             </div>
             <div className="h-[240px] w-full">
@@ -1158,7 +1158,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Building2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.saleCard}</SectionLabel>
+                <SectionLabel as="h2">{t.saleCard}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={t.currentHouseValue}
@@ -1219,7 +1219,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Clock size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.bridgeCard}</SectionLabel>
+                <SectionLabel as="h2">{t.bridgeCard}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={t.bridgeMonths}
@@ -1240,7 +1240,7 @@ const BoligPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Calculator size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.newHouseCard}</SectionLabel>
+                <SectionLabel as="h2">{t.newHouseCard}</SectionLabel>
               </div>
               <div className="space-y-1">
                 <LoanRow label={lp.purchasePrice}
@@ -1290,7 +1290,7 @@ const BoligPage: React.FC = () => {
           <Card padding="none" className="p-5 md:p-7">
             <div className="flex items-center gap-2 pb-4 mb-5 border-b border-[var(--border)]">
               <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.summaryCard}</SectionLabel>
+              <SectionLabel as="h2">{t.summaryCard}</SectionLabel>
             </div>
 
             {/* Flow diagram */}
@@ -1380,7 +1380,7 @@ function AmortizationAccordion({ show, onToggle, schedule, chartData, t, formatC
       >
         <div className="flex items-center gap-2">
           <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.amortizationSchedule}</SectionLabel>
+          <SectionLabel as="h2">{t.amortizationSchedule}</SectionLabel>
         </div>
         {show
           ? <ChevronUp size={16} className="text-[var(--text-2)]" />

@@ -143,7 +143,7 @@ const Layout: React.FC = () => {
   const statusColor = isCurrentMonth
     ? 'var(--positive)'
     : isPast
-      ? 'var(--text-3)'
+      ? 'var(--text-2)'
       : 'var(--violet)';
   const statusBg = isCurrentMonth
     ? 'var(--positive-bg)'

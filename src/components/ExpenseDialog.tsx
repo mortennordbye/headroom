@@ -138,7 +138,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
           ? 'border-[var(--forest)] bg-[var(--positive-bg)]'
           : 'border-[var(--border)] bg-[var(--bg-raised)] hover:border-[var(--border-strong)]'}`}
       >
-        <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--forest)]' : 'text-[var(--text-2)]'}`}
+        <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--forest-light)]' : 'text-[var(--text-2)]'}`}
           style={{ background: on ? 'color-mix(in srgb, var(--forest) 22%, transparent)' : 'var(--surface-4)' }}>
           <Icon size={16} />
         </span>
@@ -366,7 +366,7 @@ function Explainer({ text }: { text: string }) {
   return (
     <div className="flex gap-2.5 mt-2.5 px-3 py-2.5 rounded-[10px] text-[12px] leading-relaxed"
       style={{ background: 'color-mix(in srgb, var(--forest) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--forest) 22%, transparent)', color: 'color-mix(in srgb, var(--forest) 60%, white)' }}>
-      <Info size={15} className="shrink-0 mt-0.5 text-[var(--forest)]" />
+      <Info size={15} className="shrink-0 mt-0.5 text-[var(--forest-light)]" />
       <span>{text}</span>
     </div>
   );

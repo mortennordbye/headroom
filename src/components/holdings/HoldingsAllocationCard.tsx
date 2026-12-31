@@ -57,7 +57,7 @@ export default function HoldingsAllocationCard() {
       <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)] flex-wrap">
         <div className="flex items-center gap-2">
           <PieChart size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{a.title}</SectionLabel>
+          <SectionLabel as="h2">{a.title}</SectionLabel>
         </div>
         <SegmentedControl
           items={[{ value: 'type', label: a.byType }, { value: 'account', label: a.byAccount }, { value: 'position', label: a.byPosition }]}

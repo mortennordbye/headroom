@@ -112,7 +112,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--border)] flex-wrap">
         <div className="flex items-center gap-2">
           <Briefcase size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{c.title}</SectionLabel>
+          <SectionLabel as="h2">{c.title}</SectionLabel>
         </div>
         <div className="flex items-center gap-3">
           {holdings.importedAt && (

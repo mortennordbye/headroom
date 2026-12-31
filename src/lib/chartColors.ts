@@ -6,10 +6,12 @@ export const CHART = {
   forestLight: '#7FCBA0',  // --forest-light / --positive
   teal: '#3F7373',         // --teal
   slate: '#5B7280',        // --slate
-  rust: '#B5533A',         // --rust
+  rust: '#B5533A',         // --rust (fills and lines)
+  rustLight: '#D4745A',    // --rust-light / --negative (text)
   brass: '#C9A24A',        // --brass / --warning
   text1: '#ECE7D8',        // --text / --text-1
-  textDim: '#868C7B',      // --text-dim / --text-3
+  textDim: '#868C7B',      // --text-dim / --text-3 (text and thin lines)
+  other: '#767C6B',        // --chart-6 (the "Annet" fill)
   textSoft: '#9A9C8C',     // --text-soft / --text-2
   bgCard: '#141712',       // --bg-2 / --bg-card
   bg3: '#191D16',          // --bg-3
@@ -18,6 +20,10 @@ export const CHART = {
   track: 'rgba(236,231,216,0.05)',
   surface2: 'rgba(255,255,255,0.03)', // --surface-2 (tooltip cursor fill; SVG can't resolve var())
 } as const;
+
+// Text on a solid bar segment: white on the dark hues, the page colour on the light ones.
+const DARK_FILLS = new Set(['var(--teal)', 'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)']);
+export const textOnFill = (fill: string) => (DARK_FILLS.has(fill) ? 'var(--on-fill)' : 'var(--bg)');
 
 // Categorical series colour order (matches the 4 category hues + accents).
 export const SERIES = [CHART.teal, CHART.forest, CHART.slate, CHART.forestLight, CHART.brass, CHART.rust];

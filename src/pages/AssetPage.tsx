@@ -518,7 +518,7 @@ const AssetPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
               <div className="flex items-center gap-2">
                 <BarChart2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.marketPositions}</SectionLabel>
+                <SectionLabel as="h2">{t.marketPositions}</SectionLabel>
               </div>
               <div className="flex items-center gap-1 flex-wrap justify-end">
                 {hist.isLive && (
@@ -611,7 +611,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="real-estate" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <Home size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.realEstate}</SectionLabel>
+              <SectionLabel as="h2">{t.realEstate}</SectionLabel>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -641,7 +641,7 @@ const AssetPage: React.FC = () => {
             <Card padding="none" className="p-5 md:p-7 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
                 <Building2 size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-                <SectionLabel>{t.bucketCompanies}</SectionLabel>
+                <SectionLabel as="h2">{t.bucketCompanies}</SectionLabel>
               </div>
               <div className="flex justify-between py-1 text-[14px] font-semibold text-[var(--text-1)]">
                 <span>{t.assetPage.companiesShare}</span>
@@ -659,7 +659,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="pension" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <Briefcase size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.pensionWealth}</SectionLabel>
+              <SectionLabel as="h2">{t.pensionWealth}</SectionLabel>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -720,7 +720,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="cash-reserves" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <PiggyBank size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.cashReserves}</SectionLabel>
+              <SectionLabel as="h2">{t.cashReserves}</SectionLabel>
             </div>
             <div className="space-y-0">
               {/* A used BSU is closed: one row with an undo, nothing to edit. */}
@@ -791,7 +791,7 @@ const AssetPage: React.FC = () => {
                         {formatCurrency(bsu.lifetimeRoomLeft)} {t.assetPage.bsuRoomLeft}
                       </span>
                     </div>
-                    <ProgressBar pct={Math.min(100, (bsu.lifetimeCounted / bsu.lifetimeCap) * 100)} square color={bsu.atLifetimeCap ? 'var(--positive)' : 'var(--violet)'} />
+                    <ProgressBar pct={Math.min(100, (bsu.lifetimeCounted / bsu.lifetimeCap) * 100)} square color={bsu.atLifetimeCap ? 'var(--positive)' : 'var(--teal)'} />
                   </div>
                   <p className="text-[10px]" style={{ color: 'var(--text-3)' }}>
                     {t.assetPage.bsuNote} {bsu.lifetimeBasis === 'deposits' ? t.assetPage.bsuBasisDeposits : t.assetPage.bsuBasisBalance}
@@ -877,7 +877,7 @@ const AssetPage: React.FC = () => {
           <Card data-tour="crypto" padding="none" className="p-5 md:p-7 space-y-5">
             <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
               <Bitcoin size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-              <SectionLabel>{t.crypto}</SectionLabel>
+              <SectionLabel as="h2">{t.crypto}</SectionLabel>
             </div>
             <div className="space-y-0">
               <AssetRow
@@ -976,7 +976,7 @@ const AssetPage: React.FC = () => {
         {region === 'no' && (
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="flex items-baseline justify-between gap-3 flex-wrap pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.wealthTax.title}</SectionLabel>
+            <SectionLabel as="h2">{t.wealthTax.title}</SectionLabel>
             <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-3)' }}>{taxYear}</span>
           </div>
           <div className="mt-5 flex items-end justify-between gap-4 flex-wrap">
@@ -1038,7 +1038,7 @@ const AssetPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-stretch">
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.charts.allocationTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.charts.allocationTitle}</SectionLabel>
             <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.allocationSub}</p>
           </div>
           <div className="flex-1 min-h-[260px] w-full mt-4">
@@ -1049,7 +1049,7 @@ const AssetPage: React.FC = () => {
         </Card>
         <Card padding="none" className="p-5 md:p-7 flex flex-col">
           <div className="pb-4 border-b border-[var(--border)]">
-            <SectionLabel>{t.charts.liquidLockedTitle}</SectionLabel>
+            <SectionLabel as="h2">{t.charts.liquidLockedTitle}</SectionLabel>
             <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.liquidLockedSub}</p>
           </div>
           <div className="flex-1 flex flex-col justify-center mt-6">
@@ -1070,7 +1070,7 @@ const AssetPage: React.FC = () => {
       {/* Mortgage payoff over time */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.charts.debtPayoffTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.charts.debtPayoffTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.debtPayoffSub}</p>
         </div>
         <div className="h-[300px] md:h-[340px] w-full">
@@ -1083,7 +1083,7 @@ const AssetPage: React.FC = () => {
       {/* Net-worth composition over time */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
         <div className="pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.charts.compositionTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.charts.compositionTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.compositionSub}</p>
         </div>
         <div className="h-[260px] md:h-[300px] w-full">
@@ -1100,7 +1100,7 @@ const AssetPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <TrendingUp size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.growthProjection}</SectionLabel>
+            <SectionLabel as="h2">{t.growthProjection}</SectionLabel>
           </div>
           <div className="flex items-center gap-2 text-[11px] font-mono flex-wrap" style={{ color: 'var(--text-2)' }}>
             <RateChip label={t.bucketStocks} value={projGrowthReturn} onClick={() => editRate(t.settings.growthReturnRate, growthReturnRate, setGrowthReturnRate)} />

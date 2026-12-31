@@ -93,7 +93,7 @@ export function CompanyPlans({ state, setState }: {
     <div className="space-y-6 md:space-y-7">
       <Card padding="md">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-          <SectionLabel icon={<GitBranch />}>{p.title}</SectionLabel>
+          <SectionLabel as="h2" icon={<GitBranch />}>{p.title}</SectionLabel>
           <Button size="sm" variant="secondary" leadingIcon={<CopyPlus size={14} />} onClick={addPlan} disabled={plans.length >= MAX_PLANS}>
             {p.add}
           </Button>

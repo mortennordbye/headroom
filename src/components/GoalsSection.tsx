@@ -158,7 +158,7 @@ const GoalsSection: React.FC = () => {
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <Target size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.goals.title}</SectionLabel>
+          <SectionLabel as="h2">{t.goals.title}</SectionLabel>
         </div>
         <button
           onClick={() => openModal()}
@@ -182,7 +182,7 @@ const GoalsSection: React.FC = () => {
               months === null ? '' :
               months < 0 ? t.goals.overdue :
               `${months} ${t.goals.monthsLeft}`;
-            const barColor = isComplete ? 'var(--positive)' : (months !== null && months < 0) ? 'var(--negative)' : 'var(--accent)';
+            const overdue = !isComplete && months !== null && months < 0;
             // Actual-pace ETA: only for source-tracked goals with ≥2 recorded
             // months (manual goals and no-history goals get no projection).
             const srcSeries = goalSourceSeries(g, balanceSnapshots, historyGaps, m => isFilledMonth(historyStores, m));
@@ -200,7 +200,7 @@ const GoalsSection: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[12px] font-mono font-semibold tabular-nums" style={{ color: barColor }}>
+                    <span className="text-[12px] font-mono font-semibold tabular-nums" style={{ color: overdue ? 'var(--negative)' : 'var(--accent)' }}>
                       {progress.toFixed(0)}%
                     </span>
                     <button aria-label={`${t.edit} — ${g.name}`} onClick={() => openModal(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--text-1)] row-action">
@@ -211,7 +211,7 @@ const GoalsSection: React.FC = () => {
                     </button>
                   </div>
                 </div>
-                <ProgressBar pct={progress} square color={barColor} />
+                <ProgressBar pct={progress} square color={overdue ? 'var(--rust)' : 'var(--accent)'} />
                 <div className="flex flex-wrap justify-between gap-x-3 text-[11px] font-mono" style={{ color: 'var(--text-2)' }}>
                   <span>{formatCurrency(current)}</span>
                   <span>

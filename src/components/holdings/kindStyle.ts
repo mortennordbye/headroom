@@ -5,8 +5,8 @@ export const KIND_COLOR: Record<HoldingKind, string> = {
   fund: 'var(--forest-light)',
   stock: 'var(--teal)',
   cash: 'var(--slate)',
-  other: 'var(--text-3)',
+  other: 'var(--chart-6)',
 };
 
 /** Colours for splits that are not by type (by account, by position). */
-export const SPLIT_COLORS = ['var(--forest-light)', 'var(--teal)', 'var(--slate)', 'var(--brass)', 'var(--forest)', 'var(--text-3)'];
+export const SPLIT_COLORS = ['var(--forest-light)', 'var(--teal)', 'var(--slate)', 'var(--brass)', 'var(--forest)', 'var(--chart-6)'];

@@ -147,7 +147,7 @@ const YearReviewPage: React.FC = () => {
             <Card padding="lg">
               <div className="flex items-center gap-2 pb-4 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
                 <PieChart size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-                <SectionLabel>{ty.topCategories}</SectionLabel>
+                <SectionLabel as="h2">{ty.topCategories}</SectionLabel>
               </div>
               {review.topCategories.length === 0 ? (
                 <p className="text-[13px]" style={{ color: 'var(--text-3)' }}>{ty.noData}</p>
@@ -155,7 +155,7 @@ const YearReviewPage: React.FC = () => {
                 <ul className="space-y-3">
                   {review.topCategories.map((c) => {
                     const label = isCategoryKey(c.category) ? t.categoryLabels[c.category] : c.category;
-                    const color = categoryMeta(c.category)?.color ?? 'var(--text-dim)';
+                    const color = categoryMeta(c.category)?.color ?? 'var(--chart-6)';
                     return (
                       <li key={c.category}>
                         <div className="flex items-baseline justify-between gap-3 mb-1">
@@ -176,7 +176,7 @@ const YearReviewPage: React.FC = () => {
             <Card padding="lg">
               <div className="flex items-center gap-2 pb-4 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
                 <CalendarRange size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-                <SectionLabel>{ty.monthlyTitle}</SectionLabel>
+                <SectionLabel as="h2">{ty.monthlyTitle}</SectionLabel>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[12px] tabular-nums">

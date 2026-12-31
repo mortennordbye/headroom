@@ -40,7 +40,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import ChartTooltip from '../components/ChartTooltip';
-import { CHART } from '../lib/chartColors';
+import { CHART, textOnFill } from '../lib/chartColors';
 import { comparableStart, netWorthSeriesFrom } from '../lib/netWorth';
 import { isFilledMonth } from '../lib/historyGaps';
 import HistoryGapNote from '../components/HistoryGapNote';
@@ -464,7 +464,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── HERO: Net Equity (span 7, row 1) ─── */}
         <Card variant="hero" padding="lg" className="md:col-span-12 lg:col-span-7 lg:row-span-2 flex flex-col">
           <div className="flex items-start justify-between gap-3">
-            <SectionLabel icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
+            <SectionLabel as="h2" icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
             {netEquityDelta !== null && (
               <DeltaChip tone={netEquityDelta >= 0 ? 'positive' : 'negative'} showArrow>
                 {formatSignedPct(netEquityDelta)} MoM
@@ -560,7 +560,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Monthly Residual ─── */}
         <Card padding="md" className="md:col-span-6 lg:col-span-5 flex flex-col" glow="positive">
           <div className="flex items-start justify-between gap-3">
-            <SectionLabel icon={<Receipt />}>{t.dashboardPage.monthlyResidual}</SectionLabel>
+            <SectionLabel as="h2" icon={<Receipt />}>{t.dashboardPage.monthlyResidual}</SectionLabel>
             {incomeDelta !== null && (
               <DeltaChip tone={incomeDelta >= 0 ? 'positive' : 'negative'} size="sm">
                 {formatSignedPct(incomeDelta)}
@@ -578,7 +578,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Can Spend with burn-rate chart ─── */}
         <Card padding="md" className="md:col-span-6 lg:col-span-5" glow="accent">
           <div className="flex items-start justify-between gap-3">
-            <SectionLabel icon={<Wallet />}>{t.canSpend}</SectionLabel>
+            <SectionLabel as="h2" icon={<Wallet />}>{t.canSpend}</SectionLabel>
             <DeltaChip tone="accent" size="sm">{formatCurrency(Math.round(dailyBudget))}/d</DeltaChip>
           </div>
           <div className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[32px]">
@@ -621,7 +621,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Budget Health (span 7, row 3) ─── */}
         <Card padding="lg" className="md:col-span-12 lg:col-span-7">
           <div className="flex items-center justify-between gap-3 mb-5">
-            <SectionLabel icon={<Wallet />}>{t.budgetHealth}</SectionLabel>
+            <SectionLabel as="h2" icon={<Wallet />}>{t.budgetHealth}</SectionLabel>
             {conservativeMode && <DeltaChip tone="warning" size="sm">{t.dashboardPage.conservative}</DeltaChip>}
           </div>
 
@@ -684,7 +684,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Asset Allocation (span 5, row 3) ─── */}
         <Card padding="lg" className="md:col-span-12 lg:col-span-5">
           <div className="flex items-center justify-between gap-3 mb-5">
-            <SectionLabel icon={<Home />}>{t.assetAllocation}</SectionLabel>
+            <SectionLabel as="h2" icon={<Home />}>{t.assetAllocation}</SectionLabel>
             <DeltaChip tone="muted" size="sm">{assetRows.length} {t.dashboardPage.holdings}</DeltaChip>
           </div>
 
@@ -700,7 +700,7 @@ const DashboardPage: React.FC = () => {
                 const head = nonZero.slice(0, 4);
                 const rest = nonZero.slice(4);
                 const strip = rest.length
-                  ? [...head, { label: t.dashboardPage.other, value: rest.reduce((s, r) => s + r.value, 0), color: 'var(--text-dim)' }]
+                  ? [...head, { label: t.dashboardPage.other, value: rest.reduce((s, r) => s + r.value, 0), color: 'var(--chart-6)' }]
                   : head;
                 return (
                   <div className="flex h-[30px] rounded-[4px] overflow-hidden border border-[var(--rule)]">
@@ -711,7 +711,7 @@ const DashboardPage: React.FC = () => {
                         <div
                           key={i}
                           className="flex items-center justify-center font-mono text-[10px]"
-                          style={{ width: `${pct}%`, background: r.color, color: 'var(--bg-page)' }}
+                          style={{ width: `${pct}%`, background: r.color, color: textOnFill(r.color) }}
                           title={r.label}
                         >
                           {pct >= 10 ? `${pct.toFixed(0)}%` : ''}
@@ -761,7 +761,7 @@ const DashboardPage: React.FC = () => {
               >
                 <ArrowUpRight size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.monthlyInvestment}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.monthlyInvestment}</SectionLabel>
               <div className="text-[24px] font-bold tracking-[-0.02em] leading-none mt-2">
                 {formatCurrency(plannedMonthlySaving + planPaydown)}
               </div>
@@ -789,7 +789,7 @@ const DashboardPage: React.FC = () => {
               >
                 <BarChart3 size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.topCategories}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.topCategories}</SectionLabel>
               <div className="text-[13px] mt-2" style={{ color: 'var(--text-2)' }}>
                 {t.dashboardPage.vsLastMonth}
               </div>
@@ -804,7 +804,7 @@ const DashboardPage: React.FC = () => {
           ) : (
             <div className="mt-4 space-y-2.5 text-[12px]">
               {categoryDeltas.map((row, i) => {
-                const colors = ['var(--warning)', 'var(--accent)', 'var(--pink)', 'var(--positive)', 'var(--text-3)'];
+                const colors = ['var(--warning)', 'var(--accent)', 'var(--pink)', 'var(--positive)', 'var(--chart-6)'];
                 return (
                   <div key={i} className="grid items-center gap-2" style={{ gridTemplateColumns: '64px 1fr auto auto' }}>
                     <span className="truncate" style={{ color: 'var(--text-1)' }}>{isCategoryKey(row.category) ? t.categoryLabels[row.category] : row.category}</span>
@@ -836,7 +836,7 @@ const DashboardPage: React.FC = () => {
               >
                 <TrendingUp size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.projection15y}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.projection15y}</SectionLabel>
               <div className="text-[24px] font-bold tracking-[-0.02em] leading-none mt-2">
                 {formatCurrency(projectionEndValue)}
               </div>
@@ -862,7 +862,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Monthly cashflow (span 12) ─── */}
         <Card padding="md" className="md:col-span-12">
           <div className="flex items-start justify-between gap-3 mb-1">
-            <SectionLabel icon={<Receipt />}>{t.charts.cashflowTitle}</SectionLabel>
+            <SectionLabel as="h2" icon={<Receipt />}>{t.charts.cashflowTitle}</SectionLabel>
             <span className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.charts.cashflowSub}</span>
           </div>
           <div className="h-[240px] w-full mt-2">
@@ -885,7 +885,7 @@ const DashboardPage: React.FC = () => {
               >
                 <LifeBuoy size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.emergencyFund}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.emergencyFund}</SectionLabel>
               {totalFixedExpenses <= 0 ? (
                 <div className="text-[13px] mt-2" style={{ color: 'var(--text-3)' }}>
                   {t.dashboardPage.addFixedExpenses}
@@ -935,7 +935,7 @@ const DashboardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setBufferDialogOpen(true)}
-                    className="text-[11px] font-semibold px-3 py-1.5 rounded-[8px] text-[var(--forest)] bg-[color-mix(in_srgb,var(--forest)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_20%,transparent)] transition-colors"
+                    className="text-[11px] font-semibold px-3 py-1.5 rounded-[8px] text-[var(--forest-light)] bg-[color-mix(in_srgb,var(--forest)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_20%,transparent)] transition-colors"
                   >
                     {t.dashboardPage.bufferAddButton}
                   </button>
@@ -969,7 +969,7 @@ const DashboardPage: React.FC = () => {
               >
                 <Scale size={18} />
               </div>
-              <SectionLabel>{t.dashboardPage.debtToIncome}</SectionLabel>
+              <SectionLabel as="h2">{t.dashboardPage.debtToIncome}</SectionLabel>
               {grossAnnualIncome <= 0 ? (
                 <div className="text-[13px] mt-2" style={{ color: 'var(--text-3)' }}>
                   {t.dashboardPage.addSalary}
@@ -1009,7 +1009,7 @@ const DashboardPage: React.FC = () => {
               <ProgressBar
                 pct={(debtToIncome.ratio / debtToIncome.cap) * 100}
                 color={debtToIncome.status === 'high'
-                  ? 'var(--negative)'
+                  ? 'var(--rust)'
                   : debtToIncome.status === 'moderate' ? 'var(--warning)' : 'var(--positive)'}
                 className="mt-4"
               />
@@ -1030,7 +1030,7 @@ const DashboardPage: React.FC = () => {
         {/* ─── Recent Transactions (span 12) ─── */}
         <Card padding="none" className="md:col-span-12">
           <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3 border-b flex-wrap" style={{ borderColor: 'var(--border)' }}>
-            <SectionLabel icon={<Receipt />}>{t.recentTransactions}</SectionLabel>
+            <SectionLabel as="h2" icon={<Receipt />}>{t.recentTransactions}</SectionLabel>
             <div className="flex gap-1.5">
               <FilterPill active={filter === 'all'} onClick={() => setFilter('all')}>
                 {t.dashboardPage.all}

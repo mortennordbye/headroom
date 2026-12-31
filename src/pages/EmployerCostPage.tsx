@@ -126,7 +126,7 @@ const EmployerCostPage: React.FC = () => {
             {!advanced && (
               <div className="flex items-center gap-2">
                 <Calculator size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-                <SectionLabel>{ec.calcTitle}</SectionLabel>
+                <SectionLabel as="h2">{ec.calcTitle}</SectionLabel>
               </div>
             )}
             <div className={`flex items-center gap-2${advanced ? ' ml-auto' : ''}`}>
@@ -158,7 +158,7 @@ const EmployerCostPage: React.FC = () => {
                     className="text-[10px] font-medium px-1.5 py-0.5 rounded"
                     style={{
                       background: isAuto ? 'var(--accent-bg)' : 'var(--surface-5)',
-                      color: isAuto ? 'var(--accent)' : 'var(--text-3)',
+                      color: isAuto ? 'var(--accent)' : 'var(--text-2)',
                     }}
                   >
                     {isAuto ? t.salary.incomeAuto : t.salary.incomeOverride}
@@ -320,7 +320,7 @@ const EmployerCostPage: React.FC = () => {
           <div className="flex items-center justify-between gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-2">
               <SlidersHorizontal size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-              <SectionLabel>{ec.assumptions}</SectionLabel>
+              <SectionLabel as="h2">{ec.assumptions}</SectionLabel>
             </div>
             <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restoreEmployerCostDefaults} />
           </div>
@@ -369,7 +369,7 @@ const EmployerCostPage: React.FC = () => {
         <Card padding="lg">
           <div className="flex items-center gap-2 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
             <Layers size={14} strokeWidth={2} style={{ color: 'var(--text-2)' }} />
-            <SectionLabel>{ec.costBreakdown}</SectionLabel>
+            <SectionLabel as="h2">{ec.costBreakdown}</SectionLabel>
           </div>
           <div className="mt-4">
             <BreakdownRow label={ec.gross} value={formatCurrency(cost.gross)} />

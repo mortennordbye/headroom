@@ -141,12 +141,12 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
 
   const typeCards: { type: RecordType; label: string; color: string }[] = [
     { type: 'raise', label: t.salary.changeTypeRaise, color: 'var(--positive)' },
-    { type: 'promotion', label: t.salary.changeTypePromotion, color: 'var(--violet)' },
+    { type: 'promotion', label: t.salary.changeTypePromotion, color: 'var(--teal)' },
     { type: 'adjustment', label: t.salary.changeTypeAdjustment, color: 'var(--warning)' },
     { type: 'bonus', label: t.salary.bonuses, color: 'var(--teal)' },
     { type: 'commission', label: t.salary.bonusTypeCommission, color: 'var(--brass)' },
     { type: 'overtime', label: t.salary.overtime, color: 'var(--slate)' },
-    { type: 'hours', label: t.salary.hoursChange, color: 'var(--text-dim)' },
+    { type: 'hours', label: t.salary.hoursChange, color: 'var(--chart-6)' },
     { type: 'billed', label: t.salary.billedHours, color: 'var(--accent)' },
   ];
 

@@ -50,7 +50,7 @@ export default function PaydownVsPlanChart() {
   return (
     <Card padding="none" className="p-5 md:p-7">
       <div className="pb-4 mb-4 border-b border-[var(--border)]">
-        <SectionLabel>{c.paydownTitle}</SectionLabel>
+        <SectionLabel as="h2">{c.paydownTitle}</SectionLabel>
         <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{c.paydownSub}</p>
       </div>
 

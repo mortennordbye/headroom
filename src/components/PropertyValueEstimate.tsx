@@ -53,7 +53,7 @@ export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }:
   const header = (
     <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
       <LineChart size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-      <SectionLabel>{lp.estValueTitle}</SectionLabel>
+      <SectionLabel as="h2">{lp.estValueTitle}</SectionLabel>
     </div>
   );
 

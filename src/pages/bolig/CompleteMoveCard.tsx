@@ -104,7 +104,7 @@ export default function CompleteMoveCard() {
     <Card padding="none" className="p-5 md:p-7 space-y-4">
       <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
         <ArrowLeftRight size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-        <SectionLabel>{m.title}</SectionLabel>
+        <SectionLabel as="h2">{m.title}</SectionLabel>
       </div>
       <p className="text-[13px] text-[var(--text-2)] max-w-2xl">{m.intro}</p>
       {homes.length > 0 ? (

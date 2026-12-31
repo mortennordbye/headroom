@@ -20,7 +20,7 @@
 .company-board .react-flow__edge-textbg { fill: var(--bg-2); }
 .company-board .react-flow__edge-text { fill: var(--text-2); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
 .company-board .react-flow__edge.selected .react-flow__edge-path { stroke: var(--brass); }
-.company-board .company-edge-over .react-flow__edge-path { stroke: var(--negative); }
+.company-board .company-edge-over .react-flow__edge-path { stroke: var(--rust); }
 .company-board .react-flow__attribution a { color: var(--text-3); }
 
 .company-board .company-box {

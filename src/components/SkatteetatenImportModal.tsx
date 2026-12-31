@@ -218,7 +218,7 @@ export default function SkatteetatenImportModal({ onClose, onDone, initial, init
           <div className="flex flex-wrap gap-2">
             {pill(m.countNew.replace('{n}', String(nNew)), 'var(--positive)', 'var(--positive-bg)')}
             {pill(m.countChanged.replace('{n}', String(nChanged)), 'var(--warning)', 'var(--warning-bg)')}
-            {pill(m.countSame.replace('{n}', String(nSame)), 'var(--text-3)', 'var(--surface-4)')}
+            {pill(m.countSame.replace('{n}', String(nSame)), 'var(--text-2)', 'var(--surface-4)')}
           </div>
 
           {rows.length > 0 && (

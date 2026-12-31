@@ -204,7 +204,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
     <>
       <Card padding="none" className="lg:col-span-3 p-5 md:p-7 space-y-5 flex flex-col">
         <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.budgetPage.savingsCardTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.budgetPage.savingsCardTitle}</SectionLabel>
           {!readOnly && (
             <button
               onClick={() => openSavingDialog()}

@@ -35,9 +35,11 @@ const MIRRORS: [keyof typeof CHART, string][] = [
   ['teal', '--teal'],
   ['slate', '--slate'],
   ['rust', '--rust'],
+  ['rustLight', '--rust-light'],
   ['brass', '--brass'],
   ['text1', '--text'],
   ['textDim', '--text-dim'],
+  ['other', '--chart-6'],
   ['textSoft', '--text-soft'],
   ['bgCard', '--bg-2'],
   ['bg3', '--bg-3'],
@@ -54,5 +56,28 @@ describe('CHART mirrors the CSS tokens', () => {
     const value = resolve(token);
     expect(value, `${token} not found in :root`).toBeDefined();
     expect(CHART[key].toLowerCase()).toBe(value!.toLowerCase());
+  });
+});
+
+/** WCAG contrast ratio of two hex colours. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe('text colours are readable (WCAG AA, 4.5:1)', () => {
+  const texts = ['--text-1', '--text-2', '--text-3', '--positive', '--negative', '--warning', '--accent', '--violet'];
+  const surfaces = ['--bg-page', '--bg-card', '--bg-raised', '--bg-elev'];
+  it.each(texts)('%s on every surface', (text) => {
+    for (const surface of surfaces) {
+      expect(contrast(resolve(text)!, resolve(surface)!), surface).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

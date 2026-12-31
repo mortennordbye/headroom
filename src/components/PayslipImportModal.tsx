@@ -426,7 +426,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
             aria-label={im.clickToEnlarge}
           >
             <img src={singleThumb} alt={im.preview} className="w-full max-h-40 object-cover object-top" />
-            <span className="absolute inset-0 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-white opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'var(--overlay-soft)' }}>
+            <span className="absolute inset-0 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-white row-action" style={{ background: 'var(--overlay-soft)' }}>
               <Maximize2 size={14} /> {im.clickToEnlarge}
             </span>
           </button>
