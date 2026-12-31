@@ -6,16 +6,14 @@ in git and the CHANGELOG, not here.
 
 ## Income and salary
 
-- **Company model (Avansert employer cost): planned follow-ups.** PR 1 ships fixed pay, levers and
-  the one-year result, and the MCP tools are in. Next, each with its own plan picture first:
-  (1) commission pay per group, with a flag for what the % covers and full 12 % holiday pay;
-  (2) scenario presets on the levers and a key-client loss. **Why deferred**: split into PRs to
-  keep each one reviewable. **Unblock**: a plan picture approved for each. **Where**:
+- **Company model (Avansert employer cost): planned follow-ups.** Fixed pay, commission per group,
+  levers, the one-year result and the MCP tools are in. Next: scenario presets on the levers and a
+  key-client loss. **Why deferred**: split into PRs to keep each one reviewable. **Unblock**:
+  commission per group is merged. **Where**:
   `src/lib/companyCost.ts`, `src/components/CompanyModelPanel.tsx`, `mcp/`.
 - **Company model: items left out of scope.** Monthly cash flow (holiday-pay month, bonus payout,
-  VAT and tax dates, invoiced vs paid, cash buffer, client debt), key person and new-hire ramp-up,
-  subcontractors, owner salary vs dividend, fixed-price project risk. **Why deferred**: they need
-  monthly timing or new group types; the model is one year. **Unblock**: a monthly projection in
+  VAT and tax dates, invoiced vs paid, cash buffer, client debt) and new-hire ramp-up. **Why
+  deferred**: they need monthly timing; the model is one year. **Unblock**: a monthly projection in
   `companyCost.ts`. **Where**: `src/lib/companyCost.ts`.
 - **2027 G and garantipensjon.** `FOLKETRYGD_PARAMS` has no 2027 entry, so 2027 uses the 2026
   figures. **Why deferred**: G and the garantipensjon change on 1 May 2027 and are not set before

@@ -46,6 +46,8 @@ export interface RecordKind {
   /** A lookup outside the data before the write (for example the policy rate); its result is the build's third argument. */
   prepare?(input: Args & { id: string; create: boolean }): Promise<unknown>;
   build(blob: ExportPayload, input: Args & { id: string; create: boolean }, prepared?: unknown): FieldChange[];
+  /** A warning in the result, from the input and the changes of the write. */
+  warn?(input: Args & { create: boolean }, changes: FieldChange[]): string | undefined;
   example: { create: Args; update: Args };
 }
 

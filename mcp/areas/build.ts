@@ -177,12 +177,12 @@ function writeHandler(t: WriteTool) {
       if (args.action === CREATE) {
         const input = { id: kind.newId(), create: true, ...z.strictObject(kind.create).parse(args[kind.name]) };
         const prepared = await kind.prepare?.(input);
-        return run((blob) => kind.build(blob, input, prepared));
+        return run((blob) => kind.build(blob, input, prepared), (_blob, changes) => kind.warn?.(input, changes));
       }
       const { id, ...rest } = z.strictObject(kind.update).parse(args[kind.name]) as Args & { id: string };
       const input = { id, create: false, ...rest };
       const prepared = await kind.prepare?.(input);
-      return run((blob) => kind.build(blob, input, prepared));
+      return run((blob) => kind.build(blob, input, prepared), (_blob, changes) => kind.warn?.(input, changes));
     }
     const a = (t.actions ?? []).find((x) => x.name === args.action)!;
     const input = a.object ? z.strictObject(a.shape ?? {}).parse(args[a.object] ?? {}) : {};

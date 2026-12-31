@@ -55,7 +55,7 @@ export function CompanyGuessGuide({ rows }: { rows: GuideRow[] }) {
                   <span className="text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>{text.name}</span>
                   <BlockChip>{c.guideSources[row.source]}</BlockChip>
                 </div>
-                <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{text.what}</p>
+                <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{row.commission ? c.guideSalaryCommission : text.what}</p>
               </div>
               <div className="font-mono tabular-nums">
                 <div className="text-[16px] font-semibold" style={{ color: 'var(--text-1)' }}>{show(row, row.value)}</div>
@@ -72,6 +72,7 @@ export function CompanyGuessGuide({ rows }: { rows: GuideRow[] }) {
                     {c.guideNudge.replace('{step}', text.step).replace('{delta}', f.signed(Math.round(row.nudge.ebitDelta / 1000) * 1000, f.kr))}
                   </p>
                 )}
+                {row.commission && row.nudge && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.guideCommission}</p>}
                 {row.key === 'payout' && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.guideNoEffect}</p>}
                 {row.key === 'pension' && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.guideSettingsHint}</p>}
               </div>

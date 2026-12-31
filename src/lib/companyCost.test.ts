@@ -151,7 +151,7 @@ describe('test rules', () => {
   it('at break-even utilization EBIT is about 0', () => {
     const be = breakEvenUtilization(model(), ctx);
     expect(be).not.toBeNull();
-    const r = calcCompany(model(), ctx, { ...NEUTRAL_LEVERS, utilizationPp: be!.shiftPp });
+    const r = calcCompany(model(), ctx, { ...NEUTRAL_LEVERS, utilizationPp: be!.shiftPp! });
     expect(Math.abs(r.ebit)).toBeLessThan(1);
     expect(be!.utilizationPct).toBeGreaterThan(40);
     expect(be!.utilizationPct).toBeLessThan(calcCompany(model(), ctx).meanUtilizationPct);
@@ -397,8 +397,8 @@ describe('utilizationCurve', () => {
     // EBIT changes sign around the break-even x.
     const be = breakEvenUtilization(model(), ctx)!;
     const curve = utilizationCurve(model(), ctx);
-    const below = curve.filter((p) => p.utilizationPct < be.utilizationPct - 1e-6);
-    const above = curve.filter((p) => p.utilizationPct > be.utilizationPct + 1e-6);
+    const below = curve.filter((p) => p.utilizationPct < be.utilizationPct! - 1e-6);
+    const above = curve.filter((p) => p.utilizationPct > be.utilizationPct! + 1e-6);
     expect(below.every((p) => p.ebit < 0)).toBe(true);
     expect(above.every((p) => p.ebit > 0)).toBe(true);
   });

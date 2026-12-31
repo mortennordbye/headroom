@@ -64,9 +64,9 @@ export function CompanyQuickSetup({ model, setModel, ctx, askResale = 0 }: {
   // Your rate: your own in the model, else the calculator's billed rate when it is set, as before.
   const derived = useMemo(() => {
     if (saved) return null;
-    const a = answersFromModel(model);
+    const a = answersFromModel(model, ctx);
     return model.self?.hourlyRate == null && billingConfig.billedHourly != null ? { ...a, rateYou: billingConfig.billedHourly } : a;
-  }, [saved, model, billingConfig.billedHourly]);
+  }, [saved, model, ctx, billingConfig.billedHourly]);
   const fromModel = (): Draft => saved
     ? { answers: saved.answers, uncertain: saved.uncertain, dontKnow: saved.dontKnow }
     : { answers: derived ?? QUICK_DEFAULTS, uncertain: [], dontKnow: [] };

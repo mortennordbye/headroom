@@ -1915,6 +1915,7 @@ export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): 
 
 /** The headline numbers of one model run, for current / simulated / baseline comparisons. */
 function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: CompanyLevers) {
+  const breakEven = breakEvenUtilization(model, ctx, levers);
   const r = calcCompany(model, ctx, levers);
   return {
     realCost: r.you.realCost,
@@ -1922,7 +1923,9 @@ function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: Compan
     share: r.you.share,
     billableHours: r.you.billableHours,
     breakEvenRate: r.you.breakEvenRate,
-    breakEvenUtilizationPct: breakEvenUtilization(model, ctx, levers)?.utilizationPct ?? null,
+    breakEvenUtilizationPct: breakEven?.utilizationPct ?? null,
+    // Only when the profit ends again further up (a commission that costs more than the hour brings in).
+    ...(breakEven?.maxUtilizationPct != null ? { breakEvenMaxUtilizationPct: breakEven.maxUtilizationPct } : {}),
     overheadPerBillableHour: r.overheadPerBillableHour,
     meanUtilizationPct: r.meanUtilizationPct,
     revenue: r.revenue,
@@ -2092,7 +2095,7 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
       noFieldsOnRemove(fields, 'group');
       deleteCompanyGroup(scratch, { id });
     } else {
-      upsertCompanyGroup(scratch, { id: id ?? `sim-group-${i + 1}`, create: !id, ...fields });
+      upsertCompanyGroup(scratch, { id: id ?? `sim-group-${i + 1}`, create: !id, ...fields }, ctx);
     }
   });
   (sim.costs ?? []).forEach(({ id, remove, ...fields }, i) => {
