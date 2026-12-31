@@ -58,22 +58,20 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
   // Dirty = any field diverged from its initial value; used to guard a
   // backdrop mis-tap from discarding a half-typed edit.
   const [initialValues] = useState(values);
-  // An error is about the values last saved: it goes when one of them changes.
-  const [changedSinceSave, setChangedSinceSave] = useState(false);
+  // An error belongs to the values it was given for: any change hides it.
+  const [submitted, setSubmitted] = useState(values);
   const isDirty = fields.some(f => values[f.key] !== initialValues[f.key]);
   // Fields can conditionally hide based on the current values (e.g. a manual
   // field that's moot once a source is selected). Hidden fields keep their value.
   const visibleFields = fields.filter(f => !f.showWhen || f.showWhen(values));
-  const setValue = (key: string, v: string) => {
-    setChangedSinceSave(true);
-    setValues(prev => {
-      const next = { ...prev, [key]: v };
-      return transform ? transform(next, key) : next;
-    });
-  };
+  const setValue = (key: string, v: string) => setValues(prev => {
+    const next = { ...prev, [key]: v };
+    return transform ? transform(next, key) : next;
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitted(values);
     // Canonicalise month-picker fields (2022-7-15 → 2022-07-15, 15.07.2022 →
     // 2022-07-15) so each caller's own validation sees a tidy value. Genuinely
     // unparseable input is left as-is for the caller to reject.
@@ -84,7 +82,6 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
         if (n !== null) canonical[f.key] = n;
       }
     }
-    setChangedSinceSave(false);
     onSave(canonical);
   };
 
@@ -202,7 +199,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
               )}
             </div>
           ))}
-          {error && !changedSinceSave && (
+          {error && values === submitted && (
             <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>
           )}
           </form>
