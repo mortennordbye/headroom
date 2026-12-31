@@ -1,8 +1,8 @@
 import { useFinance } from '../context/FinanceContext';
 import { currentMonthKey } from '../lib/date';
 import { coupleMortgageInterest } from '../lib/existingMortgage';
-import { activeCoOwners, spouseDebtShare } from '../lib/ownership';
-import { taxedAsSpouses } from '../lib/spouse';
+import { spouseDebtShare } from '../lib/ownership';
+import { spouseNotMarked, taxedAsSpouses } from '../lib/spouse';
 import { DraftNumberInput, SegmentedControl } from './ui';
 
 const labelClass = 'block text-[11px] font-semibold uppercase tracking-[0.12em] mb-2';
@@ -21,8 +21,9 @@ export function SpouseTaxFields() {
   const coupleInterest = coupleMortgageInterest(currentMortgage, spouseShare);
   // Without a chosen part the user deducts their own part of the loan's interest.
   const defaultPct = coupleInterest > 0 ? Math.round((coupleMortgageInterest(currentMortgage, 0) / coupleInterest) * 1000) / 10 : 0;
-  const coOwners = activeCoOwners(assets.coOwners, month);
-  const unmarkedSpouse = coOwners.length > 0 && !coOwners.some(c => c.spouse);
+  const locked = spouseNotMarked(assets, month);
+  // Locked, the user can have no part of the loan and still need the reason.
+  const showInterest = coupleInterest > 0 || (locked && coupleMortgageInterest(currentMortgage, 1) > 0);
 
   return (
     <div className="mt-5 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
@@ -56,25 +57,25 @@ export function SpouseTaxFields() {
             />
             <p id="settings-spouse-wealth-hint" className="mt-2 text-[12px]" style={{ color: 'var(--text-3)' }}>{s.netWealthHint}</p>
           </div>
-          {coupleInterest > 0 && (
+          {showInterest && (
             <div>
               <label htmlFor="settings-interest-share" className={labelClass} style={{ color: 'var(--text-2)' }}>{s.interestShare}</label>
               <DraftNumberInput
                 id="settings-interest-share"
-                value={profile.interestSharePct ?? null}
+                disabled={locked}
+                value={locked ? null : profile.interestSharePct ?? null}
                 onCommit={(interestSharePct) => updateProfile({ interestSharePct })}
                 onBlank={() => updateProfile({ interestSharePct: undefined })}
                 allow={(v) => v >= 0 && v <= 100}
-                placeholder={s.interestShareDefault.replace('{pct}', String(defaultPct))}
+                placeholder={locked ? undefined : s.interestShareDefault.replace('{pct}', String(defaultPct))}
                 aria-describedby="settings-interest-share-hint"
                 className={inputClass}
                 style={inputStyle}
               />
-              <p id="settings-interest-share-hint" className="mt-2 text-[12px]" style={{ color: 'var(--text-3)' }}>
-                {s.interestShareHint
+              <p id="settings-interest-share-hint" className="mt-2 text-[12px]" style={{ color: locked ? 'var(--warning)' : 'var(--text-3)' }}>
+                {locked ? s.markSpouse : s.interestShareHint
                   .replace('{total}', formatCurrency(Math.round(coupleInterest)))
                   .replace('{mine}', formatCurrency(Math.round(annualMortgageInterest)))}
-                {unmarkedSpouse && <> {s.markSpouse}</>}
               </p>
             </div>
           )}

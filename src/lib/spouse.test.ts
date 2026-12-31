@@ -3,7 +3,7 @@ import { calcNorwegianTax, calcWealthTax, SPOUSE_THRESHOLD_FACTOR, WEALTH_TAX_PA
 import { annualMortgageInterest, coupleMortgageInterest, currentMortgage } from './existingMortgage';
 import { forecastMortgage, projectForecast, type EffectiveScenario, type ForecastInputs } from './forecastProjection';
 import { calcNetWorthProjectionByBucket } from './calculations';
-import { interestDeductionShare, interestSplitOf, spouseWealthOf, taxedAsSpouses } from './spouse';
+import { interestDeductionShare, interestSplitOf, spouseNotMarked, spouseWealthOf, taxedAsSpouses } from './spouse';
 import { spouseDebtShare } from './ownership';
 import type { Profile } from './profile';
 
@@ -25,7 +25,7 @@ describe('wealth tax for spouses (skatteloven §§ 2-10, 2-13)', () => {
     const r = cash(6_000_000, { netWealth: 4_000_000 });
     expect(r.bunnfradrag).toBe(3_800_000);
     expect(r.taxableBase).toBe(6_200_000);
-    expect(r.couple).toEqual({ spouseNetWealth: 4_000_000, assumed: false, netWealth: 10_000_000, tax: 62_000 });
+    expect(r.couple).toEqual({ ownNetWealth: 6_000_000, spouseNetWealth: 4_000_000, assumed: false, netWealth: 10_000_000, tax: 62_000 });
     expect(r.tax).toBeCloseTo(37_200, 6);
     // The spouse's part from their side: the two add up to the couple's tax.
     expect(r.tax + cash(4_000_000, { netWealth: 6_000_000 }).tax).toBeCloseTo(62_000, 6);
@@ -63,6 +63,16 @@ describe('wealth tax for spouses (skatteloven §§ 2-10, 2-13)', () => {
       expect(r.tax).toBeCloseTo(cash(w).tax, 6);
     }
     expect(cash(3_000_000, { netWealth: NaN }).couple?.assumed).toBe(true);
+  });
+
+  it('has the own net wealth with its sign, so the joint lines add up', () => {
+    for (const [own, spouse] of [[-1_000_000, 6_000_000], [-1_000_000, null], [6_000_000, -1_000_000], [5_000_000, null]] as const) {
+      const r = cash(Math.max(0, own), { netWealth: spouse }, 2026, Math.max(0, -own));
+      const c = r.couple!;
+      expect(c.ownNetWealth).toBe(own);
+      expect(c.spouseNetWealth).toBe(spouse ?? own);
+      expect(r.taxableBase).toBe(Math.max(0, c.ownNetWealth + c.spouseNetWealth - r.bunnfradrag));
+    }
   });
 
   it('gives finite figures when nobody has any wealth', () => {
@@ -131,9 +141,28 @@ describe('the interest deduction between spouses', () => {
   it('counts the spouse\'s part only while they are a co-owner, and only when marked', () => {
     expect(spouseDebtShare(assets, '2025-12')).toBe(0);
     expect(spouseDebtShare({ coOwners: assets.coOwners.map(c => ({ ...c, spouse: undefined })) }, M)).toBe(0);
-    const unmarked = { ...assets, coOwners: [assets.coOwners[1]] };
-    const m2 = currentMortgage('homeowner', unmarked, loan, undefined, M);
-    expect(annualMortgageInterest(m2, interestSplitOf(married(100), 'no', unmarked, M))).toBeCloseTo(annualMortgageInterest(m2), 6);
+  });
+
+  it('ignores the part while co-owners share the loan and none is marked as the spouse', () => {
+    const unmarked = { ...assets, coOwners: assets.coOwners.map(c => ({ ...c, spouse: undefined })) };
+    expect(spouseNotMarked(unmarked, M)).toBe(true);
+    for (const pct of [0, 50, 100]) {
+      expect(interestSplitOf(married(pct), 'no', unmarked, M)).toBeNull();
+      expect(annualMortgageInterest(m, interestSplitOf(married(pct), 'no', unmarked, M))).toBe(own);
+      expect(interestDeductionShare(married(pct), 'no', unmarked, M)).toBeCloseTo(0.5, 12);
+    }
+    expect(spouseNotMarked(assets, M)).toBe(false);
+  });
+
+  it('uses the part when nobody else is on the loan', () => {
+    const past = { ...assets.coOwners[1], until: '2026-01' };
+    const noLoan = { ...assets.coOwners[1], debtSharePct: 0 };
+    for (const coOwners of [undefined, [], [past], [noLoan]]) {
+      const a = { houseDebt: 4_000_000, coOwners };
+      expect(spouseNotMarked(a, M)).toBe(false);
+      const m2 = currentMortgage('homeowner', a, loan, undefined, M);
+      expect(annualMortgageInterest(m2, interestSplitOf(married(40), 'no', a, M))).toBeCloseTo(annualMortgageInterest(m2) * 0.4, 6);
+    }
   });
 
   it('lets a user with no part of the loan deduct the spouse\'s interest', () => {
@@ -188,7 +217,8 @@ describe('the projections with a spouse', () => {
 describe('new saving in the forecast\'s wealth tax', () => {
   const s: EffectiveScenario = { raisePct: 0, savingsPct: 50, returnPct: 0, inflationPct: 0, years: 2, extraMonthly: 0 };
   const inputs = { ...base, startShares: 3_000_000, startOtherAssets: 3_000_000 };
-  const tax = (savingsSharesRatio?: number | null) => projectForecast({ ...inputs, savingsSharesRatio }, s)[2].wealthTax;
+  // `r` = the part of the transfers that goes to shares; undefined = no plan.
+  const tax = (r?: number) => projectForecast({ ...inputs, savingsSplit: r === undefined ? undefined : { toShares: r, toOther: 1 - r, unallocated: 0 } }, s)[2].wealthTax;
 
   it('follows the savings plan: shares are valued at 80 %, deposits in full', () => {
     const saved = projectForecast(inputs, s)[1].contribution;
@@ -198,7 +228,13 @@ describe('new saving in the forecast\'s wealth tax', () => {
   });
 
   it('keeps today\'s ratio when no transfers are set up, or when the plan has the same split', () => {
-    expect(tax(null)).toBe(tax());
     expect(tax(0.5)).toBe(tax());
+    expect(projectForecast({ ...inputs, savingsSplit: { toShares: 0, toOther: 0, unallocated: 5_000 } }, s)[2].wealthTax).toBe(tax());
+  });
+
+  it('a dividend from the user\'s companies is not in the plan: it follows today\'s ratio', () => {
+    const dividends = { 2027: { gross: 0, net: 1_000_000 } };
+    const at = (toShares: number) => projectForecast({ ...inputs, dividends, savingsSplit: { toShares, toOther: 1 - toShares, unallocated: 0 } }, { ...s, savingsPct: 0 })[2].wealthTax;
+    expect(at(1)).toBe(at(0));
   });
 });

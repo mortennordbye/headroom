@@ -503,6 +503,10 @@ export const CASES: GoldenCase[] = [
   c('set_bsu_used', 'set_bsu_used', { used: true }),
   c('set_co_owners', 'set_co_owners', { coOwners: [{ name: 'Partner', ownershipPct: 50, debtSharePct: 40, since: '2020-01' }] }),
   c('set_co_owners-none', 'set_co_owners', { coOwners: [] }),
+  c('set_co_owners-spouse-not-marked', 'set_co_owners', { coOwners: [{ name: 'Partner', ownershipPct: 50, since: '2020-01' }] }, {
+    note: 'married with an interest part first: it is not used until the spouse is marked',
+    calls: [{ tool: 'set_profile', args: { civilStatus: 'married', interestSharePct: 80 } }],
+  }),
   c('update_borrowing_check', 'update_borrowing_check', { bonusAnnual: 30000, includeBonus: true, rentFactorPct: 80 }),
   c('update_borrowing_check-overrides', 'update_borrowing_check', { baseSalaryOverride: 800000, creditFramesOverride: 0, liquidOverride: null }),
   c('add_residence', 'add_residence', {

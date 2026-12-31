@@ -7,7 +7,7 @@ import type { ExportPayload } from '../../src/context/FinanceContext';
 import type { Region } from '../../src/lib/norwegianTax';
 import type { Language } from '../../src/i18n/translations';
 import { getData } from '../client';
-import { settings } from '../derive';
+import { interestShareWarning, settings } from '../derive';
 import {
   updateAssumptions, ASSUMPTION_RANGES, type AssumptionKey, updateSettings, REGIONS, LANGUAGES, DISPLAY_CURRENCIES,
   CUSTOM_TAX_RATE_RANGE, CURRENCY_CODE_MAX, DEFAULT_NOK_TO_USD, updateForecastScenarios, FORECAST_RANGES, setAiContext, setProfile,
@@ -142,13 +142,14 @@ export const settingsArea: Area = {
             riskProfile: z.enum(['low', 'medium', 'high']).nullable().optional().describe('How much risk the user accepts. null clears it (then read as medium).'),
             incomeStability: z.enum(['stable', 'variable']).nullable().optional().describe('"variable" for self-employed or commission pay. null clears it (then read as stable).'),
             civilStatus: z.enum(['single', 'married']).optional()
-              .describe('For tax (Norway). "married" = spouses and registered partners from the year after the wedding, and cohabitants where one has a folketrygd pension and they have or had children together or were married; other cohabitants are "single" (default).'),
+              .describe('For tax (Norway). "married" = spouses and registered partners from the year after the wedding, and cohabitants where one has a folketrygd pension (uføretrygd does not count) and they have or had children together or were married to each other. Separated spouses and other cohabitants are "single" (default).'),
             spouseNetWealth: z.number().nullable().optional()
               .describe('Married only: the spouse\'s own net wealth for tax in kr, from their tax return (negative when the debt is larger). Only the wealth tax uses it. null = not known (then taken as equal to the user\'s).'),
             interestSharePct: z.number().min(0).max(100).nullable().optional()
-              .describe('Married only: the part of the couple\'s mortgage interest the user deducts, 0-100 %. The couple\'s interest is the user\'s loan share plus that of the co-owner marked spouse (edit_mortgage action set_co_owners). null = the user\'s own loan share.'),
+              .describe('Married only: the part of the couple\'s mortgage interest the user deducts, 0-100 %. The couple\'s interest is the user\'s loan share plus that of the co-owner marked spouse (edit_mortgage action set_co_owners); with co-owners on the loan and none marked it is not used, and the result warns. null = the user\'s own loan share.'),
           },
           build: (blob, input) => setProfile(blob, input),
+          warn: (blob) => interestShareWarning(blob),
           example: { riskProfile: 'medium' },
         }),
         action({

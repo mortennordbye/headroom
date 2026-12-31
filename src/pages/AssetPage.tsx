@@ -26,6 +26,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import { useFinance, DEFAULT_TAX_RATES, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
@@ -876,7 +877,7 @@ const AssetPage: React.FC = () => {
           <div className="mt-5 space-y-2.5 text-[13px] border-t pt-4 border-[var(--border)]">
             <div className="flex justify-between">
               <span style={{ color: 'var(--text-2)' }}>{wealthTax.couple ? t.wealthTax.yourWealth : t.wealthTax.taxableWealth}</span>
-              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.netWealth))}</span>
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-1)' }}>{formatCurrency(Math.round(wealthTax.couple?.ownNetWealth ?? wealthTax.netWealth))}</span>
             </div>
             {wealthTax.couple && (
               <div className="flex justify-between gap-3">
@@ -899,9 +900,7 @@ const AssetPage: React.FC = () => {
               </div>
             )}
           </div>
-          {wealthTax.couple?.assumed && (
-            <p className="text-[12px] leading-[1.5] pt-4" style={{ color: 'var(--warning)' }}>{t.wealthTax.spouseAssumed}</p>
-          )}
+          <SpouseAssumedNote className="text-[12px] leading-[1.5] pt-4" style={{ color: 'var(--warning)' }} />
           <p className="text-[11px] leading-[1.5] mt-auto pt-4" style={{ color: 'var(--text-3)' }}>
             {t.wealthTax.note.replace('{threshold}', String(wealthTaxParams(taxYear).primaryHomeHighThreshold / 1_000_000))}
             {' '}{wealthTax.couple ? t.wealthTax.noteCouple : t.wealthTax.noteSingle}

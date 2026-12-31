@@ -531,3 +531,21 @@ describe('payloadRegistry — companyModel', () => {
     expect(fixed).toMatchObject({ mode: 'advanced', groups: [], selfGroupId: null, costs: DEFAULT_COMPANY_MODEL.costs });
   });
 });
+
+describe('payloadRegistry — profile', () => {
+  const read = (profile: unknown) => registry.profile.read({ profile } as Partial<ExportPayload>);
+  it('drops spouse figures the server refuses, so an import cannot block every save', () => {
+    const rest = { name: 'A', riskProfile: 'low' };
+    for (const bad of [
+      { civilStatus: 'x' }, { civilStatus: null }, { spouseNetWealth: null }, { spouseNetWealth: 'much' }, { spouseNetWealth: NaN },
+      { interestSharePct: 120 }, { interestSharePct: -1 }, { interestSharePct: null },
+    ]) expect(read({ ...rest, ...bad })).toEqual(rest);
+  });
+  it('keeps the usable ones, numbers written as text included', () => {
+    expect(read({ civilStatus: 'married', spouseNetWealth: '-5000000', interestSharePct: '60' }))
+      .toEqual({ civilStatus: 'married', spouseNetWealth: -5_000_000, interestSharePct: 60 });
+    expect(read({ civilStatus: 'single', spouseNetWealth: 0, interestSharePct: 0 }))
+      .toEqual({ civilStatus: 'single', spouseNetWealth: 0, interestSharePct: 0 });
+    expect(read(undefined)).toBe(ABSENT);
+  });
+});

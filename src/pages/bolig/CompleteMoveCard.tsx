@@ -215,6 +215,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
         <SectionLabel>{m.currentHeading}</SectionLabel>
         {rows.map(([label, a, b]) => <Change key={label} label={label} from={a} to={b} same={m.same} />)}
         {owners.map((line, i) => <p key={i}>{line}</p>)}
+        {p.spouseMarkLost && <p style={{ color: 'var(--warning)' }}>{m.markSpouseAgain}</p>}
         <p className="text-[12px] text-[var(--text-2)]">
           {m.loanSource.replace('{card}', t.newHouseCard)} {m.paydownRestart.replace('{chart}', t.charts.paydownTitle).replace('{month}', fmtDate(month))}
         </p>

@@ -513,6 +513,8 @@ export interface SpouseWealth {
 
 /** The joint assessment behind a married user's figure. */
 export interface CoupleWealthTax {
+  /** The user's own net wealth with its sign: `WealthTaxBreakdown.netWealth` before the floor at 0. */
+  ownNetWealth: number;
   /** The spouse's net wealth used: as entered, or the user's own when `assumed`. */
   spouseNetWealth: number;
   /** True when the spouse's net wealth is not known. */
@@ -582,7 +584,7 @@ export function calcWealthTax(c: WealthTaxComponents, year: number = taxYearNow(
   return {
     valuedAssets, netWealth, bunnfradrag, taxableBase: Math.max(0, joint - bunnfradrag), tax,
     effectiveRatePct: netWealth > 0 ? (tax / netWealth) * 100 : 0,
-    couple: { spouseNetWealth, assumed, netWealth: joint, tax: coupleTax },
+    couple: { ownNetWealth: ownNet, spouseNetWealth, assumed, netWealth: joint, tax: coupleTax },
   };
 }
 

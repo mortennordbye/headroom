@@ -8,6 +8,7 @@ import { calcAmortizationSchedule, calcMortgageBalanceByYear } from './calculati
 import { calcDebtBalanceByYear } from './debt';
 import type { CurrentMortgage } from './existingMortgage';
 import type { InterestSplit } from './spouse';
+import { savingsSharesRatio, type SavingsSplit } from './savingsRate';
 import { feriepengerSurplus, holidayPayYear, type JobGross } from './feriepenger';
 import { readCompaniesSummary, type CompaniesSummary } from './companies';
 
@@ -111,7 +112,7 @@ export interface ForecastInputs {
    *    at `houseGrowthPct` while the mortgage amortises, as `calcHouseEquityByYear`;
    *  - non-mortgage `debts`, paid down at their payments (`calcDebtBalanceByYear`).
    * Shares and other assets start at today's amounts, new saving is split between
-   * them by `savingsSharesRatio`, and both grow at the scenario's one return, for
+   * them by `savingsSplit`, and both grow at the scenario's one return, for
    * the wealth tax's 80 % share valuation. Wealth tax is skipped outside the
    * Norwegian region.
    */
@@ -123,10 +124,9 @@ export interface ForecastInputs {
   houseGrowthPct: number;
   startShares: number;
   startOtherAssets: number;
-  /** The part (0..1) of new saving that goes to shares and funds
-   *  (`savingsSharesRatio` in savingsRate.ts). Null or unset (no transfers set
-   *  up): today's ratio of shares to other assets. */
-  savingsSharesRatio?: number | null;
+  /** Where the planned saving goes (savingsRate.ts). Its shares part is used at
+   *  any savings rate. Unset: today's ratio of shares to other assets. */
+  savingsSplit?: SavingsSplit;
   /** A spouse taxed together with the user (`spouseWealthOf`), held flat over the
    *  years like the tax thresholds. Unset: single. */
   spouse?: SpouseWealth;
@@ -224,7 +224,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
   let financial = startShares + startOtherAssets;
   // The shares-and-funds part of `financial`. New money follows the savings plan.
   let sharesPart = Math.max(0, financial) * sharesRatio;
-  const newMoneyRatio = inputs.savingsSharesRatio ?? sharesRatio;
+  const newMoneyRatio = savingsSharesRatio(inputs.savingsSplit, sharesRatio);
   let homeValue = startHomeValue;
   // Formuesskatt assessed on last year's ending wealth, charged this year. 0 at
   // year 0 so the first plotted point equals today's net worth.
@@ -267,7 +267,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
         const d = inputs.dividends?.[dy];
         if (!d) continue;
         financial += d.net;
-        sharesPart += d.net * newMoneyRatio;
+        sharesPart += d.net * sharesRatio; // not in the savings plan
         coValue = Math.max(0, coValue - d.gross);
         const fromShares = Math.min(coShares, d.gross);
         coShares -= fromShares;

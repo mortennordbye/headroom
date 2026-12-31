@@ -27,6 +27,7 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import {
   useFinance,
   type Language,
@@ -838,9 +839,10 @@ const SalaryPage: React.FC = () => {
         </div>
         {wealthTaxAnnual > 0 && (
           <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>
-            {t.charts.wealthTaxNote}{spouseWealth?.netWealth === null && <> {t.wealthTax.spouseAssumed}</>}
+            {t.charts.wealthTaxNote}
           </p>
         )}
+        <SpouseAssumedNote className="mt-2 text-[11px]" />
       </Card>
 
       {/* The live region stays mounted so screen readers announce the text when it appears. */}

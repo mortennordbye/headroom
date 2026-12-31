@@ -19,7 +19,7 @@ import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../s
 import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
-import { interestDeductionShare, interestSplitOf, spouseWealthOf, taxedAsSpouses } from '../src/lib/spouse';
+import { interestDeductionShare, interestSplitOf, spouseNotMarked, spouseWealthOf, taxedAsSpouses } from '../src/lib/spouse';
 import { wealthTaxFor } from '../src/lib/wealthTax';
 import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
 import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
@@ -107,7 +107,7 @@ import {
   resolveSavingsForMonth,
   savingsContributionTotal,
   savingsForMonth,
-  savingsSharesRatio,
+  savingsSplit,
   targetRateOfIncome,
   planSavingsRateSeries,
 } from '../src/lib/savingsRate';
@@ -195,6 +195,14 @@ export function annualMortgageInterest(blob: ExportPayload): number {
 /** The spouses' interest split (null = none). Mirrors FinanceContext `interestSplit`. */
 const interestSplit = (blob: ExportPayload, monthKey = osloMonthKey()) =>
   interestSplitOf(blob.profile, blob.region ?? 'no', blob.assets, monthKey);
+
+/** For the result of a write: a chosen interest part that is not used. */
+export function interestShareWarning(blob: ExportPayload, monthKey = osloMonthKey()): string | undefined {
+  if (!taxedAsSpouses(blob.profile, blob.region ?? 'no') || blob.profile?.interestSharePct === undefined) return undefined;
+  return spouseNotMarked(blob.assets, monthKey)
+    ? 'interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true), the user deducts the interest on their own loan share.'
+    : undefined;
+}
 
 /** The spouse in the wealth tax (undefined = single). Mirrors FinanceContext `spouseWealth`. */
 export const spouseWealth = (blob: ExportPayload) => spouseWealthOf(blob.profile, blob.region ?? 'no');
@@ -494,7 +502,9 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
       ...(taxedAsSpouses(blob.profile, blob.region ?? 'no') ? {
         civilStatus: 'married' as const,
         spouseNetWealth: spouseWealth(blob)?.netWealth ?? null,
-        interestSharePct: interestSplit(blob, monthKey)?.pct ?? null,
+        interestSharePct: blob.profile?.interestSharePct ?? null,
+        // A chosen part is not used while others share the loan and none is marked as the spouse.
+        ...(blob.profile?.interestSharePct !== undefined ? { interestShareUsed: interestSplit(blob, monthKey) !== null } : {}),
       } : {}),
       currentJob: currentJob ? [currentJob.role, currentJob.employer].filter(Boolean).join(' · ') : '',
     },
@@ -1371,7 +1381,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
   const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey)).netAnnual;
-  const { planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
+  const { view, planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
   const spouse = spouseWealth(blob);
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;
   const savingsSeed = Number.isFinite(savingsPctRaw) && savingsPctRaw > 0 ? Math.min(90, Math.round(savingsPctRaw)) : 25;
@@ -1401,7 +1411,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
       houseGrowthPct: blob.houseGrowthRate ?? 3,
       startShares: eq.netInvestment,
       startOtherAssets: eq.netCrypto + sumSavings(blob.assets) + blob.assets.bsu + blob.assets.bufferAccount,
-      savingsSharesRatio: savingsSharesRatio(savingsView(blob, monthKey).planSavings),
+      savingsSplit: savingsSplit(view.planSavings, planMonthlySaving),
       spouse,
       debts: withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations),
       monthKey,

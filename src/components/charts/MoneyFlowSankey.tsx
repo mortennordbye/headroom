@@ -40,7 +40,8 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
  * Where a month's gross salary flows: gross → tax + net, then net → fixed
  * expenses, wealth tax, savings, and discretionary. Monthly figures from the
  * app's tax model and budget. The wealth tax (`wealthTaxAnnual`, a twelfth a
- * month) leaves the net pay: neither the income tax nor the budget has it.
+ * month) leaves the net pay: the model's income tax does not have it, and the
+ * budget has no line for it.
  */
 export default function MoneyFlowSankey({ wealthTaxAnnual = 0 }: { wealthTaxAnnual?: number }) {
   const {

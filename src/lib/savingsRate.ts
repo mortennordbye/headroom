@@ -34,13 +34,31 @@ export function savingsContributionTotal(savings: Saving[]): number {
   return savings.reduce((sum, s) => (s.paused ? sum : sum + amount(s.amount)), 0);
 }
 
-/**
- * The part (0..1) of the savings transfers that goes to shares and funds, for
- * the forecast's wealth tax. Null when no transfer moves anything.
- */
-export function savingsSharesRatio(savings: Saving[]): number | null {
+/** Where the planned saving goes, kr a month, for the forecast's wealth tax. */
+export interface SavingsSplit {
+  /** Transfers to shares and funds. */
+  toShares: number;
+  /** Transfers to anything else: accounts, buffer, BSU, crypto. */
+  toOther: number;
+  /** The part of the plan no transfer moves yet. */
+  unallocated: number;
+}
+
+/** `savings` are resolved transfers, and `plannedMonthly` the whole planned
+ *  saving on the same income (they are part of it). */
+export function savingsSplit(savings: Saving[], plannedMonthly: number): SavingsSplit {
+  const toShares = savingsContributionTotal(savings.filter(s => s.destinationKind === 'portfolio'));
   const total = savingsContributionTotal(savings);
-  return total > 0 ? savingsContributionTotal(savings.filter(s => s.destinationKind === 'portfolio')) / total : null;
+  return { toShares, toOther: total - toShares, unallocated: Math.max(0, amount(plannedMonthly) - total) };
+}
+
+/** The part (0..1) of new saving that goes to shares and funds. What no transfer
+ *  moves yet has no destination, so it follows `todayRatio`, the shares' part of
+ *  today's financial assets. */
+export function savingsSharesRatio(split: SavingsSplit | undefined, todayRatio: number): number {
+  if (!split) return todayRatio;
+  const planned = split.toShares + split.toOther + split.unallocated;
+  return planned > 0 ? (split.toShares + split.unallocated * todayRatio) / planned : todayRatio;
 }
 
 /**

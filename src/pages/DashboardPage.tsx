@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { format, parse, format as fmtDate, subMonths } from 'date-fns';
 import { useFinance, DEFAULT_GROWTH_RATES, DEFAULT_TAX_RATES, type DailyTransaction } from '../context/FinanceContext';
 import EditTransactionModal from '../components/EditTransactionModal';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import { Card } from '../components/ui/Card';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import { SectionLabel } from '../components/ui/SectionLabel';
@@ -844,9 +845,7 @@ const DashboardPage: React.FC = () => {
           <div className="mt-1.5 flex items-center gap-1.5 text-[10px]" style={{ color: 'var(--text-3)' }}>
             <span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)', opacity: 0.25 }} />{t.forecastPage.band}
           </div>
-          {spouseWealth?.netWealth === null && projection15y.some(p => p.wealthTax > 0) && (
-            <p className="mt-1.5 text-[10px]" style={{ color: 'var(--text-3)' }}>{t.wealthTax.spouseAssumed}</p>
-          )}
+          <SpouseAssumedNote className="mt-1.5 text-[10px]" />
         </Card>
 
         {/* ─── Monthly cashflow (span 12) ─── */}

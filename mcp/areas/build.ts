@@ -188,7 +188,7 @@ function writeHandler(t: WriteTool) {
     const input = a.object ? z.strictObject(a.shape ?? {}).parse(args[a.object] ?? {}) : {};
     if (a.call) return guarded(() => a.call!(input));
     const build = (blob: Parameters<NonNullable<typeof a.build>>[0]) => a.build!(blob, input);
-    return run(a.guard ? a.guard(build) : build);
+    return run(a.guard ? a.guard(build) : build, (blob) => a.warn?.(blob));
   };
 }
 

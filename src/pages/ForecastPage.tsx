@@ -8,6 +8,7 @@ import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import ChartTooltip from '../components/ChartTooltip';
 import { ProgressBar } from '../components/ui/ProgressBar';
+import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
@@ -37,7 +38,7 @@ const ForecastPage: React.FC = () => {
   const {
     t, totalFixedExpenses, salaries, jobs, bonuses, overtime, loan, income,
     formatCurrency, region, customTaxRatePct, pension,
-    projectionMonthlySaving, savingsContributions, growthReturnRate, inflation, annualMortgageInterest, interestSplit, spouseWealth, savingsSharesRatio, currentMortgage, bsuTaxCredit,
+    projectionMonthlySaving, projectionSavingsSplit, savingsContributions, growthReturnRate, inflation, annualMortgageInterest, interestSplit, spouseWealth, currentMortgage, bsuTaxCredit,
     assets, houseGrowthRate, netInvestment, netCrypto, netWorth, debts, fixedExpenses, savingsAllocations,
     forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig, companies,
   } = useFinance();
@@ -199,13 +200,13 @@ const ForecastPage: React.FC = () => {
     houseGrowthPct: houseGrowthRate,
     startShares: netInvestment,
     startOtherAssets: netCrypto + sumSavings(assets) + assets.bsu + assets.bufferAccount,
-    savingsSharesRatio,
+    savingsSplit: projectionSavingsSplit,
     spouse: spouseWealth,
     debts: withLinkedPayments(debts, fixedExpenses, savingsAllocations),
     monthKey: today,
     companies: assets.companies,
     dividends: forecastDividends(companies, today),
-  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies, savingsSharesRatio, spouseWealth]);
+  }), [currentGross, startYear, startHolidaySurplus, feriepengesatsPct, jobsFor, mortgage, region, customTaxRatePct, pension.ipsAnnualContribution, assets, shares.own, houseGrowthRate, netInvestment, netCrypto, debts, fixedExpenses, savingsAllocations, today, companies, projectionSavingsSplit, spouseWealth]);
 
   // Forecast series — scenario A always, scenario B only while comparing.
   const projection = useMemo(() => projectForecast(inputs, effA),
@@ -514,8 +515,9 @@ const ForecastPage: React.FC = () => {
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--violet)' }} />{t.forecastPage.todaysKroner}</div>
           <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: 'var(--accent)', opacity: 0.25 }} />{t.forecastPage.band}</div>
         </div>
-        {spouseWealth && projection.some(p => p.wealthTax > 0) && (
-          <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{spouseWealth.netWealth === null ? t.wealthTax.spouseAssumed : t.wealthTax.spouseFlat}</p>
+        <SpouseAssumedNote className="text-[11px]" />
+        {spouseWealth && spouseWealth.netWealth !== null && (
+          <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.wealthTax.spouseFlat}</p>
         )}
       </Card>
 

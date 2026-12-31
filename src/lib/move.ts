@@ -2,7 +2,7 @@ import type { Assets, CoOwner, HomeownerData, LoanData, Residence, TransitionDat
 import { calcNetSaleProceeds, calcTransitionNewLoan } from './calculations';
 import { currentMonthKey } from './date';
 import { normalizeMonthOrDay } from './dateInput';
-import { mySaleProceeds, nextHomeCoOwners, ownershipShares } from './ownership';
+import { activeCoOwners, mySaleProceeds, nextHomeCoOwners, ownershipShares } from './ownership';
 import { currentResidence, isOpenResidence, sortResidences } from './property';
 
 // Completing a move ("Kjøpe & selge"): the sold home gets its end date and sale
@@ -55,6 +55,9 @@ export interface MovePlan {
   houseValue: number;
   houseDebt: number;
   coOwners: CoOwner[];
+  /** The spouse was a marked co-owner, and the new home's one row for several
+   *  people cannot be known to be them: the user must mark the spouse again. */
+  spouseMarkLost: boolean;
   homeowner: HomeownerData;
 }
 
@@ -144,6 +147,9 @@ export function planMove(
   const coOwners = nextHomeCoOwners(s.assets.coOwners ?? [], nextShare(s) * 100, month, ids.coOwner);
   if (!coOwners) return fail('coOwners');
 
+  const marked = (list: CoOwner[] | undefined) => activeCoOwners(list, month).some(c => c.spouse);
+  const spouseMarkLost = marked(s.assets.coOwners) && activeCoOwners(coOwners, month).length > 0 && !marked(coOwners);
+
   // The old loan's account name and notified rate go with it.
   const { accountLabel: _label, notifiedRate: _rate, notifiedRateFrom: _from, ...kept } = s.homeowner ?? ({} as HomeownerData);
   return {
@@ -156,6 +162,7 @@ export function planMove(
     houseValue: input.purchasePrice,
     houseDebt: input.loanAmount,
     coOwners,
+    spouseMarkLost,
     homeowner: {
       ...kept,
       originalLoanAmount: input.loanAmount,

@@ -15,7 +15,7 @@
 //   debt is the exception (E-2-13.6); the app has none. Others who share a loan
 //   deduct their own part only.
 import type { Assets } from '../context/FinanceContext';
-import { ownershipShares, spouseDebtShare } from './ownership';
+import { activeCoOwners, ownershipShares, spouseDebtShare } from './ownership';
 import type { Region, SpouseWealth } from './norwegianTax';
 import type { Profile } from './profile';
 
@@ -41,13 +41,23 @@ export interface InterestSplit {
   pct: number;
 }
 
-/** The spouses' interest split at `month`, or null when the user is single or has
- *  not chosen one: then the user deducts the interest on their own part. */
+/** True when others have a part of the loan at `month` and none of them is marked
+ *  as the spouse. Then the couple's interest is not known (the spouse can be one
+ *  of them), so a chosen part is not used. */
+export function spouseNotMarked(assets: Pick<Assets, 'coOwners'> | null | undefined, month?: string): boolean {
+  const active = activeCoOwners(assets?.coOwners, month);
+  return ownershipShares(assets, month).debt < 1 && !active.some(c => c.spouse);
+}
+
+/** The spouses' interest split at `month`, or null when the user is single, has
+ *  not chosen one or must mark the spouse first (`spouseNotMarked`): then the
+ *  user deducts the interest on their own part. */
 export function interestSplitOf(
   profile: SpouseFields | null | undefined, region: Region, assets: Pick<Assets, 'coOwners'> | null | undefined, month?: string,
 ): InterestSplit | null {
   const pct = profile?.interestSharePct;
   if (!taxedAsSpouses(profile, region) || typeof pct !== 'number' || !Number.isFinite(pct)) return null;
+  if (spouseNotMarked(assets, month)) return null;
   return { spouseDebtShare: spouseDebtShare(assets, month), pct: Math.min(100, Math.max(0, pct)) };
 }
 
