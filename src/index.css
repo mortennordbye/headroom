@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @theme {
+  /* The top menu fits beside the month picker from here; below it, it has its own row. */
+  --breakpoint-nav: 68.75rem;
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "IBM Plex Mono", "SF Mono", "Fira Code", "Fira Mono", ui-monospace, monospace;
   --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
@@ -124,6 +126,12 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   user-select: none;
+}
+
+/* The menu's own row makes the sticky header 40px taller: the page jumps that
+   leave room for the header (scroll-mt-*) need that much more. */
+@media (min-width: 48rem) and (max-width: 68.74rem) {
+  html { scroll-padding-top: 40px; }
 }
 
 /* Text content stays selectable — only chrome/controls opt out of selection. */

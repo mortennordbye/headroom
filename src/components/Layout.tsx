@@ -167,11 +167,11 @@ const Layout: React.FC = () => {
       </a>
       {/* ─── Top nav ─────────────────────────── */}
       <header
-        className="sticky top-0 z-20 flex items-center justify-between gap-2 sm:gap-4 px-5 md:px-8 py-4 border-b"
+        className="sticky top-0 z-20 flex items-center justify-between md:flex-wrap nav:flex-nowrap gap-2 sm:gap-4 md:max-nav:gap-y-3 px-5 md:px-8 py-4 border-b"
         style={{ background: 'var(--bg)', borderColor: 'var(--rule)' }}
       >
         {/* Brand — ceiling/clearance mark (a ring bisected by a hairline) + serif wordmark */}
-        <div className="flex items-center gap-2.5 shrink-0 md:flex-1 md:min-w-0">
+        <div className="flex items-center gap-2.5 shrink-0 nav:flex-1">
           <span
             className="relative grid place-items-center w-[18px] h-[18px] rounded-full shrink-0"
             style={{ border: '1px solid var(--brass)' }}
@@ -187,7 +187,7 @@ const Layout: React.FC = () => {
 
         {/* Underline tabs — desktop only. One tab per group; folds sibling routes into
             a sub-tab strip, so the tab stays lit while a child route is active. */}
-        <nav className="hidden md:flex items-center gap-7 shrink-0">
+        <nav className="hidden md:flex order-last basis-full justify-center nav:order-none nav:basis-auto items-center gap-7 nav:gap-5 xl:gap-6 2xl:gap-7 shrink-0">
           {NAV_GROUPS.filter(group => isVisible(group.primary)).map(group => (
             <NavButton
               key={group.primary}
@@ -201,7 +201,7 @@ const Layout: React.FC = () => {
         </nav>
 
         {/* Right cluster: month picker (month-scoped pages) or static "as of today" marker */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 md:flex-1 md:min-w-0 md:justify-end">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 nav:flex-1 nav:justify-end">
           {/* Import reminders — on every screen size, since push is mostly a phone thing. */}
           <ReminderBell />
           {/* Setup guide — desktop header (mobile uses the "More" sheet entry to
@@ -211,7 +211,7 @@ const Layout: React.FC = () => {
             onClick={() => startOnboarding('hub')}
             aria-label={t.onboarding.guide}
             title={t.onboarding.guide}
-            className="hidden sm:grid place-items-center w-8 h-8 rounded-[6px] border transition-colors"
+            className="hidden sm:grid shrink-0 place-items-center w-8 h-8 rounded-[6px] border transition-colors"
             style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}
             onMouseEnter={e => { e.currentTarget.style.color = 'var(--brass)'; e.currentTarget.style.borderColor = 'var(--brass-dim)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-2)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
@@ -223,7 +223,7 @@ const Layout: React.FC = () => {
             onClick={() => setGlossaryOpen(true)}
             aria-label={t.glossary.open}
             title={t.glossary.open}
-            className="hidden sm:grid place-items-center w-8 h-8 rounded-[6px] border transition-colors"
+            className="hidden sm:grid shrink-0 place-items-center w-8 h-8 rounded-[6px] border transition-colors"
             style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}
             onMouseEnter={e => { e.currentTarget.style.color = 'var(--brass)'; e.currentTarget.style.borderColor = 'var(--brass-dim)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-2)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
@@ -243,7 +243,7 @@ const Layout: React.FC = () => {
                   if (e.key === 'ArrowLeft') { e.preventDefault(); setCurrentMonth(subMonths(currentMonth, 1)); }
                   else if (e.key === 'ArrowRight' && canStepForward) { e.preventDefault(); stepMonth(1); }
                 }}
-                className="flex items-center gap-1 rounded-[6px] border p-1 transition-colors"
+                className="flex items-center sm:gap-1 rounded-[6px] border p-1 transition-colors"
                 style={{
                   background: statusBg,
                   borderColor: isCurrentMonth ? 'color-mix(in srgb, var(--positive) 35%, transparent)' : 'var(--border)',
@@ -261,9 +261,9 @@ const Layout: React.FC = () => {
                 >
                   <ChevronLeft size={15} strokeWidth={2} />
                 </button>
-                <div className="flex items-center gap-1.5 px-2 min-w-[96px] sm:min-w-[104px] justify-center">
+                <div className="flex items-center gap-1.5 px-1 sm:px-2 min-w-[80px] sm:min-w-[104px] justify-center">
                   {showProjectionControls ? (
-                    <TrendingUp size={12} strokeWidth={2} style={{ color: statusColor }} aria-hidden />
+                    <TrendingUp size={12} strokeWidth={2} className="hidden sm:block" style={{ color: statusColor }} aria-hidden />
                   ) : balanceReadOnly ? (
                     <Lock size={12} strokeWidth={2} style={{ color: statusColor }} aria-hidden />
                   ) : (
@@ -292,7 +292,7 @@ const Layout: React.FC = () => {
               </div>
               {snappedToEarlier && (
                 <span
-                  className="hidden sm:inline text-[11px] font-medium tabular-nums whitespace-nowrap"
+                  className="hidden min-[1340px]:inline text-[11px] font-medium tabular-nums whitespace-nowrap"
                   style={{ color: 'var(--text-3)' }}
                   title={t.timeMachine.readOnly}
                 >
@@ -308,7 +308,7 @@ const Layout: React.FC = () => {
                      is the only control over what a projected figure means, and
                      the phone is where these pages actually get read. The label
                      folds away on small screens; the icon and state carry it. */
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-8 rounded-[6px] text-[12px] font-semibold border transition-colors"
+                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-2 sm:px-3 h-8 rounded-[6px] text-[12px] font-semibold border transition-colors"
                   style={{
                     borderColor: projectionIncludeGrowth ? 'var(--violet)' : 'var(--border)',
                     background: projectionIncludeGrowth ? 'var(--violet-bg)' : 'transparent',
@@ -317,26 +317,27 @@ const Layout: React.FC = () => {
                   title={projectionIncludeGrowth ? t.timeMachine.growthOnHint : t.timeMachine.growthOffHint}
                 >
                   <TrendingUp size={12} strokeWidth={2} />
-                  <span className="hidden sm:inline">{t.timeMachine.growthToggle}</span>
+                  <span className="hidden xl:inline">{t.timeMachine.growthToggle}</span>
                 </button>
               )}
               {balanceReadOnly && !hist.isProjected && (
                 <button
                   onClick={() => setEditMonthOpen(true)}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 h-8 rounded-[6px] text-[12px] font-semibold border transition-colors"
+                  className="hidden sm:inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-3 h-8 rounded-[6px] text-[12px] font-semibold border transition-colors"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-2)' }}
                   onMouseEnter={e => { e.currentTarget.style.color = 'var(--text-1)'; e.currentTarget.style.borderColor = 'var(--border-strong)'; }}
                   onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-2)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
                   title={t.timeMachine.editMonth}
+                  aria-label={t.timeMachine.editMonth}
                 >
                   <Pencil size={12} strokeWidth={2} />
-                  {t.timeMachine.editMonth}
+                  <span className="hidden xl:inline">{t.timeMachine.editMonth}</span>
                 </button>
               )}
               {!isCurrentMonth && (
                 <button
                   onClick={() => setCurrentMonth(startOfMonth(today))}
-                  className="hidden sm:inline-flex items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold transition-colors"
+                  className="hidden sm:inline-flex shrink-0 whitespace-nowrap items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold transition-colors"
                   style={{ background: 'var(--accent-bg)', color: 'var(--accent)' }}
                   onMouseEnter={e => { e.currentTarget.style.background = 'color-mix(in srgb, var(--accent) 22%, transparent)'; }}
                   onMouseLeave={e => { e.currentTarget.style.background = 'var(--accent-bg)'; }}
@@ -348,16 +349,16 @@ const Layout: React.FC = () => {
             </>
           ) : hideTimeMarker ? null : (
             <div
-              className="flex items-center gap-1.5 rounded-[6px] border px-3 h-9"
+              className="flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[6px] border px-2.5 sm:px-3 h-9"
               style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}
               title={t.asOfTodayHint}
             >
               <span
-                className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                className="hidden sm:inline-block w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ background: 'var(--text-3)' }}
                 aria-hidden
               />
-              <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--text-2)' }}>
+              <span className="text-[12px] sm:text-[13px] font-medium tabular-nums" style={{ color: 'var(--text-2)' }}>
                 {t.asOfToday} · {format(today, 'd. MMM yyyy', { locale: dateLocale })}
               </span>
             </div>
@@ -666,7 +667,7 @@ const NavButton: React.FC<NavButtonProps> = ({ to, icon: Icon, label, active, on
     }}
   >
     {Icon && (
-      <Icon size={15} strokeWidth={1.75} aria-hidden className="hidden xl:block shrink-0" style={{ color: active ? 'var(--brass)' : 'var(--brass-dim)' }} />
+      <Icon size={15} strokeWidth={1.75} aria-hidden className="hidden 2xl:block shrink-0" style={{ color: active ? 'var(--brass)' : 'var(--brass-dim)' }} />
     )}
     {label}
   </NavLink>
