@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.64.0](https://github.com/mortennordbye/headroom/compare/v3.63.1...v3.64.0) (2026-12-31)
+
+
+### Features
+
+* commission, billed hours and pay per job ([#701](https://github.com/mortennordbye/headroom/issues/701)) ([8d39db9](https://github.com/mortennordbye/headroom/commit/8d39db9afd0867d65fec955273d8534ebe253df3))
+* fill in the account on older bank rows, and undo per field ([#705](https://github.com/mortennordbye/headroom/issues/705)) ([e1d45e7](https://github.com/mortennordbye/headroom/commit/e1d45e7d37175021b9d851ae3e63320717b59900))
+* pension from other countries ([#703](https://github.com/mortennordbye/headroom/issues/703)) ([566d85f](https://github.com/mortennordbye/headroom/commit/566d85f313515763c32d1bf4e6945e45507d925d))
+
 ## [3.63.1](https://github.com/mortennordbye/headroom/compare/v3.63.0...v3.63.1) (2026-12-31)
 
 
