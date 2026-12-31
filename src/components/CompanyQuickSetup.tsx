@@ -8,7 +8,7 @@ import {
 import { answersFromModel } from '../lib/companyQuickFromModel';
 import { NumberRow } from './ui/NumberRow';
 import { BlockChip, FoldBlock, Gives, GivesNum } from './CompanyBlocks';
-import { fill, useBlockNav } from './companyBlockNav';
+import { blockNo, fill, useBlockNav } from './companyBlockNav';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import ConfirmModal from './ConfirmModal';
@@ -330,7 +330,7 @@ export function CompanyQuickSetup({ model, setModel, ctx, askResale = 0 }: {
   return (
     <FoldBlock
       id="quick"
-      n={2}
+      n={blockNo('quick')}
       title={c.quickTitle}
       chip={guesses > 0 ? <BlockChip tone="warning">{c.chipGuesses.replace('{n}', String(guesses))}</BlockChip> : undefined}
       summary={run}

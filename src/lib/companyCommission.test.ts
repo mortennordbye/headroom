@@ -279,6 +279,32 @@ describe('commission: break-even', () => {
     expect(breakEvenUtilization(m(a + (b - a) * 0.8), ctx)!.utilizationPct).toBeCloseTo(b, 4);
   });
 
+  it('the nearest range is measured on the mean billable share, not on the lever', () => {
+    // A big group already at 100 % stops the mean from following the lever upwards.
+    const pay = { ...commission(76.5), hourlyRate: 6000, realizationPct: 100 };
+    const m = (billablePct: number): CompanyModel => ({
+      ...resale({ ...pay, billablePct, count: 1 }), resale: { cost: 5_000_000, markupPct: 0.5 },
+      groups: [
+        group({ id: 'a', kind: 'delivery', count: 1, avgGross: 0, billablePct, ...pay }),
+        group({ id: 'b', kind: 'delivery', count: 4, avgGross: 0, billablePct: 100, hourlyRate: 0 }),
+      ],
+    });
+    let checked = 0;
+    for (let share = 10; share <= 40; share += 2) {
+      const mean = calcCompany(m(share), ctx).meanUtilizationPct;
+      const be = breakEvenUtilization(m(share), ctx)!;
+      if (!be.severalRanges || calcCompany(m(share), ctx).preBonus >= 0) continue;
+      checked++;
+      const at = (x: number) => calcCompany(m(share), ctx, { ...NEUTRAL_LEVERS, utilizationPp: x });
+      const edges: number[] = [];
+      for (let x = -40; x < 40; x += 0.2) if ((at(x).preBonus >= 0) !== (at(x + 0.2).preBonus >= 0)) edges.push(at(x).meanUtilizationPct);
+      const away = (v: number) => Math.abs(v - mean);
+      const named = Math.min(...[be.utilizationPct, be.maxUtilizationPct].filter((v) => v != null).map(away));
+      expect(named).toBeLessThan(Math.min(...edges.map(away)) + 0.21);
+    }
+    expect(checked).toBeGreaterThan(3);
+  });
+
   it('the group alone: no solution when each hour loses, a solution when the pay passes 12G', () => {
     const loss = example(commission(80));
     expect(groupBreakEven(loss, ctx, 'prov')).toBeNull();

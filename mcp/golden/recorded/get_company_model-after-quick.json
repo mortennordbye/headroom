@@ -418,6 +418,75 @@
       "rankedBy": "fairGross"
     },
     "rangesUnavailable": null,
+    "scenario": "baseline",
+    "scenarios": [
+      {
+        "key": "baseline",
+        "active": true,
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "ebit": 3326905.774616309,
+        "change": 0
+      },
+      {
+        "key": "quietMarket",
+        "active": false,
+        "levers": {
+          "utilizationPp": -8,
+          "ratePct": -3,
+          "salaryPct": 0,
+          "realizationPp": -2
+        },
+        "ebit": -1153848.7428461537,
+        "change": -4480754.517462462
+      },
+      {
+        "key": "costlierPeople",
+        "active": false,
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 2,
+          "salaryPct": 6,
+          "realizationPp": 0
+        },
+        "ebit": 2582685.8036924815,
+        "change": -744219.9709238275
+      },
+      {
+        "key": "goodYear",
+        "active": false,
+        "levers": {
+          "utilizationPp": 4,
+          "ratePct": 3,
+          "salaryPct": 2,
+          "realizationPp": 0
+        },
+        "ebit": 5266737.54067627,
+        "change": 1939831.7660599607
+      },
+      {
+        "key": "clientLoss",
+        "active": false,
+        "levers": {
+          "utilizationPp": 0,
+          "ratePct": 0,
+          "salaryPct": 0,
+          "realizationPp": 0
+        },
+        "ebit": 1161892.9052333152,
+        "change": -2165012.869382994,
+        "clientLoss": {
+          "sharePct": 20,
+          "months": 4,
+          "fromMonth": 3
+        },
+        "exampleFields": true
+      }
+    ],
     "vsBaseline": {
       "baseline": {
         "realCost": 1306468.4123076922,

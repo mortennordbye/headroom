@@ -143,6 +143,8 @@ import {
   type CompanyLevers,
   type CompanyOwner,
 } from '../src/lib/companyCost';
+import type { CompanyClientLoss } from '../src/lib/companyClientLoss';
+import { chooseScenario, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import {
   markQuickEdited,
   clearAccountsFit,
@@ -3032,7 +3034,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
   field('self.hourlyRate', before.self?.hourlyRate ?? null, after.self?.hourlyRate ?? null);
   field('market.styrk', before.market?.styrk ?? null, after.market?.styrk ?? null);
   field('leave', before.leave ?? null, after.leave ?? null);
-  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget'] as const) field(k, before[k] ?? null, after[k] ?? null);
+  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget', 'clientLoss'] as const) field(k, before[k] ?? null, after[k] ?? null);
   const bq = before.quick;
   const aq = after.quick;
   if (!bq || !aq) field('quick', bq ?? null, aq ?? null);
@@ -3090,7 +3092,9 @@ function checkCostLine(line: { per: CostLinePer; amount: number }) {
  */
 function checkGroupPay(g: CompanyGroup, fields: CompanyGroupFields, prev?: CompanyGroup) {
   const changed = (['commissionPct', 'commissionCovers'] as const).filter((k) => fields[k] !== undefined && fields[k] !== prev?.[k]);
-  if (g.kind !== 'delivery' && (fields.payType === 'commission' || changed.length > 0)) throw new Error('only a delivery group can be on commission: a support group has fixed pay');
+  // A support group's own stored row may be sent back too, but not a call that makes the group support and puts it on commission.
+  const asked = fields.payType === 'commission' && (prev?.payType !== 'commission' || prev.kind === 'delivery');
+  if (g.kind !== 'delivery' && (asked || changed.length > 0)) throw new Error('only a delivery group can be on commission: a support group has fixed pay');
   if (!onCommission(g) && changed.length > 0) throw new Error(`${changed.join(' and ')} is used only for a group on commission: send payType "commission" too`);
   if (onCommission(g) && g.commissionPct === undefined) throw new Error('commissionPct is required for payType "commission"');
   if (prev && onCommission(prev) && !onCommission(g) && fields.avgGross === undefined && g.avgGross <= 0) throw new Error('avgGross is required when the group goes from commission to fixed pay');
@@ -3182,6 +3186,10 @@ export interface CompanySettingsFields {
   hours?: Partial<CompanyModel['hours']>;
   bonus?: Partial<CompanyModel['bonus']>;
   levers?: Partial<CompanyLevers>;
+  /** A ready scenario of "Hva om": sets its levers (before `levers` above) and turns the client loss on or off. */
+  scenario?: CompanyScenarioKey;
+  /** The fields of the scenario "clientLoss"; null removes them and turns it off. */
+  clientLoss?: Partial<Omit<CompanyClientLoss, 'active'>> | null;
   /** Target margin on you for the fair salary, % (0-60); null = the consulting margin before bonus (without resale and depreciation). */
   targetMarginPct?: number | null;
   /** Your own billable share and list rate where they differ from your group; null = use the group's. */
@@ -3210,19 +3218,43 @@ export interface CompanySettingsFields {
 const definedOnly = <T extends object>(patch: Partial<T> | undefined): Partial<T> =>
   Object.fromEntries(Object.entries(patch ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+/**
+ * Choose a scenario and set the client-loss fields. The loss is never on with a
+ * field nobody gave, and fields that would change no number are refused.
+ */
+function withScenario(m: CompanyModel, scenario: CompanyScenarioKey | undefined, clientLoss: CompanySettingsFields['clientLoss']): CompanyModel {
+  if (clientLoss === null) {
+    if (scenario === 'clientLoss') throw new Error('clientLoss null turns the client loss off, so it cannot go with scenario "clientLoss"');
+    const off = { ...m, clientLoss: undefined };
+    return scenario ? chooseScenario(off, scenario) : off;
+  }
+  const given = definedOnly<Omit<CompanyClientLoss, 'active'>>(clientLoss);
+  const next = scenario ? chooseScenario(m, scenario) : m;
+  const changed = (Object.keys(given) as (keyof typeof given)[]).some((k) => given[k] !== m.clientLoss?.[k]);
+  if (!next.clientLoss?.active) {
+    if (changed) throw new Error('clientLoss is used only by the scenario "clientLoss": send scenario "clientLoss" too');
+    return next;
+  }
+  const missing = (['sharePct', 'months', 'fromMonth'] as const).filter((k) => (given[k] ?? m.clientLoss?.[k]) === undefined);
+  if (missing.length) throw new Error(`scenario "clientLoss" needs clientLoss with ${missing.join(', ')}: none is stored yet`);
+  return { ...next, clientLoss: { ...next.clientLoss, ...given } };
+}
+
 /** Change the model's settings. Only given fields change; levers are clamped to their slider range. */
 export function updateCompanySettings(blob: ExportPayload, args: CompanySettingsFields): FieldChange[] {
   const {
     mode, selfGroupId, hours, bonus, levers, targetMarginPct, self, market, leave, applyLevers: apply,
-    resale, depreciation, financeNet, payoutPct, owners, salaryTarget,
+    resale, depreciation, financeNet, payoutPct, owners, salaryTarget, scenario, clientLoss,
   } = args;
   if (mode === undefined && selfGroupId === undefined && hours === undefined && bonus === undefined
     && levers === undefined && targetMarginPct === undefined && self === undefined && market === undefined
     && leave === undefined && !apply && resale === undefined && depreciation === undefined && financeNet === undefined
-    && payoutPct === undefined && owners === undefined && salaryTarget === undefined) {
+    && payoutPct === undefined && owners === undefined && salaryTarget === undefined
+    && scenario === undefined && clientLoss === undefined) {
     throw new Error('no company settings provided');
   }
-  return writeCompany(blob, (m) => {
+  return writeCompany(blob, (stored) => {
+    const m = withScenario(stored, scenario, clientLoss);
     if (selfGroupId !== undefined && !m.groups.some((g) => g.id === selfGroupId && g.kind === 'delivery')) {
       throw new Error(`no delivery group with id "${selfGroupId}"`);
     }

@@ -6,11 +6,6 @@ in git and the CHANGELOG, not here.
 
 ## Income and salary
 
-- **Company model (Avansert employer cost): planned follow-ups.** Fixed pay, commission per group,
-  levers, the one-year result and the MCP tools are in. Next: scenario presets on the levers and a
-  key-client loss. **Why deferred**: split into PRs to keep each one reviewable. **Unblock**:
-  commission per group is merged. **Where**:
-  `src/lib/companyCost.ts`, `src/components/CompanyModelPanel.tsx`, `mcp/`.
 - **Company model: items left out of scope.** Monthly cash flow (holiday-pay month, bonus payout,
   VAT and tax dates, invoiced vs paid, cash buffer, client debt) and new-hire ramp-up. **Why
   deferred**: they need monthly timing; the model is one year. **Unblock**: a monthly projection in

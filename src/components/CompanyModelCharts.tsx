@@ -166,7 +166,7 @@ export function UtilizationCurveChart({
           <CartesianGrid {...GRID_PROPS} vertical={false} />
           <XAxis
             dataKey="utilizationPct" type="number" domain={[from, to]} {...AXIS_PROPS}
-            ticks={[50, 60, 70, 80, 90].filter(inRange)} tickFormatter={(v: number) => `${v} %`}
+            ticks={[0, 10, 20, 30, 40, 50, 60, 70, 80, 90].filter(inRange)} tickFormatter={(v: number) => `${v} %`}
           />
           <YAxis {...AXIS_PROPS_Y} width={60} domain={[lo, hi]} ticks={yTicks} tickFormatter={millions} />
           <Tooltip

@@ -11,6 +11,7 @@ import { accountsStatus, fitModelToAccounts, type CalibrateFailure, type Calibra
 import { isValidOrgnr } from '../lib/validators';
 import { SectionLabel } from './ui/SectionLabel';
 import { BlockChip, FoldBlock } from './CompanyBlocks';
+import { blockNo } from './companyBlockNav';
 import { Button } from './ui/Button';
 import ConfirmModal from './ConfirmModal';
 import { RESTORE_POINTS_ANCHOR } from './RestorePointsCard';
@@ -219,7 +220,7 @@ export function CompanyAccountsCard({
   return (
     <FoldBlock
       id={ACCOUNTS_CARD_ANCHOR}
-      n={1}
+      n={blockNo(ACCOUNTS_CARD_ANCHOR)}
       title={c.accountsTitle}
       chip={showSaved && status.match === 'mismatch' ? <BlockChip tone="negative">{c.chipMismatch}</BlockChip>
         : showSaved && status.match === 'match' ? <BlockChip tone="positive">{c.chipMatch}</BlockChip>

@@ -1,0 +1,180 @@
+{
+  "id": "simulate_company-scenario",
+  "tool": "simulate_company",
+  "args": {
+    "scenario": "quietMarket"
+  },
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "saved": false,
+    "current": {
+      "realCost": 1076997.9437591974,
+      "ownCost": 882186.0923076923,
+      "share": 194811.851451505,
+      "billableHours": 1353.8069999999998,
+      "breakEvenRate": 795.53285199382,
+      "breakEvenUtilizationPct": 62.15182541141204,
+      "overheadPerBillableHour": 149.50283366724904,
+      "meanUtilizationPct": 83.73913043478261,
+      "revenue": 37711320.23294999,
+      "consultingRevenue": 37711320.23294999,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 25791690.615384616,
+      "linesTotal": 2272350,
+      "depreciation": 0,
+      "pool": 4480672.583384615,
+      "bonus": 1849267.7353318713,
+      "ebit": 7798011.8822335,
+      "marginPct": 20.67817258601316,
+      "interest": 0,
+      "pretax": 7798011.8822335,
+      "tax": 1715562.6140913698,
+      "afterTax": 6082449.26814213,
+      "payout": 0,
+      "kept": 6082449.26814213,
+      "revenuePerFte": 1508452.8093179995,
+      "grossMarginPerFte": 675668.4176442304
+    },
+    "simulated": {
+      "realCost": 1078652.0104026755,
+      "ownCost": 882186.0923076923,
+      "share": 196465.9180949833,
+      "billableHours": 1198.197,
+      "breakEvenRate": 900.2292698134577,
+      "breakEvenUtilizationPct": 67.47024304469116,
+      "overheadPerBillableHour": 171.21890191221794,
+      "meanUtilizationPct": 73.73913043478261,
+      "revenue": 30646840.507919997,
+      "consultingRevenue": 30646840.507919997,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 25791690.615384616,
+      "linesTotal": 2272350,
+      "depreciation": 0,
+      "pool": 4518716.1161846155,
+      "bonus": 495091.7458003222,
+      "ebit": 2087708.1467350589,
+      "marginPct": 6.812148045719548,
+      "interest": 0,
+      "pretax": 2087708.1467350589,
+      "tax": 459295.792281713,
+      "afterTax": 1628412.3544533458,
+      "payout": 0,
+      "kept": 1628412.3544533458,
+      "revenuePerFte": 1225873.6203168,
+      "grossMarginPerFte": 370910.12289423053
+    },
+    "delta": {
+      "realCost": 1654.066643478116,
+      "ownCost": 0,
+      "share": 1654.0666434782906,
+      "billableHours": -155.6099999999999,
+      "breakEvenRate": 104.69641781963765,
+      "breakEvenUtilizationPct": 5.318417633279118,
+      "overheadPerBillableHour": 21.71606824496891,
+      "meanUtilizationPct": -10,
+      "revenue": -7064479.72502999,
+      "consultingRevenue": -7064479.72502999,
+      "resaleRevenue": 0,
+      "resaleCost": 0,
+      "peopleCost": 0,
+      "linesTotal": 0,
+      "depreciation": 0,
+      "pool": 38043.53280000016,
+      "bonus": -1354175.9895315492,
+      "ebit": -5710303.73549844,
+      "marginPct": -13.866024540293614,
+      "interest": 0,
+      "pretax": -5710303.73549844,
+      "tax": -1256266.821809657,
+      "afterTax": -4454036.913688784,
+      "payout": 0,
+      "kept": -4454036.913688784,
+      "revenuePerFte": -282579.18900119956,
+      "grossMarginPerFte": -304758.2947499999
+    },
+    "ranges": {
+      "current": null,
+      "simulated": null,
+      "currentUnavailable": "no quick setup: use edit_company_model action quick_setup",
+      "simulatedUnavailable": "no quick setup: use edit_company_model action quick_setup"
+    },
+    "notes": "ranges (null when rangesUnavailable says why): low / mid / high of keep, keepPct, fairGross, ceilingGross and companyPreBonusMarginPct. Each uncertain or dontKnow answer goes to its low and high value one at a time (dontKnow twice as wide), the swings are combined by root-sum-square, down and up apart; no guesses = zero width. drivers is \"what matters most\": the guesses sorted by how much they move fairGross (down <= 0, up >= 0, kr); rankedBy says \"keep\" when there is no fair salary and the list is sorted by keep instead.",
+    "simulatedModel": {
+      "mode": "advanced",
+      "groups": [
+        {
+          "id": "cg1",
+          "name": "Consultants",
+          "kind": "delivery",
+          "count": 20,
+          "avgGross": 800000,
+          "billablePct": 85,
+          "hourlyRate": 1250,
+          "realizationPct": 95
+        },
+        {
+          "id": "cg2",
+          "name": "Leads",
+          "kind": "delivery",
+          "count": 3,
+          "avgGross": 950000,
+          "billablePct": 60,
+          "hourlyRate": 1450,
+          "realizationPct": 95
+        },
+        {
+          "id": "cg3",
+          "name": "Management",
+          "kind": "support",
+          "count": 2,
+          "avgGross": 1100000,
+          "billablePct": 10,
+          "hourlyRate": 1600,
+          "realizationPct": 95
+        }
+      ],
+      "selfGroupId": "cg1",
+      "hours": {
+        "sickPct": 4,
+        "internalPct": 5,
+        "holidayDays": 25
+      },
+      "costs": [
+        {
+          "id": "cc1",
+          "label": "Office",
+          "amount": 1500000,
+          "per": "company"
+        },
+        {
+          "id": "cc2",
+          "label": "IT",
+          "amount": 25000,
+          "per": "head"
+        },
+        {
+          "id": "cc3",
+          "label": "Pension admin",
+          "amount": 0.7,
+          "per": "pctOfSalary"
+        }
+      ],
+      "bonus": {
+        "poolPct": 15,
+        "includesHolidayPay": true
+      },
+      "levers": {
+        "utilizationPp": -8,
+        "ratePct": -3,
+        "salaryPct": 0,
+        "realizationPp": -2
+      },
+      "targetMarginPct": null
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

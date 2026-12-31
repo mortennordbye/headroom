@@ -47,7 +47,8 @@ export default function ChartTooltip({
   const { formatCurrency } = useFinance();
   // Range series (e.g. scenario bands) carry a [low, high] array value that
   // isn't a single figure to show — drop them so they don't render a NaN row.
-  const entries = payload?.filter((p) => !Array.isArray(p.value)) ?? [];
+  // A series with tooltipType="none" (a fill under a line of the same data) has no row either.
+  const entries = payload?.filter((p) => !Array.isArray(p.value) && p.type !== 'none') ?? [];
   if (!active || entries.length === 0) return null;
   const fmt = valueFormatter ?? ((v: number) => formatCurrency(v));
 

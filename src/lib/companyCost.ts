@@ -48,6 +48,7 @@
 
 import { calcEmployerCost, calcFairGross, type EmployerCostConfig, type BillingRateConfig } from './employerCost';
 import { weekdaysInYear, weekdayHolidays, corporateTaxPct } from './norwegianCalendar';
+import { hoursKept, sanitizeClientLoss, type CompanyClientLoss } from './companyClientLoss';
 import { coerceNumber } from './sanitizePayload';
 import { sanitizeQuick, type CompanyQuick } from './companySetup';
 import { sanitizeAccounts, type CompanyAccounts } from './companyAccounts';
@@ -99,6 +100,11 @@ export interface CompanyLevers {
   realizationPp: number;  // all realization, percentage points
 }
 
+/** The levers, and the loss of the largest client while that scenario is on. */
+export interface CompanyWhatIf extends CompanyLevers {
+  clientLoss?: CompanyClientLoss;
+}
+
 export interface CompanyModel {
   mode: 'simple' | 'advanced';
   groups: CompanyGroup[];
@@ -131,6 +137,8 @@ export interface CompanyModel {
   owners?: CompanyOwner[];
   /** A salary to compare with today's, for "Your pay next to what you bring in". Missing: none. */
   salaryTarget?: CompanySalaryTarget;
+  /** "Mister største kunde" (a scenario): beside the levers, never written into the groups. Missing: never chosen. */
+  clientLoss?: CompanyClientLoss;
 }
 
 export interface CompanyResale {
@@ -359,7 +367,6 @@ export function personCostParts(gross: number, ctx: CompanyContext, otpLeftOut =
   return { gross: fin(e.gross), holiday: fin(e.feriepenger), pension: fin(e.employerPension), aga: fin(e.payrollTax), total: fin(e.totalEmployerCost) };
 }
 
-/** A commission group's cost per FTE from what one FTE invoices. With "all" the salary is the one whose whole cost is the commission. */
 /**
  * The cost lines in whole kroner, so that what is shown adds up to the shown
  * total. The employer tax takes the rounding rest (the pay when there is no tax).
@@ -370,6 +377,7 @@ export function shownCostParts(p: PersonCostParts): PersonCostParts {
   return s;
 }
 
+/** A commission group's cost per FTE from what one FTE invoices. With "all" the salary is the one whose whole cost is the commission. */
 function commissionCostParts(g: CompanyGroup, revenuePerFte: number, ctx: CompanyContext): PersonCostParts {
   const commission = revenuePerFte * clamp(g.commissionPct ?? 0, 0, 100) / 100;
   if (g.commissionCovers !== 'all') return personCostParts(commission, ctx, 0, false);
@@ -407,8 +415,16 @@ export const leaveHolidayRefund = (benefit: number) =>
 export const leaveGroupOf = (groups: GroupResult[], selfGroupId: string | null) =>
   groups.find((g) => g.id === selfGroupId) ?? groups.find((g) => g.kind === 'delivery');
 
-/** The groups with the levers applied (the "what if"), clamped to valid ranges. */
-function leveredGroup(g: CompanyGroup, l: CompanyLevers): CompanyGroup {
+/** What the model is calculated with now: its levers, and the client loss while it is on. */
+export const whatIfOf = (model: CompanyModel): CompanyWhatIf =>
+  (model.clientLoss?.active ? { ...model.levers, clientLoss: model.clientLoss } : model.levers);
+
+/** The part of the delivery groups' billed hours that a client loss leaves, 0-1. */
+const keptHours = (model: CompanyModel, ctx: CompanyContext, l: CompanyWhatIf) =>
+  (l.clientLoss ? hoursKept(l.clientLoss, ctx.year, fin(model.hours.holidayDays)) : 1);
+
+/** The groups with the levers applied (the "what if"), clamped to valid ranges. `kept`: a client loss, on the delivery groups. */
+function leveredGroup(g: CompanyGroup, l: CompanyLevers, kept = 1): CompanyGroup {
   return {
     ...g,
     // On commission the fixed salary only waits, so the salary lever leaves it.
@@ -416,18 +432,19 @@ function leveredGroup(g: CompanyGroup, l: CompanyLevers): CompanyGroup {
     hourlyRate: Math.max(0, fin(g.hourlyRate) * (1 + fin(l.ratePct) / 100)),
     realizationPct: clamp(fin(g.realizationPct) + fin(l.realizationPp), 0, 100),
     billablePct: g.kind === 'delivery'
-      ? clamp(fin(g.billablePct) + fin(l.utilizationPp), 0, 100)
+      ? clamp(fin(g.billablePct) + fin(l.utilizationPp), 0, 100) * kept
       : clamp(g.billablePct, 0, 100),
   };
 }
 
-/** The whole model with the given levers (default: the model's own levers). */
-export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: CompanyLevers = model.levers): CompanyResult {
+/** The whole model with the given levers and client loss (default: the model as it is now). */
+export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: CompanyWhatIf = whatIfOf(model)): CompanyResult {
+  const kept = keptHours(model, ctx, levers);
   const hours = companyHours(model, ctx.year, ctx.hoursPerDay);
   const A = hours.available;
 
   const groups: GroupResult[] = model.groups.map((raw) => {
-    const g = leveredGroup(raw, levers);
+    const g = leveredGroup(raw, levers, kept);
     const count = Math.max(0, fin(g.count));
     const billableHours = A * g.billablePct / 100;
     const revenuePerFte = billableHours * g.hourlyRate * g.realizationPct / 100;
@@ -489,7 +506,7 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
     ...selfRaw,
     billablePct: model.self?.billablePct ?? selfRaw.billablePct,
     hourlyRate: model.self?.hourlyRate ?? selfRaw.hourlyRate,
-  }, levers) : undefined;
+  }, levers, kept) : undefined;
   // Your salary always comes from the salary page; the salary lever moves the groups only.
   const gross = Math.max(0, fin(ctx.ownGross));
   const ownCost = personCost(gross, ctx, ctx.ownOtpLeftOut);
@@ -706,7 +723,8 @@ const ZERO_KR = 0.005;
  * The delivery groups' mean billable share at which EBIT is 0, on top of the
  * current levers. Fixed pay makes the result before bonus rise with utilization,
  * and EBIT has its sign (bonus is a share of a positive result only), so a
- * bisection over the utilization shift finds it. Null when there is no delivery
+ * bisection over the utilization shift finds it. With a client loss on, the share
+ * is the mean with the lost hours taken out, as in the results. Null when there is no delivery
  * group or the company loses money even at 100 %.
  *
  * A commission that costs more than the hour brings in makes the result fall
@@ -718,7 +736,7 @@ const ZERO_KR = 0.005;
 export function breakEvenUtilization(
   model: CompanyModel,
   ctx: CompanyContext,
-  levers: CompanyLevers = model.levers,
+  levers: CompanyWhatIf = whatIfOf(model),
 ): BreakEven | null {
   const at = (shift: number) => calcCompany(model, ctx, { ...levers, utilizationPp: shift });
   /** Between a loss and no loss: the edge on the side with no loss. */
@@ -752,13 +770,16 @@ export function breakEvenUtilization(
   });
   const profits = ranges.filter((r) => r.profit);
   if (profits.length === 0) return null;
-  const away = (r: { from: number; to: number }) => Math.max(steps[r.from].shift - now, now - steps[r.to].shift, 0);
-  const { from, to } = profits.reduce((best, r) => (away(r) < away(best) ? r : best));
-  return {
+  const limits = ({ from, to }: { from: number; to: number }): BreakEven => ({
     ...(from === 0 ? { utilizationPct: null, shiftPp: null } : min(edge(steps[from - 1].shift, steps[from].shift))),
     ...(to < steps.length - 1 ? { maxUtilizationPct: at(edge(steps[to + 1].shift, steps[to].shift)).meanUtilizationPct } : {}),
-    ...(profits.length > 1 ? { severalRanges: true as const } : {}),
-  };
+  });
+  if (profits.length === 1) return limits(profits[0]);
+  // The distance is in the mean billable share, which is what is shown: a group at 100 % makes it move slower than the lever.
+  const mean = at(now).meanUtilizationPct;
+  const away = (b: BreakEven) => Math.max((b.utilizationPct ?? -Infinity) - mean, mean - (b.maxUtilizationPct ?? Infinity), 0);
+  const nearest = profits.map(limits).reduce((best, b) => (away(b) < away(best) ? b : best));
+  return { ...nearest, severalRanges: true };
 }
 
 /** The break-even of one group by itself: what it invoices against its own pay and employer costs. */
@@ -780,16 +801,40 @@ export interface CurvePoint {
  * at that shift (groups clamp at 0 and 100 %), so the points, the "now" dot and
  * the break-even line use one measure. The utilization lever does not change
  * other levers' effect on the mean, so "now" and the baseline share each x.
+ *
+ * A client loss takes a part of every share, so the curve then ends where all
+ * groups bill 100 % of what is left, and each x gets its own shift for "now" and
+ * for the baseline.
  */
 export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from = 50, to = 95): CurvePoint[] {
   const base = calcCompany(model, ctx, NEUTRAL_LEVERS).meanUtilizationPct;
   const points: CurvePoint[] = [];
+  const now = whatIfOf(model);
+  const kept = keptHours(model, ctx, now);
+  // With next to nothing left there is no curve to draw, so it then shows the levers alone.
+  if (kept < 1 && kept > 0.02 && base > 0) {
+    const delivery = model.groups.filter((g) => g.kind === 'delivery');
+    const mean = (shift: number) => div(sum(delivery, (g) => clamp(fin(g.billablePct) + shift, 0, 100) * fin(g.count)), sum(delivery, (g) => fin(g.count)));
+    const shiftFor = (target: number) => {
+      let lo = -100;
+      let hi = 100;
+      for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (mean(mid) < target) lo = mid; else hi = mid; }
+      return hi;
+    };
+    const top = Math.min(to, 100 * kept);
+    const start = top > from + 10 ? from : top / 2;
+    for (let x = start; ; x = Math.min(top, x + 1)) {
+      const r = calcCompany(model, ctx, { ...now, utilizationPp: shiftFor(x / kept) });
+      points.push({ utilizationPct: x, ebit: r.ebit, baselineEbit: calcCompany(model, ctx, { ...NEUTRAL_LEVERS, utilizationPp: shiftFor(x) }).ebit });
+      if (x >= top) return points;
+    }
+  }
   for (let u = from; u <= to; u++) {
     const shift = u - base;
-    const now = calcCompany(model, ctx, { ...model.levers, utilizationPp: shift });
+    const r = calcCompany(model, ctx, { ...model.levers, utilizationPp: shift });
     points.push({
-      utilizationPct: now.meanUtilizationPct,
-      ebit: now.ebit,
+      utilizationPct: r.meanUtilizationPct,
+      ebit: r.ebit,
       baselineEbit: calcCompany(model, ctx, { ...NEUTRAL_LEVERS, utilizationPp: shift }).ebit,
     });
   }
@@ -798,7 +843,8 @@ export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from 
 
 /**
  * "Lagre som utgangspunkt": write the levers into the groups and set them to 0.
- * The levers only ever move the groups, so the results do not change.
+ * The levers only ever move the groups, so the results do not change. A client
+ * loss is not part of the levers: it stays beside the groups, on or off as it was.
  */
 export function applyLevers(model: CompanyModel): CompanyModel {
   const l = model.levers;
@@ -948,6 +994,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
   const lv = isObj(v.leave) ? v.leave : null;
   const rs = isObj(v.resale) ? v.resale : null;
   const st = isObj(v.salaryTarget) ? v.salaryTarget : null;
+  const clientLoss = sanitizeClientLoss(v.clientLoss);
   const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = COMPANY_KR_MAX) => {
     const n = coerceNumber(v[key]);
     return n === undefined ? {} : { [key]: clamp(n, 0, hi) };
@@ -1001,5 +1048,6 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
         ...(market.length ? { market } : {}),
       },
     } : {}),
+    ...(clientLoss ? { clientLoss } : {}),
   };
 }

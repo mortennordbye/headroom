@@ -124,10 +124,14 @@ import {
   sanitizeCompanyModel,
   youEconomics,
   NEUTRAL_LEVERS,
+  whatIfOf,
+  type CompanyWhatIf,
   type CompanyContext,
   type CompanyLevers,
   type CompanyModel,
 } from '../src/lib/companyCost';
+import { DEFAULT_CLIENT_LOSS } from '../src/lib/companyClientLoss';
+import { activeScenario, companyScenarios, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import { companyRanges, rangesUnavailable } from '../src/lib/companyRanges';
 import { companyFlow, guessGuide, payComparison, revenueEquation } from '../src/lib/companyFlow';
 import { accountsStatus } from '../src/lib/companyCalibrate';
@@ -140,6 +144,7 @@ import {
   updateCompanySettings,
   type CompanyGroupFields,
   type CompanyCostLineFields,
+  type CompanySettingsFields,
   historyMonthSummary,
   DEFAULT_NOK_TO_USD,
 } from './mutations';
@@ -1939,7 +1944,7 @@ export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): 
 }
 
 /** The headline numbers of one model run, for current / simulated / baseline comparisons. */
-function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: CompanyLevers) {
+function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: CompanyWhatIf) {
   const breakEven = breakEvenUtilization(model, ctx, levers);
   const r = calcCompany(model, ctx, levers);
   return {
@@ -1975,6 +1980,9 @@ function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: Compan
   };
 }
 type CompanyNumbers = ReturnType<typeof companyNumbers>;
+
+const severalRanges = (model: CompanyModel, ctx: CompanyContext): { severalRanges?: true } =>
+  (breakEvenUtilization(model, ctx)?.severalRanges ? { severalRanges: true } : {});
 
 function companyDelta(from: CompanyNumbers, to: CompanyNumbers) {
   return Object.fromEntries(Object.entries(to).map(([k, v]) => {
@@ -2013,7 +2021,7 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
   const model = sanitizeCompanyModel(blob.companyModel);
   const ctx = companyContext(blob, monthKey);
   const result = calcCompany(model, ctx);
-  const now = companyNumbers(model, ctx, model.levers);
+  const now = companyNumbers(model, ctx, whatIfOf(model));
   const baseline = companyNumbers(model, ctx, NEUTRAL_LEVERS);
   const neutral = calcCompany(model, ctx, NEUTRAL_LEVERS);
   const y = youEconomics(model, ctx, result);
@@ -2050,7 +2058,14 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
     // Ranges from the quick setup's guesses, and the guesses ranked by how much they move the fair salary.
     ranges: companyRanges(model, ctx),
     rangesUnavailable: rangesWhy(model),
-    // The levers at 0: the groups as saved. Delta is now minus baseline.
+    // The ready scenarios of "Hva om" with the operating result of each, and the one that is on (null: levers of your own).
+    scenario: activeScenario(model),
+    scenarios: companyScenarios(model, ctx).map((s) => {
+      if (s.key !== 'clientLoss') return s;
+      const { active: _active, ...clientLoss } = model.clientLoss ?? DEFAULT_CLIENT_LOSS;
+      return { ...s, clientLoss, ...(model.clientLoss ? {} : { exampleFields: true }) };
+    }),
+    // The levers at 0 and no client loss: the groups as saved. Delta is now minus baseline.
     vsBaseline: { baseline, delta: companyDelta(baseline, now) },
     // Where the money goes, the guess guide and your pay against what you bring in (the page's money blocks).
     money: {
@@ -2083,6 +2098,9 @@ export type CompanyGroupPatch = { id?: string; remove?: boolean } & CompanyGroup
 export type CompanyCostLinePatch = { id?: string; remove?: boolean } & CompanyCostLineFields;
 export interface CompanySimulation {
   levers?: Partial<CompanyLevers>;
+  /** As in edit_company_model: a ready scenario (its levers first, then `levers`), and the fields of "clientLoss". */
+  scenario?: CompanyScenarioKey;
+  clientLoss?: CompanySettingsFields['clientLoss'];
   /** Subcontractors billed on to clients; null = none. */
   resale?: { cost?: number; markupPct?: number } | null;
   depreciation?: number | null;
@@ -2133,17 +2151,19 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
       upsertCompanyCostLine(scratch, { id: id ?? `sim-cost-${i + 1}`, create: !id, ...fields });
     }
   });
-  if (sim.levers) updateCompanySettings(scratch, { levers: sim.levers });
+  const { levers, scenario, clientLoss } = sim;
+  if (levers || scenario || clientLoss !== undefined) updateCompanySettings(scratch, { levers, scenario, clientLoss });
   const money = { resale: sim.resale, depreciation: sim.depreciation, financeNet: sim.financeNet, payoutPct: sim.payoutPct };
   if (Object.values(money).some((v) => v !== undefined)) updateCompanySettings(scratch, money);
   const simulated = sanitizeCompanyModel(scratch.companyModel);
-  const before = companyNumbers(current, ctx, current.levers);
-  const after = companyNumbers(simulated, ctx, simulated.levers);
+  const before = companyNumbers(current, ctx, whatIfOf(current));
+  const after = companyNumbers(simulated, ctx, whatIfOf(simulated));
   return {
     monthKey,
     saved: false,
-    current: before,
-    simulated: after,
+    // severalRanges as in get_company_model's breakEvenUtilization: only when true, and not a number, so not in delta.
+    current: { ...before, ...severalRanges(current, ctx) },
+    simulated: { ...after, ...severalRanges(simulated, ctx) },
     delta: companyDelta(before, after),
     ranges: {
       current: companyRanges(current, ctx),

@@ -311,7 +311,7 @@ const EmployerCostPage: React.FC = () => {
         />
       </div>}
 
-      {/* Calculator: salary ↔ rate ↔ margin. In Avansert it is block 9 of the company panel. */}
+      {/* Calculator: salary ↔ rate ↔ margin. In Avansert it is the last numbered block of the company panel. */}
       {!advanced && <Card padding="lg">{calculator}</Card>}
 
       {!advanced && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">

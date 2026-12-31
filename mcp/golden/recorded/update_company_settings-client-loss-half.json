@@ -1,0 +1,14 @@
+{
+  "id": "update_company_settings-client-loss-half",
+  "tool": "update_company_settings",
+  "args": {
+    "scenario": "clientLoss",
+    "clientLoss": {
+      "sharePct": 20
+    }
+  },
+  "isError": true,
+  "result": "Error: scenario \"clientLoss\" needs clientLoss with months, fromMonth: none is stored yet",
+  "saved": {},
+  "savedOutside": {}
+}
