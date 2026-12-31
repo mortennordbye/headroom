@@ -200,7 +200,7 @@ const interestSplit = (blob: ExportPayload, monthKey = osloMonthKey()) =>
 export function interestShareWarning(blob: ExportPayload, monthKey = osloMonthKey()): string | undefined {
   if (!taxedAsSpouses(blob.profile, blob.region ?? 'no') || blob.profile?.interestSharePct === undefined) return undefined;
   return spouseNotMarked(blob.assets, monthKey)
-    ? 'interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true), the user deducts the interest on their own loan share.'
+    ? 'interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true; a spouse who is not a co-owner is added with 0 %), the user deducts the interest on their own loan share.'
     : undefined;
 }
 

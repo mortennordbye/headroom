@@ -50,11 +50,11 @@ describe('SpouseTaxFields', () => {
   it('says who is single for tax: separated spouses, and cohabitants on uføretrygd', () => {
     ctx.profile = {};
     const html = renderToStaticMarkup(<SpouseTaxFields />);
-    expect(html).toMatch(/separert[^.]*«Enslig»/);
-    expect(html).toContain('uføretrygd teller ikke');
+    expect(html).toMatch(/«Gift»[^.]*til dere er separert/);
+    expect(html).toContain('ikke uføretrygd');
     const en = translations.en.settings.spouseSection.civilStatusHint;
-    expect(en).toMatch(/separated[^.]*"Single"/);
-    expect(en).toContain('disability benefit (uføretrygd) does not count');
+    expect(en).toMatch(/"Married"[^.]*until you separate/);
+    expect(en).toContain('not disability benefit, uføretrygd');
   });
 });
 

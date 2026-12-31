@@ -4,9 +4,6 @@ Known gaps agreed to leave for later. Each entry says what, why it was deferred,
 unblock it, and where the code lives. When an item is finished, remove it. Shipped history lives
 in git and the CHANGELOG, not here.
 
-## Calculations and money figures
-
-
 ## Income and salary
 
 - **Consultant features.** Commission entries (`CommissionEntry` aggregated in `compByYear`), a

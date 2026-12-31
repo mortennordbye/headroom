@@ -51,7 +51,7 @@
         ]
       }
     ],
-    "warning": "interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true), the user deducts the interest on their own loan share.",
+    "warning": "interestSharePct is saved but not used: others share the loan and no co-owner is marked as the spouse. Until one is (edit_mortgage action set_co_owners, spouse true; a spouse who is not a co-owner is added with 0 %), the user deducts the interest on their own loan share.",
     "undo": "undo action undo with rev <rev+1>"
   },
   "saved": {
