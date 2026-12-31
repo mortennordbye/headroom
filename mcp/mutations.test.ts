@@ -37,7 +37,7 @@ import {
   setCoOwners,
   setMonthlyIncome,
   addSalary,
-  addBonus,
+  addBonus, addBilledHours, updateBilledHours, deleteBilledHours,
   upsertCompanyGroup,
   deleteCompanyGroup,
   upsertCompanyCostLine,
@@ -1146,6 +1146,46 @@ const cases: {
     touched: ['hoursSnapshots'],
     mutate: (b) => deleteHoursSnapshot(b, { id: 'hs1' }),
     assertChange: (b) => expect(b.hoursSnapshots).toEqual([]),
+  },
+  {
+    name: 'edit_income create bonus (a commission counts in the budget unless told not to)',
+    touched: ['bonuses'],
+    mutate: (b) => [
+      ...addBonus(b, { id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1' }),
+      ...addBonus(b, { id: 'c2', date: '2026-12-15', amount: 100, type: 'commission', jobId: 'j1', includeInBudget: false }),
+    ],
+    assertChange: (b) => {
+      expect(b.bonuses?.at(-2)).toEqual({ id: 'c1', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1', includeInBudget: true });
+      expect(b.bonuses?.at(-1)?.includeInBudget).toBeFalsy();
+      expect(() => addBonus(b, { id: 'c3', date: '2026-12-15', amount: 1, type: 'commission' })).toThrow(/needs jobId/);
+    },
+  },
+  {
+    name: 'edit_income update job, create, update and delete billed_hours',
+    touched: ['jobs', 'billedHours'],
+    mutate: (b) => {
+      expect(() => addBilledHours(b, { id: 'x', jobId: 'j1', periodMonth: '2026-11', hours: 1 })).toThrow(/rate is required/);
+      return [
+        ...updateJob(b, { id: 'j1', billingRate: 1200, commissionPct: 5 }),
+        ...addBilledHours(b, { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120 }),
+        ...updateJob(b, { id: 'j1', billingRate: 1300, commissionPct: null }),
+        ...addBilledHours(b, { id: 'bh2', jobId: 'j1', periodMonth: '2026-12', hours: 100 }),
+        ...addBilledHours(b, { id: 'bh3', jobId: 'j1', periodMonth: '2026-12', hours: 5, rate: 900, notes: 'x' }),
+        ...updateBilledHours(b, { id: 'bh2', hours: 110 }),
+        ...deleteBilledHours(b, { id: 'bh3' }),
+      ];
+    },
+    assertChange: (b) => {
+      // A new rate on the job leaves the stored month's rate alone.
+      expect(b.billedHours).toEqual([
+        { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 },
+        { id: 'bh2', jobId: 'j1', periodMonth: '2026-12', hours: 110, rate: 1300 },
+      ]);
+      expect(b.jobs?.[0].billingRate).toBe(1300);
+      expect('commissionPct' in b.jobs![0]).toBe(false);
+      deleteJob(b, { id: 'j1' }, JUNE);
+      expect(b.billedHours).toEqual([]);
+    },
   },
   {
     name: 'edit_income action set_tax_card (table, monthly pay by default)',

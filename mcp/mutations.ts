@@ -67,6 +67,7 @@ import type {
   JobEntry,
   SalaryEntry,
   SalaryChangeType,
+  BilledHoursEntry,
   BonusEntry,
   BonusType,
   OvertimeEntry,
@@ -2150,7 +2151,7 @@ export function setMonthlyIncome(
 }
 
 export const SALARY_CHANGE_TYPES: readonly SalaryChangeType[] = ['initial', 'raise', 'promotion', 'job_change', 'adjustment'];
-export const BONUS_TYPES: readonly BonusType[] = ['annual', 'performance', 'signing', 'certification', 'holiday_pay', 'profit_share', 'other'];
+export const BONUS_TYPES: readonly BonusType[] = ['annual', 'performance', 'signing', 'certification', 'holiday_pay', 'profit_share', 'commission', 'other'];
 
 function requireJob(blob: ExportPayload, jobId: string) {
   if (!(blob.jobs ?? []).some((j) => j.id === jobId)) throw new Error(`no job with id "${jobId}"`);
@@ -2171,7 +2172,10 @@ export function addSalary(blob: ExportPayload, args: SalaryEntry): FieldChange[]
   return [diff(`salaries[${salary.id}]`, null, salary)];
 }
 
+/** Add a bonus or a commission as the record dialog does: a commission needs its job, and counts in the budget unless told not to. */
 export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
+  const commission = args.type === 'commission';
+  if (commission && !args.jobId) throw new Error('a commission needs jobId: the job that pays it');
   if (args.jobId) requireJob(blob, args.jobId);
   requireDay(args.date, 'date');
   const bonus: BonusEntry = {
@@ -2180,7 +2184,7 @@ export function addBonus(blob: ExportPayload, args: BonusEntry): FieldChange[] {
     amount: args.amount,
     type: args.type,
     ...(args.jobId ? { jobId: args.jobId } : {}),
-    ...(args.includeInBudget ? { includeInBudget: true } : {}),
+    ...(args.includeInBudget ?? commission ? { includeInBudget: true } : {}),
     ...(args.notes ? { notes: args.notes } : {}),
   };
   blob.bonuses = [...(blob.bonuses ?? []), bonus];
@@ -2230,6 +2234,10 @@ export interface JobFields {
   contractedHoursPerWeek?: number;
   /** Extra gross per year from on-call; null = none. */
   onCallAnnual?: number | null;
+  /** kr per hour the client pays, ex. VAT; null = none. */
+  billingRate?: number | null;
+  /** Commission as percent of what is invoiced; null = none. */
+  commissionPct?: number | null;
 }
 
 function checkJob(job: JobEntry): void {
@@ -2266,6 +2274,8 @@ export function addJob(
     role: (args.role ?? '').trim(),
     contractedHoursPerWeek: args.contractedHoursPerWeek ?? 37.5,
     onCallAnnual: args.onCallAnnual ?? null,
+    ...(args.billingRate != null ? { billingRate: args.billingRate } : {}),
+    ...(args.commissionPct != null ? { commissionPct: args.commissionPct } : {}),
   };
   checkJob(job);
   if (args.initialSalary && !(args.initialSalary.grossAnnual > 0)) throw new Error('initialSalary.grossAnnual must be above 0');
@@ -2301,6 +2311,8 @@ export function updateJob(blob: ExportPayload, args: JobFields & { id: string })
     if (args.endDate !== undefined) j.endDate = args.endDate;
     if (args.contractedHoursPerWeek !== undefined) j.contractedHoursPerWeek = args.contractedHoursPerWeek;
     if (args.onCallAnnual !== undefined) j.onCallAnnual = args.onCallAnnual;
+    if (args.billingRate !== undefined) setOpt(j, 'billingRate', args.billingRate ?? undefined);
+    if (args.commissionPct !== undefined) setOpt(j, 'commissionPct', args.commissionPct ?? undefined);
     checkJob(j);
     return j;
   });
@@ -2317,8 +2329,8 @@ function pensionChanges(before: Pension, after: Pension): FieldChange[] {
 }
 
 /**
- * Remove a job as FinanceContext.removeJob does: its salary, bonus, overtime and
- * hours rows go too, OTP posted for its bonuses and overtime stops holding back
+ * Remove a job as FinanceContext.removeJob does: its salary, bonus, overtime,
+ * hours and billed-hours rows go too, OTP posted for its bonuses and overtime stops holding back
  * other pay, and an OTP scheme linked to it falls back to every job's pay from
  * the next unposted month (`pension`).
  */
@@ -2348,6 +2360,11 @@ export function deleteJob(blob: ExportPayload, args: { id: string }, monthKey = 
   if (hours.removed.length > 0) {
     blob.hoursSnapshots = hours.kept;
     for (const r of hours.removed) changes.push(diff(`hoursSnapshots[${r.id}]`, r, null));
+  }
+  const billed = splitJobRows(blob.billedHours ?? [], args.id);
+  if (billed.removed.length > 0) {
+    blob.billedHours = billed.kept;
+    for (const r of billed.removed) changes.push(diff(`billedHours[${r.id}]`, r, null));
   }
   const pension = blob.pension;
   if (pension) {
@@ -2524,6 +2541,45 @@ export function updateHoursSnapshot(
 export function deleteHoursSnapshot(blob: ExportPayload, args: { id: string }): FieldChange[] {
   const { list, changes } = removeById(blob.hoursSnapshots ?? [], args.id, 'hoursSnapshots', 'hours row');
   blob.hoursSnapshots = list;
+  return changes;
+}
+
+export function addBilledHours(blob: ExportPayload, args: Omit<BilledHoursEntry, 'rate'> & { rate?: number }): FieldChange[] {
+  requireMonth(args.periodMonth, 'periodMonth');
+  requireJob(blob, args.jobId);
+  const rate = args.rate ?? blob.jobs?.find((j) => j.id === args.jobId)?.billingRate;
+  if (rate === undefined) throw new Error('rate is required: the job has no billingRate');
+  const notes = cleanNotes(args.notes);
+  const row: BilledHoursEntry = {
+    id: args.id, jobId: args.jobId, periodMonth: args.periodMonth, hours: args.hours, rate, ...(notes ? { notes } : {}),
+  };
+  blob.billedHours = [...(blob.billedHours ?? []), row];
+  return [diff(`billedHours[${row.id}]`, null, row)];
+}
+
+/** Change a billed-hours row as the record dialog does. Only given fields change. */
+export function updateBilledHours(
+  blob: ExportPayload,
+  args: { id: string; periodMonth?: string; jobId?: string; hours?: number; rate?: number; notes?: string },
+): FieldChange[] {
+  requireFields(args, 'billed hours');
+  if (args.periodMonth !== undefined) requireMonth(args.periodMonth, 'periodMonth');
+  if (args.jobId !== undefined) requireJob(blob, args.jobId);
+  const { list, changes } = patchRow(blob.billedHours, args.id, 'billedHours', 'billed-hours row', (h) => {
+    if (args.periodMonth !== undefined) h.periodMonth = args.periodMonth;
+    if (args.jobId !== undefined) h.jobId = args.jobId;
+    if (args.hours !== undefined) h.hours = args.hours;
+    if (args.rate !== undefined) h.rate = args.rate;
+    if (args.notes !== undefined) setOpt(h, 'notes', cleanNotes(args.notes));
+    return h;
+  });
+  blob.billedHours = list;
+  return changes;
+}
+
+export function deleteBilledHours(blob: ExportPayload, args: { id: string }): FieldChange[] {
+  const { list, changes } = removeById(blob.billedHours ?? [], args.id, 'billedHours', 'billed-hours row');
+  blob.billedHours = list;
   return changes;
 }
 

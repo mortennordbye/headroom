@@ -1,0 +1,60 @@
+{
+  "id": "delete_record-billed_hours",
+  "tool": "delete_record",
+  "args": {
+    "kind": "billed_hours",
+    "id": "bh1"
+  },
+  "setup": {
+    "note": "job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "billedHours[bh1]",
+        "before": {
+          "id": "bh1",
+          "jobId": "j1",
+          "periodMonth": "2026-11",
+          "hours": 120,
+          "rate": 1200
+        },
+        "after": null
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "billedHours": {
+      "before": [
+        {
+          "id": "bh1",
+          "jobId": "j1",
+          "periodMonth": "2026-11",
+          "hours": 120,
+          "rate": 1200
+        },
+        {
+          "id": "bh2",
+          "jobId": "j1",
+          "periodMonth": "2026-10",
+          "hours": 100,
+          "rate": 1100
+        }
+      ],
+      "after": [
+        {
+          "id": "bh2",
+          "jobId": "j1",
+          "periodMonth": "2026-10",
+          "hours": 100,
+          "rate": 1100
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

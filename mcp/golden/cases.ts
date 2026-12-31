@@ -159,6 +159,24 @@ const insuranceSpend = {
   blob: (b: ExportPayload) => { b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' }); },
 };
 const oneWrite = { note: 'one write first (set_category_budget transport 1500)', calls: [{ tool: 'set_category_budget', args: { category: 'transport', amount: 1500 } }] };
+const billedHours = {
+  note: 'job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12',
+  blob: (b: ExportPayload) => {
+    b.jobs = b.jobs!.map((j) => (j.id === 'j1' ? { ...j, billingRate: 1200, commissionPct: 5 } : j));
+    b.billedHours = [
+      { id: 'bh1', jobId: 'j1', periodMonth: '2026-11', hours: 120, rate: 1200 },
+      { id: 'bh2', jobId: 'j1', periodMonth: '2026-10', hours: 100, rate: 1100 },
+    ];
+    b.bonuses = [...b.bonuses!, { id: 'b2', date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1', includeInBudget: true }];
+  },
+};
+const twoJobs = {
+  note: 'a second job j2 from 2026-07, with its own salary',
+  blob: (b: ExportPayload) => {
+    b.jobs = [{ ...b.jobs![0], endDate: '2026-06' }, { id: 'j2', startDate: '2026-07', endDate: null, employer: 'Demo Consulting AS', role: 'Senior', contractedHoursPerWeek: 37.5 }];
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j2', effectiveDate: '2026-07', grossAnnual: 840000, changeType: 'job_change' }];
+  },
+};
 const quickSetup = {
   note: 'quick setup of the company model first',
   calls: [{
@@ -215,6 +233,10 @@ export const CASES: GoldenCase[] = [
   c('list_payslips', 'list_payslips'),
   c('get_salary_history', 'get_salary_history'),
   c('get_salary_history-year', 'get_salary_history', { year: 2026 }),
+  c('get_salary_history-commission', 'get_salary_history', { year: 2026 }, billedHours),
+  c('get_salary_history-two-jobs', 'get_salary_history', { year: 2026 }, twoJobs),
+  c('get_income-billing', 'get_income', { view: 'billing' }, billedHours),
+  c('get_income-billing-none', 'get_income', { view: 'billing' }),
   c('get_pension', 'get_pension'),
   c('get_forecast', 'get_forecast'),
   c('get_forecast-levers', 'get_forecast', { years: 10, raisePct: 2, savingsPct: 30, returnPct: 5, inflationPct: 2.5 }),
@@ -484,6 +506,14 @@ export const CASES: GoldenCase[] = [
   c('update_hours_snapshot', 'update_hours_snapshot', { id: 'hs1', actualHoursPerWeek: 38 }),
   c('delete_hours_snapshot', 'delete_hours_snapshot', { id: 'hs1' }),
   c('delete_hours_snapshot-unknown', 'delete_hours_snapshot', { id: 'nope' }),
+  c('add_bonus-commission', 'add_bonus', { date: '2026-12-15', amount: 7200, type: 'commission', jobId: 'j1' }),
+  c('add_bonus-commission-no-job', 'add_bonus', { date: '2026-12-15', amount: 7200, type: 'commission' }),
+  c('update_job-billing', 'update_job', { id: 'j1', billingRate: 1250, commissionPct: null }, billedHours),
+  c('edit_income-create-billed_hours', 'edit_income', { action: 'create', billed_hours: { jobId: 'j1', periodMonth: '2026-12', hours: 90 } }, billedHours),
+  c('edit_income-create-billed_hours-no-rate', 'edit_income', { action: 'create', billed_hours: { jobId: 'j1', periodMonth: '2026-12', hours: 90 } }),
+  c('edit_income-update-billed_hours', 'edit_income', { action: 'update', billed_hours: { id: 'bh1', hours: 130 } }, billedHours),
+  c('delete_record-billed_hours', 'delete_record', { kind: 'billed_hours', id: 'bh1' }, billedHours),
+  c('delete_record-billed_hours-unknown', 'delete_record', { kind: 'billed_hours', id: 'nope' }, billedHours),
 
   // Payslips, tax card, payday
   c('set_payslip', 'set_payslip', { month: '2026-11', net: 53000, gross: 79000, tax: 26000, base: 78000, holidayPay: 0 }),

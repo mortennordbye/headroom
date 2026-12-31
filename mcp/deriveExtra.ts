@@ -20,7 +20,8 @@ import { assetGrowthProjection } from '../src/lib/assetProjection';
 import { forecastBands } from '../src/lib/scenarioBands';
 import { fireFigures } from '../src/lib/fire';
 import { EMPTY_SCENARIO, scenarioOver } from '../src/lib/forecastProjection';
-import { salaryMonthSeries, salaryYoyByYear, compByYear, hoursVsHourlyByYear } from '../src/lib/salaryHistory';
+import { billingByMonth, billingByYear, commissionOf } from '../src/lib/billing';
+import { salaryMonthSeries, salaryYoyByYear, compByYear, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../src/lib/salaryHistory';
 import { mortgagePlanPaydown } from '../src/lib/savingsAllocation';
 import {
   budgetPlan,
@@ -232,7 +233,7 @@ export function forecastExtras(blob: ExportPayload, a: ReturnType<typeof forecas
 
 /**
  * The Salary page's year views: total comp per year (base, on-call, bonus,
- * overtime), the change against the year before with CPI next to it, and the
+ * commission when there is any, overtime; per job when a year has more than one), the change against the year before with CPI next to it, and the
  * hours a week and effective hourly pay. With `year`, also that year's months,
  * salary rows, bonuses, overtime and actual-hours rows. `inflation` is the SSB
  * CPI series (empty outside Norway or when SSB is out of reach: the CPI fields
@@ -243,6 +244,8 @@ export function salaryHistory(blob: ExportPayload, inflation: InflationPoint[], 
   const bonuses = blob.bonuses ?? [];
   const overtime = blob.overtime ?? [];
   const comp = compByYear(series, bonuses, overtime);
+  const perJob = compByJobYear(series, bonuses, overtime);
+  const byJob = hasMultiJobYear(perJob) ? new Map(perJob.map((r) => [r.year, r.byJob])) : null;
   const yoy = new Map(salaryYoyByYear(series).map((r) => [r.year, r]));
   const hours = new Map(hoursVsHourlyByYear(comp, series).map((r) => [r.year, r]));
   const years = comp.map((r) => {
@@ -252,8 +255,11 @@ export function salaryHistory(blob: ExportPayload, inflation: InflationPoint[], 
       base: round(r.base),
       onCall: round(r.onCall),
       bonus: round(r.bonus),
+      ...(r.commission > 0 ? { commission: round(r.commission) } : {}),
       overtime: round(r.overtime),
       total: round(r.total),
+      // The total per job, as the page's "per job" chart; jobId null = rows without a job.
+      ...(byJob ? { byJob: Object.entries(byJob.get(r.year) ?? {}).map(([jobId, kr]) => ({ jobId: jobId || null, total: round(kr) })) } : {}),
       salaryChangePct: change?.salaryPct ?? null,
       cpiChangePct: change?.cpiPct ?? null,
       realGapPct: change?.gap ?? null,
@@ -282,5 +288,30 @@ export function salaryHistory(blob: ExportPayload, inflation: InflationPoint[], 
           overtime: overtime.filter((o) => inYear(o.date)).sort((x, z) => x.date.localeCompare(z.date)),
           hoursSnapshots: (blob.hoursSnapshots ?? []).filter((h) => inYear(h.periodMonth)).sort((x, z) => x.periodMonth.localeCompare(z.periodMonth)),
         },
+  };
+}
+
+/**
+ * The Salary page's billed hours: every stored row, and what each job invoiced
+ * against what it paid, per month and per year. `commissionAtPct` is the job's
+ * commission percent of the month's invoiced amount (null without a percent).
+ */
+export function billing(blob: ExportPayload) {
+  const jobs = blob.jobs ?? [];
+  const months = billingByMonth(blob.billedHours ?? [], {
+    salaries: blob.salaries ?? [], jobs, bonuses: blob.bonuses ?? [], overtime: blob.overtime ?? [],
+  });
+  const figures = (r: { hours: number; invoiced: number; pay: number; paySharePct: number | null }) => ({
+    hours: r.hours, invoiced: round(r.invoiced), pay: round(r.pay),
+    paySharePct: r.paySharePct === null ? null : Math.round(r.paySharePct * 10) / 10,
+  });
+  return {
+    jobs: jobs.map((j) => ({ id: j.id, employer: j.employer, role: j.role, billingRate: j.billingRate ?? null, commissionPct: j.commissionPct ?? null })),
+    rows: [...(blob.billedHours ?? [])].sort((a, b) => b.periodMonth.localeCompare(a.periodMonth)),
+    months: months.map((m) => {
+      const pct = jobs.find((j) => j.id === m.jobId)?.commissionPct;
+      return { month: m.month, jobId: m.jobId, ...figures(m), commissionAtPct: pct ? commissionOf(m.invoiced, pct) : null };
+    }),
+    years: billingByYear(months).map((y) => ({ year: y.year, jobId: y.jobId, months: y.months, ...figures(y) })),
   };
 }

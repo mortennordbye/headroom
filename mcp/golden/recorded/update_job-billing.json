@@ -1,0 +1,60 @@
+{
+  "id": "update_job-billing",
+  "tool": "update_job",
+  "args": {
+    "id": "j1",
+    "billingRate": 1250,
+    "commissionPct": null
+  },
+  "setup": {
+    "note": "job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "jobs[j1].billingRate",
+        "before": 1200,
+        "after": 1250
+      },
+      {
+        "field": "jobs[j1].commissionPct",
+        "before": 5,
+        "after": null
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "jobs": {
+      "before": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0,
+          "billingRate": 1200,
+          "commissionPct": 5
+        }
+      ],
+      "after": [
+        {
+          "id": "j1",
+          "startDate": "2020-01",
+          "endDate": null,
+          "employer": "Acme",
+          "role": "Engineer",
+          "contractedHoursPerWeek": 37.5,
+          "onCallAnnual": 0,
+          "billingRate": 1250
+        }
+      ]
+    }
+  },
+  "savedOutside": {}
+}

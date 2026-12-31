@@ -1,0 +1,15 @@
+{
+  "id": "delete_record-billed_hours-unknown",
+  "tool": "delete_record",
+  "args": {
+    "kind": "billed_hours",
+    "id": "nope"
+  },
+  "setup": {
+    "note": "job j1 bills 1200 an hour with 5 % commission, two billed months, and a commission paid 2026-12"
+  },
+  "isError": true,
+  "result": "Error: no billed-hours row with id \"nope\"",
+  "saved": {},
+  "savedOutside": {}
+}

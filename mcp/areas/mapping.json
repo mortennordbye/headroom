@@ -415,7 +415,7 @@
   "name": "edit_income",
   "kind": "write",
   "domain": "Lønn",
-  "purpose": "Jobs, salary, bonus, overtime, hours, payslips, tax card, payday",
+  "purpose": "Jobs, salary, bonus, commission, overtime, hours, billed hours, payslips, tax card, payday",
   "old": [
    {
     "name": "add_job",

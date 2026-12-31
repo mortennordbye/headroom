@@ -1,0 +1,16 @@
+{
+  "id": "edit_income-create-billed_hours-no-rate",
+  "tool": "edit_income",
+  "args": {
+    "action": "create",
+    "billed_hours": {
+      "jobId": "j1",
+      "periodMonth": "2026-12",
+      "hours": 90
+    }
+  },
+  "isError": true,
+  "result": "Error: rate is required: the job has no billingRate",
+  "saved": {},
+  "savedOutside": {}
+}

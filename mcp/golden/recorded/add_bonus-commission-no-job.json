@@ -1,0 +1,13 @@
+{
+  "id": "add_bonus-commission-no-job",
+  "tool": "add_bonus",
+  "args": {
+    "date": "2026-12-15",
+    "amount": 7200,
+    "type": "commission"
+  },
+  "isError": true,
+  "result": "Error: a commission needs jobId: the job that pays it",
+  "saved": {},
+  "savedOutside": {}
+}
