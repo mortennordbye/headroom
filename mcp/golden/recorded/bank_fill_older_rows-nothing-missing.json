@@ -1,0 +1,20 @@
+{
+  "id": "bank_fill_older_rows-nothing-missing",
+  "tool": "bank",
+  "args": {
+    "action": "fill_older_rows"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "filled": 0,
+    "nowTransfers": 0,
+    "uncertain": 0,
+    "stillMissing": 0,
+    "banks": [],
+    "rev": "<rev>",
+    "undo": "no row changed: nothing to undo"
+  },
+  "saved": {},
+  "savedOutside": {}
+}

@@ -13,6 +13,7 @@ import { osloMonthKey, addMonthsKey } from '../src/lib/date';
 import type { ComparableSale } from '../src/lib/marketValuation';
 import { parseBrregResponse, type BrregLookup } from '../src/lib/companyAccounts';
 import { sanitizeCompanies, withCompaniesSummary } from '../src/lib/companies';
+import type { BackfillResult } from '../src/lib/bankBackfill';
 
 /** The app this server talks to, fixed when the module loads (exported for the golden test's guard). */
 export const BASE_URL = (process.env.HEADROOM_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -409,6 +410,14 @@ export function setBankAutoSync(enabled: boolean): Promise<BankStatus> {
 export async function syncBank(): Promise<{ added: number; fetched: number; total: number; held?: number; rev: number }> {
   const r = await requestJson<{ added: number; fetched: number; total: number; held?: number; rev: number }>('POST', '/api/bank/sync', {});
   return { added: r.added, fetched: r.fetched, total: r.total, ...(r.held ? { held: r.held } : {}), rev: r.rev };
+}
+
+/**
+ * «Fyll inn fra banken»: POST /api/bank/backfill. The server asks the banks for
+ * older rows and fills in the account fields its stored rows miss, as one revision.
+ */
+export function backfillBank(): Promise<BackfillResult> {
+  return requestJson<BackfillResult>('POST', '/api/bank/backfill', {});
 }
 
 /**

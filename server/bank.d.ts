@@ -78,6 +78,12 @@ export function withNokAmounts(rows: MappedTransaction[], rates: Map<string, num
 export type DeletedRowFingerprint = Pick<MappedTransaction, 'id' | 'date' | 'amount' | 'description'>
   & Partial<Pick<MappedTransaction, 'account' | 'accountNumber' | 'kind' | 'pending' | 'originalAmount' | 'originalCurrency'>>;
 export function mergeTransactions(a: MappedTransaction[], b: MappedTransaction[], deletedIds?: string[], tombstones?: DeletedRowFingerprint[], knownConnectionPrefixes?: string[], linkedAccounts?: string[], held?: MappedTransaction[], windows?: AccountWindows): MappedTransaction[];
+export type BackfillField = 'account' | 'bank' | 'accountNumber' | 'counterpartyAccountNumber';
+export interface BackfilledRow { id: string; fields: BackfillField[] }
+export function backfillFrom(txs: MappedTransaction[]): string | null;
+export function backfillRows(existing: MappedTransaction[], incoming: MappedTransaction[], opts?: {
+  deletedIds?: string[]; tombstones?: DeletedRowFingerprint[]; prefixes?: string[]; linkedAccounts?: string[]; unanswered?: string[];
+}): { rows: MappedTransaction[]; filled: BackfilledRow[]; uncertain: number };
 export function applyOutlayRules(txs: MappedTransaction[], newIds: Set<string>, outlayRules?: { match: string }[], transferRules?: { match: string }[]): MappedTransaction[];
 export function dropRelinkFormatTwins(existing: MappedTransaction[], incoming: MappedTransaction[]): MappedTransaction[];
 export function dropMixedFormatTwins(txs: MappedTransaction[]): MappedTransaction[];
@@ -98,6 +104,8 @@ export function getStatus(): Record<string, any>;
 export function isFreshPending(mtimeMs: number, now?: number): boolean;
 export interface SyncedConnection { connectionId: string; sessionId: string; complete: boolean }
 export function fetchMappedTransactions(): Promise<{ rows: MappedTransaction[]; synced: SyncedConnection[]; accountTypes: Record<string, string>; linkedAccounts: string[]; windows: AccountWindows }>;
+export interface BackfillBank { bank: string | null; status: 'ok' | 'relink' | 'rateLimited' | 'failed'; from: string | null }
+export function fetchHistory(dateFrom: string): Promise<{ rows: MappedTransaction[]; banks: BackfillBank[]; unanswered: string[]; linkedAccounts: string[] }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function recordSync(outcome?: { ok?: boolean; synced?: SyncedConnection[]; [k: string]: any }): void;
 export function removeConnection(id: string): { removed: number };

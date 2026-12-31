@@ -17,7 +17,7 @@ const { fetchPolicyRate, fetchExchangeRates, rateOn, isIsoDay } = require('./nor
 const { isValidIsin, lookupSymbol, fetchQuote } = require('./prices');
 const bank = require('./bank');
 const { startBackupSchedule, parseCount } = require('./backup');
-const { createBankSyncController, singleFlight } = require('./bankSync');
+const { createBankSyncController, singleFlight, oneAtATime } = require('./bankSync');
 const { resolveAuth, hashPassword, safeEqual, createSessionStore, parseCookies, serializeCookie, makeAuthGate } = require('./auth');
 const { isDemoMode, makeDemoGate, parseTrustProxy } = require('./demo');
 const { isWindowComplete, osloMonthKey } = require('./cpiWindow');
@@ -1573,8 +1573,36 @@ async function runBankSyncUnlocked() {
 
 // Single flight: a manual "Sync now" during a scheduled sync (or a double click)
 // joins the running sync instead of starting a second one, so two syncs can't
-// interleave their blob writes and session-store updates.
-const runBankSync = singleFlight(runBankSyncUnlocked);
+// interleave their blob writes and session-store updates. A sync and a re-fetch of
+// older rows wait for each other.
+const bankQueue = oneAtATime();
+const runBankSync = singleFlight(() => bankQueue(runBankSyncUnlocked));
+
+// The re-fetch of older bank rows (bank.backfillRows): ask for the history from the
+// oldest stored row that misses an account field, and fill those fields in. The data
+// is read again after the fetch, so an edit made meanwhile is kept. All of it is one
+// revision, so one undo takes it back. Nothing to fill in: no request, no write.
+async function runBankBackfillUnlocked() {
+  const rowsOf = (blob) => (Array.isArray(blob.dailyTransactions) ? blob.dailyTransactions : []);
+  const start = readBlob();
+  if (!start) { const e = new Error('no finance data yet — open the app first'); e.noBlob = true; throw e; }
+  const from = bank.backfillFrom(rowsOf(start.content));
+  const history = from ? await bank.fetchHistory(from) : { rows: [], banks: [] };
+  const stored = readBlob();
+  const blob = stored.content;
+  const { rows, filled, uncertain } = bank.backfillRows(rowsOf(blob), history.rows, {
+    deletedIds: Array.isArray(blob.deletedBankIds) ? blob.deletedBankIds : [],
+    tombstones: Array.isArray(blob.deletedBankTombstones) ? blob.deletedBankTombstones : [],
+    prefixes: bank.connectionPrefixes(),
+    linkedAccounts: history.linkedAccounts,
+    unanswered: history.unanswered,
+  });
+  const rev = filled.length === 0
+    ? stored.rev
+    : writeBlob('headroom', JSON.stringify({ ...blob, dailyTransactions: rows }), stored.rev, { source: 'bank-sync', label: null });
+  return { filled, uncertain, banks: history.banks, dailyTransactions: rows, rev, prevRev: stored.rev };
+}
+const runBankBackfill = singleFlight(() => bankQueue(runBankBackfillUnlocked));
 
 // The in-process bank-sync schedule (see bankSync.js). Created only when the
 // server runs directly and not in demo mode (below); until then, and in tests
@@ -1586,18 +1614,21 @@ function applyBankSyncSchedule() {
   console.log(handle ? `[bank] scheduled sync enabled → every ${handle.intervalHours}h` : '[bank] scheduled sync off');
 }
 
-app.post('/api/bank/sync', requireAppHeader, async (_req, res) => {
+// Run a bank job for a request and send its result with the rev it left.
+const bankJobRoute = (name, job) => async (_req, res) => {
   try {
-    const r = await runBankSync();
+    const r = await job();
     res.set('X-Data-Rev', String(r.rev));
-    res.json({ ok: true, fetched: r.fetched, added: r.added, total: r.total, held: r.held, dailyTransactions: r.dailyTransactions, rev: r.rev, prevRev: r.prevRev });
+    res.json({ ok: true, ...r });
   } catch (err) {
     if (err.noBlob) return res.status(409).json({ error: err.message });
     if (err.needsRelink) return res.status(409).json({ error: err.message, needsRelink: true });
-    console.error('[bank] sync failed:', err.message);
+    console.error('[bank] %s failed:', name, err.message);
     res.status(500).json({ error: err.message });
   }
-});
+};
+app.post('/api/bank/sync', requireAppHeader, bankJobRoute('sync', runBankSync));
+app.post('/api/bank/backfill', requireAppHeader, bankJobRoute('backfill', runBankBackfill));
 
 // The monthly work (mcp/monthlyWork.ts, bundled by `npm run build:server`) on
 // the stored blob for this local month (see monthlyWorkJob.js), saved as one `auto` revision when it

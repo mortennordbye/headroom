@@ -663,6 +663,11 @@ export const CASES: GoldenCase[] = [
   }),
   c('set_bank_auto_sync-off-already', 'set_bank_auto_sync', { enabled: false }),
   c('sync_bank-consent-expired', 'sync_bank'),
+  c('bank_fill_older_rows-nothing-missing', 'bank', { action: 'fill_older_rows' }),
+  c('bank_fill_older_rows-consent-expired', 'bank', { action: 'fill_older_rows' }, {
+    note: 'a bank row with no account',
+    blob: (b) => { b.dailyTransactions.push({ id: 'eb-a1b2c3d4-8', date: '2026-01-09', description: 'Move', amount: 500, kind: 'expense' }); },
+  }),
   c('rename_bank_account', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: 'Daily account' }),
   c('rename_bank_account-clear', 'rename_bank_account', { key: BANK_ACCOUNT_KEY, name: '' }),
   c('rename_bank_account-old-account', 'rename_bank_account', { key: OLD_ACCOUNT_KEY, name: 'Old card' }),

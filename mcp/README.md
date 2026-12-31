@@ -133,7 +133,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Innstillinger | `get_settings` | read | settings | one view |  |
 | Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes, reminders | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`); `show_tips_again`; `set_reminder` (`reminder`) |  |
 | Bank | `get_bank` | read | banks, accounts, sync log | one view |  |
-| Bank | `bank` | write | sync now, daily sync, account names | `sync`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
+| Bank | `bank` | write | sync now, account numbers on older rows, daily sync, account names | `sync`; `fill_older_rows`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
 | Bank | `disconnect_bank` | write, one action | forget a bank connection | none: its fields sit at the top |  |
 | Import | `import_data` | write | Nordnet and Skatteetaten files | `holdings` (`holdings`); `skatteetaten` (`skatteetaten`) |  |
 | Historikk | `get_history` | read | revisions, a past revision, year review | `revisions`, `revision`, `year_review` |  |

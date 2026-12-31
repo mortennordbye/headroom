@@ -2908,6 +2908,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const key = accountGroupKey(tx, accountLabels);
       if (!key) continue;
       const existing = map.get(key);
+      // A row whose account was filled in later (server backfillRows) has no account name.
+      if (existing && tx.accountName) existing.label = accountGroupLabel(tx, accountLabels) || key;
       if (existing) existing.count++;
       else map.set(key, { key, label: accountGroupLabel(tx, accountLabels) || key, count: 1 });
     }
@@ -2927,7 +2929,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const dataAccounts = useMemo(() => {
     const seen = new Map<string, { key: string; bank?: string; accountName?: string }>();
     for (const tx of dailyTransactions) {
-      if (tx.account && !seen.has(tx.account)) seen.set(tx.account, { key: tx.account, bank: tx.bank, accountName: tx.accountName });
+      if (tx.account && !seen.get(tx.account)?.accountName) seen.set(tx.account, { key: tx.account, bank: tx.bank, accountName: tx.accountName });
     }
     return [...seen.values()];
   }, [dailyTransactions]);
