@@ -232,7 +232,7 @@ const SecondHomePanel: React.FC = () => {
         <Card padding="none" className="p-6" style={{ borderColor: 'var(--brass-dim)' }}>
           <div className="flex items-center gap-2 mb-4">
             <Layers size={14} style={{ color: 'var(--brass)' }} />
-            <SectionLabel>{bp.portfolioTitle} · {portfolio.committedCount}</SectionLabel>
+            <SectionLabel as="h2">{bp.portfolioTitle} · {portfolio.committedCount}</SectionLabel>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <PortfolioStat label={bp.portfolioValue} value={formatCurrency(Math.round(portfolio.totalPropertyValue))} />
@@ -337,7 +337,7 @@ const SecondHomePanel: React.FC = () => {
 
           {/* Inputs */}
           <Card padding="none" className="p-6 space-y-5">
-            <SectionLabel>{bp.secPurchase}</SectionLabel>
+            <SectionLabel as="h2">{bp.secPurchase}</SectionLabel>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <NumberRow label={bp.inPurchasePrice} value={scenario.purchasePrice} onCommit={(v) => set({ purchasePrice: v })} suffix="kr" />
               <NumberRow label={bp.inDokumentavgift} value={scenario.dokumentavgiftPct} onCommit={(v) => set({ dokumentavgiftPct: v })} suffix="%" />
@@ -453,7 +453,7 @@ const SecondHomePanel: React.FC = () => {
           {/* BRRR flow */}
           {derived.isBrrr && (
             <Card padding="none" className="p-6 space-y-4">
-              <SectionLabel>{bp.secBrrr}</SectionLabel>
+              <SectionLabel as="h2">{bp.secBrrr}</SectionLabel>
               <div className="flex flex-wrap items-center gap-3 text-[13px]">
                 <FlowBox label={bp.brrrBuy} value={formatCurrency(Math.round(derived.brrr.initialLoan))} sub={bp.brrrInitialLoan} />
                 <ArrowRight size={16} style={{ color: 'var(--text-3)' }} />
@@ -469,7 +469,7 @@ const SecondHomePanel: React.FC = () => {
           {/* Cashflow + serviceability + tax, two columns */}
           <div className="grid lg:grid-cols-2 gap-4">
             <Card padding="none" className="p-6 space-y-3">
-              <SectionLabel>{bp.secCashflow}</SectionLabel>
+              <SectionLabel as="h2">{bp.secCashflow}</SectionLabel>
               <Row label={bp.rowEffectiveRent} value={formatCurrency(Math.round(derived.cashflow.effectiveRent))} />
               <Row label={bp.rowOperating} value={`− ${formatCurrency(Math.round(derived.cashflow.annualOperatingCosts))}`} />
               <Row label={bp.rowInterest} value={`− ${formatCurrency(Math.round(derived.cashflow.annualInterest))}`} />
@@ -483,7 +483,7 @@ const SecondHomePanel: React.FC = () => {
 
             <div className="space-y-4">
               <Card padding="none" className="p-6 space-y-3">
-                <SectionLabel>{bp.secServiceability}</SectionLabel>
+                <SectionLabel as="h2">{bp.secServiceability}</SectionLabel>
                 <Row label={`${bp.rowStressPayment} (${pct(derived.stressPct)})`} value={`${formatCurrency(Math.round(derived.stressedMonthly))} /${bp.month}`} />
                 <Row
                   label={bp.rowDtiHeadroom}
@@ -495,7 +495,7 @@ const SecondHomePanel: React.FC = () => {
               </Card>
 
               <Card padding="none" className="p-6 space-y-3">
-                <SectionLabel>{bp.secTaxes}</SectionLabel>
+                <SectionLabel as="h2">{bp.secTaxes}</SectionLabel>
                 <Row label={rentTaxLabel} value={`${formatCurrency(Math.abs(Math.round(derived.tax.rent.tax)))} /${bp.year}`} />
                 <RentTaxNote tax={derived.tax.rent} />
                 <Row label={bp.rowInterestDeduction} value={`${formatCurrency(Math.round(derived.interestDeductionValue))} /${bp.year}`} />
@@ -515,7 +515,7 @@ const SecondHomePanel: React.FC = () => {
           {borrowCap && (
             <Card padding="none" className="p-6 space-y-5">
               <div>
-                <SectionLabel>{bp.borrowCap.title}</SectionLabel>
+                <SectionLabel as="h2">{bp.borrowCap.title}</SectionLabel>
                 <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{bp.borrowCap.subtitle}</p>
               </div>
 
@@ -634,7 +634,7 @@ const SecondHomePanel: React.FC = () => {
 
           {/* Sensitivity chart */}
           <Card padding="none" className="p-6">
-            <SectionLabel className="mb-4">{bp.secSensitivity}</SectionLabel>
+            <SectionLabel as="h2" className="mb-4">{bp.secSensitivity}</SectionLabel>
             <div style={{ height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={derived.sensitivity} margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
@@ -652,7 +652,7 @@ const SecondHomePanel: React.FC = () => {
           {/* Comparison table — rank candidates side by side */}
           {comparison.length >= 2 && (
             <Card padding="none" className="p-6">
-              <SectionLabel className="mb-4">{bp.compareTitle}</SectionLabel>
+              <SectionLabel as="h2" className="mb-4">{bp.compareTitle}</SectionLabel>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px] tabular-nums">
                   <thead>

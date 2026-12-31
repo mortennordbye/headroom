@@ -188,6 +188,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       closeLabel={t.cancel}
       preventBackdropClose
       panelClassName="sm:min-w-[420px] sm:max-w-[460px] w-full"
+      error={error}
       footer={
         <div className="flex gap-2.5 pt-4 mt-1">
           <button onClick={onClose} className="flex-1 py-3 rounded-[10px] text-[14px] font-medium text-[var(--text-2)] bg-[var(--bg-elev)] hover:bg-[var(--bg-raised)] transition-colors">{t.cancel}</button>
@@ -262,7 +263,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
           </div>
           <div className="flex gap-2.5 mt-2.5 px-3 py-2.5 rounded-[10px] text-[12px] leading-relaxed"
             style={{ background: 'color-mix(in srgb, var(--forest) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--forest) 22%, transparent)', color: 'color-mix(in srgb, var(--forest) 60%, white)' }}>
-            <Info size={15} className="shrink-0 mt-0.5 text-[var(--forest)]" />
+            <Info size={15} className="shrink-0 mt-0.5 text-[var(--forest-light)]" />
             <span>{t.savingDialog.explain
               .replace('{amount}', formatCurrency(resolvedAmount))
               .replace('{target}', targetName)}</span>
@@ -283,7 +284,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
             <button
               type="button"
               onClick={() => setAccountNumber(formatAccountNumber(offer.accountNumber))}
-              className="mt-2 px-3 py-1.5 rounded-[8px] text-[12px] font-medium text-[var(--forest)] bg-[color-mix(in_srgb,var(--forest)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_18%,transparent)] transition-colors"
+              className="mt-2 px-3 py-1.5 rounded-[8px] text-[12px] font-medium text-[var(--forest-light)] bg-[color-mix(in_srgb,var(--forest)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--forest)_18%,transparent)] transition-colors"
             >
               {t.savingDialog.accountNumberUse
                 .replace('{number}', formatAccountNumber(offer.accountNumber))
@@ -305,8 +306,6 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
             <span className="block text-[11px] text-[var(--text-3)] mt-0.5 leading-snug">{t.savingDialog.pauseHint}</span>
           </span>
         </label>
-
-        {error && <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>}
       </div>
     </ModalShell>
   );

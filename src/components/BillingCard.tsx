@@ -60,7 +60,7 @@ export function BillingCard() {
     <Card padding="none" className="p-5 md:p-7 space-y-4">
       <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
         <ReceiptText size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-        <SectionLabel>{t.salary.billingTitle}</SectionLabel>
+        <SectionLabel as="h2">{t.salary.billingTitle}</SectionLabel>
         {yearList.length > 1 && (
           <select
             aria-label={t.salary.billingYear}

@@ -73,7 +73,7 @@ export function WageCalculator({ currentAnnual }: { currentAnnual: number }) {
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--border)] flex-wrap">
         <div className="flex items-center gap-2">
           <Calculator className="w-4 h-4" style={{ color: 'var(--text-3)' }} />
-          <SectionLabel>{c.title}</SectionLabel>
+          <SectionLabel as="h2">{c.title}</SectionLabel>
         </div>
         <SegmentedControl
           items={modes}

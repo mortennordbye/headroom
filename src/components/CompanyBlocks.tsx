@@ -43,7 +43,7 @@ export function BlockChip({ children, tone }: { children: ReactNode; tone?: 'neg
       ? { background: 'var(--warning-bg)', color: 'var(--brass)' }
       : tone === 'positive'
         ? { background: 'var(--accent-bg)', color: 'var(--accent)' }
-        : { background: 'var(--surface-5)', color: 'var(--text-3)' };
+        : { background: 'var(--surface-5)', color: 'var(--text-2)' };
   return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap" style={style}>{children}</span>;
 }
 
@@ -86,9 +86,9 @@ export function FoldBlock({
                 {n}
               </span>
             )}
-            <span className={`${muted ? 'text-[13px] font-medium' : 'text-[14px] font-semibold'} [overflow-wrap:anywhere]`} style={{ color: muted ? 'var(--text-2)' : 'var(--text-1)' }}>
+            <h3 className={`${muted ? 'text-[13px] font-medium' : 'text-[14px] font-semibold'} [overflow-wrap:anywhere]`} style={{ color: muted ? 'var(--text-2)' : 'var(--text-1)' }}>
               {title}
-            </span>
+            </h3>
             {chip}
           </span>
           <span className="flex items-center gap-3 min-w-0 ml-[34px] sm:ml-0">
@@ -109,7 +109,7 @@ export function StageHeading({ id, title, sub }: { id: string; title: string; su
   return (
     <div id={`company-stage-${id}`} className="pt-2 scroll-mt-28">
       <div className="flex items-center gap-3">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--accent)' }}>{title}</span>
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--accent)' }}>{title}</h2>
         <span className="flex-1 border-t" style={{ borderColor: 'var(--rule)' }} />
       </div>
       <p className="mt-1.5 text-[12px]" style={{ color: 'var(--text-3)' }}>{sub}</p>
@@ -167,7 +167,7 @@ export function BlockIndex({ ariaLabel, top, stages, extra }: {
             <button key={it.id} type="button" aria-label={`${it.n} ${it.title}`} title={it.title} className={`${link} font-mono`} style={{ color: 'var(--text-2)' }} onClick={() => go(it.id)}>
               {it.n}
               {it.dot && (
-                <span aria-hidden className="absolute top-0.5 right-0 w-1.5 h-1.5 rounded-full" style={{ background: it.dot === 'negative' ? 'var(--negative)' : 'var(--brass)' }} />
+                <span aria-hidden className="absolute top-0.5 right-0 w-1.5 h-1.5 rounded-full" style={{ background: it.dot === 'negative' ? 'var(--rust)' : 'var(--brass)' }} />
               )}
             </button>
           ))}

@@ -1,8 +1,13 @@
+const compression = require('compression');
 const express = require('express');
 const path = require('path');
 
 /** Serve the built SPA from `dist`: hashed chunks, other static files, then the shell. */
 function mountStatic(app, dist) {
+  // Text files only (js, css, html, svg): `compression` leaves out types that are
+  // already compressed (woff2, png). The API routes come before this and send
+  // their replies as they are, so replies with finance data are never compressed.
+  app.use(compression());
   // Everything under /static has a content hash in its name, so a new build gets
   // new URLs and these can be cached for good. Without this the browser revalidates
   // every chunk on every load. index.html and sw.js stay on the handler below, which

@@ -87,7 +87,7 @@ export default function LtvChart({ planPaydown }: { planPaydown: number }) {
         <XAxis dataKey="label" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
         <YAxis tickFormatter={(v) => `${v}%`} {...AXIS_PROPS_Y} width={40} domain={[0, 'auto']} />
         <Tooltip content={<ChartTooltip valueFormatter={(v) => `${v.toFixed(1)}%`} labelFormatter={(l) => String(l)} />} />
-        <ReferenceLine y={85} stroke={CHART.rust} strokeDasharray="4 4" label={{ value: c.ltvCap, position: 'insideTopRight', fontSize: 10, fill: CHART.rust }} />
+        <ReferenceLine y={85} stroke={CHART.rust} strokeDasharray="4 4" label={{ value: c.ltvCap, position: 'insideTopRight', fontSize: 10, fill: CHART.rustLight }} />
         <Line isAnimationActive={!reduced} name={c.ltvProjected} type="monotone" dataKey="projected" stroke={CHART.teal} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
         <Line isAnimationActive={!reduced} name={c.ltvActual} type="monotone" dataKey="actual" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} connectNulls />
       </ComposedChart>

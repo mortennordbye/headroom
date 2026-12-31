@@ -55,7 +55,7 @@ export function CardBills({ card }: { card: Debt }) {
   return (
     <div className="mt-3 mb-1 ml-[15px]">
       {status.usedPct !== null && (
-        <ProgressBar pct={status.usedPct} color={over ? 'var(--negative)' : 'var(--slate)'} heightClass="h-1.5" minFillPx={3} />
+        <ProgressBar pct={status.usedPct} color={over ? 'var(--rust)' : 'var(--slate)'} heightClass="h-1.5" minFillPx={3} />
       )}
       <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3">
         <Figure

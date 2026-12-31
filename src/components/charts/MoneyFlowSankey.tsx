@@ -32,7 +32,7 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
   // the flow side instead of overflowing off the left edge.
   const isLeft = containerWidth ? x < containerWidth / 2 : index === 0;
   return (
-    <SankeyNodeShape x={x} y={y} width={width} height={height} index={index} color={payload.color} label={payload.label} labelSide={isLeft ? 'right' : 'left'} />
+    <SankeyNodeShape x={x} y={y} width={width} height={height} index={index} color={payload.color} label={payload.label} labelSide={payload.name === 'net' ? 'top' : isLeft ? 'right' : 'left'} />
   );
 }
 
@@ -134,7 +134,7 @@ export default function MoneyFlowSankey({ wealthTaxAnnual = 0 }: { wealthTaxAnnu
         nodePadding={26}
         nodeWidth={10}
         link={{ stroke: CHART.slate, strokeOpacity: 0.18 }}
-        margin={{ top: 10, right: 90, bottom: 10, left: 12 }}
+        margin={{ top: 20, right: 90, bottom: 10, left: 12 }}
       >
         <Tooltip content={<ChartTooltip hideLabel valueFormatter={(v) => formatCurrency(v)} />} />
       </Sankey>

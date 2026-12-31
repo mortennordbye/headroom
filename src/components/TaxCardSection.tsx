@@ -103,7 +103,7 @@ export function TaxCardSection({ onImport }: { onImport?: () => void } = {}) {
     <Card padding="none" className="p-5 md:p-7 space-y-4">
       <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
         <div>
-          <SectionLabel>{sp.taxCardTitle}</SectionLabel>
+          <SectionLabel as="h2">{sp.taxCardTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{sp.taxCardDesc}</p>
         </div>
         {onImport && <Button variant="ghost" size="sm" className="shrink-0" onClick={onImport}>{sp.skatteetaten.importButton}</Button>}

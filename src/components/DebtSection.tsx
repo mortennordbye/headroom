@@ -29,7 +29,7 @@ const DEBT_TYPE_COLOR: Record<DebtType, string> = {
   student: CHART.teal,
   consumer: CHART.slate,
   credit_card: CHART.rust, // typically the priciest
-  other: CHART.textDim,
+  other: CHART.other,
 };
 
 interface DebtSectionProps {
@@ -250,7 +250,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <Landmark size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{d.title}</SectionLabel>
+          <SectionLabel as="h2">{d.title}</SectionLabel>
         </div>
         {!readOnly && (
           <button onClick={openAdd} className="text-[var(--accent)] hover:opacity-70 transition-opacity" aria-label={d.add}>
@@ -338,7 +338,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                         {formatCurrency(debt.balance)}
                       </button>
                       {!readOnly && (
-                        <button onClick={() => setPendingDelete(debt)} className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all" aria-label={`${t.delete} — ${debt.name}`}>
+                        <button onClick={() => setPendingDelete(debt)} className="text-[var(--text-2)] hover:text-[var(--negative)] row-action" aria-label={`${t.delete} — ${debt.name}`}>
                           <Trash2 size={14} />
                         </button>
                       )}

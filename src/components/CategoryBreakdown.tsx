@@ -38,7 +38,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
   );
 
   const label = (cat: string) => (isCategoryKey(cat) ? t.categoryLabels[cat] : cat);
-  const color = (cat: string) => categoryMeta(cat)?.color ?? CHART.textDim;
+  const color = (cat: string) => categoryMeta(cat)?.color ?? CHART.other;
 
   const txForCategory = (cat: string) =>
     dailyTransactions

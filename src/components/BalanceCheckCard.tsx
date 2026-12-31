@@ -80,7 +80,7 @@ export default function BalanceCheckCard() {
     <>
       {stale.length > 0 && (
         <Card padding="md" className="md:col-span-12">
-          <SectionLabel icon={<ClipboardCheck />}>{bc.title}</SectionLabel>
+          <SectionLabel as="h2" icon={<ClipboardCheck />}>{bc.title}</SectionLabel>
           <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: 'var(--text-2)' }}>{bc.intro}</p>
           <ul className="mt-3">
             {stale.map(b => {

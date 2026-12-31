@@ -536,7 +536,7 @@ export function BankSyncCard() {
 
   return (
     <Card padding="lg" className="md:col-span-12">
-      <SectionLabel icon={<Landmark />}>{b.title}</SectionLabel>
+      <SectionLabel as="h2" icon={<Landmark />}>{b.title}</SectionLabel>
       <p className="mt-2 text-[13px]" style={muted}>
         {b.desc}
       </p>

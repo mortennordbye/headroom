@@ -38,7 +38,7 @@ export default function PushDeviceCard() {
 
   return (
     <Card padding="lg" className="md:col-span-12">
-      <SectionLabel icon={<Smartphone />}>{d.title}</SectionLabel>
+      <SectionLabel as="h2" icon={<Smartphone />}>{d.title}</SectionLabel>
       <p className="mt-1 mb-3 text-[13px]" style={{ color: 'var(--text-3)' }}>{d.desc}</p>
 
       <div className="border-t flex items-center gap-3 py-4" style={{ borderColor: 'var(--rule)' }}>

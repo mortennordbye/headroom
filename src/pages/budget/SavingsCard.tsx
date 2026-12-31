@@ -151,7 +151,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
                     <button
                       onClick={() => setPendingDelete(sv)}
                       aria-label={`${t.delete} — ${sv.name}`}
-                      className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                      className="text-[var(--text-2)] hover:text-[var(--negative)] row-action"
                     >
                       <Trash2 size={14} />
                     </button>
@@ -204,7 +204,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
     <>
       <Card padding="none" className="lg:col-span-3 p-5 md:p-7 space-y-5 flex flex-col">
         <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.budgetPage.savingsCardTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.budgetPage.savingsCardTitle}</SectionLabel>
           {!readOnly && (
             <button
               onClick={() => openSavingDialog()}

@@ -29,18 +29,20 @@
 
   --text: #ECE7D8;
   --text-soft: #9A9C8C;
-  /* Lightened from #5F6555 (~3.2:1) to meet WCAG 4.5:1 for small text — it's
-     used pervasively for 10–12px captions/labels via --text-3. */
-  --text-dim: #767C6B;
+  /* At least 4.5:1 (WCAG AA) on every surface up to --bg-elev: it is used for
+     10-12px captions and labels via --text-3. */
+  --text-dim: #868C7B;
 
   --forest: #1F5A42;        /* large fills, chart areas */
   --forest-light: #7FCBA0;  /* strokes, small accents, positive values */
   --forest-dim: #123626;
-  --teal: #3F7373;          /* fixed / structural category */
+  --teal: #3F7373;          /* fixed / structural category (fills only) */
+  --teal-light: #5E9A9A;    /* the same role as text or icon, 4.5:1 on cards */
   --slate: #5B7280;         /* cash / subscription category */
   --brass: #C9A24A;         /* headline totals, active nav, warnings — never decorative */
   --brass-dim: #8C7A45;
-  --rust: #B5533A;          /* debt, negative values, risk */
+  --rust: #B5533A;          /* debt, negative values, risk (fills only) */
+  --rust-light: #D4745A;    /* the same role as text or icon, 4.5:1 on cards */
   --rust-dim: #9c4632;      /* darker rust for danger-button hover (matches --forest-dim pattern) */
 
   /* ── Legacy aliases (map old names → old-money palette) ── */
@@ -56,18 +58,18 @@
   --text-3: var(--text-dim);
 
   --positive: var(--forest-light);
-  --negative: var(--rust);
+  --negative: var(--rust-light);  /* text and icons; fills use --rust */
   --warning: var(--brass);
   --accent: var(--forest-light);  /* general interactive accent; active nav uses --brass explicitly */
-  --violet: var(--teal);          /* structural / future marker */
+  --violet: var(--teal-light);    /* structural / future marker, text and icons; fills use --teal */
   --pink: var(--slate);
   --emerald: var(--forest-light);
 
   --positive-bg: color-mix(in srgb, var(--positive) 14%, transparent);
-  --negative-bg: color-mix(in srgb, var(--negative) 14%, transparent);
+  --negative-bg: color-mix(in srgb, var(--rust) 14%, transparent);
   --warning-bg: color-mix(in srgb, var(--warning) 14%, transparent);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, transparent);
-  --violet-bg: color-mix(in srgb, var(--violet) 14%, transparent);
+  --violet-bg: color-mix(in srgb, var(--teal) 14%, transparent);
   --pink-bg: color-mix(in srgb, var(--pink) 14%, transparent);
 
   /* Neutral white-tint surface overlays (raised rows, inputs, hover). Numbered
@@ -93,7 +95,7 @@
   --chart-3: var(--slate);
   --chart-4: var(--rust);
   --chart-5: var(--forest-light);
-  --chart-6: var(--text-dim);
+  --chart-6: #767C6B;
 
   /* No radius > 8px in the old-money theme. */
   --radius-sm: 4px;
@@ -213,6 +215,22 @@ textarea,
   animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 
+/* Edit and delete buttons on a row (inside a `.group`): hidden only with a mouse
+   that is not on the row. Touch and keyboard focus always show them. */
+@media (hover: hover) {
+  .group:not(:hover):not(:focus-within) .row-action {
+    opacity: 0;
+  }
+}
+.row-action {
+  transition: opacity 0.15s, color 0.15s;
+}
+
+/* Recharts gives a legend's text the series colour, which is a fill colour. */
+.recharts-legend-item-text {
+  color: var(--text-2) !important;
+}
+
 ::selection {
   background: color-mix(in srgb, var(--forest-light) 26%, transparent);
   color: var(--text-1);
@@ -260,6 +278,10 @@ textarea,
     --text: #111111;
     --text-soft: #444444;
     --text-dim: #666666;
+    --rust-light: var(--rust);
+    --teal-light: var(--teal);
+    --forest-light: #2D7C5A;  /* 5:1 on white, still lighter than --forest in charts */
+    --chart-6: #666666;
     --border-strong: #999999;
   }
   body {

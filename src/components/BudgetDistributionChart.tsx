@@ -105,7 +105,7 @@ export default function BudgetDistributionChart({ expenses, expenseColor }: Prop
                 </span>
                 {figures(d.hiddenTotal, d.hiddenShare)}
               </span>
-              <ProgressBar pct={d.hiddenShare * 100} color="var(--text-3)" heightClass="h-1.5" trackColor={TRACK} minFillPx={2} className="w-full" />
+              <ProgressBar pct={d.hiddenShare * 100} color="var(--chart-6)" heightClass="h-1.5" trackColor={TRACK} minFillPx={2} className="w-full" />
             </button>
           </li>
         )}

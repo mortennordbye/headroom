@@ -222,7 +222,7 @@ const MarketPanel: React.FC = () => {
             <p className="text-[13px]" style={{ color: 'var(--text-2)' }}>{demoMode ? mk.demo : mk.loadError}</p>
           ) : (
             <div className="space-y-4">
-              <SectionLabel icon={<Building2 />}>{mk.offTitle}</SectionLabel>
+              <SectionLabel as="h2" icon={<Building2 />}>{mk.offTitle}</SectionLabel>
               <p className="text-[14px] leading-[1.6]" style={{ color: 'var(--text-2)' }}>{mk.offBody}</p>
               <Button variant="primary" disabled={!status || busy} onClick={() => void run(() => setEnabled(true))}>
                 {mk.offCta}
@@ -381,7 +381,7 @@ const MarketPanel: React.FC = () => {
 
       {/* ── Value of the current home ── */}
       <Card padding="lg">
-        <SectionLabel icon={<LineChart />}>{mk.valueTitle}</SectionLabel>
+        <SectionLabel as="h2" icon={<LineChart />}>{mk.valueTitle}</SectionLabel>
         {!home || !postnr || !size ? (
           <p className="mt-3 text-[13px]" style={{ color: 'var(--text-2)' }}>{mk.valueNeedsHome}</p>
         ) : !valuation ? (
@@ -516,7 +516,7 @@ const MarketPanel: React.FC = () => {
       {/* ── Sold homes ── */}
       <Card padding="lg">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <SectionLabel icon={<Tag />}>{countLabel(mk.soldTitle, filteredSold.length, sales.length, soldFiltered)}</SectionLabel>
+          <SectionLabel as="h2" icon={<Tag />}>{countLabel(mk.soldTitle, filteredSold.length, sales.length, soldFiltered)}</SectionLabel>
           {actions}
         </div>
         {importMsg && (
@@ -611,7 +611,7 @@ const MarketPanel: React.FC = () => {
 
       {/* ── Homes for sale ── */}
       <Card padding="lg">
-        <SectionLabel icon={<Building2 />}>{countLabel(mk.listingsTitle, filteredListings.length, listings.length, listFiltered)}</SectionLabel>
+        <SectionLabel as="h2" icon={<Building2 />}>{countLabel(mk.listingsTitle, filteredListings.length, listings.length, listFiltered)}</SectionLabel>
         {listings.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
             {sizeFilter(listMin, listMax, setListMin, setListMax)}
@@ -670,7 +670,7 @@ const MarketPanel: React.FC = () => {
 
       {/* ── Data and controls ── */}
       <Card padding="lg">
-        <SectionLabel icon={<Database />}>{mk.dataTitle}</SectionLabel>
+        <SectionLabel as="h2" icon={<Database />}>{mk.dataTitle}</SectionLabel>
         <p className="mt-1 text-[12px] font-mono" style={{ color: 'var(--text-3)' }}>
           {mk.dataCounts.replace('{listings}', String(status.listings)).replace('{sales}', String(status.sales))}
         </p>

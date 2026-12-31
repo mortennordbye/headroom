@@ -253,7 +253,7 @@ const BudgetPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] text-[10px] font-semibold uppercase tracking-[0.1em]"
             style={{
               background: isCurrentMonth ? 'var(--positive-bg)' : isPast ? 'var(--surface-4)' : 'var(--violet-bg)',
-              color: isCurrentMonth ? 'var(--positive)' : isPast ? 'var(--text-3)' : 'var(--violet)',
+              color: isCurrentMonth ? 'var(--positive)' : isPast ? 'var(--text-2)' : 'var(--violet)',
             }}
           >
             <span
@@ -380,7 +380,7 @@ const BudgetPage: React.FC = () => {
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-[var(--border)]">
             <div className="flex items-center gap-2">
               <FileUp size={14} className="text-[var(--text-2)]" />
-              <h3 className="text-[13px] font-semibold text-[var(--text-1)]">{t.salary.importPayslip.savedTitle}</h3>
+              <h2 className="text-[13px] font-semibold text-[var(--text-1)]">{t.salary.importPayslip.savedTitle}</h2>
             </div>
             <button
               onClick={() => removePayslipWithUndo(monthKey)}
@@ -424,7 +424,7 @@ const BudgetPage: React.FC = () => {
             The category/trend/budget charts that used to share this card moved
             below the divider, since they are transaction-derived. */}
         <Card padding="none" className="lg:col-span-5 p-5 md:p-7 flex flex-col gap-5">
-          <SectionLabel className="pb-4 border-b border-[var(--border)]">
+          <SectionLabel as="h2" className="pb-4 border-b border-[var(--border)]">
             {t.distributionAnalysis}
           </SectionLabel>
           <BudgetDistributionChart expenses={viewFixedExpenses} expenseColor={expenseColor} />
@@ -441,7 +441,7 @@ const BudgetPage: React.FC = () => {
           target. No transactions, so it belongs above the bank divider. */}
       <Card padding="none" className="p-5 md:p-7">
         <div className="pb-4 mb-2 border-b border-[var(--border)]">
-          <SectionLabel>{t.charts.savingsRateTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.charts.savingsRateTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.savingsRateSub}</p>
         </div>
         {savingsWarning && savingsWarning.belowTarget && savingsWarning.months >= 2 && !beforePayday && (
@@ -473,7 +473,7 @@ const BudgetPage: React.FC = () => {
         <div className="border-t-2 border-[var(--border)]" />
         <div className="mt-6 flex items-center gap-2">
           <Landmark size={15} className="text-[var(--text-2)]" />
-          <SectionLabel>{t.budgetPage.bankSectionTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.budgetPage.bankSectionTitle}</SectionLabel>
         </div>
         <p className="mt-1.5 text-[12px] max-w-2xl" style={{ color: 'var(--text-3)' }}>
           {t.budgetPage.bankSectionIntro}
@@ -513,7 +513,7 @@ const BudgetPage: React.FC = () => {
       <Card padding="none" className="p-5 md:p-7 flex flex-col gap-5">
             {/* Category dashboard — spend per category with MoM + drill-in */}
             <div className="pt-2 pb-3 border-t border-[var(--border)] flex items-center justify-between gap-3">
-              <SectionLabel>{t.spendingByCategory}</SectionLabel>
+              <SectionLabel as="h2">{t.spendingByCategory}</SectionLabel>
               {accountFilterSelect}
             </div>
             {/* A settled outlay shows only the user's own share there: edit the stored row. */}
@@ -522,7 +522,7 @@ const BudgetPage: React.FC = () => {
             <OutlayBox setUndo={setUndo} />
 
             {/* Multi-month spending trend by category */}
-            <SectionLabel className="pt-5 pb-3 border-t border-[var(--border)]">
+            <SectionLabel as="h2" className="pt-5 pb-3 border-t border-[var(--border)]">
               {t.spendingTrend} · {t.trendMonths}
             </SectionLabel>
             <CategoryTrendChart />
@@ -539,7 +539,7 @@ const BudgetPage: React.FC = () => {
       {/* Spending heatmap — transaction-derived, stays below the divider. */}
       <Card padding="none" className="p-5 md:p-7">
         <div className="pb-4 mb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.charts.heatmapTitle}</SectionLabel>
+          <SectionLabel as="h2">{t.charts.heatmapTitle}</SectionLabel>
           <p className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>{t.charts.heatmapSub}</p>
         </div>
         {/* Cells are aspect-square in a 7-col grid, so their size tracks the

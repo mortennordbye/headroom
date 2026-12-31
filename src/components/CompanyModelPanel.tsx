@@ -386,7 +386,7 @@ export function CompanyModelPanel({
         summary={fill(c.youTimeSum, { rate: <Key>{perHour(y.breakEvenRate)}</Key>, cost: kr(y.realCost) })}
       >
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-          <SummaryTile label={c.tileOwn} value={kr(y.ownCost)} sub={c.tileOwnSub} color="var(--teal)" />
+          <SummaryTile label={c.tileOwn} value={kr(y.ownCost)} sub={c.tileOwnSub} color="var(--violet)" />
           <SummaryTile label={c.tileShare} value={`${y.share >= 0 ? '+' : '−'}${kr(Math.abs(y.share))}`} sub={c.tileShareSub.replace('{fte}', short(r.deliveryFte))} />
           <SummaryTile
             label={c.tileReal}
@@ -397,7 +397,7 @@ export function CompanyModelPanel({
             label={c.tileBreakEven}
             value={perHour(y.breakEvenRate)}
             sub={c.tileBreakEvenSub.replace('{hours}', nf(y.billableHours))}
-            color="var(--teal)"
+            color="var(--violet)"
           />
         </div>
         <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>{c.simpleSettingsHint}</p>

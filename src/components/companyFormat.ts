@@ -9,7 +9,7 @@ export const RECIPIENT_COLOR: Record<Recipient, string> = {
   employees: 'var(--teal)',
   state: 'var(--rust)',
   suppliers: 'var(--slate)',
-  accounting: 'var(--text-3)',
+  accounting: 'var(--chart-6)',
   kept: 'var(--forest-light)',
   owners: 'var(--brass)',
 };
@@ -17,7 +17,7 @@ export const RECIPIENT_CHART: Record<Recipient, string> = {
   employees: CHART.teal,
   state: CHART.rust,
   suppliers: CHART.slate,
-  accounting: CHART.textDim,
+  accounting: CHART.other,
   kept: CHART.forestLight,
   owners: CHART.brass,
 };

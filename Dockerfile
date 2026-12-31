@@ -39,7 +39,7 @@ COPY server/package*.json ./
 # better-sqlite3 >=13 ships prebuilt musl binaries for both arches we build, so
 # `--ignore-scripts` skips the node-gyp rebuild npm would otherwise trigger for
 # any package with a binding.gyp. That drops the python3/make/g++ toolchain layer
-# entirely — faster builds, smaller attack surface. None of the four runtime
+# entirely — faster builds, smaller attack surface. None of the five runtime
 # dependencies needs an install script for anything else.
 #
 # The prune then drops what only a from-source build would have needed: the other

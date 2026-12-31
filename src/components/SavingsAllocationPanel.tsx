@@ -230,7 +230,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   const body = (
     <>
       <div className="flex items-baseline justify-between gap-3 flex-wrap pb-4 border-b border-[var(--border)]">
-        {!bare && <SectionLabel>{sa.title}</SectionLabel>}
+        {!bare && <SectionLabel as="h2">{sa.title}</SectionLabel>}
         <span className="text-[12px] font-mono tabular-nums text-right" style={{ color: 'var(--text-2)' }}>
           <span className="block">{formatCurrency(sizing.target)} {sa.perMonth}</span>
           {committedTotal > 0 && (

@@ -71,7 +71,7 @@ export function CompanyStructure({ state, setState, title }: {
   return (
     <Card padding="md">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <SectionLabel icon={<Network />}>{title ?? c.structure}</SectionLabel>
+        <SectionLabel as="h2" icon={<Network />}>{title ?? c.structure}</SectionLabel>
         <div className="flex flex-wrap items-center gap-2">
           {view === 'board' && state.companies.length > 0 && (
             <Button size="sm" variant="secondary" leadingIcon={<Workflow size={14} />} onClick={() => update((s) => placeBoxes(s, autoLayout(s)))}>

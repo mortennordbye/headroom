@@ -63,11 +63,11 @@ export function CompanyScenarios({ model, setModel, ctx, result }: {
             <span id={`${uid}-${row.key}`} className="flex-1 min-w-0 flex items-center gap-3">
               <span className="flex-1 min-w-0">
                 <span className="block text-[13px] font-semibold" style={{ color: 'var(--text-1)' }}>{s.names[row.key]}</span>
-                <span className="block text-[11px] font-mono [overflow-wrap:anywhere]" style={{ color: 'var(--text-3)' }}>{text(row.key)}</span>
+                <span className="block text-[11px] font-mono [overflow-wrap:anywhere]" style={{ color: 'var(--text-2)' }}>{text(row.key)}</span>
               </span>
               <span className="shrink-0 font-mono tabular-nums text-right">
                 <span className="block text-[13px]" style={{ color: 'var(--text-1)' }}>{amount(row.ebit)}</span>
-                <span className="block text-[11px]" style={{ color: row.key === 'baseline' ? 'var(--text-3)' : tone(row.change) }}>
+                <span className="block text-[11px]" style={{ color: row.key === 'baseline' ? 'var(--text-2)' : tone(row.change) }}>
                   {row.key === 'baseline' ? s.ebit : Math.abs(row.change) < 0.5 ? amount(0) : signed(row.change, amount)}
                 </span>
               </span>

@@ -43,7 +43,7 @@ function EnvelopeBar({ envelope, formatCurrency, labels }: {
 
   return (
     <div className="mt-2 pl-[15px] space-y-1">
-      <ProgressBar pct={pct} heightClass="h-[3px]" color={color} />
+      <ProgressBar pct={pct} heightClass="h-[3px]" color={envelope.status === 'over' ? 'var(--rust)' : color} />
       <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-2)]">
         <span>{formatCurrency(envelope.actual)} / {formatCurrency(room)}</span>
         <span
@@ -249,7 +249,7 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
                       <button
                         onClick={() => setPendingDelete(expense)}
                         aria-label={`${t.delete} — ${expense.name}`}
-                        className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                        className="text-[var(--text-2)] hover:text-[var(--negative)] row-action"
                       >
                         <Trash2 size={14} />
                       </button>
@@ -274,7 +274,7 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
     <>
       <Card data-tour="fixed-expenses" padding="none" className="lg:col-span-4 p-5 md:p-7 space-y-5">
         <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
-          <SectionLabel>{t.fixedCosts}</SectionLabel>
+          <SectionLabel as="h2">{t.fixedCosts}</SectionLabel>
           {!readOnly && (
             <button
               onClick={() => openExpenseDialog()}

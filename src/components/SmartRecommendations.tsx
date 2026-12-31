@@ -4,6 +4,7 @@ import { AlertTriangle, TrendingUp, Edit2, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { parseLocaleNumber } from '../lib/validators';
 import { currentMonthKey } from '../lib/date';
+import { textOnFill } from '../lib/chartColors';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 
@@ -256,7 +257,7 @@ export default function SmartRecommendations() {
         <div>
           <div className="flex items-center gap-2">
             <TrendingUp size={13} className="text-[var(--text-2)]" />
-            <SectionLabel>{t.smartRecommendations}</SectionLabel>
+            <SectionLabel as="h2">{t.smartRecommendations}</SectionLabel>
           </div>
           {recordedMonthCount > 0 && (
             <p className="text-[11px] text-[var(--text-2)] mt-1 ml-5">
@@ -286,7 +287,7 @@ export default function SmartRecommendations() {
           ) : (
             <button onClick={() => setEditingPct(true)} className="flex items-center gap-1 group">
               <span className="text-[13px] font-bold font-mono text-[var(--forest-light)]">{Math.round(savingsTargetPercent)}%</span>
-              <Edit2 size={11} className="text-[var(--text-2)] opacity-0 group-hover:opacity-100 transition-opacity" />
+              <Edit2 size={11} className="text-[var(--text-2)] row-action" />
             </button>
           )}
         </div>
@@ -355,7 +356,7 @@ export default function SmartRecommendations() {
                   style={{
                     width: `${pct}%`,
                     background: entry.color,
-                    color: 'var(--bg)',
+                    color: textOnFill(entry.color),
                     opacity: focusSlice === null || focusSlice === i ? 1 : 0.4,
                     cursor: 'pointer',
                   }}

@@ -95,6 +95,7 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
       panelClassName="sm:min-w-[360px] sm:max-w-sm space-y-5"
       initialFocus={firstInputRef}
       preventBackdropClose={isDirty}
+      error={values === submitted && error}
       footer={
         <div className="flex gap-2 pt-1">
           <button
@@ -201,9 +202,6 @@ export default function EditModal({ title, fields, onSave, onCancel, cancelLabel
               )}
             </div>
           ))}
-          {error && values === submitted && (
-            <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>
-          )}
           </form>
         </div>
     </ModalShell>

@@ -141,12 +141,12 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
 
   const typeCards: { type: RecordType; label: string; color: string }[] = [
     { type: 'raise', label: t.salary.changeTypeRaise, color: 'var(--positive)' },
-    { type: 'promotion', label: t.salary.changeTypePromotion, color: 'var(--violet)' },
+    { type: 'promotion', label: t.salary.changeTypePromotion, color: 'var(--teal)' },
     { type: 'adjustment', label: t.salary.changeTypeAdjustment, color: 'var(--warning)' },
     { type: 'bonus', label: t.salary.bonuses, color: 'var(--teal)' },
     { type: 'commission', label: t.salary.bonusTypeCommission, color: 'var(--brass)' },
     { type: 'overtime', label: t.salary.overtime, color: 'var(--slate)' },
-    { type: 'hours', label: t.salary.hoursChange, color: 'var(--text-dim)' },
+    { type: 'hours', label: t.salary.hoursChange, color: 'var(--chart-6)' },
     { type: 'billed', label: t.salary.billedHours, color: 'var(--accent)' },
   ];
 
@@ -292,6 +292,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
       icon={<TrendingUp size={16} className="text-[var(--text-2)]" />}
       panelClassName="sm:min-w-[380px] sm:max-w-sm space-y-5"
       initialFocus={firstRef}
+      error={error}
       footer={
         <div className="flex gap-2 pt-1">
           <button onClick={onClose} className="flex-1 py-2.5 rounded-[6px] text-[13px] font-medium text-[var(--text-2)] bg-[var(--bg-elev)] hover:bg-[var(--bg-raised)] transition-colors">{t.cancel}</button>
@@ -510,8 +511,6 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
             ＋ {t.salary.addJob}
           </button>
         )}
-
-        {error && <p className="text-[12px] text-[var(--negative)] font-medium">{error}</p>}
       </div>
     </ModalShell>
   );

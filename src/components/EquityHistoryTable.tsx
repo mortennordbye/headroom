@@ -78,7 +78,7 @@ export default function EquityHistoryTable() {
                 {r.delta !== null && r.delta !== 0 && (
                   <span
                     className="ml-1.5 text-[10px] font-normal"
-                    style={{ color: r.delta > 0 ? CHART.forestLight : CHART.rust }}
+                    style={{ color: r.delta > 0 ? CHART.forestLight : CHART.rustLight }}
                   >
                     {r.delta > 0 ? '▲' : '▼'}{formatCurrencyShort(Math.abs(r.delta))}
                   </span>

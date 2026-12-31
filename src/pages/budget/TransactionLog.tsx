@@ -31,7 +31,7 @@ const CHART_COLORS = [
   CHART.forest,
   CHART.rust,
   CHART.forestLight,
-  CHART.textDim, // → "Annet"
+  CHART.other, // → "Annet"
 ];
 
 function getCategoryColor(category: string): string {
@@ -323,18 +323,20 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
       {/* Daily Tracker */}
       <Card padding="none" className="overflow-hidden">
         <div className={`px-5 py-4 md:px-7 md:py-5 flex items-center justify-between ${logOpen ? 'border-b border-[var(--border)]' : ''}`}>
-          <button
-            onClick={() => setLogOpen(o => !o)}
-            aria-expanded={logOpen}
-            className="flex items-center gap-2 min-w-0 group"
-          >
-            <ChevronDown
-              size={15}
-              className="text-[var(--text-2)] transition-transform group-hover:text-[var(--text-1)]"
-              style={{ transform: logOpen ? 'rotate(0deg)' : 'rotate(-90deg)' }}
-            />
-            <SectionLabel>{t.operationalLog}</SectionLabel>
-          </button>
+          <h2 className="min-w-0">
+            <button
+              onClick={() => setLogOpen(o => !o)}
+              aria-expanded={logOpen}
+              className="flex items-center gap-2 min-w-0 group"
+            >
+              <ChevronDown
+                size={15}
+                className="text-[var(--text-2)] transition-transform group-hover:text-[var(--text-1)]"
+                style={{ transform: logOpen ? 'rotate(0deg)' : 'rotate(-90deg)' }}
+              />
+              <SectionLabel>{t.operationalLog}</SectionLabel>
+            </button>
+          </h2>
           <div className="flex items-center gap-2">
             {logOpen && totalSpentThisMonth > 0 && (
               <button

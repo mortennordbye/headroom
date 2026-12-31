@@ -119,7 +119,7 @@ export function RestorePointsCard() {
 
   return (
     <Card ref={ref} id={RESTORE_POINTS_ANCHOR} padding="lg" className="md:col-span-12" data-tour="settings-restore-points">
-      <SectionLabel icon={<RotateCcw />}>{rp.title}</SectionLabel>
+      <SectionLabel as="h2" icon={<RotateCcw />}>{rp.title}</SectionLabel>
       <p className="mt-1 text-[13px]" style={{ color: 'var(--text-3)' }}>
         {rp.desc}
       </p>

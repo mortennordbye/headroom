@@ -174,7 +174,7 @@ export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <DwellingIcon type={current?.dwellingType} size={14} className="text-[var(--text-2)]" />
-          <SectionLabel>{lp.propertyTitle}</SectionLabel>
+          <SectionLabel as="h2">{lp.propertyTitle}</SectionLabel>
         </div>
         {!readOnly && (
           <div className="flex items-center gap-3 shrink-0">
@@ -255,7 +255,7 @@ export function ResidenceTimeline({ readOnly }: ResidenceTimelineProps) {
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <Clock size={14} strokeWidth={2} className="text-[var(--text-2)]" />
-          <SectionLabel>{lp.propertyHistoryTitle}</SectionLabel>
+          <SectionLabel as="h2">{lp.propertyHistoryTitle}</SectionLabel>
         </div>
         {!readOnly && (
           <button onClick={() => openEditor()} className="flex items-center gap-1 text-[var(--text-2)] hover:text-[var(--positive)] transition-colors shrink-0">
