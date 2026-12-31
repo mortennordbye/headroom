@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.63.0](https://github.com/mortennordbye/headroom/compare/v3.62.2...v3.63.0) (2026-12-31)
+
+
+### Features
+
+* spouses in the wealth tax and the interest deduction ([#695](https://github.com/mortennordbye/headroom/issues/695)) ([0bc6516](https://github.com/mortennordbye/headroom/commit/0bc6516889506d40322cc07a3b570df3831dbaae))
+
 ## [3.62.2](https://github.com/mortennordbye/headroom/compare/v3.62.1...v3.62.2) (2026-12-31)
 
 
