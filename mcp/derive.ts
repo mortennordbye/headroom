@@ -2071,7 +2071,7 @@ export function companyModelSummary(blob: ExportPayload, monthKey = osloMonthKey
       const { active: _active, ...clientLoss } = model.clientLoss ?? DEFAULT_CLIENT_LOSS;
       return { ...s, clientLoss, ...(model.clientLoss ? {} : { exampleFields: true }) };
     }),
-    // The levers at 0 and no client loss: the groups as saved. Delta is now minus baseline.
+    // The levers at 0, no client loss and no new hire: the groups as saved. Delta is now minus baseline.
     vsBaseline: { baseline, delta: companyDelta(baseline, now) },
     // "Ny ansettelse", when it is on.
     ...(model.hire?.active ? { hire: companyHireSummary(model, ctx) } : {}),

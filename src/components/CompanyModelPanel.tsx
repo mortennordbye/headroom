@@ -439,7 +439,7 @@ export function CompanyModelPanel({
         </div>
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-8 gap-y-6">
           <div>
-            <p className="text-[12px] mb-5" style={{ color: 'var(--text-3)' }}>{c.leversIntro}{lossOn && ` ${c.scenarios.lossNotSaved}`}{model.groups.some(onCommission) && ` ${c.leversCommission}`}</p>
+            <p className="text-[12px] mb-5" style={{ color: 'var(--text-3)' }}>{c.leversIntro}{lossOn && ` ${c.scenarios.lossNotSaved}`}{hireOn && ` ${c.hire.notSaved}`}{model.groups.some(onCommission) && ` ${c.leversCommission}`}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
               {LEVERS.map((l) => (
                 <SliderRow

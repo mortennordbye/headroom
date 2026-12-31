@@ -78,9 +78,11 @@ export function CompanyHirePart({ model, setModel, ctx, cash }: {
             <NumberRow label={c.ramp} suffix={s.unitMonths} value={hire.rampMonths} onCommit={field('rampMonths')} />
             <NumberRow label={c.once} suffix={c.unitOnce} value={hire.onceEach} onCommit={field('onceEach')} />
           </div>
-          {group
-            ? <p className="mt-3 text-[12px]" style={{ color: 'var(--text-3)' }}>{rampText} {onCommission(group) ? c.likeGroupCommission : c.likeGroup}</p>
-            : <p className="mt-3 text-[12px]" style={{ color: 'var(--brass)' }}>{c.noGroup}</p>}
+          {group && hire.count > 0
+            ? <p className="mt-3 text-[12px]" style={{ color: 'var(--text-3)' }}>
+                {rampText} {onCommission(group) ? c.likeGroupCommission : c.likeGroup}{onCommission(group) && hire.rampMonths > 0 && ` ${c.commissionStart}`}
+              </p>
+            : <p className="mt-3 text-[12px]" style={{ color: 'var(--brass)' }}>{group ? c.nobody : c.noGroup}</p>}
           {result && <HireResult model={model} ctx={ctx} cash={cash} result={result} />}
         </>
       )}
@@ -103,7 +105,7 @@ function HireResult({ model, ctx, cash, result: r }: { model: CompanyModel; ctx:
 
   return (
     <>
-      <div className="mt-5 mb-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="mt-5 mb-3 grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat
           label={c.outlay} value={kr(r.outlay?.amount ?? 0)} color={r.outlay ? 'var(--brass)' : undefined}
           sub={r.outlay ? c.outlaySub.replace('{month}', when(r.outlay)) : c.outlayNone}
@@ -117,10 +119,13 @@ function HireResult({ model, ctx, cash, result: r }: { model: CompanyModel; ctx:
           color={change < 0 ? 'var(--negative)' : change > 0 ? 'var(--positive)' : undefined} sub={c.ebitSub.replace('{v}', kr(r.ebit))}
         />
         <Stat
-          label={c.balance} value={kr(low)} color={low < 0 ? 'var(--negative)' : cash.missing > 0 ? 'var(--brass)' : 'var(--positive)'}
+          label={c.balance.replace('{year}', String(ctx.year))} value={kr(low)} color={low < 0 ? 'var(--negative)' : cash.missing > 0 ? 'var(--brass)' : 'var(--positive)'}
           sub={c.balanceSub.replace('{month}', month(cash.lowest.month)).replace('{v}', kr(without.lowest.balance).replace(/ /g, '\u00a0'))}
         />
       </div>
+      <p className="mb-5 text-[12px]" style={{ color: 'var(--text-3)' }}>
+        {c.outlayNote} {(r.outlay && r.outlay.year > ctx.year ? c.outlayLater.replace('{month}', when(r.outlay)) : c.outlaySee).replace('{year}', String(ctx.year))}
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <SectionLabel>{c.chart}</SectionLabel>
         <span className="text-[11px]" style={{ color: 'var(--text-2)' }}>{c.chartSub.replace('{month}', month(r.hire.fromMonth))}</span>

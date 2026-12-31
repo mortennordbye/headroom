@@ -294,6 +294,7 @@ test('a new hire is in the figures of the page while it is on, beside a scenario
 
   await part.getByRole('radio', { name: 'På' }).click();
   await expect(part.getByLabel('Gruppe').locator('option')).toHaveText(['Konsulenter', 'Rådgivere']);
+  await expect(page.locator('#company-block-whatIf')).toContainText('Ansettelsen lagres ikke i gruppene.');
   await part.getByLabel('Nyansatte').fill('2');
   await part.getByLabel('Nyansatte').blur();
   await part.getByLabel('Fra måned').selectOption('Mars');
@@ -317,7 +318,7 @@ test('a new hire is in the figures of the page while it is on, beside a scenario
   await expect(strips.first()).toContainText('Mister største kunde (20 % av timene, mars til juni) og Ny ansettelse (2 i Konsulenter, fra mars)');
   await page.getByText('Penger på konto, måned for måned', { exact: true }).last().click();
   const lowest = page.getByTestId('company-cash').getByText('Laveste saldo', { exact: true }).locator('xpath=following-sibling::*[1]');
-  await expect(part.getByText('Laveste saldo', { exact: true }).locator('xpath=following-sibling::*[1]')).toHaveText(await lowest.innerText());
+  await expect(part.getByText(`Laveste saldo ${YEAR}`, { exact: true }).locator('xpath=following-sibling::*[1]')).toHaveText(await lowest.innerText());
   await page.locator('#company-block-result summary').click();
   await expect(page.locator('#company-block-result').getByTestId('scenario-strip')).toBeVisible();
 
