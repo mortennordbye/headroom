@@ -3,8 +3,11 @@
 import type { ReactNode } from 'react';
 import { useFinance } from '../../context/FinanceContext';
 import { NumberRow } from '../../components/ui/NumberRow';
+import { SpouseAssumedNote } from '../../components/SpouseAssumedNote';
 import { SegmentedControl, type SegItem } from '../../components/ui/SegmentedControl';
 import { lettingTaxParams, taxYearNow } from '../../lib/norwegianTax';
+import { activeCoOwners, ownershipShares } from '../../lib/ownership';
+import { taxedAsSpouses } from '../../lib/spouse';
 import {
   HOME_USE_MAX, letMonthsOf, ownSharePctOf, holidayYearsOf, livedMonthsOf, taxOnNet,
   type ScenarioTax, type SecondHomeScenario,
@@ -68,7 +71,7 @@ export function HomeUseSaleField({ scenario: s, set }: FieldProps) {
   const u = t.boligPage.use;
   return s.homeUse === 'holiday'
     ? <NumberRow label={u.holidayYears} value={holidayYearsOf(s)} onCommit={(v) => set({ holidayYears: limit(v, 'holidayYears') })} suffix={t.boligPage.years} />
-    : <NumberRow label={u.livedMonths} value={livedMonthsOf(s)} onCommit={(v) => set({ livedMonths: limit(v, 'livedMonths') })} suffix={u.months} />;
+    : <NumberRow label={u.livedMonths} value={livedMonthsOf(s)} onCommit={(v) => set({ livedMonths: limit(v, 'livedMonths') })} onBlank={() => set({ livedMonths: undefined })} suffix={u.months} />;
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
@@ -94,27 +97,40 @@ export function RentTaxNote({ tax }: { tax: ScenarioTax['rent'] }) {
 
 /** How the home is valued: `wealth.rule`, the same rule the figure uses. */
 export function WealthTaxNote({ scenario: s, wealth }: { scenario: SecondHomeScenario; wealth: ScenarioTax['wealth'] }) {
-  const { t, region, profile } = useFinance();
+  const { t, region, profile, assets } = useFinance();
   const w = t.boligPage.use.wealthWhy;
+  const married = taxedAsSpouses(profile, region);
   const onlyLet = s.homeUse !== 'own' && s.homeUse !== 'holiday';
+  const movesIn = wealth.rule === 'primary' && wealth.fromBalances;
+  // Others own a part of today's home and none is marked as the spouse. Not `spouseNotMarked`:
+  // that one is about the loan, and a co-owner can have no part of it.
+  const spouseUnmarked = married && movesIn && ownershipShares(assets).own < 1 && !activeCoOwners(assets.coOwners).some((c) => c.spouse);
   return (
+    <>
     <Note>
-      {wealth.fromBalances ? `${region === 'no' && profile?.civilStatus === 'married' ? w.couple : w.single} ` : ''}
-      {w[wealth.rule]}{onlyLet ? ` ${w.cabin}` : ''}{wealth.rule === 'primary' && wealth.fromBalances ? ` ${w.oldHome}` : ''}
+      {wealth.fromBalances ? `${married ? w.couple : w.single} ` : ''}
+      {w[wealth.rule]}{onlyLet ? ` ${w.cabin}` : ''}{movesIn ? ` ${w.oldHome}` : ''}{spouseUnmarked ? ` ${w.markSpouse}` : ''}
     </Note>
+    {wealth.fromBalances && <SpouseAssumedNote className="text-[11px] leading-[1.5]" />}
+    </>
   );
 }
 
 /** Why a gain is taxed or not, or whether a loss can be deducted. */
 export function SaleTaxNote({ scenario: s, sale }: { scenario: SecondHomeScenario; sale: ScenarioTax['sale'] }) {
-  const w = useFinance().t.boligPage.use.saleWhy;
+  const { t, lang } = useFinance();
+  const w = t.boligPage.use.saleWhy;
+  const months = (n: number) => n.toLocaleString(lang === 'nb' ? 'nb-NO' : 'en-GB', { maximumFractionDigits: 1 });
+  const absence = s.livedMonths === undefined
+    ? w.absence
+    : w.ownNumber(months(livedMonthsOf(s)), months(letMonthsOf(s)), months(livedMonthsOf({ ...s, livedMonths: undefined })));
   const loss = sale.gain < 0;
   const taxed = sale.exemptShare < 1;
   return (
     <Note>
       {sale.rule === 'livedShare' ? w.livedShare(Math.round(sale.exemptShare * 100)) : w[sale.rule]}
       {loss ? ` ${taxed ? w.lossDeductible : w.lossNotDeductible}` : ''}
-      {s.homeUse === 'own' && s.letScope === 'whole' ? ` ${w.absence}` : ''}
+      {s.homeUse === 'own' && s.letScope === 'whole' ? ` ${absence}` : ''}
       {sale.rule === 'taxable' ? ` ${w.exceptions}` : ''}
     </Note>
   );

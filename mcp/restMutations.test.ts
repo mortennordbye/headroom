@@ -172,6 +172,8 @@ describe('second-home scenarios', () => {
     expect(blob.secondHomeScenarios?.[0]).toMatchObject({ marginalWealthTaxPct: 1.1, wealthTaxFromBalances: false });
     addSecondHomeScenario(blob, { marginalWealthTaxPct: 0.5 }, null, 'sh-z');
     expect(blob.secondHomeScenarios?.at(-1)?.wealthTaxFromBalances).toBe(false);
+    updateSecondHomeScenario(blob, { id: 'sh1', livedMonths: null });
+    expect(blob.secondHomeScenarios?.[0]).not.toHaveProperty('livedMonths');
     expect(() => updateSecondHomeScenario(blob, { id: 'sh1', letMonths: 13 })).toThrow(/letMonths must be 12 or less/);
   });
 

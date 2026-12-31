@@ -2578,6 +2578,7 @@ export const translations = {
           cabin: 'En hytte du bare leier ut, regnes lavere: velg Min fritidsbolig og 12 måneder utleid.',
           primary: 'Boligen regnes som primærbolig, med 25 % av markedsverdien opp til grensen og 70 % over.',
           oldHome: 'Du kan bare ha én primærbolig, så boligen du har i dag regnes med 100 %.',
+          markSpouse: 'Er en av medeierne ektefellen din? Merk det under «Eierskap og lån» på Bolig-siden. Til da er ektefellens del av boligen ikke regnet med 100 %.',
           holiday: 'En hytte regnes med høyst 30 % av markedsverdien. En helårsbolig som brukes til fritid, regnes med 100 %, og da blir skatten høyere enn vist.',
         },
         saleWhy: {
@@ -2589,6 +2590,7 @@ export const translations = {
           lossDeductible: 'Et skattepliktig salg gir fradrag for tapet. Det som er større enn inntekten det året, kan en ektefelle bruke, eller du kan føre det videre.',
           lossNotDeductible: 'Et skattefritt salg gir ikke fradrag for tapet.',
           absence: 'Månedene hele boligen er leid ut, er trukket fra botiden. En kort tid borte, som en ferie, stopper den ikke så lenge boligen er ditt faste hjem. Da kan du sette et høyere tall.',
+          ownNumber: (used: string, letMonths: string, start: string) => `Her brukes ditt eget tall for botiden, ${used} måneder. Med ${letMonths} måneder utleid i året er startverdien ${start}. Tøm feltet for å bruke den. En kort tid borte, som en ferie, stopper ikke botiden så lenge boligen er ditt faste hjem.`,
           exceptions: 'Tid du måtte flytte bort for jobb eller helse, kan telle som botid. Pendlerbolig har egne regler.',
         },
       },
@@ -6410,6 +6412,7 @@ export const translations = {
           cabin: 'A cabin that you only let counts at less: choose My holiday home and 12 months let.',
           primary: 'The home counts as a primary home, at 25% of market value up to the threshold and 70% above.',
           oldHome: 'You can have only one primary home, so the home you have today counts at 100%.',
+          markSpouse: 'Is one of the co-owners your spouse? Mark it under "Ownership and loan" on the Housing page. Until then, your spouse\'s part of the home is not counted at 100%.',
           holiday: 'A cabin counts at no more than 30% of market value. A year-round home used for holidays counts at 100%, and the tax is then higher than shown.',
         },
         saleWhy: {
@@ -6421,6 +6424,7 @@ export const translations = {
           lossDeductible: 'A taxable sale gives a deduction for the loss. What is larger than the income that year can be used by a spouse, or carried forward.',
           lossNotDeductible: 'A tax-free sale gives no deduction for the loss.',
           absence: 'The months all of the home is let are taken off the time lived there. A short time away, such as a holiday, does not stop it while the home is your permanent home. You can then set a higher number.',
+          ownNumber: (used: string, letMonths: string, start: string) => `Your own number for the time lived there is used, ${used} months. With ${letMonths} months let a year, the start value is ${start}. Empty the field to use it. A short time away, such as a holiday, does not stop the time while the home is your permanent home.`,
           exceptions: 'Time you had to move away for work or health can count as time lived there. A commuter home has its own rules.',
         },
       },

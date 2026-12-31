@@ -240,13 +240,15 @@ export const SCENARIO_NUMBER_KEYS = [
 ] as const satisfies readonly (keyof SecondHomeScenario)[];
 type ScenarioNumberKey = (typeof SCENARIO_NUMBER_KEYS)[number];
 
-export type ScenarioFields = Partial<Record<ScenarioNumberKey, number>>
+export type ScenarioFields = Partial<Record<Exclude<ScenarioNumberKey, 'livedMonths'>, number>>
   & Pick<Partial<SecondHomeScenario>, 'homeUse' | 'letTerm' | 'letScope' | 'wealthTaxFromBalances'> & {
   name?: string;
   strategy?: SecondHomeStrategy;
   loanType?: LoanType;
   committed?: boolean;
   arvPostalCode?: string;
+  /** null = back to the start value, as the emptied field in the panel. */
+  livedMonths?: number | null;
 };
 
 /** Apply the panel's inputs: the equity share is clamped to 0-1 and the postcode keeps 4 digits, as the panel does. */
@@ -272,6 +274,7 @@ function applyScenarioFields(s: SecondHomeScenario, f: ScenarioFields): void {
   for (const k of SCENARIO_NUMBER_KEYS) {
     const v = f[k];
     if (v === undefined) continue;
+    if (v === null) { delete s.livedMonths; continue; }
     if (!Number.isFinite(v) || (k !== 'annualAppreciationPct' && v < 0)) throw new Error(`${k} must be ${k === 'annualAppreciationPct' ? 'a number' : '0 or more'}`);
     const max = (HOME_USE_MAX as Partial<Record<ScenarioNumberKey, number>>)[k];
     if (max !== undefined && v > max) throw new Error(`${k} must be ${max} or less`);

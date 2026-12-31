@@ -10,8 +10,11 @@ import { DEFAULT_SECOND_HOME_SCENARIO, calcScenarioTax, type SecondHomeScenario 
 
 const t = translations.nb;
 const u = t.boligPage.use;
+const ctx: { spouseWealth?: { netWealth: number | null }; profile: { civilStatus: string }; assets: { coOwners: object[] } } = {
+  spouseWealth: { netWealth: 0 }, profile: { civilStatus: 'married' }, assets: { coOwners: [] },
+};
 vi.mock('../../context/FinanceContext', () => ({
-  useFinance: () => ({ t: translations.nb, lang: 'nb', region: 'no', profile: { civilStatus: 'married' }, formatCurrency: (n: number) => `${n} kr` }),
+  useFinance: () => ({ t: translations.nb, lang: 'nb', region: 'no', formatCurrency: (n: number) => `${n} kr`, ...ctx }),
 }));
 const { HomeUseChoices, HomeUseRentFields, HomeUseSaleField, RentTaxNote, SaleTaxNote, WealthTaxNote } = await import('./SecondHomeUse');
 
@@ -19,16 +22,20 @@ let host: HTMLDivElement;
 let root: Root;
 const set = vi.fn();
 const scenario = (over: Partial<SecondHomeScenario> = {}): SecondHomeScenario => ({ id: 'a', name: 'A', ...DEFAULT_SECOND_HOME_SCENARIO, ...over });
-const show = (s: SecondHomeScenario, gross?: number) => {
+const show = (s: SecondHomeScenario, gross?: number, fromBalances = true) => {
   const tax = calcScenarioTax(s, gross === undefined ? undefined : { gross, interest: 0 });
   act(() => root.render(<>
     <HomeUseChoices scenario={s} set={set} /><HomeUseRentFields scenario={s} set={set} /><HomeUseSaleField scenario={s} set={set} />
-    <RentTaxNote tax={tax.rent} /><WealthTaxNote scenario={s} wealth={{ ...tax.wealth, fromBalances: true }} /><SaleTaxNote scenario={s} sale={tax.sale} />
+    <RentTaxNote tax={tax.rent} /><WealthTaxNote scenario={s} wealth={{ ...tax.wealth, fromBalances }} /><SaleTaxNote scenario={s} sale={tax.sale} />
   </>));
   return host.textContent ?? '';
 };
 
-beforeEach(() => { set.mockClear(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
+beforeEach(() => {
+  set.mockClear();
+  Object.assign(ctx, { spouseWealth: { netWealth: 0 }, profile: { civilStatus: 'married' }, assets: { coOwners: [] } });
+  host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
+});
 afterEach(() => { act(() => root.unmount()); document.body.innerHTML = ''; });
 
 describe('second home: own use', () => {
@@ -71,6 +78,47 @@ describe('second home: own use', () => {
     expect(allYear).not.toContain(u.wealthWhy.primary);
     expect(allYear).not.toContain(u.wealthWhy.oldHome);
     expect(show(scenario())).toContain(u.wealthWhy.cabin);
+  });
+
+  it('says the let months are taken off only when they are, else whose number is used', () => {
+    const whole = scenario({ homeUse: 'own', letScope: 'whole', letMonths: 10 });
+    expect(show(whole)).toContain(u.saleWhy.absence);
+    const typed = show({ ...whole, livedMonths: 20 });
+    expect(typed).not.toContain(u.saleWhy.absence);
+    expect(typed).toContain(u.saleWhy.ownNumber('20', '10', '4'));
+    expect(show({ ...whole, letScope: 'part', livedMonths: 20 })).not.toContain(u.saleWhy.ownNumber('20', '10', '4'));
+  });
+
+  it('goes back to the start value when the months lived there are emptied', () => {
+    show(scenario({ homeUse: 'own', letScope: 'whole', letMonths: 10, livedMonths: 20 }));
+    const input = host.querySelector<HTMLInputElement>(`#${CSS.escape([...host.querySelectorAll('label')].find((l) => l.textContent === u.livedMonths)!.htmlFor)}`)!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => { input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(set).toHaveBeenCalledWith({ livedMonths: undefined });
+  });
+
+  it('says when the spouse\'s wealth is a guess, only with the household\'s balances', () => {
+    expect(show(scenario())).not.toContain(t.wealthTax.spouseAssumed);
+    ctx.spouseWealth = { netWealth: null };
+    expect(show(scenario())).toContain(t.wealthTax.spouseAssumed);
+    expect(show(scenario(), undefined, false)).not.toContain(t.wealthTax.spouseAssumed);
+  });
+
+  it('asks a married user who moves in to mark the spouse among the co-owners', () => {
+    const own = scenario({ homeUse: 'own' });
+    expect(show(own)).not.toContain(u.wealthWhy.markSpouse);
+    ctx.assets = { coOwners: [{ id: 'c', name: 'C', ownershipPct: 50, debtSharePct: 0 }] };
+    expect(show(own)).toContain(u.wealthWhy.markSpouse);
+    expect(show(own, undefined, false)).not.toContain(u.wealthWhy.markSpouse);
+    expect(show(scenario())).not.toContain(u.wealthWhy.markSpouse);
+    ctx.assets = { coOwners: [{ id: 'c', name: 'C', ownershipPct: 50, spouse: true }] };
+    expect(show(own)).not.toContain(u.wealthWhy.markSpouse);
+    ctx.assets = { coOwners: [{ id: 'c', name: 'C', ownershipPct: 50 }] };
+    ctx.profile = { civilStatus: 'single' };
+    expect(show(own)).not.toContain(u.wealthWhy.markSpouse);
   });
 
   it('says what a loss is worth, and when the income cannot use it', () => {
