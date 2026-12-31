@@ -231,6 +231,11 @@ function withAccounts(b: ExportPayload): ExportPayload {
 }
 
 /** A gain review waits (after a posting into the portfolio). */
+function withInsuranceSpend(b: ExportPayload): ExportPayload {
+  b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' });
+  return b;
+}
+
 function withGainReview(b: ExportPayload): ExportPayload {
   b.assets.gainReviewMonth = osloMonthKey();
   b.assets.gainReviewAmount = 5000;
@@ -681,6 +686,7 @@ describe('guards stay per action', () => {
       'monthly_work action sync_plan_amounts': withPlanTransfers,
       'delete_record kind history_month': withManualMay,
       'edit_residences action complete_move': (b) => ({ ...b, housingMode: 'transitioning' }),
+      'edit_budget action dismiss_suggestion': withInsuranceSpend,
     };
     // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move): refused while it waits, saved once nothing waits.
     const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move']);

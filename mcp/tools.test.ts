@@ -1152,7 +1152,9 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       b.holdings = imported();
       const after = derive.assetsAndDebts(b);
       expect(after.holdings).not.toBeNull();
-      expect({ ...after, holdings: null }).toEqual(before);
+      // The import also gives the kind of account the portfolio is in.
+      expect(after.portfolioAccount).toMatchObject({ type: 'aksjesparekonto', typeSource: 'import', deposits: null, taxFreeRoom: null });
+      expect({ ...after, holdings: null, portfolioAccount: before.portfolioAccount }).toEqual(before);
     });
 
     it('assets & debts: portfolio positions, totals, allocation, fee and change since the last import', () => {

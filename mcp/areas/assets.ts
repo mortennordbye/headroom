@@ -7,11 +7,12 @@ import { z } from 'zod';
 import { osloMonthKey } from '../../src/lib/date';
 import { PORTFOLIO_ACCOUNT_TYPES } from '../../src/lib/holdings/askRoom';
 import { getData } from '../client';
-import { assetsAndDebts } from '../derive';
+import { assetsAndDebts, balanceAgesOf } from '../derive';
 import { assetProjection } from '../deriveExtra';
 import { holdingsView } from '../holdings';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
 import { updateAsset, setPortfolioAccount, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
+import { confirmBalances } from '../restMutations';
 import { runReport } from '../tools/write';
 import { jsonResult } from '../util';
 import { action, confirmKey, deleteKind, recordMonth, view, type Area } from './types';
@@ -47,6 +48,7 @@ export const assetsArea: Area = {
             + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
             + 'portfolioAccount is what the fund and share portfolio is in: type ("aksjesparekonto", "ordinary", "both"), deposits left, and taxFreeRoom, what can be taken out of the aksjesparekonto with no tax (deposits first, at most its value; unused shieldingDeduction comes on top). '
             + 'typeSource and depositsSource say "import" (as of depositsAsOf) or "manual"; null is unknown, not 0: ask the user, then edit_assets action set_portfolio_account. '
+            + 'balanceCheck is the age of each balance the user types in; stale: true means the app asks if it is still right (edit_assets action confirm_balances takes its path). '
             + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
           args: {},
           run: async () => jsonResult(assetsAndDebts((await getData()).blob)),
@@ -76,8 +78,8 @@ export const assetsArea: Area = {
       kind: 'write',
       name: 'edit_assets',
       title: 'Change balances and past months of the balance history',
-      about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account), the portfolio\'s account type and deposits, and past months of the balance history.',
-      purpose: 'today\'s balances, portfolio account, past months',
+      about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account), the portfolio\'s account type and deposits, the balance check, and past months of the balance history.',
+      purpose: 'today\'s balances, portfolio account, balance check, past months',
       actions: [
         action({
           name: 'update_balances',
@@ -118,6 +120,19 @@ export const assetsArea: Area = {
           },
           call: (input) => runReport((blob) => setPortfolioAccount(blob, input)),
           example: { type: 'aksjesparekonto', deposits: 320000 },
+        }),
+        action({
+          name: 'confirm_balances',
+          object: 'balance_check',
+          line: 'the balance check\'s «Stemmer»: the user says these balances are still right (paths from get_assets view summary balanceCheck). No value changes; each is dated to this month, so the app stops asking. Only after the user has confirmed them. '
+            + 'A balance that is wrong is changed with the action or tool that owns it. assets.houseDebt is refused while a monthly posting is due.',
+          shape: { paths: z.array(z.string().min(1)).min(1).max(100).describe('The balances\' paths, e.g. "assets.crypto".') },
+          build: (blob, input) => {
+            const month = osloMonthKey();
+            assertPostingsSettled(blob, input.paths.includes('assets.houseDebt') ? { houseDebt: true } : {}, MORTGAGE_POSTING_FIELDS, 'any', month);
+            return confirmBalances(blob, input, balanceAgesOf(blob, month), month);
+          },
+          example: { paths: ['assets.crypto'] },
         }),
         action({
           name: 'set_history_month',

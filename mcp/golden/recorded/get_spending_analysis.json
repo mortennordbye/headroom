@@ -53,6 +53,7 @@
       "amount": 0
     },
     "recurringUntracked": [],
+    "expenseLinkSuggestions": [],
     "openOutlays": {
       "total": 450,
       "rows": [

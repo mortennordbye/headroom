@@ -124,36 +124,6 @@ in git and the CHANGELOG, not here.
   `HoldingsImport`. **Where**: `src/lib/holdings/model.ts`,
   `src/components/holdings/HoldingsImportModal.tsx`.
 
-## AI assistant (MCP)
-
-- **Data the MCP does not return.** Found while helping with a holiday-pay and a self-employment
-  question. Each gap made the assistant guess or ask:
-  (1) without a holdings import, `get_assets` view `summary` gives the portfolio value and gain, but not
-  the account type (ASK or plain depot) or the deposits, so the tax-free ASK withdrawal room is a
-  guess (with an import, `get_assets` view `holdings` has them, and `import_data` action `holdings` takes the Nordnet CSV
-  exports);
-  (2) the write tools do not cover all of what the UI can do. The budget core (savings transfers,
-  fixed-expense loan links and match, transaction segments, one-month saving adjustments and the
-  savings plan rows) and the Salary page (jobs, salary, bonus, overtime and hours rows, tax card,
-  payday, payslips), the Pension page (`edit_pension`), the savings plan's two buttons
-  (`monthly_work` actions `create_plan_transfers`, `sync_plan_amounts`), the Bolig page (housing mode, current-loan
-  fields, sale and bridge-loan costs, capacity overrides), goals (account link, clearing deadline
-  and notes), the BSU used mark, the history manager (backfill, correct, delete, clear), the
-  settings that change a number (region, flat tax rate, automation switch, language, display
-  currency, growth and savings assumptions, employer-cost settings and salary override, forecast
-  scenarios), the holdings CSV import (`import_data` action `holdings`), residences, second-home scenarios, the
-  borrowing-check inputs, transaction templates, the transaction log's bulk actions, removing an
-  old account's rows and disconnecting a bank have tools now. Left out on purpose: the password on
-  or off, wiping all data, restoring a backup and pure screen state. The goal is parity: every edit
-  the UI can make has an MCP tool.
-  Reads now also return the salary history for every year, a budget month's can-spend and each
-  fixed expense's posting status, the asset projection, forecast scenario B, bands and FIRE, and
-  the whole bank sync log.
-  **Why deferred**: each needs its own small change.
-  **Unblock**: (1) needs a way to enter the account type and deposits by hand; (2) is a check of
-  each other UI edit dialog against the area tools in `mcp/areas/`, with tests. **Where**: `holdingsSummary`
-  in `mcp/derive.ts`, `mcp/areas/`, `src/context/FinanceContext.tsx`.
-
 ## Tooling and infrastructure
 
 - **`typescript` 7 is blocked upstream.** `typescript-eslint` peers `typescript <6.1.0`.

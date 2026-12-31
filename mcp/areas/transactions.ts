@@ -9,12 +9,14 @@ import {
 } from '../mutations';
 import {
   addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate, setTransactionsCategory, deleteTransactions,
+  recategorizeTransactions,
 } from '../restMutations';
 import { CATEGORY_KEYS } from '../../src/lib/categories';
 import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/segments';
 import { outlayRefundMonth } from '../../src/lib/outlays';
 import { getData } from '../client';
 import { queryTransactions } from '../derive';
+import { run } from '../tools/write';
 import { jsonResult } from '../util';
 import { categoryEnum } from './budget';
 import { action, confirmKey, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
@@ -156,6 +158,12 @@ export const transactionsArea: Area = {
           },
           build: (blob, input) => setTransactionsCategory(blob, input),
           example: { ids: ['t1', 't3'], category: 'dining' },
+        }),
+        action({
+          name: 'recategorize',
+          line: 'the rules card\'s «Kategoriser automatiske på nytt»: run the category rules again over every transaction with an automatic category, also one a deleted rule gave. Categories the user set never change. No fields.',
+          shape: {},
+          call: () => run(recategorizeTransactions),
         }),
         action({
           name: 'mark_refunded',

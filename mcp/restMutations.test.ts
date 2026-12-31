@@ -5,14 +5,14 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
-import { netWorth } from './derive';
+import { balanceAgesOf, netWorth, settings, spendingAnalysis } from './derive';
 import { DEFAULT_BOLIG_ASSUMPTIONS, DEFAULT_SECOND_HOME_SCENARIO } from '../src/lib/secondHome';
 import {
   addResidence, updateResidence, deleteResidence, completeMove,
   addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario,
   updateBorrowingCheck,
   addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate,
-  setTransactionsCategory, deleteTransactions, removeAccountData,
+  setTransactionsCategory, deleteTransactions, removeAccountData, dismissSuggestion, confirmBalances, setReminder, recategorizeTransactions,
 } from './restMutations';
 
 /** Apply `build` to a fresh fixture; assert every key outside `touched` is unchanged. */
@@ -273,5 +273,128 @@ describe('remove an old account\'s data', () => {
   it('refuses a connected account and an account with no rows', () => {
     expect(() => removeAccountData(withAccount(), { key: 'new', connectedKeys: ['new'] })).toThrow(/current bank connection/);
     expect(() => removeAccountData(withAccount(), { key: 'none', connectedKeys: [] })).toThrow(/no transactions/);
+  });
+});
+
+describe('recategorizeTransactions', () => {
+  const row = (id: string, source?: 'auto' | 'manual') => ({ id, date: '2026-06-03', description: 'REMA demo', amount: 200, category: 'health' as const, ...(source ? { categorySource: source } : {}), kind: 'expense' as const });
+
+  it('relabels automatic rows by the rules, and leaves manual and unmarked rows', () => {
+    const b = fullFixture();
+    b.dailyTransactions.push(row('a', 'auto'), row('m', 'manual'), row('u'));
+    const changes = recategorizeTransactions(b);
+    expect(changes).toEqual([{ field: 'dailyTransactions[a].category', before: 'health', after: 'groceries' }]);
+    expect(b.dailyTransactions.slice(-3).map((t) => t.category)).toEqual(['groceries', 'health', 'health']);
+    expect(b.dailyTransactions.slice(0, 3)).toEqual(fullFixture().dailyTransactions);
+    expect(recategorizeTransactions(b)).toEqual([]);
+  });
+
+  it('changes only the transactions', () => {
+    only(['dailyTransactions'], (b) => { b.dailyTransactions.push(row('a', 'auto')); recategorizeTransactions(b); });
+  });
+});
+
+describe('dismissSuggestion', () => {
+  it('hides a shown suggestion in the read, once, and refuses one that is not shown', () => {
+    const b = fullFixture();
+    b.dailyTransactions.push(...['2026-04-02', '2026-05-02', '2026-06-02'].map((date, i) => ({ id: `r${i}`, date, description: 'Demo gym', amount: 399, kind: 'expense' as const, category: 'health' as const })));
+    b.dailyTransactions.push({ id: 'x1', date: '2026-06-03', description: 'Demo insurer', amount: 1200, category: 'insurance', kind: 'expense' });
+    const read = () => spendingAnalysis(b, '2026-06', '2026-06-20');
+    expect(read().recurringUntracked.map((r) => r.key)).toContain('demo gym');
+    expect(read().expenseLinkSuggestions.map((r) => r.expenseId)).toEqual(['f3']);
+    dismissSuggestion(b, { kind: 'recurring', id: 'demo gym' }, ['demo gym']);
+    dismissSuggestion(b, { kind: 'link', id: 'f3' }, ['f3']);
+    expect(b.dismissedRecurringSuggestions).toContain('demo gym');
+    expect(read().recurringUntracked.map((r) => r.key)).not.toContain('demo gym');
+    expect(read().expenseLinkSuggestions).toEqual([]);
+    expect(dismissSuggestion(b, { kind: 'link', id: 'f3' }, [])).toEqual([]);
+    expect(() => dismissSuggestion(b, { kind: 'link', id: 'f1' }, ['f3'])).toThrow(/no link suggestion "f1" \(shown now: f3\)/);
+  });
+
+  it('changes only its own list', () => {
+    only(['dismissedLinkSuggestions'], (b) => dismissSuggestion(b, { kind: 'link', id: 'f3' }, ['f3']));
+    only(['dismissedRecurringSuggestions'], (b) => dismissSuggestion(b, { kind: 'recurring', id: 'k' }, ['k']));
+  });
+});
+
+describe('confirmBalances', () => {
+  const MONTH = '2027-06';
+
+  it('stamps the balance, so it is no longer stale, and changes no value', () => {
+    const b = only(['touched'], (x) => confirmBalances(x, { paths: ['assets.crypto'] }, balanceAgesOf(x, MONTH), MONTH));
+    expect(b.touched?.['assets.crypto']).toBe(MONTH);
+    const age = (x: ExportPayload) => balanceAgesOf(x, MONTH).find((a) => a.path === 'assets.crypto');
+    expect(age(fullFixture())?.stale).toBe(true);
+    expect(age(b)).toMatchObject({ stale: false, monthsOld: 0 });
+    expect(confirmBalances(b, { paths: ['assets.crypto'] }, balanceAgesOf(b, MONTH), MONTH)).toEqual([]);
+  });
+
+  it('a confirmed mortgage balance gets the month as its date', () => {
+    const b = only(['touched', 'homeowner'], (x) => confirmBalances(x, { paths: ['assets.houseDebt'] }, balanceAgesOf(x, MONTH), MONTH));
+    expect(b.homeowner).toEqual({ ...fullFixture().homeowner, currentMortgageBalanceAsOf: MONTH });
+  });
+
+  it('refuses a path that is not a balance, and saves nothing', () => {
+    const b = fullFixture();
+    expect(() => confirmBalances(b, { paths: ['assets.crypto', 'income'] }, balanceAgesOf(b, MONTH), MONTH)).toThrow(/no balance "income"/);
+    expect(b).toEqual(fullFixture());
+  });
+});
+
+describe('setReminder', () => {
+  const NOW = { y: 2026, m: 12, d: 12, h: 10, mi: 0 };
+  /** Skatteetaten data from the summer: that reminder shows on 12 December. */
+  const used = () => {
+    const b = fullFixture();
+    b.skatteetaten = { importedAt: '2026-07-06', months: [{ month: '2026-06', employer: 'Firma A', gross: 1, withheld: 0, base: 1, holidayPaid: 0 }], settlements: [], lastMonth: '2026-06' } as unknown as ExportPayload['skatteetaten'];
+    return b;
+  };
+  const read = (b: ExportPayload, id: string) => settings(b, NOW).reminders.find((r) => r.id === id);
+
+  it('changes only the given fields; a new type starts at its own n', () => {
+    const b = only(['reminders'], (x) => setReminder(x, { id: 'skatteetaten', when: 'everyDays', time: '08:30' }, NOW));
+    expect(b.reminders?.items).toEqual({ skatteetaten: { on: true, when: 'everyDays', n: 30, time: '08:30', repeat: false } });
+    setReminder(b, { id: 'skatteetaten', on: false }, NOW);
+    expect(read(b, 'skatteetaten')).toMatchObject({ on: false, when: 'everyDays', n: 30, time: '08:30' });
+    expect(setReminder(b, { id: 'skatteetaten', on: false }, NOW)).toEqual([]);
+  });
+
+  it('snooze and skip hide a reminder that shows now, and null shows it again', () => {
+    const b = used();
+    expect(read(b, 'skatteetaten')?.showsNow).toBe(true);
+    setReminder(b, { id: 'skatteetaten', snoozedUntil: '2026-12-13' }, NOW);
+    expect(read(b, 'skatteetaten')).toMatchObject({ showsNow: false, snoozedUntil: '2026-12-13' });
+    setReminder(b, { id: 'skatteetaten', snoozedUntil: null }, NOW);
+    expect(read(b, 'skatteetaten')).toMatchObject({ showsNow: true, snoozedUntil: null });
+    setReminder(b, { id: 'skatteetaten', skip: true }, NOW);
+    expect(b.reminders?.skipped).toEqual({ skatteetaten: '2026-12-10' });
+    expect(read(b, 'skatteetaten')?.showsNow).toBe(false);
+  });
+
+  it('snoozing leaves the setting on its default', () => {
+    const b = used();
+    setReminder(b, { id: 'skatteetaten', snoozedUntil: '2026-12-13' }, NOW);
+    expect(b.reminders?.items).toEqual({});
+  });
+
+  it.each([
+    ['a type the reminder does not have', { id: 'card', when: 'monthDay' }, /when for "card"/],
+    ['n outside the range', { id: 'holdings', n: 3 }, /from 7 to 90/],
+    ['a snooze day that is not after today', { id: 'card', snoozedUntil: '2026-12-12' }, /after today/],
+    ['a skip while nothing shows', { id: 'card', skip: true }, /nothing to skip/],
+    ['no fields', { id: 'card' }, /no reminder fields/],
+  ] as const)('refuses %s', (_name, args, re) => {
+    const b = fullFixture();
+    expect(() => setReminder(b, args, NOW)).toThrow(re);
+    expect(b).toEqual(fullFixture());
+  });
+
+  it('needs a payday for "afterPayday"', () => {
+    const b = fullFixture();
+    b.payday = 0;
+    expect(() => setReminder(b, { id: 'holdings', when: 'afterPayday' }, NOW)).toThrow(/needs a payday/);
+    b.payday = 12;
+    setReminder(b, { id: 'holdings', when: 'afterPayday' }, NOW);
+    expect(b.reminders?.items.holdings).toMatchObject({ when: 'afterPayday', n: 1 });
   });
 });

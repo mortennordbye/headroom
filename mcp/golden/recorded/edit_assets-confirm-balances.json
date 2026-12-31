@@ -1,0 +1,72 @@
+{
+  "id": "edit_assets-confirm-balances",
+  "tool": "edit_assets",
+  "args": {
+    "action": "confirm_balances",
+    "balance_check": {
+      "paths": [
+        "assets.crypto",
+        "assets.houseDebt"
+      ]
+    }
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "touched.assets.crypto",
+        "before": null,
+        "after": "2026-12"
+      },
+      {
+        "field": "touched.assets.houseDebt",
+        "before": null,
+        "after": "2026-12"
+      },
+      {
+        "field": "homeowner.currentMortgageBalanceAsOf",
+        "before": "2026-06",
+        "after": "2026-12"
+      }
+    ],
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "homeowner": {
+      "before": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "after": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-12",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      }
+    },
+    "touched": {
+      "before": null,
+      "after": {
+        "assets.crypto": "2026-12",
+        "assets.houseDebt": "2026-12"
+      }
+    }
+  },
+  "savedOutside": {}
+}
