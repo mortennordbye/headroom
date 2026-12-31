@@ -489,6 +489,14 @@ export const CASES: GoldenCase[] = [
   c('update_residence-sale-no-move-out', 'update_residence', { id: 'r1', salePrice: 4100000 }),
   c('update_residence-unknown', 'update_residence', { id: 'nope', rooms: 1 }),
   c('delete_residence', 'delete_residence', { id: 'r1' }),
+  c('complete_move', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
+  }, { note: 'housing mode transitioning', blob: (b) => { b.housingMode = 'transitioning'; } }),
+  c('complete_move-not-transitioning', 'edit_residences', {
+    action: 'complete_move',
+    move: { moveOutDate: '2026-11-30', salePrice: null, address: 'Testveien 5', purchasePrice: 5300000, loanAmount: 3400000 },
+  }),
   c('add_second_home_scenario-defaults', 'add_second_home_scenario', {}),
   c('add_second_home_scenario-brrr', 'add_second_home_scenario', { name: 'BRRR test', strategy: 'brrr', mortgageRatePct: 5.5, renovationCost: 300000, afterRepairValue: 3600000 }),
   c('update_second_home_scenario', 'update_second_home_scenario', { id: 'sh1', monthlyRent: 16000, committed: false }),

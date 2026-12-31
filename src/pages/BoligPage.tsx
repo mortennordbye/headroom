@@ -79,6 +79,7 @@ import { provenanceOf } from '../lib/provenance';
 import { DEFAULT_LOAN, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION } from '../lib/appDefaults';
 import SecondHomePanel from './bolig/SecondHomePanel';
 import MarketPanel from './bolig/MarketPanel';
+import CompleteMoveCard from './bolig/CompleteMoveCard';
 import { format, parse } from 'date-fns';
 import { dateFnsLocale } from '../i18n/locale';
 
@@ -1122,6 +1123,8 @@ const BoligPage: React.FC = () => {
               <SummaryTile label={t.totalTransactionCosts} value={fmtNum(transitionNewLoan.totalTransactionCosts)} accent />
             </div>
           </Card>
+
+          {hist.isLive && <CompleteMoveCard />}
 
           {/* Din nåværende bolig (den du selger) + bohistorikk. Verdien er
               salgsverdien fra salgskortet over — samme boligen du eier nå. */}

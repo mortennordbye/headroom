@@ -5,9 +5,10 @@
 import { describe, it, expect } from 'vitest';
 import type { ExportPayload } from '../src/context/FinanceContext';
 import { fullFixture, topLevelKeys } from './fixture';
+import { netWorth } from './derive';
 import { DEFAULT_BOLIG_ASSUMPTIONS, DEFAULT_SECOND_HOME_SCENARIO } from '../src/lib/secondHome';
 import {
-  addResidence, updateResidence, deleteResidence,
+  addResidence, updateResidence, deleteResidence, completeMove,
   addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario,
   updateBorrowingCheck,
   addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate,
@@ -71,6 +72,55 @@ describe('residences', () => {
     const blob = only(['residences'], (b) => deleteResidence(b, { id: 'r1' }));
     expect(blob.residences).toEqual([]);
     expect(() => deleteResidence(fullFixture(), { id: 'nope' })).toThrow();
+  });
+});
+
+describe('completeMove', () => {
+  const ARGS = { moveOutDate: '2026-05-31', salePrice: 4_100_000, address: 'Testveien 5', purchasePrice: 5_300_000, loanAmount: 3_400_000 };
+  const moving = (): ExportPayload => ({ ...fullFixture(), housingMode: 'transitioning' });
+
+  it('changes only the slices of the current home, and only the asset fields of the home', () => {
+    let changed: string[] = [];
+    const blob = only(['residences', 'assets', 'transition', 'homeowner', 'housingMode'], (b) => {
+      b.housingMode = 'transitioning';
+      changed = completeMove(b, ARGS, '2026-06').changes.map((c) => c.field);
+    });
+    expect(blob.residences).toEqual([
+      { id: expect.stringMatching(/^res-/), address: 'Testveien 5', purchasePrice: 5_300_000, moveInDate: '2026-05-31', moveOutDate: null },
+      { ...fullFixture().residences![0], moveOutDate: '2026-05-31', salePrice: 4_100_000 },
+    ]);
+    expect(blob.assets).toEqual({ ...fullFixture().assets, houseValue: 5_300_000, houseDebt: 3_400_000 });
+    expect(blob.transition?.currentHouseValue).toBe(5_300_000);
+    expect(blob.homeowner).toMatchObject({ originalLoanAmount: 3_400_000, loanSince: '2026-06', startDate: '2026-05' });
+    expect(blob.homeowner).not.toHaveProperty('notifiedRate');
+    expect(blob.housingMode).toBe('homeowner');
+    expect(changed).toEqual(expect.arrayContaining(['residences[r1].moveOutDate', 'residences[r1].salePrice', 'assets.houseValue', 'assets.houseDebt', 'housingMode']));
+  });
+
+  it('reports net worth before and after, and what to move to or from savings', () => {
+    const blob = moving();
+    const before = netWorth(blob, '2026-06');
+    const { report } = completeMove(blob, ARGS, '2026-06');
+    expect(report.netWorth).toEqual({ before: Math.round(before), after: Math.round(netWorth(blob, '2026-06')) });
+    // 4.1m - 61 500 agent - 32 000 costs - 2.5m loan + 3.4m new loan - 5.3m price.
+    expect(report.savingsAdjustment).toBe(-393_500);
+    expect(completeMove(moving(), { ...ARGS, salePrice: null }, '2026-06').report.savingsAdjustment).toBeNull();
+  });
+
+  it('asks for soldId when several homes are open', () => {
+    const blob = moving();
+    blob.residences!.push({ id: 'cabin', address: 'Fjellveien 9', dwellingType: 'hytte', moveInDate: '2022-01', moveOutDate: null });
+    expect(() => completeMove(blob, ARGS, '2026-06')).toThrow(/soldId/);
+  });
+
+  it('refuses a repeat, also after the mode is switched back, and any other mode', () => {
+    const blob = moving();
+    completeMove(blob, ARGS, '2026-06');
+    expect(() => completeMove(blob, ARGS, '2026-06')).toThrow(/transitioning/);
+    blob.housingMode = 'transitioning';
+    const before = structuredClone(blob);
+    expect(() => completeMove(blob, ARGS, '2026-06')).toThrow(/already recorded/);
+    expect(blob).toEqual(before);
   });
 });
 

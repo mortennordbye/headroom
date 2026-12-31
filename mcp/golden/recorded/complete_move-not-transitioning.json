@@ -1,0 +1,18 @@
+{
+  "id": "complete_move-not-transitioning",
+  "tool": "edit_residences",
+  "args": {
+    "action": "complete_move",
+    "move": {
+      "moveOutDate": "2026-11-30",
+      "salePrice": null,
+      "address": "Testveien 5",
+      "purchasePrice": 5300000,
+      "loanAmount": 3400000
+    }
+  },
+  "isError": true,
+  "result": "Error: a move is completed from the housing mode \"transitioning\" (edit_mortgage action set_mode); after a completed move the mode is \"homeowner\"",
+  "saved": {},
+  "savedOutside": {}
+}

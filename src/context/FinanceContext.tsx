@@ -14,6 +14,7 @@ import { planPaydownTotal, type SavingsAllocation } from '../lib/savingsAllocati
 import type { ConservativeReason } from '../lib/calculations';
 import { computeEquityBreakdown } from '../lib/equity';
 import { rewriteSnapshotCoOwners } from '../lib/ownership';
+import type { MovePlan } from '../lib/move';
 import type { TaxCard } from '../lib/forskuddstrekk';
 import type { SkatteetatenData } from '../lib/skatteetaten/model';
 import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
@@ -579,6 +580,9 @@ export interface HomeownerData {
   accountLabel?: string;
   /** Loan origination month 'YYYY-MM' — anchors payoff date and elapsed/remaining. */
   startDate?: string;
+  /** Month 'YYYY-MM' a completed move put this loan in place of the old home's
+   *  (move.ts). Absent = no move recorded; the paydown history reads it. */
+  loanSince?: string;
   /** Notified upcoming nominal rate ("Varslet nominell rente"). From its month on
    *  it is the current rate: read the live slice through notifiedRate.ts. */
   notifiedRate?: number;
@@ -1026,6 +1030,8 @@ interface FinanceDataContextType {
   addResidence: (entry: Omit<Residence, 'id'>) => string;
   updateResidence: (id: string, patch: Partial<Omit<Residence, 'id'>>) => void;
   removeResidence: (id: string) => void;
+  /** Write a completed move the user has confirmed (planMove in move.ts). */
+  completeMove: (plan: MovePlan) => void;
   secondHomeScenarios: SecondHomeScenario[];
   addSecondHomeScenario: (entry: Omit<SecondHomeScenario, 'id'>) => string;
   updateSecondHomeScenario: (id: string, patch: Partial<Omit<SecondHomeScenario, 'id'>>) => void;
@@ -3148,6 +3154,22 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const addResidence = residencesCrud.add;
   const updateResidence = residencesCrud.update;
   const removeResidence = residencesCrud.remove;
+  // Only the fields the plan carries: a bank sync may have changed other assets.
+  // Stored snapshots stay: the co-owner rows change from this month on only.
+  const completeMove = useCallback((plan: MovePlan) => {
+    setResidences(plan.residences);
+    setAssets(prev => ({
+      ...prev, houseValue: plan.houseValue, houseDebt: plan.houseDebt,
+      ...(prev.coOwners || plan.coOwners.length ? { coOwners: plan.coOwners } : {}),
+    }));
+    setTransition(prev => ({ ...prev, currentHouseValue: plan.houseValue }));
+    setHomeowner(plan.homeowner);
+    setHousingMode('homeowner');
+    markTouched(
+      'assets.houseValue', 'assets.houseDebt', 'transition.currentHouseValue', 'homeowner.originalLoanAmount',
+      'homeowner.rente', 'homeowner.nedbetalingstid', 'homeowner.termingebyr',
+    );
+  }, [markTouched]);
 
   const addSecondHomeScenario = secondHomeCrud.add;
   const updateSecondHomeScenario = secondHomeCrud.update;
@@ -3820,7 +3842,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension,
     housingMode, setHousingMode: changeHousingMode, homeowner: homeownerNow, updateHomeowner, transition, updateTransition,
-    residences, addResidence, updateResidence, removeResidence,
+    residences, addResidence, updateResidence, removeResidence, completeMove,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions, updateBoligAssumptions,
     jobs, addJob, updateJob, removeJob,
@@ -3856,7 +3878,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension, housingMode,
     changeHousingMode, homeownerNow, updateHomeowner, transition, updateTransition,
-    residences, addResidence, updateResidence, removeResidence,
+    residences, addResidence, updateResidence, removeResidence, completeMove,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions, updateBoligAssumptions,
     jobs, addJob, updateJob, removeJob, salaries, addSalary, updateSalary, removeSalary,

@@ -664,9 +664,10 @@ describe('guards stay per action', () => {
       'monthly_work action resolve_gain_review': withGainReview,
       'monthly_work action sync_plan_amounts': withPlanTransfers,
       'delete_record kind history_month': withManualMay,
+      'edit_residences action complete_move': (b) => ({ ...b, housingMode: 'transitioning' }),
     };
-    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark): refused while it waits, saved once nothing waits.
-    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used']);
+    // The examples whose change waits for the catch-up (a new housing mode, the BSU mark, a completed move): refused while it waits, saved once nothing waits.
+    const WAITS = new Set(['edit_mortgage action set_mode', 'edit_mortgage action set_bsu_used', 'edit_residences action complete_move']);
     const calls = allExamples().filter(([tool]) => tool === DELETE_TOOL || AREA_TOOLS.some((t) => t.name === tool && t.kind !== 'read'));
     for (const [tool, args] of calls) {
       const entry = entryOf(tool, args);

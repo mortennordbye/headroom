@@ -1,0 +1,255 @@
+{
+  "id": "complete_move",
+  "tool": "edit_residences",
+  "args": {
+    "action": "complete_move",
+    "move": {
+      "moveOutDate": "2026-11-30",
+      "salePrice": 4150000,
+      "address": "Testveien 5",
+      "purchasePrice": 5300000,
+      "loanAmount": 3400000
+    }
+  },
+  "setup": {
+    "note": "housing mode transitioning"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changedFields": [
+      "residences",
+      "assets",
+      "transition",
+      "homeowner",
+      "housingMode"
+    ],
+    "changed": [
+      {
+        "field": "residences[<new-1>]",
+        "before": null,
+        "after": {
+          "id": "<new-1>",
+          "address": "Testveien 5",
+          "purchasePrice": 5300000,
+          "moveInDate": "2026-11-30",
+          "moveOutDate": null
+        }
+      },
+      {
+        "field": "residences[r1].moveOutDate",
+        "before": null,
+        "after": "2026-11-30"
+      },
+      {
+        "field": "residences[r1].salePrice",
+        "before": null,
+        "after": 4150000
+      },
+      {
+        "field": "assets.houseValue",
+        "before": 4000000,
+        "after": 5300000
+      },
+      {
+        "field": "assets.houseDebt",
+        "before": 2500000,
+        "after": 3400000
+      },
+      {
+        "field": "transition.currentHouseValue",
+        "before": 4000000,
+        "after": 5300000
+      },
+      {
+        "field": "homeowner.originalLoanAmount",
+        "before": 3000000,
+        "after": 3400000
+      },
+      {
+        "field": "homeowner.accountLabel",
+        "before": "Boliglån",
+        "after": null
+      },
+      {
+        "field": "homeowner.nedbetalingstidAsOf",
+        "before": "2026-06",
+        "after": "2026-12"
+      },
+      {
+        "field": "homeowner.currentMortgageBalanceAsOf",
+        "before": "2026-06",
+        "after": "2026-12"
+      },
+      {
+        "field": "homeowner.startDate",
+        "before": "2020-01",
+        "after": "2026-11"
+      },
+      {
+        "field": "homeowner.notifiedRate",
+        "before": 5.7,
+        "after": null
+      },
+      {
+        "field": "homeowner.notifiedRateFrom",
+        "before": "2099-01",
+        "after": null
+      },
+      {
+        "field": "homeowner.loanSince",
+        "before": null,
+        "after": "2026-12"
+      },
+      {
+        "field": "housingMode",
+        "before": "transitioning",
+        "after": "homeowner"
+      }
+    ],
+    "netWorth": {
+      "before": 3998376,
+      "after": 4398376
+    },
+    "savingsAdjustment": -344250,
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 5300000,
+        "houseDebt": 3400000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    },
+    "homeowner": {
+      "before": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "after": {
+        "originalLoanAmount": 3400000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "nedbetalingstidAsOf": "2026-12",
+        "currentMortgageBalanceAsOf": "2026-12",
+        "startDate": "2026-11",
+        "loanSince": "2026-12"
+      }
+    },
+    "housingMode": {
+      "before": "transitioning",
+      "after": "homeowner"
+    },
+    "residences": {
+      "before": [
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": null,
+          "postalCode": "0570",
+          "sizeSqm": 40
+        }
+      ],
+      "after": [
+        {
+          "id": "<new-1>",
+          "address": "Testveien 5",
+          "purchasePrice": 5300000,
+          "moveInDate": "2026-11-30",
+          "moveOutDate": null
+        },
+        {
+          "id": "r1",
+          "address": "Storgata 1",
+          "purchasePrice": 3200000,
+          "moveInDate": "2020-01",
+          "moveOutDate": "2026-11-30",
+          "postalCode": "0570",
+          "sizeSqm": 40,
+          "salePrice": 4150000
+        }
+      ]
+    },
+    "transition": {
+      "before": {
+        "currentHouseValue": 4000000,
+        "agentFeePercent": 1.5,
+        "documentFee": 12000,
+        "otherSaleCosts": 20000,
+        "bridgeMonths": 3,
+        "bridgeLoanRate": 6.5
+      },
+      "after": {
+        "currentHouseValue": 5300000,
+        "agentFeePercent": 1.5,
+        "documentFee": 12000,
+        "otherSaleCosts": 20000,
+        "bridgeMonths": 3,
+        "bridgeLoanRate": 6.5
+      }
+    }
+  },
+  "savedOutside": {}
+}

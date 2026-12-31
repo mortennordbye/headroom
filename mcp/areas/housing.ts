@@ -14,13 +14,14 @@ import { currentResidence, sortResidences } from '../../src/lib/property';
 import { getData, getPolicyRate } from '../client';
 import * as derive from '../derive';
 import { jsonResult } from '../util';
+import { runReport } from '../tools/write';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
 import {
   HOUSING_MODES, updateCurrentMortgage, updateLoan, setCapacityOverrides, setHousingMode, updateTransition, setCoOwners, setBsuUsed,
 } from '../mutations';
 import {
   PROPERTY_TYPES, DWELLING_TYPES, SECOND_HOME_STRATEGIES,
-  addResidence, updateResidence, deleteResidence, addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario, updateBorrowingCheck,
+  addResidence, updateResidence, deleteResidence, completeMove, addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario, updateBorrowingCheck,
 } from '../restMutations';
 import { action, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
 
@@ -292,8 +293,8 @@ export const housingArea: Area = {
       kind: 'write',
       name: 'edit_residences',
       title: 'Change residences and second-home scenarios',
-      about: 'Change homes (Bolig): the residence history (address, purchase, move-in and move-out, sale) and second-home (rental) scenarios.',
-      purpose: 'residences, second-home scenarios',
+      about: 'Change homes (Bolig): the residence history (address, purchase, move-in and move-out, sale), a completed move to a new home, and second-home (rental) scenarios.',
+      purpose: 'residences, completed move, second-home scenarios',
       kinds: [
         recordKind({
           name: 'residence',
@@ -325,6 +326,31 @@ export const housingArea: Area = {
             return addSecondHomeScenario(blob, fields, (policyRate as number | null | undefined) ?? null, id);
           },
           example: { create: { name: 'Cabin let', purchasePrice: 2400000, monthlyRent: 11000 }, update: { id: 'sh1', vacancyPct: 8 } },
+        }),
+      ],
+      actions: [
+        action({
+          name: 'complete_move',
+          object: 'move',
+          line: 'finish a sale and purchase, as the page\'s «Fullfør flyttingen» (mode "transitioning" only, so a repeat is refused). It ends the sold home in the history, makes the new home the current one (an open home with the same address is used, not added again), '
+            + 'and moves the home value, mortgage balance, loan terms (from the planned loan) and co-owners to the new home, then sets the mode "homeowner". The user\'s share of the new home is edit_mortgage action update_transition nextHomeOwnershipPct; not set means 100 %, which ends every co-owner. Savings, fixed expenses and past months stay. '
+            + 'The result has netWorth before and after, and savingsAdjustment: the kr the user should add to savings (negative = take out), before bridge loan and purchase costs; null without a sale price. Tell the user; it is not written. '
+            + `Tell the user what it changes and get a yes first. It is ${waitsHelp}.`,
+          shape: {
+            soldId: z.string().min(1).optional().describe('The home being sold (id from get_housing view residences). Required unless exactly one home has no move-out date.'),
+            moveOutDate: z.string().max(20).describe('Move-out from the sold home, YYYY-MM or YYYY-MM-DD, not after this month. For a sale already in the history: its stored date.'),
+            salePrice: kr.nullable().describe('What the whole home was sold for, kr. null = unknown; do not pass the estimate.'),
+            address: z.string().min(1).max(300).describe('Street address of the new home.'),
+            moveInDate: z.string().max(20).optional().describe('Takeover of the new home, YYYY-MM or YYYY-MM-DD, not after this month. Default moveOutDate.'),
+            purchasePrice: z.number().positive().describe('Price of the whole new home, kr; also its value from now.'),
+            loanAmount: kr.describe('The whole new mortgage, kr (0 = none).'),
+          },
+          call: (input) => runReport((blob) => {
+            const month = osloMonthKey();
+            assertPostingsSettled(blob, { houseDebt: input.loanAmount }, MORTGAGE_POSTING_FIELDS, 'any', month);
+            return completeMove(blob, input, month);
+          }),
+          example: { moveOutDate: '2026-11-30', salePrice: 4150000, address: 'Bjørkeveien 8', purchasePrice: 5300000, loanAmount: 3400000 },
         }),
       ],
       hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },

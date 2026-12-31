@@ -1,0 +1,239 @@
+import { describe, it, expect } from 'vitest';
+import type { CoOwner, Residence } from '../context/FinanceContext';
+import { DEFAULT_LOAN, DEFAULT_TRANSITION } from './appDefaults';
+import { planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan, type MoveState } from './move';
+import { activeCoOwners, myHouseDebt, ownershipShares } from './ownership';
+import { currentResidence } from './property';
+
+const MONTH = '2026-05';
+const IDS = { residence: 'res-new', coOwner: { id: 'coo-new', name: 'Medeier 1' } };
+const OLD: Residence = { id: 'a', address: 'Lilleveien 4', moveInDate: '2010-01', moveOutDate: '2019-12', salePrice: 2_000_000 };
+const NOW: Residence = { id: 'b', address: 'Prøvegata 12', purchasePrice: 3_000_000, rooms: 3, moveInDate: '2020-01', moveOutDate: null, notes: 'x' };
+
+const state = (over: Partial<MoveState> = {}): MoveState => ({
+  residences: [OLD, NOW],
+  assets: { houseDebt: 2_000_000 },
+  homeowner: {
+    originalLoanAmount: 2_500_000, rente: 4, nedbetalingstid: 20, termingebyr: 40, startDate: '2020-01',
+    accountLabel: 'Gammelt lån', notifiedRate: 9, notifiedRateFrom: '2026-01',
+  },
+  transition: { ...DEFAULT_TRANSITION, currentHouseValue: 4_000_000, agentFeePercent: 0, documentFee: 0, otherSaleCosts: 0 },
+  loan: { ...DEFAULT_LOAN, kjoepesum: 6_000_000, egenkapital: 0, rente: 5.2, nedbetalingstid: 30, termingebyr: 55 },
+  ...over,
+});
+const input = (over: Partial<MoveInput> = {}): MoveInput => ({
+  moveOutDate: '2026-05-01', salePrice: 4_100_000, address: ' Nyveien 1 ', moveInDate: '2026-04-15', purchasePrice: 6_000_000, loanAmount: 4_000_000, ...over,
+});
+const plan = (s: MoveState = state(), i: MoveInput = input()): MovePlan => {
+  const p = planMove(s, i, MONTH, IDS);
+  if (!p.ok) throw new Error(p.error);
+  return p;
+};
+const error = (s: MoveState, i: MoveInput) => { const p = planMove(s, i, MONTH, IDS); return p.ok ? null : p.error; };
+
+describe('planMove', () => {
+  it('ends the sold home, adds the new one as current and leaves the rest of the history as it was', () => {
+    const s = state();
+    const before = structuredClone(s);
+    const p = plan(s);
+    expect(p.residences).toEqual([
+      { id: 'res-new', address: 'Nyveien 1', purchasePrice: 6_000_000, moveInDate: '2026-04-15', moveOutDate: null },
+      OLD,
+      { ...NOW, moveOutDate: '2026-05-01', salePrice: 4_100_000 },
+    ]);
+    expect(currentResidence(p.residences)?.id).toBe('res-new');
+    expect(s).toEqual(before);
+  });
+
+  it('puts the planned loan in place of the old one', () => {
+    const p = plan();
+    expect(p).toMatchObject({ houseValue: 6_000_000, houseDebt: 4_000_000, coOwners: [] });
+    expect(p.homeowner).toEqual({
+      originalLoanAmount: 4_000_000, rente: 5.2, nedbetalingstid: 30, termingebyr: 55, startDate: '2026-04',
+      nedbetalingstidAsOf: MONTH, currentMortgageBalanceAsOf: MONTH, loanSince: MONTH,
+    });
+  });
+
+  it('cannot be done twice: the new home is then the current one', () => {
+    const s = state({ residences: plan().residences });
+    expect(error(s, input())).toBe('sameHome');
+    // Naming the home already sold does not reopen it either.
+    expect(error(s, input({ soldId: 'b' }))).toBe('noHome');
+  });
+
+  it('uses a new home already in the history instead of adding it again', () => {
+    const next: Residence = { id: 'c', address: 'Nyveien  1', sizeSqm: 90, moveInDate: '2026-04' };
+    const s = state({ residences: [NOW, next] });
+    expect(error(s, input({ soldId: 'c' }))).toBe('sameHome');
+    const p = plan(s, input({ soldId: 'b' }));
+    expect(p.residences).toEqual([
+      { ...next, purchasePrice: 6_000_000, moveInDate: '2026-04-15', moveOutDate: null },
+      { ...NOW, moveOutDate: '2026-05-01', salePrice: 4_100_000 },
+    ]);
+    expect(p.homeBefore).toEqual(next);
+  });
+
+  it('moving back to an earlier address is a new period, not a change of the old one', () => {
+    const p = plan(state(), input({ address: OLD.address }));
+    expect(p.residences).toHaveLength(3);
+    expect(p.residences).toContainEqual(OLD);
+  });
+
+  it('leaves a sale already in the history as it is', () => {
+    const closed = { ...NOW, moveOutDate: '2026-04-30', salePrice: 4_050_000 };
+    const s = state({ residences: [OLD, closed] });
+    expect(error(s, input({ moveOutDate: '2026-04-30', salePrice: null }))).toBe('whichHome'); // never picked by default
+    expect(plan(s, input({ soldId: 'b', moveOutDate: '2026-04-30', salePrice: null })).sold).toEqual(closed);
+    expect(plan(s, input({ soldId: 'b', moveOutDate: '2026-04', salePrice: 4_050_000 })).sold).toEqual(closed);
+    // An old sale (or any other) is never overwritten.
+    expect(error(state({ residences: [OLD] }), input({ soldId: 'a' }))).toBe('closedSale');
+    expect(error(s, input({ soldId: 'b', moveOutDate: '2026-04-30', salePrice: 4_100_000 }))).toBe('closedSale');
+    // A price that is missing can be filled in.
+    const unpriced = { ...closed, salePrice: null };
+    expect(plan(state({ residences: [unpriced] }), input({ soldId: 'b', moveOutDate: '2026-04-30' })).sold).toEqual({ ...unpriced, salePrice: 4_100_000 });
+  });
+
+  it('asks which home is sold when several are open', () => {
+    const cabin: Residence = { id: 'h', address: 'Fjellveien 9', dwellingType: 'hytte', moveInDate: '2022-01' };
+    const s = state({ residences: [NOW, cabin] });
+    expect(error(s, input())).toBe('whichHome');
+    expect(plan(s, input({ soldId: 'b' })).residences).toContainEqual(cabin);
+  });
+
+  it('a cabin taken over the same day does not stop the new home from being current', () => {
+    const cabin: Residence = { id: 'h', address: 'Fjellveien 9', dwellingType: 'hytte', moveInDate: '2026-04-15' };
+    expect(currentResidence(plan(state({ residences: [NOW, cabin] }), input({ soldId: 'b' })).residences)?.id).toBe('res-new');
+  });
+
+  it('takes a missing sale price and a sold home without a move-in date', () => {
+    const { moveInDate: _in, ...undated } = NOW;
+    expect(plan(state({ residences: [undated] }), input({ salePrice: null })).sold).toMatchObject({ salePrice: null, moveOutDate: '2026-05-01' });
+  });
+
+  it('refuses what it cannot write', () => {
+    expect(error(state({ residences: [] }), input())).toBe('noHome');
+    expect(error(state({ residences: undefined }), input())).toBe('noHome');
+    expect(error(state(), input({ soldId: 'a' }))).toBe('noHome');
+    expect(error(state(), input({ address: '  ' }))).toBe('address');
+    expect(error(state(), input({ moveOutDate: '' }))).toBe('date');
+    expect(error(state(), input({ moveInDate: 'soon' }))).toBe('date');
+    expect(error(state(), input({ moveInDate: '2026-06' }))).toBe('future');
+    expect(error(state(), input({ moveOutDate: '2019-12' }))).toBe('dateOrder');
+    expect(error(state(), input({ salePrice: NaN }))).toBe('salePrice');
+    expect(error(state(), input({ purchasePrice: NaN }))).toBe('purchasePrice');
+    expect(error(state(), input({ purchasePrice: 0 }))).toBe('purchasePrice');
+    expect(error(state(), input({ loanAmount: NaN }))).toBe('loan');
+    const cabin: Residence = { id: 'h', address: 'Fjellveien 9', dwellingType: 'hytte', moveInDate: '2026-05' };
+    expect(error(state({ residences: [NOW, cabin] }), input({ soldId: 'b' }))).toBe('notCurrent');
+  });
+
+  it('a month-only date in the same month as the take-over is not out of order', () => {
+    const s = state({ residences: [{ ...NOW, moveInDate: '2026-03-20' }] });
+    expect(error(s, input({ moveOutDate: '2026-03' }))).toBeNull();
+  });
+});
+
+describe('co-owned homes', () => {
+  const partner: CoOwner = { id: 'coo-1', name: 'Partner', ownershipPct: 50, since: '2020-01' };
+  const owned = (coOwners: CoOwner[], nextPct?: number) => state({
+    assets: { houseDebt: 2_000_000, coOwners },
+    transition: { ...state().transition, nextHomeOwnershipPct: nextPct },
+  });
+
+  it('the same share keeps the co-owners; the suggested loan is the whole one', () => {
+    const s = owned([partner], 50);
+    // Sale 4.0m - loan 2.0m, half is mine: 1.0m into my 3.0m half = 2.0m of my own, 4.0m in all.
+    expect(suggestedNewLoan(s, MONTH)).toBe(4_000_000);
+    const p = plan(s, input({ loanAmount: suggestedNewLoan(s, MONTH) }));
+    expect(p.coOwners).toEqual([partner]);
+    expect(myHouseDebt({ houseDebt: p.houseDebt, coOwners: p.coOwners }, MONTH)).toBe(2_000_000);
+  });
+
+  it('buying alone ends every co-owner last month, so earlier months keep the split', () => {
+    const p = plan(owned([{ ...partner, ownershipPct: 30 }, { ...partner, id: 'coo-2', ownershipPct: 20 }], 100));
+    expect(p.coOwners.map(c => c.until)).toEqual(['2026-04', '2026-04']);
+  });
+
+  it('no share set means the whole next home, as the calculator reads it', () => {
+    expect(plan(owned([partner])).coOwners).toEqual([{ ...partner, until: '2026-04' }]);
+  });
+
+  it('buying with someone after owning alone adds a co-owner from this month', () => {
+    expect(plan(owned([], 60)).coOwners).toEqual([{ id: 'coo-new', name: 'Medeier 1', ownershipPct: 40, since: MONTH }]);
+  });
+
+  it('several co-owners and a new share become one row for the rest', () => {
+    const p = plan(owned([{ ...partner, ownershipPct: 30 }, { ...partner, id: 'coo-2', ownershipPct: 20 }], 60));
+    expect(p.coOwners.at(-1)).toEqual({ id: 'coo-new', name: 'Medeier 1', ownershipPct: 40, since: MONTH });
+    expect(p.coOwners).toHaveLength(3);
+  });
+
+  it('a changed share drops the old loan share, and the suggested loan stays within the price', () => {
+    const s = owned([{ ...partner, debtSharePct: 70 }], 60);
+    const loan = suggestedNewLoan(s, MONTH);
+    expect(loan).toBeLessThanOrEqual(6_000_000);
+    expect(plan(s).coOwners).toEqual([
+      { ...partner, debtSharePct: 70, until: '2026-04' },
+      { id: 'coo-new', name: 'Partner', ownershipPct: 40, since: MONTH },
+    ]);
+    // Same share, uneven loan: the scaled-up figure is capped too.
+    expect(suggestedNewLoan(owned([{ ...partner, debtSharePct: 95 }], 50), MONTH)).toBe(6_000_000);
+  });
+
+  it.each([50, 60, 100])('no future date of the old home reaches the new one (share %i)', (pct) => {
+    const cases: CoOwner[][] = [
+      [{ ...partner, until: '2026-08' }],
+      [{ ...partner, until: MONTH }],
+      [partner, { id: 'coo-2', name: 'Senere', ownershipPct: 50, since: '2026-08' }],
+      [{ ...partner, since: '2026-08' }],
+    ];
+    for (const list of cases) {
+      const next = plan(owned(list, pct)).coOwners;
+      for (const m of [MONTH, '2026-06', '2026-08', '2030-01']) expect(ownershipShares({ coOwners: next }, m).own).toBeCloseTo(pct / 100, 9);
+      // Every earlier month keeps its split.
+      for (const m of ['2019-12', '2020-01', '2026-04']) expect(ownershipShares({ coOwners: next }, m)).toEqual(ownershipShares({ coOwners: list }, m));
+      expect(activeCoOwners(next, '2026-08')).toEqual(activeCoOwners(next, MONTH));
+    }
+  });
+
+  it('a share of 0 or a broken share never gives NaN', () => {
+    expect(Number.isFinite(suggestedNewLoan(owned([partner], 0), MONTH))).toBe(true);
+    expect(Number.isFinite(suggestedNewLoan(owned([partner], NaN), MONTH))).toBe(true);
+    expect(plan(owned([partner], NaN)).coOwners).toEqual([{ ...partner, until: '2026-04' }]);
+  });
+});
+
+describe('savingsAdjustment', () => {
+  it('is what the sale and the new loan leave, or what the savings must cover', () => {
+    // Sale 4.0m - old loan 2.0m = 2.0m; a loan of 3.5m for a 6.0m home needs 0.5m from savings.
+    const covers = input({ salePrice: 4_000_000, loanAmount: 3_500_000 });
+    expect(savingsAdjustment(state(), plan(state(), covers), MONTH)).toBe(-500_000);
+    // A cheaper home: 1.0m is left over.
+    const left = input({ salePrice: 4_000_000, purchasePrice: 3_000_000, loanAmount: 2_000_000 });
+    expect(savingsAdjustment(state(), plan(state(), left), MONTH)).toBe(1_000_000);
+  });
+
+  it('takes the sale costs, and counts only the user\'s shares', () => {
+    const i = input({ salePrice: 4_000_000, loanAmount: 4_000_000 });
+    const s = state({
+      assets: { houseDebt: 2_000_000, coOwners: [{ id: 'c', name: 'P', ownershipPct: 50, since: '2020-01' }] },
+      transition: { ...state().transition, nextHomeOwnershipPct: 50, agentFeePercent: 2, documentFee: 20_000 },
+    });
+    // (4.0m - 0.1m - 2.0m) / 2 + 2.0m loan - 3.0m price.
+    expect(savingsAdjustment(s, plan(s, i), MONTH)).toBe(-50_000);
+  });
+
+  it('is unknown without a sale price', () => {
+    const i = input({ salePrice: null });
+    expect(savingsAdjustment(state(), plan(state(), i), MONTH)).toBeNull();
+  });
+});
+
+describe('sellableHomes', () => {
+  it('lists the current home first, then other open homes; the last closed one when none is open', () => {
+    const cabin: Residence = { id: 'h', address: 'Fjellveien 9', moveInDate: '2015-01' };
+    expect(sellableHomes([OLD, cabin, NOW]).map(r => r.id)).toEqual(['b', 'h']);
+    expect(sellableHomes([OLD]).map(r => r.id)).toEqual(['a']);
+    expect(sellableHomes([])).toEqual([]);
+  });
+});
