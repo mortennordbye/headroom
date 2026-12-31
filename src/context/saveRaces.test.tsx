@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { FinanceProvider, useFinance, type DailyTransaction, type Goal } from './FinanceContext';
 import { navKeysForFields } from '../components/navItems';
 import { reloadApp, setServerReplacing } from '../lib/appReload';
+import { dialogOpened } from '../lib/openDialogs';
 import { addMonthsKey, currentMonthKey } from '../lib/date';
 import { netWorthSnapshotValue } from '../lib/automationPlan';
 import { fullFixture } from '../../mcp/fixture';
@@ -1045,5 +1046,49 @@ describe('catch-up questions on one loan', () => {
     act(() => { window.dispatchEvent(new Event('focus')); });
     await settle();
     expect(questions()).toEqual(['A', 'B']);
+  });
+
+  // One payment a month on the loan, posted this month; the clock then moves to the next month.
+  const nextMonth = async (setup: () => void | (() => void)) => {
+    const b = loanBlob();
+    await open({ ...b, fixedExpenses: b.fixedExpenses.map((e) => ({ ...e, lastPostedMonth: back(0) })) });
+    const undo = setup();
+    const now = new Date();
+    vi.setSystemTime(new Date(now.getFullYear(), now.getMonth() + 1, 2));
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await settle();
+    return undo;
+  };
+
+  it('a new month posts nothing under an open dialog, and posts when the last one closes', async () => {
+    const close: (() => void)[] = [];
+    await nextMonth(() => {
+      close.push(dialogOpened(), dialogOpened());
+      // Another client's edit comes in under the dialog: that is no reason to post either.
+      remoteWrite({ savingsTargetPercent: 33 });
+    });
+    expect(latest!.savingsTargetPercent).toBe(33);
+    expect(latest!.debts[0].balance).toBe(100_000);
+    act(() => close[0]());
+    await settle();
+    expect(owed()).toBe(100_000);
+    act(() => close[1]());
+    await settle();
+    await settle();
+    expect(owed()).toBe(Math.round(100_000 * 1.01 - 1500));
+  });
+
+  it('a new month another client already posted is taken over, not posted again', async () => {
+    await nextMonth(() => {
+      const next = addMonthsKey(currentMonthKey(), 1);
+      remoteWrite({
+        debts: (server.blob.debts as object[]).map((d) => ({ ...d, balance: 99_000 })),
+        fixedExpenses: (server.blob.fixedExpenses as object[]).map((e) => ({ ...e, lastPostedMonth: next })),
+      });
+      posts = [];
+    });
+    expect(latest!.debts[0].balance).toBe(99_000);
+    expect(owed()).toBe(99_000);
+    expect(posts.filter((p) => p.status === 409)).toEqual([]);
   });
 });

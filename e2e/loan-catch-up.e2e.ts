@@ -82,17 +82,60 @@ test('answers post when the last open question goes away', async ({ page, reques
   await expect.poll(() => owed(request)).toBe(98_485);
 });
 
-test('a dialog that is open when a question comes up cannot save over the answer', async ({ page, request }) => {
-  const before = await openWithLateLoan(page, request, 1);
+test('a debt dialog open when a question comes up saves on what the answer posted', async ({ page, request }) => {
+  const before = await openWithLateLoan(page, request, 0);
   await expect.poll(async () => (await getBlob(request)).rev).toBeGreaterThan(before);
-  await page.goto('/budget');
-  await page.locator('[data-tour="fixed-expenses"] button').first().click();
-  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.goto('/assets');
   await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Rediger — Lån' }).last().click();
+  await page.getByLabel('Navn:').fill('Billån');
   const { blob } = await getBlob(request);
-  for (const e of blob.fixedExpenses as { lastPostedMonth: string }[]) e.lastPostedMonth = monthsBack(3);
+  blob.fixedExpenses = (blob.fixedExpenses as { id: string }[]).filter((e) => e.id === 'R1').map((e) => ({ ...e, amount: 3000, lastPostedMonth: monthsBack(2) }));
   await putBlob(request, blob);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByRole('dialog')).toContainText('«Avdrag»');
-  await expect(page.getByRole('dialog')).toHaveCount(1);
+  const question = page.getByRole('dialog', { name: 'Ta igjen automatiseringer' });
+  // The dialog under the question does not take the focus back when the app renders.
+  await expect(question.getByText('Ta igjen 2 måneder')).toBeFocused();
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await page.waitForTimeout(700);
+  await expect(question.getByText('Ta igjen 2 måneder')).toBeFocused();
+  await question.getByRole('button', { name: 'Ta igjen alt' }).click();
+  await expect(question).toHaveCount(0);
+  // The draft is still there.
+  await expect(page.getByLabel('Navn:')).toHaveValue('Billån');
+  await page.getByRole('dialog').getByRole('button', { name: 'Lagre' }).click();
+  await expect.poll(async () => ((await getBlob(request)).blob.debts as { name: string }[])[0].name).toBe('Billån');
+  expect(await owed(request)).toBe(95_980);
+});
+
+test('only the buttons answer a question: Escape, Back, a click outside and typing do not', async ({ page, request }) => {
+  const before = await openWithLateLoan(page, request);
+  await expect.poll(async () => (await getBlob(request)).rev).toBeGreaterThan(before);
+  await page.goto('/budget');
+  const { rev } = await getBlob(request);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('«Avdrag»');
+  const text = dialog.getByText('Ta igjen 3 måneder');
+  await expect(text).toBeFocused();
+  for (const key of ['Space', 'Enter', 'Escape']) await page.keyboard.press(key);
+  await page.mouse.click(5, 5);
+  await expect(text).toBeFocused();
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => history.back());
+    await page.waitForTimeout(150);
+  }
+  expect(new URL(page.url()).pathname).toBe('/budget');
+  await expect(dialog).toContainText('«Avdrag»');
+  // Tab stays in the dialog, both ways, and each new question starts on its text.
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Ta igjen alt' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Bare denne måneden' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toContainText('«Lite avdrag»');
+  await expect(text).toBeFocused();
+  await page.waitForTimeout(700);
+  expect((await getBlob(request)).rev).toBe(rev);
+  expect(await owed(request)).toBe(100_000);
 });

@@ -22,11 +22,14 @@ const FOCUSABLE = [
  * when the element appears. Defaults to true for dialogs rendered only when open.
  */
 export function useFocusTrap<T extends HTMLElement>(
-  onClose: () => void,
+  onClose: () => void | false,
   initialFocus?: RefObject<HTMLElement | null>,
   active: boolean = true,
 ): RefObject<T | null> {
   const ref = useRef<T>(null);
+  // The latest onClose, so a new one on each render does not move the focus.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
 
   useEffect(() => {
     if (!active) return;
@@ -47,7 +50,7 @@ export function useFocusTrap<T extends HTMLElement>(
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -58,7 +61,8 @@ export function useFocusTrap<T extends HTMLElement>(
       }
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      // The focus can start on the text or the panel, which Tab leaves for the buttons.
+      if (e.shiftKey && (document.activeElement === first || !items.includes(document.activeElement as HTMLElement))) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -72,7 +76,7 @@ export function useFocusTrap<T extends HTMLElement>(
       node.removeEventListener('keydown', onKey);
       prevActive?.focus?.();
     };
-  }, [onClose, initialFocus, active]);
+  }, [initialFocus, active]);
 
   return ref;
 }

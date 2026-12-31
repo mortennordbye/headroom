@@ -14,11 +14,12 @@ export interface HistoryHost {
  * mounts in the same commit (one dialog swapped for the next) hands its entry
  * over instead of going back, since that `back()` would land after the new
  * modal's push and close it. Back only closes the top modal, and popstates
- * caused by our own `go()` are ignored. If the user navigated the router while
+ * caused by our own `go()` are ignored. A `close` that returns false keeps its
+ * modal and entry. If the user navigated the router while
  * a modal was open (history.state.modal no longer set), history is left alone.
  */
 export function createModalHistory(host: HistoryHost) {
-  const stack: Array<() => void> = [];
+  const stack: Array<() => void | false> = [];
   let pendingBacks = 0;
   let ownPops = 0;
   let listening = false;
@@ -28,7 +29,12 @@ export function createModalHistory(host: HistoryHost) {
       ownPops--;
       return;
     }
-    stack.pop()?.();
+    const top = stack.pop();
+    // A modal that stays open (its close returned false) gets its entry back.
+    if (top?.() === false) {
+      host.history.pushState({ modal: true }, '');
+      stack.push(top);
+    }
   };
 
   const flush = () => {
@@ -40,7 +46,7 @@ export function createModalHistory(host: HistoryHost) {
     }
   };
 
-  return function open(close: () => void): () => void {
+  return function open(close: () => void | false): () => void {
     if (!listening) {
       host.addEventListener('popstate', onPop);
       listening = true;

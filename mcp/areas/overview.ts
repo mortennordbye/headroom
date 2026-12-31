@@ -41,7 +41,7 @@ export const overviewArea: Area = {
         }),
         view({
           name: 'questions',
-          line: 'catchUps: automatic transfers or loan paydowns two months or more behind (ruleId, name, targetKind, monthsDue, amountAll = what answering "all" moves on the target, kr, monthsShort = months whose loan interest the payment cannot cover). On a loan with more payments: answerTogether = the rules to answer in one call (amountAll is then the loan\'s change with all of them), alsoPosts = payments that wait and post with the answer, heldBy = the rule that kept this one from posting (it is not behind: answer "all" for it when it was paid every month, since "one" drops the months that waited). Answer with monthly_work action answer_catch_up. '
+          line: 'catchUps: automatic transfers or loan paydowns two months or more behind (ruleId, name, targetKind, monthsDue, amountAll = what answering "all" moves on the target, kr, monthsShort = months whose loan interest the payment cannot cover). On a loan with more payments: answerTogether = the rules to answer in one call (amountAll is then the loan\'s change with all of them), alsoPosts = payments that wait and post with the answer, heldBy = the rule that kept this one from posting (when it was paid every month, answer "all" for it: "one" drops the months that waited). Answer with monthly_work action answer_catch_up. '
             + 'gainReview: after a transfer into the fund portfolio, the month and amount whose real gain the user should read off the broker (null when none); answer with monthly_work action resolve_gain_review.',
           args: {},
           run: async () => {

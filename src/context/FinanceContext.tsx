@@ -46,6 +46,7 @@ import { reconcile, runningEnvelopeBalance, discretionarySpendForMonth, discreti
 import { fixedExpensesForMonth, recordedFixedExpenses } from '../lib/snapshots';
 import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/provenance';
 import { lastNMonthKeys, currentMonthKey, addMonthsKey, yearOf } from '../lib/date';
+import { isDialogOpen, onDialogsClosed } from '../lib/openDialogs';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
 import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
 import { interestSplitOf, spouseWealthOf, type InterestSplit } from '../lib/spouse';
@@ -2313,27 +2314,40 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } catch { /* offline — ignore */ }
   }, [applyPayload, hasUnsavedEdits]);
 
+  // The real month. A tab left open into a new month runs that month's work when
+  // it is looked at, so a question is asked before anything it counts on is edited.
+  const [realMonth, setRealMonth] = useState(currentMonthKey);
+  const pulling = useRef(0);
+
   // Pull the latest before this window can autosave stale data over a newer
   // write (another tab or device, the bank sync, the server's morning monthly
   // work): when a backgrounded tab becomes visible or the window gets focus
   // (banner), and every few minutes while it stays visible (silent, since
   // nothing local is lost: an always-visible desktop window never fires the
-  // other two).
+  // other two). A new month's work runs after that, on the data another client
+  // or the server may have posted already, and never under an open dialog: it
+  // waits until the dialog closes.
   useEffect(() => {
-    const refetchIfNewer = (notify: boolean) => {
+    const refetchIfNewer = async (notify: boolean) => {
       if (document.visibilityState !== 'visible') return;
-      void pullIfNewer(notify);
+      pulling.current++;
+      await pullIfNewer(notify);
+      pulling.current--;
+      if (pulling.current === 0 && !isDialogOpen()) setRealMonth(currentMonthKey());
     };
-    const onShow = () => { refetchIfNewer(true); };
+    const onShow = () => { void refetchIfNewer(true); };
     document.addEventListener('visibilitychange', onShow);
     window.addEventListener('focus', onShow);
-    const timer = setInterval(() => { refetchIfNewer(false); }, REV_CHECK_MS);
+    const timer = setInterval(() => { void refetchIfNewer(false); }, REV_CHECK_MS);
+    // Only for a month that waited: closing a dialog is no reason to ask the server.
+    const unsubscribe = onDialogsClosed(() => { if (currentMonthKey() !== realMonth) void refetchIfNewer(false); });
     return () => {
       document.removeEventListener('visibilitychange', onShow);
       window.removeEventListener('focus', onShow);
       clearInterval(timer);
+      unsubscribe();
     };
-  }, [pullIfNewer]);
+  }, [pullIfNewer, realMonth]);
 
   // Manual retry from the banner.
   const retrySave = useCallback(() => { saveRetries.current = 0; pumpSave(); }, [pumpSave]);
@@ -3290,21 +3304,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // A fixed expense with a `destinationKind` grows a savings account or pays down
   // the mortgage / a debt each month by its amount. See src/lib/automation.ts.
 
-  // The real month. A tab left open into a new month runs that month's work when
-  // it is looked at, so a question is asked before anything it counts on is edited.
-  const [realMonth, setRealMonth] = useState(currentMonthKey);
-  useEffect(() => {
-    const check = () => setRealMonth(currentMonthKey());
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('focus', check);
-    const timer = setInterval(check, REV_CHECK_MS);
-    return () => {
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('focus', check);
-      clearInterval(timer);
-    };
-  }, []);
-
   // Multi-month catch-ups awaiting confirmation (view state, not persisted).
   const [waitingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
   // Answers on a loan with more questions wait here until its last one, then post together.
@@ -3383,13 +3382,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded.current) return;
     const currentMonth = currentMonthKey();
+    // A new month waits for the open dialog to close (see `realMonth`).
+    if (currentMonth !== realMonth && isDialogOpen()) return;
     const { pending, immediate } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendingCatchups(prev => (stableStringify(prev) === stableStringify(pending) ? prev : pending));
     if (immediate.length === 0) return;
     // Deliberate: post this month's automations into persisted state. The
     // lastPostedMonth stamp + no-op guard make a re-run converge (monthsDue → 0),
     // same shape as the balance-snapshot effect above.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     applyPostingBalances(immediate);
     stampPosted(new Set(immediate.map(p => p.rule.id)), currentMonth, immediate);
   // eslint-disable-next-line react-hooks/exhaustive-deps

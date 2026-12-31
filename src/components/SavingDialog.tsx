@@ -148,9 +148,11 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
     // move happens next month); keep it when unchanged. Resuming from a pause
     // restamps too, so the paused months are never back-posted — the money
     // genuinely didn't move while it was paused.
-    const sameDest = saving?.destinationKind === dest.destinationKind
-      && saving?.savingsAccountId === dest.savingsAccountId;
-    const resumed = !!saving?.paused && !paused;
+    // The stamp is the live row's: a posting can have moved it while the dialog was open.
+    const live = savings.find(s => s.id === saving?.id) ?? saving;
+    const sameDest = live?.destinationKind === dest.destinationKind
+      && live?.savingsAccountId === dest.savingsAccountId;
+    const resumed = !!live?.paused && !paused;
 
     onSave({
       name: name.trim(),
@@ -159,11 +161,11 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       percent: mode === 'percent' ? typedPercent : undefined,
       ...dest,
       paused: paused || undefined,
-      lastPostedMonth: sameDest && !resumed ? saving?.lastPostedMonth : currentMonthKey(),
+      lastPostedMonth: sameDest && !resumed ? live?.lastPostedMonth : currentMonthKey(),
       // A restamp moved nothing to the new stamp's month, so there is nothing
       // for a later month adjustment to correct.
-      postedAmount: sameDest && !resumed ? saving?.postedAmount : undefined,
-      bufferTargetAmount: saving?.bufferTargetAmount,
+      postedAmount: sameDest && !resumed ? live?.postedAmount : undefined,
+      bufferTargetAmount: live?.bufferTargetAmount,
       accountNumber: parsedAccount,
     });
   };

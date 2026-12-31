@@ -87,7 +87,9 @@ import { dateFnsLocale } from '../i18n/locale';
 interface ModalConfig {
   title: string;
   fields: ModalField[];
-  onSave: (values: Record<string, string>) => void;
+  /** `live` = the stored figures at the save. A field the user left alone keeps them: a
+   *  posting or another client can have moved them while the dialog was open. */
+  onSave: (values: Record<string, string>, changed: (key: string) => boolean, live: { houseDebt: number; remainingMonths: number }) => void;
   error?: string;
   saveLabel?: string;
 }
@@ -227,9 +229,10 @@ const BoligPage: React.FC = () => {
         { key: 'years', label: lp.termYearsField, type: 'number', value: String(current.years) },
         { key: 'months', label: lp.termMonthsField, type: 'number', value: String(current.months) },
       ],
-      onSave: (vals) => {
-        const years = parseLocaleNumber(vals.years || '0', lang);
-        const months = parseLocaleNumber(vals.months || '0', lang);
+      onSave: (vals, changed, live) => {
+        const now = splitTermMonths(live.remainingMonths);
+        const years = changed('years') || changed('months') ? parseLocaleNumber(vals.years || '0', lang) : now.years;
+        const months = changed('years') || changed('months') ? parseLocaleNumber(vals.months || '0', lang) : now.months;
         if (!isValidTermParts(years, months)) {
           setModal(prev => (prev ? { ...prev, error: lp.termInvalid } : prev));
           return;
@@ -255,8 +258,8 @@ const BoligPage: React.FC = () => {
     openModal({
       title: label,
       fields: [{ key: 'value', label, type: 'monthpicker', pickerMode: 'month', value: current, placeholder: '2022-07' }],
-      onSave: (vals) => {
-        updateHomeowner(key, vals.value);
+      onSave: (vals, changed) => {
+        if (changed('value')) updateHomeowner(key, vals.value);
         closeModal();
       },
     });
@@ -351,9 +354,9 @@ const BoligPage: React.FC = () => {
     openModal({
       title: label,
       fields: [{ key: 'value', label, type: 'number', value: mortgageBalance.toString() }],
-      onSave: (vals) => {
+      onSave: (vals, changed, live) => {
         const n = parseLocaleNumber(vals.value, lang);
-        if (!isNaN(n) && n >= 0) updateAsset('houseDebt', n);
+        if (!isNaN(n) && n >= 0) updateAsset('houseDebt', changed('value') ? n : live.houseDebt);
         closeModal();
       },
     });
@@ -1145,7 +1148,15 @@ const BoligPage: React.FC = () => {
         </>
       )}
 
-      {modal && <EditModal {...modal} onCancel={closeModal} />}
+      {modal && (
+        <EditModal
+          {...modal}
+          onSave={(vals, changed) => modal.onSave(vals, changed, {
+            houseDebt: liveAssets.houseDebt, remainingMonths: effectiveRemainingMonths(liveHomeowner),
+          })}
+          onCancel={closeModal}
+        />
+      )}
       </div>
       )}
     </div>

@@ -59,14 +59,15 @@ export default function BalanceCheckCard() {
     .replace('{rate}', new Intl.NumberFormat(intlLocale(lang)).format(b.growthPct ?? 0))
     .replace('{amount}', formatCurrency(amount));
 
-  const save = (values: Record<string, string>) => {
+  const save = (values: Record<string, string>, changed: (key: string) => boolean) => {
     if (!editing) return;
     const n = parseLocaleNumber(values.value, lang);
     if (!Number.isFinite(n) || n < 0) {
       setError(bc.invalid);
       return;
     }
-    write(editing, n);
+    // Left as shown = confirmed as it is now: a posting can have moved it meanwhile.
+    write(editing, changed('value') ? n : ages.get(editing.path)?.value ?? n);
     setError('');
     setEditing(null);
   };

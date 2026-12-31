@@ -58,8 +58,8 @@ export interface SharedLoanCatchup {
   /** The expense's monthly amount, kr. */
   amount: number;
   /** The payment that keeps this one from posting: it was last posted earlier, so
-   *  it was a question already when this one first fell due. Absent = this one is
-   *  behind by itself. */
+   *  it was a question already when this one first fell due. Absent = nothing kept
+   *  it back. */
   heldBy?: { id: string; name: string };
   /** Other questions on the loan are still unanswered, so what it changes by isn't known yet. */
   open?: boolean;

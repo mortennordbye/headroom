@@ -16,7 +16,7 @@ const GainReviewPrompt: React.FC = () => {
   const review = pendingGainReview(assets);
   if (!review) return null;
 
-  const save = (values: Record<string, string>) => {
+  const save = (values: Record<string, string>, changed: (key: string) => boolean) => {
     const unrealizedGain = parseLocaleNumber(values.unrealizedGain, lang);
     const portfolio = parseLocaleNumber(values.portfolio, lang);
     // A gain may be negative (a loss carries a latent tax benefit); a portfolio
@@ -26,7 +26,8 @@ const GainReviewPrompt: React.FC = () => {
       return;
     }
     setError('');
-    resolveGainReview({ unrealizedGain, portfolio });
+    // Left as shown = the portfolio as it is now: a posting can have moved it meanwhile.
+    resolveGainReview({ unrealizedGain, portfolio: changed('portfolio') ? portfolio : assets.portfolio });
   };
 
   return (

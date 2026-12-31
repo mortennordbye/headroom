@@ -95,7 +95,7 @@ export interface CatchUpQuestion {
   answerTogether?: string[];
   /** Payments on the same loan that wait for the answer and post with it. */
   alsoPosts?: string[];
-  /** The rule whose question kept this one from posting: it is not behind. Answer "all" when it was paid every month. */
+  /** The rule whose question kept this one from posting: when it was paid every month, answer "all". */
   heldBy?: string;
 }
 
@@ -186,11 +186,10 @@ function loanFigures(blob: ExportPayload, month: string) {
     rules, state,
     // The name is only shown; a card's balance comes from its bank rows.
     rule: (id: string) => ({ ...rules.find((r) => r.id === id), name: undefined }),
-    figures: (loan: string) => {
+    figures: (loan: string, isLinked: (debtId: string) => boolean) => {
       if (loan !== 'mortgage') {
         const id = loan.slice('debt:'.length);
-        const linked = (blob.debts ?? []).find((d) => d.id === id)?.bankAccount;
-        return { ...state.debts[id], ...(linked ? { balance: undefined } : {}) };
+        return { ...state.debts[id], ...(isLinked(id) ? { balance: undefined } : {}) };
       }
       // Co-owners count only for a payment of the user's share.
       const shares = rules.some((r) => r.targetKind === 'mortgage' && r.mortgagePaymentScope === 'myShare');
@@ -213,7 +212,9 @@ export function assertWaitingLoansKept(before: ExportPayload, after: ExportPaylo
   const onLoans = pending.filter((p) => p.targetKind === 'mortgage' || p.targetKind === 'debt');
   if (!onLoans.length) return;
   const now = loanFigures(after, month);
-  const changed = (loan: string) => stableStringify(was.figures(loan)) !== stableStringify(now.figures(loan))
+  // Linking a card to its bank account sets the balance from the rows: no payment changes.
+  const isLinked = (id: string) => [before, after].some((b) => b.debts?.some((d) => d.id === id && d.bankAccount));
+  const changed = (loan: string) => stableStringify(was.figures(loan, isLinked)) !== stableStringify(now.figures(loan, isLinked))
     || was.rules.some((r) => loanOf(r) === loan && stableStringify(was.rule(r.id)) !== stableStringify(now.rule(r.id)));
   const loans = new Set(onLoans.map((p) => loanOf(was.rules.find((r) => r.id === p.expenseId)!)!));
   for (const loan of loans) {

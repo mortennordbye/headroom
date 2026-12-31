@@ -85,10 +85,12 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
     else if (flow === 'debt' && debtTarget.startsWith('debt:')) { destinationKind = 'debt'; debtId = debtTarget.slice(5) || undefined; }
 
     const automationPaused = destinationKind && paused ? true : undefined;
+    // The live row: a posting can have stamped it while the dialog was open.
+    const live = fixedExpenses.find(e => e.id === expense?.id) ?? expense;
     const { lastPostedMonth, uncoveredMonths, moved, movedCharged } = paydownStampOnSave(
-      expense, { destinationKind, debtId, automationPaused }, currentMonthKey(), fixedExpenses);
+      live, { destinationKind, debtId, automationPaused }, currentMonthKey(), fixedExpenses);
     // Hidden without co-owners: keep whatever the rule had.
-    const chosenScope = destinationKind !== 'mortgage' ? undefined : showScope ? scope : expense?.mortgagePaymentScope;
+    const chosenScope = destinationKind !== 'mortgage' ? undefined : showScope ? scope : live?.mortgagePaymentScope;
 
     onSave({
       name: name.trim(),

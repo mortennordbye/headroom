@@ -484,6 +484,17 @@ describe('assertWaitingLoansKept (a write on a loan whose question waits)', () =
     expect(write(held(), (b) => upsertDebt(b, { create: false, id: 'other', balance: 1 }))).not.toThrow();
   });
 
+  it('allows linking a card to its bank account, whose rows then set the balance', () => {
+    const b = held();
+    b.debts = b.debts!.map((d) => (d.id === 'loan' ? { ...d, type: 'credit_card' as const, revolving: true, rate: 0, minPayment: 0 } : d));
+    b.dailyTransactions = [...b.dailyTransactions,
+      { id: 'eb-cccc3333-c1', date: `${M}-02`, description: 'Kiwi', amount: 300, kind: 'expense', account: 'cccc3333:card', accountType: 'CARD' }];
+    expect(monthlyWorkStatus(b, M).questions.catchUps.map((q) => q.ruleId)).toEqual(['late']);
+    expect(write(structuredClone(b), (x) => upsertDebt(x, { create: false, id: 'loan', bankAccount: 'cccc3333:card' }))).not.toThrow();
+    // The balance typed on a card without a link still counts.
+    expect(write(b, (x) => upsertDebt(x, { create: false, id: 'loan', balance: 1 }))).toThrow(refusal);
+  });
+
   it('a co-owner change counts on the mortgage only for a payment of my share', () => {
     const mortgage = (scope?: 'myShare') => {
       const b = fullFixture();
