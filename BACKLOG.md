@@ -22,7 +22,6 @@ in git and the CHANGELOG, not here.
   the job link should narrow fixed pay (it would zero the base after a job change unless
   relinked). **Where**: `otpCountedPay` and `otpPensionableIncome` in `src/lib/pension.ts`,
   `src/pages/PensionPage.tsx`, `pensionSummary` in `mcp/derive.ts`.
-- **Not audited yet**: bank import and categorisation.
 
 ## Income and salary
 
