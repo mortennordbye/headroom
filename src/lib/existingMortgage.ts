@@ -5,6 +5,7 @@ import { effectiveRemainingMonths, paymentTermMonths, type TermFields } from './
 import { migrateMortgageBalance, validHousingMode, type MortgageSliceFields } from './mortgageSlices';
 import { withNotifiedRate, type NotifiedRateFields } from './notifiedRate';
 import { ownershipShares } from './ownership';
+import type { InterestSplit } from './spouse';
 
 export type MortgageHousingMode = 'first_buyer' | 'homeowner' | 'transitioning';
 
@@ -95,11 +96,24 @@ export function currentMortgage(
 }
 
 /** Year-one interest on the user's share of the mortgage owed today: the
- *  rentefradrag base. 0 for a first buyer's flat Assets debt. */
-export function annualMortgageInterest(m: CurrentMortgage): number {
+ *  rentefradrag base. 0 for a first buyer's flat Assets debt. With `split`
+ *  (spouses, src/lib/spouse.ts) it is the user's chosen part of the couple's
+ *  interest instead. */
+export function annualMortgageInterest(m: CurrentMortgage, split?: InterestSplit | null): number {
+  if (split) return coupleMortgageInterest(m, split.spouseDebtShare) * (split.pct / 100);
+  return yearOneInterest(m, m.balance);
+}
+
+/** Year-one interest the couple pays on the mortgage: the user's share and the
+ *  spouse's (`spouseShare`, 0..1 of the whole loan). Other co-owners' part is not in it. */
+export function coupleMortgageInterest(m: CurrentMortgage, spouseShare: number): number {
+  return yearOneInterest(m, m.balance) + yearOneInterest(m, m.fullBalance * spouseShare);
+}
+
+function yearOneInterest(m: CurrentMortgage, balance: number): number {
   const years = m.paymentTermMonths / 12;
-  if (!m.amortises || !(m.balance > 0) || !(m.ratePct > 0) || !(years > 0)) return 0;
-  return calcAmortizationSchedule(m.balance, m.ratePct, years)[0]?.interestPaid ?? 0;
+  if (!m.amortises || !(balance > 0) || !(m.ratePct > 0) || !(years > 0)) return 0;
+  return calcAmortizationSchedule(balance, m.ratePct, years)[0]?.interestPaid ?? 0;
 }
 
 /** Months the plan's mortgage paydown (`mortgagePlanPaydown`, `extraMonthly` on

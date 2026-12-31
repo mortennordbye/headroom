@@ -25,6 +25,7 @@ export const forecastArea: Area = {
           name: 'forecast',
           line: 'bands gives the chart\'s bear/bull band per year (net worth with the return 3 points lower and higher). scenarioB is the page\'s compare scenario: its saved levers, the unset ones following scenario A (what-if levers included), its projection and the final net worth of A and B (compareOn says whether the page shows it). '
             + 'fire is the FIRE tile: annualEssential (fixed expenses without savings transfers, a year), fiNumber (25 x that), progressPct (net worth today against it) and fiYear / yearsToFi (first year the real net worth reaches it; null = not within the years); null without fixed expenses. '
+            + 'wealthTaxSpouse (only when married) is the spouse the wealth tax counts, held flat; netWealth null = not entered, taken as equal to the user\'s. '
             + 'Change the saved scenarios with edit_settings action update_forecast_scenarios.',
           args: {
             years: z.number().int().min(1).max(60).optional(),

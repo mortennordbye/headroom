@@ -1,0 +1,11 @@
+{
+  "id": "set_profile-spouse-of-single",
+  "tool": "set_profile",
+  "args": {
+    "spouseNetWealth": 5000000
+  },
+  "isError": true,
+  "result": "Error: spouseNetWealth only counts for a married user: set civilStatus \"married\" too",
+  "saved": {},
+  "savedOutside": {}
+}

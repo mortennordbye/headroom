@@ -62,6 +62,7 @@ import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoO
 import { makeId } from '../lib/savingsMigration';
 import { currentMonthKey } from '../lib/date';
 import { currentMortgage, paydownMonthsSaved } from '../lib/existingMortgage';
+import { interestDeductionShare, interestSplitOf, taxedAsSpouses } from '../lib/spouse';
 import { mortgagePlanPaydown } from '../lib/savingsAllocation';
 import { fixedExpensesForMonth } from '../lib/snapshots';
 import { withNotifiedRate } from '../lib/notifiedRate';
@@ -107,7 +108,7 @@ const BoligPage: React.FC = () => {
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     capacityOverrides, setCapacityOverride,
     fixedExpenses: liveFixedExpenses, balanceSnapshots, savingsAllocations,
-    touched,
+    touched, profile, region,
   } = useFinance();
   // Hub tab: the mortgage tools ('boliglaan'), the second-home planner
   // ('sekundaerbolig') and the opt-in market data ('marked'). View state only — not persisted.
@@ -170,6 +171,7 @@ const BoligPage: React.FC = () => {
   const coOwners = assets.coOwners ?? [];
   const shares = useMemo(() => ownershipShares(assets), [assets]);
   const hasCoOwners = shares.own < 1 || shares.debt < 1;
+  const interestSplit = interestSplitOf(profile, region, assets, hist.activeKey);
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [showAmortization, setShowAmortization] = useState(false);
@@ -287,6 +289,8 @@ const BoligPage: React.FC = () => {
           value: String(c?.debtSharePct ?? pctValue),
           showWhen: (v) => v.debtFollows !== 'true',
         },
+        // Only when married: marks whose part of the loan the couple can share.
+        ...(taxedAsSpouses(profile, region) || c?.spouse ? [{ key: 'spouse', label: om.isSpouse, type: 'checkbox' as const, value: c?.spouse ? 'true' : 'false' }] : []),
         { key: 'since', label: om.since, type: 'monthpicker', pickerMode: 'month', value: c?.since ?? defaultSince },
         // Only once they have a last month: lets a wrong "sold" be corrected or cleared.
         ...(c?.until ? [{ key: 'until', label: om.lastMonth, type: 'monthpicker' as const, pickerMode: 'month' as const, value: c.until, hint: om.lastMonthHint }] : []),
@@ -302,6 +306,7 @@ const BoligPage: React.FC = () => {
           id: c?.id ?? makeId('coo'),
           name: vals.name.trim() || om.defaultName.replace('{n}', String(coOwners.length + 1)),
           ownershipPct,
+          ...(vals.spouse === 'true' ? { spouse: true as const } : {}),
           ...(debtSharePct !== undefined ? { debtSharePct } : {}),
           // An emptied "owned from" falls back to the move-in, never to "always".
           since: (vals.since || defaultSince).slice(0, 7),
@@ -480,6 +485,7 @@ const BoligPage: React.FC = () => {
   const activeIds = new Set(activeCoOwners(coOwners).map(c => c.id));
   const sharesText = (o: number, d: number) => om.sharesShort.replace('{own}', fmtShare(o)).replace('{debt}', fmtShare(d));
   const coOwnerNote = (c: CoOwner) => [
+    c.spouse ? om.spouseNote : '',
     c.since ? om.fromMonth.replace('{month}', fmtMonthKey(c.since)) : '',
     c.until ? om.toMonth.replace('{month}', fmtMonthKey(c.until)) : '',
   ].filter(Boolean).join(' · ') || undefined;
@@ -873,11 +879,15 @@ const BoligPage: React.FC = () => {
                   <LoanRow label={om.yourInterest}
                     value={fmtNum(homeownerStatus.monthlyInterest * shares.debt)} />
                 )}
+                {interestSplit && (
+                  <LoanRow label={om.interestSplit}
+                    value={fmtPct(interestSplit.pct)} />
+                )}
                 <LoanRow label={lp.deductionRate}
                   value={fmtPct(rentefradragRatePct(taxYear))} />
-                {/* Rentefradrag follows the user's share of the joint loan. */}
+                {/* Rentefradrag follows the user's share of the joint loan, or the part of the couple's interest they chose. */}
                 <LoanRow label={t.annualTaxBenefit}
-                  value={fmtNum(homeownerStatus.annualTaxDeduction * shares.debt)}
+                  value={fmtNum(homeownerStatus.annualTaxDeduction * interestDeductionShare(profile, region, assets, hist.activeKey))}
                   highlight highlightColor="green" />
               </div>
             </Card>

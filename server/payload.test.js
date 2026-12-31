@@ -20,6 +20,17 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), dailyTransactions: rows, outlayRules: [{ id: 'o', match: 'Lunsj' }] })).toBe(true);
   });
 
+  it('accepts a profile as absent or with usable spouse figures, nothing else', () => {
+    for (const ok of [{}, { name: 'A', riskProfile: 'low' }, { civilStatus: 'married', spouseNetWealth: -5, interestSharePct: 100 }]) {
+      expect(isValidFinancePayload({ ...blob(), profile: ok })).toBe(true);
+    }
+    for (const bad of [[], 'x', { civilStatus: 'cohabitant' }, { spouseNetWealth: '5' }, { spouseNetWealth: NaN }, { interestSharePct: 101 }, { interestSharePct: -1 }]) {
+      expect(isValidFinancePayload({ ...blob(), profile: bad })).toBe(false);
+    }
+    expect(isValidFinancePayload(blob({ coOwners: [{ id: 'a', name: 'A', ownershipPct: 50, spouse: true }] }))).toBe(true);
+    expect(isValidFinancePayload(blob({ coOwners: [{ id: 'a', name: 'A', ownershipPct: 50, spouse: 'yes' }] }))).toBe(false);
+  });
+
   it('accepts reminders as absent or an object of objects, nothing else', () => {
     expect(isValidFinancePayload({ ...blob(), reminders: { items: {}, snoozedUntil: {}, skipped: {} } })).toBe(true);
     for (const bad of [null, [], 'x', { items: [] }, { skipped: 'x' }]) {

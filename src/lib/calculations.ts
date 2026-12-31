@@ -1,4 +1,4 @@
-import { calcWealthTax, type Region } from './norwegianTax';
+import { calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import type { LoanData, TransitionData } from '../context/FinanceContext';
 import { mySaleProceeds } from './ownership';
 import { readCompaniesSummary, type CompaniesSummary } from './companies';
@@ -479,6 +479,8 @@ export interface WealthTaxProjectionConfig {
   /** The user's ownership share (0..1) when the house inputs are their share of a
    *  co-owned home; the 70 % threshold is then applied to the whole home. Default 1. */
   ownShare?: number;
+  /** A spouse taxed together with the user, held flat over the years. Unset: single. */
+  spouse?: SpouseWealth;
 }
 
 /**
@@ -615,6 +617,7 @@ export function calcNetWorthProjectionByBucket(
         shares: Math.max(0, stocks) + co.wealthShares,
         otherAssets: Math.max(0, cash + crypto) + co.wealthOther,
         debt: Math.max(0, mortgage + debtVal),
+        spouse: wealthTax.spouse,
       }, wealthTax.year).tax;
     }
     result.push({

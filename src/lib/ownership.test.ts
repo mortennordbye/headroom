@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { BalanceSnapshot, CoOwner } from '../context/FinanceContext';
 import {
   activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners, snapshotCoOwners,
-  rewriteSnapshotCoOwners, sanitizeCoOwners, sanitizeSnapshotCoOwners, mySaleProceeds, withOwnershipShare,
+  rewriteSnapshotCoOwners, sanitizeCoOwners, sanitizeSnapshotCoOwners, mySaleProceeds, withOwnershipShare, nextHomeCoOwners,
 } from './ownership';
 import { calcWealthTax, WEALTH_TAX_PARAMS } from './norwegianTax';
 import { computeEquityBreakdown } from './equity';
@@ -258,6 +258,19 @@ describe('withOwnershipShare (the onboarding question)', () => {
     expect(withOwnershipShare([co({ since: '2023-04' })], 100, M, fresh))
       .toEqual([co({ since: '2023-04', until: '2026-10' })]);
     expect(withOwnershipShare([co()], 100, M, fresh)).toEqual([co({ until: '2026-10' })]);
+  });
+
+  it('keeps the spouse mark through a changed share, a move and a load', () => {
+    const spouse = co({ since: '2023-04', spouse: true });
+    expect(withOwnershipShare([spouse], 60, M, fresh)?.map(c => c.spouse)).toEqual([true, true]);
+    expect(nextHomeCoOwners([spouse], 60, M, fresh)?.map(c => c.spouse)).toEqual([true, true]);
+    expect(sanitizeCoOwners([{ ...spouse }, { ...co({ id: 'b' }), spouse: 'yes' }]).map(c => c.spouse)).toEqual([true, undefined]);
+  });
+
+  it('allows one spouse a month', () => {
+    const a = co({ id: 'a', ownershipPct: 20, spouse: true });
+    expect(validateCoOwners([a, { ...a, id: 'b' }])).toEqual({ ok: false, error: 'twoSpouses' });
+    expect(validateCoOwners([{ ...a, until: '2025-12' }, { ...a, id: 'b', since: '2026-01' }])).toEqual({ ok: true });
   });
 
   it('leaves richer setups to the Bolig page (null)', () => {

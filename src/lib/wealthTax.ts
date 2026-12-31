@@ -1,0 +1,23 @@
+// The user's wealth tax from the app's own balances: one answer for the Assets
+// page, the money-flow chart and the MCP. The rules are in `calcWealthTax`.
+import type { Assets } from '../context/FinanceContext';
+import { readCompaniesSummary } from './companies';
+import { sumSavings } from './equity';
+import { calcWealthTax, taxYearNow, type SpouseWealth, type WealthTaxBreakdown } from './norwegianTax';
+import { myHouseDebt, myHouseValue, ownershipShares } from './ownership';
+
+/** `otherDebt` is the non-mortgage debt; `month` picks the co-owners in force (default: now).
+ *  Unlisted shares count at their formuesverdi as shares, an ENK at full value (Selskaper). */
+export function wealthTaxFor(
+  assets: Assets, otherDebt: number, spouse?: SpouseWealth, year: number = taxYearNow(), month?: string,
+): WealthTaxBreakdown {
+  const co = readCompaniesSummary(assets.companies);
+  return calcWealthTax({
+    primaryHomeValue: myHouseValue(assets, month),
+    primaryHomeShare: ownershipShares(assets, month).own,
+    shares: assets.portfolio + co.wealthShares,
+    otherAssets: assets.crypto + sumSavings(assets) + assets.bsu + assets.bufferAccount + co.wealthOther,
+    debt: myHouseDebt(assets, month) + otherDebt,
+    spouse,
+  }, year);
+}

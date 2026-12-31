@@ -267,6 +267,7 @@ export const housingArea: Area = {
               name: z.string().describe("Free text, e.g. 'Samboer'."),
               ownershipPct: z.number().min(0).max(100).describe('Their share of the property, %.'),
               debtSharePct: z.number().min(0).max(100).optional().describe('Their share of the joint loan as in the tax return, %. Leave out = same as ownershipPct.'),
+              spouse: z.literal(true).optional().describe('true = the user\'s spouse: their part of the loan then counts in the couple\'s interest that edit_settings action set_profile interestSharePct splits. Leave out for anyone else.'),
               since: yearMonth.optional().describe("First month as co-owner 'YYYY-MM'. Leave out on a new row = the current home's move-in month."),
               until: yearMonth.optional().describe("Last month as co-owner 'YYYY-MM' (for example after selling their share)."),
             })).describe('The whole list.'),

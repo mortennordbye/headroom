@@ -35,6 +35,13 @@ export function ownershipShares(a: Pick<Assets, 'coOwners'> | null | undefined, 
   return { own: clamp01(1 - sumOwn / 100), debt: clamp01(1 - sumDebt / 100) };
 }
 
+/** The spouse's share (0..1) of the joint loan: the active co-owner marked as the
+ *  spouse. 0 when none is. */
+export function spouseDebtShare(a: Pick<Assets, 'coOwners'> | null | undefined, month?: string): number {
+  const spouse = activeCoOwners(a?.coOwners, month).find(c => c.spouse === true);
+  return spouse ? Math.min(clamp01(debtPct(spouse) / 100), 1 - ownershipShares(a, month).debt) : 0;
+}
+
 export function myHouseValue(a: Pick<Assets, 'coOwners' | 'houseValue'>, month?: string): number {
   return pct(a.houseValue) * ownershipShares(a, month).own;
 }
@@ -50,10 +57,11 @@ export function mySaleProceeds(netProceeds: number, mortgageBalance: number, s: 
   return (pct(netProceeds) + pct(mortgageBalance)) * s.own - pct(mortgageBalance) * s.debt;
 }
 
-export type CoOwnerError = 'range' | 'sumOwnership' | 'sumDebt' | 'dates';
+export type CoOwnerError = 'range' | 'sumOwnership' | 'sumDebt' | 'dates' | 'twoSpouses';
 
 /** Each pct 0-100, valid months with since <= until, and at no month do the
- *  co-owners together hold more than 100 % of the property or the loan. */
+ *  co-owners together hold more than 100 % of the property or the loan, or are
+ *  two of them the spouse. */
 export function validateCoOwners(list: CoOwner[]): { ok: true } | { ok: false; error: CoOwnerError } {
   const inRange = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
   for (const c of list) {
@@ -72,6 +80,7 @@ export function validateCoOwners(list: CoOwner[]): { ok: true } | { ok: false; e
     const active = activeCoOwners(list, m);
     if (active.reduce((s, c) => s + c.ownershipPct, 0) > 100) return { ok: false, error: 'sumOwnership' };
     if (active.reduce((s, c) => s + debtPct(c), 0) > 100) return { ok: false, error: 'sumDebt' };
+    if (active.filter(c => c.spouse === true).length > 1) return { ok: false, error: 'twoSpouses' };
   }
   return { ok: true };
 }
@@ -125,7 +134,7 @@ export function withOwnershipShare(
  * - The same share: the people who own it now buy on, with a planned last month
  *   cleared.
  * - A changed share: every row ends last month, and one row holds the rest (the
- *   only co-owner's name, else `newRow.name`). It has no loan share of its own:
+ *   only co-owner's name and spouse mark, else `newRow.name`). It has no loan share of its own:
  *   an uneven split belonged to the old loan.
  * - A row that has not counted for an earlier month (one that starts later, or
  *   this month when the share changes) is dropped.
@@ -148,7 +157,8 @@ export function nextHomeCoOwners(
     return isMonthKey(c.since) && c.since >= month ? [] : [{ ...c, until: addMonthsKey(month, -1) }];
   });
   if (!same && others > 0) {
-    next.push({ id: newRow.id, name: active.length === 1 ? active[0].name : newRow.name, ownershipPct: others, since: month });
+    const only = active.length === 1 ? active[0] : null;
+    next.push({ id: newRow.id, name: only ? only.name : newRow.name, ownershipPct: others, ...(only?.spouse ? { spouse: true } : {}), since: month });
   }
   return validateCoOwners(next).ok ? next : null;
 }
@@ -197,6 +207,7 @@ export function sanitizeCoOwners(raw: unknown): CoOwner[] {
     };
     // null/absent = follows ownership.
     if (c.debtSharePct != null) out.debtSharePct = coerceNumber(c.debtSharePct) ?? 0;
+    if (c.spouse === true) out.spouse = true;
     if (isMonthKey(c.since)) out.since = c.since;
     if (isMonthKey(c.until)) out.until = c.until;
     return out;

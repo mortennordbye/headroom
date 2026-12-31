@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { savingsRateStatus, savingsContributionTotal, resolveSavingsForMonth, capSavingsToTotal, targetRateOfIncome, planSavingsRateSeries, savingsBase, resolveSavingsAmounts, percentOfSavingsBase, draftSavingsRows, savingsForMonth, savingsContributionsForMonth, type MonthSavingsInput } from './savingsRate';
+import { savingsSharesRatio, savingsRateStatus, savingsContributionTotal, resolveSavingsForMonth, capSavingsToTotal, targetRateOfIncome, planSavingsRateSeries, savingsBase, resolveSavingsAmounts, percentOfSavingsBase, draftSavingsRows, savingsForMonth, savingsContributionsForMonth, type MonthSavingsInput } from './savingsRate';
 import { calcRecommendations } from './calculations';
 import type { MonthlyCashflowRow } from './monthlyCashflow';
 import type { BalanceSnapshot, FixedExpense, Saving } from '../context/FinanceContext';
@@ -58,6 +58,20 @@ describe('savingsRateStatus', () => {
 
 const sav = (amount: number, destinationKind: Saving['destinationKind'] = 'portfolio'): Saving =>
   ({ id: `s-${amount}-${destinationKind}`, name: 'x', amount, destinationKind });
+
+describe('savingsSharesRatio', () => {
+  const s = (destinationKind: Saving['destinationKind'], amount: number, paused?: boolean) =>
+    ({ id: destinationKind, name: '', amount, destinationKind, paused }) as Saving;
+  it('is the part of the active transfers that goes to the portfolio', () => {
+    expect(savingsSharesRatio([s('portfolio', 3000), s('bufferAccount', 1000), s('bsu', 500, true)])).toBe(0.75);
+    expect(savingsSharesRatio([s('savingsAccount', 1000)])).toBe(0);
+  });
+  it('is null when nothing moves', () => {
+    expect(savingsSharesRatio([])).toBeNull();
+    expect(savingsSharesRatio([s('portfolio', 0)])).toBeNull();
+    expect(savingsSharesRatio([s('portfolio', 1000, true)])).toBeNull();
+  });
+});
 
 describe('savingsContributionTotal', () => {
   it('sums every savings destination', () => {

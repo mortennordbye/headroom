@@ -13,6 +13,7 @@ const NODE_COLOR: Record<string, string> = {
   gross: CHART.brass,
   net: CHART.forestLight,
   tax: CHART.rust,
+  wealthTax: CHART.rust,
   fixed: CHART.teal,
   savings: CHART.forest,
   discretionary: CHART.slate,
@@ -37,10 +38,11 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
 
 /**
  * Where a month's gross salary flows: gross → tax + net, then net → fixed
- * expenses, savings, and discretionary. Monthly figures from the app's tax
- * model and budget.
+ * expenses, wealth tax, savings, and discretionary. Monthly figures from the
+ * app's tax model and budget. The wealth tax (`wealthTaxAnnual`, a twelfth a
+ * month) leaves the net pay: neither the income tax nor the budget has it.
  */
-export default function MoneyFlowSankey() {
+export default function MoneyFlowSankey({ wealthTaxAnnual = 0 }: { wealthTaxAnnual?: number }) {
   const {
     t, region, grossAnnualIncome, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
     totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, formatCurrency,
@@ -72,8 +74,9 @@ export default function MoneyFlowSankey() {
     // for a plan that actually spends 31 741 and saves 15 438.
     // The plan's own loan paydowns are saving too, so they flow there.
     const fixed = Math.min(Math.max(0, totalFixedExpenses - savingsContributions - planPaydown), netM);
-    const savings = Math.min(plannedMonthlySaving + planPaydown, Math.max(0, netM - fixed));
-    const discretionary = Math.max(0, netM - fixed - savings);
+    const wealthTax = Math.min(Math.max(0, wealthTaxAnnual / 12), Math.max(0, netM - fixed));
+    const savings = Math.min(plannedMonthlySaving + planPaydown, Math.max(0, netM - fixed - wealthTax));
+    const discretionary = Math.max(0, netM - fixed - wealthTax - savings);
 
     // Round the remainder bucket LAST so the net node's outflows sum exactly to
     // its inflow, and drop zero links entirely — a genuinely empty bucket must
@@ -81,9 +84,10 @@ export default function MoneyFlowSankey() {
     const roundedTax = Math.round(taxM);
     const roundedNet = Math.round(netM);
     const roundedFixed = Math.round(fixed);
+    const roundedWealthTax = Math.round(wealthTax);
     const roundedSavings = Math.round(savings);
     const roundedDiscretionary = discretionary > 0
-      ? Math.max(0, roundedNet - roundedFixed - roundedSavings)
+      ? Math.max(0, roundedNet - roundedFixed - roundedWealthTax - roundedSavings)
       : 0;
 
     const c = t.charts;
@@ -92,6 +96,7 @@ export default function MoneyFlowSankey() {
       { name: 'tax', label: c.tax, color: NODE_COLOR.tax },
       { name: 'net', label: c.netTakeHome, color: NODE_COLOR.net },
       { name: 'fixed', label: c.fixedExpenses, color: NODE_COLOR.fixed },
+      { name: 'wealthTax', label: t.wealthTax.title, color: NODE_COLOR.wealthTax },
       { name: 'savings', label: c.savings, color: NODE_COLOR.savings },
       { name: 'discretionary', label: c.discretionary, color: NODE_COLOR.discretionary },
     ];
@@ -99,8 +104,9 @@ export default function MoneyFlowSankey() {
       { source: 0, target: 1, value: roundedTax },
       { source: 0, target: 2, value: roundedNet },
       { source: 2, target: 3, value: roundedFixed },
-      { source: 2, target: 4, value: roundedSavings },
-      { source: 2, target: 5, value: roundedDiscretionary },
+      { source: 2, target: 4, value: roundedWealthTax },
+      { source: 2, target: 5, value: roundedSavings },
+      { source: 2, target: 6, value: roundedDiscretionary },
     ].filter(l => l.value > 0);
     // Nodes left without any flow are removed, so link indices must be remapped.
     const usedIdx = [...new Set(rawLinks.flatMap(l => [l.source, l.target]))].sort((a, b) => a - b);
@@ -108,7 +114,7 @@ export default function MoneyFlowSankey() {
     const nodes = usedIdx.map(i => allNodes[i]);
     const links = rawLinks.map(l => ({ ...l, source: remap.get(l.source)!, target: remap.get(l.target)! }));
     return { nodes, links, grossM };
-  }, [region, grossAnnualIncome, holidaySurplus, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, t, year]);
+  }, [region, grossAnnualIncome, holidaySurplus, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, wealthTaxAnnual, t, year]);
 
   if (!(data.grossM > 0)) {
     return (

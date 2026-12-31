@@ -60,6 +60,7 @@ import { parseLocaleNumber } from '../lib/validators';
 import { BankSyncCard } from '../components/BankSyncCard';
 import { CategoryRules } from '../components/CategoryRules';
 import { AuthSettings } from '../components/AuthSettings';
+import { SpouseTaxFields } from '../components/SpouseTaxFields';
 import { PaydayField } from '../components/PaydayField';
 import RemindersCard from '../components/RemindersCard';
 import PushDeviceCard from '../components/PushDeviceCard';
@@ -423,6 +424,7 @@ export default function SettingsPage() {
               .replace('{min}', String(profileBufferBand.minMonths))
               .replace('{max}', String(profileBufferBand.targetMonths))}
           </p>
+          <SpouseTaxFields />
           <div
             className="mt-5 pt-4 border-t flex items-center justify-between gap-3 flex-wrap"
             style={{ borderColor: 'var(--border)' }}

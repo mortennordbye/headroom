@@ -235,6 +235,10 @@ export const CASES: GoldenCase[] = [
 
   // Assets, transactions, history, settings, raw
   c('get_assets_and_debts', 'get_assets_and_debts'),
+  c('get_forecast-married', 'get_forecast', { years: 3 }, {
+    note: 'married first, the spouse\'s wealth and an interest part given',
+    calls: [{ tool: 'set_profile', args: { civilStatus: 'married', spouseNetWealth: 5_000_000, interestSharePct: 80 } }],
+  }),
   c('get_asset_projection', 'get_asset_projection'),
   c('get_asset_projection-5y', 'get_asset_projection', { years: 5 }),
   c('query_transactions', 'query_transactions'),
@@ -576,6 +580,8 @@ export const CASES: GoldenCase[] = [
     note: 'risk profile and income stability set first',
     calls: [{ tool: 'set_profile', args: { riskProfile: 'low', incomeStability: 'variable' } }],
   }),
+  c('set_profile-married', 'set_profile', { civilStatus: 'married', spouseNetWealth: 5_000_000, interestSharePct: 80 }),
+  c('set_profile-spouse-of-single', 'set_profile', { spouseNetWealth: 5_000_000 }),
   c('set_profile-unchanged', 'set_profile', { riskProfile: null, incomeStability: null }),
   c('set_ai_context', 'set_ai_context', { text: 'Demo context: saving for a cabin.' }),
   c('set_ai_context-empty', 'set_ai_context', { text: '' }),

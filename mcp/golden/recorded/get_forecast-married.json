@@ -1,0 +1,178 @@
+{
+  "id": "get_forecast-married",
+  "tool": "get_forecast",
+  "args": {
+    "years": 3
+  },
+  "setup": {
+    "note": "married first, the spouse's wealth and an interest part given",
+    "calls": [
+      {
+        "tool": "set_profile",
+        "args": {
+          "civilStatus": "married",
+          "spouseNetWealth": 5000000,
+          "interestSharePct": 80
+        }
+      }
+    ]
+  },
+  "isError": false,
+  "result": {
+    "monthKey": "2026-12",
+    "scenario": {
+      "raisePct": 3,
+      "savingsPct": 25,
+      "returnPct": 7,
+      "inflationPct": 3,
+      "years": 3,
+      "extraMonthly": 0
+    },
+    "projection": [
+      {
+        "yearIndex": 0,
+        "yearLabel": 2026,
+        "gross": 720000,
+        "net": 558012,
+        "contribution": 139503,
+        "netWorth": 3998376,
+        "financial": 738376,
+        "netWorthReal": 3998376,
+        "mortgage": 2500000,
+        "homeDebt": 2500000,
+        "wealthTax": 0
+      },
+      {
+        "yearIndex": 1,
+        "yearLabel": 2027,
+        "gross": 741600,
+        "net": 568606,
+        "contribution": 142151,
+        "netWorth": 4380270,
+        "financial": 930348,
+        "netWorthReal": 4252689,
+        "mortgage": 2452078,
+        "homeDebt": 2452078,
+        "wealthTax": 1866
+      },
+      {
+        "yearIndex": 2,
+        "yearLabel": 2028,
+        "gross": 763848,
+        "net": 580974,
+        "contribution": 145244,
+        "netWorth": 4785844,
+        "financial": 1137696,
+        "netWorthReal": 4511117,
+        "mortgage": 2401452,
+        "homeDebt": 2401452,
+        "wealthTax": 3019
+      },
+      {
+        "yearIndex": 3,
+        "yearLabel": 2029,
+        "gross": 786763,
+        "net": 593701,
+        "contribution": 148425,
+        "netWorth": 5214279,
+        "financial": 1361342,
+        "netWorthReal": 4771804,
+        "mortgage": 2347971,
+        "homeDebt": 2347971,
+        "wealthTax": 4418
+      }
+    ],
+    "wealthTaxSpouse": {
+      "netWealth": 5000000
+    },
+    "netWorthHistory": [
+      {
+        "month": "2026-04",
+        "value": 2100000
+      },
+      {
+        "month": "2026-05",
+        "value": 2130000
+      },
+      {
+        "month": "2026-06",
+        "value": 2152160
+      }
+    ],
+    "bands": [
+      {
+        "yearLabel": 2026,
+        "low": 3998376,
+        "high": 3998376
+      },
+      {
+        "yearLabel": 2027,
+        "low": 4358118,
+        "high": 4402421
+      },
+      {
+        "yearLabel": 2028,
+        "low": 4734897,
+        "high": 4838121
+      },
+      {
+        "yearLabel": 2029,
+        "low": 5127163,
+        "high": 5305915
+      }
+    ],
+    "scenarioB": {
+      "compareOn": false,
+      "scenario": {
+        "raisePct": 3,
+        "savingsPct": 25,
+        "returnPct": 7,
+        "inflationPct": 3,
+        "years": 3,
+        "extraMonthly": 0
+      },
+      "projection": [
+        {
+          "yearLabel": 2026,
+          "gross": 720000,
+          "net": 558012,
+          "netWorth": 3998376,
+          "netWorthReal": 3998376
+        },
+        {
+          "yearLabel": 2027,
+          "gross": 741600,
+          "net": 568606,
+          "netWorth": 4380270,
+          "netWorthReal": 4252689
+        },
+        {
+          "yearLabel": 2028,
+          "gross": 763848,
+          "net": 580974,
+          "netWorth": 4785844,
+          "netWorthReal": 4511117
+        },
+        {
+          "yearLabel": 2029,
+          "gross": 786763,
+          "net": 593701,
+          "netWorth": 5214279,
+          "netWorthReal": 4771804
+        }
+      ],
+      "finalNetWorthA": 5214279,
+      "finalNetWorthB": 5214279,
+      "aMinusB": 0
+    },
+    "fire": {
+      "annualEssential": 256200,
+      "fiNumber": 6405000,
+      "progressPct": 62.4,
+      "fiYear": null,
+      "yearsToFi": null
+    }
+  },
+  "saved": {},
+  "savedOutside": {}
+}

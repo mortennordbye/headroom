@@ -35,6 +35,15 @@ export function savingsContributionTotal(savings: Saving[]): number {
 }
 
 /**
+ * The part (0..1) of the savings transfers that goes to shares and funds, for
+ * the forecast's wealth tax. Null when no transfer moves anything.
+ */
+export function savingsSharesRatio(savings: Saving[]): number | null {
+  const total = savingsContributionTotal(savings);
+  return total > 0 ? savingsContributionTotal(savings.filter(s => s.destinationKind === 'portfolio')) / total : null;
+}
+
+/**
  * Income minus CONSUMPTION — the pool a savings plan is a share of, and the same
  * quantity `calcRecommendations` calls `base`. Only fixed expenses are
  * subtracted: a saving is not a cost, and taking it off would make the plan a

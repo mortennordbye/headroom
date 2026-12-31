@@ -13,7 +13,7 @@ import {
 } from './calculations';
 import { calcDebtBalanceByYear } from './debt';
 import { withTotalBand, BAND_DELTA_PP } from './scenarioBands';
-import type { Region } from './norwegianTax';
+import type { Region, SpouseWealth } from './norwegianTax';
 
 export interface AssetProjectionInput {
   /** Start of each bucket: net investments, net crypto, cash (savings, BSU, buffer), home equity. */
@@ -32,6 +32,8 @@ export interface AssetProjectionInput {
   region: Region;
   /** The user's share of the home (wealth tax). */
   ownShare: number;
+  /** A spouse taxed together with the user (`spouseWealthOf`). Unset: single. */
+  spouse?: SpouseWealth;
   years: number;
 }
 
@@ -56,7 +58,7 @@ export function assetGrowthProjection(i: AssetProjectionInput): AssetProjection 
     houseByYear,
     debtByYear,
     // Wealth tax on the figures of the start month's year.
-    { mortgageByYear, region: i.region, ownShare: i.ownShare, year: Number(i.monthKey.slice(0, 4)) },
+    { mortgageByYear, region: i.region, ownShare: i.ownShare, spouse: i.spouse, year: Number(i.monthKey.slice(0, 4)) },
   );
   // A bear/bull band around the total (the Forecast's ±3 pp spread, rerun
   // through this chart's own model per leg).

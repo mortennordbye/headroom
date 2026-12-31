@@ -3,10 +3,11 @@
 // unit-testable. Pure. Compounds salary (raise), net (tax), net worth (return +
 // savings contribution) and mortgage paydown one year at a time.
 import type { Debt } from '../context/FinanceContext';
-import { calcTaxByRegion, calcWealthTax, type Region } from './norwegianTax';
+import { calcTaxByRegion, calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import { calcAmortizationSchedule, calcMortgageBalanceByYear } from './calculations';
 import { calcDebtBalanceByYear } from './debt';
 import type { CurrentMortgage } from './existingMortgage';
+import type { InterestSplit } from './spouse';
 import { feriepengerSurplus, holidayPayYear, type JobGross } from './feriepenger';
 import { readCompaniesSummary, type CompaniesSummary } from './companies';
 
@@ -77,14 +78,20 @@ export interface ForecastMortgage {
   /** Extra principal a month on top of the annuity: the plan's mortgage
    *  paydown (`mortgagePlanPaydown`). Absent or 0 gives the plain annuity. */
   extraMonthly?: number;
+  /** Spouses who share the interest deduction: the spouse's part of the loan and
+   *  the part (%) of both's interest the user deducts. Absent = the user deducts
+   *  the interest on `balance`. */
+  deduction?: { spouseBalance: number; pct: number };
 }
 
 /** The forecast's mortgage input from the shared resolver (Forecast page and
- *  MCP), with the plan's paydown (`mortgagePlanPaydown`) as extra principal. */
-export function forecastMortgage(m: CurrentMortgage, extraMonthly = 0): ForecastMortgage {
+ *  MCP), with the plan's paydown (`mortgagePlanPaydown`) as extra principal and
+ *  the spouses' interest split (`interestSplitOf`). */
+export function forecastMortgage(m: CurrentMortgage, extraMonthly = 0, split?: InterestSplit | null): ForecastMortgage {
   return {
     balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12, amortises: m.amortises,
     ...(m.amortises && extraMonthly > 0 ? { extraMonthly } : {}),
+    ...(m.amortises && split ? { deduction: { spouseBalance: m.fullBalance * split.spouseDebtShare, pct: split.pct } } : {}),
   };
 }
 
@@ -103,8 +110,10 @@ export interface ForecastInputs {
    *  - the home (`startHomeValue − mortgage.balance`, the user's share), growing
    *    at `houseGrowthPct` while the mortgage amortises, as `calcHouseEquityByYear`;
    *  - non-mortgage `debts`, paid down at their payments (`calcDebtBalanceByYear`).
-   * Shares vs other assets is split by today's ratio for the wealth tax's 80 %
-   * share valuation. Wealth tax is skipped outside the Norwegian region.
+   * Shares and other assets start at today's amounts, new saving is split between
+   * them by `savingsSharesRatio`, and both grow at the scenario's one return, for
+   * the wealth tax's 80 % share valuation. Wealth tax is skipped outside the
+   * Norwegian region.
    */
   startHomeValue: number;
   /** The user's ownership share (0..1) when `startHomeValue` / `mortgage` are
@@ -114,6 +123,13 @@ export interface ForecastInputs {
   houseGrowthPct: number;
   startShares: number;
   startOtherAssets: number;
+  /** The part (0..1) of new saving that goes to shares and funds
+   *  (`savingsSharesRatio` in savingsRate.ts). Null or unset (no transfers set
+   *  up): today's ratio of shares to other assets. */
+  savingsSharesRatio?: number | null;
+  /** A spouse taxed together with the user (`spouseWealthOf`), held flat over the
+   *  years like the tax thresholds. Unset: single. */
+  spouse?: SpouseWealth;
   /** Non-mortgage debts, projected with `calcDebtBalanceByYear` from `monthKey`.
    *  Pass them through `withLinkedPayments` so a linked expense sets the payment. */
   debts: Debt[];
@@ -185,12 +201,19 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
   // rentefradrag base. Year 0 is today's tax, so it keeps the app's
   // `annualMortgageInterest` (the plain annuity's first year), as the budget does.
   const extraMonthly = m.amortises ? m.extraMonthly ?? 0 : 0;
-  const hasSchedule = m.amortises && m.balance > 0 && m.ratePct > 0 && m.termYears > 0;
-  const interestByYear = hasSchedule
-    ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, extraMonthly).map(y => y.interestPaid)
-    : [];
-  if (hasSchedule && extraMonthly > 0) {
-    interestByYear[0] = calcAmortizationSchedule(m.balance, m.ratePct, m.termYears)[0]?.interestPaid ?? 0;
+  const interestOn = (balance: number, extra: number) => (
+    m.amortises && balance > 0 && m.ratePct > 0 && m.termYears > 0
+      ? calcAmortizationSchedule(balance, m.ratePct, m.termYears, extra).map(y => y.interestPaid)
+      : []);
+  let interestByYear = interestOn(m.balance, extraMonthly);
+  if (interestByYear.length > 0 && extraMonthly > 0) interestByYear[0] = interestOn(m.balance, 0)[0] ?? 0;
+  if (m.deduction) {
+    // The plan's paydown is on the user's part; the spouse's part follows the annuity.
+    const { spouseBalance, pct } = m.deduction;
+    const own = interestByYear;
+    const spouse = interestOn(spouseBalance, 0);
+    interestByYear = Array.from({ length: Math.max(own.length, spouse.length) },
+      (_, y) => ((own[y] ?? 0) + (spouse[y] ?? 0)) * (pct / 100));
   }
   const financialBase = Math.max(0, startShares + startOtherAssets);
   const sharesRatio = financialBase > 0 ? Math.max(0, startShares) / financialBase : 0;
@@ -199,6 +222,9 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
   const out: ForecastRow[] = [];
   let gross = currentGross;
   let financial = startShares + startOtherAssets;
+  // The shares-and-funds part of `financial`. New money follows the savings plan.
+  let sharesPart = Math.max(0, financial) * sharesRatio;
+  const newMoneyRatio = inputs.savingsSharesRatio ?? sharesRatio;
   let homeValue = startHomeValue;
   // Formuesskatt assessed on last year's ending wealth, charged this year. 0 at
   // year 0 so the first plotted point equals today's net worth.
@@ -231,11 +257,17 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
     const contribution = Math.max(0, net * (s.savingsPct / 100));
     if (y > 0) {
       // Wealth tax leaves the pot before it can compound further.
-      financial = Math.max(0, financial * (1 + s.returnPct / 100) + contribution - wealthTaxDue);
+      const beforeTax = financial * (1 + s.returnPct / 100) + contribution;
+      financial = Math.max(0, beforeTax - wealthTaxDue);
+      // The tax is paid from both parts, by their size.
+      sharesPart = beforeTax > 0
+        ? (sharesPart * (1 + s.returnPct / 100) + contribution * newMoneyRatio) * (financial / beforeTax)
+        : 0;
       for (const dy of y === 1 ? [startYear, year] : [year]) {
         const d = inputs.dividends?.[dy];
         if (!d) continue;
         financial += d.net;
+        sharesPart += d.net * newMoneyRatio;
         coValue = Math.max(0, coValue - d.gross);
         const fromShares = Math.min(coShares, d.gross);
         coShares -= fromShares;
@@ -258,16 +290,16 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
       homeDebt,
       wealthTax: Math.round(wealthTaxDue),
     });
-    // Assess next year's wealth tax on this year's ending composition, with the
-    // financial assets split into shares vs other by today's ratio so the 80 %
-    // share discount applies.
+    // Assess next year's wealth tax on this year's ending composition: the 80 %
+    // valuation applies to the shares part only.
     if (region === 'no') {
       wealthTaxDue = calcWealthTax({
         primaryHomeValue: homeValue,
         primaryHomeShare: homeOwnShare,
-        shares: financial * sharesRatio + coShares,
-        otherAssets: financial * (1 - sharesRatio) + coOther,
+        shares: sharesPart + coShares,
+        otherAssets: financial - sharesPart + coOther,
         debt: homeDebt + otherDebt,
+        spouse: inputs.spouse,
       }, startYear).tax;
     } else {
       wealthTaxDue = 0;

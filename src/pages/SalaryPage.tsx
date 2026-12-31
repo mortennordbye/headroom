@@ -53,6 +53,7 @@ import { calcTaxByRegion, calcMarginalTaxRate } from '../lib/norwegianTax';
 import { budgetTax } from '../lib/netIncome';
 import { restskattEstimate } from '../lib/restskatt';
 import { taxCardYearMonths } from '../lib/taxCardYear';
+import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
@@ -114,10 +115,12 @@ const SalaryPage: React.FC = () => {
     wageStats, wageStatsStale, payslips,
     region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
-    lang, skatteetaten, taxCard,
+    lang, skatteetaten, taxCard, currentMonth, assets, totalDebt, spouseWealth,
   } = useFinance();
   const reduced = useReducedMotion();
   const isGeneric = region === 'generic';
+  // Today's wealth at the figures of the month on screen's year, as the money flow taxes the salary.
+  const wealthTaxAnnual = isGeneric ? 0 : wealthTaxFor(assets, totalDebt, spouseWealth, currentMonth.getFullYear()).tax;
 
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
@@ -831,8 +834,13 @@ const SalaryPage: React.FC = () => {
           )}
         </div>
         <div className="h-[280px] w-full">
-          <Suspense fallback={<ChartSkeleton />}><MoneyFlowSankey /></Suspense>
+          <Suspense fallback={<ChartSkeleton />}><MoneyFlowSankey wealthTaxAnnual={wealthTaxAnnual} /></Suspense>
         </div>
+        {wealthTaxAnnual > 0 && (
+          <p className="mt-2 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            {t.charts.wealthTaxNote}{spouseWealth?.netWealth === null && <> {t.wealthTax.spouseAssumed}</>}
+          </p>
+        )}
       </Card>
 
       {/* The live region stays mounted so screen readers announce the text when it appears. */}
