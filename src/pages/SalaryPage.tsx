@@ -36,6 +36,7 @@ import {
   type BonusEntry,
   type OvertimeEntry,
   type HoursSnapshot,
+  type BilledHoursEntry,
   type SalaryChangeType,
   type BonusType,
 } from '../context/FinanceContext';
@@ -45,6 +46,7 @@ import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
 import ChartTooltip from '../components/ChartTooltip';
 import { PaydayField } from '../components/PaydayField';
+import { BillingCard } from '../components/BillingCard';
 import { WageCalculator } from '../components/WageCalculator';
 import { TaxCardSection } from '../components/TaxCardSection';
 import { bonusTypeLabels } from '../components/bonusTypeLabels';
@@ -57,6 +59,7 @@ import { taxCardYearMonths } from '../lib/taxCardYear';
 import { wealthTaxFor } from '../lib/wealthTax';
 import { currentMonthKey as localMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, hoursVsHourlyByYear } from '../lib/salaryHistory';
+import { invoicedOf } from '../lib/billing';
 import { salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
 import { formatSignedPct, formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
@@ -118,6 +121,7 @@ const SalaryPage: React.FC = () => {
     bonuses, updateBonus, removeBonus,
     overtime, updateOvertime, removeOvertime,
     hoursSnapshots, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, removeBilledHours,
     inflation, inflationStale, refreshInflation,
     wageStats, wageStatsStale, payslips,
     region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
@@ -419,6 +423,8 @@ const SalaryPage: React.FC = () => {
       { key: 'endDate', label: t.salary.endDate, type: 'monthpicker', pickerMode: 'month', value: existing?.endDate ?? '', placeholder: '2024-09' },
       { key: 'contractedHoursPerWeek', label: t.salary.contractedHours, type: 'number', value: (existing?.contractedHoursPerWeek ?? 37.5).toString() },
       { key: 'onCallAnnual', label: t.salary.onCallAnnual, type: 'number', value: (existing?.onCallAnnual ?? '').toString(), placeholder: '0' },
+      { key: 'billingRate', label: t.salary.billingRate, type: 'number', value: (existing?.billingRate ?? '').toString() },
+      { key: 'commissionPct', label: t.salary.commissionPct, type: 'number', value: (existing?.commissionPct ?? '').toString() },
     ];
     if (!existing) {
       fields.push({ key: 'initialSalary', label: t.salary.initialSalary, type: 'number', value: '', placeholder: '600000' });
@@ -460,6 +466,17 @@ const SalaryPage: React.FC = () => {
           setModal(prev => prev && { ...prev, error: t.salaryPage.errOnCallPositive });
           return;
         }
+        const optional = (raw: string | undefined) => ((raw ?? '').trim() === '' ? undefined : parseLocaleNumber(raw!, lang));
+        const billingRate = optional(vals.billingRate);
+        if (billingRate !== undefined && !(billingRate >= 0)) {
+          setModal(prev => prev && { ...prev, error: t.salaryPage.errBillingRatePositive });
+          return;
+        }
+        const commissionPct = optional(vals.commissionPct);
+        if (commissionPct !== undefined && !(commissionPct >= 0 && commissionPct <= 100)) {
+          setModal(prev => prev && { ...prev, error: t.salaryPage.errCommissionPct });
+          return;
+        }
         const initialSalaryRaw = vals.initialSalary?.trim() ?? '';
         let initialSalaryNum: number | null = null;
         if (!existing && initialSalaryRaw !== '') {
@@ -477,6 +494,8 @@ const SalaryPage: React.FC = () => {
           endDate: isValidYearMonth(vals.endDate) ? vals.endDate : null,
           contractedHoursPerWeek: parseLocaleNumber(vals.contractedHoursPerWeek, lang),
           onCallAnnual: onCallNum,
+          billingRate,
+          commissionPct,
         };
         if (existing) {
           updateJob(existing.id, payload);
@@ -1212,6 +1231,8 @@ const SalaryPage: React.FC = () => {
         </div>
       </Card>
 
+      <BillingCard />
+
       {/* Hours vs effective hourly — only meaningful when weekly hours vary. */}
       {hoursVary && (
       <Card padding="none" className="p-5 md:p-7 space-y-4">
@@ -1326,12 +1347,21 @@ const SalaryPage: React.FC = () => {
           onDelete: () => confirmDelete(h.periodMonth, () => removeHoursSnapshot(h.id)),
         });
 
+        const billedEv = (h: BilledHoursEntry): TimelineEvent => ({
+          id: h.id, sortKey: norm(h.periodMonth), year: h.periodMonth.slice(0, 4), accent: 'var(--accent)',
+          title: `${t.salary.billedHours} · ${h.hours.toLocaleString(intlLocale(lang))} ${t.common.hourUnit}`, date: h.periodMonth, notes: h.notes,
+          amount: formatCurrency(invoicedOf(h)),
+          onEdit: () => openRecordEvent({ kind: 'billed', entry: h }),
+          onDelete: () => confirmDelete(h.periodMonth, () => removeBilledHours(h.id)),
+        });
+
         const byDateDesc = (a: TimelineEvent, b: TimelineEvent) => b.sortKey.localeCompare(a.sortKey);
         const jobEvents = (jobId: string): TimelineEvent[] => [
           ...sortedSalaries.filter(s => s.jobId === jobId).map(salaryEv),
           ...bonuses.filter(b => b.jobId === jobId).map(bonusEv),
           ...overtime.filter(o => o.jobId === jobId).map(overtimeEv),
           ...hoursSnapshots.filter(h => h.jobId === jobId).map(hoursEv),
+          ...billedHours.filter(h => h.jobId === jobId).map(billedEv),
         ].sort(byDateDesc);
         const unassignedEvents = [
           ...bonuses.filter(b => !b.jobId).map(bonusEv),
@@ -1568,7 +1598,7 @@ const SummaryTile: React.FC<SummaryTileProps> = ({ label, value, sub, chip, colo
   </Card>
 );
 
-// One event on a job's timeline spine (salary change, bonus, overtime, hours).
+// One event on a job's timeline spine (salary change, bonus, overtime, hours, billed hours).
 interface TimelineEvent {
   id: string;
   sortKey: string;

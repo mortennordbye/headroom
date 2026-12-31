@@ -8,9 +8,10 @@ import {
   useFinance,
   type SalaryEntry, type SalaryChangeType,
   type BonusEntry, type BonusType,
-  type OvertimeEntry, type HoursSnapshot,
+  type OvertimeEntry, type HoursSnapshot, type BilledHoursEntry,
 } from '../context/FinanceContext';
 import { computeNewGross, priorSalaryForJob, type SalaryEntryMode } from '../lib/salary';
+import { billingByMonth, commissionOf } from '../lib/billing';
 import { isValidYearMonth, isValidYearMonthDay, isNonNegativeNumber, parseLocaleNumber } from '../lib/validators';
 
 const inputBase =
@@ -19,7 +20,7 @@ const inputMono = `${inputBase} font-mono placeholder:text-[var(--text-2)] place
 const labelClass = 'text-[11px] font-medium text-[var(--text-2)] uppercase tracking-wide';
 
 /** The event kinds selectable from the type grid. */
-export type RecordType = 'raise' | 'promotion' | 'adjustment' | 'bonus' | 'overtime' | 'hours';
+export type RecordType = 'raise' | 'promotion' | 'adjustment' | 'bonus' | 'commission' | 'overtime' | 'hours' | 'billed';
 const SALARY_TYPES: readonly RecordType[] = ['raise', 'promotion', 'adjustment'];
 
 /** When editing, which entity + row we're editing. */
@@ -27,11 +28,12 @@ export type RecordEditTarget =
   | { kind: 'salary'; entry: SalaryEntry }
   | { kind: 'bonus'; entry: BonusEntry }
   | { kind: 'overtime'; entry: OvertimeEntry }
-  | { kind: 'hours'; entry: HoursSnapshot };
+  | { kind: 'hours'; entry: HoursSnapshot }
+  | { kind: 'billed'; entry: BilledHoursEntry };
 
-type Entity = 'salary' | 'bonus' | 'overtime' | 'hours';
+type Entity = 'salary' | 'bonus' | 'overtime' | 'hours' | 'billed';
 const entityOf = (t: RecordType): Entity =>
-  SALARY_TYPES.includes(t) ? 'salary' : (t as Entity);
+  SALARY_TYPES.includes(t) ? 'salary' : t === 'commission' ? 'bonus' : (t as Entity);
 
 interface Props {
   target?: RecordEditTarget;
@@ -49,11 +51,12 @@ interface Props {
  */
 export default function RecordEventModal({ target, initialType, onClose, onNewJob }: Props) {
   const {
-    t, lang, formatCurrency, jobs, salaries,
+    t, lang, formatCurrency, formatCurrencyShort, jobs, salaries,
     addSalary, updateSalary,
     addBonus, updateBonus,
     addOvertime, updateOvertime,
     addHoursSnapshot, updateHoursSnapshot,
+    billedHours, addBilledHours, updateBilledHours, bonuses, overtime,
   } = useFinance();
 
   const editing = !!target;
@@ -65,6 +68,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   // Grid selection (add mode). Editing derives the entity from the target.
   const [selType, setSelType] = useState<RecordType>(() => {
     if (target?.kind === 'salary') return SALARY_TYPES.includes(target.entry.changeType as RecordType) ? (target.entry.changeType as RecordType) : 'raise';
+    if (target?.kind === 'bonus' && target.entry.type === 'commission') return 'commission';
     if (target) return target.kind;
     return initialType ?? 'raise';
   });
@@ -74,6 +78,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const bTarget = target?.kind === 'bonus' ? target.entry : undefined;
   const oTarget = target?.kind === 'overtime' ? target.entry : undefined;
   const hTarget = target?.kind === 'hours' ? target.entry : undefined;
+  const blTarget = target?.kind === 'billed' ? target.entry : undefined;
 
   const [jobId, setJobId] = useState<string>(
     (target ? (target.kind === 'salary' ? target.entry.jobId : target.entry.jobId ?? '') : defaultJobId),
@@ -92,7 +97,13 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const [bonusDate, setBonusDate] = useState(bTarget?.date ?? '');
   const [bonusAmount, setBonusAmount] = useState(bTarget ? String(bTarget.amount) : '');
   const [bonusType, setBonusType] = useState<BonusType>(bTarget?.type ?? 'annual');
-  const [bonusInclude, setBonusInclude] = useState(!!bTarget?.includeInBudget);
+  // No choice yet: a new commission is ordinary pay and counts, a new bonus does not.
+  const [bonusIncludeSet, setBonusInclude] = useState<boolean | null>(bTarget ? !!bTarget.includeInBudget : null);
+  const isCommission = entity === 'bonus' && (editing ? bonusType === 'commission' : selType === 'commission');
+  const bonusInclude = bonusIncludeSet ?? isCommission;
+  // Commission worked out from the invoiced amount
+  const [fromMonth, setFromMonth] = useState('');
+  const [fromPct, setFromPct] = useState<string | null>(null);
 
   // Overtime
   const [otDate, setOtDate] = useState(oTarget?.date ?? '');
@@ -104,13 +115,36 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const [hoursMonth, setHoursMonth] = useState(hTarget?.periodMonth ?? '');
   const [hoursValue, setHoursValue] = useState(hTarget ? String(hTarget.actualHoursPerWeek) : '37.5');
 
+  // Billed hours: the rate starts at the job's own.
+  const [billedMonth, setBilledMonth] = useState(blTarget?.periodMonth ?? '');
+  const [billedHoursValue, setBilledHoursValue] = useState(blTarget ? String(blTarget.hours) : '');
+  const [billedRateSet, setBilledRate] = useState<string | null>(blTarget ? String(blTarget.rate) : null);
+  const selectedJob = jobs.find(j => j.id === jobId);
+  const billedRate = billedRateSet ?? (selectedJob?.billingRate != null ? String(selectedJob.billingRate) : '');
+  const billedSum = parseLocaleNumber(billedHoursValue, lang) * parseLocaleNumber(billedRate, lang);
+
+  // The job's invoiced months, for a commission that is a share of them.
+  const billedMonths = useMemo(
+    () => (isCommission ? billingByMonth(billedHours, { salaries, jobs, bonuses, overtime }).filter(m => m.jobId === jobId && m.invoiced > 0) : []),
+    [isCommission, billedHours, salaries, jobs, bonuses, overtime, jobId],
+  );
+  // The picked month, else the newest one up to the payout date.
+  const sourceMonth = billedMonths.find(m => m.month === fromMonth)
+    ?? billedMonths.find(m => !bonusDate || m.month <= bonusDate.slice(0, 7))
+    ?? billedMonths[0];
+  const pctText = fromPct ?? (selectedJob?.commissionPct != null ? String(selectedJob.commissionPct) : '');
+  const pctValue = parseLocaleNumber(pctText, lang);
+  const workedOut = sourceMonth && pctValue > 0 && pctValue <= 100 ? commissionOf(sourceMonth.invoiced, pctValue) : null;
+
   const typeCards: { type: RecordType; label: string; color: string }[] = [
     { type: 'raise', label: t.salary.changeTypeRaise, color: 'var(--positive)' },
     { type: 'promotion', label: t.salary.changeTypePromotion, color: 'var(--violet)' },
     { type: 'adjustment', label: t.salary.changeTypeAdjustment, color: 'var(--warning)' },
     { type: 'bonus', label: t.salary.bonuses, color: 'var(--teal)' },
+    { type: 'commission', label: t.salary.bonusTypeCommission, color: 'var(--brass)' },
     { type: 'overtime', label: t.salary.overtime, color: 'var(--slate)' },
     { type: 'hours', label: t.salary.hoursChange, color: 'var(--text-dim)' },
+    { type: 'billed', label: t.salary.billedHours, color: 'var(--accent)' },
   ];
 
   // ── Salary live result ──────────────────────────────────────────
@@ -131,7 +165,8 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
 
   const bonusLabel = bonusTypeLabels(t.salary);
   const bonusTypes = BONUS_TYPE_ORDER.map((value) => ({ value, label: bonusLabel[value] }));
-  const jobOptional = entity !== 'salary';
+  // A commission needs its job (holiday pay, OTP); one already saved without a job may stay so.
+  const jobOptional = entity !== 'salary' && entity !== 'billed' && !(isCommission && (!bTarget || !!bTarget.jobId));
 
   const handleSave = () => {
     if (entity === 'salary') {
@@ -154,7 +189,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
         jobId: jobId || undefined,
         date: bd,
         amount: parseLocaleNumber(bonusAmount, lang),
-        type: bonusType,
+        type: editing ? bonusType : isCommission ? 'commission' : bonusType,
         includeInBudget: bonusInclude || undefined,
         notes: notes.trim() || undefined,
       };
@@ -172,6 +207,18 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
         notes: notes.trim() || undefined,
       };
       if (oTarget) updateOvertime(oTarget.id, payload); else addOvertime(payload);
+    } else if (entity === 'billed') {
+      const bm = normalizeMonthOrDay(billedMonth, 'month');
+      if (bm === null || !isValidYearMonth(bm)) return setError(t.salaryPage.errInvalidMonth);
+      if (!isNonNegativeNumber(billedHoursValue, lang) || !isNonNegativeNumber(billedRate, lang)) return setError(t.salaryPage.errBilledHours);
+      const payload = {
+        jobId,
+        periodMonth: bm,
+        hours: parseLocaleNumber(billedHoursValue, lang),
+        rate: parseLocaleNumber(billedRate, lang),
+        notes: notes.trim() || undefined,
+      };
+      if (blTarget) updateBilledHours(blTarget.id, payload); else addBilledHours(payload);
     } else {
       const hm = normalizeMonthOrDay(hoursMonth, 'month');
       if (hm === null || !isValidYearMonth(hm)) return setError(t.salaryPage.errInvalidMonth);
@@ -330,12 +377,36 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
             <label htmlFor="re-ba" className={labelClass}>{t.salary.bonusAmount}</label>
             <input id="re-ba" type="text" inputMode="decimal" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
           </div>
-          <div className="space-y-1.5">
+          {isCommission && sourceMonth && (
+            <div className="space-y-2 px-4 py-3 rounded-[6px] bg-[var(--bg-raised)] border border-[var(--border)]">
+              <div className={labelClass}>{t.salary.commissionFromBilled}</div>
+              <div className="flex gap-2">
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <label htmlFor="re-cm" className={labelClass}>{t.salary.commissionFromMonth}</label>
+                  <select id="re-cm" value={sourceMonth.month} onChange={(e) => setFromMonth(e.target.value)} className={inputBase}>
+                    {billedMonths.map(m => <option key={m.month} value={m.month}>{`${m.month} · ${formatCurrencyShort(m.invoiced)}`}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-1.5 w-24 shrink-0">
+                  <label htmlFor="re-cp" className={labelClass}>{t.salary.commissionPercent}</label>
+                  <input id="re-cp" type="text" inputMode="decimal" value={pctText} onChange={(e) => setFromPct(e.target.value)} className={inputMono} />
+                </div>
+              </div>
+              {workedOut !== null && (
+                <button type="button" onClick={() => setBonusAmount(String(workedOut))}
+                  className="w-full py-2 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors">
+                  {t.salary.commissionUse.replace('{amount}', formatCurrency(workedOut))}
+                </button>
+              )}
+            </div>
+          )}
+          {(editing || !isCommission) && <div className="space-y-1.5">
             <label htmlFor="re-bt" className={labelClass}>{t.salary.bonusType}</label>
             <select id="re-bt" value={bonusType} onChange={(e) => setBonusType(e.target.value as BonusType)} className={inputBase}>
-              {bonusTypes.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {bonusTypes.filter(o => editing || o.value !== 'commission').map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
-          </div>
+          </div>}
+          {isCommission && <p className="text-[11px] leading-snug text-[var(--text-2)]">{t.salary.commissionHint}</p>}
           {includeToggle(bonusInclude, setBonusInclude)}
         </>)}
 
@@ -372,6 +443,32 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
             <label htmlFor="re-ah" className={labelClass}>{t.salary.actualHours}</label>
             <input id="re-ah" type="text" inputMode="decimal" value={hoursValue} onChange={(e) => setHoursValue(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
           </div>
+        </>)}
+
+        {/* ── BILLED HOURS ── */}
+        {entity === 'billed' && (<>
+          <div className="space-y-1.5">
+            <label htmlFor="re-blm" className={labelClass}>{t.salary.billedMonth}</label>
+            <MonthPicker id="re-blm" inputRef={firstRef} mode="month" value={billedMonth} placeholder="2024-06"
+              onChange={setBilledMonth} onKeyDown={onKeyDown} />
+          </div>
+          {jobs.length > 1 && jobField}
+          <div className="flex gap-2">
+            <div className="space-y-1.5 flex-1">
+              <label htmlFor="re-blh" className={labelClass}>{t.salary.overtimeHours}</label>
+              <input id="re-blh" type="text" inputMode="decimal" value={billedHoursValue} onChange={(e) => setBilledHoursValue(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+            </div>
+            <div className="space-y-1.5 flex-1">
+              <label htmlFor="re-blr" className={labelClass}>{t.salary.billedRate}</label>
+              <input id="re-blr" type="text" inputMode="decimal" value={billedRate} onChange={(e) => setBilledRate(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
+            </div>
+          </div>
+          {Number.isFinite(billedSum) && (
+            <div className="flex items-baseline justify-between px-4 py-3 rounded-[6px] bg-[var(--bg-raised)] border border-[var(--border)]">
+              <span className={labelClass}>{t.salary.billedSum}</span>
+              <span className="text-[14px] font-mono font-semibold text-[var(--text-1)]">{formatCurrency(billedSum)}</span>
+            </div>
+          )}
         </>)}
 
         {/* Notes (all types) */}

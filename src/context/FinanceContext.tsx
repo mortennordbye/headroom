@@ -676,6 +676,8 @@ export interface JobEntry {
   role: string;
   contractedHoursPerWeek: number; // e.g. 37.5
   onCallAnnual?: number | null;   // extra gross income per year from on-call rotation
+  billingRate?: number;           // kr per hour the client pays (ex. VAT): fills in the rate of a new billed-hours row
+  commissionPct?: number;         // commission as % of what is invoiced: works out a commission amount
   notes?: string;
 }
 
@@ -734,6 +736,17 @@ export interface HoursSnapshot {
   periodMonth: string;            // 'YYYY-MM'
   actualHoursPerWeek: number;
   jobId?: string;                 // optional FK to JobEntry — undefined = unassigned
+  notes?: string;
+}
+
+/** Hours billed to a client in one month. A job can have several rows in a month
+ *  (one per client). The rate is the row's own, so a new job rate leaves past months alone. */
+export interface BilledHoursEntry {
+  id: string;
+  jobId: string;                  // FK to JobEntry
+  periodMonth: string;            // 'YYYY-MM' the hours were worked
+  hours: number;
+  rate: number;                   // kr per hour, ex. VAT
   notes?: string;
 }
 
@@ -1102,6 +1115,10 @@ interface FinanceDataContextType {
   addHoursSnapshot: (entry: Omit<HoursSnapshot, 'id'>) => void;
   updateHoursSnapshot: (id: string, patch: Partial<Omit<HoursSnapshot, 'id'>>) => void;
   removeHoursSnapshot: (id: string) => void;
+  billedHours: BilledHoursEntry[];
+  addBilledHours: (entry: Omit<BilledHoursEntry, 'id'>) => void;
+  updateBilledHours: (id: string, patch: Partial<Omit<BilledHoursEntry, 'id'>>) => void;
+  removeBilledHours: (id: string) => void;
   goals: Goal[];
   addGoal: (g: Omit<Goal, 'id'>) => void;
   updateGoal: (id: string, patch: Partial<Omit<Goal, 'id'>>) => void;
@@ -1392,6 +1409,7 @@ export interface ExportPayload {
   bonuses?: BonusEntry[];
   overtime?: OvertimeEntry[];
   hoursSnapshots?: HoursSnapshot[];
+  billedHours?: BilledHoursEntry[];
   goals?: Goal[];
   savingsAllocations?: SavingsAllocation[];
   region?: Region;
@@ -1563,6 +1581,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [bonuses, setBonuses] = useState<BonusEntry[]>([]);
   const [overtime, setOvertime] = useState<OvertimeEntry[]>([]);
   const [hoursSnapshots, setHoursSnapshots] = useState<HoursSnapshot[]>([]);
+  const [billedHours, setBilledHours] = useState<BilledHoursEntry[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [savingsAllocations, setSavingsAllocations] = useState<SavingsAllocation[]>([]);
   const [inflation, setInflation] = useState<InflationPoint[]>([]);
@@ -1719,7 +1738,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang,
     savingsTargetPercent, growthReturnRate, forecastAssumptions, houseGrowthRate, cashGrowthRate, cryptoGrowthRate,
     displayCurrency, nokToUsd, customCurrencyCode, customCurrencyRate,
-    jobs, salaries, bonuses, overtime, hoursSnapshots, goals, savingsAllocations,
+    jobs, salaries, bonuses, overtime, hoursSnapshots, billedHours, goals, savingsAllocations,
     region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, companies, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
@@ -1729,7 +1748,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     dailyTransactions, deletedBankIds, deletedBankTombstones, accountLabels, categoryRules, labelRules, transferRules, outlayRules, categoryBudgets, debts, assets, loan, pension, recurringTemplates,
     housingMode, homeowner, transition, residences, secondHomeScenarios, boligAssumptions, lang, savingsTargetPercent, growthReturnRate, forecastAssumptions,
     houseGrowthRate, cashGrowthRate, cryptoGrowthRate, displayCurrency, nokToUsd,
-    customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots,
+    customCurrencyCode, customCurrencyRate, jobs, salaries, bonuses, overtime, hoursSnapshots, billedHours,
     goals, savingsAllocations, region, customTaxRatePct, taxCard, skatteetaten, employerCostConfig, billingConfig, companyModel, holdings, companies, hiddenNavItems, onboardingCompleted,
     assumptionsNudgeDismissed, incomeReminderDismissedMonth, conservativeNudgeDismissedMonth, savingsMonthOverrides, payday, reminders, aiContext, profile,
     capacityOverrides, employerSalaryOverride,
@@ -1767,7 +1786,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       houseGrowthRate: setHouseGrowthRate, cashGrowthRate: setCashGrowthRate, cryptoGrowthRate: setCryptoGrowthRate,
       displayCurrency: setDisplayCurrency, nokToUsd: setNokToUsdState, customCurrencyCode: setCustomCurrencyCode,
       customCurrencyRate: setCustomCurrencyRate, jobs: setJobs, salaries: setSalaries, bonuses: setBonuses,
-      overtime: setOvertime, hoursSnapshots: setHoursSnapshots, goals: setGoals,
+      overtime: setOvertime, hoursSnapshots: setHoursSnapshots, billedHours: setBilledHours, goals: setGoals,
       savingsAllocations: setSavingsAllocations, region: setRegion,
       customTaxRatePct: setCustomTaxRatePct, taxCard: setTaxCard, skatteetaten: setSkatteetaten, employerCostConfig: setEmployerCostConfig,
       billingConfig: setBillingConfig, companyModel: setCompanyModel, holdings: setHoldings, companies: setCompanies, hiddenNavItems: setHiddenNavItems,
@@ -3214,6 +3233,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const bonusesCrud = useMemo(() => makeCrud<BonusEntry>(setBonuses, 'bon'), []);
   const overtimeCrud = useMemo(() => makeCrud<OvertimeEntry>(setOvertime, 'ot'), []);
   const hoursCrud = useMemo(() => makeCrud<HoursSnapshot>(setHoursSnapshots, 'hrs'), []);
+  const billedHoursCrud = useMemo(() => makeCrud<BilledHoursEntry>(setBilledHours, 'bil'), []);
   const goalsCrud = useMemo(() => makeCrud<Goal>(setGoals, 'goal'), []);
   const allocationsCrud = useMemo(() => makeCrud<SavingsAllocation>(setSavingsAllocations, 'alloc'), []);
   const residencesCrud = useMemo(() => makeCrud<Residence>(setResidences, 'res'), []);
@@ -3223,11 +3243,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const updateJob = jobsCrud.update;
   const removeJob = useCallback((id: string) => {
     jobsCrud.remove(id);
-    // Cascade: the job's salary, bonus, overtime and hours rows go with it
+    // Cascade: the job's salary, bonus, overtime, hours and billed-hours rows go with it
     setSalaries(prev => splitJobRows(prev, id).kept);
     setBonuses(prev => splitJobRows(prev, id).kept);
     setOvertime(prev => splitJobRows(prev, id).kept);
     setHoursSnapshots(prev => splitJobRows(prev, id).kept);
+    setBilledHours(prev => splitJobRows(prev, id).kept);
     // OTP posted for the deleted bonuses and overtime stays and holds nothing
     // back, and the OTP scheme linked to this job falls back to every job's pay,
     // from the next unposted month on.
@@ -3297,6 +3318,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const addHoursSnapshot = hoursCrud.add;
   const updateHoursSnapshot = hoursCrud.update;
   const removeHoursSnapshot = hoursCrud.remove;
+
+  const addBilledHours = billedHoursCrud.add;
+  const updateBilledHours = billedHoursCrud.update;
+  const removeBilledHours = billedHoursCrud.remove;
 
   const addGoal = goalsCrud.add;
   const updateGoal = goalsCrud.update;
@@ -3770,6 +3795,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setBonuses([]);
     setOvertime([]);
     setHoursSnapshots([]);
+    setBilledHours([]);
     setGoals([]);
     setEmployerCostConfig(DEFAULT_EMPLOYER_COST_CONFIG);
     setBillingConfig(DEFAULT_BILLING_CONFIG);
@@ -3957,6 +3983,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     bonuses, addBonus, updateBonus, removeBonus,
     overtime, addOvertime, updateOvertime, removeOvertime,
     hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, addBilledHours, updateBilledHours, removeBilledHours,
     goals, addGoal, updateGoal, removeGoal,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,
     automationEnabled, setAutomationEnabled, pendingCatchups, confirmCatchup, declineCatchup,
@@ -3991,6 +4018,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     jobs, addJob, updateJob, removeJob, salaries, addSalary, updateSalary, removeSalary,
     bonuses, addBonus, updateBonus, removeBonus, overtime, addOvertime, updateOvertime,
     removeOvertime, hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
+    billedHours, addBilledHours, updateBilledHours, removeBilledHours,
     goals, addGoal, updateGoal, removeGoal,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,
     automationEnabled, setAutomationEnabled, pendingCatchups, confirmCatchup, declineCatchup,

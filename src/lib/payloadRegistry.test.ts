@@ -25,7 +25,7 @@ import { getDemoData } from './demoData';
 import type {
   ExportPayload, Assets, LoanData, Pension, HomeownerData, TransitionData,
   FixedExpense, Debt, DailyTransaction, TransactionTemplate, BalanceSnapshot,
-  MonthlyPayslip, JobEntry, SalaryEntry, BonusEntry, OvertimeEntry, HoursSnapshot, Goal, Residence,
+  MonthlyPayslip, JobEntry, SalaryEntry, BonusEntry, OvertimeEntry, HoursSnapshot, BilledHoursEntry, Goal, Residence,
 } from '../context/FinanceContext';
 import type { CategoryRule } from './categorize';
 import type { LabelRule } from './labelRules';
@@ -119,11 +119,12 @@ const canonicalCategoryRules: CategoryRule[] = [{ id: 'cr-1', match: 'rema', cat
 const canonicalLabelRules: LabelRule[] = [{ id: 'lr-1', match: 'rema', label: 'Rema 1000' }];
 const canonicalTransferRules: TransferRule[] = [{ id: 'tr-1', match: 'morrow bank' }];
 const canonicalPayslips: Record<string, MonthlyPayslip> = { '2026-01': { gross: 60000, net: 42000, tax: 18000, base: 58000 } };
-const canonicalJobs: JobEntry[] = [{ id: 'job-1', startDate: '2024-01', endDate: null, employer: 'E', role: 'R', contractedHoursPerWeek: 37.5 }];
+const canonicalJobs: JobEntry[] = [{ id: 'job-1', startDate: '2024-01', endDate: null, employer: 'E', role: 'R', contractedHoursPerWeek: 37.5, billingRate: 1200, commissionPct: 5 }];
 const canonicalSalaries: SalaryEntry[] = [{ id: 'sal-1', jobId: 'job-1', effectiveDate: '2024-01', grossAnnual: 700000, changeType: 'initial' }];
 const canonicalBonuses: BonusEntry[] = [{ id: 'bon-1', date: '2026-01-01', amount: 40000, type: 'annual' }];
 const canonicalOvertime: OvertimeEntry[] = [{ id: 'ot-1', date: '2026-01-02', hours: 10, amount: 5000 }];
 const canonicalHours: HoursSnapshot[] = [{ id: 'hs-1', periodMonth: '2026-01', actualHoursPerWeek: 40 }];
+const canonicalBilled: BilledHoursEntry[] = [{ id: 'bil-1', jobId: 'job-1', periodMonth: '2026-01', hours: 130, rate: 1200 }];
 const canonicalGoals: Goal[] = [{ id: 'goal-1', name: 'Buffer', target: 100000, source: 'bufferAccount' }];
 const canonicalResidences: Residence[] = [{ id: 'res-1', address: 'Storgata 1', propertyType: 'borettslag', purchasePrice: 3800000, purchaseCosts: 12000, jointDebtShare: 350000, moveInDate: '2021-03', moveOutDate: null, salePrice: null, notes: '2-roms' }];
 const canonicalSecondHome: SecondHomeScenario[] = [{
@@ -186,6 +187,7 @@ function fullPayload(): ExportPayload {
     bonuses: canonicalBonuses,
     overtime: canonicalOvertime,
     hoursSnapshots: canonicalHours,
+    billedHours: canonicalBilled,
     goals: canonicalGoals,
     savingsAllocations: [
       { id: 'al-1', percent: 60, destinationKind: 'portfolio' as const },
@@ -267,21 +269,21 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 72 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(72);
+  it('registers exactly the 73 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(73);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (48) or preserve (24)', () => {
+  it('partitions every field into reset (48) or preserve (25)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
     expect(reset).toHaveLength(48);
-    expect(preserve).toHaveLength(24);
+    expect(preserve).toHaveLength(25);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([
       'lang', 'savingsTargetPercent', 'growthReturnRate', 'forecastAssumptions', 'houseGrowthRate',
       'cashGrowthRate', 'cryptoGrowthRate', 'displayCurrency', 'nokToUsd', 'customCurrencyCode',
-      'customCurrencyRate', 'jobs', 'salaries', 'residences', 'secondHomeScenarios', 'bonuses', 'overtime', 'hoursSnapshots', 'goals', 'savingsAllocations', 'region',
+      'customCurrencyRate', 'jobs', 'salaries', 'residences', 'secondHomeScenarios', 'bonuses', 'overtime', 'hoursSnapshots', 'billedHours', 'goals', 'savingsAllocations', 'region',
       'customTaxRatePct', 'hiddenNavItems', 'profile',
     ]));
   });
