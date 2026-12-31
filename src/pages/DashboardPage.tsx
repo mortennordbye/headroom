@@ -70,6 +70,7 @@ const DashboardPage: React.FC = () => {
   const {
     t,
     lang,
+    today,
     effectiveIncome,
     averageIncome,
     prevMonthSpending,
@@ -126,8 +127,6 @@ const DashboardPage: React.FC = () => {
   const left = useLeftToSpend();
 
   // ─── Derived numbers ───
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
-
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
   // month shows spent > its true share and a negative remainder. The bar
@@ -138,8 +137,9 @@ const DashboardPage: React.FC = () => {
   // 31 741 under the very same label. It is the whole planned saving, also the
   // part no transfer is set up for yet, so what remains is `left.left`, the one
   // "left to spend" figure. The four segments sum to income, except when the
-  // fixed costs and saving are more than the income (the plan is then 0). The
-  // plan's own loan paydowns are saving too (see planPaydownTotal). The spend leaves out
+  // fixed costs and saving are more than the income: the plan is then 0, a line
+  // gives the reason, and the bar shows the parts next to each other. The plan's
+  // own loan paydowns are saving too (see planPaydownTotal). The spend leaves out
   // what a fixed expense already covers (its envelope).
   const budgetFixed = Math.max(0, totalFixedExpenses - savingsContributions - planPaydown);
   const budgetSaving = plannedMonthlySaving + planPaydown;
@@ -147,10 +147,12 @@ const DashboardPage: React.FC = () => {
   const savingPctRaw = effectiveIncome > 0 ? (budgetSaving / effectiveIncome) * 100 : 0;
   const spentPctRaw = effectiveIncome > 0 ? (currentMonthSpending / effectiveIncome) * 100 : 0;
   const remainingPctRaw = effectiveIncome > 0 ? (left.left / effectiveIncome) * 100 : 0;
-  const budgetUsedPct = Math.min(100, budgetUsedPctRaw);
-  const savingPct = Math.min(100 - budgetUsedPct, savingPctRaw);
-  const spentPct = Math.min(100 - budgetUsedPct - savingPct, spentPctRaw);
-  const availablePct = Math.max(0, 100 - budgetUsedPct - savingPct - spentPct);
+  const barTotal = left.reason ? budgetFixed + budgetSaving + currentMonthSpending : effectiveIncome;
+  const barPct = (amount: number) => (barTotal > 0 ? (amount / barTotal) * 100 : 0);
+  const budgetUsedPct = Math.min(100, barPct(budgetFixed));
+  const savingPct = Math.min(100 - budgetUsedPct, barPct(budgetSaving));
+  const spentPct = Math.min(100 - budgetUsedPct - savingPct, barPct(currentMonthSpending));
+  const availablePct = barTotal > 0 ? Math.max(0, 100 - budgetUsedPct - savingPct - spentPct) : 0;
   const incomeDiff = incomeDiffPct(effectiveIncome, averageIncome);
   const spendingDelta = prevMonthSpending > 0 ? ((currentMonthSpending - prevMonthSpending) / prevMonthSpending) * 100 : null;
 
@@ -353,7 +355,7 @@ const DashboardPage: React.FC = () => {
 
   // ─── Burn rate (Can Spend chart) ───
   const burnRate = useMemo(() => {
-    const rawIdx = dailyData.findIndex(d => d.dateStr === todayStr);
+    const rawIdx = dailyData.findIndex(d => d.dateStr === today);
     // When viewing a non-current month, "today" isn't in it — treat the whole
     // month as elapsed rather than collapsing to day 1 (which findIndex=-1 → 0 did).
     const isCurrentMonth = rawIdx >= 0;
@@ -369,7 +371,7 @@ const DashboardPage: React.FC = () => {
       target: recommendedSpending,
       ideal: (recommendedSpending / dailyData.length) * (todayIdx + 1),
     };
-  }, [dailyData, todayStr, recommendedSpending]);
+  }, [dailyData, today, recommendedSpending]);
 
   const overshoot = burnRate.actual.length
     ? Math.round((burnRate.actual[burnRate.actual.length - 1] / Math.max(1, burnRate.ideal)) * burnRate.target - burnRate.target)
@@ -619,6 +621,7 @@ const DashboardPage: React.FC = () => {
             {spentPct > 0 && <div style={{ width: `${spentPct}%`, background: 'var(--slate)' }} />}
             {availablePct > 0 && <div style={{ width: `${availablePct}%`, background: 'var(--positive)' }} />}
           </div>
+          {left.reason && <div className="mt-2 text-[13px]" style={{ color: 'var(--negative)' }}>{left.reason}</div>}
 
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <LegendItem dot="var(--teal)" name={t.fixedCosts} value={formatCurrency(budgetFixed)} pct={`${budgetUsedPctRaw.toFixed(1)}%`} />

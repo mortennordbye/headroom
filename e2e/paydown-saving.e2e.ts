@@ -125,3 +125,19 @@ test('a purchase lowers "Igjen å bruke" by its amount on both pages, and oversp
   expect(await spend(200)).toBe(before - 100);
   expect(await spend(200_000)).toBe(before - 199_900);
 });
+
+test('fixed costs and saving above the income: the card and the bar both say so', async ({ page, request }) => {
+  const blob = withPlanPaydown();
+  blob.savingsAllocations = [];
+  blob.fixedExpenses = [{ id: 'f', name: 'Huslån', amount: 66_100, type: 'fixed' }];
+  blob.savings = [{ id: 's', name: 'Buffer', amount: 6_200, mode: 'amount', destinationKind: 'bufferAccount' }];
+  await putBlob(request, blob);
+  await page.goto('/');
+  const reason = page.getByText(/^Faste utgifter og sparing er 17\s300\skr mer enn inntekten$/);
+  await expect(reason).toHaveCount(2);
+  // The bar shows the parts next to each other, not the fixed costs alone.
+  const parts = page.getByLabel('Budsjettsammensetning', { exact: true }).locator('div');
+  expect(await parts.count()).toBeGreaterThan(1);
+  await page.goto('/budget');
+  await expect(reason).toHaveCount(1);
+});

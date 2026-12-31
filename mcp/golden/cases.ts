@@ -132,6 +132,7 @@ const LISTING = { url: 'https://example.com/ad/1', address: 'Annengata 2', postn
 
 // ── Setups ───────────────────────────────────────────────────────────────────
 
+const noPurchases = { note: 'no purchase is recorded, so the plan runs over all the month\'s days', blob: (b: ExportPayload) => { b.dailyTransactions = b.dailyTransactions.filter((tx) => tx.kind === 'income'); } };
 const postingDue = { note: 'the savings transfer s1 last posted 2026-11, so this month is due', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-11'; } };
 const catchUpWaiting = { note: 'the savings transfer s1 last posted 2026-09: three months behind, a catch-up question', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-09'; } };
 const loanCatchUpsWaiting = {
@@ -226,6 +227,7 @@ export const CASES: GoldenCase[] = [
   c('get_overview-posting-due', 'get_overview', {}, postingDue),
   c('get_budget_summary', 'get_budget_summary'),
   c('get_budget_summary-past-month', 'get_budget_summary', { month: '2026-06' }),
+  c('get_budget_summary-no-purchases', 'get_budget_summary', {}, noPurchases),
   c('get_spending_analysis', 'get_spending_analysis'),
   c('get_pending_questions', 'get_pending_questions'),
   c('get_pending_questions-catch-up', 'get_pending_questions', {}, catchUpWaiting),

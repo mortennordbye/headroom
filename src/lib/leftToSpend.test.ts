@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { leftToSpend } from './leftToSpend';
+import type { DailyTransaction } from '../context/FinanceContext';
 
-const base = { plan: 23_730, spent: 9_368, monthKey: '2026-12', nowKey: '2026-12', todayDay: 17 };
+const buy = (date: string, o: Partial<DailyTransaction> = {}): DailyTransaction => ({ id: date, date, description: 'Butikk', amount: 100, ...o });
+const base = { plan: 23_730, spent: 9_368, income: 55_000, reserved: 27_300, purchases: [buy('2026-12-02')], monthKey: '2026-12', nowKey: '2026-12', todayDay: 17 };
 
 describe('leftToSpend', () => {
   it('splits what is left over the days left, today included', () => {
-    expect(leftToSpend(base)).toEqual({ kind: 'now', plan: 23_730, spent: 9_368, left: 14_362, daysLeft: 15, perDay: 957 });
+    expect(leftToSpend(base)).toEqual({ kind: 'now', recorded: true, plan: 23_730, spent: 9_368, left: 14_362, daysLeft: 15, perDay: 957, shortfall: 0 });
   });
   it('has one day left on the last day', () => {
     expect(leftToSpend({ ...base, todayDay: 31 })).toMatchObject({ daysLeft: 1, perDay: 14_362 });
@@ -23,7 +25,7 @@ describe('leftToSpend', () => {
     expect(leftToSpend({ ...base, spent: 0, monthKey: '2027-02' })).toMatchObject({ kind: 'plan', left: 23_730, daysLeft: 28, perDay: 848 });
   });
   it('is the plan over the whole month when no spending is recorded', () => {
-    expect(leftToSpend({ ...base, spent: 0, tracked: false })).toMatchObject({ kind: 'plan', daysLeft: 31, perDay: 765 });
+    expect(leftToSpend({ ...base, spent: 0, purchases: [] })).toMatchObject({ kind: 'plan', daysLeft: 31, perDay: 765 });
   });
   it('is all over when there is no plan, as in a month without income', () => {
     expect(leftToSpend({ ...base, plan: 0 })).toMatchObject({ plan: 0, left: -9_368, perDay: 0 });
@@ -33,5 +35,24 @@ describe('leftToSpend', () => {
     expect(leftToSpend({ ...base, plan: NaN })).toMatchObject({ plan: 0, left: -9_368, perDay: 0 });
     expect(leftToSpend({ ...base, spent: NaN })).toMatchObject({ spent: 0, left: 23_730 });
     expect(leftToSpend({ ...base, plan: Infinity, spent: NaN })).toMatchObject({ left: 0, perDay: 0 });
+  });
+  it('counts the days only when a purchase is recorded in the month or the month before', () => {
+    const kind = (purchases: DailyTransaction[], monthKey = '2026-12') => leftToSpend({ ...base, spent: 0, purchases, monthKey, nowKey: monthKey }).kind;
+    expect(kind([buy('2026-12-01')])).toBe('now');
+    expect(kind([buy('2026-11-30')])).toBe('now');
+    expect(kind([buy('2026-12-31')], '2027-01')).toBe('now');
+    expect(kind([buy('2026-10-31')])).toBe('plan');
+    expect(kind([buy('2027-01-02')])).toBe('plan');
+    expect(kind([buy('2026-12-01', { kind: 'income' })])).toBe('plan');
+  });
+  it('says for a past month whether that month itself has a purchase', () => {
+    const past = (purchases: DailyTransaction[]) => leftToSpend({ ...base, spent: 0, purchases, monthKey: '2026-11' });
+    expect(past([buy('2026-11-03')])).toMatchObject({ kind: 'past', recorded: true });
+    expect(past([buy('2026-10-03')])).toMatchObject({ kind: 'past', recorded: false });
+  });
+  it('gives how much fixed costs and saving are above the income', () => {
+    expect(leftToSpend({ ...base, plan: 0, spent: 13_884, reserved: 72_300 })).toMatchObject({ left: -13_884, shortfall: 17_300 });
+    expect(leftToSpend({ ...base, reserved: 55_000 }).shortfall).toBe(0);
+    expect(leftToSpend({ ...base, reserved: NaN }).shortfall).toBe(0);
   });
 });

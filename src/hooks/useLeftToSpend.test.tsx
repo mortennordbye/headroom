@@ -50,8 +50,8 @@ async function show(change: (blob: ExportPayload) => void = () => {}, { month = 
   act(() => ctx!.importAll(blob));
   act(() => ctx!.setCurrentMonth(new Date(`${month}-01T00:00:00`)));
   const mcp = budgetMonth(blob, month, NOW, day).canSpend;
-  expect({ plan: left!.plan, spent: left!.spent, left: left!.left })
-    .toEqual({ plan: mcp.canSpend, spent: mcp.spentSoFar, left: mcp.leftToSpend });
+  expect({ plan: left!.plan, spent: left!.spent, left: left!.left, daysLeft: left!.daysLeft, perDay: left!.perDay })
+    .toEqual({ plan: mcp.canSpend, spent: mcp.spentSoFar, left: mcp.leftToSpend, daysLeft: mcp.daysLeft, perDay: mcp.perDayLeft });
   return { ...left!, sub: left!.sub.replace(/[\u00a0\u202f]/g, ' '), mcp };
 }
 
@@ -59,7 +59,6 @@ describe('useLeftToSpend', () => {
   it('in the month in progress: the plan less the spend outside the envelopes, per day left', async () => {
     const r = await show();
     expect(r).toMatchObject({ label: t.leftToSpend.title, spent: 2000, daysLeft: 20, over: false });
-    expect(r.perDay).toBe(r.mcp.perDayLeft);
     expect(r.sub).toMatch(/^av .+ kr · .+ kr per dag i 20 dager$/);
   });
 
@@ -88,20 +87,24 @@ describe('useLeftToSpend', () => {
 
   it('a future month shows the plan, or what is left of it after a purchase dated ahead', async () => {
     const next = await show(undefined, { month: '2026-07' });
-    expect(next).toMatchObject({ label: t.canSpend, spent: 0, daysLeft: 31, perDay: next.mcp.perDayLeft });
+    expect(next).toMatchObject({ label: t.canSpend, spent: 0, daysLeft: 31 });
+    expect(next.sub).toMatch(/^[\d ]+ kr per dag i snitt$/);
     act(() => root.unmount());
     const ahead = await show(b => { b.dailyTransactions.push(buy('trip', '2026-07-20', 900)); }, { month: '2026-07' });
     expect(ahead).toMatchObject({ label: t.leftToSpend.title, spent: 900 });
+    expect(ahead.sub).toMatch(/^av [\d ]+ kr · [\d ]+ kr per dag i snitt$/);
   });
 
   it('without any purchase it shows the plan over the whole month', async () => {
     const r = await show(b => { b.dailyTransactions = []; });
     expect(r).toMatchObject({ label: t.canSpend, spent: 0, left: r.plan, daysLeft: 30 });
+    expect(r.sub).toMatch(/^[\d ]+ kr per dag i snitt$/);
   });
 
-  it('without income there is no plan, and every purchase is over it', async () => {
+  it('without income there is no plan, and the text gives the fixed costs and saving as the reason', async () => {
     const r = await show(b => { b.monthlyIncomes = { ...b.monthlyIncomes, [NOW]: 0 }; });
     expect(r).toMatchObject({ plan: 0, left: -2000, over: true, perDay: 0 });
+    expect(r.sub).toMatch(/^Faste utgifter og sparing er [\d ]+ kr mer enn inntekten$/);
   });
 
   it('takes the whole planned saving off, also the part no transfer is set up for', async () => {
@@ -124,5 +127,53 @@ describe('useLeftToSpend', () => {
       b.balanceSnapshots!['2026-05'] = { ...b.balanceSnapshots!['2026-06'], fixedExpenses: [food] };
     });
     expect(rolled.spent).toBe(2000);
+  });
+
+  it.each([
+    ['fixed costs', 66_100, 6200, 13_884],
+    ['a large transfer', 21_100, 51_200, 13_884],
+    ['fixed costs, with no purchase', 66_100, 6200, 0],
+  ])('gives the reason when the income does not cover the plan: %s', async (_, fixed, saving, spent) => {
+    const r = await show(b => {
+      b.monthlyIncomes = { ...b.monthlyIncomes, [NOW]: 55_000 };
+      b.fixedExpenses = [{ id: 'f', name: 'Lån', amount: fixed, type: 'fixed' }];
+      b.savings = [{ id: 's1', name: 'Buffer', amount: saving, mode: 'amount', destinationKind: 'bufferAccount' }];
+      b.savingsAllocations = [];
+      b.dailyTransactions = spent ? [buy('t', '2026-06-05', spent)] : [];
+    });
+    expect(r).toMatchObject({ plan: 0, left: 0 - spent, over: spent > 0, shortfall: 17_300, sub: 'Faste utgifter og sparing er 17 300 kr mer enn inntekten' });
+  });
+
+  it('does not count days for own transfers, outlays for the employer or an old purchase', async () => {
+    const r = await show(b => {
+      b.dailyTransactions = [
+        buy('old', '2026-04-03', 300),
+        buy('own', '2026-06-03', 4000, { description: 'Overføring egen konto' }),
+        buy('out', '2026-06-04', 700, { segment: 'outlay' }),
+      ];
+    });
+    expect(r).toMatchObject({ kind: 'plan', label: t.canSpend, daysLeft: 30 });
+  });
+
+  it('moves to the next day, and past new year, in a window left open', async () => {
+    const at = async (date: Date) => {
+      vi.setSystemTime(date);
+      await act(async () => { window.dispatchEvent(new Event('focus')); await new Promise(r => setTimeout(r, 0)); });
+    };
+    await show();
+    await at(new Date(2026, 11, 17, 23, 59));
+    const blob = fullFixture();
+    blob.dailyTransactions = [buy('t', '2026-12-05', 500)];
+    act(() => ctx!.importAll(blob));
+    act(() => ctx!.setCurrentMonth(new Date('2026-12-01T00:00:00')));
+    expect(left).toMatchObject({ kind: 'now', daysLeft: 15 });
+    await at(new Date(2026, 11, 18, 0, 1));
+    expect(left).toMatchObject({ kind: 'now', daysLeft: 14 });
+    await at(new Date(2026, 11, 31, 23, 59));
+    expect(left).toMatchObject({ kind: 'now', daysLeft: 1 });
+    await at(new Date(2027, 0, 1, 0, 1));
+    expect(left).toMatchObject({ kind: 'past', daysLeft: 0 });
+    act(() => ctx!.setCurrentMonth(new Date('2027-01-01T00:00:00')));
+    expect(left).toMatchObject({ kind: 'now', daysLeft: 31 });
   });
 });
