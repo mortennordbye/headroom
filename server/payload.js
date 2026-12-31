@@ -97,6 +97,14 @@ const isRateHistory = (v) => Array.isArray(v) && v.length <= 600 && v.every((r) 
 const isPriorLoanInterest = (v) => isPlainObject(v) && Number.isInteger(v.year)
   && typeof v.amount === 'number' && Number.isFinite(v.amount) && v.amount >= 0;
 
+// How the owner uses a second home, for its tax. Every field is optional.
+const SECOND_HOME_ENUMS = { homeUse: ['let', 'own', 'holiday'], letTerm: ['long', 'short'], letScope: ['part', 'whole'] };
+const SECOND_HOME_MAX = { ownSharePct: 100, letMonths: 12, livedMonths: 24, holidayYears: 8 };
+const isSecondHomeUse = (s) => !isPlainObject(s) || (
+  Object.entries(SECOND_HOME_ENUMS).every(([k, values]) => s[k] === undefined || values.includes(s[k]))
+  && Object.entries(SECOND_HOME_MAX).every(([k, max]) => s[k] === undefined || (isAmount(s[k]) && s[k] <= max))
+  && (s.wealthTaxFromBalances === undefined || typeof s.wealthTaxFromBalances === 'boolean'));
+
 function isValidFinancePayload(body) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   // Expect the core domain keys the client always persists.
@@ -157,6 +165,7 @@ function isValidFinancePayload(body) {
     // Optional per job: the client's hourly rate and the commission percent.
     (!Array.isArray(body.jobs) || body.jobs.every((j) => !isPlainObject(j)
       || ['billingRate', 'commissionPct'].every((k) => j[k] === undefined || typeof j[k] === 'number'))) &&
+    (!Array.isArray(body.secondHomeScenarios) || body.secondHomeScenarios.every(isSecondHomeUse)) &&
     (body.reminders === undefined || isReminders(body.reminders)) &&
     (body.companies === undefined || isCompanies(body.companies)) &&
     // Optional; older blobs don't carry it. Field path → month the user set it.

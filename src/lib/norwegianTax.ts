@@ -132,6 +132,30 @@ export function ipsMaxDeduction(year: number = taxYearNow()): number {
   return IPS_MAX_DEDUCTION[knownYear(IPS_MAX_DEDUCTION, year)];
 }
 
+/**
+ * The amounts in skatteloven § 7-2 for a home the owner uses, per income year.
+ * Checked for 2026 (Skatte-ABC 2025/2026 B-17-4.3, B-17-4.5 and B-17-5.4) and 2027
+ * (Lovvedtak 20 (2026-2027) of 14 December 2026 does not change § 7-2).
+ */
+export interface LettingTaxParams {
+  /** First paragraph letter b: rent for all or most of the home, tax-free up to this. */
+  ownHomeLimit: number;
+  /** Second paragraph: rent from short lets and from a holiday home, tax-free up to this. */
+  flatRateFree: number;
+  /** Second paragraph: the taxable part of the rent above `flatRateFree`. */
+  flatRateShare: number;
+}
+
+export const LETTING_TAX_PARAMS: Record<number, LettingTaxParams> = {
+  // 15 000 kr from income year 2025 (lov 20 December 2024 no. 86).
+  2025: { ownHomeLimit: 20_000, flatRateFree: 15_000, flatRateShare: 0.85 },
+};
+
+/** The § 7-2 amounts for an income year: the newest known year at or before it. */
+export function lettingTaxParams(year: number = taxYearNow()): LettingTaxParams {
+  return LETTING_TAX_PARAMS[knownYear(LETTING_TAX_PARAMS, year)];
+}
+
 // Mortgage-interest tax deduction (rentefradrag) rate. This is not a per-loan
 // choice — interest lowers alminnelig inntekt, taxed back at the flat 22% rate —
 // so it is the single source of truth for the Bolig page's "skattefradrag" line
@@ -441,6 +465,8 @@ export interface WealthTaxParams {
   primaryHomeRate: number;
   primaryHomeHighThreshold: number;
   primaryHomeHighRate: number;
+  /** Holiday home: the most it can be valued at (skatteloven § 4-10 sixth paragraph). */
+  holidayHomeMaxRate: number;
   /** Listed shares & equity funds valuation rate (aksjerabatt). */
   sharesRate: number;
 }
@@ -455,6 +481,7 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeRate: 0.25,
     primaryHomeHighThreshold: 10_000_000,
     primaryHomeHighRate: 0.70,
+    holidayHomeMaxRate: 0.30,
     sharesRate: 0.80,
   },
   // Skatteetaten 2026: skatteetaten.no/satser/formuesskatt and
@@ -468,6 +495,7 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeRate: 0.25,
     primaryHomeHighThreshold: 14_000_000,
     primaryHomeHighRate: 0.70,
+    holidayHomeMaxRate: 0.30,
     sharesRate: 0.80,
   },
   // Stortingets skattevedtak 2027 §§ 2-1 and 2-3 (see TAX_PARAMS[2027]), skatteloven §§ 4-10 and 4-12:
@@ -482,6 +510,7 @@ export const WEALTH_TAX_PARAMS: Record<number, WealthTaxParams> = {
     primaryHomeRate: 0.25,
     primaryHomeHighThreshold: 14_000_000,
     primaryHomeHighRate: 0.70,
+    holidayHomeMaxRate: 0.30,
     sharesRate: 0.80,
   },
 };
@@ -555,7 +584,8 @@ export interface WealthTaxBreakdown {
   couple?: CoupleWealthTax;
 }
 
-function valuePrimaryHome(marketValue: number, P: WealthTaxParams): number {
+/** The wealth-tax value of a primary home (skatteloven § 4-10 second paragraph). */
+export function valuePrimaryHome(marketValue: number, P: WealthTaxParams = wealthTaxParams()): number {
   const v = Math.max(0, marketValue);
   if (v <= P.primaryHomeHighThreshold) return v * P.primaryHomeRate;
   return P.primaryHomeHighThreshold * P.primaryHomeRate + (v - P.primaryHomeHighThreshold) * P.primaryHomeHighRate;

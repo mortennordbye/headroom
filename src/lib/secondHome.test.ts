@@ -6,7 +6,12 @@ import {
   calcRealBorrowingCapacity,
   DEFAULT_RENTAL_BANK_FACTOR,
   type RealBorrowingCapacityInput,
-  calcRentalIncomeTax,
+  taxOnNet,
+  calcRentTax,
+  calcSaleExemption,
+  calcScenarioTax,
+  calcWealthTaxChange,
+  wealthValueOf,
   calcRentalCashflow,
   calcWealthTaxImpact,
   calcPropertyCapitalGains,
@@ -19,7 +24,7 @@ import {
   portfolioExistingDebt,
   type SecondHomeScenario,
 } from './secondHome';
-import { wealthTaxParams } from './norwegianTax';
+import { LETTING_TAX_PARAMS, calcNorwegianTax, lettingTaxParams, wealthTaxParams, type WealthTaxComponents } from './norwegianTax';
 import type { Debt } from '../context/FinanceContext';
 
 const scenario = (over: Partial<SecondHomeScenario> = {}): SecondHomeScenario => ({
@@ -52,20 +57,261 @@ describe('stressRate', () => {
   });
 });
 
-describe('calcRentalIncomeTax', () => {
-  it('taxes net capital income at 22% after costs and interest', () => {
-    // net = 200_000 − 40_000 − 60_000 = 100_000 → 22% = 22_000
-    expect(calcRentalIncomeTax(200_000, 40_000, 60_000, 22)).toBe(22_000);
-  });
-
-  it('defaults the rate to the tax-year capital-income rate (22)', () => {
+describe('taxOnNet', () => {
+  it('taxes a net amount at the tax-year capital-income rate (22 %)', () => {
     expect(capitalIncomeRatePct()).toBe(22);
-    expect(calcRentalIncomeTax(100_000, 0, 0)).toBe(22_000);
+    expect(taxOnNet(100_000)).toBe(22_000);
+    expect(taxOnNet(0)).toBe(0);
   });
 
-  it('returns 0 tax when the net is a loss', () => {
-    expect(calcRentalIncomeTax(50_000, 40_000, 60_000)).toBe(0);
+  it('gives a loss its value as a deduction from other income (§§ 6-1 and 6-40)', () => {
+    expect(taxOnNet(-50_000)).toBeCloseTo(-11_000);
+    // 700 000 kr in salary has far more than 50 000 kr of taxable income to deduct from.
+    expect(taxOnNet(-50_000, 22, 700_000)).toBeCloseTo(-11_000);
+    // The value is what calcNorwegianTax takes off for the same deduction.
+    expect(calcNorwegianTax(700_000, 0, undefined, 50_000).totalTax - calcNorwegianTax(700_000).totalTax).toBeCloseTo(-11_000);
   });
+
+  it('stops at the tax there is to save, and saves nothing without other income', () => {
+    expect(taxOnNet(-5_000_000, 22, 700_000)).toBeCloseTo(-calcNorwegianTax(700_000).inntektsskatt);
+    expect(Object.is(taxOnNet(-50_000, 22, 0), 0)).toBe(true);
+  });
+});
+
+// Skatteloven § 7-2. No interest and 10 000 kr in costs, so each figure is easy to follow.
+describe('calcRentTax', () => {
+  const s = (over: Partial<SecondHomeScenario>) => scenario({ deductibleCostsAnnual: 10_000, ...over });
+
+  it('has the amounts of § 7-2 for 2025 and later', () => {
+    expect(LETTING_TAX_PARAMS[2025]).toEqual({ ownHomeLimit: 20_000, flatRateFree: 15_000, flatRateShare: 0.85 });
+    expect(lettingTaxParams(2027)).toBe(LETTING_TAX_PARAMS[2025]);
+  });
+
+  it('taxes a home that is only let after costs, whatever the length of the tenancies', () => {
+    expect(calcRentTax(s({}), 180_000)).toEqual({ rule: 'net', taxableRent: 170_000 });
+    // Not the owner's home, so the short-let rule does not apply (Skatte-ABC B-17-4.2.1).
+    expect(calcRentTax(s({ homeUse: 'let', letTerm: 'short' }), 180_000)).toEqual({ rule: 'net', taxableRent: 170_000 });
+    expect(calcRentTax(s({}), 0)).toEqual({ rule: 'net', taxableRent: -10_000 });
+  });
+
+  it('is tax-free when the owner uses at least half by rental value, whatever the rent', () => {
+    for (const rent of [0, 180_000, 50_000_000]) {
+      expect(calcRentTax(s({ homeUse: 'own', ownSharePct: 50 }), rent)).toEqual({ rule: 'ownHalf', taxableRent: 0 });
+    }
+    expect(calcRentTax(s({ homeUse: 'own' }), 180_000).rule).toBe('ownHalf');
+    expect(calcRentTax(s({ homeUse: 'own', ownSharePct: 49.9 }), 180_000).rule).toBe('ownOverLimit');
+  });
+
+  it('taxes all the rent, not the part above, when most of the home is let for more than 20 000 kr', () => {
+    const most = s({ homeUse: 'own', ownSharePct: 30 });
+    expect(calcRentTax(most, 20_000)).toEqual({ rule: 'ownUnderLimit', taxableRent: 0 });
+    expect(calcRentTax(most, 20_001)).toEqual({ rule: 'ownOverLimit', taxableRent: 10_001 });
+    const away = s({ homeUse: 'own', letScope: 'whole', letMonths: 2 });
+    expect(calcRentTax(away, 20_000).rule).toBe('ownUnderLimit');
+    expect(calcRentTax(away, 40_000)).toEqual({ rule: 'ownOverLimit', taxableRent: 30_000 });
+  });
+
+  it('taxes 85 % of short-let rent above 15 000 kr in the owner\'s home, with no costs deducted', () => {
+    const short = s({ homeUse: 'own', letTerm: 'short', letMonths: 3 });
+    expect(calcRentTax(short, 0)).toEqual({ rule: 'flatFree', taxableRent: 0 });
+    expect(calcRentTax(short, 15_000)).toEqual({ rule: 'flatFree', taxableRent: 0 });
+    expect(calcRentTax(short, 15_100)).toEqual({ rule: 'flatTaxed', taxableRent: 85 });
+    // (115 000 - 15 000) x 85 %
+    expect(calcRentTax(short, 115_000).taxableRent).toBeCloseTo(85_000);
+    expect(calcRentTax(short, 10_015_000).taxableRent).toBeCloseTo(8_500_000);
+  });
+
+  it('uses the same rule for the owner\'s holiday home, and the main rule when it is let all year', () => {
+    expect(calcRentTax(s({ homeUse: 'holiday', letMonths: 4 }), 55_000)).toEqual({ rule: 'flatTaxed', taxableRent: 34_000 });
+    expect(calcRentTax(s({ homeUse: 'holiday', letMonths: 12 }), 55_000)).toEqual({ rule: 'netAllYear', taxableRent: 45_000 });
+    expect(calcRentTax(s({ homeUse: 'own', letScope: 'whole', letMonths: 12 }), 55_000).rule).toBe('netAllYear');
+    // A part can be let all year: the owner still lives in the rest.
+    expect(calcRentTax(s({ homeUse: 'own', letMonths: 12 }), 55_000).rule).toBe('ownHalf');
+  });
+});
+
+// Skatteloven §§ 9-3 and 9-4.
+describe('calcSaleExemption', () => {
+  const rule = (over: Partial<SecondHomeScenario>) => calcSaleExemption(scenario(over));
+
+  it('taxes a home that was only let', () => {
+    expect(rule({})).toEqual({ rule: 'taxable', exemptShare: 0 });
+  });
+
+  it('needs one year lived there of the last two', () => {
+    expect(rule({ livedMonths: 11 }).exemptShare).toBe(0);
+    expect(rule({ livedMonths: 12 })).toEqual({ rule: 'lived', exemptShare: 1 });
+    expect(rule({ homeUse: 'own' })).toEqual({ rule: 'lived', exemptShare: 1 });
+  });
+
+  it('needs more than one year of ownership', () => {
+    expect(rule({ homeUse: 'own', holdYears: 1 }).exemptShare).toBe(0);
+    expect(rule({ homeUse: 'own', holdYears: 1.5 }).exemptShare).toBe(1);
+    expect(rule({ homeUse: 'own', holdYears: 0 }).exemptShare).toBe(0);
+  });
+
+  it('frees only the owner\'s part when they used less than half', () => {
+    expect(rule({ homeUse: 'own', ownSharePct: 50 })).toEqual({ rule: 'lived', exemptShare: 1 });
+    expect(rule({ homeUse: 'own', ownSharePct: 40 })).toEqual({ rule: 'livedShare', exemptShare: 0.4 });
+    expect(rule({ homeUse: 'own', letScope: 'whole', letMonths: 2, ownSharePct: 0 }).exemptShare).toBe(1);
+  });
+
+  it('needs more than five years of ownership and five of the last eight in use for a holiday home', () => {
+    const h = { homeUse: 'holiday' as const, letMonths: 3 };
+    expect(rule({ ...h, holdYears: 5 })).toEqual({ rule: 'holidayTaxable', exemptShare: 0 });
+    expect(rule({ ...h, holdYears: 6 })).toEqual({ rule: 'holidayUsed', exemptShare: 1 });
+    expect(rule({ ...h, holdYears: 10, holidayYears: 4 }).exemptShare).toBe(0);
+    expect(rule({ ...h, holdYears: 10, holidayYears: 5 }).exemptShare).toBe(1);
+    expect(rule({ ...h, letMonths: 12, holdYears: 10 }).exemptShare).toBe(0);
+  });
+});
+
+describe('calcScenarioTax', () => {
+  it('keeps the interest deduction when the rent is tax-free', () => {
+    const s = scenario({ homeUse: 'own', equityShare: 0.5 });
+    const { rent } = calcScenarioTax(s);
+    expect(rent.taxableRent).toBe(0);
+    expect(rent.interest).toBeGreaterThan(50_000);
+    expect(rent.tax).toBeCloseTo(-rent.interest * 0.22);
+  });
+
+  it('counts the rent only for the months it is let', () => {
+    const cf = calcRentalCashflow(scenario({ homeUse: 'own', letScope: 'whole', letMonths: 2, monthlyRent: 10_000, vacancyPct: 0 }), 0);
+    expect(cf.grossAnnualRent).toBe(20_000);
+    expect(cf.rentTax.rule).toBe('ownUnderLimit');
+    // letMonths belongs to a home the owner uses; a let home has vacancyPct.
+    expect(calcRentalCashflow(scenario({ letMonths: 2, monthlyRent: 10_000 }), 0).grossAnnualRent).toBe(120_000);
+  });
+
+  it('taxes a sale by the years owned and lived there', () => {
+    // Price and costs 4 100 585, sold for 5 000 000 less 3 %: gain 749 415, tax 164 871.
+    const base = { annualAppreciationPct: 25, holdYears: 1 };
+    const taxed = calcScenarioTax(scenario({ ...base, homeUse: 'own' })).sale;
+    expect(taxed.gain).toBeCloseTo(749_415);
+    expect(taxed.tax).toBeCloseTo(164_871.3);
+    const free = calcScenarioTax(scenario({ ...base, homeUse: 'own', holdYears: 2 })).sale;
+    expect(free.gain).toBeGreaterThan(749_415);
+    expect(free.tax).toBe(0);
+    const part = calcScenarioTax(scenario({ ...base, homeUse: 'own', holdYears: 2, ownSharePct: 40 })).sale;
+    expect(part.tax).toBeCloseTo(part.gain * 0.6 * 0.22);
+  });
+
+  it('deducts a loss only when a gain would be taxable (§ 9-4)', () => {
+    // Sold at cost price: the loss is the costs, 100 585 + 120 000 = 220 585.
+    const taxed = calcScenarioTax(scenario({ annualAppreciationPct: 0 })).sale;
+    expect(taxed.gain).toBeCloseTo(-220_585);
+    expect(taxed.tax).toBeCloseTo(-48_528.7);
+    const free = calcScenarioTax(scenario({ annualAppreciationPct: 0, homeUse: 'own' })).sale;
+    expect(free.gain).toBeCloseTo(-220_585);
+    expect(free.tax).toBe(0);
+  });
+});
+
+// Skatteloven §§ 2-10, 4-10. Bought for 4 000 000 + 100 585 with a loan of 3 000 000:
+// 1 100 585 of the user's own money leaves the bank.
+describe('calcWealthTaxChange', () => {
+  const today = (over: Partial<WealthTaxComponents> = {}): WealthTaxComponents =>
+    ({ primaryHomeValue: 0, shares: 0, otherAssets: 5_000_000, debt: 0, ...over });
+
+  it('is the lost purchase costs when the money moves from the bank to a secondary home', () => {
+    // Net wealth falls by 100 585, all of it taxed at 1 %.
+    expect(calcWealthTaxChange(scenario(), today())).toBeCloseTo(-1_005.85);
+  });
+
+  it('is 0 for a household below the bunnfradrag, where the marginal rate says 10 000', () => {
+    const s = scenario();
+    expect(calcWealthTaxChange(s, today({ otherAssets: 1_200_000 }))).toBe(0);
+    expect(calcScenarioTax({ ...s, wealthTaxFromBalances: false }, undefined, today({ otherAssets: 1_200_000 })).wealth)
+      .toEqual({ tax: 10_000, fromBalances: false });
+    expect(calcScenarioTax(s, undefined, today({ otherAssets: 1_200_000 })).wealth).toEqual({ tax: 0, fromBalances: true });
+    expect(calcScenarioTax(s).wealth.fromBalances).toBe(false);
+  });
+
+  it('counts shares at full value once they are sold for the purchase', () => {
+    // Wealth before: 0.8 x 5 000 000 = 4 000 000. After: 0.8 x 3 899 415 + 4 000 000, less the
+    // debt of 3 000 000 reduced by 20 % x 3 899 415 / 7 899 415: 4 415 703.
+    const debt = 3_000_000 * (1 - 0.2 * 3_899_415 / 7_899_415);
+    expect(calcWealthTaxChange(scenario(), today({ otherAssets: 0, shares: 5_000_000 })))
+      .toBeCloseTo((0.8 * 3_899_415 + 4_000_000 - debt - 4_000_000) * 0.01);
+  });
+
+  it('counts money the household does not have as debt', () => {
+    // The home is worth 3 000 000 for wealth tax; the purchase only loses the costs.
+    const poor = today({ otherAssets: 0, primaryHomeValue: 12_000_000 });
+    expect(calcWealthTaxChange(scenario(), poor)).toBeCloseTo(-1_005.85);
+  });
+
+  it('makes the new home the primary one and today\'s home a secondary one when the owner moves in', () => {
+    const t = today({ primaryHomeValue: 6_000_000 });
+    // Before: 1 500 000 + 5 000 000. After: 1 000 000 + 6 000 000 + 3 899 415 - 3 000 000.
+    expect(calcWealthTaxChange(scenario({ homeUse: 'own' }), t)).toBeCloseTo((7_899_415 - 6_500_000) * 0.01);
+  });
+
+  it('is the joint tax for spouses, and holds an unknown spouse at today\'s figure', () => {
+    const t = today({ otherAssets: 1_500_000 });
+    // One person: below the bunnfradrag before and after.
+    expect(calcWealthTaxChange(scenario(), t)).toBe(0);
+    // With a spouse who has 3 000 000, the couple is above the doubled bunnfradrag.
+    expect(calcWealthTaxChange(scenario(), { ...t, spouse: { netWealth: 3_000_000 } })).toBeCloseTo(-1_005.85);
+    // Unknown = the same as the user's 5 000 000 before; it must not follow the purchase.
+    expect(calcWealthTaxChange(scenario(), today({ spouse: { netWealth: null } }))).toBeCloseTo(-1_005.85);
+  });
+
+  it('values each use as § 4-10 does', () => {
+    expect(wealthValueOf(scenario(), 4_000_000)).toBe(4_000_000);
+    expect(wealthValueOf(scenario({ homeUse: 'own' }), 4_000_000)).toBe(1_000_000);
+    expect(wealthValueOf(scenario({ homeUse: 'holiday', letMonths: 2 }), 4_000_000)).toBe(1_200_000);
+    expect(wealthValueOf(scenario({ homeUse: 'holiday' }), 4_000_000)).toBe(4_000_000);
+  });
+
+  it('puts money a refinancing pays out in the bank', () => {
+    // Bought for 2 000 000 + 50 585, renovated for 100 000, refinanced at 75 % of 4 000 000.
+    const s = scenario({ strategy: 'brrr', purchasePrice: 2_000_000, renovationCost: 100_000, afterRepairValue: 4_000_000 });
+    // The value rises by 4 000 000 - 2 150 585.
+    expect(calcWealthTaxChange(s, today())).toBeCloseTo((4_000_000 - 2_150_585) * 0.01);
+  });
+});
+
+// What the model gave before own use, losses and the household's wealth tax were in it.
+// A scenario stored then has none of the new fields.
+describe('a scenario stored before the own-use fields', () => {
+  const legacyRentTax = (rent: number, costs: number, interest: number) => Math.max(0, rent - costs - interest) * 0.22;
+  let seed = 20261231;
+  const rnd = (min: number, max: number) => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return Math.round(min + (seed / 2_147_483_648) * (max - min));
+  };
+
+  it('keeps every figure, except that a loss now saves tax', () => {
+    let profits = 0, losses = 0, saleLosses = 0;
+    for (let i = 0; i < 2_000; i++) {
+      const { wealthTaxFromBalances: _new, ...defaults } = DEFAULT_SECOND_HOME_SCENARIO;
+      const s: SecondHomeScenario = {
+        ...defaults, id: 'x', name: 'x', strategy: rnd(0, 1) ? 'rent' : 'brrr',
+        purchasePrice: rnd(500_000, 9_000_000), equityShare: rnd(0, 100) / 100, mortgageRatePct: rnd(1, 9), termYears: rnd(5, 30),
+        monthlyRent: rnd(0, 45_000), vacancyPct: rnd(0, 30), monthlyOperatingCosts: rnd(0, 6_000), deductibleCostsAnnual: rnd(0, 70_000),
+        renovationCost: rnd(0, 600_000), afterRepairValue: rnd(500_000, 11_000_000), holdYears: rnd(0, 20),
+        annualAppreciationPct: rnd(-3, 7), documentedImprovements: rnd(0, 300_000), marginalWealthTaxPct: rnd(0, 11) / 10,
+      };
+      const loan = scenarioLoan(s);
+      const cf = calcRentalCashflow(s, loan);
+      const was = legacyRentTax(s.monthlyRent * 12 * (1 - s.vacancyPct / 100), s.deductibleCostsAnnual, cf.annualInterest);
+      if (cf.taxableNet >= 0) { profits++; expect(cf.rentalIncomeTax).toBeCloseTo(was, 6); }
+      else { losses++; expect(was).toBe(0); expect(cf.rentalIncomeTax).toBeCloseTo(cf.taxableNet * 0.22, 6); }
+      expect(cf.afterTaxAnnualCashflow).toBeCloseTo(cf.preTaxAnnualCashflow - cf.rentalIncomeTax, 6);
+
+      const market = s.strategy === 'brrr' ? s.afterRepairValue : s.purchasePrice;
+      const costs = calcPurchaseCosts(s.purchasePrice, 2.5, 585, 0).total;
+      const improvements = s.documentedImprovements + (s.strategy === 'brrr' ? s.renovationCost : 0);
+      const sold = projectValue(market, s.annualAppreciationPct, s.holdYears);
+      const gain = sold - s.purchasePrice - costs - improvements - sold * 0.03;
+      const tax = calcScenarioTax(s, undefined, { primaryHomeValue: 5_000_000, shares: 0, otherAssets: 9_000_000, debt: 0 });
+      if (gain < 0) saleLosses++;
+      expect(tax.sale.tax).toBeCloseTo(gain * 0.22, 4);
+      expect(tax.wealth).toEqual({ tax: Math.max(0, market - loan) * (s.marginalWealthTaxPct / 100), fromBalances: false });
+    }
+    expect(Math.min(profits, losses, saleLosses)).toBeGreaterThan(100);
+  }, 30_000);
 });
 
 describe('calcRentalCashflow', () => {
@@ -140,10 +386,12 @@ describe('calcPropertyCapitalGains', () => {
     expect(g.netProceeds).toBeCloseTo(5_500_000 - 165_000 - 227_700);
   });
 
-  it('yields 0 tax on a loss', () => {
+  it('gives a deductible loss its tax value, and an exempt one nothing (§ 9-4)', () => {
+    // 3 000 000 - 4 000 000 - 100 000 - 90 000 = -1 190 000
     const g = calcPropertyCapitalGains(3_000_000, 4_000_000, 100_000, 0, 3);
-    expect(g.gain).toBeLessThan(0);
-    expect(g.tax).toBe(0);
+    expect(g.gain).toBe(-1_190_000);
+    expect(g.tax).toBeCloseTo(-261_800);
+    expect(calcPropertyCapitalGains(3_000_000, 4_000_000, 100_000, 0, 3, 22, 1).tax).toBe(0);
   });
 });
 

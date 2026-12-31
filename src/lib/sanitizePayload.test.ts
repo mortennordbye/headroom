@@ -351,6 +351,18 @@ describe('sanitizePayload: mortgage term stamps', () => {
   });
 });
 
+describe('sanitizePayload: the own-use fields of a second home', () => {
+  const run = (s: object): object => sanitizePayload({ secondHomeScenarios: [{ id: 'sh1', ...s }] }, {}).secondHomeScenarios[0];
+  it('keeps valid values and coerces numeric strings', () => {
+    expect(run({ homeUse: 'own', letTerm: 'short', letScope: 'whole', letMonths: '2,5', ownSharePct: 0, wealthTaxFromBalances: false }))
+      .toEqual({ id: 'sh1', homeUse: 'own', letTerm: 'short', letScope: 'whole', letMonths: 2.5, ownSharePct: 0, wealthTaxFromBalances: false });
+  });
+  it('drops what the server would refuse, so the default applies and not a 0', () => {
+    expect(run({ homeUse: 'x', letTerm: null, letScope: 1, ownSharePct: 'abc', letMonths: 13, livedMonths: -1, holidayYears: 9, wealthTaxFromBalances: 'yes' }))
+      .toEqual({ id: 'sh1' });
+  });
+});
+
 describe('sanitizePayload: next-home ownership share', () => {
   // DEFAULT_TRANSITION carries nextHomeOwnershipPct, so it is a numeric field of the schema.
   const schemas = { transition: { currentHouseValue: 0, nextHomeOwnershipPct: 100 } };

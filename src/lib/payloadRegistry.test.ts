@@ -134,7 +134,8 @@ const canonicalSecondHome: SecondHomeScenario[] = [{
   monthlyRent: 15000, vacancyPct: 5, monthlyOperatingCosts: 3000, deductibleCostsAnnual: 36000,
   renovationCost: 0, afterRepairValue: 4000000, refinanceLtvPct: 75,
   holdYears: 10, annualAppreciationPct: 3, saleAgentFeePct: 3, documentedImprovements: 0,
-  marginalWealthTaxPct: 0.85,
+  marginalWealthTaxPct: 0.85, wealthTaxFromBalances: true,
+  homeUse: 'own', letTerm: 'long', letScope: 'part', ownSharePct: 60, letMonths: 11, livedMonths: 24, holidayYears: 5,
 }];
 
 function fullPayload(): ExportPayload {
