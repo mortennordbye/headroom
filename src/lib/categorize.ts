@@ -35,13 +35,15 @@ export interface CategoryRule {
 // first category with a hit wins (RULES order below is the priority).
 const RULES: [CategoryKey, string[]][] = [
   ['groceries', [
-    'rema', 'kiwi', 'coop', 'meny', 'extra', 'bunnpris', 'joker', 'spar',
-    'oda', 'menu', 'europris', 'holdbart', 'obs', 'matkroken', 'dagligvare',
+    'rema', 'kiwi', 'coop', 'meny', 'extra', 'bunnpris', 'joker',
+    // Whole word: bare 'spar' also hits "Sparing" and "Sparebank".
+    ' spar ', ' spar-', 'spar.no', 'eurospar', 'interspar',
+    'oda', 'menu', 'europris', 'holdbart', 'obs', 'matkroken', 'dagligvar',
     // Border-trade (Sverige/Nordby) and immigrant/specialty food shops — grocery
     // runs, just not under a chain name the table already knows.
     'maximat', 'gottebiten', 'scanasia', 'international food', 'storo internati',
     // Generic / international grocery words.
-    'supermercato', 'supermarket', 'mercato', 'grocery', 'aldi', 'lidl', 'carrefour',
+    'supermercato', 'supermarket', 'mercato', 'grocery', 'aldi', 'lidl', 'carrefour', ' rimi ',
     // Spanish/Italian supermarkets + wholesale (Tenerife/Spain/Roma trips):
     // 'mercado' also covers supermercado/mercadona; cash-and-carry are grocery
     // wholesalers — matched on 'cash and car' because card feeds truncate the
@@ -51,9 +53,9 @@ const RULES: [CategoryKey, string[]][] = [
   ]],
   ['transport', [
     'ruter', 'vy ', 'vygruppen', 'nsb', 'flytoget', 'flixbus', 'circle k',
-    'circlek', 'shell', ' esso', 'uno-x', 'unox', 'yx ', 'best ', 'st1',
+    'circlek', 'shell', ' esso', 'uno-x', 'unox', ' yx', 'best ', 'st1',
     'uber', 'bolt', 'bompeng', 'autopass', 'fjellinjen', 'ferje',
-    'parkering', 'easypark', 'apcoa', 'taxi', 'drivstoff',
+    ' entur ', 'parkering', 'easypark', 'apcoa', 'taxi', 'drivstoff',
     // Rail infrastructure charges (station gates, Bane NOR) and the Nordic
     // e-scooter operators.
     'bane nor', 'banenor', ' ryde', 'voi technology',
@@ -68,17 +70,17 @@ const RULES: [CategoryKey, string[]][] = [
   ]],
   ['health', [
     'apotek', 'vitus', 'boots', 'ditt apotek', 'lege', 'legevakt', 'tannlege',
-    'fysio', 'sykehus', 'helse', 'optiker',
+    'fysio', 'sykehus', 'helse', 'optiker', 'farmasiet',
     // Spanish/Italian pharmacy.
     'farmacia',
   ]],
   // Ahead of 'shopping' so a barbershop isn't caught by its broad 'shop' keyword.
   ['personalcare', [
     'frisør', 'frisor', 'barber', 'hudpleie', 'hårpleie', 'harpleie',
-    'negle', 'peluqueria',
+    'negle', 'peluqueria', 'rituals',
   ]],
   ['subscriptions', [
-    'spotify', 'netflix', 'hbo', 'viaplay', 'disney', 'youtube',
+    'spotify', 'netflix', 'hbo', 'viaplay', 'disney', 'youtube', ' vg+ ',
     'apple.com/bill', 'icloud', 'storytel', 'audible', 'tv 2 play', 'nrk',
     'adobe', 'dropbox', 'patreon',
     // SaaS / productivity that bill monthly.
@@ -87,9 +89,12 @@ const RULES: [CategoryKey, string[]][] = [
     // Domains + hosting bill on the same recurring footing as any other SaaS.
     'domeneshop', 'domene', 'webhotell', 'hosting',
   ]],
+  // Ahead of 'utilities': a venue named after a telecom sponsor is an event, not
+  // a phone bill.
+  ['entertainment', ['telenor arena']],
   ['utilities', [
     'tibber', 'fjordkraft', 'hafslund', 'fortum', 'elvia', 'lyse', 'agva',
-    'telenor', 'telia', 'ice ', 'onecall', 'talkmore', 'chess', 'altibox',
+    'telenor', 'telia', ' ice ', 'onecall', 'talkmore', 'chess', 'altibox',
     'get ', 'strøm', 'nettleie', 'chilimobil',
   ]],
   ['insurance', [
@@ -100,7 +105,7 @@ const RULES: [CategoryKey, string[]][] = [
     'restaurant', 'cafe', 'kafe', 'kaffe', 'coffee', 'espresso', 'bar ', 'pub',
     'mcdonald', 'burger', 'sushi', 'pizza', 'peppes', 'dolly', 'egon',
     'foodora', 'wolt', 'just eat', 'deliveroo', 'kantine', 'bakeri', 'bakst',
-    'gorm', 'starbucks', 'kebab',
+    'gorm', 'starbucks', 'kebab', ' kfc ', 'los tacos',
     // Norwegian eating-out words the chain list misses: inns, roadside kiosks
     // and food halls. Kiosk chains sell coffee/hot food, so they read as dining
     // rather than a grocery run.
@@ -116,14 +121,14 @@ const RULES: [CategoryKey, string[]][] = [
     // Generic international food words — a Norwegian abroad still eats out.
     'caffe', 'caffè', 'gelateria', 'gelato', 'ristorante', 'trattoria',
     'osteria', 'pizzeria', 'bistro', 'brasserie', 'taverna', 'tapas',
-    'restaura', 'cuisine', 'namaste', 'tandoori', 'ramen', 'chicken', 'wok ',
+    'restaura', 'restoran', 'cuisine', 'namaste', 'tandoori', 'ramen', 'chicken', 'wok ',
     'noodle', 'taipan', 'genghis khan', 'gandhi',
     // Named Oslo eating/drinking spots whose merchant string carries no other
     // signal. Safe to prune — they only ever help someone who eats there.
     'chan miyagi', 'jin yuan', 'trang foedsel', 'fotballfesten', ' brygg ',
   ]],
   ['entertainment', [
-    'kino', 'cinema', 'nordisk film', 'sats', 'elixia', 'fresh fitness',
+    'kino', 'cinema', 'odeon', 'karaoke', 'nordisk film', 'sats', 'elixia', 'fresh fitness',
     'evo ', 'treningssenter', 'ticketmaster', 'billettservice', 'steam',
     'playstation', 'nintendo', 'xbox', 'vinmonopol', 'polet',
     // Live sport + sightseeing admissions.
@@ -137,14 +142,15 @@ const RULES: [CategoryKey, string[]][] = [
     'vandrerhjem', 'palm beach', 'attractiontickets', 'getyourguide',
   ]],
   ['shopping', [
-    'xxl', 'elkjøp', 'elkjop', 'power', 'komplett', 'clas ohl', 'jernia',
-    'h&m', 'zara', 'cubus', 'dressmann', 'zalando', 'ikea', 'jysk', 'kid ',
+    'xxl', 'elkjøp', 'elkjop', 'power', 'komplett', 'clas ohl', 'clasohl', 'jernia',
+    'kjell.com', 'kjellco', 'kjell & co', 'thansen', 'glitter', 'festmagasinet',
+    'h&m', ' hm no', 'zara', 'cubus', 'dressmann', 'zalando', 'ikea', 'jysk', 'kid ',
     'nille', 'normal', 'vita', 'kicks', 'flügger', 'flugger', 'byggmax',
     'maxbo', 'biltema', 'plantasjen', 'jula', 'anton sport', 'outnorth',
     'duty free', 'tax free', 'duty-free', 'netthandel', 'aliexpress',
     // Bookshops, shopping centres, bikes.
     ' ark ', 'bokhandel', 'norli', 'tanum', 'akademika', 'kjøpesenter',
-    'kjopesenter', 'sykkel',
+    'kjopesenter', 'sykkel', 'bicycle',
     // Norwegian online retail chains that bill through a payment rail
     // ("Vipps*NETONNET"), so no .no domain reaches the fallback below.
     'blivakker', 'netonnet', 'elektroimport',
@@ -172,6 +178,8 @@ const RULES: [CategoryKey, string[]][] = [
     // destinations (e.g. a loan) can be reassigned with a user rule.
     'til:', 'trustly',
   ]],
+  // Last, so a transfer to a club or a "Sport" savings account stays a transfer.
+  ['shopping', [' sport ']],
 ];
 
 // ISO 18245 merchant category codes → category. The language-independent signal:
@@ -256,7 +264,7 @@ export function categorizeWithRules(input: CategorizeInput, rules: CategoryRule[
   if (rules && rules.length) {
     const hay = buildMatchHaystack(input.merchant, input.description);
     for (const r of rules) {
-      const m = (r.match || '').trim().toLowerCase();
+      const m = normalizeMatchText(r.match);
       if (m && hay.includes(m)) return { category: r.category, source: 'auto' };
     }
   }

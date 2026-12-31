@@ -34,6 +34,7 @@ import {
   typicalIncome,
 } from '../src/lib/calculations';
 import { planPayoff, extraPaymentSavings, unknownRateDebtIds, sumDebtByType, lendingDebtTotal, withLinkedPayments, finiteDebt, paymentUnknown, clearPaymentUnknown, paymentDeferred, debtRateStatus, interestFreeEndingSoon, type PayoffStrategy } from '../src/lib/debt';
+import { cardStatus, isLinkedCard } from '../src/lib/cardBills';
 import { bufferSplit, earmarkActive } from '../src/lib/bufferEarmarks';
 import { essentialMonthlyExpenses, fixedExpenseTotalsByType } from '../src/lib/fixedExpenseTotals';
 import { monthlyCashflow } from '../src/lib/monthlyCashflow';
@@ -722,7 +723,10 @@ export function debtAnalysis(
   extraMonthly = 0,
   strategy: PayoffStrategy = 'avalanche',
   monthKey = osloMonthKey(),
+  today = osloDay(),
 ) {
+  const cardIds = (blob.debts ?? []).some(isLinkedCard)
+    ? excludedTransferIds(blob.dailyTransactions ?? [], blob.transferRules ?? []) : new Set<string>();
   const debts = withLinkedPayments(blob.debts ?? [], blob.fixedExpenses ?? [], blob.savingsAllocations);
   // The blob is read unsanitized, so a missing balance, rate or payment counts as 0.
   const finiteDebts = debts.map(finiteDebt);
@@ -762,6 +766,13 @@ export function debtAnalysis(
         ? Math.max(0, Number.isFinite(d.paidWhileDeferred) ? d.paidWhileDeferred! : 0)
         : finiteDebt(d).minPayment,
       revolving: d.revolving === true,
+      ...(isLinkedCard(d) ? {
+        bankAccount: d.bankAccount,
+        creditLimit: d.creditLimit ?? null,
+        closingDay: d.closingDay ?? null,
+        paymentDay: d.paymentDay ?? null,
+        card: cardStatus(d, blob.dailyTransactions ?? [], cardIds, blob.accountLabels ?? {}, today),
+      } : {}),
       // Read before finiteDebt fills a missing payment with 0.
       minPaymentUnknown: paymentUnknown(d),
     })),

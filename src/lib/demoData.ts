@@ -1,4 +1,6 @@
 import type { ExportPayload, BalanceSnapshot, Assets, Debt, Pension } from '../context/FinanceContext';
+import { billDue, periodClose, syncCardBalances } from './cardBills';
+import { excludedTransferIds } from './transferRules';
 import { computeEquityBreakdown } from './equity';
 import { DEFAULT_EMPLOYER_COST_CONFIG, DEFAULT_BILLING_CONFIG } from './employerCost';
 import { DEFAULT_COMPANY_MODEL } from './companyCost';
@@ -115,7 +117,7 @@ export function getDemoData(): Partial<ExportPayload> {
     { id: 'demo-debt-1', name: 'Studielån (Lånekassen)', type: 'student', balance: 284000, rate: 4.9, minPayment: 3200 },
     { id: 'demo-debt-2', name: 'Kredittkort', type: 'credit_card', balance: 24500, rate: 22.9, minPayment: 1500, creditLimit: 75000 },
     { id: 'demo-debt-3', name: 'Forbrukslån', type: 'consumer', balance: 55000, rate: 12.5, minPayment: 2500 },
-    { id: 'demo-debt-4', name: 'Kredittkort (betales månedlig)', type: 'credit_card', balance: 18000, rate: 0, minPayment: 0, revolving: true, creditLimit: 50000 },
+    { id: 'demo-debt-4', name: 'Kredittkort (betales månedlig)', type: 'credit_card', balance: 0, rate: 0, minPayment: 0, revolving: true, creditLimit: 50000, bankAccount: 'demo-acct-card', paymentDay: 15 },
   ];
   const demoFixedExpenses: ExportPayload['fixedExpenses'] = [
     { id: 'demo-fx-1', name: 'Huslån', amount: 16500, type: 'fixed' },
@@ -214,6 +216,28 @@ export function getDemoData(): Partial<ExportPayload> {
   demoTransactions.push(
     { id: 'demo-tx-outlay-1', date: daysAgo(3), description: 'Konferansebillett', amount: 2490, category: 'other', categorySource: 'auto', segment: 'outlay', account: ACCT_CARD, accountName: 'Kredittkort', bank: 'Demo Bank' },
   );
+
+  // The card is paid in full: each whole month's purchases, on the payment day.
+  // Two legs, as the bank sends them, so the log shows one row and the card its bills.
+  const oldest = daysAgo(HORIZON_DAYS);
+  for (const tx of demoTransactions) if (tx.account === ACCT_CARD) tx.accountType = 'CARD';
+  for (let k = 1; k <= 6; k++) {
+    const month = monthsAgo(k);
+    if (`${month}-01` < oldest) break;
+    const paid = billDue(periodClose(`${month}-01`), 15)!;
+    if (paid > daysAgo(0)) continue;
+    const amount = demoTransactions
+      .filter((tx) => tx.account === ACCT_CARD && tx.kind !== 'income' && tx.date.startsWith(month))
+      .reduce((sum, tx) => sum + tx.amount, 0);
+    demoTransactions.push(
+      { id: `demo-tx-bill${k}-out`, date: paid, description: 'Til: Kortbanken AS', amount, category: 'transfers', categorySource: 'auto', account: ACCT_DAILY, accountName: 'Brukskonto', bank: 'Demo Bank' },
+      { id: `demo-tx-bill${k}-in`, date: paid, description: 'Innbetaling', amount, kind: 'income', category: 'income', categorySource: 'auto', account: ACCT_CARD, accountName: 'Kredittkort', accountType: 'CARD', bank: 'Demo Bank' },
+    );
+  }
+  // The balance the app works out from those rows.
+  const demoCard = demoDebts[demoDebts.length - 1];
+  const [syncedCard] = syncCardBalances([demoCard], demoTransactions, () => excludedTransferIds(demoTransactions, []), {});
+  demoCard.balance = syncedCard.balance;
 
   // Budgets sized against the generated rhythm above: groceries and dining land
   // close to their budget, transport and entertainment run a little over, so the

@@ -33,6 +33,7 @@ import { translations, type Language, type Translations } from '../i18n/translat
 // Re-exported so existing consumers can keep importing these from the context.
 export type { Language } from '../i18n/translations';
 import { autoCategorizeRows, type CategoryRule } from '../lib/categorize';
+import { syncCardBalances } from '../lib/cardBills';
 import type { LabelRule } from '../lib/labelRules';
 import { excludedTransferIds, type TransferRule } from '../lib/transferRules';
 import { isOneOff, isOutlay, withoutOneOffs, type TransactionSegment } from '../lib/segments';
@@ -287,6 +288,15 @@ export interface Debt {
    * net-worth math still uses the drawn `balance` (see `capacityDebt` vs `totalDebt`).
    */
   creditLimit?: number;
+  /**
+   * For a card paid in full: the synced bank account it is (`DailyTransaction.account`).
+   * Its `balance` is then worked out from the rows (`syncCardBalances`), not typed.
+   */
+  bankAccount?: string;
+  /** The day the bill closes, 1–28. Absent = the last day of the month. */
+  closingDay?: number;
+  /** The day of the month the bill is due, 1–31. */
+  paymentDay?: number;
   /**
    * An interest-free period: `interestFreeUntil` (YYYY-MM) is the first month
    * interest is charged. Until then the payoff planner and the automation accrue
@@ -2678,6 +2688,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     () => excludedTransferIds(dailyTransactions, transferRules),
     [dailyTransactions, transferRules],
   );
+  // A linked card's balance follows its synced rows. Loop-safe like the
+  // categories: it writes only when a balance changes. The monthly work on the
+  // server does the same (mcp/monthlyWork.ts).
+  useEffect(() => {
+    const next = syncCardBalances(debts, dailyTransactions, internalTransferIds, accountLabels);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (next !== debts) setDebts(next);
+  }, [debts, dailyTransactions, internalTransferIds, accountLabels]);
   // All accounts, internal transfers removed — for whole-finance surfaces (e.g.
   // the savings rate) that shouldn't be narrowed to one account. Outlays for the
   // employer and their refunds leave too: that money is not the user's own.

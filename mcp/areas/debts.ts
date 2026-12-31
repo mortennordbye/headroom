@@ -22,6 +22,10 @@ const debtFields = {
   revolving: z.boolean().optional()
     .describe('A card paid in full every month (not debt being paid down): rate and minPayment are stored as 0. It still counts as a liability in net worth, but not in the payoff plan or the paydown targets.'),
   creditLimit: kr.optional().describe('Granted credit frame in kr, for a card or credit line.'),
+  bankAccount: z.string().min(1).nullable().optional()
+    .describe('The synced bank account this card is: an account key from get_bank. Only for revolving: true. The balance is then worked out from the rows and cannot be set. null unlinks it.'),
+  closingDay: z.number().int().min(1).max(28).nullable().optional().describe('The day the card bill closes. null or never set = the last day of the month.'),
+  paymentDay: z.number().int().min(1).max(31).nullable().optional().describe('The day of the month the card bill is due. null removes it.'),
   interestFreeUntil: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional()
     .describe("'YYYY-MM': the first month interest is charged (interest from this month, not until it), the end of an interest-free period (any debt type; a student loan also needs no payment until then, any other debt is paid as normal). null removes the period."),
 };
@@ -40,7 +44,8 @@ export const debtsArea: Area = {
           name: 'debts',
           line: 'debts lists each debt with its id and the monthly payment the plan uses; minPaymentUnknown is true when no payment was ever entered, so its 0 is a placeholder. rateStatus says what rate means: "known", "unknown" (rate is a placeholder) or "interestFree" (interest from interestFreeUntil, the first month interest is charged; rate is the rate after the period). '
             + 'rateUnknown is true when rate is a placeholder, also for an interest-free debt whose later rate is not known. planPartial is true when any debt in the plan has rateUnknown: then the totals, the avalanche order and interestSaved are incomplete (too low); say so with the figures. '
-            + 'interestFreeEndsInMonths is set when the period ends within 3 months: warn the user. revolving: true is a card paid in full every month: it is in totalBalance (and paidInFullBalance) and in net worth, but it is a bill that is due, not debt being paid down, and the plan leaves it out.',
+            + 'interestFreeEndsInMonths is set when the period ends within 3 months: warn the user. revolving: true is a card paid in full every month: it is in totalBalance (and paidInFullBalance) and in net worth, but it is a bill that is due, not debt being paid down, and the plan leaves it out. '
+            + 'card is set on a card linked to a bank account: used, left and usedPct of creditLimit, open (the period so far and its payment day), unpaid (the oldest bill to pay) and bills (closed periods, newest first; state paid, part, waiting, late or none).',
           args: {
             extraMonthly: z.number().min(0).optional().describe('Extra kr/month above the minimums to throw at the debts (default 0).'),
             strategy: z.enum(['avalanche', 'snowball']).optional().describe('avalanche = highest rate first (default); snowball = smallest balance first.'),
@@ -55,7 +60,7 @@ export const debtsArea: Area = {
       kind: 'write',
       name: 'edit_debts',
       title: 'Change debts',
-      about: 'Change debts (Gjeld) other than the mortgage: add or change a loan, card or credit line, its balance, rate, payment, credit frame and interest-free period.',
+      about: 'Change debts (Gjeld) other than the mortgage: add or change a loan, card or credit line, its balance, rate, payment, credit frame, interest-free period, and a card\'s bank account, closing day and payment day.',
       purpose: 'debts other than the mortgage',
       kinds: [
         recordKind({

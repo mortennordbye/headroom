@@ -3,6 +3,7 @@
 // drift from the truth until the user enters them again. The age of a balance
 // is the time since it last changed in the monthly snapshots, or since the user
 // last set or confirmed it (the touched set), whichever is later.
+import { isLinkedCard } from './cardBills';
 import type { Assets, BalanceSnapshot, Debt, Pension } from '../context/FinanceContext';
 import { lastChangedMonth } from './snapshots';
 import { monthsAhead, growth } from './projectBalances';
@@ -91,6 +92,8 @@ export function trackedBalances(
   pensionBal('ipsBalance', pension.ipsGrowthRate);
   pensionBal('pkbBalance', pension.otpGrowthRate);
   for (const d of debts) {
+    // Worked out from the synced rows, so there is nothing to check by hand.
+    if (isLinkedCard(d)) continue;
     out.push({
       path: `debts.${d.id}.balance`,
       ref: { type: 'debt', id: d.id, name: d.name },

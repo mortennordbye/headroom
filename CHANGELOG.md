@@ -1,5 +1,38 @@
 # Changelog
 
+## [3.61.2](https://github.com/mortennordbye/headroom/compare/v3.61.1...v3.61.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump minimatch ([#677](https://github.com/mortennordbye/headroom/issues/677)) ([4feb7c0](https://github.com/mortennordbye/headroom/commit/4feb7c01e7b4c13cfcf9431943cbc2fc17e3d9f2))
+
+## [3.61.1](https://github.com/mortennordbye/headroom/compare/v3.61.0...v3.61.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm-minor-patch group with 8 updates ([#671](https://github.com/mortennordbye/headroom/issues/671)) ([ec33858](https://github.com/mortennordbye/headroom/commit/ec33858174772b864193664625bfbac5c88f97ae))
+
+## [3.61.0](https://github.com/mortennordbye/headroom/compare/v3.60.5...v3.61.0) (2026-12-29)
+
+
+### Features
+
+* show a linked credit card's limit, bills and payment day ([#666](https://github.com/mortennordbye/headroom/issues/666)) ([62e37f4](https://github.com/mortennordbye/headroom/commit/62e37f49f7b16c7d4ef598c777fcf980d76ad000))
+
+
+### Bug Fixes
+
+* store same-amount payments on one day once ([#667](https://github.com/mortennordbye/headroom/issues/667)) ([1b1fed8](https://github.com/mortennordbye/headroom/commit/1b1fed8674908dc7718f285048e7332ffc4b66cd))
+
+## [3.60.5](https://github.com/mortennordbye/headroom/compare/v3.60.4...v3.60.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* a paid card bill no longer counts as spending ([#664](https://github.com/mortennordbye/headroom/issues/664)) ([3430bf2](https://github.com/mortennordbye/headroom/commit/3430bf235c54f691cab164b6bb519d809716a738))
+
 ## [3.60.4](https://github.com/mortennordbye/headroom/compare/v3.60.3...v3.60.4) (2026-12-23)
 
 

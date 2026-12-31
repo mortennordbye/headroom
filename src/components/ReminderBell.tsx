@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { Bell, FileText, Landmark, TrendingUp } from 'lucide-react';
+import { Bell, CreditCard, FileText, Landmark, TrendingUp } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { useReminders } from '../hooks/useReminders';
 import { nextDay, REMINDER_IDS, type ReminderId, type ReminderStatus } from '../lib/reminders';
@@ -18,11 +18,12 @@ const ICON: Record<ReminderId, ReactNode> = {
   payslip: <FileText size={14} strokeWidth={1.75} />,
   skatteetaten: <Landmark size={14} strokeWidth={1.75} />,
   holdings: <TrendingUp size={14} strokeWidth={1.75} />,
+  card: <CreditCard size={14} strokeWidth={1.75} />,
 };
 
 /**
  * The header bell: a count of the imports that are due, and a panel that lists
- * them. Each item opens the right import dialog, or hides the reminder until
+ * them. Each item opens the right import dialog (or the card with a bill to pay), or hides the reminder until
  * tomorrow ("Senere") or until its next scheduled time ("Ikke denne gangen").
  */
 export default function ReminderBell() {
@@ -61,7 +62,12 @@ export default function ReminderBell() {
     now,
   });
 
-  const startImport = (id: ReminderId) => { setOpen(false); setImporting(id); };
+  // A card bill is paid in the bank, so its button shows the card instead of an import.
+  const startImport = (id: ReminderId) => {
+    setOpen(false);
+    if (id === 'card') void navigate('/assets#debt');
+    else setImporting(id);
+  };
 
   // A tapped push opens the app at /#reminder=<id> (public/push-sw.js), or, when
   // the app is already open, posts that address to it: open the import either way.

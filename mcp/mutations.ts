@@ -50,6 +50,7 @@
 // every value that changed, side effects included (your group moving to another
 // delivery group, applied levers).
 
+import { isLinkedCard } from '../src/lib/cardBills';
 import type {
   ExportPayload,
   Goal,
@@ -1529,7 +1530,12 @@ export function deleteSavingsAccount(blob: ExportPayload, args: { id: string }):
 }
 
 export const DEBT_TYPES: readonly DebtType[] = ['student', 'consumer', 'credit_card', 'other'];
-type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil'>> & {
+const CARD_FIELDS = ['bankAccount', 'closingDay', 'paymentDay'] as const;
+type CardField = (typeof CARD_FIELDS)[number];
+
+type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil' | CardField>> & {
+  [K in CardField]?: Debt[K] | null;
+} & {
   /** 'YYYY-MM', or null to end the interest-free period. */
   interestFreeUntil?: string | null;
 };
@@ -1542,11 +1548,38 @@ type DebtFields = Partial<Omit<Debt, 'id' | 'interestFreeUntil'>> & {
  * rateUnknown marks the rate known; interestFreeUntil: null removes the period.
  */
 export function upsertDebt(blob: ExportPayload, args: { id: string; create: boolean } & DebtFields): FieldChange[] {
+  const { bankAccount, closingDay, paymentDay, ...plain } = args;
+  const card = { bankAccount, closingDay, paymentDay };
+  if (CARD_FIELDS.every((k) => card[k] === undefined)) return upsertPlainDebt(blob, plain);
+  const { id, create, ...given } = plain;
+  const known = create || (blob.debts ?? []).some((d) => d.id === id);
+  // Update with only card fields: nothing for the plain update to do.
+  const changes = !known || create || Object.values(given).some((v) => v !== undefined) ? upsertPlainDebt(blob, plain) : [];
+  const debts = [...blob.debts!];
+  const i = debts.findIndex((d) => d.id === id);
+  const next = { ...debts[i] };
+  for (const k of CARD_FIELDS) {
+    const v = card[k];
+    if (v === undefined || (v === null && next[k] === undefined)) continue;
+    if (!create) changes.push(diff(`debts[${id}].${k}`, next[k] ?? null, v));
+    if (v === null) delete next[k];
+    else Object.assign(next, { [k]: v });
+  }
+  if (next.bankAccount && !next.revolving) throw new Error('bankAccount is only for a card paid in full (revolving: true)');
+  debts[i] = next;
+  blob.debts = debts;
+  return create ? [diff(`debts[${id}]`, null, next)] : changes;
+}
+
+function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolean } & Omit<DebtFields, CardField>): FieldChange[] {
   const { id, create, interestFreeUntil, rateUnknown, ...rest } = args;
   const debts = blob.debts ?? [];
   if (!create) {
     const current = debts.find((d) => d.id === id);
     if (!current) throw new Error(`no debt with id "${id}"`);
+    if (rest.balance !== undefined && isLinkedCard(current)) {
+      throw new Error('the balance of a card linked to a bank account is worked out from its rows: set bankAccount to null first');
+    }
     const fields: Partial<Debt> = {
       ...rest, ...(interestFreeUntil ? { interestFreeUntil } : {}), ...(rateUnknown ? { rateUnknown: true } : {}),
     };

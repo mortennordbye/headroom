@@ -639,7 +639,9 @@ function evictSupersededPending(txs) {
 // of exactly two rows, one with a numeric ref and one with a tagged ref, is one
 // transaction when the texts differ and the numeric row has no counterparty
 // account other than the tagged row's: drop the numeric row and keep the tagged
-// one, which carries more. Any other group is left alone, so two genuine
+// one, which carries more. A group with as many numeric as tagged rows (several
+// payments of one amount on one day) drops its numeric rows too, unless one of
+// them has an account or a mark set by hand. Any other group is left alone, so two genuine
 // identical rows in one format are never merged, and the result is the same on
 // every run (the numeric row may come back on a later sync; it is dropped
 // again). A same-text pair is the re-link case: dropRelinkFormatTwins matches it
@@ -681,6 +683,17 @@ function dropMixedFormatTwins(txs) {
       const n = group.find((g) => g.numeric);
       const e = group.find((g) => g.tagged);
       if (n && e) pairs.push([n.t, e.t]);
+      continue;
+    }
+    // Several payments of one amount on one day: as many numeric rows as tagged
+    // ones, and no other row. Which belongs to which is not known, so a numeric
+    // row with an account or a mark set by hand leaves the group alone.
+    const ns = group.filter((g) => g.numeric).map((g) => g.t);
+    const es = group.filter((g) => g.tagged).map((g) => g.t);
+    if (ns.length > 1 && ns.length === es.length && ns.length + es.length === group.length
+      && ns.every((n) => !n.counterpartyAccountNumber && n.categorySource !== 'manual' && !n.segment && !n.outlayOptOut
+        && !es.some((e) => e.description === n.description))) {
+      ns.forEach((n, i) => pairs.push([n, es[i]]));
       continue;
     }
     if (group.length !== 1 || !group[0].tagged) continue;

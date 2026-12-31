@@ -1,7 +1,7 @@
 {
   "name": "headroom-desktop",
   "productName": "Headroom",
-  "version": "3.60.4",
+  "version": "3.61.2",
   "description": "Headroom — budgets, assets, investments and loan modeling",
   "author": "Morten Nordbye",
   "license": "Apache-2.0",
@@ -21,7 +21,7 @@
     "helmet": "^9.0.0"
   },
   "devDependencies": {
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "overrides": {

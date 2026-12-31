@@ -60,6 +60,14 @@ export function reminderCopy(s: ReminderStatus, c: ReminderCopyContext): Reminde
       action: r.skatteetaten.action,
     };
   }
+  if (s.id === 'card') {
+    const cards = s.cards ?? [];
+    return {
+      title: cards.length > 1 ? r.card.titleMany.replace('{n}', String(cards.length)) : r.card.title.replace('{name}', cards[0]?.name ?? ''),
+      body: cards.map((b) => r.card.body.replace('{name}', b.name).replace('{date}', dayLabel(b.due))).join(' '),
+      action: r.card.action,
+    };
+  }
   const at = c.holdingsImportedAt ?? '';
   return {
     title: r.holdings.title.replace('{provider}', c.providerName),

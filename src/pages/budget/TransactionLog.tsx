@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { format, isSameMonth } from 'date-fns';
-import { PlusCircle, Trash2, Edit2, Download, ChevronDown, Wallet, X, ArrowLeftRight, Flag, Briefcase, Search, CheckSquare, Square, ListChecks, Clock } from 'lucide-react';
+import { PlusCircle, Trash2, Edit2, Download, ChevronDown, Wallet, X, ArrowLeftRight, Flag, Briefcase, Search, CheckSquare, Square, ListChecks, Clock, CreditCard, ArrowRight } from 'lucide-react';
 import { useFinance, type TransactionTemplate, type DailyTransaction } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import EditTransactionModal from '../../components/EditTransactionModal';
@@ -9,6 +9,7 @@ import { AccountBadge } from '../../components/AccountBadge';
 import { Card } from '../../components/ui/Card';
 import { SectionLabel } from '../../components/ui/SectionLabel';
 import { accountGroupKey } from '../../lib/account';
+import { cardPayments } from '../../lib/cardBills';
 import { txDisplayName } from '../../lib/labelRules';
 import { buildMatchHaystack, normalizeMatchText } from '../../lib/text';
 import { parsePositiveNumber } from '../../lib/validators';
@@ -255,7 +256,18 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
     const hay = `${buildMatchHaystack(tx.merchant, tx.description)}${normalizeMatchText(txDisplayName(tx, labelRules))} ${tx.amount} `;
     return hay.includes(query);
   };
-  const rowMatch = (tx: DailyTransaction) => accountMatch(tx) && searchMatch(tx);
+  // A paid card bill is one row: the payment out stands for both, and the row on
+  // the card is left out. When rows are selected both show, so each can be changed.
+  const cardPaid = useMemo(() => cardPayments(dailyTransactions, internalTransferIds), [dailyTransactions, internalTransferIds]);
+  const cardLegs = useMemo(() => new Set([...cardPaid.values()].map(tx => tx.id)), [cardPaid]);
+  const cardRowFor = (tx: DailyTransaction) => (selectMode ? undefined : cardPaid.get(tx.id));
+  const rowMatch = (tx: DailyTransaction) => {
+    if (!selectMode && cardLegs.has(tx.id)) return false;
+    const onCard = cardRowFor(tx);
+    if (!onCard) return accountMatch(tx) && searchMatch(tx);
+    return (accountMatch(tx) || accountMatch(onCard))
+      && (searchMatch(tx) || searchMatch(onCard) || normalizeMatchText(t.budgetPage.cardPayment).includes(query));
+  };
   // When searching, drop days with no matching rows so results read as a list.
   const ledgerDays = query ? dailyData.filter(day => day.transactions.some(rowMatch)) : dailyData;
   const searchCount = query
@@ -410,34 +422,37 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                   {day.transactions.filter(rowMatch).map((tx) => {
                     const coveredBy = envelopeNameFor(tx);
                     const isTransfer = internalTransferIds.has(tx.id);
+                    const onCard = cardRowFor(tx);
                     const isOneOffRow = isOneOff(tx);
                     const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
                     const isPending = Boolean(tx.pending);
                     const isSelected = selected.has(tx.id);
                     return (
-                    <span key={tx.id} title={isPending ? t.budgetPage.pending : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : outlayTitle ?? (coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined)} className={`inline-flex items-center gap-1.5 bg-[var(--bg-raised)] border px-2.5 py-1 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || outlayTitle || isPending ? 'opacity-60' : ''}`}>
+                    <span key={tx.id} title={isPending ? t.budgetPage.pending : onCard ? t.budgetPage.cardPaymentHint : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : outlayTitle ?? (coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined)} className={`inline-flex items-center gap-1.5 bg-[var(--bg-raised)] border px-2.5 py-1 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || outlayTitle || isPending ? 'opacity-60' : ''}`}>
                       {selectMode && (
                         <button type="button" onClick={() => toggleSelect(tx.id)} aria-label={txDisplayName(tx, labelRules)} aria-pressed={isSelected} className="text-[var(--accent)] shrink-0">
                           {isSelected ? <CheckSquare size={13} /> : <Square size={13} className="text-[var(--text-3)]" />}
                         </button>
                       )}
-                      {tx.category && (
+                      {onCard && <CreditCard size={13} className="text-[var(--text-3)] shrink-0" aria-hidden />}
+                      {tx.category && !onCard && (
                         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: catColor(tx.category) }} />
                       )}
-                      <span>{txDisplayName(tx, labelRules)}</span>
-                      {isTransfer && <ArrowLeftRight size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.internalTransfer} />}
+                      <span>{onCard ? t.budgetPage.cardPayment : txDisplayName(tx, labelRules)}</span>
+                      {isTransfer && !onCard && <ArrowLeftRight size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.internalTransfer} />}
                       {isOneOffRow && !isTransfer && <Flag size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.oneOff} />}
                       {outlayTitle && !isTransfer && <Briefcase size={11} className="text-[var(--text-3)] shrink-0" aria-label={outlayTitle} />}
                       {isPending && <Clock size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.pending} />}
-                      <AccountBadge tx={tx} size="xs" />
+                      {!onCard && <AccountBadge tx={tx} size="xs" />}
+                      {onCard && <><ArrowRight size={11} className="text-[var(--text-3)] shrink-0" aria-hidden /><AccountBadge tx={onCard} size="xs" /></>}
                       <span className={`font-mono ${coveredBy ? 'text-[var(--text-3)] line-through' : 'text-[var(--text-2)]'}`}>{formatCurrency(tx.amount)}</span>
                       {coveredBy && <Wallet size={11} className="text-[var(--accent)] shrink-0" aria-hidden />}
                       <button aria-label={`${t.edit} — ${tx.description}`} onClick={() => setEditingTx(tx)} className="text-[var(--text-2)] hover:text-[var(--accent)] p-1.5 -m-0.5">
                         <Edit2 size={11} />
                       </button>
-                      <button aria-label={`${t.delete} — ${tx.description}`} onClick={() => removeDailyTransaction(tx.id)} className="text-[var(--text-2)] hover:text-[var(--negative)] p-1.5 -m-0.5">
+                      {!onCard && <button aria-label={`${t.delete} — ${tx.description}`} onClick={() => removeDailyTransaction(tx.id)} className="text-[var(--text-2)] hover:text-[var(--negative)] p-1.5 -m-0.5">
                         <Trash2 size={11} />
-                      </button>
+                      </button>}
                     </span>
                     );
                   })}
@@ -492,37 +507,40 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
                       {day.transactions.filter(rowMatch).map((tx) => {
                         const coveredBy = envelopeNameFor(tx);
                         const isTransfer = internalTransferIds.has(tx.id);
+                        const onCard = cardRowFor(tx);
                         const isOneOffRow = isOneOff(tx);
                         const outlayTitle = isOutlay(tx) ? (tx.kind === 'income' ? t.budgetPage.outlayRefundLedger : t.budgetPage.outlayLedger) : undefined;
                         const isPending = Boolean(tx.pending);
                         const isSelected = selected.has(tx.id);
                         return (
-                        <span key={tx.id} title={isPending ? t.budgetPage.pending : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : outlayTitle ?? (coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined)} className={`inline-flex items-center gap-2 bg-[var(--bg-raised)] border px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || outlayTitle || isPending ? 'opacity-60' : ''}`}>
+                        <span key={tx.id} title={isPending ? t.budgetPage.pending : onCard ? t.budgetPage.cardPaymentHint : isTransfer ? t.budgetPage.internalTransfer : isOneOffRow ? t.budgetPage.oneOff : outlayTitle ?? (coveredBy ? t.envelopeCovered.replace('{name}', coveredBy) : undefined)} className={`inline-flex items-center gap-2 bg-[var(--bg-raised)] border px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--text-1)] ${isSelected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'} ${isTransfer || isOneOffRow || outlayTitle || isPending ? 'opacity-60' : ''}`}>
                           {selectMode && (
                             <button type="button" onClick={() => toggleSelect(tx.id)} aria-label={txDisplayName(tx, labelRules)} aria-pressed={isSelected} className="text-[var(--accent)] shrink-0">
                               {isSelected ? <CheckSquare size={14} /> : <Square size={14} className="text-[var(--text-3)]" />}
                             </button>
                           )}
-                          {tx.category && (
+                          {onCard && <CreditCard size={14} className="text-[var(--text-3)] shrink-0" aria-hidden />}
+                          {tx.category && !onCard && (
                             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: catColor(tx.category) }} />
                           )}
-                          <span>{txDisplayName(tx, labelRules)}</span>
-                          {isTransfer && <ArrowLeftRight size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.internalTransfer} />}
+                          <span>{onCard ? t.budgetPage.cardPayment : txDisplayName(tx, labelRules)}</span>
+                          {isTransfer && !onCard && <ArrowLeftRight size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.internalTransfer} />}
                           {isOneOffRow && !isTransfer && <Flag size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.oneOff} />}
                           {outlayTitle && !isTransfer && <Briefcase size={11} className="text-[var(--text-3)] shrink-0" aria-label={outlayTitle} />}
                           {isPending && <Clock size={11} className="text-[var(--text-3)] shrink-0" aria-label={t.budgetPage.pending} />}
                           <AccountBadge tx={tx} size="xs" />
+                          {onCard && <><ArrowRight size={11} className="text-[var(--text-3)] shrink-0" aria-hidden /><AccountBadge tx={onCard} size="xs" /></>}
                           <span className={`font-mono ${coveredBy ? 'text-[var(--text-3)] line-through' : 'text-[var(--text-2)]'}`}>{formatCurrency(tx.amount)}</span>
                           {coveredBy && <Wallet size={11} className="text-[var(--accent)] shrink-0" aria-hidden />}
-                          {tx.category && (
+                          {tx.category && !onCard && (
                             <span className="text-[10px] text-[var(--text-2)] hidden lg:inline">{isCategoryKey(tx.category) ? t.categoryLabels[tx.category] : tx.category}</span>
                           )}
                           <button aria-label={`${t.edit} — ${tx.description}`} onClick={() => setEditingTx(tx)} className="text-[var(--text-2)] hover:text-[var(--accent)] transition-colors p-1.5 -m-0.5">
                             <Edit2 size={12} />
                           </button>
-                          <button aria-label={`${t.delete} — ${tx.description}`} onClick={() => removeDailyTransaction(tx.id)} className="text-[var(--text-2)] hover:text-[var(--negative)] transition-colors p-1.5 -m-0.5">
+                          {!onCard && <button aria-label={`${t.delete} — ${tx.description}`} onClick={() => removeDailyTransaction(tx.id)} className="text-[var(--text-2)] hover:text-[var(--negative)] transition-colors p-1.5 -m-0.5">
                             <Trash2 size={12} />
-                          </button>
+                          </button>}
                         </span>
                         );
                       })}

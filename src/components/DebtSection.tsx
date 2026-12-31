@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PlusCircle, Trash2, Landmark } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './charts/ResponsiveContainer';
@@ -16,6 +16,8 @@ import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { DeltaChip } from './ui/DeltaChip';
 import { ProvenanceBadge } from './ui/ProvenanceBadge';
+import { isCardDay, isLinkedCard } from '../lib/cardBills';
+import { CardBills } from './CardBills';
 import { useBalanceAges } from '../hooks/useBalanceAges';
 
 // Debt-type role colours (CHART token mirrors — reused for swatches and the chart).
@@ -52,7 +54,7 @@ interface DebtSectionProps {
 }
 
 export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesProp, readOnly = false }: DebtSectionProps = {}) {
-  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched } = useFinance();
+  const { t, lang, debts: liveDebts, fixedExpenses: liveExpenses, savingsAllocations, setDebts, formatCurrency, markTouched, accountLabels, dailyTransactions, dataAccounts } = useFinance();
   const balanceAges = useBalanceAges();
   const debts = debtsProp ?? liveDebts;
   // What each debt is actually paid: its linked fixed expenses, never under the
@@ -68,6 +70,13 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   // A student loan is deferred (interest-free, no payment) while its
   // interest-free month is still in the future — Lånekassen "while studying".
   const isDeferred = (dbt: Debt) => paymentDeferred(dbt, nowKey);
+  // The card reminder's button lands on /assets#debt.
+  useEffect(() => {
+    const show = () => { if (window.location.hash === '#debt') document.getElementById('debt')?.scrollIntoView({ block: 'start' }); };
+    show();
+    window.addEventListener('hashchange', show);
+    return () => window.removeEventListener('hashchange', show);
+  }, []);
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Debt | null>(null);
   const [strategy, setStrategy] = useState<PayoffStrategy>('avalanche');
@@ -91,11 +100,32 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const formRateStatus = (val: Partial<Debt>): DebtRateStatus =>
     val.interestFreeUntil && !val.revolving ? 'interestFree' : val.rateUnknown ? 'unknown' : 'known';
   const notRevolving = (v: Record<string, string>) => v.revolving !== 'yes';
+  // The accounts a card can be: the synced ones, cards first. Accounts merged
+  // under one name are one choice.
+  const accountOptions = (current?: string) => {
+    const cards = new Set(dailyTransactions.filter(tx => tx.accountType === 'CARD').map(tx => tx.account));
+    const seen = new Set<string>();
+    const options = [...dataAccounts]
+      .sort((a, b) => Number(b.key === current) - Number(a.key === current) || Number(cards.has(b.key)) - Number(cards.has(a.key)))
+      .filter(a => { const k = accountLabels[a.key] || a.key; if (seen.has(k)) return false; seen.add(k); return true; })
+      .map(a => ({ value: a.key, label: [accountLabels[a.key] || a.accountName || a.key, a.bank].filter(Boolean).join(' · ') }));
+    if (current && !options.some(o => o.value === current)) options.unshift({ value: current, label: current });
+    return [{ value: '', label: d.bankAccountNone }, ...options];
+  };
+  const closingOptions = [
+    { value: '', label: d.closingMonthEnd },
+    ...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: d.closingOnDay.replace('{day}', String(i + 1)) })),
+  ];
+  const linked = (v: Record<string, string>) => v.revolving === 'yes' && !!v.bankAccount;
   const debtFields = (val: Partial<Debt>): ModalField[] => [
     { key: 'name', label: d.name, type: 'text', value: val.name ?? '' },
     { key: 'type', label: d.typeLabel, type: 'select', value: val.type ?? 'student', options: typeOptions },
-    { key: 'balance', label: d.balance, type: 'number', value: val.balance != null ? String(val.balance) : '' },
+    { key: 'balance', label: d.balance, type: 'number', value: val.balance != null ? String(val.balance) : '', showWhen: v => !linked(v) },
     { key: 'revolving', label: d.revolvingLabel, type: 'select', value: val.revolving ? 'yes' : 'no', options: revolvingOptions, hint: d.revolvingHint },
+    {
+      key: 'bankAccount', label: d.bankAccount, type: 'select', value: val.bankAccount ?? '', options: accountOptions(val.bankAccount),
+      hint: d.bankAccountHint, showWhen: v => v.revolving === 'yes' && (dataAccounts.length > 0 || !!v.bankAccount),
+    },
     { key: 'rateStatus', label: d.rateStatusLabel, type: 'select', value: formRateStatus(val), options: rateStatusOptions, showWhen: notRevolving },
     // Interest-free period: the first month interest is charged. A student loan
     // (Lånekassen) also waits with the payment until then.
@@ -110,7 +140,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       hintFor: (v) => (v.rateStatus === 'interestFree' ? d.rateAfterHint : v.rateStatus === 'unknown' ? d.rateUnknownHint : ''),
       showWhen: notRevolving,
     },
-    { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '' },
+    { key: 'minPayment', label: d.minPayment, type: 'number', value: val.minPayment != null && !val.minPaymentUnknown ? String(val.minPayment) : '', showWhen: notRevolving },
     // Credit frame — only meaningful for a card / revolving line. The lending-rule
     // debt (gjeldsgrad) counts the full frame, so record it to size headroom right.
     {
@@ -118,11 +148,15 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       value: val.creditLimit != null ? String(val.creditLimit) : '', hint: d.creditLimitHint,
       showWhen: (v) => v.type === 'credit_card' || v.revolving === 'yes',
     },
+    { key: 'closingDay', label: d.closingDay, type: 'select', value: val.closingDay ? String(val.closingDay) : '', options: closingOptions, hint: d.closingDayHint, showWhen: linked },
+    { key: 'paymentDay', label: d.paymentDay, type: 'number', value: val.paymentDay ? String(val.paymentDay) : '', hint: d.paymentDayHint, showWhen: linked },
   ];
 
   const validate = (v: Record<string, string>) => {
     const revolving = v.revolving === 'yes';
-    const balance = parseNum(v.balance);
+    const isLinked = linked(v);
+    // A linked card's balance comes from its rows, so an empty field is fine.
+    const balance = parseNum(v.balance) ?? (isLinked ? 0 : null);
     if (!v.name.trim() || balance === null) return null;
     // A revolving card is paid in full → rate/minPayment are irrelevant (default 0
     // and never used in the payoff plan). Otherwise both are required, except a
@@ -145,21 +179,27 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
       minPayment: revolving ? 0 : minPayment!,
       revolving,
       creditLimit: isCard && creditLimit !== null ? creditLimit : undefined,
+      bankAccount: isLinked ? v.bankAccount : undefined,
+      closingDay: isLinked && v.closingDay ? Number(v.closingDay) : undefined,
+      paymentDay: isLinked && v.paymentDay.trim() ? parseNum(v.paymentDay) ?? undefined : undefined,
       interestFreeUntil: interestFree ? v.interestFreeUntil : undefined,
       // Unknown: marked so, or an interest-free period with no rate after it.
       rateUnknown: !revolving && (status === 'unknown' || (interestFree && rate === null)) ? true : undefined,
     };
   };
-  const err = () => setModal(p => p && { ...p, error: t.validation.fillAllFields });
+  const err = (error: string = t.validation.fillAllFields) => setModal(p => p && { ...p, error });
+  const badPaymentDay = (v: Record<string, string>) =>
+    linked(v) && v.paymentDay.trim() !== '' && !isCardDay(parseNum(v.paymentDay), 31);
 
   const openAdd = () => setModal({
     title: d.add, fields: debtFields({}),
-    onSave: v => { const parsed = validate(v); if (!parsed) return err(); setDebts([...debts, { id: crypto.randomUUID(), ...parsed }]); setModal(null); },
+    onSave: v => { if (badPaymentDay(v)) return err(d.paymentDayInvalid); const parsed = validate(v); if (!parsed) return err(); setDebts([...debts, { id: crypto.randomUUID(), ...parsed }]); setModal(null); },
   });
   const openEdit = (debt: Debt) => setModal({
     title: debt.name, fields: debtFields(debt),
     // The balance is stamped only when it changes, so editing the rate or name keeps its age.
     onSave: v => {
+      if (badPaymentDay(v)) return err(d.paymentDayInvalid);
       const parsed = validate(v); if (!parsed) return err();
       setDebts(debts.map(x => x.id === debt.id ? clearPaymentUnknown({ ...x, ...parsed }) : x));
       if (parsed.balance !== debt.balance) markTouched(`debts.${debt.id}.balance`);
@@ -176,7 +216,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   const fmtAxis = (v: number) => Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v));
 
   return (
-    <Card data-tour="debt" padding="none" className="p-5 md:p-7 space-y-5">
+    <Card id="debt" data-tour="debt" padding="none" className="scroll-mt-24 p-5 md:p-7 space-y-5">
       <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <Landmark size={14} strokeWidth={2} className="text-[var(--text-2)]" />
@@ -207,68 +247,73 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                 : amortize(debt.balance, debt.rate, payment);
               const age = readOnly ? undefined : balanceAges.get(`debts.${debt.id}.balance`);
               return (
-                <div key={debt.id} className="flex items-center justify-between group py-3 border-b border-[var(--border)] last:border-0 gap-3">
-                  <button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`${t.edit} — ${debt.name}`}
-                    className={`min-w-0 text-left ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}
-                    onClick={() => openEdit(debt)}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="w-[7px] h-[7px] rounded-[2px] shrink-0" style={{ background: DEBT_TYPE_COLOR[debt.type] }} />
-                      <span className="text-[13px] font-medium text-[var(--text-1)] truncate">{debt.name}</span>
-                      <span className="text-[10px] uppercase tracking-wider shrink-0" style={{ color: 'var(--text-3)' }}>{d.types[debt.type]}</span>
-                      {!readOnly && paymentUnknown(paidDebts[i]) && (
-                        <span title={d.paymentUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.paymentUnknown}</DeltaChip></span>
-                      )}
-                      {!readOnly && debt.rateUnknown && !debt.revolving && (
-                        <span title={d.rateUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.rateUnknownChip}</DeltaChip></span>
-                      )}
-                      {!readOnly && endsIn !== null && (
-                        <span className="shrink-0"><DeltaChip tone="warning" size="sm">{d.interestStartsChip.replace('{date}', debt.interestFreeUntil ?? '')}</DeltaChip></span>
-                      )}
-                      {age?.stale && <ProvenanceBadge className="shrink-0" staleMonths={age.monthsOld} />}
-                    </div>
-                    <div className="text-[11px] mt-0.5 ml-[15px]" style={{ color: 'var(--text-3)' }}>
-                      {debt.revolving ? (
-                        d.revolvingBadge
-                      ) : deferred ? (
-                        d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')
-                      ) : !a ? (
-                        <>
-                          {rateStatus === 'interestFree' && `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · `}
-                          {formatCurrency(payment)}/{t.common.moAbbr}
-                        </>
-                      ) : (
-                        <>
-                          {rateStatus === 'interestFree'
-                            ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
-                            : `${debt.rate.toFixed(1)}%`} · {formatCurrency(payment)}/{t.common.moAbbr}
-                          {' · '}
-                          {a.feasible
-                            ? `${d.payoffIn} ${formatMonths(a.months, d.duration)} · ${formatCurrency(Math.round(a.totalInterest))} ${d.interestLabel}`
-                            : d.never}
-                        </>
-                      )}
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-3 shrink-0">
+                <div key={debt.id} className="py-3 border-b border-[var(--border)] last:border-0">
+                  <div className="flex items-center justify-between group gap-3">
                     <button
                       type="button"
                       disabled={readOnly}
                       aria-label={`${t.edit} — ${debt.name}`}
-                      className={`text-[13px] font-mono font-medium text-[var(--text-1)] ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}
+                      className={`min-w-0 text-left ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}
                       onClick={() => openEdit(debt)}
                     >
-                      {formatCurrency(debt.balance)}
+                      <div className="flex items-center gap-2">
+                        <span className="w-[7px] h-[7px] rounded-[2px] shrink-0" style={{ background: DEBT_TYPE_COLOR[debt.type] }} />
+                        <span className={`text-[13px] font-medium text-[var(--text-1)] ${isLinkedCard(debt) ? 'md:truncate' : 'truncate'}`}>{debt.name}</span>
+                        <span className={`text-[10px] uppercase tracking-wider shrink-0 ${isLinkedCard(debt) ? 'max-md:hidden' : ''}`} style={{ color: 'var(--text-3)' }}>{d.types[debt.type]}</span>
+                        {!readOnly && paymentUnknown(paidDebts[i]) && (
+                          <span title={d.paymentUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.paymentUnknown}</DeltaChip></span>
+                        )}
+                        {!readOnly && debt.rateUnknown && !debt.revolving && (
+                          <span title={d.rateUnknownHint} className="shrink-0"><DeltaChip tone="warning" size="sm">{d.rateUnknownChip}</DeltaChip></span>
+                        )}
+                        {!readOnly && endsIn !== null && (
+                          <span className="shrink-0"><DeltaChip tone="warning" size="sm">{d.interestStartsChip.replace('{date}', debt.interestFreeUntil ?? '')}</DeltaChip></span>
+                        )}
+                        {age?.stale && <ProvenanceBadge className="shrink-0" staleMonths={age.monthsOld} />}
+                      </div>
+                      <div className="text-[11px] mt-0.5 ml-[15px]" style={{ color: 'var(--text-3)' }}>
+                        {debt.revolving ? (
+                          isLinkedCard(debt)
+                            ? [d.cardBadge, debt.paymentDay ? d.cardPaymentDay.replace('{day}', String(debt.paymentDay)) : ''].filter(Boolean).join(' · ')
+                            : d.revolvingBadge
+                        ) : deferred ? (
+                          d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')
+                        ) : !a ? (
+                          <>
+                            {rateStatus === 'interestFree' && `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · `}
+                            {formatCurrency(payment)}/{t.common.moAbbr}
+                          </>
+                        ) : (
+                          <>
+                            {rateStatus === 'interestFree'
+                              ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
+                              : `${debt.rate.toFixed(1)}%`} · {formatCurrency(payment)}/{t.common.moAbbr}
+                            {' · '}
+                            {a.feasible
+                              ? `${d.payoffIn} ${formatMonths(a.months, d.duration)} · ${formatCurrency(Math.round(a.totalInterest))} ${d.interestLabel}`
+                              : d.never}
+                          </>
+                        )}
+                      </div>
                     </button>
-                    {!readOnly && (
-                      <button onClick={() => setPendingDelete(debt)} className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all" aria-label={`${t.delete} — ${debt.name}`}>
-                        <Trash2 size={14} />
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        disabled={readOnly}
+                        aria-label={`${t.edit} — ${debt.name}`}
+                        className={`text-[13px] font-mono font-medium text-[var(--text-1)] ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}
+                        onClick={() => openEdit(debt)}
+                      >
+                        {formatCurrency(debt.balance)}
                       </button>
-                    )}
+                      {!readOnly && (
+                        <button onClick={() => setPendingDelete(debt)} className="text-[var(--text-2)] hover:text-[var(--negative)] sm:opacity-0 sm:group-hover:opacity-100 transition-all" aria-label={`${t.delete} — ${debt.name}`}>
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {!readOnly && isLinkedCard(debt) && <CardBills card={debt} />}
                 </div>
               );
             })}
