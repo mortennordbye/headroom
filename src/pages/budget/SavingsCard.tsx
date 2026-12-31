@@ -300,7 +300,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
       {pendingDelete && (
         <ConfirmModal
           title={t.confirmDelete}
-          message={t.confirmDeleteExpenseMsg}
+          message={t.budgetPage.confirmDeleteSaving}
           confirmLabel={t.delete}
           cancelLabel={t.cancel}
           onConfirm={confirmDelete}
