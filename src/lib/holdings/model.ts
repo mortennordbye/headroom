@@ -305,6 +305,21 @@ function currentNetDeposits(f: AccountFlows, date: string | undefined): number |
 }
 
 /**
+ * An aksjesparekonto's net deposits as the import knows them, with the day they
+ * are from: what the provider sent with the holdings, else the imported
+ * transactions. `current` is false when those are older than the last holdings
+ * import. Null when they are not known.
+ */
+export function importedNetDeposits(a: HoldingsAccount, state: HoldingsState): { amount: number; at: string; current: boolean } | null {
+  const importedAt = state.importedAt ?? '';
+  if (a.netDeposits !== undefined) return { amount: Math.max(0, a.netDeposits), at: importedAt, current: true };
+  const flows = state.flows ?? {};
+  const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
+  const amount = f ? currentNetDeposits(f, f.asOf) : null;
+  return f?.asOf && amount !== null ? { amount, at: f.asOf, current: f.asOf >= importedAt } : null;
+}
+
+/**
  * The taxable unrealized gain of the portfolio accounts. On an aksjesparekonto
  * tax falls on what is taken out above the net deposits, so a fund switch
  * inside it (which resets the provider's cost) changes nothing: the gain is

@@ -611,6 +611,10 @@ export const CASES: GoldenCase[] = [
   c('remove_account_data-connected', 'remove_account_data', { key: BANK_ACCOUNT_KEY, confirm: true }),
   c('remove_account_data-unknown', 'remove_account_data', { key: 'nope', confirm: true }),
 
+  // Portfolio account typed in by hand
+  c('edit_assets-portfolio-account', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { type: 'aksjesparekonto', deposits: 320000 } }),
+  c('edit_assets-portfolio-account-refused', 'edit_assets', { action: 'set_portfolio_account', portfolio_account: { deposits: 320000 } }),
+
   // History: undo and restore
   c('undo_change', 'undo_change', { rev: 2 }, oneWrite),
   c('undo_change-conflict', 'undo_change', { rev: 2 }, {

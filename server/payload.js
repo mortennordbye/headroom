@@ -75,6 +75,12 @@ function isValidFinancePayload(body) {
       typeof body.assets.bsuTotalDeposited === 'number'
       && Number.isFinite(body.assets.bsuTotalDeposited) && body.assets.bsuTotalDeposited >= 0
     )) &&
+    // Optional; the portfolio's account type and deposits left, typed in by the user.
+    (body.assets.portfolioAccountType === undefined || ['aksjesparekonto', 'ordinary'].includes(body.assets.portfolioAccountType)) &&
+    (body.assets.portfolioDeposits === undefined || (
+      typeof body.assets.portfolioDeposits === 'number'
+      && Number.isFinite(body.assets.portfolioDeposits) && body.assets.portfolioDeposits >= 0
+    )) &&
     // Optional; older blobs don't carry it.
     (body.assets.bsuUsed === undefined || typeof body.assets.bsuUsed === 'boolean') &&
     // Optional; older blobs don't carry it.

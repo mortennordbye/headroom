@@ -120,7 +120,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
 | Bolig | `edit_residences` | write | residences, completed move, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario`; `complete_move` (`move`) | `residence`, `second_home_scenario` |
 | Formue | `get_assets` | read | balances with ids, history, projection, holdings | `summary`, `projection`, `holdings` |  |
-| Formue | `edit_assets` | write | today's balances, past months | `update_balances` (`balances`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
+| Formue | `edit_assets` | write | today's balances, portfolio account, past months | `update_balances` (`balances`); `set_portfolio_account` (`portfolio_account`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
 | Pensjon | `get_pension` | read | pension estimate | one view |  |
 | Pensjon | `edit_pension` | write, one action | pension settings | none: its fields sit at the top |  |
 | Prognose | `get_forecast` | read | net-worth forecast | one view |  |

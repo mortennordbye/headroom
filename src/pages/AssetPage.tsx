@@ -65,8 +65,9 @@ import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import HoldingsAllocationCard from '../components/holdings/HoldingsAllocationCard';
 import HoldingsCard from '../components/holdings/HoldingsCard';
-import { ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
+import { ImportBadge, ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
 import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
+import { isPortfolioAccountType, portfolioAccount } from '../lib/holdings/askRoom';
 import { decodeNordnetLinkPayload, HOLDINGS_IMPORT_HASH } from '../lib/holdings/nordnetLink';
 import { useImportHash } from '../hooks/useImportHash';
 import { privatePensionBalance } from '../lib/pension';
@@ -95,6 +96,7 @@ const AssetPage: React.FC = () => {
     assets: liveAssets,
     updateAsset,
     setBsuTotalDeposited,
+    setPortfolioAccount,
     setBsuUsed,
     addSavingsAccount,
     updateSavingsAccount,
@@ -337,6 +339,44 @@ const AssetPage: React.FC = () => {
       },
     });
   };
+  // The portfolio's account type and the tax-free room of an ASK: from the import, else typed in.
+  const account = useMemo(() => portfolioAccount(liveAssets, holdings), [liveAssets, holdings]);
+  const accountSourceBadge = (source: 'import' | 'manual' | null, at: string | null | undefined) =>
+    source === 'import' && at ? <ImportBadge at={at} /> : source === 'manual' ? <ProvenanceBadge kind="custom" /> : null;
+  const openPortfolioAccountEdit = () => {
+    const p = t.assetPage;
+    // An import that knows the ASK leaves only its deposits to type in.
+    const knownAsk = account.typeSource === 'import';
+    const config: ModalConfig = {
+      title: p.portfolioAccount,
+      fields: [
+        ...(knownAsk ? [] : [{
+          key: 'type', label: p.portfolioAccountType, type: 'select' as const, value: liveAssets.portfolioAccountType ?? '',
+          options: [
+            { value: '', label: p.portfolioAccountUnset },
+            { value: 'aksjesparekonto', label: p.portfolioAccountTypes.aksjesparekonto },
+            { value: 'ordinary', label: p.portfolioAccountTypes.ordinary },
+          ],
+        }]),
+        {
+          key: 'deposits', label: p.portfolioDeposits, type: 'number', value: liveAssets.portfolioDeposits?.toString() ?? '',
+          hint: p.portfolioDepositsHint, showWhen: (v) => knownAsk || v.type === 'aksjesparekonto',
+        },
+      ],
+      onSave: (vals) => {
+        const type = knownAsk ? 'aksjesparekonto' : isPortfolioAccountType(vals.type) ? vals.type : undefined;
+        const typed = type === 'aksjesparekonto' ? vals.deposits.trim() : '';
+        const n = typed === '' ? undefined : parseLocaleNumber(typed, lang);
+        if (n !== undefined && !(Number.isFinite(n) && n >= 0)) {
+          setModal({ ...config, error: t.balanceCheck.invalid });
+          return;
+        }
+        setPortfolioAccount(type, n);
+        closeModal();
+      },
+    };
+    openModal(config);
+  };
   // BSU income-tax credit (10%, under-34, non-homeowner) on this year's deposit.
   const bsuAge = pension.birthYear > 1900 ? new Date().getFullYear() - pension.birthYear : -1;
   const bsuOwnsHome = housingMode !== 'first_buyer';
@@ -468,6 +508,35 @@ const AssetPage: React.FC = () => {
                 formatCurrency={formatCurrency}
                 icon={<Shield size={12} className="text-[var(--text-2)]" />}
               />
+              {hist.isLive && region === 'no' && (
+                <AssetRow
+                  label={t.assetPage.portfolioAccountType}
+                  value={0}
+                  onEdit={account.typeSource === 'import' ? undefined : openPortfolioAccountEdit}
+                  formatCurrency={() => (account.type ? t.assetPage.portfolioAccountTypes[account.type] : t.assetPage.portfolioAccountUnset)}
+                  badge={accountSourceBadge(account.typeSource, holdings.importedAt)}
+                />
+              )}
+              {hist.isLive && region === 'no' && (account.type === 'aksjesparekonto' || account.type === 'both') && (
+                <>
+                  <AssetRow
+                    label={t.assetPage.portfolioDeposits}
+                    value={account.deposits ?? 0}
+                    onEdit={account.importDecides ? undefined : openPortfolioAccountEdit}
+                    formatCurrency={account.deposits === null ? () => t.assetPage.portfolioAccountUnset : formatCurrency}
+                    badge={accountSourceBadge(account.depositsSource, account.depositsAsOf)}
+                  />
+                  <div className="py-3.5 border-b border-[var(--border)]">
+                    <div className="flex justify-between items-center gap-2 text-[13px] font-medium text-[var(--text-2)]">
+                      <span>{t.assetPage.taxFreeRoom}</span>
+                      <span className="font-mono whitespace-nowrap">
+                        {account.taxFreeRoom === null ? t.assetPage.taxFreeRoomUnknown : formatCurrency(account.taxFreeRoom)}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-3)]">{t.assetPage.taxFreeRoomNote}</p>
+                  </div>
+                </>
+              )}
               <AssetRow
                 label={t.taxRate}
                 value={assets.taxRate}
@@ -1141,10 +1210,10 @@ function AssetRow({ label, value, suffix, onEdit, formatCurrency, isNegative, ic
   return (
     <div
       role="presentation"
-      className={`flex justify-between items-center group py-3.5 border-b border-[var(--border)] last:border-0 ${onEdit ? 'cursor-pointer' : ''}`}
+      className={`flex justify-between items-center gap-2 group py-3.5 border-b border-[var(--border)] last:border-0 ${onEdit ? 'cursor-pointer' : ''}`}
       onClick={onEdit}
     >
-      <span className={`text-[13px] font-medium flex items-center gap-1.5 min-w-0 [overflow-wrap:anywhere] ${onEdit ? 'text-[var(--text-1)]' : 'text-[var(--text-2)]'}`}>
+      <span className={`text-[13px] font-medium flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 [overflow-wrap:anywhere] ${onEdit ? 'text-[var(--text-1)]' : 'text-[var(--text-2)]'}`}>
         {icon}
         {label}
         {badge}

@@ -206,6 +206,15 @@
         "snapshot": null
       }
     ],
+    "portfolioAccount": {
+      "type": null,
+      "typeSource": null,
+      "deposits": null,
+      "depositsSource": null,
+      "depositsAsOf": null,
+      "taxFreeRoom": null,
+      "importDecides": false
+    },
     "holdings": null
   },
   "saved": {},

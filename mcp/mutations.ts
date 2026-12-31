@@ -94,6 +94,8 @@ import {
 import { planPaydownTotal, allocationTargetOptions, destinationKey, type SavingsAllocation } from '../src/lib/savingsAllocation';
 import { markGainReview } from '../src/lib/gainReview';
 import { bsuDepositedAfterPosting } from '../src/lib/bsu';
+import { depositsAfterTransfer, portfolioAccount, portfolioAccountFields, type PortfolioAccountType } from '../src/lib/holdings/askRoom';
+import { sanitizeHoldings } from '../src/lib/holdings/model';
 import { isOutlay, resolveSegment, type TransactionSegment } from '../src/lib/segments';
 import {
   applyOutlayRule, applyPayslipRefunds, claimHandRefunds, clearOutlayRefund, hasClaim, linkableAmount, payslipPayDate, isOpenOutlay, markOutlaysRefunded as markRefunded, outlayRemainder, settleOutlays, suggestedPartialRefund, undoLatestRefund, outlayBackApplySince, outlayRuleTargets,
@@ -1295,7 +1297,7 @@ export function setSavingsMonthOverride(
       } else if (p.targetKind === 'bufferAccount') {
         assets.bufferAccount = p.newBalance;
       } else if (p.targetKind === 'portfolio') {
-        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio) };
+        assets = { ...assets, portfolio: p.newBalance, ...markGainReview(assets, nowKey, p.newBalance - assets.portfolio), ...depositsAfterTransfer(assets, p.newBalance) };
       } else if (p.targetKind === 'bsu') {
         const deposited = bsuDepositedAfterPosting(assets.bsuTotalDeposited, assets.bsu, p.newBalance);
         assets = { ...assets, bsu: p.newBalance, ...(deposited !== undefined ? { bsuTotalDeposited: deposited } : {}) };
@@ -1523,6 +1525,34 @@ export function updateAsset(
     blob.transition = { ...blob.transition, currentHouseValue: houseValue };
   }
   return changes;
+}
+
+/**
+ * The portfolio's account type and deposits left, typed in by the user
+ * (FinanceContext.setPortfolioAccount). An absent field stays; null clears it,
+ * and clearing the type clears the deposits too, as the app's dialog does.
+ * The report is the account as the app reads it after the write, where a
+ * holdings import wins over these fields.
+ */
+export function setPortfolioAccount(
+  blob: ExportPayload, args: { type?: PortfolioAccountType | null; deposits?: number | null },
+): { changes: FieldChange[]; report: { portfolioAccount: ReturnType<typeof portfolioAccount> } } {
+  if (args.type === undefined && args.deposits === undefined) throw new Error('give type or deposits');
+  const { portfolioAccountType: oldType, portfolioDeposits: oldDeposits, ...rest } = blob.assets;
+  const holdings = sanitizeHoldings(blob.holdings);
+  // An import that knows the aksjesparekonto needs no type: only its deposits can be missing.
+  const read = portfolioAccount(blob.assets, holdings);
+  const importedAsk = read.typeSource === 'import' && read.type !== 'ordinary';
+  const type = (args.type === undefined ? oldType : args.type) ?? undefined;
+  if (args.deposits != null && type !== 'aksjesparekonto' && !(importedAsk && type === undefined)) {
+    throw new Error('deposits are only for an aksjesparekonto: give type "aksjesparekonto" with them');
+  }
+  const fields = portfolioAccountFields(type, (args.deposits === undefined && args.type !== null ? oldDeposits : args.deposits) ?? undefined);
+  const changes: FieldChange[] = [];
+  if (oldType !== fields.portfolioAccountType) changes.push(diff('assets.portfolioAccountType', oldType ?? null, fields.portfolioAccountType ?? null));
+  if (oldDeposits !== fields.portfolioDeposits) changes.push(diff('assets.portfolioDeposits', oldDeposits ?? null, fields.portfolioDeposits ?? null));
+  if (changes.length > 0) blob.assets = { ...rest, ...fields };
+  return { changes, report: { portfolioAccount: portfolioAccount(blob.assets, holdings) } };
 }
 
 /**

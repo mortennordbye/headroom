@@ -80,6 +80,7 @@ import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
 import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
+import { portfolioAccount } from '../src/lib/holdings/askRoom';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
 import { retirementIncomeInTodaysKroner } from '../src/lib/retirementIncome';
 import { estimateBeholdning, projectBeholdning, annualFolketrygdPension } from '../src/lib/folketrygd';
@@ -1744,6 +1745,8 @@ export function assetsAndDebts(blob: ExportPayload, monthKey = osloMonthKey()) {
       : null,
     recentSnapshots: snapshots.map((m) => ({ month: m, netWorth: netWorthFromSnapshot(blob.balanceSnapshots![m]) })),
     history: balanceHistory(blob),
+    // Account type, deposits left and the tax-free room of an aksjesparekonto (Norway only).
+    portfolioAccount: (blob.region ?? 'no') === 'no' ? portfolioAccount(blob.assets, sanitizeHoldings(blob.holdings)) : null,
     // Imported positions as of the import date (not live prices); null with no import.
     holdings: holdingsSummary(blob),
   };

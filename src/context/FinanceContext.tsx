@@ -22,6 +22,7 @@ import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId
 import { EMPTY_COMPANIES, withCompaniesSummary, type CompaniesState, type CompaniesSummary } from '../lib/companies';
 import { dividendNetByMonth } from '../lib/companyDividends';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
+import { portfolioAccountFields, type PortfolioAccountType } from '../lib/holdings/askRoom';
 import { holidayPayYear, type FeriepengerConfig, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
@@ -464,6 +465,14 @@ export interface Assets {
    * before latent tax; never deepens a loss. 0 = not tracked.
    */
   shieldingDeduction: number;
+  /** The kind of account the portfolio is in, typed in by the user. Used only
+   *  where a holdings import does not know it (src/lib/holdings/askRoom.ts).
+   *  Absent = not entered. */
+  portfolioAccountType?: PortfolioAccountType;
+  /** Deposits left on the aksjesparekonto (deposits less withdrawals), kr, typed
+   *  in by the user; automatic transfers into the portfolio add to it. Absent =
+   *  not entered, never 0. */
+  portfolioDeposits?: number;
   taxRate: number;
   bsu: number;
   bsuAnnualContribution: number;       // planned BSU deposit this year (drives the 10% tax credit)
@@ -1034,6 +1043,8 @@ interface FinanceDataContextType {
   updateAsset: (key: NumericAssetKey, value: number) => void;
   /** Set the BSU deposit total, or clear it (undefined) to fall back to the balance. */
   setBsuTotalDeposited: (value: number | undefined) => void;
+  /** Set the portfolio's account type and deposits left; undefined = not entered. */
+  setPortfolioAccount: (type: PortfolioAccountType | undefined, deposits: number | undefined) => void;
   /** Mark the BSU as used (balance to 0, flag on), or undo it (flag off; the balance stays). */
   setBsuUsed: (used: boolean) => void;
   addSavingsAccount: (name: string, balance: number) => void;
@@ -3003,6 +3014,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setAssets(({ bsuTotalDeposited: _old, ...rest }) => (value === undefined ? rest : { ...rest, bsuTotalDeposited: value }));
   }, []);
 
+  const setPortfolioAccount = useCallback((type: PortfolioAccountType | undefined, deposits: number | undefined) => {
+    setAssets(({ portfolioAccountType: _type, portfolioDeposits: _deposits, ...rest }) => ({ ...rest, ...portfolioAccountFields(type, deposits) }));
+  }, []);
+
   const setBsuUsed = useCallback((used: boolean) => {
     setAssets(({ bsuUsed: _old, ...rest }) => (used ? { ...rest, bsu: 0, bsuUsed: true } : rest));
   }, []);
@@ -3889,7 +3904,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget,
     recurringTemplates, setRecurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
+    assets, updateAsset, setBsuTotalDeposited, setPortfolioAccount, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension,
     housingMode, setHousingMode: changeHousingMode, homeowner: homeownerNow, updateHomeowner, transition, updateTransition,
     residences, addResidence, updateResidence, removeResidence, completeMove,
@@ -3925,7 +3940,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     transferRules, addTransferRule, removeTransferRule, outlayRules, addOutlayRule, unmarkOutlays, removeOutlayRule, removeAccountData,
     accountGroups, dataAccounts, accountFilter, setAccountFilter, internalTransferIds, nonTransferTransactions, visibleBudgetTransactions,
     categoryBudgets, setCategoryBudget, recurringTemplates,
-    assets, updateAsset, setBsuTotalDeposited, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
+    assets, updateAsset, setBsuTotalDeposited, setPortfolioAccount, setBsuUsed, addSavingsAccount, updateSavingsAccount, removeSavingsAccount, setCoOwners, setBufferEarmarks,
     loan, updateLoan, pension, updatePension, housingMode,
     changeHousingMode, homeownerNow, updateHomeowner, transition, updateTransition,
     residences, addResidence, updateResidence, removeResidence, completeMove,

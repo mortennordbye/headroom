@@ -76,6 +76,7 @@ import {
   updateTransition,
   setCapacityOverrides,
   setBsuUsed,
+  setPortfolioAccount,
   setHistoryMonth,
   deleteHistoryMonth,
   clearHistory,
@@ -408,6 +409,14 @@ const cases: {
     assertChange: (b) => {
       expect(b.assets.bsuTotalDeposited).toBe(25000);
       expect(b.assets.bsu).toBe(30000); // balance untouched
+    },
+  },
+  {
+    name: 'edit_assets action set_portfolio_account',
+    touched: ['assets'],
+    mutate: (b) => setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 320000 }).changes,
+    assertChange: (b) => {
+      expect(b.assets).toEqual({ ...fullFixture().assets, portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 320000 });
     },
   },
   {
@@ -2705,6 +2714,55 @@ describe('goals mirror the goal dialog', () => {
     ['no fields', () => updateGoal(fresh(), { id: 'g1' }), /no goal fields/],
   ] as const)('%s is refused', (_name, call, re) => {
     expect(call).toThrow(re);
+  });
+});
+
+describe('the portfolio account typed in by hand', () => {
+  const fresh = () => structuredClone(fullFixture());
+  const imported = (type: string, netDeposits?: number) => {
+    const b = fresh();
+    b.holdings = {
+      provider: 'nordnet', importedAt: '2026-06-01', history: [],
+      accounts: [{ id: '1', type, target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 400000, cost: 300000 }], ...(netDeposits === undefined ? {} : { netDeposits }) }],
+    };
+    return b;
+  };
+
+  it('the report gives the room and says the values are typed in', () => {
+    const { report } = setPortfolioAccount(fresh(), { type: 'aksjesparekonto', deposits: 320000 });
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'manual', depositsSource: 'manual', deposits: 320000, taxFreeRoom: 320000 });
+  });
+
+  it('an import that knows the deposits wins, and the report says so', () => {
+    const { changes, report } = setPortfolioAccount(imported('Aksjesparekonto', 250000), { type: 'aksjesparekonto', deposits: 320000 });
+    expect(changes).toHaveLength(2);
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'import', depositsSource: 'import', deposits: 250000, depositsAsOf: '2026-06-01', taxFreeRoom: 250000 });
+  });
+
+  it('deposits alone are enough when the import knows the aksjesparekonto', () => {
+    const { report } = setPortfolioAccount(imported('Aksjesparekonto'), { deposits: 320000 });
+    expect(report.portfolioAccount).toMatchObject({ typeSource: 'import', depositsSource: 'manual', taxFreeRoom: 320000 });
+  });
+
+  it('one field alone keeps the other; "ordinary" and null clear the deposits; the same values change nothing', () => {
+    const b = fresh();
+    setPortfolioAccount(b, { type: 'aksjesparekonto', deposits: 100 });
+    expect(setPortfolioAccount(b, { type: 'aksjesparekonto' }).changes).toEqual([]);
+    setPortfolioAccount(b, { deposits: 200 });
+    expect(b.assets).toMatchObject({ portfolioAccountType: 'aksjesparekonto', portfolioDeposits: 200 });
+    setPortfolioAccount(b, { deposits: null });
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    setPortfolioAccount(b, { deposits: 200 });
+    setPortfolioAccount(b, { type: 'ordinary' });
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    setPortfolioAccount(b, { type: null });
+    expect(b.assets).toEqual(fullFixture().assets);
+  });
+
+  it('refuses deposits without an aksjesparekonto, and an empty call', () => {
+    expect(() => setPortfolioAccount(fresh(), { deposits: 1 })).toThrow(/only for an aksjesparekonto/);
+    expect(() => setPortfolioAccount(fresh(), { type: 'ordinary', deposits: 1 })).toThrow(/only for an aksjesparekonto/);
+    expect(() => setPortfolioAccount(fresh(), {})).toThrow(/give type or deposits/);
   });
 });
 

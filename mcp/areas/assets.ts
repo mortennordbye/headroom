@@ -5,12 +5,14 @@
 
 import { z } from 'zod';
 import { osloMonthKey } from '../../src/lib/date';
+import { PORTFOLIO_ACCOUNT_TYPES } from '../../src/lib/holdings/askRoom';
 import { getData } from '../client';
 import { assetsAndDebts } from '../derive';
 import { assetProjection } from '../deriveExtra';
 import { holdingsView } from '../holdings';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
-import { updateAsset, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
+import { updateAsset, setPortfolioAccount, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
+import { runReport } from '../tools/write';
 import { jsonResult } from '../util';
 import { action, confirmKey, deleteKind, recordMonth, view, type Area } from './types';
 
@@ -43,6 +45,8 @@ export const assetsArea: Area = {
             + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures, assumed true while the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
             + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
             + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
+            + 'portfolioAccount is what the fund and share portfolio is in: type ("aksjesparekonto", "ordinary", "both"), deposits left, and taxFreeRoom, what can be taken out of the aksjesparekonto with no tax (deposits first, at most its value; unused shieldingDeduction comes on top). '
+            + 'typeSource and depositsSource say "import" (as of depositsAsOf) or "manual"; null is unknown, not 0: ask the user, then edit_assets action set_portfolio_account. '
             + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
           args: {},
           run: async () => jsonResult(assetsAndDebts((await getData()).blob)),
@@ -72,8 +76,8 @@ export const assetsArea: Area = {
       kind: 'write',
       name: 'edit_assets',
       title: 'Change balances and past months of the balance history',
-      about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account) and past months of the balance history.',
-      purpose: 'today\'s balances, past months',
+      about: 'Change assets (Formue): today\'s balances (funds and shares, unrealized gain, BSU, home value, mortgage balance, crypto, buffer account), the portfolio\'s account type and deposits, and past months of the balance history.',
+      purpose: 'today\'s balances, portfolio account, past months',
       actions: [
         action({
           name: 'update_balances',
@@ -102,6 +106,18 @@ export const assetsArea: Area = {
             return updateAsset(blob, input, month);
           },
           example: { crypto: 18000 },
+        }),
+        action({
+          name: 'set_portfolio_account',
+          object: 'portfolio_account',
+          line: 'what kind of account the portfolio is in and the deposits left on it, as typed in by the user; get_assets view summary portfolioAccount reads them. A holdings import wins over them where it knows better. '
+            + 'The result\'s portfolioAccount says which source is used (typeSource, depositsSource) and the tax-free room. Balances do not change. null clears a field (not known).',
+          shape: {
+            type: z.enum(PORTFOLIO_ACCOUNT_TYPES).nullable().optional().describe('"aksjesparekonto" (ASK) or "ordinary" (any other share or fund account). "ordinary" and null also clear deposits.'),
+            deposits: kr.nullable().optional().describe('Deposits less withdrawals on the aksjesparekonto so far, kr. Automatic transfers into the portfolio add to it. Give it only when the user knows it.'),
+          },
+          call: (input) => runReport((blob) => setPortfolioAccount(blob, input)),
+          example: { type: 'aksjesparekonto', deposits: 320000 },
         }),
         action({
           name: 'set_history_month',
