@@ -9,7 +9,7 @@ import type {
   Pension, Saving, TransitionData,
 } from '../context/FinanceContext';
 import {
-  automationMortgage, compareCatchUps, computeAutomationPostings, departedPaydownRules, loanOf,
+  automationMortgage, computeAutomationPostings, departedPaydownRules, loanOf,
   type AutomationRule, type AutomationState, type AutomationTargetKind, type HousingMode, type ResolvedPosting,
 } from './automation';
 import type { CurrentMortgage } from './existingMortgage';
@@ -29,6 +29,7 @@ import type { HoldingsState } from './holdings/model';
 import { computeEquityBreakdown } from './equity';
 import { snapshotCoOwners } from './ownership';
 import type { CategoryKey } from './categories';
+import { stableStringify } from './stableStringify';
 
 /** A rule due for two months or more, waiting for the user to confirm the catch-up. */
 export interface PendingCatchup {
@@ -39,10 +40,29 @@ export interface PendingCatchup {
   monthsDue: number;
   /** Signed change to the target if the full catch-up is applied (+savings /
    *  −paydown), for the confirmation message. Handlers recompute from live
-   *  state, so this is display-only. */
+   *  state, so this is display-only. On a shared loan it is what the loan
+   *  changes by when every question on it is answered so. */
   deltaFull: number;
   /** Months of the catch-up whose loan interest the payment can't cover. */
   monthsShort: number;
+  /** Set when other payments on the same loan post together with this one. */
+  shared?: SharedLoanCatchup;
+}
+
+/** A catch-up question on a loan that more payments wait on: they post in one calculation. */
+export interface SharedLoanCatchup {
+  /** The questions on the loan, this one included, in the order they are asked. */
+  ids: string[];
+  /** Payments due for one month only: not asked about, posted with the answers. */
+  alsoPosts: { id: string; name: string }[];
+  /** The expense's monthly amount, kr. */
+  amount: number;
+  /** The payment that keeps this one from posting: it was last posted earlier, so
+   *  it was a question already when this one first fell due. Absent = this one is
+   *  behind by itself. */
+  heldBy?: { id: string; name: string };
+  /** Other questions on the loan are still unanswered, so what it changes by isn't known yet. */
+  open?: boolean;
 }
 
 export interface AutomationRulesInput {
@@ -199,8 +219,14 @@ export function buildAutomationState(i: {
 /**
  * What the monthly run does now. Rules due for exactly one month (and no-change
  * postings) post at once, as `immediate`; a rule due for two months or more
- * waits for the user, as `pending`, in the order to ask (`compareCatchUps`).
- * `enabled` false (the master switch) gives neither. Each rule keeps its stamp, so turning it back on resumes.
+ * waits for the user, as `pending`. `enabled` false (the master switch) gives
+ * neither. Each rule keeps its stamp, so turning it back on resumes.
+ *
+ * While a question on a loan waits, nothing posts to that loan: a month's
+ * interest is worked out right only with every payment of the month in it. A
+ * payment due for one month then posts together with the answers
+ * (`catchupPostings`); one held for longer becomes a question too (`heldBy`),
+ * because nothing stored tells whether the app was open to post it meanwhile.
  */
 export function planMonthlyRun(
   rules: AutomationRule[],
@@ -210,58 +236,134 @@ export function planMonthlyRun(
 ): { pending: PendingCatchup[]; immediate: ResolvedPosting[] } {
   const postings = enabled ? computeAutomationPostings(rules, state, currentMonth) : [];
   // A no-change posting has nothing to confirm: it is stamped with this month's.
-  const pending: PendingCatchup[] = postings.filter(p => p.monthsDue >= 2 && !p.noChange)
-    .sort((a, b) => compareCatchUps(a.rule, b.rule)).map(batched => {
-    // What confirming this prompt alone moves: in the batch a loan's balance
-    // carries every rule paying it.
-    const [p = batched] = computeAutomationPostings([batched.rule], state, currentMonth, undefined, rules);
-    const base = p.targetKind === 'savingsAccount' ? (state.savings[p.savingsAccountId!] ?? 0)
-      : p.targetKind === 'mortgage' ? state.mortgage
-      : p.targetKind === 'debt' ? (state.debts[p.debtId!]?.balance ?? 0)
-      : state.scalars[p.targetKind];
-    return {
-      expenseId: p.rule.id,
-      name: p.rule.name,
-      targetKind: p.targetKind,
-      monthsDue: p.monthsDue,
-      deltaFull: p.newBalance - base,
-      monthsShort: p.monthsShort ?? 0,
-    };
+  const asks = (p: ResolvedPosting) => p.monthsDue >= 2 && !p.noChange;
+  // The questions, a shared loan's next to each other.
+  const groups = new Map<string, ResolvedPosting[]>();
+  for (const p of postings.filter(asks)) {
+    const key = loanOf(p) ?? `rule:${p.rule.id}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  const waits = (p: ResolvedPosting) => !p.noChange && groups.has(loanOf(p) ?? '');
+  const pending = [...groups].flatMap(([key, group]) => {
+    const alsoPosts = postings.filter(p => !asks(p) && !p.noChange && loanOf(p) === key).map(p => ({ id: p.rule.id, name: p.rule.name }));
+    const stampOf = (p: ResolvedPosting) => p.rule.lastPostedMonth;
+    const oldest = group.filter(p => stampOf(p)).reduce<ResolvedPosting | undefined>(
+      (a, b) => (a && stampOf(a)! <= stampOf(b)! ? a : b), undefined);
+    const heldBy = (p: ResolvedPosting) => (oldest && stampOf(p) && stampOf(oldest)! < stampOf(p)!
+      ? { heldBy: { id: oldest.rule.id, name: oldest.rule.name } } : {});
+    const ordered = [...group.filter(p => !heldBy(p).heldBy), ...group.filter(p => heldBy(p).heldBy)];
+    const ids = ordered.map(p => p.rule.id);
+    // What confirming the prompt moves: with everything else on a shared loan.
+    const answered = catchupPostings(rules, state, currentMonth, Object.fromEntries(ids.map(id => [id, 'all'])));
+    return ordered.map((asked): PendingCatchup => {
+      const p = answered.find(a => a.rule.id === asked.rule.id) ?? asked;
+      return {
+        expenseId: p.rule.id,
+        name: p.rule.name,
+        targetKind: p.targetKind,
+        monthsDue: p.monthsDue,
+        deltaFull: p.newBalance - targetBalance(state, p),
+        monthsShort: p.monthsShort ?? 0,
+        ...(ids.length > 1 || alsoPosts.length ? { shared: { ids, alsoPosts, amount: p.rule.amount, ...heldBy(asked) } } : {}),
+      };
+    });
   });
-  const immediateIds = new Set(postings.filter(p => p.monthsDue === 1 || p.noChange).map(p => p.rule.id));
+  const immediateIds = new Set(postings.filter(p => !asks(p) && !waits(p)).map(p => p.rule.id));
   if (immediateIds.size === 0) return { pending, immediate: [] };
-  // Re-resolve without the deferred rules, so a pending catch-up can't take a
-  // month's loan interest (or stack its balance) ahead of a posting applied now.
+  // Re-resolve without the deferred rules, so a pending catch-up can't stack
+  // its balance ahead of a posting applied now.
   const immediate = computeAutomationPostings(
     rules.filter(r => immediateIds.has(r.id)), state, currentMonth, undefined, rules);
   return { pending, immediate };
 }
 
-/** The question to answer before `ruleId`'s: the first of `pending` on the same loan, if that is another one. */
-export function catchUpToAnswerFirst(
-  pending: readonly PendingCatchup[], rules: readonly AutomationRule[], ruleId: string,
-): PendingCatchup | undefined {
-  const loanById = new Map(rules.map(r => [r.id, loanOf(r)]));
-  const loan = loanById.get(ruleId);
-  const first = loan === undefined ? undefined : pending.find(p => loanById.get(p.expenseId) === loan);
-  return first?.expenseId === ruleId ? undefined : first;
+/** The balance a posting's target holds now. */
+function targetBalance(state: AutomationState, p: ResolvedPosting): number {
+  return p.targetKind === 'savingsAccount' ? (state.savings[p.savingsAccountId!] ?? 0)
+    : p.targetKind === 'mortgage' ? state.mortgage
+    : p.targetKind === 'debt' ? (state.debts[p.debtId!]?.balance ?? 0)
+    : state.scalars[p.targetKind];
 }
 
+/** 'all' posts every month that is due (confirm), 'one' a single month (decline). */
+export type CatchupChoice = 'all' | 'one';
+
 /**
- * The answer to one catch-up prompt: 'all' posts every month that is due
- * (confirm), 'one' posts a single month (decline); either way the rule is then
- * stamped with the current month, so the skipped months don't ask again.
+ * The postings for answered catch-up questions, by rule id. Either choice
+ * stamps the rule with the current month, so the skipped months don't ask
+ * again. On a loan the answers post in one calculation with every other payment
+ * that is due on it, so give all the questions on a loan together.
  */
-export function catchupPosting(
+export function catchupPostings(
   rules: AutomationRule[],
   state: AutomationState,
   currentMonth: string,
-  ruleId: string,
-  choice: 'all' | 'one',
-): ResolvedPosting | undefined {
-  const [posting] = computeAutomationPostings(
-    rules.filter(r => r.id === ruleId), state, currentMonth, choice === 'one' ? 1 : undefined, rules);
-  return posting;
+  choices: Record<string, CatchupChoice>,
+): ResolvedPosting[] {
+  const loans = new Set(rules.filter(r => r.id in choices).map(loanOf));
+  loans.delete(undefined);
+  const caps = Object.fromEntries(Object.entries(choices).filter(([, c]) => c === 'one').map(([id]) => [id, 1]));
+  return computeAutomationPostings(
+    rules.filter(r => r.id in choices || loans.has(loanOf(r))), state, currentMonth, caps, rules);
+}
+
+/** Answers given in the app and not posted yet: other questions on their loan
+ *  are still open. Each holds the rule and month it was given for. Kept in
+ *  memory only, so a reload asks again. */
+export type CatchupAnswers = Record<string, { choice: CatchupChoice; rule: AutomationRule; month: string }>;
+
+/** The answers that still hold: the question is still there, about the same
+ *  rule, and another question on its loan is open (the last answer posts them). */
+function standingChoices(
+  pending: readonly PendingCatchup[], rules: readonly AutomationRule[], month: string, answers: CatchupAnswers,
+): Record<string, CatchupChoice> {
+  const holds = (id: string) => {
+    const rule = rules.find(r => r.id === id);
+    return id in answers && answers[id].month === month && stableStringify(answers[id].rule) === stableStringify(rule);
+  };
+  return Object.fromEntries(pending
+    .filter(p => holds(p.expenseId) && p.shared?.ids.some(id => !holds(id)))
+    .map(p => [p.expenseId, answers[p.expenseId].choice]));
+}
+
+/** The questions still to ask, given the answers so far. The last one on a
+ *  shared loan says what the loan changes by with those answers. */
+export function catchupsToAsk(
+  pending: readonly PendingCatchup[], rules: AutomationRule[], state: AutomationState, month: string, answers: CatchupAnswers,
+): PendingCatchup[] {
+  const choices = standingChoices(pending, rules, month, answers);
+  return pending.filter(p => !(p.expenseId in choices)).map(p => {
+    if (!p.shared) return p;
+    if (p.shared.ids.some(id => id !== p.expenseId && !(id in choices))) return { ...p, shared: { ...p.shared, open: true } };
+    const given = Object.fromEntries(p.shared.ids.map(id => [id, choices[id] ?? 'all']));
+    const own = catchupPostings(rules, state, month, given).find(q => q.rule.id === p.expenseId);
+    return own ? { ...p, deltaFull: own.newBalance - targetBalance(state, own), monthsShort: own.monthsShort ?? 0 } : p;
+  });
+}
+
+/**
+ * One answer in the app. Returns the answers to keep and, once every question on
+ * the loan has one (at once for anything else), the postings to write with the
+ * rules to stamp. An answer to a question that is gone changes nothing.
+ */
+export function answerCatchup(
+  pending: readonly PendingCatchup[], rules: AutomationRule[], state: AutomationState, month: string,
+  answers: CatchupAnswers, ruleId: string, choice: CatchupChoice,
+): { answers: CatchupAnswers; postings: ResolvedPosting[]; ids: Set<string> } {
+  const question = pending.find(p => p.expenseId === ruleId);
+  const rule = rules.find(r => r.id === ruleId);
+  if (!question || !rule) return { answers, postings: [], ids: new Set() };
+  const choices = { ...standingChoices(pending, rules, month, answers), [ruleId]: choice };
+  const ids = question.shared?.ids ?? [ruleId];
+  if (ids.some(id => !(id in choices))) {
+    return { answers: { ...answers, [ruleId]: { choice, rule, month } }, postings: [], ids: new Set() };
+  }
+  const postings = catchupPostings(rules, state, month, Object.fromEntries(ids.map(id => [id, choices[id]])));
+  return {
+    answers: Object.fromEntries(Object.entries(answers).filter(([id]) => !ids.includes(id))),
+    postings,
+    ids: new Set([...ids, ...postings.map(p => p.rule.id)]),
+  };
 }
 
 // ── Writing postings back ───────────────────────────────────────────────────

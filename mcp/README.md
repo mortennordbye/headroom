@@ -420,7 +420,8 @@ app's order:
    hand never change;
 3. post every rule due for exactly one month, as the app does silently on open.
    A rule due for two months or more posts nothing and comes back as a catch-up
-   question. A portfolio posting leaves the gain-review question;
+   question. While one waits on a loan, nothing posts to that loan: its other
+   payments wait too and post with the answer. A portfolio posting leaves the gain-review question;
 4. remove a buffer builder that reached its target;
 5. save this month's (Oslo time) `netWorthHistory` and `balanceSnapshots` entries.
 
@@ -447,9 +448,10 @@ app open after a run does not rewrite them. If the flags cannot be computed, the
 read still answers without them.
 `monthly_work` action `answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
 posts one month and skips the rest; it asks for `monthly_work` action `run` first when a
-one-month posting has not run yet. Questions on one loan are answered in the order they are
-listed (instalments before plan paydowns, the largest first): an answer to a later one is
-refused and names the one to answer first.
+one-month posting has not run yet. Several questions on one loan (`answerTogether`) are answered in
+one call, with `answers: [{ ruleId, choice }]` or `all: true`: they post in one calculation, together
+with the loan's other due payments (`alsoPosts`). A part of them is refused and the missing ones are
+named. `monthlyWorkReason` also names a loan that waits for an answer, when nothing else is due.
 
 Write tools are annotated `destructiveHint`/`idempotentHint` so clients can prompt
 for confirmation. They change exactly one blob slice (the mirroring cases

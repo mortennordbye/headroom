@@ -994,6 +994,10 @@ export const translations = {
       catchupConfirm: 'Ta igjen alt',
       catchupDecline: 'Bare denne måneden',
       catchupShort: '{months} av månedene flytter ingenting: betalingen dekker ikke mer enn renten.',
+      catchupShared: 'Ta igjen {months} måneder for «{name}» ({amount} per måned)?',
+      catchupHeldBy: 'Betalingen holdes igjen av «{name}», som har ventet lenger på samme lån.',
+      catchupSharedOpen: 'Flere betalinger på lånet venter. Saldoen endres når du har svart på alle.',
+      catchupSharedLast: 'Hvis du tar igjen alt, endres lånet med {change} til sammen, med alle betalingene på det.',
     },
     pensionAutomation: {
       otpRuleName: 'OTP-innskudd',
@@ -4587,6 +4591,10 @@ export const translations = {
       catchupConfirm: 'Catch up all',
       catchupDecline: 'Just this month',
       catchupShort: '{months} of the months move nothing: the payment covers no more than the interest.',
+      catchupShared: 'Catch up {months} months for "{name}" ({amount} a month)?',
+      catchupHeldBy: 'The payment is held back by "{name}", which has waited longer on the same loan.',
+      catchupSharedOpen: 'More payments on the loan are waiting. The balance changes when you have answered all of them.',
+      catchupSharedLast: 'If you catch up all, the loan changes by {change} in total, with every payment on it.',
     },
     pensionAutomation: {
       otpRuleName: 'OTP contribution',

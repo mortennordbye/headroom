@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { FinanceProvider, useFinance, type DailyTransaction, type Goal } from './FinanceContext';
 import { navKeysForFields } from '../components/navItems';
 import { reloadApp, setServerReplacing } from '../lib/appReload';
-import { currentMonthKey } from '../lib/date';
+import { addMonthsKey, currentMonthKey } from '../lib/date';
 import { netWorthSnapshotValue } from '../lib/automationPlan';
 import { fullFixture } from '../../mcp/fixture';
 import { mapEBTransactions, mergeTransactions, withNokAmounts } from '../../server/bank.js';
@@ -950,5 +950,72 @@ describe('merge on 409', () => {
     expect(latest!.dataMerged).toEqual({ conflicts: [] });
     expect((server.blob.fixedExpenses as { id: string; amount: number }[]).find((e) => e.id === 'f2')!.amount).toBe(999);
     expect(goalIds(server.blob.goals)).toContain('phone');
+  });
+});
+
+describe('catch-up questions on one loan', () => {
+  const back = (n: number) => addMonthsKey(currentMonthKey(), -n);
+  const loanBlob = () => ({
+    ...fullFixture(), savings: [], savingsAllocations: [], automationEnabled: true,
+    debts: [{ id: 'loan', name: 'Loan', type: 'consumer', balance: 100_000, rate: 12, minPayment: 2000 }],
+    fixedExpenses: ['A', 'B'].map((id, i) => ({
+      id, name: id, amount: [900, 600][i], type: 'fixed', destinationKind: 'debt', debtId: 'loan', lastPostedMonth: back(3),
+    })),
+  });
+  const open = async (blob?: Record<string, unknown>) => {
+    act(() => root.unmount());
+    if (blob) remoteWrite(blob);
+    root = createRoot(host);
+    await act(async () => { root.render(<FinanceProvider><Probe /></FinanceProvider>); await Promise.resolve(); });
+    await settle();
+  };
+  const questions = () => latest!.pendingCatchups.map((p) => p.expenseId);
+  const owed = () => (server.blob.debts as { balance: number }[])[0].balance;
+  const stamps = () => (server.blob.fixedExpenses as { lastPostedMonth: string }[]).map((e) => e.lastPostedMonth);
+  // 100 000 at 1 % a month, 1500 paid in each of three months.
+  const CAUGHT_UP = Math.round([1, 2, 3].reduce((bal) => bal * 1.01 - 1500, 100_000));
+
+  it('save nothing until the last answer, then everything in one save', async () => {
+    await open(loanBlob());
+    const before = structuredClone(server.blob);
+    posts = [];
+    act(() => latest!.confirmCatchup('A'));
+    await settle();
+    expect(questions()).toEqual(['B']);
+    expect(posts).toEqual([]);
+    act(() => latest!.confirmCatchup('B'));
+    await settle();
+    expect(questions()).toEqual([]);
+    expect(posts.map((p) => p.status)).toEqual([200]);
+    expect(owed()).toBe(CAUGHT_UP);
+    expect(stamps()).toEqual([back(0), back(0)]);
+    // One revision to undo: the blob before it asks both questions again.
+    await open(before);
+    expect(questions()).toEqual(['A', 'B']);
+    expect(owed()).toBe(100_000);
+  });
+
+  it('ask again after a reload in the middle', async () => {
+    await open(loanBlob());
+    act(() => latest!.declineCatchup('A'));
+    await settle();
+    await open();
+    expect(questions()).toEqual(['A', 'B']);
+    expect(owed()).toBe(100_000);
+  });
+
+  it('start from a balance changed between two answers, and ask again about a changed expense', async () => {
+    await open(loanBlob());
+    act(() => latest!.confirmCatchup('A'));
+    act(() => latest!.setDebts(latest!.debts.map((d) => ({ ...d, balance: 50_000 }))));
+    await settle();
+    expect(questions()).toEqual(['B']);
+    act(() => latest!.setFixedExpenses(latest!.fixedExpenses.map((e) => (e.id === 'A' ? { ...e, amount: 1900 } : e))));
+    await settle();
+    expect(questions()).toEqual(['A', 'B']);
+    act(() => latest!.confirmCatchup('A'));
+    act(() => latest!.confirmCatchup('B'));
+    await settle();
+    expect(owed()).toBe(Math.round([1, 2, 3].reduce((bal) => bal * 1.01 - 2500, 50_000)));
   });
 });

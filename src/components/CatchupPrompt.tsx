@@ -11,18 +11,25 @@ const CatchupPrompt: React.FC = () => {
   const next = pendingCatchups[0];
   if (!next) return null;
 
-  const message = t.expenseDestination.catchupMessage
+  const { shared } = next;
+  const change = `${next.deltaFull >= 0 ? '+' : '−'}${formatCurrency(Math.abs(next.deltaFull))}`;
+  const message = (shared ? t.expenseDestination.catchupShared : t.expenseDestination.catchupMessage)
     .replace('{months}', String(next.monthsDue))
     .replace('{name}', next.name)
-    .replace('{amount}', `${next.deltaFull >= 0 ? '+' : '−'}${formatCurrency(Math.abs(next.deltaFull))}`);
-  const short = next.monthsShort > 0
+    .replace('{amount}', shared ? formatCurrency(shared.amount) : change);
+  // Payments on one loan post together, so its change is known at the last question.
+  const together = !shared ? '' : ` ${[
+    shared.heldBy ? t.expenseDestination.catchupHeldBy.replace('{name}', shared.heldBy.name) : '',
+    shared.open ? t.expenseDestination.catchupSharedOpen : t.expenseDestination.catchupSharedLast.replace('{change}', change),
+  ].filter(Boolean).join(' ')}`;
+  const short = !shared?.open && next.monthsShort > 0
     ? ` ${t.expenseDestination.catchupShort.replace('{months}', String(next.monthsShort))}`
     : '';
 
   return (
     <ConfirmModal
       title={t.expenseDestination.catchupTitle}
-      message={message + short}
+      message={message + together + short}
       confirmLabel={t.expenseDestination.catchupConfirm}
       cancelLabel={t.expenseDestination.catchupDecline}
       danger={false}

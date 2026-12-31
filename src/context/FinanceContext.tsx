@@ -57,9 +57,9 @@ import {
   monthlyPaydownPrincipal, type AutomationRule, type AutomationState, type ResolvedPosting,
 } from '../lib/automation';
 import {
-  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupPosting, postToAssets, postsMortgage, postToPension,
+  buildAutomationRules, buildAutomationState, planMonthlyRun, catchupsToAsk, answerCatchup as resolveCatchup, postToAssets, postsMortgage, postToPension,
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
-  liveBalanceSnapshot as buildLiveBalanceSnapshot, type PendingCatchup,
+  liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
 import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { otpPayBasis } from '../lib/pension';
@@ -3291,7 +3291,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // the mortgage / a debt each month by its amount. See src/lib/automation.ts.
 
   // Multi-month catch-ups awaiting confirmation (view state, not persisted).
-  const [pendingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
+  const [waitingCatchups, setPendingCatchups] = useState<PendingCatchup[]>([]);
+  // Answers on a loan with more questions wait here until its last one, then post together.
+  const [catchupAnswers, setCatchupAnswers] = useState<CatchupAnswers>({});
 
   // The runner's rules (src/lib/automationPlan.ts). The runner always targets the
   // real current month, so pensionable income is read there too, not at the
@@ -3376,15 +3378,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [automationRules, automationState, automationEnabled]);
 
+  // The prompts still to answer.
+  const pendingCatchups = useMemo(
+    () => catchupsToAsk(waitingCatchups, automationRules, automationState, currentMonthKey(), catchupAnswers),
+    [waitingCatchups, automationRules, automationState, catchupAnswers],
+  );
+
   // Answer a catch-up prompt: confirm posts every due month, decline posts one
-  // and stamps to current so the skipped months don't re-prompt.
+  // and stamps to current so the skipped months don't re-prompt. On a loan with
+  // more questions, the answer to the last one posts them all in one calculation.
   const answerCatchup = useCallback((expenseId: string, choice: 'all' | 'one') => {
     const currentMonth = currentMonthKey();
-    const posting = catchupPosting(automationRules, automationState, currentMonth, expenseId, choice);
-    if (posting) applyPostingBalances([posting]);
-    stampPosted(new Set([expenseId]), currentMonth, posting ? [posting] : []);
-    setPendingCatchups(prev => prev.filter(p => p.expenseId !== expenseId));
-  }, [automationRules, automationState, applyPostingBalances, stampPosted]);
+    const { pending } = planMonthlyRun(automationRules, automationState, currentMonth, automationEnabled);
+    const { answers, postings, ids } = resolveCatchup(
+      pending, automationRules, automationState, currentMonth, catchupAnswers, expenseId, choice);
+    setCatchupAnswers(answers);
+    if (ids.size === 0) return;
+    applyPostingBalances(postings);
+    stampPosted(ids, currentMonth, postings);
+    setPendingCatchups(prev => prev.filter(p => !ids.has(p.expenseId)));
+  }, [automationRules, automationState, automationEnabled, catchupAnswers, applyPostingBalances, stampPosted]);
   const confirmCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'all'), [answerCatchup]);
   const declineCatchup = useCallback((expenseId: string) => answerCatchup(expenseId, 'one'), [answerCatchup]);
 

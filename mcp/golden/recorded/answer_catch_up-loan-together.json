@@ -1,9 +1,17 @@
 {
-  "id": "answer_catch_up-loan-first",
+  "id": "answer_catch_up-loan-together",
   "tool": "answer_catch_up",
   "args": {
-    "ruleId": "f-inst",
-    "choice": "all"
+    "answers": [
+      {
+        "ruleId": "f-extra",
+        "choice": "one"
+      },
+      {
+        "ruleId": "f-inst",
+        "choice": "all"
+      }
+    ]
   },
   "setup": {
     "note": "a plan paydown and a smaller instalment on the mortgage last posted 2026-09: two catch-up questions on one loan"
@@ -14,23 +22,89 @@
     "rev": "<rev+1>",
     "changedFields": [
       "fixedExpenses",
+      "assets",
       "homeowner"
     ],
     "answered": [
+      {
+        "ruleId": "f-extra",
+        "name": "Extra",
+        "targetKind": "mortgage",
+        "months": 1,
+        "month": "2026-12",
+        "balanceBefore": 2500000,
+        "balanceAfter": 2498458
+      },
       {
         "ruleId": "f-inst",
         "name": "Instalment",
         "targetKind": "mortgage",
         "months": 3,
         "month": "2026-12",
-        "balanceBefore": 2500000,
-        "balanceAfter": 2500000,
-        "monthsShort": 3
+        "balanceBefore": 2498458,
+        "balanceAfter": 2498458,
+        "monthsShort": 2
       }
     ],
     "undo": "undo action undo with rev <rev+1>"
   },
   "saved": {
+    "assets": {
+      "before": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2500000,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      },
+      "after": {
+        "portfolio": 500000,
+        "unrealizedGain": 100000,
+        "shieldingDeduction": 0,
+        "taxRate": 37.84,
+        "crypto": 50000,
+        "cryptoUnrealizedGain": 10000,
+        "cryptoTaxRate": 37.84,
+        "bsu": 30000,
+        "bsuAnnualContribution": 0,
+        "savings": 0,
+        "savingsAccounts": [
+          {
+            "id": "s1",
+            "name": "Rainy day",
+            "balance": 80000
+          }
+        ],
+        "houseValue": 4000000,
+        "houseDebt": 2498458,
+        "bufferAccount": 120000,
+        "companies": {
+          "value": 2000000,
+          "wealthShares": 1800000,
+          "wealthOther": 50000
+        }
+      }
+    },
     "fixedExpenses": {
       "before": [
         {
@@ -107,9 +181,14 @@
           "name": "Extra",
           "amount": 9000,
           "allocationId": "a3",
-          "lastPostedMonth": "2026-09",
+          "lastPostedMonth": "2026-12",
           "type": "fixed",
-          "destinationKind": "mortgage"
+          "destinationKind": "mortgage",
+          "uncoveredMonths": {
+            "2026-10": 0,
+            "2026-11": 0,
+            "2026-12": 9000
+          }
         },
         {
           "id": "f-inst",
@@ -120,8 +199,10 @@
           "destinationKind": "mortgage",
           "uncoveredMonths": {
             "2026-10": 4000,
-            "2026-11": 4000,
-            "2026-12": 4000
+            "2026-11": 4000
+          },
+          "movedCharged": {
+            "2026-12": 1541.6666666665114
           }
         }
       ]
