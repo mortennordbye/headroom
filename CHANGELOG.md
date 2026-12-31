@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.71.0](https://github.com/mortennordbye/headroom/compare/v3.70.0...v3.71.0) (2026-12-31)
+
+
+### Features
+
+* better automatic categories and fewer false transfers for bank rows ([#723](https://github.com/mortennordbye/headroom/issues/723)) ([3d3200e](https://github.com/mortennordbye/headroom/commit/3d3200e05a418bb35fc9d0b812f484af586cd728))
+
 ## [3.70.0](https://github.com/mortennordbye/headroom/compare/v3.69.0...v3.70.0) (2026-12-31)
 
 
