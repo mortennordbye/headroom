@@ -21,6 +21,7 @@ import { normalizeMonthOrDay } from '../src/lib/dateInput';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
 import { makeId } from '../src/lib/savingsMigration';
 import { DEFAULT_LOAN, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
+import type { LoanType } from '../src/lib/calculations';
 import { osloMonthKey } from '../src/lib/date';
 import { planMove, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
 import { translations } from '../src/i18n/translations';
@@ -222,6 +223,7 @@ type ScenarioNumberKey = (typeof SCENARIO_NUMBER_KEYS)[number];
 export type ScenarioFields = Partial<Record<ScenarioNumberKey, number>> & {
   name?: string;
   strategy?: SecondHomeStrategy;
+  loanType?: LoanType;
   committed?: boolean;
   arvPostalCode?: string;
 };
@@ -237,6 +239,7 @@ function applyScenarioFields(s: SecondHomeScenario, f: ScenarioFields): void {
     if (!SECOND_HOME_STRATEGIES.includes(f.strategy)) throw new Error(`strategy must be one of ${SECOND_HOME_STRATEGIES.join(', ')}`);
     s.strategy = f.strategy;
   }
+  if (f.loanType !== undefined) s.loanType = f.loanType;
   if (f.committed !== undefined) s.committed = f.committed;
   if (f.arvPostalCode !== undefined) s.arvPostalCode = f.arvPostalCode.replace(/\D/g, '').slice(0, 4);
   for (const k of SCENARIO_NUMBER_KEYS) {

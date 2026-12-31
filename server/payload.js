@@ -128,6 +128,7 @@ function isValidFinancePayload(body) {
     (body.homeowner?.rateHistory === undefined || isRateHistory(body.homeowner.rateHistory)) &&
     (!Array.isArray(body.debts) || body.debts.every((d) => isLoanType(d?.loanType)
       && (d?.rateHistory === undefined || isRateHistory(d.rateHistory)))) &&
+    (!Array.isArray(body.secondHomeScenarios) || body.secondHomeScenarios.every((s) => isLoanType(s?.loanType))) &&
     Array.isArray(body.fixedExpenses) &&
     // Optional per expense; older blobs don't carry it.
     body.fixedExpenses.every((e) => typeof e !== 'object' || e === null || e.uncoveredMonths === undefined

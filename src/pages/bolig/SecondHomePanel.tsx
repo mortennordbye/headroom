@@ -6,7 +6,7 @@ import {
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
 import { useFinance } from '../../context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../../lib/equity';
-import { calcDebtToIncome, calcMonthlyPayment } from '../../lib/calculations';
+import { calcDebtToIncome, calcLoanPayment, type LoanType } from '../../lib/calculations';
 import { creditFrameBreakdown } from '../../lib/debt';
 import { estimatedPropertyValue } from '../../lib/propertyEstimate';
 import { StatCard } from '../../components/ui/StatCard';
@@ -49,6 +49,7 @@ const SecondHomePanel: React.FC = () => {
   } = useFinance();
   const bp = t.boligPage;
   const nameId = useId();
+  const loanTypeId = useId();
 
   const [selectedId, setSelectedId] = useState<string | null>(secondHomeScenarios[0]?.id ?? null);
   const scenario = secondHomeScenarios.find((s) => s.id === selectedId) ?? secondHomeScenarios[0] ?? null;
@@ -100,7 +101,7 @@ const SecondHomePanel: React.FC = () => {
     const dti = calcDebtToIncome(assets.houseDebt + totalDebt + loanAmount, grossAnnualIncome);
     const ltv = marketValue > 0 ? (loanAmount / marketValue) * 100 : 0;
     const stressPct = stressRate(s.mortgageRatePct);
-    const stressedMonthly = calcMonthlyPayment(loanAmount, stressPct, s.termYears);
+    const stressedMonthly = calcLoanPayment(loanAmount, stressPct, s.termYears, s.loanType);
     const wealth = calcWealthTaxImpact(marketValue, loanAmount, s.marginalWealthTaxPct);
     const projectedSale = projectValue(marketValue, s.annualAppreciationPct, s.holdYears);
     const improvements = s.documentedImprovements + (isBrrr ? s.renovationCost : 0);
@@ -340,6 +341,19 @@ const SecondHomePanel: React.FC = () => {
               <NumberRow label={bp.inEquityShare} value={Math.round(scenario.equityShare * 100)} onCommit={(v) => set({ equityShare: clamp(v / 100, 0, 1) })} suffix="%" />
               <NumberRow label={bp.inMortgageRate} value={scenario.mortgageRatePct} onCommit={(v) => set({ mortgageRatePct: v })} suffix="%" />
               <NumberRow label={bp.inTerm} value={scenario.termYears} onCommit={(v) => set({ termYears: v })} suffix={bp.years} />
+              <div>
+                <label htmlFor={loanTypeId} className="block mb-2 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{t.loanPage.loanType}</label>
+                <select
+                  id={loanTypeId}
+                  value={scenario.loanType ?? 'annuity'}
+                  onChange={(e) => set({ loanType: e.target.value as LoanType })}
+                  className="w-full h-10 px-3 rounded-[8px] text-[14px] outline-none border"
+                  style={{ background: 'var(--surface-3)', borderColor: 'var(--border)', color: 'var(--text-1)' }}
+                >
+                  <option value="annuity">{t.loanPage.loanTypeAnnuity}</option>
+                  <option value="serial">{t.loanPage.loanTypeSerial}</option>
+                </select>
+              </div>
             </div>
 
             {derived.isBrrr && (

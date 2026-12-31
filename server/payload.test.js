@@ -114,7 +114,7 @@ describe('isValidFinancePayload', () => {
     expect(isValidFinancePayload({ ...blob(), ...ok })).toBe(true);
     expect(isValidFinancePayload({ ...blob(), homeowner: { rateHistory: [] }, loan: {}, debts: [] })).toBe(true);
     for (const bad of [
-      { homeowner: { loanType: 'x' } }, { loan: { loanType: null } }, { debts: [{ id: 'd', loanType: 1 }] }, { debts: [{ id: 'd', rateHistory: [{ ratePct: 1 }] }] },
+      { homeowner: { loanType: 'x' } }, { secondHomeScenarios: [{ id: 's', loanType: 1 }] }, { loan: { loanType: null } }, { debts: [{ id: 'd', loanType: 1 }] }, { debts: [{ id: 'd', rateHistory: [{ ratePct: 1 }] }] },
       ...[{}, [null], [{ ratePct: '4', until: '2026-06' }], [{ ratePct: -1, until: '2026-06' }], [{ ratePct: 4, until: '2026-13' }]]
         .map((rateHistory) => ({ homeowner: { rateHistory } })),
     ]) expect(isValidFinancePayload({ ...blob(), ...bad })).toBe(false);

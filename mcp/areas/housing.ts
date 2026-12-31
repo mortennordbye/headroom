@@ -80,6 +80,7 @@ const scenarioFields = {
   equityShare: z.number().optional().describe('Equity as a share of the price, 0-1 (0.25 = 25 %); clamped.'),
   mortgageRatePct: kr.optional().describe('Default on create: the policy rate + 2 points (when known).'),
   termYears: kr.optional(),
+  loanType: z.enum(['annuity', 'serial']).optional().describe('"serial" = the same principal every month, so the payment falls. Never set = annuity.'),
   monthlyRent: kr.optional(),
   vacancyPct: kr.optional(),
   monthlyOperatingCosts: kr.optional(),

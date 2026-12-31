@@ -191,7 +191,7 @@ export function sanitizePayload<T>(data: T, objectSchemas: NumericObjectSchemas)
   // The mortgage, the planned loan and the debts: loan type and past rates.
   const repairLoans = (slices: Record<string, unknown>) => {
     for (const key of ['homeowner', 'loan'] as const) if (slices[key]) slices[key] = repairLoanFields(slices[key]);
-    if (Array.isArray(slices.debts)) slices.debts = slices.debts.map(repairLoanFields);
+    for (const key of ['debts', 'secondHomeScenarios'] as const) if (Array.isArray(slices[key])) slices[key] = slices[key].map(repairLoanFields);
   };
   repairLoans(out);
 
