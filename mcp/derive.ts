@@ -1976,6 +1976,9 @@ function companyNumbers(model: CompanyModel, ctx: CompanyContext, levers: Compan
 }
 type CompanyNumbers = ReturnType<typeof companyNumbers>;
 
+const severalRanges = (model: CompanyModel, ctx: CompanyContext): { severalRanges?: true } =>
+  (breakEvenUtilization(model, ctx)?.severalRanges ? { severalRanges: true } : {});
+
 function companyDelta(from: CompanyNumbers, to: CompanyNumbers) {
   return Object.fromEntries(Object.entries(to).map(([k, v]) => {
     const b = from[k as keyof CompanyNumbers];
@@ -2142,8 +2145,9 @@ export function simulateCompany(blob: ExportPayload, sim: CompanySimulation, mon
   return {
     monthKey,
     saved: false,
-    current: before,
-    simulated: after,
+    // severalRanges as in get_company_model's breakEvenUtilization: only when true, and not a number, so not in delta.
+    current: { ...before, ...severalRanges(current, ctx) },
+    simulated: { ...after, ...severalRanges(simulated, ctx) },
     delta: companyDelta(before, after),
     ranges: {
       current: companyRanges(current, ctx),

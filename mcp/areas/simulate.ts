@@ -50,7 +50,7 @@ export const simulateArea: Area = {
           line: 'changes to the company model. levers replace the given stored lever values (clamped). groups and costs are patches: without id adds a row (same required fields as on create in edit_company_model_rows; '
             + 'an add must not pass an id), with id and remove=true (no other fields) removes it, with id and fields changes those fields. Added rows get the ids sim-group-N / sim-cost-N '
             + '(N = the patch\'s place in its list, from 1); they cannot be changed or removed in the same call. resale, depreciation, financeNet and payoutPct are tried as edit_company_model action update_model_settings would set them. '
-            + 'Returns current, simulated and delta (simulated minus current) for the main numbers (break-even utilization and its maximum as in get_company_model view model), the simulated model, and ranges for both from the quick setup\'s guesses. Save with edit_company_model and edit_company_model_rows.',
+            + 'Returns current, simulated and delta (simulated minus current) for the main numbers (break-even utilization, its maximum and severalRanges as in get_company_model view model), the simulated model, and ranges for both from the quick setup\'s guesses. Save with edit_company_model and edit_company_model_rows.',
           args: {
             levers: companyLeversSchema.optional().describe('View company: lever values that replace the stored ones (clamped).'),
             groups: z.array(z.strictObject({

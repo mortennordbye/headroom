@@ -655,7 +655,6 @@ const FieldLabel = ({ children }: { children: ReactNode }) => (
   <span className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{children}</span>
 );
 
-/** What a commission group's % covers, and one FTE's cost line by line. `g` is the result with the levers, as the "Gir" lines. */
 /** Where the company goes from loss to profit, or back: a minimum, a maximum, both, or none. */
 function breakEvenSummary(be: BreakEven | null, now: number, c: ReturnType<typeof useFinance>['t']['companyModel'], nf: (v: number) => string): ReactNode {
   if (!be) return c.whatIfNoBreakEven;
@@ -667,6 +666,7 @@ function breakEvenSummary(be: BreakEven | null, now: number, c: ReturnType<typeo
   return min == null ? fill(c.whatIfMaximum, { max: key(max) }) : fill(c.whatIfBetween, { pct: key(min), max: key(max) });
 }
 
+/** What a commission group's % covers, and one FTE's cost line by line. `g` is the result with the levers, as the "Gir" lines. */
 function CommissionCost({ g, model, ctx, onCovers }: { g: GroupResult; model: CompanyModel; ctx: CompanyContext; onCovers: (v: CommissionCovers) => void }) {
   const { t } = useFinance();
   const c = t.companyModel;

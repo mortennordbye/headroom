@@ -359,7 +359,6 @@ export function personCostParts(gross: number, ctx: CompanyContext, otpLeftOut =
   return { gross: fin(e.gross), holiday: fin(e.feriepenger), pension: fin(e.employerPension), aga: fin(e.payrollTax), total: fin(e.totalEmployerCost) };
 }
 
-/** A commission group's cost per FTE from what one FTE invoices. With "all" the salary is the one whose whole cost is the commission. */
 /**
  * The cost lines in whole kroner, so that what is shown adds up to the shown
  * total. The employer tax takes the rounding rest (the pay when there is no tax).
@@ -370,6 +369,7 @@ export function shownCostParts(p: PersonCostParts): PersonCostParts {
   return s;
 }
 
+/** A commission group's cost per FTE from what one FTE invoices. With "all" the salary is the one whose whole cost is the commission. */
 function commissionCostParts(g: CompanyGroup, revenuePerFte: number, ctx: CompanyContext): PersonCostParts {
   const commission = revenuePerFte * clamp(g.commissionPct ?? 0, 0, 100) / 100;
   if (g.commissionCovers !== 'all') return personCostParts(commission, ctx, 0, false);
@@ -752,13 +752,16 @@ export function breakEvenUtilization(
   });
   const profits = ranges.filter((r) => r.profit);
   if (profits.length === 0) return null;
-  const away = (r: { from: number; to: number }) => Math.max(steps[r.from].shift - now, now - steps[r.to].shift, 0);
-  const { from, to } = profits.reduce((best, r) => (away(r) < away(best) ? r : best));
-  return {
+  const limits = ({ from, to }: { from: number; to: number }): BreakEven => ({
     ...(from === 0 ? { utilizationPct: null, shiftPp: null } : min(edge(steps[from - 1].shift, steps[from].shift))),
     ...(to < steps.length - 1 ? { maxUtilizationPct: at(edge(steps[to + 1].shift, steps[to].shift)).meanUtilizationPct } : {}),
-    ...(profits.length > 1 ? { severalRanges: true as const } : {}),
-  };
+  });
+  if (profits.length === 1) return limits(profits[0]);
+  // The distance is in the mean billable share, which is what is shown: a group at 100 % makes it move slower than the lever.
+  const mean = at(now).meanUtilizationPct;
+  const away = (b: BreakEven) => Math.max((b.utilizationPct ?? -Infinity) - mean, mean - (b.maxUtilizationPct ?? Infinity), 0);
+  const nearest = profits.map(limits).reduce((best, b) => (away(b) < away(best) ? b : best));
+  return { ...nearest, severalRanges: true };
 }
 
 /** The break-even of one group by itself: what it invoices against its own pay and employer costs. */

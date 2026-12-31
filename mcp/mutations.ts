@@ -3090,7 +3090,9 @@ function checkCostLine(line: { per: CostLinePer; amount: number }) {
  */
 function checkGroupPay(g: CompanyGroup, fields: CompanyGroupFields, prev?: CompanyGroup) {
   const changed = (['commissionPct', 'commissionCovers'] as const).filter((k) => fields[k] !== undefined && fields[k] !== prev?.[k]);
-  if (g.kind !== 'delivery' && (fields.payType === 'commission' || changed.length > 0)) throw new Error('only a delivery group can be on commission: a support group has fixed pay');
+  // A support group's own stored row may be sent back too, but not a call that makes the group support and puts it on commission.
+  const asked = fields.payType === 'commission' && (prev?.payType !== 'commission' || prev.kind === 'delivery');
+  if (g.kind !== 'delivery' && (asked || changed.length > 0)) throw new Error('only a delivery group can be on commission: a support group has fixed pay');
   if (!onCommission(g) && changed.length > 0) throw new Error(`${changed.join(' and ')} is used only for a group on commission: send payType "commission" too`);
   if (onCommission(g) && g.commissionPct === undefined) throw new Error('commissionPct is required for payType "commission"');
   if (prev && onCommission(prev) && !onCommission(g) && fields.avgGross === undefined && g.avgGross <= 0) throw new Error('avgGross is required when the group goes from commission to fixed pay');

@@ -40,7 +40,7 @@ export const companyGroupFields = {
   realizationPct: pct.optional().describe('Share of the list price the client really pays, %. Default 100 on create.'),
   payType: z.enum(COMPANY_PAY_TYPES as unknown as [CompanyPayType, ...CompanyPayType[]]).optional()
     .describe('"fixed" (default): avgGross. "commission" (provisjon), a delivery group only: the pay is commissionPct of what the group invoices, with no fixed base pay, and the whole holiday-pay rate on top. It does not change your own pay, which comes from the salary page.'),
-  commissionPct: pct.optional().describe('Commission, % of what the group invoices (hours x rate x realization, without VAT). Needed for payType "commission", and refused on a group with fixed pay unless payType is sent too.'),
+  commissionPct: pct.optional().describe('Commission, % of what the group invoices (hours x rate x realization, without VAT). Needed for payType "commission", and refused on a group with fixed pay unless payType "commission" is sent too.'),
   commissionCovers: z.enum(COMMISSION_COVERS as unknown as [CommissionCovers, ...CommissionCovers[]]).optional()
     .describe('What commissionPct covers. "pay" (default): the salary only; holiday pay, pension and employer tax come on top. "all": all of them are inside the %.'),
 };

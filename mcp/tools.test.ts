@@ -1549,6 +1549,12 @@ describe('derive: salary, pension, forecast, housing, transactions', () => {
       expect('breakEvenMaxUtilizationPct' in sim.current).toBe(false);
       expect(sim.simulated.breakEvenMaxUtilizationPct).toBeCloseTo(s.summary.breakEvenMaxUtilizationPct!, 9);
       expect(() => derive.simulateCompany({ ...blob, companyModel }, { groups: [{ id: 'cg1', commissionPct: 80 }] }, MONTH)).toThrow(/send payType "commission" too/);
+      // Above 12G the pension stops, so there is a profit both at a low and at a high share.
+      const two = { ...companyModel, resale: { cost: 2_000_000, markupPct: 5 }, groups: [{ ...group, hourlyRate: 6000, realizationPct: 100, billablePct: 95 }] };
+      const several = derive.simulateCompany({ ...blob, companyModel: two }, { groups: [{ id: 'cg1', ...pay, commissionPct: 76.5 }] }, MONTH);
+      expect(several.simulated.severalRanges).toBe(true);
+      expect('severalRanges' in several.current).toBe(false);
+      expect('severalRanges' in several.delta).toBe(false);
       // A new group with no avgGross rests on the commission pay worked out now.
       const added = derive.simulateCompany(blob, { groups: [{ name: 'B', kind: 'delivery', count: 1, billablePct: 80, hourlyRate: 1000, payType: 'commission', commissionPct: 50 }] }, MONTH);
       const g = added.simulatedModel.groups.at(-1)!;
