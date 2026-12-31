@@ -588,6 +588,7 @@ export const CASES: GoldenCase[] = [
     note: 'a move completed in August 2026', blob: (b) => { b.homeowner = { ...b.homeowner!, startDate: '2026-08', loanSince: '2026-08' }; },
   }),
   c('update_current_mortgage-prior-interest-no-move', 'update_current_mortgage', { priorLoanInterest: 37000 }),
+  c('update_current_mortgage-refinanced', 'update_current_mortgage', { startDate: '2026-08' }),
   c('update_current_mortgage-rate-from-later', 'update_current_mortgage', { rente: 5.1, renteFrom: '2027-02' }),
   c('update_current_mortgage-term', 'update_current_mortgage', { termYears: 20, termMonths: 6, accountLabel: 'Huslån' }),
   c('set_housing_mode-transitioning', 'set_housing_mode', { mode: 'transitioning' }),

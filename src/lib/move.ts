@@ -3,6 +3,7 @@ import { calcNetSaleProceeds, calcTransitionNewLoan } from './calculations';
 import { addMonthsKey, currentMonthKey } from './date';
 import { normalizeMonthOrDay } from './dateInput';
 import { currentMortgage, type MortgageSnapshots } from './existingMortgage';
+import { loanYear } from './loanYear';
 import type { Region } from './norwegianTax';
 import { activeCoOwners, mySaleProceeds, nextHomeCoOwners, ownershipShares } from './ownership';
 import { currentResidence, isOpenResidence, sortResidences } from './property';
@@ -112,17 +113,32 @@ export function suggestedNewLoan(s: MoveState, month: string = currentMonthKey()
  * What the user can deduct on the old loan in the year of the move: its interest
  * from January to the month it was sold (`end`), with its past rates and
  * recorded balances, at the user's share of it then. An earlier move in the same
- * year is added. Undefined when the balance was already set to 0, so what was
- * owed is not known.
+ * year is added. Undefined when it is not known: the balance was already set to
+ * 0 with no month recorded before it, or the loan is new this year and the
+ * interest before it was never given.
  */
 export function oldLoanInterest(s: MoveState, end: string, month: string): number | undefined {
   const year = month.slice(0, 4);
   const old = currentMortgage('transitioning', s.assets, s.homeowner, s.transition, month, s.snapshots, end);
+  if (loanYear(s.homeowner, s.residences, month).priorMissing) return undefined;
   const earlier = old.priorLoanInterest ?? 0;
   if (end < year || (old.fullBalance === 0 && !Object.entries(s.snapshots ?? {}).some(([m, snap]) => (
     m >= addMonthsKey(`${year}-01`, -1) && finiteOr0(snap?.assets?.houseDebt) > 0)))) return earlier;
   if (old.yearInterest === undefined) return undefined;
   return Math.round(old.yearInterest * interestDeductionShare(s.profile, s.region ?? 'no', s.assets, end) + earlier);
+}
+
+/**
+ * The figure to suggest for the interest on the loan before this one, when the
+ * user sets the start month `startDate` of a loan they had already (they
+ * refinanced it in the same home): the interest until then, from the terms in
+ * `s`, as they were before the change. Undefined when there is nothing to
+ * suggest: not this year, a figure is stored, or the loan was new this year.
+ */
+export function refinancedLoanInterest(s: MoveState, startDate: string, month: string): number | undefined {
+  if (startDate.slice(0, 4) !== month.slice(0, 4) || startDate > month || loanYear(s.homeowner, s.residences, month).asksPrior) return undefined;
+  if (!loanYear({ ...s.homeowner, startDate }, s.residences, month).priorMissing) return undefined;
+  return oldLoanInterest(s, startDate.slice(0, 7), month) || undefined;
 }
 
 /**

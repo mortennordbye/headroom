@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import type { CoOwner, Residence } from '../context/FinanceContext';
+import type { CoOwner, HomeownerData, Residence } from '../context/FinanceContext';
 import { DEFAULT_LOAN, DEFAULT_TRANSITION } from './appDefaults';
-import { planMove, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan, type MoveState } from './move';
+import { loanYear } from './loanYear';
+import { oldLoanInterest, planMove, refinancedLoanInterest, savingsAdjustment, sellableHomes, suggestedNewLoan, type MoveInput, type MovePlan, type MoveState } from './move';
 import { activeCoOwners, myHouseDebt, ownershipShares } from './ownership';
 import { currentResidence } from './property';
 
@@ -348,5 +349,72 @@ describe('the interest on the old loan in the year of the move', () => {
     const paidOff = { ...s, snapshots: { '2026-03': { housingMode: 'homeowner' as const, assets: { houseDebt: 2_900_000 } } } };
     expect(prior(paidOff)).toBeUndefined();
     expect(prior({ ...s, snapshots: { '2025-12': { assets: { houseDebt: 2_900_000 } } } })).toBeUndefined();
+  });
+
+  it('is worked out from the last recorded balance when the balance was set to 0', () => {
+    // 210 000 kr serial over 21 months at 6 %, recorded in March: 10 000 kr principal a month.
+    const loan = { originalLoanAmount: 1, rente: 6, nedbetalingstid: 21 / 12, nedbetalingstidAsOf: '2026-03', termingebyr: 0, loanType: 'serial' as const, startDate: '2020-01' };
+    const s = c({
+      assets: { houseDebt: 0 }, homeowner: { ...loan, currentMortgageBalanceAsOf: JUNE },
+      snapshots: { '2026-03': { housingMode: 'homeowner', assets: { houseDebt: 210_000 }, homeowner: { ...loan, currentMortgageBalanceAsOf: '2026-03' } } },
+    });
+    // Before the payments of January to June: 240, 230, 220, 210, 200 and 190 thousand.
+    expect(prior(s)?.amount).toBe(1_290_000 * 0.005);
+  });
+
+  it('a second move this year keeps an unknown first figure unknown, unless the user gives it', () => {
+    const s = c();
+    s.homeowner = { ...s.homeowner!, startDate: '2026-04', loanSince: '2026-04' };
+    expect(prior(s)).toBeUndefined();
+    expect(oldLoanInterest(s, JUNE, JUNE)).toBeUndefined();
+    expect(prior(s, { ...june, priorLoanInterest: 60_000 })?.amount).toBe(60_000);
+    // Bought this year as the first home: there was no loan before it.
+    const first: MoveState = { ...c(), residences: [{ id: 'a', address: 'Gata 1', moveInDate: '2026-04-01' }] };
+    first.homeowner = { ...first.homeowner!, startDate: '2026-04' };
+    expect(prior(first)?.amount).toBe(Math.round((paid(6) - paid(4)) / 2));
+    // Refinanced this year in the same home, and never given.
+    const again = c();
+    again.homeowner = { ...again.homeowner!, startDate: '2026-04' };
+    expect(prior(again)).toBeUndefined();
+  });
+
+  it('suggests the interest before a refinancing when the start month is set to this year', () => {
+    const solo = c({ assets: { houseDebt: balanceAfter(6) } });
+    // January to April on the old loan; May and June are the new one's.
+    expect(refinancedLoanInterest(solo, '2026-04', JUNE)).toBe(Math.round(paid(4)));
+    expect(refinancedLoanInterest(c(), '2026-04', JUNE)).toBe(Math.round(paid(4) / 2));
+    expect(refinancedLoanInterest({ ...solo, homeowner: { ...solo.homeowner!, startDate: undefined } }, '2026-04', JUNE)).toBe(Math.round(paid(4)));
+    expect(refinancedLoanInterest(solo, '2025-04', JUNE)).toBeUndefined();
+    expect(refinancedLoanInterest(solo, '2026-07', JUNE)).toBeUndefined();
+    const over = (h: Partial<HomeownerData>) => ({ ...solo, homeowner: { ...solo.homeowner!, ...h } });
+    expect(refinancedLoanInterest(over({ startDate: '2026-02' }), '2026-04', JUNE)).toBeUndefined();
+    expect(refinancedLoanInterest(over({ priorLoanInterest: { year: 2026, amount: 0 } }), '2026-04', JUNE)).toBeUndefined();
+    // Bought this year as a first home: a start month is no refinancing.
+    expect(refinancedLoanInterest({ ...solo, residences: [{ id: 'a', address: 'Gata 1', moveInDate: '2026-04-01' }] }, '2026-04', JUNE)).toBeUndefined();
+  });
+});
+
+describe('loanYear', () => {
+  const home = (moveInDate: string, over: Partial<Residence> = {}): Residence => ({ id: moveInDate, address: moveInDate, moveInDate, ...over });
+  const at = (h: object, residences: Residence[] = [home('2020-01-01')]) => loanYear(h, residences, '2026-09');
+  it('a loan from an earlier year asks for nothing', () => {
+    expect(at({ startDate: '2020-01' })).toEqual({ asksPrior: false, priorMissing: false, startMissing: false });
+  });
+  it('a loan that starts this year asks for the interest before it, also after refinancing', () => {
+    expect(at({ startDate: '2026-04' })).toEqual({ asksPrior: true, priorMissing: true, startsIn: '2026-04', startMissing: false });
+    expect(at({ startDate: '2020-01', loanSince: '2026-05' })).toMatchObject({ asksPrior: true, priorMissing: true });
+    expect(at({ startDate: '2026-04', priorLoanInterest: { year: 2026, amount: 0 } })).toMatchObject({ asksPrior: true, priorMissing: false });
+    expect(at({ startDate: '2025-04', priorLoanInterest: { year: 2025, amount: 5 } })).toMatchObject({ asksPrior: false, priorMissing: false });
+  });
+  it('a first home this year has no loan before it; one bought after another home can', () => {
+    expect(at({ startDate: '2026-06' }, [home('2026-06-01')])).toEqual({ asksPrior: true, priorMissing: false, startsIn: '2026-06', startMissing: false });
+    expect(at({ startDate: '2026-06' }, [home('2026-06-01'), home('2018-01-01', { moveOutDate: '2024-01-01' })]).priorMissing).toBe(false);
+    expect(at({ startDate: '2026-06' }, [home('2026-06-01'), home('2018-01-01', { moveOutDate: '2026-06-01' })]).priorMissing).toBe(true);
+  });
+  it('says when a home bought this year has no start month', () => {
+    expect(at({}, [home('2026-06-01')])).toEqual({ asksPrior: false, priorMissing: false, startMissing: true });
+    expect(at({ startDate: '' }, [home('2026-06-01')]).startMissing).toBe(true);
+    expect(at({}).startMissing).toBe(false);
+    expect(loanYear(undefined, undefined, '2026-09')).toEqual({ asksPrior: false, priorMissing: false, startMissing: false });
   });
 });

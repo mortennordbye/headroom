@@ -106,8 +106,9 @@ import {
   type PayslipRefundResult,
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
+import { loanYear } from '../src/lib/loanYear';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
-import { priorLoanInterestOf, sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
+import { sanitizeRateHistory, withDebtRateChange, withRateChange, type PastRate } from '../src/lib/rateHistory';
 import type { LoanType } from '../src/lib/calculations';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
@@ -1864,7 +1865,7 @@ export interface CurrentMortgageFields {
   renteFrom?: string;
   /** The whole list of past rates; replaces the stored one. */
   rateHistory?: PastRate[];
-  /** Deductible interest this year on the loan before a completed move; null clears it. */
+  /** Deductible interest this year on the loan before a completed move or a refinancing; null clears it. */
   priorLoanInterest?: number | null;
 }
 
@@ -1918,8 +1919,8 @@ export function updateCurrentMortgage(
   }
   if (args.priorLoanInterest !== undefined) {
     const year = monthKey.slice(0, 4);
-    if (args.priorLoanInterest !== null && !before.loanSince?.startsWith(year) && priorLoanInterestOf(before, Number(year)) === undefined) {
-      throw new Error('priorLoanInterest is for the year of a completed move, and no move was completed this year');
+    if (args.priorLoanInterest !== null && !loanYear(after, blob.residences, monthKey).asksPrior) {
+      throw new Error('priorLoanInterest is for the year the loan is new (a completed move or a refinancing): give startDate this year with it');
     }
     const next = args.priorLoanInterest === null ? undefined : { year: Number(year), amount: args.priorLoanInterest };
     changes.push(diff('homeowner.priorLoanInterest', before.priorLoanInterest ?? null, next ?? null));

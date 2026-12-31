@@ -60,6 +60,8 @@ import type { CapacityOverrides } from '../lib/capacityOverrides';
 import { rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
 import { extraPaymentSavings, formatMonths } from '../lib/debt';
 import { loanTimeline, currentResidence, residenceMetrics } from '../lib/property';
+import { loanYear } from '../lib/loanYear';
+import { refinancedLoanInterest } from '../lib/move';
 import { activeCoOwners, ownershipShares, myHouseValue, myHouseDebt, validateCoOwners } from '../lib/ownership';
 import { makeId } from '../lib/savingsMigration';
 import { currentMonthKey } from '../lib/date';
@@ -576,22 +578,50 @@ const BoligPage: React.FC = () => {
   // app has it only when the move was completed here, so the user can type it.
   const activeYear = hist.activeKey.slice(0, 4);
   const priorInterest = owedMortgage.priorLoanInterest;
-  const movedThisYear = homeowner.loanSince?.startsWith(activeYear) || priorInterest !== undefined;
-  const editPriorInterest = () => {
+  const newLoan = loanYear(homeowner, residences, hist.activeKey);
+  /** `suggested`: worked out from the loan before a refinancing; stored only when saved. */
+  const editPriorInterest = (suggested?: number) => {
     openModal({
       title: lp.priorInterest,
-      fields: [{ key: 'value', label: lp.priorInterest, type: 'number', value: priorInterest?.toString() ?? '', hint: lp.priorInterestHint }],
+      fields: [{
+        key: 'value', label: lp.priorInterest, type: 'number', value: (suggested ?? priorInterest)?.toString() ?? '',
+        hint: suggested === undefined ? lp.priorInterestHint : lp.priorInterestSuggested,
+      }],
       onSave: ({ value }, changed) => {
         const amount = value.trim() ? parseLocaleNumber(value, lang) : undefined;
         if (amount !== undefined && !(amount >= 0)) {
           setModal(prev => (prev ? { ...prev, error: lp.priorInterestInvalid } : prev));
           return;
         }
-        if (changed('value')) updateHomeowner('priorLoanInterest', amount === undefined ? undefined : { year: Number(activeYear), amount });
+        if (suggested !== undefined || changed('value')) updateHomeowner('priorLoanInterest', amount === undefined ? undefined : { year: Number(activeYear), amount });
         closeModal();
       },
     });
   };
+
+  // A start month in this year means a refinanced loan when the home is the same: the
+  // interest on the old terms is then asked for, before they are typed over.
+  const editStartDate = () => {
+    const current = homeowner.startDate ?? '';
+    openModal({
+      title: lp.loanStartDate,
+      fields: [{ key: 'value', label: lp.loanStartDate, type: 'monthpicker', pickerMode: 'month', value: current, placeholder: '2022-07' }],
+      onSave: (vals, changed, live) => {
+        closeModal();
+        if (!changed('value')) return;
+        updateHomeowner('startDate', vals.value);
+        const suggested = refinancedLoanInterest(
+          { residences, assets: liveAssets, homeowner: live.homeowner, transition: liveTransition, loan: liveLoan, snapshots: balanceSnapshots, profile, region },
+          vals.value, currentMonthKey(),
+        );
+        if (suggested !== undefined) editPriorInterest(suggested);
+      },
+    });
+  };
+  const yearInterestNote = newLoan.startsIn && mortgageBalance > 0 ? lp.yearInterestFrom.replace('{month}', fmtMonthKey(newLoan.startsIn))
+    : newLoan.startMissing && mortgageBalance > 0 ? lp.yearInterestNoStart
+      : owedMortgage.yearInterest === undefined ? undefined
+        : mortgageBalance > 0 ? lp.yearInterestNote : lp.yearInterestPaidOff;
 
   const pastRates = owedMortgage.rateHistory ?? [];
   const editPastRate = (row?: PastRate) => {
@@ -932,7 +962,7 @@ const BoligPage: React.FC = () => {
                   onEdit={() => editLoanType(homeowner.loanType, type => updateHomeowner('loanType', type))} />
                 <LoanRow label={lp.loanStartDate}
                   value={homeowner.startDate ? fmtMonthKey(homeowner.startDate) : '–'}
-                  onEdit={() => editHomeownerMonth(lp.loanStartDate, 'startDate', homeowner.startDate ?? '')} />
+                  onEdit={editStartDate} />
                 {loanTL.payoffDate && (
                   <LoanRow label={lp.payoffDate} value={fmtMonthKey(loanTL.payoffDate)} />
                 )}
@@ -1002,18 +1032,18 @@ const BoligPage: React.FC = () => {
                 )}
                 <LoanRow label={lp.deductionRate}
                   value={fmtPct(rentefradragRatePct(taxYear))} />
-                {movedThisYear && (
+                {newLoan.asksPrior && (
                   <LoanRow label={lp.priorInterest} wrapLabel
                     value={priorInterest === undefined ? lp.priorInterestMissing : fmtNum(priorInterest)}
-                    onEdit={editPriorInterest} />
+                    onEdit={() => editPriorInterest()} />
                 )}
                 {/* Rentefradrag follows the user's share of the joint loan, or the part of the couple's interest they chose. The loan before a move is that part already. */}
                 <LoanRow label={t.annualTaxBenefit}
-                  notes={owedMortgage.yearInterest !== undefined ? lp.yearInterestNote : undefined}
                   value={fmtNum(homeownerStatus.annualTaxDeduction * interestDeductionShare(profile, region, assets, hist.activeKey) + (priorInterest ?? 0) * rentefradragRatePct(taxYear) / 100)}
                   highlight highlightColor="green" />
               </div>
-              {movedThisYear && priorInterest === undefined && (
+              {yearInterestNote && <p className="text-[12px] text-[var(--text-2)]">{yearInterestNote}</p>}
+              {newLoan.priorMissing && (
                 <p className="text-[12px] text-[var(--text-2)]">{lp.priorInterestNote}</p>
               )}
             </Card>
@@ -1284,6 +1314,7 @@ const BoligPage: React.FC = () => {
 
       {modal && (
         <EditModal
+          key={modal.title}
           {...modal}
           onSave={(vals, changed) => modal.onSave(vals, changed, {
             houseDebt: liveAssets.houseDebt, remainingMonths: effectiveRemainingMonths(liveHomeowner), homeowner: liveHomeowner,

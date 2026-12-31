@@ -14,14 +14,14 @@ import { currentResidence, sortResidences } from '../../src/lib/property';
 import { getData, getPolicyRate } from '../client';
 import * as derive from '../derive';
 import { jsonResult } from '../util';
-import { runReport } from '../tools/write';
+import { run, runReport } from '../tools/write';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS, mortgagePostingFields } from '../monthlyWork';
 import {
   HOUSING_MODES, updateCurrentMortgage, updateLoan, setCapacityOverrides, setHousingMode, updateTransition, setCoOwners, setBsuUsed,
 } from '../mutations';
 import {
   PROPERTY_TYPES, DWELLING_TYPES, SECOND_HOME_STRATEGIES,
-  addResidence, updateResidence, deleteResidence, completeMove, addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario, updateBorrowingCheck,
+  addResidence, updateResidence, deleteResidence, completeMove, addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario, updateBorrowingCheck, refinancingNote,
 } from '../restMutations';
 import { action, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
 
@@ -113,7 +113,7 @@ export const housingArea: Area = {
           line: 'the mortgage the housing mode follows: loanKind "current" is a homeowner\'s real mortgage, "planned" the loan for a purchase (first-buyer, transitioning). Balance, rate, term, payment, remaining interest and yearly amortization; for homeowners also the payoff timeline, loan-to-value and purchase vs value. '
             + 'termYears, remainingMonths, remainingTerm and timeline are the contract term. A homeowner\'s amortization, remaining interest and payoffMonth include the extra paydown from the savings plan; planPaydown (only when there is one) has the monthly amount, the months it saves, the remaining months and term with it, and the contract payoff month. '
             + 'Also the paydown vs plan from recorded snapshots, and ownership (the user\'s share, coOwners with ids, activeCoOwners). When transitioning, `current` is the loan still owed on the home being sold and `planned` the purchase loan (both null in the other modes); '
-            + 'sale (transitioning only, else null) has the sale and bridge-loan settings (edit_mortgage action update_transition) with the agent cost, net proceeds, your part and the bridge cost. currentLoan has the stored current-loan fields (account name, original amount, balance date, start month, fee, loanType when set, and rateHistory: earlier rates with the last month each applied, when recorded) or null. In a year the rate changed, the tax deduction in status counts each month at its own rate. In the year of a completed move currentLoan has priorLoanInterest too: the deductible interest on the loan before it, counted in the tax deduction (null = not known, so only the new loan counts). '
+            + 'sale (transitioning only, else null) has the sale and bridge-loan settings (edit_mortgage action update_transition) with the agent cost, net proceeds, your part and the bridge cost. currentLoan has the stored current-loan fields (account name, original amount, balance date, start month, fee, loanType when set, and rateHistory: earlier rates with the last month each applied, when recorded) or null. In a year the rate changed, the tax deduction in status counts each month at its own rate. In the year the loan is new (its start month or a completed move is this year) currentLoan has priorLoanInterest too: the deductible interest on the loan before it, after a move or a refinancing, counted in the tax deduction (null = not known, so only the new loan counts, from its start month). '
             + 'loanType "serial" at the top = a serial loan: monthlyPayment is the next one and falls every month; absent = annuity.',
           args: {},
           run: async () => jsonResult(derive.mortgage((await getData()).blob)),
@@ -170,19 +170,23 @@ export const housingArea: Area = {
             })).max(600).optional().describe('The whole list of earlier rates (get_housing view mortgage currentLoan.rateHistory; absent = none). It replaces the stored list; [] clears it. Not with renteFrom.'),
             loanType: z.enum(['annuity', 'serial']).optional().describe('"annuity" (the same payment every month) or "serial" (serielån: the same principal every month, so the payment falls). Never set = annuity.'),
             termingebyr: kr.optional().describe('Fee per instalment in kr.'),
-            startDate: month12.optional().describe("Loan start month 'YYYY-MM'."),
+            startDate: month12.optional().describe("Loan start month 'YYYY-MM'. Interest counts from the month after it. This year for a refinanced loan: the interest before it then needs priorLoanInterest; the result says what the old terms give."),
             balance: kr.optional().describe('Remaining balance (restgjeld) in kr. Written to assets.houseDebt, the one stored mortgage balance, and dated to this month.'),
             balanceAsOf: month12.optional().describe("The month the balance is from 'YYYY-MM' (the page's \"balance as of\"); it wins over the date balance sets."),
             termYears: z.number().int().min(0).max(50).optional().describe('Remaining term, whole years, counted from this month. Requires termMonths.'),
             termMonths: z.number().int().min(0).max(11).optional().describe('Remaining term, extra months 0-11. Requires termYears.'),
             originalLoanAmount: kr.optional().describe('The amount first borrowed, kr (the page\'s "original loan amount").'),
-            priorLoanInterest: kr.nullable().optional().describe('Only in the year of a completed move: the interest the user can deduct this year on the loan before it, kr (their own part, or the part they deduct of both spouses\'). 0 = there was no loan. null = not known.'),
+            priorLoanInterest: kr.nullable().optional().describe('Only in the year the loan is new (startDate this year, or a completed move): the interest the user can deduct this year on the loan before it, in the old home or refinanced, kr (their own part, or the part they deduct of both spouses\'). 0 = there was no loan. null = not known.'),
             accountLabel: z.string().max(200).optional().describe('The bank account name of the loan, e.g. "Boliglån ung". "" removes it.'),
           },
-          build: (blob, input) => {
-            const month = osloMonthKey();
-            assertPostingsSettled(blob, input, mortgagePostingFields(blob), 'any', month);
-            return updateCurrentMortgage(blob, input, month);
+          call: (input) => {
+            let note: string | undefined;
+            return run((blob) => {
+              const month = osloMonthKey();
+              assertPostingsSettled(blob, input, mortgagePostingFields(blob), 'any', month);
+              note = refinancingNote(blob, input, month);
+              return updateCurrentMortgage(blob, input, month);
+            }, () => note);
           },
           example: { termingebyr: 65 },
         }),

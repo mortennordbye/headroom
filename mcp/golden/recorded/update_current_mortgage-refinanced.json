@@ -1,0 +1,50 @@
+{
+  "id": "update_current_mortgage-refinanced",
+  "tool": "update_current_mortgage",
+  "args": {
+    "startDate": "2026-08"
+  },
+  "isError": false,
+  "result": {
+    "ok": true,
+    "rev": "<rev+1>",
+    "changed": [
+      {
+        "field": "homeowner.startDate",
+        "before": "2020-01",
+        "after": "2026-08"
+      }
+    ],
+    "warning": "the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about 92019 kr deductible until then: ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.",
+    "undo": "undo action undo with rev <rev+1>"
+  },
+  "saved": {
+    "homeowner": {
+      "before": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2020-01",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      },
+      "after": {
+        "originalLoanAmount": 3000000,
+        "rente": 5.5,
+        "nedbetalingstid": 25,
+        "termingebyr": 65,
+        "accountLabel": "Boliglån",
+        "nedbetalingstidAsOf": "2026-06",
+        "currentMortgageBalanceAsOf": "2026-06",
+        "startDate": "2026-08",
+        "notifiedRate": 5.7,
+        "notifiedRateFrom": "2099-01"
+      }
+    }
+  },
+  "savedOutside": {}
+}

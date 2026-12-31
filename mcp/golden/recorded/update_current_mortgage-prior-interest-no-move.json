@@ -5,7 +5,7 @@
     "priorLoanInterest": 37000
   },
   "isError": true,
-  "result": "Error: priorLoanInterest is for the year of a completed move, and no move was completed this year",
+  "result": "Error: priorLoanInterest is for the year the loan is new (a completed move or a refinancing): give startDate this year with it",
   "saved": {},
   "savedOutside": {}
 }

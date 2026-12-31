@@ -10,7 +10,7 @@ import { DEFAULT_BOLIG_ASSUMPTIONS, DEFAULT_SECOND_HOME_SCENARIO } from '../src/
 import {
   addResidence, updateResidence, deleteResidence, completeMove,
   addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario,
-  updateBorrowingCheck,
+  updateBorrowingCheck, refinancingNote,
   addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate,
   setTransactionsCategory, deleteTransactions, removeAccountData, dismissSuggestion, confirmBalances, setReminder, recategorizeTransactions, showTipsAgain,
 } from './restMutations';
@@ -450,5 +450,25 @@ describe('setReminder', () => {
     b.payday = 12;
     setReminder(b, { id: 'holdings', when: 'afterPayday' }, NOW);
     expect(b.reminders?.items.holdings).toMatchObject({ when: 'afterPayday', n: 1 });
+  });
+});
+
+describe('refinancingNote', () => {
+  it('gives the interest on the old terms when the start month moves to this year', () => {
+    const b = structuredClone(fullFixture());
+    b.assets = { ...b.assets, houseDebt: 210_000, coOwners: [] };
+    b.residences = [{ id: 'r', address: 'Gata 1', moveInDate: '2020-01-01' }];
+    b.balanceSnapshots = {};
+    b.profile = undefined;
+    // Serial, 210 000 kr after March, 10 000 kr principal a month at 6 %.
+    b.homeowner = {
+      originalLoanAmount: 500_000, rente: 6, nedbetalingstid: 21 / 12, nedbetalingstidAsOf: '2026-03', termingebyr: 0, loanType: 'serial',
+      startDate: '2020-01', currentMortgageBalanceAsOf: '2026-03',
+    } as never;
+    // January to April: 240 + 230 + 220 + 210 thousand at 0.5 %.
+    expect(refinancingNote(b, { startDate: '2026-04' }, '2026-06')).toContain('about 4500 kr');
+    expect(refinancingNote(b, { startDate: '2026-04', priorLoanInterest: 4_000 }, '2026-06')).toBeUndefined();
+    expect(refinancingNote(b, { startDate: '2019-04' }, '2026-06')).toBeUndefined();
+    expect(refinancingNote(b, {}, '2026-06')).toBeUndefined();
   });
 });

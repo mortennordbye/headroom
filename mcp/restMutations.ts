@@ -23,7 +23,7 @@ import { makeId } from '../src/lib/savingsMigration';
 import { DEFAULT_LOAN, DEFAULT_TRANSITION } from '../src/lib/appDefaults';
 import type { LoanType } from '../src/lib/calculations';
 import { osloMonthKey } from '../src/lib/date';
-import { planMove, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
+import { planMove, refinancedLoanInterest, savingsAdjustment, type MoveError, type MoveInput } from '../src/lib/move';
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
 import { netWorth } from './derive';
@@ -152,6 +152,23 @@ const MOVE_ERRORS: Record<MoveError, string> = {
   coOwners: 'the co-owners cannot be carried over: correct them with edit_mortgage action set_co_owners first',
 };
 
+/** The slices a move reads (src/lib/move.ts), as CompleteMoveCard passes them. */
+const moveState = (blob: ExportPayload) => ({
+  residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition: blob.transition ?? DEFAULT_TRANSITION,
+  loan: { ...DEFAULT_LOAN, ...blob.loan }, snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region,
+});
+
+/** For the result of a start month set to this year (called before the write): what the old
+ *  terms give for the interest until then, which the page asks the user to confirm. */
+export function refinancingNote(
+  blob: ExportPayload, args: { startDate?: string; priorLoanInterest?: number | null }, monthKey = osloMonthKey(),
+): string | undefined {
+  if (args.startDate === undefined || args.priorLoanInterest !== undefined) return undefined;
+  const suggested = refinancedLoanInterest(moveState(blob), args.startDate, monthKey);
+  return suggested === undefined ? undefined
+    : `the loan now starts this year, so the interest before it no longer counts. If the user refinanced, the stored terms before this write give about ${suggested} kr deductible until then: ask the user, then set it (edit_mortgage action update_mortgage priorLoanInterest; 0 = there was no loan). It is not stored.`;
+}
+
 /**
  * Complete the move planned in the transitioning mode, as the Bolig page's
  * «Fullfør flyttingen» does (planMove, FinanceContext.completeMove). Touches
@@ -165,9 +182,9 @@ export function completeMove(
   if (blob.housingMode !== 'transitioning') {
     throw new Error('a move is completed from the housing mode "transitioning" (edit_mortgage action set_mode); after a completed move the mode is "homeowner"');
   }
-  const transition = blob.transition ?? DEFAULT_TRANSITION;
+  const state = moveState(blob);
+  const { transition } = state;
   const name = translations[blob.lang ?? 'nb'].ownership.defaultName.replace('{n}', String((blob.assets.coOwners ?? []).length + 1));
-  const state = { residences: blob.residences, assets: blob.assets, homeowner: blob.homeowner, transition, loan: { ...DEFAULT_LOAN, ...blob.loan }, snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region };
   const plan = planMove(
     state,
     { ...args, moveInDate: args.moveInDate ?? args.moveOutDate },

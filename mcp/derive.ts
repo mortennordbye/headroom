@@ -61,6 +61,7 @@ import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
 import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { loanYear } from '../src/lib/loanYear';
 import { priorLoanInterestOf } from '../src/lib/rateHistory';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
@@ -1601,7 +1602,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
           // Absent = annuity, and no earlier rate recorded.
           ...(h?.loanType ? { loanType: h.loanType } : {}),
           ...(h?.rateHistory?.length ? { rateHistory: h.rateHistory } : {}),
-          ...(blob.homeowner.loanSince?.startsWith(monthKey.slice(0, 4)) || prior !== undefined ? { priorLoanInterest: prior ?? null } : {}),
+          ...(loanYear(blob.homeowner, blob.residences, monthKey).asksPrior ? { priorLoanInterest: prior ?? null } : {}),
         }
       : null,
     timeline,
