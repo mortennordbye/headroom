@@ -1560,6 +1560,39 @@ describe('edit_mortgage action update_mortgage and a notified rate', () => {
     expect(b.homeowner).not.toHaveProperty('notifiedRateFrom');
     // The diff starts from the rate in force (the notified one).
     expect(changes).toContainEqual({ field: 'homeowner.rente', before: 5.7, after: 5.2 });
+    // The rate before the notice is a past rate now.
+    expect(b.homeowner?.rateHistory).toEqual([{ ratePct: 5.5, until: '2026-07' }]);
+  });
+
+  it('renteFrom keeps the old rate for the months before it', () => {
+    const b = fixture();
+    const changes = updateCurrentMortgage(b, { rente: 5.2, renteFrom: '2026-05' }, '2026-07');
+    expect(b.homeowner).toMatchObject({ rente: 5.2, rateHistory: [{ ratePct: 5.5, until: '2026-04' }], notifiedRate: 5.7 });
+    expect(changes).toContainEqual({ field: 'homeowner.rateHistory', before: [], after: [{ ratePct: 5.5, until: '2026-04' }] });
+  });
+
+  it('rateHistory replaces the whole list, and a due notice is written as the rate', () => {
+    const b = fixture();
+    const changes = updateCurrentMortgage(b, { rateHistory: [{ ratePct: 5.5, until: '2026-07' }, { ratePct: 4, until: '2025-01' }] }, '2026-09');
+    expect(b.homeowner).toMatchObject({ rente: 5.7, rateHistory: [{ ratePct: 4, until: '2025-01' }, { ratePct: 5.5, until: '2026-07' }] });
+    expect(changes).toContainEqual({ field: 'homeowner.rente', before: 5.5, after: 5.7 });
+    updateCurrentMortgage(b, { rateHistory: [] }, '2026-09');
+    expect(b.homeowner?.rateHistory).toEqual([]);
+  });
+
+  it('refuses a rate month that is later, alone or with a list, and a past rate that is not past', () => {
+    const month = '2026-07';
+    for (const [args, message] of [
+      [{ renteFrom: '2026-05' }, /needs rente/],
+      [{ rente: 5, renteFrom: '2026-08' }, /this month or earlier/],
+      [{ rente: 5, renteFrom: '2026-05', rateHistory: [] }, /not both/],
+      [{ rateHistory: [{ ratePct: 5, until: month }] }, /before this month/],
+    ] as const) {
+      const b = fixture();
+      const before = structuredClone(b);
+      expect(() => updateCurrentMortgage(b, args as Parameters<typeof updateCurrentMortgage>[1], month)).toThrow(message);
+      expect(b).toEqual(before);
+    }
   });
 
   it('a non-rate edit leaves the notice alone', () => {

@@ -475,7 +475,7 @@ export function assertPensionPostingsSettled(blob: ExportPayload, fields: object
 }
 
 /** The fields of the housing and BSU tools that change what posts this month. */
-export const MORTGAGE_POSTING_FIELDS = ['rente', 'balance', 'balanceAsOf', 'houseDebt'] as const;
+export const MORTGAGE_POSTING_FIELDS = ['rente', 'rateHistory', 'balance', 'balanceAsOf', 'houseDebt'] as const;
 
 /**
  * The settings that change what posts this month, as the diff paths their

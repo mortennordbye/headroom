@@ -144,7 +144,7 @@ export function assetProjection(blob: ExportPayload, years = 15, nowKey = osloMo
     start: { stocks: eq.netInvestment, crypto: eq.netCrypto, cash: sumSavings(assets) + assets.bsu + assets.bufferAccount, house: eq.houseEquity, companies: assets.companies },
     homeValue: myHouseValue(assets, nowKey),
     mortgage: {
-      balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12,
+      balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12, loanType: m.loanType,
       extraMonthly: mortgagePlanPaydown(m, blob.fixedExpenses ?? [], blob.savingsAllocations),
     },
     annualSavings,

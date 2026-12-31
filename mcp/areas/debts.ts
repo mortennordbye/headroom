@@ -19,6 +19,8 @@ const debtFields = {
     .describe('Annual nominal interest rate %. With interestFreeUntil, the rate after the period. Required on create unless revolving or rateUnknown: true. On update a rate marks the rate known unless rateUnknown is given.'),
   rateUnknown: z.boolean().optional().describe('true: the rate (or, with interestFreeUntil, the rate after the period) is not known, so rate is a placeholder.'),
   minPayment: kr.optional().describe('Normal monthly payment in kr. Required on create unless revolving. On update it also clears minPaymentUnknown.'),
+  loanType: z.enum(['annuity', 'serial']).optional()
+    .describe('"serial" = the same principal every month, so the payment falls; minPayment is then this month\'s payment. Never set = annuity (the same payment every month). Not used on a revolving card.'),
   revolving: z.boolean().optional()
     .describe('A card paid in full every month (not debt being paid down): rate and minPayment are stored as 0. It still counts as a liability in net worth, but not in the payoff plan or the paydown targets.'),
   creditLimit: kr.optional().describe('Granted credit frame in kr, for a card or credit line.'),
@@ -44,7 +46,7 @@ export const debtsArea: Area = {
           name: 'debts',
           line: 'debts lists each debt with its id and the monthly payment the plan uses; minPaymentUnknown is true when no payment was ever entered, so its 0 is a placeholder. rateStatus says what rate means: "known", "unknown" (rate is a placeholder) or "interestFree" (interest from interestFreeUntil, the first month interest is charged; rate is the rate after the period). '
             + 'rateUnknown is true when rate is a placeholder, also for an interest-free debt whose later rate is not known. planPartial is true when any debt in the plan has rateUnknown: then the totals, the avalanche order and interestSaved are incomplete (too low); say so with the figures. '
-            + 'interestFreeEndsInMonths is set when the period ends within 3 months: warn the user. revolving: true is a card paid in full every month: it is in totalBalance (and paidInFullBalance) and in net worth, but it is a bill that is due, not debt being paid down, and the plan leaves it out. '
+            + 'interestFreeEndsInMonths is set when the period ends within 3 months: warn the user. loanType is "serial" for a serial loan (monthlyPayment is its next, highest payment), absent for an annuity. revolving: true is a card paid in full every month: it is in totalBalance (and paidInFullBalance) and in net worth, but it is a bill that is due, not debt being paid down, and the plan leaves it out. '
             + 'card is set on a card linked to a bank account: used, left and usedPct of creditLimit, open (the period so far and its payment day), unpaid (the oldest bill to pay) and bills (closed periods, newest first; state paid, part, waiting, late or none).',
           args: {
             extraMonthly: z.number().min(0).optional().describe('Extra kr/month above the minimums to throw at the debts (default 0).'),

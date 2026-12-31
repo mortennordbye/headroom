@@ -112,7 +112,8 @@ export const housingArea: Area = {
           line: 'the mortgage the housing mode follows: loanKind "current" is a homeowner\'s real mortgage, "planned" the loan for a purchase (first-buyer, transitioning). Balance, rate, term, payment, remaining interest and yearly amortization; for homeowners also the payoff timeline, loan-to-value and purchase vs value. '
             + 'termYears, remainingMonths, remainingTerm and timeline are the contract term. A homeowner\'s amortization, remaining interest and payoffMonth include the extra paydown from the savings plan; planPaydown (only when there is one) has the monthly amount, the months it saves, the remaining months and term with it, and the contract payoff month. '
             + 'Also the paydown vs plan from recorded snapshots, and ownership (the user\'s share, coOwners with ids, activeCoOwners). When transitioning, `current` is the loan still owed on the home being sold and `planned` the purchase loan (both null in the other modes); '
-            + 'sale (transitioning only, else null) has the sale and bridge-loan settings (edit_mortgage action update_transition) with the agent cost, net proceeds, your part and the bridge cost. currentLoan has the stored current-loan fields (account name, original amount, balance date, start month, fee) or null.',
+            + 'sale (transitioning only, else null) has the sale and bridge-loan settings (edit_mortgage action update_transition) with the agent cost, net proceeds, your part and the bridge cost. currentLoan has the stored current-loan fields (account name, original amount, balance date, start month, fee, loanType when set, and rateHistory: earlier rates with the last month each applied, when recorded) or null. In a year the rate changed, the tax deduction in status counts each month at its own rate. '
+            + 'loanType "serial" at the top = a serial loan: monthlyPayment is the next one and falls every month; absent = annuity.',
           args: {},
           run: async () => jsonResult(derive.mortgage((await getData()).blob)),
           example: {},
@@ -158,9 +159,15 @@ export const housingArea: Area = {
           name: 'update_mortgage',
           object: 'current_mortgage',
           line: 'change the mortgage the user already has (the homeowner slice; while transitioning, the current home\'s loan until the sale). Only given fields change. '
-            + `rente, balance and balanceAsOf are ${waitsHelp}. The planned purchase loan is action update_loan_check.`,
+            + `rente, rateHistory, balance and balanceAsOf are ${waitsHelp}. The planned purchase loan is action update_loan_check.`,
           shape: {
-            rente: z.number().min(0).optional().describe('Nominal interest rate %.'),
+            rente: z.number().min(0).optional().describe('Nominal interest rate %, today\'s.'),
+            renteFrom: month12.optional().describe("With rente: the month 'YYYY-MM' the new rate applies from, this month or earlier. The old rate is kept in rateHistory for the months before. Leave out only to correct a wrong rate."),
+            rateHistory: z.array(z.strictObject({
+              ratePct: z.number().min(0).describe('Nominal rate %.'),
+              until: month12.describe("Last month it applied 'YYYY-MM', before this month."),
+            })).max(600).optional().describe('The whole list of earlier rates (get_housing view mortgage currentLoan.rateHistory; absent = none). It replaces the stored list; [] clears it. Not with renteFrom.'),
+            loanType: z.enum(['annuity', 'serial']).optional().describe('"annuity" (the same payment every month) or "serial" (serielån: the same principal every month, so the payment falls). Never set = annuity.'),
             termingebyr: kr.optional().describe('Fee per instalment in kr.'),
             startDate: month12.optional().describe("Loan start month 'YYYY-MM'."),
             balance: kr.optional().describe('Remaining balance (restgjeld) in kr. Written to assets.houseDebt, the one stored mortgage balance, and dated to this month.'),
@@ -192,6 +199,7 @@ export const housingArea: Area = {
             etableringsgebyr: kr.optional().describe('Set-up fee in kr.'),
             betingetLaan: kr.optional().describe('Conditional loan amount in kr.'),
             kjoepesum: kr.optional().describe('Purchase price in kr.'),
+            loanType: z.enum(['annuity', 'serial']).optional().describe('"annuity" or "serial" (serielån). Never set = annuity.'),
             gyldigTil: yearMonth.optional().describe("Financing certificate valid until 'YYYY-MM'."),
           },
           build: (blob, input) => updateLoan(blob, input),

@@ -261,6 +261,10 @@ export const CASES: GoldenCase[] = [
 
   // Housing
   c('get_mortgage', 'get_mortgage'),
+  c('get_mortgage-serial-rate-history', 'get_mortgage', {}, {
+    note: 'a serial loan whose rate changed in 2026-07',
+    blob: (b) => { b.homeowner = { ...b.homeowner!, loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2026-06' }] }; },
+  }),
   c('get_mortgage-first-buyer', 'get_mortgage', {}, { note: 'housing mode first_buyer (planned loan)', blob: (b) => { b.housingMode = 'first_buyer'; } }),
   c('get_housing', 'get_housing'),
   c('get_residences_and_scenarios', 'get_residences_and_scenarios'),
@@ -497,6 +501,7 @@ export const CASES: GoldenCase[] = [
 
   // Debts
   c('upsert_debt-create', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000 }),
+  c('upsert_debt-serial', 'upsert_debt', { name: 'Car loan', type: 'consumer', balance: 150000, rate: 7.5, minPayment: 3000, loanType: 'serial' }),
   c('upsert_debt-update', 'upsert_debt', { id: 'd1', balance: 195000, interestFreeUntil: null }),
   c('upsert_debt-card', 'upsert_debt', { id: 'd2', rateUnknown: true, creditLimit: 50000 }),
   c('upsert_debt-unknown', 'upsert_debt', { id: 'nope', balance: 1 }),
@@ -564,6 +569,9 @@ export const CASES: GoldenCase[] = [
   // Mortgage and housing writes
   c('update_loan', 'update_loan', { rente: 5.2, kjoepesum: 4200000, gyldigTil: '2027-03' }),
   c('update_current_mortgage', 'update_current_mortgage', { rente: 5.4, balance: 2450000, balanceAsOf: '2026-12' }),
+  c('update_current_mortgage-rate-from', 'update_current_mortgage', { rente: 5.1, renteFrom: '2026-10' }),
+  c('update_current_mortgage-rate-history', 'update_current_mortgage', { loanType: 'serial', rateHistory: [{ ratePct: 4.5, until: '2025-06' }] }),
+  c('update_current_mortgage-rate-from-later', 'update_current_mortgage', { rente: 5.1, renteFrom: '2027-02' }),
   c('update_current_mortgage-term', 'update_current_mortgage', { termYears: 20, termMonths: 6, accountLabel: 'Huslån' }),
   c('set_housing_mode-transitioning', 'set_housing_mode', { mode: 'transitioning' }),
   c('set_housing_mode-first-buyer', 'set_housing_mode', { mode: 'first_buyer' }),

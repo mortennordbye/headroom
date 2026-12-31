@@ -1,0 +1,12 @@
+{
+  "id": "update_current_mortgage-rate-from-later",
+  "tool": "update_current_mortgage",
+  "args": {
+    "rente": 5.1,
+    "renteFrom": "2027-02"
+  },
+  "isError": true,
+  "result": "Error: renteFrom must be 'YYYY-MM', this month or earlier",
+  "saved": {},
+  "savedOutside": {}
+}

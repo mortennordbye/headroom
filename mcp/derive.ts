@@ -31,7 +31,7 @@ import {
   calcHomeownerMortgageStatus,
   calcAmortizationSchedule,
   calcBorrowingCapacity,
-  calcMonthlyPayment,
+  calcLoanPayment,
   calcTransitionNewLoan,
   typicalIncome,
 } from '../src/lib/calculations';
@@ -485,6 +485,8 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
         m.ratePct,
         m.paymentTermMonths / 12,
         rentefradragRatePct(),
+        m.loanType,
+        m.yearInterest,
       )
     : null;
   const mortgage = mortgageStatus
@@ -794,6 +796,7 @@ export function debtAnalysis(
       type: d.type,
       balance: finiteDebt(d).balance,
       rate: finiteDebt(d).rate,
+      ...(d.loanType === 'serial' && !d.revolving ? { loanType: d.loanType } : {}),
       // What rate means: 'interestFree' (rate is the rate after the period),
       // 'unknown' (rate is a placeholder) or 'known'.
       rateStatus: debtRateStatus(d, monthKey),
@@ -992,7 +995,7 @@ export function whatIfExtraDebtPayment(
   const basePayment = debt.minPayment;
   return {
     debt: { id: debt.id, name: debt.name, balance: debt.balance, rate: debt.rate, minPaymentUnknown: paymentUnknown(found) },
-    ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly),
+    ...extraPaymentSavings(debt.balance, debt.rate, basePayment, extraMonthly, debt.loanType),
   };
 }
 
@@ -1356,6 +1359,7 @@ function activeMortgage(blob: ExportPayload, monthKey: string) {
     ratePct: homeowner ? h?.rente ?? 5.5 : loanRate,
     termYears: homeowner ? (hasTerm ? paymentTermMonths(h) / 12 : 25) : loanTerm,
     remainingMonths: homeowner ? (hasTerm ? effectiveRemainingMonths(h, monthKey) : 300) : termMonthsFromYears(loanTerm),
+    loanType: homeowner ? h?.loanType : blob.loan?.loanType,
   };
 }
 
@@ -1452,6 +1456,7 @@ function transitionPlan(blob: ExportPayload, monthKey: string) {
   return calcTransitionNewLoan({ ...DEFAULT_TRANSITION, ...blob.transition }, mortgageOwed(blob, monthKey).fullBalance, {
     kjoepesum: blob.loan?.kjoepesum ?? 0, egenkapital: blob.loan?.egenkapital ?? 0,
     rente: blob.loan?.rente ?? 5.5, nedbetalingstid: blob.loan?.nedbetalingstid ?? 25, termingebyr: blob.loan?.termingebyr ?? 0,
+    loanType: blob.loan?.loanType,
   }, ownershipShares(blob.assets, monthKey));
 }
 
@@ -1477,13 +1482,13 @@ function transitionLoans(blob: ExportPayload, monthKey: string) {
       ratePct: c.ratePct,
       remainingMonths: c.remainingMonths,
       remainingTerm: { years: remaining.years, months: remaining.months },
-      monthlyPayment: Math.round(calcMonthlyPayment(c.fullBalance, c.ratePct, c.paymentTermMonths / 12) + (blob.homeowner?.termingebyr ?? 0)),
+      monthlyPayment: Math.round(calcLoanPayment(c.fullBalance, c.ratePct, c.paymentTermMonths / 12, c.loanType) + (blob.homeowner?.termingebyr ?? 0)),
     },
     planned: {
       balance: Math.round(p.balance),
       ratePct: p.ratePct,
       termYears: p.termYears,
-      monthlyPayment: Math.round(calcMonthlyPayment(p.balance, p.ratePct, p.termYears) + (blob.loan?.termingebyr ?? 0)),
+      monthlyPayment: Math.round(calcLoanPayment(p.balance, p.ratePct, p.termYears, p.loanType) + (blob.loan?.termingebyr ?? 0)),
     },
   };
 }
@@ -1499,7 +1504,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const planPaydown = housingMode === 'homeowner'
     ? mortgagePlanPaydown(mortgageOwed(blob, monthKey), blob.fixedExpenses ?? [], blob.savingsAllocations, { wholeLoan: true })
     : 0;
-  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown);
+  const paydownSaved = paydownMonthsSaved(m.balance, m.ratePct, m.termYears * 12, planPaydown, m.loanType);
   const paydownRemaining = Math.max(0, m.remainingMonths - paydownSaved);
   // The contract timeline (term elapsed is against it); the payoff month follows the paydown.
   const timeline = housingMode === 'homeowner'
@@ -1508,10 +1513,10 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
   const payoffWithPaydown = housingMode === 'homeowner' && paydownSaved > 0
     ? loanTimeline(blob.homeowner?.startDate, paydownRemaining / 12, monthKey).payoffDate
     : timeline?.payoffDate ?? null;
-  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown) : [];
+  const schedule = m.balance > 0 && m.termYears > 0 ? calcAmortizationSchedule(m.balance, m.ratePct, m.termYears, planPaydown, m.loanType) : [];
   const houseValue = blob.assets.houseValue;
   const monthlyFee = housingMode === 'homeowner' ? blob.homeowner?.termingebyr ?? 0 : blob.loan?.termingebyr ?? 0;
-  const monthlyPayment = calcMonthlyPayment(m.balance, m.ratePct, m.termYears) + monthlyFee;
+  const monthlyPayment = calcLoanPayment(m.balance, m.ratePct, m.termYears, m.loanType) + monthlyFee;
   const shares = ownershipShares(blob.assets, monthKey);
   // The rate as of monthKey: a notified rate whose month has come is the rate.
   const h = withNotifiedRate(blob.homeowner, monthKey);
@@ -1522,6 +1527,8 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
         h.rente,
         paymentTermMonths(h) / 12,
         rentefradragRatePct(),
+        h.loanType,
+        mortgageOwed(blob, monthKey).yearInterest,
       )
     : null;
   return {
@@ -1530,6 +1537,7 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
     // 'current' = the homeowner's real mortgage; 'planned' = the loan being planned
     // for a purchase (first-buyer / transitioning), not a debt that exists yet.
     loanKind: housingMode === 'homeowner' ? 'current' : 'planned',
+    ...(m.loanType === 'serial' ? { loanType: m.loanType } : {}),
     balance: Math.round(m.balance),
     ratePct: m.ratePct,
     // Contract term left at monthKey (counts down for the current mortgage).
@@ -1575,6 +1583,9 @@ export function mortgage(blob: ExportPayload, monthKey = osloMonthKey()) {
           balanceAsOf: blob.homeowner.currentMortgageBalanceAsOf ?? null,
           startDate: blob.homeowner.startDate ?? null,
           termingebyr: blob.homeowner.termingebyr,
+          // Absent = annuity, and no earlier rate recorded.
+          ...(h?.loanType ? { loanType: h.loanType } : {}),
+          ...(h?.rateHistory?.length ? { rateHistory: h.rateHistory } : {}),
         }
       : null,
     timeline,
@@ -1620,7 +1631,7 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
       inputs,
       // The stored overrides (edit_mortgage action set_capacity_overrides); null = derived from the data.
       overrides: { ...DEFAULT_CAPACITY_OVERRIDES, ...o },
-      result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears),
+      result: calcBorrowingCapacity(inputs.grossAnnualIncome, inputs.equity, inputs.existingDebt, inputs.ratePct, inputs.termYears, blob.loan?.loanType),
     },
     plannedPurchase: blob.loan ?? null,
     secondHome: {

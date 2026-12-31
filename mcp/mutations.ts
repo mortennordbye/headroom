@@ -106,6 +106,8 @@ import {
 } from '../src/lib/outlays';
 import { isValidTermParts, yearsFromParts } from '../src/lib/loanTerm';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
+import { sanitizeRateHistory, withRateChange, type PastRate } from '../src/lib/rateHistory';
+import type { LoanType } from '../src/lib/calculations';
 import { ownershipShares, rewriteSnapshotCoOwners, sanitizeCoOwners, snapshotCoOwners, validateCoOwners, type CoOwnerError } from '../src/lib/ownership';
 import { currentResidence } from '../src/lib/property';
 import { addDeletedBankTombstones } from '../src/lib/bankDedup';
@@ -1755,6 +1757,7 @@ function upsertPlainDebt(blob: ExportPayload, args: { id: string; create: boolea
     ...(rest.creditLimit !== undefined ? { creditLimit: rest.creditLimit } : {}),
     ...(interestFreeUntil && !revolving ? { interestFreeUntil } : {}),
     ...(rateUnknown && !revolving ? { rateUnknown: true } : {}),
+    ...(rest.loanType && !revolving ? { loanType: rest.loanType } : {}),
   };
   blob.debts = [...debts, debt];
   return [diff(`debts[${id}]`, null, debt)];
@@ -1775,11 +1778,11 @@ export type LoanNumberKey = (typeof LOAN_NUMBER_KEYS)[number];
 
 export function updateLoan(
   blob: ExportPayload,
-  fields: Partial<Record<LoanNumberKey, number>> & { gyldigTil?: string },
+  fields: Partial<Record<LoanNumberKey, number>> & { gyldigTil?: string; loanType?: LoanType },
 ): FieldChange[] {
   const after = { ...blob.loan };
   const changes: FieldChange[] = [];
-  for (const key of [...LOAN_NUMBER_KEYS, 'gyldigTil'] as const) {
+  for (const key of [...LOAN_NUMBER_KEYS, 'gyldigTil', 'loanType'] as const) {
     const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`loan.${key}`, blob.loan[key], v));
@@ -1802,6 +1805,11 @@ export interface CurrentMortgageFields {
   accountLabel?: string;
   /** The month the balance is as of ('YYYY-MM'). */
   balanceAsOf?: string;
+  loanType?: LoanType;
+  /** With `rente`: the month it applies from; the rate before it becomes a past rate. */
+  renteFrom?: string;
+  /** The whole list of past rates; replaces the stored one. */
+  rateHistory?: PastRate[];
 }
 
 /**
@@ -1809,7 +1817,8 @@ export interface CurrentMortgageFields {
  * years + months and stamps the month it was entered, so it counts down; the
  * balance is written to assets.houseDebt and stamps its month, as the app's
  * updateAsset does. A balanceAsOf in the same call is applied after that stamp,
- * as when the page's two rows are edited one after the other.
+ * as when the page's two rows are edited one after the other. `renteFrom` keeps
+ * the old rate for the months before it, as the page's rate editor does.
  */
 export function updateCurrentMortgage(
   blob: ExportPayload,
@@ -1826,17 +1835,33 @@ export function updateCurrentMortgage(
   }
   // A rate written after a notified rate took effect replaces it: consume the
   // notice so it can't override the new rate when read (notifiedRate.ts).
-  const before = args.rente !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
+  if (args.renteFrom !== undefined) {
+    if (args.rente === undefined) throw new Error('renteFrom needs rente');
+    if (args.rateHistory !== undefined) throw new Error('give renteFrom or rateHistory, not both');
+    if (!isValidYearMonth(args.renteFrom) || args.renteFrom > monthKey) throw new Error("renteFrom must be 'YYYY-MM', this month or earlier");
+  }
+  if (args.rateHistory?.some((r) => !(r.ratePct >= 0) || !isValidYearMonth(r.until) || r.until >= monthKey)) {
+    throw new Error("rateHistory rows need ratePct 0 or more and until 'YYYY-MM' before this month");
+  }
+  const before = args.rente !== undefined || args.rateHistory !== undefined ? withNotifiedRate(blob.homeowner, monthKey) : blob.homeowner;
   const after = { ...before };
   const changes: FieldChange[] = [];
   if (before !== blob.homeowner) {
     changes.push(diff('homeowner.notifiedRate', blob.homeowner.notifiedRate, undefined));
     changes.push(diff('homeowner.notifiedRateFrom', blob.homeowner.notifiedRateFrom, undefined));
+    if (args.rente === undefined) changes.push(diff('homeowner.rente', blob.homeowner.rente, before.rente));
   }
   if (args.startDate !== undefined && !isValidYearMonth(args.startDate)) throw new Error("startDate must be 'YYYY-MM'");
   if (args.balanceAsOf !== undefined && !isValidYearMonth(args.balanceAsOf)) throw new Error("balanceAsOf must be 'YYYY-MM'");
+  const rateHistory = args.renteFrom !== undefined
+    ? withRateChange(before, args.rente!, args.renteFrom).rateHistory ?? []
+    : args.rateHistory !== undefined ? sanitizeRateHistory(args.rateHistory) : before.rateHistory;
+  if (JSON.stringify(rateHistory ?? []) !== JSON.stringify(blob.homeowner.rateHistory ?? []) || args.rateHistory !== undefined) {
+    changes.push(diff('homeowner.rateHistory', blob.homeowner.rateHistory ?? [], rateHistory ?? []));
+    after.rateHistory = rateHistory;
+  }
   const fields = { ...args, ...(args.accountLabel !== undefined ? { accountLabel: args.accountLabel.trim() } : {}) };
-  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel'] as const) {
+  for (const key of ['rente', 'termingebyr', 'startDate', 'originalLoanAmount', 'accountLabel', 'loanType'] as const) {
     const v = fields[key];
     if (v === undefined) continue;
     changes.push(diff(`homeowner.${key}`, before[key], v));
