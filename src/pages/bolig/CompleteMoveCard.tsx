@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeftRight, ArrowRight } from 'lucide-react';
+import { usePct } from '../../hooks/usePct';
 import { useFinance, type Assets, type Residence } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import { useDateFormatter } from '../../components/ResidenceHistory';
@@ -165,11 +166,12 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
+  const { fmtPct } = usePct();
   const money = (n: number) => formatCurrency(Math.round(n));
   const month = currentMonthKey();
   const term = (h: typeof homeowner) => formatTerm(effectiveRemainingMonths(h, month), { years: lp.yearsSuffix, months: lp.monthsSuffix });
   const loanType = (h: typeof homeowner) => (h.loanType === 'serial' ? lp.loanTypeSerial : lp.loanTypeAnnuity);
-  const pct = (n: number) => `${n.toFixed(2)}%`;
+  const pct = (n: number) => fmtPct(n, 2);
   const priorInterest = (h: typeof homeowner) => {
     const kr = priorLoanInterestOf(h, Number(month.slice(0, 4)));
     return kr === undefined ? lp.priorInterestMissing : money(kr);

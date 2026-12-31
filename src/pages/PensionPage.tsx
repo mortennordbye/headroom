@@ -4,6 +4,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { Briefcase, TrendingUp, Lock, Calculator, Landmark } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, calcActiveGrossAnnual, DEFAULT_PENSION, type Pension } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { ipsMaxDeduction, rentefradragRatePct, taxYearNow } from '../lib/norwegianTax';
@@ -81,6 +82,7 @@ const PensionPage: React.FC = () => {
 
   // Time machine: when viewing a past month, render that month's pension snapshot (read-only).
   const hist = useBalanceHistory();
+  const { fmtPct } = usePct();
   const pension = hist.snapshot?.pension ?? livePension;
 
   const currentYear = new Date().getFullYear();
@@ -350,7 +352,7 @@ const PensionPage: React.FC = () => {
           <SummaryTile label={t.pensionPage.netPerMonthLabel} value={formatCurrency(netPensionMonthly)} sub={t.pensionPage.inTodaysKroner} color="var(--positive)" />
           <SummaryTile
             label={t.pensionPage.replacementRatio}
-            value={`${Math.round(replacementPct)} %`}
+            value={fmtPct(replacementPct, 0)}
             sub={t.pensionPage.inTodaysKroner}
           />
         </div>
@@ -441,7 +443,7 @@ const PensionPage: React.FC = () => {
           )}
           <p className="mt-4 text-[11px]" style={{ color: 'var(--text-3)' }}>
             {t.pensionPage.otpNote
-              .replace('{pct}', String(pension.otpEmployerPct))
+              .replace('{pct}', fmtPct(pension.otpEmployerPct))
               .replace('{base}', otpNoteBase)
               .replace('{amount}', () => formatCurrency(otpAnnualContribution))}
           </p>

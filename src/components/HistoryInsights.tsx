@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { TrendingUp, Home, Landmark } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { isFilledMonth } from '../lib/historyGaps';
 import { computeHistoryInsights } from '../lib/historyInsights';
 import { currentMonthKey } from '../lib/date';
-import { formatSignedPct } from '../lib/format';
 
 /**
  * Dashboard "history highlights": a few glanceable numbers derived from the
@@ -14,6 +14,7 @@ import { formatSignedPct } from '../lib/format';
  */
 export default function HistoryInsights() {
   const { t, formatCurrency, formatCurrencyShort, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth } = useFinance();
+  const { fmtSignedPct } = usePct();
   const c = t.charts;
 
   const insights = useMemo(
@@ -53,7 +54,7 @@ export default function HistoryInsights() {
     chips.push({
       icon: TrendingUp,
       label: `${c.insightEquity} · ${eq.months} ${c.insightMonthsSuffix}${eq.estimated ? ` (${t.historyFill.estimated})` : ''}`,
-      value: `${eq.abs >= 0 ? '+' : ''}${formatCurrencyShort(eq.abs)}${eq.pct !== null ? ` (${formatSignedPct(eq.pct)})` : ''}`,
+      value: `${eq.abs >= 0 ? '+' : ''}${formatCurrencyShort(eq.abs)}${eq.pct !== null ? ` (${fmtSignedPct(eq.pct)})` : ''}`,
       color: eq.abs >= 0 ? 'var(--positive)' : 'var(--negative)',
     });
   }

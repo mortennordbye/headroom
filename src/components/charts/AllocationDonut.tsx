@@ -1,5 +1,6 @@
 import { PieChart, Pie, Cell, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
@@ -24,6 +25,7 @@ interface AllocationDonutProps {
 export default function AllocationDonut({ stocks, house, cash, crypto, pension }: AllocationDonutProps) {
   const { t, formatCurrency, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
 
   const slices = [
     { name: t.charts.stocks, value: Math.max(0, stocks), color: CHART.forestLight },
@@ -67,7 +69,7 @@ export default function AllocationDonut({ stocks, house, cash, crypto, pension }
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: s.color }} />
             <span>{s.name}</span>
             <span className="font-mono tabular-nums" style={{ color: 'var(--text-3)' }}>
-              {Math.round((s.value / total) * 100)}%
+              {fmtPct((s.value / total) * 100, 0)}
             </span>
           </div>
         ))}

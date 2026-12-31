@@ -2,6 +2,7 @@ import { useState, createElement } from 'react';
 import { Link } from 'react-router';
 import { format, parse } from 'date-fns';
 import { Home, Plus, Edit2, Trash2, Clock, Building2, Building, Warehouse, TreePine, MapPin, type LucideIcon } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Residence, type PropertyType, type DwellingType, type Language } from '../context/FinanceContext';
 import EditModal, { type ModalField } from './EditModal';
 import { parseLocaleNumber } from '../lib/validators';
@@ -164,6 +165,7 @@ export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
   const { label: typeLabel } = useTypeOptions();
   const { label: dwellingLabel } = useDwellingOptions();
   const { openEditor, modalEl } = useResidenceEditor();
+  const { fmtSignedPct } = usePct();
 
   const current = currentResidence(residences);
   const metrics = residenceMetrics(current, currentValue);
@@ -210,12 +212,12 @@ export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
           {metrics.gainKr != null && (
             <PropRow
               label={lp.propertyGain}
-              value={`${metrics.gainKr >= 0 ? '+' : ''}${formatCurrency(Math.round(metrics.gainKr))}${metrics.gainPct != null ? ` (${metrics.gainPct >= 0 ? '+' : ''}${metrics.gainPct.toFixed(1)}%)` : ''}`}
+              value={`${metrics.gainKr >= 0 ? '+' : ''}${formatCurrency(Math.round(metrics.gainKr))}${metrics.gainPct != null ? ` (${fmtSignedPct(metrics.gainPct, 1)})` : ''}`}
               color={gainColor}
             />
           )}
           {metrics.annualizedPct != null && (
-            <PropRow label={lp.propertyAnnualized} value={`${metrics.annualizedPct >= 0 ? '+' : ''}${metrics.annualizedPct.toFixed(1)}%`} color={gainColor} />
+            <PropRow label={lp.propertyAnnualized} value={fmtSignedPct(metrics.annualizedPct, 1)} color={gainColor} />
           )}
           {metrics.yearsOwned != null && (
             <PropRow label={lp.propertyYearsOwned} value={`${metrics.yearsOwned.toFixed(1)} ${lp.yearsShort}`} />

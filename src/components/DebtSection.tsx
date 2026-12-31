@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PlusCircle, Trash2, Landmark } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './charts/ResponsiveContainer';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Debt, type DebtType, type FixedExpense } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import EditModal, { type ModalField } from './EditModal';
@@ -61,6 +62,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
   // can never disagree with the ledger above it.
   const totalDebt = debts.reduce((s, dbt) => s + Math.max(0, dbt.balance), 0);
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
   // Deferment is a real-world timeline, so measure it from the actual current
   // month, not the header picker's month.
   const nowKey = currentMonthKey();
@@ -318,7 +320,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                             {debt.loanType === 'serial' && `${t.loanPage.loanTypeSerial} · `}
                             {rateStatus === 'interestFree'
                               ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
-                              : `${debt.rate.toFixed(1)}%`} · {formatCurrency(payment)}/{t.common.moAbbr}
+                              : fmtPct(debt.rate, 1)} · {formatCurrency(payment)}/{t.common.moAbbr}
                             {' · '}
                             {a.feasible
                               ? `${d.payoffIn} ${formatMonths(a.months, d.duration)} · ${formatCurrency(Math.round(a.totalInterest))} ${d.interestLabel}`
@@ -351,7 +353,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                         return (
                           <span key={r.until} className="inline-flex items-center gap-1">
                             <button type="button" onClick={() => editPastRate(debt, r)} className="hover:text-[var(--text-1)] transition-colors">
-                              {lp.pastRateUntil.replace('{month}', month)}: {r.ratePct.toFixed(2)}%
+                              {lp.pastRateUntil.replace('{month}', month)}: {fmtPct(r.ratePct, 2)}
                             </button>
                             <button type="button" onClick={() => setRateHistory(debt.id, rows => rows.filter(x => x.until !== r.until))}
                               aria-label={`${lp.pastRateRemove.replace('{month}', month)} — ${debt.name}`} className="p-1 hover:text-[var(--negative)] transition-colors">

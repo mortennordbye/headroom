@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format, subMonths } from 'date-fns';
 import { ChevronRight, TrendingUp, TrendingDown, Circle, Wallet, Search, X } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import { categoryMeta, isCategoryKey } from '../lib/categories';
 import { CATEGORY_ICONS } from './categoryIcons';
@@ -18,6 +19,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
   // Spending analysis honors the Budget page's per-account filter (and drops
   // internal transfers) via visibleBudgetTransactions.
   const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, labelRules, formatCurrency, reconciliation } = useFinance();
+  const { fmtSignedPct } = usePct();
   const [open, setOpen] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
@@ -189,7 +191,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                       tone={r.pct > 0 ? 'negative' : r.pct < 0 ? 'positive' : 'muted'}
                       icon={r.pct > 0 ? <TrendingUp /> : r.pct < 0 ? <TrendingDown /> : undefined}
                     >
-                      {`${r.pct > 0 ? '+' : ''}${Math.round(r.pct)}%`}
+                      {fmtSignedPct(r.pct, 0)}
                     </DeltaChip>
                   )}
                   {r.pct === null && !spentLastMonth.has(r.category) && (

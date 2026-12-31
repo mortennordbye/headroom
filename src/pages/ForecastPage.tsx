@@ -4,6 +4,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { TrendingUp, Wallet, Activity, Flame, Scale, GitCompare } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import ChartTooltip from '../components/ChartTooltip';
@@ -44,6 +45,7 @@ const ForecastPage: React.FC = () => {
     forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig, companies,
   } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
 
   // Current month in render scope so the memos below recompute if the month
   // rolls over during a long-lived session.
@@ -412,7 +414,7 @@ const ForecastPage: React.FC = () => {
             />
             <FireStat
               label={t.forecast.fireProgress}
-              value={`${fire.progressPct.toFixed(0)}%`}
+              value={fmtPct(fire.progressPct, 0)}
               sub={formatCurrency(Math.round(netWorth))}
               color="var(--accent)"
             />
@@ -432,7 +434,7 @@ const ForecastPage: React.FC = () => {
           <div>
             <div className="flex justify-between text-[11px] mb-1.5" style={{ color: 'var(--text-2)' }}>
               <span>{t.forecast.fireProgress}</span>
-              <span className="font-mono font-medium text-[var(--text-1)]">{fire.progressPct.toFixed(0)}%</span>
+              <span className="font-mono font-medium text-[var(--text-1)]">{fmtPct(fire.progressPct, 0)}</span>
             </div>
             <ProgressBar pct={fire.progressPct} color="var(--accent)" />
           </div>
@@ -454,13 +456,13 @@ const ForecastPage: React.FC = () => {
             <FireStat
               label={t.forecast.prepayLegPrepay}
               value={formatCurrency(Math.round(prepay.prepayFutureValue))}
-              sub={`${prepay.afterTaxMortgageRatePct.toFixed(1)}% · ${t.forecast.prepayAfterTaxRateSub}`}
+              sub={`${fmtPct(prepay.afterTaxMortgageRatePct, 1)} · ${t.forecast.prepayAfterTaxRateSub}`}
               color={prepay.winner === 'prepay' ? 'var(--positive)' : undefined}
             />
             <FireStat
               label={t.forecast.prepayLegInvest}
               value={formatCurrency(Math.round(prepay.investFutureValue))}
-              sub={`${prepay.investReturnPct.toFixed(1)}% · ${t.forecast.prepayReturnSub}`}
+              sub={`${fmtPct(prepay.investReturnPct, 1)} · ${t.forecast.prepayReturnSub}`}
               color={prepay.winner === 'invest' ? 'var(--accent)' : undefined}
             />
           </div>
@@ -573,12 +575,14 @@ interface SliderInputProps {
   accent?: string;
 }
 
-const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, max, step, suffix, accent = 'var(--accent)' }) => (
+const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, max, step, suffix, accent = 'var(--accent)' }) => {
+  const { fmtPct } = usePct();
+  return (
   <div className="space-y-2">
     <div className="flex items-baseline justify-between gap-2">
       <SectionLabel>{label}</SectionLabel>
       <span className="font-mono text-[13px] font-semibold" style={{ color: accent }}>
-        {value}{suffix}
+        {suffix === '%' ? fmtPct(value) : `${value} ${suffix ?? ''}`}
       </span>
     </div>
     <input
@@ -593,7 +597,8 @@ const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, 
       style={{ accentColor: accent, background: 'color-mix(in srgb, var(--text-3) 18%, transparent)' }}
     />
   </div>
-);
+  );
+};
 
 const FireStat: React.FC<{ label: string; value: string; sub?: string; color?: string }> = ({ label, value, sub, color }) => (
   <div className="rounded-[8px] p-4 border bg-[var(--bg-raised)] border-[var(--border)]">

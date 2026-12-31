@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { PlusCircle, Trash2, PiggyBank, ShieldCheck, Home, TrendingUp, Target, type LucideIcon } from 'lucide-react';
+import { usePct } from '../../hooks/usePct';
 import { useFinance, type Saving } from '../../context/FinanceContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import SavingDialog from '../../components/SavingDialog';
@@ -42,6 +43,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
     t, currentMonth, savings, setSavings, viewSavings, savingsContributions, planPaydown, monthSavingsTargetPercent, effectiveIncome,
     goals, assets, balanceSnapshots, formatCurrency, formatCurrencyShort,
   } = useFinance();
+  const { fmtPct } = usePct();
 
   // The savings target in kroner, resolved the same way calcRecommendations does
   // it: a share of income minus CONSUMPTION (never of everything, or automating a
@@ -227,7 +229,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
             <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>
               {t.budgetPage.savingsTargetLabel}
             </span>
-            <span className="text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>{Math.round(monthSavingsTargetPercent)} %</span>
+            <span className="text-[11px] font-mono" style={{ color: 'var(--text-3)' }}>{fmtPct(monthSavingsTargetPercent, 0)}</span>
           </div>
           <div className="font-mono text-[19px] font-medium tabular-nums" style={{ color: 'var(--text-1)' }}>
             {formatCurrency(savingsTargetAmount)}

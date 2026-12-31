@@ -27,6 +27,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
+import { usePct } from '../hooks/usePct';
 import { useFinance, DEFAULT_TAX_RATES, type Assets, type NumericAssetKey, type Debt, type Pension, type SavingsAccount, type BufferEarmark } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { RestoreDefaultsButton } from '../components/ui/RestoreDefaultsButton';
@@ -162,6 +163,7 @@ const AssetPage: React.FC = () => {
   const hist = useBalanceHistory();
   // A quiet "updated N months ago" on a live balance that is stale (src/lib/balanceStaleness.ts).
   const balanceAges = useBalanceAges();
+  const { fmtPct } = usePct();
   const staleBadge = (path: string) => {
     const age = hist.isLive ? balanceAges.get(path) : undefined;
     return age?.stale ? <ProvenanceBadge staleMonths={age.monthsOld} /> : null;
@@ -585,9 +587,8 @@ const AssetPage: React.FC = () => {
               <AssetRow
                 label={t.taxRate}
                 value={assets.taxRate}
-                suffix="%"
                 onEdit={() => openAssetEdit(t.taxRate, assets.taxRate, 'taxRate')}
-                formatCurrency={(v) => v.toFixed(2)}
+                formatCurrency={(v) => fmtPct(v, 2)}
                 icon={<Percent size={12} className="text-[var(--text-2)]" />}
                 badge={<ProvenanceBadge kind={provenanceOf(assets.taxRate, DEFAULT_TAX_RATES.stockTaxRate, 'assets.taxRate' in touched)} />}
               />
@@ -896,9 +897,8 @@ const AssetPage: React.FC = () => {
               <AssetRow
                 label={t.cryptoTaxRate}
                 value={assets.cryptoTaxRate}
-                suffix="%"
                 onEdit={() => openAssetEdit(t.cryptoTaxRate, assets.cryptoTaxRate, 'cryptoTaxRate')}
-                formatCurrency={(v) => v.toFixed(2)}
+                formatCurrency={(v) => fmtPct(v, 2)}
                 icon={<Percent size={12} className="text-[var(--text-2)]" />}
               />
               <LatentTaxLine
@@ -994,7 +994,7 @@ const AssetPage: React.FC = () => {
                 className="text-[12px] font-semibold tabular-nums px-2.5 h-7 inline-flex items-center rounded-[6px]"
                 style={{ background: 'var(--surface-3)', color: 'var(--text-2)' }}
               >
-                {wealthTax.effectiveRatePct.toFixed(2)} %
+                {fmtPct(wealthTax.effectiveRatePct, 2)}
               </span>
             )}
           </div>
@@ -1260,7 +1260,6 @@ function ShareNote({ label, value }: { label: string; value: string }) {
 interface AssetRowProps {
   label: string;
   value: number;
-  suffix?: string;
   onEdit?: () => void;
   formatCurrency: (v: number) => string;
   isNegative?: boolean;
@@ -1268,7 +1267,7 @@ interface AssetRowProps {
   badge?: React.ReactNode;
 }
 
-function AssetRow({ label, value, suffix, onEdit, formatCurrency, isNegative, icon, badge }: AssetRowProps) {
+function AssetRow({ label, value, onEdit, formatCurrency, isNegative, icon, badge }: AssetRowProps) {
   return (
     <div
       role="presentation"
@@ -1288,13 +1287,13 @@ function AssetRow({ label, value, suffix, onEdit, formatCurrency, isNegative, ic
             className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg-raised)] px-2.5 py-1.5 group-hover:border-[var(--brass-dim)] group-hover:bg-[var(--bg-elev)] transition-colors"
           >
             <span className={`text-[13px] font-mono font-medium whitespace-nowrap ${isNegative ? 'text-[var(--negative)]' : 'text-[var(--text-1)]'}`}>
-              {isNegative ? '−' : ''}{formatCurrency(value)}{suffix}
+              {isNegative ? '−' : ''}{formatCurrency(value)}
             </span>
             <Edit2 size={12} className="text-[var(--text-3)] shrink-0" />
           </button>
         ) : (
           <span className={`text-[13px] font-mono font-medium whitespace-nowrap ${isNegative ? 'text-[var(--negative)]' : 'text-[var(--text-2)]'}`}>
-            {isNegative ? '−' : ''}{formatCurrency(value)}{suffix}
+            {isNegative ? '−' : ''}{formatCurrency(value)}
           </span>
         )}
       </div>
@@ -1354,6 +1353,7 @@ function SavingsAccountRow({
 }
 
 function RateChip({ label, value, onClick }: { label: string; value: number; onClick: () => void }) {
+  const { fmtPct } = usePct();
   return (
     <button
       type="button"
@@ -1364,7 +1364,7 @@ function RateChip({ label, value, onClick }: { label: string; value: number; onC
       onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-2)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
     >
       <span>{label}</span>
-      <span className="font-semibold tabular-nums">{value}%</span>
+      <span className="font-semibold tabular-nums">{fmtPct(value)}</span>
       <Edit2 size={9} strokeWidth={2.5} />
     </button>
   );

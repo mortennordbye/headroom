@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { format, parse } from 'date-fns';
 import { Target, Plus, Edit2, Trash2 } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Goal, type GoalSource } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
@@ -53,6 +54,7 @@ interface ConfirmConfig {
 
 const GoalsSection: React.FC = () => {
   const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, historyStores, historyGaps, profile } = useFinance();
+  const { fmtPct } = usePct();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
 
@@ -203,7 +205,7 @@ const GoalsSection: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="text-[12px] font-mono font-semibold tabular-nums" style={{ color: overdue ? 'var(--negative)' : 'var(--accent)' }}>
-                      {progress.toFixed(0)}%
+                      {fmtPct(progress, 0)}
                     </span>
                     <button aria-label={`${t.edit} — ${g.name}`} onClick={() => openModal(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--text-1)] row-action">
                       <Edit2 size={12} />

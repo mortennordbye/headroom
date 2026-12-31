@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Briefcase, Download } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Line, Tooltip, XAxis, YAxis } from 'recharts';
 import { format, isToday, parseISO } from 'date-fns';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -30,6 +31,7 @@ const toneColor = (v: number | null | undefined) =>
 export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   const { t, lang, holdings, demoMode, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
   const c = t.holdings.card;
   const dateLocale = dateFnsLocale(lang);
   const numberFmt = useMemo(() => new Intl.NumberFormat(intlLocale(lang), { maximumFractionDigits: 2 }), [lang]);
@@ -257,7 +259,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
                       <span className="inline-block w-10 h-1 rounded-full mr-2 align-middle overflow-hidden" style={{ background: 'var(--bg-raised)' }}>
                         <span className="block h-full" style={{ width: `${share * 100}%`, background: 'var(--forest-light)' }} />
                       </span>
-                      {Math.round(share * 100)} %
+                      {fmtPct(share * 100, 0)}
                     </td>
                     <td className="py-2.5 text-right font-mono whitespace-nowrap">
                       {pct === null ? dash : (

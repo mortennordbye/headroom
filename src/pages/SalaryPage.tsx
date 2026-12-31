@@ -29,6 +29,7 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
+import { usePct } from '../hooks/usePct';
 import {
   useFinance,
   type Language,
@@ -64,7 +65,7 @@ import { currentMonthKey as localMonthKey, addMonthsKey, monthKeyFromDate, yearO
 import { salaryMonthSeries, salaryYoyByYear, compByYear as compByYearOf, compByJobYear, hasMultiJobYear, hoursVsHourlyByYear } from '../lib/salaryHistory';
 import { invoicedOf } from '../lib/billing';
 import { mainSalaryAt, salaryAt, WEEKS_PER_MONTH, activeJobBreakdown, salaryVsCpiYoy, jobOverlapRanges, allSalariedJobsEnded, jobIdForHoursSnapshot, type JobOverlapRange } from '../lib/salary';
-import { formatSignedPct, formatAxisInt } from '../lib/format';
+import { formatAxisInt } from '../lib/format';
 import { isValidYearMonth, isOptionalYearMonth, isNonNegativeNumber, isNonEmpty, parseLocaleNumber } from '../lib/validators';
 import { ChartSkeleton } from '../components/ui/Skeleton';
 import { Card } from '../components/ui/Card';
@@ -137,6 +138,7 @@ const SalaryPage: React.FC = () => {
   const priorInterestMissing = region === 'no' && housingMode === 'homeowner'
     && yearOf(monthKeyFromDate(currentMonth)) === yearOf(localMonthKey()) && loanYear(homeowner, residences, localMonthKey()).priorMissing;
   const reduced = useReducedMotion();
+  const { fmtPct, fmtSignedPct } = usePct();
   const isGeneric = region === 'generic';
   // Today's wealth at the figures of the month on screen's year, as the money flow taxes the salary.
   const wealthTaxAnnual = isGeneric ? 0 : wealthTaxFor(assets, totalDebt, spouseWealth, currentMonth.getFullYear(), undefined, foreignTaxedWealth(pension.foreignPensions)).tax;
@@ -841,35 +843,35 @@ const SalaryPage: React.FC = () => {
                   background: positive ? 'var(--positive-bg)' : 'var(--negative-bg)',
                 }}
               >
-                {positive ? '+' : ''}{pct.toFixed(0)}% {t.salary.vsNationalMedian}
+                {positive ? '+' : ''}{fmtPct(pct, 0)} {t.salary.vsNationalMedian}
               </span>
             );
           })()}
         />
         <SummaryTile
           label={t.salary.cumulativeGrowth}
-          value={formatSignedPct(cumulativeGrowthPct)}
+          value={fmtSignedPct(cumulativeGrowthPct)}
           sub={first ? `${t.salary.growthSinceFirst} ${first.month}` : ''}
           color={cumulativeGrowthPct >= 0 ? 'var(--positive)' : 'var(--negative)'}
         />
         {isGeneric ? (
           <SummaryTile
             label={t.salaryPage.yoySalary}
-            value={formatSignedPct(yoy?.salary)}
+            value={fmtSignedPct(yoy?.salary)}
             sub={first ? `${t.salary.growthSinceFirst} ${first.month}` : ''}
             color={yoy && yoy.salary >= 0 ? 'var(--positive)' : yoy ? 'var(--negative)' : undefined}
           />
         ) : (
           <SummaryTile
             label={t.salary.yoyVsInflation}
-            value={formatSignedPct(yoy?.salary)}
-            sub={yoy && yoy.cpi != null ? `${t.salaryPage.cpi} ${formatSignedPct(yoy.cpi)}` : ''}
+            value={fmtSignedPct(yoy?.salary)}
+            sub={yoy && yoy.cpi != null ? `${t.salaryPage.cpi} ${fmtSignedPct(yoy.cpi)}` : ''}
             chip={yoyChip != null ? (
               <span
                 className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
                 style={{ color: chipColor, background: chipBg }}
               >
-                {formatSignedPct(yoyChip, 1, 'pp')} · {yoyChip >= 0 ? t.salary.beatsCpi : t.salary.losesCpi}
+                {fmtSignedPct(yoyChip, 1, 'pp')} · {yoyChip >= 0 ? t.salary.beatsCpi : t.salary.losesCpi}
               </span>
             ) : undefined}
           />
@@ -903,12 +905,12 @@ const SalaryPage: React.FC = () => {
             <span
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap"
               style={{ color: pctColor, background: pctBg }}
-              title={gap != null ? `${formatSignedPct(gap, 1, 'pp')} ${t.salary.vsCpi}` : undefined}
+              title={gap != null ? `${fmtSignedPct(gap, 1, 'pp')} ${t.salary.vsCpi}` : undefined}
             >
-              {formatSignedPct(pct)}
+              {fmtSignedPct(pct)}
               {gap != null && (
                 <span style={{ color: gap >= 0 ? 'var(--positive)' : 'var(--warning)', opacity: 0.85 }}>
-                  ({formatSignedPct(gap, 1, '')} {t.salary.vsCpi})
+                  ({fmtSignedPct(gap, 1, '')} {t.salary.vsCpi})
                 </span>
               )}
             </span>
@@ -1162,7 +1164,7 @@ const SalaryPage: React.FC = () => {
           {marginalRate != null && (
             <div className="text-right shrink-0" title={t.salaryPage.marginalTitle}>
               <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-3)' }}>{t.salaryPage.marginalRate}</div>
-              <div className="text-[18px] font-mono font-semibold leading-tight" style={{ color: 'var(--warning)' }}>{marginalRate.toFixed(0)}%</div>
+              <div className="text-[18px] font-mono font-semibold leading-tight" style={{ color: 'var(--warning)' }}>{fmtPct(marginalRate, 0)}</div>
               <div className="text-[9px]" style={{ color: 'var(--text-3)' }}>{t.salaryPage.marginalHint}</div>
             </div>
           )}
@@ -1421,23 +1423,23 @@ const SalaryPage: React.FC = () => {
             <BarChart data={yoyByYear} margin={{ top: 28, right: 12, left: 0, bottom: 0 }} barGap={4} barCategoryGap="22%">
               <CartesianGrid {...GRID_PROPS} />
               <XAxis dataKey="year" tick={{ fontSize: 12, fill: 'var(--text-2)', fontWeight: 600 }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={(v) => `${v}%`} {...AXIS_PROPS_Y} width={44} />
+              <YAxis tickFormatter={(v: number) => fmtPct(v)} {...AXIS_PROPS_Y} width={44} />
               <Tooltip
-                content={<ChartTooltip valueFormatter={(v) => `${v.toFixed(1)}%`} />}
+                content={<ChartTooltip valueFormatter={(v) => fmtPct(v, 1)} />}
                 cursor={{ fill: CHART.surface2 }}
               />
               <ReferenceLine y={0} stroke="var(--text-3)" strokeWidth={1} />
               <Bar isAnimationActive={!reduced} dataKey="salaryPct" name={t.salaryPage.salaryIncrease} fill="var(--accent)" radius={[4, 4, 0, 0]}>
-                <LabelList dataKey="salaryPct" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(1)}%`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--accent)' }} />
+                <LabelList dataKey="salaryPct" position="top" formatter={(v) => fmtPct(Number(v ?? 0), 1)} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--accent)' }} />
               </Bar>
               <Bar isAnimationActive={!reduced} dataKey="cpiPct" name={t.salaryPage.cpi} fill="var(--teal)" radius={[4, 4, 0, 0]}>
-                <LabelList dataKey="cpiPct" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(1)}%`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--violet)' }} />
+                <LabelList dataKey="cpiPct" position="top" formatter={(v) => fmtPct(Number(v ?? 0), 1)} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--violet)' }} />
               </Bar>
               <Bar isAnimationActive={!reduced} dataKey="gap" name={t.salaryPage.gap} radius={[4, 4, 0, 0]}>
                 {yoyByYear.map((row) => (
                   <Cell key={row.year} fill={row.gap >= 0 ? 'var(--positive)' : 'var(--rust)'} />
                 ))}
-                <LabelList dataKey="gap" position="top" formatter={(v) => formatSignedPct(Number(v ?? 0), 1, 'pp')} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
+                <LabelList dataKey="gap" position="top" formatter={(v) => fmtSignedPct(Number(v ?? 0), 1, 'pp')} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-1)' }} />
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -1467,16 +1469,16 @@ const SalaryPage: React.FC = () => {
                   <tr key={row.year} className="border-t border-[var(--border)]">
                     <td className="py-2 pr-3 font-mono font-semibold text-[var(--text-1)]">{row.year}</td>
                     <td className="py-2 px-2 font-mono text-right" style={{ color: 'var(--accent)' }}>
-                      {formatSignedPct(row.salaryPct)}
+                      {fmtSignedPct(row.salaryPct)}
                     </td>
                     <td className="py-2 px-2 font-mono text-right" style={{ color: 'var(--violet)' }}>
-                      {formatSignedPct(row.cpiPct)}
+                      {fmtSignedPct(row.cpiPct)}
                     </td>
                     <td
                       className="py-2 pl-2 font-mono font-semibold text-right"
                       style={{ color: row.gap >= 0 ? 'var(--positive)' : 'var(--negative)' }}
                     >
-                      {formatSignedPct(row.gap, 1, 'pp')}
+                      {fmtSignedPct(row.gap, 1, 'pp')}
                     </td>
                   </tr>
                 ))}
@@ -1733,6 +1735,7 @@ interface RealHourlyChartProps {
 
 const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrency, t }) => {
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
   // Two views: raw points (for chart) and CPI-anchored points (for chip stats)
   const rawData = series.filter(p => p.nominalHourly > 0);
   const data = rawData.map(p => ({
@@ -1772,7 +1775,7 @@ const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrenc
           {t.salary.real} {formatCurrency(last.real)}
         </span>
         <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md font-mono" style={{ background: 'color-mix(in srgb, var(--warning) 14%, transparent)', color: 'var(--warning)' }}>
-          {t.salaryPage.inflationGap} {eatenPct.toFixed(1)}%
+          {t.salaryPage.inflationGap} {fmtPct(eatenPct, 1)}
         </span>
       </div>
       <div className="h-[300px] w-full">
@@ -1828,6 +1831,7 @@ interface NextReviewCardProps {
 }
 
 const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCurrency }) => {
+  const { fmtSignedPct } = usePct();
   const [mode, setMode] = useState<'kr' | 'pct'>('kr');
   const [draft, setDraft] = useState<string>('');
 
@@ -1847,7 +1851,6 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
   }
   const real = pct != null && refCpi != null ? pct - refCpi : null;
   const overFloor = newSalary != null && floor != null ? Math.round(newSalary - floor) : null;
-  const fmtPct = formatSignedPct;
 
   // Gauge maps real-raise percentage points onto a fixed [-4, +6] pp track.
   const DMIN = -4, DMAX = 6;
@@ -1896,7 +1899,7 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
           <p className="text-[12px] font-mono" style={{ color: 'var(--text-3)' }}>
             {mode === 'pct'
               ? `= ${formatCurrency(newSalary)}`
-              : `= ${fmtPct(pct)}`}
+              : `= ${fmtSignedPct(pct)}`}
           </p>
         )}
       </div>
@@ -1906,12 +1909,12 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
         style={{ borderColor: real != null ? 'var(--accent-line)' : 'var(--border)', background: real != null ? 'var(--accent-bg)' : 'transparent' }}>
         {real != null ? (<>
           <div className="text-[28px] md:text-[30px] font-semibold font-mono tabular-nums shrink-0" style={{ color: verdictColor }}>
-            {fmtPct(real, 1, 'pp')}
+            {fmtSignedPct(real, 1, 'pp')}
           </div>
           <div className="text-[13px] min-w-0" style={{ color: 'var(--text-1)' }}>
             <span className="font-mono font-semibold">{t.salary.realRaiseAfterInflation}</span>
             <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-2)' }}>
-              {`${fmtPct(pct)} − ${fmtPct(refCpi)} ${t.salaryPage.cpi}`}
+              {`${fmtSignedPct(pct)} − ${fmtSignedPct(refCpi)} ${t.salaryPage.cpi}`}
               {overFloor != null && `. ${formatCurrency(Math.abs(overFloor))} ${overFloor >= 0 ? t.salary.overFloor : t.salary.underFloor}`}
             </div>
           </div>
@@ -1951,12 +1954,12 @@ const NextReviewCard: React.FC<NextReviewCardProps> = ({ ctx, t, lang, formatCur
         <SummaryTile
           label={t.salary.inflationFloor}
           value={floor != null ? formatCurrency(Math.round(floor)) : '—'}
-          sub={refCpi != null ? `${t.salaryPage.cpi} ${fmtPct(refCpi)}` : ''}
+          sub={refCpi != null ? `${t.salaryPage.cpi} ${fmtSignedPct(refCpi)}` : ''}
           color={floor != null ? 'var(--warning)' : undefined}
         />
         <SummaryTile
           label={t.salary.proposedIncreaseLabel}
-          value={fmtPct(pct)}
+          value={fmtSignedPct(pct)}
           sub={newSalary != null ? formatCurrency(Math.round(newSalary - base)) : ''}
           color={pct != null ? (pct >= 0 ? 'var(--positive)' : 'var(--negative)') : undefined}
         />

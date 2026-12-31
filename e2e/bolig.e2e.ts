@@ -62,8 +62,8 @@ test('a notified rate shows as upcoming until its month, then is the rate', asyn
   await page.goto('/bolig');
   const card = currentLoanCard(page);
   await expect(card).toContainText('Varslet nominell rente');
-  await expect(card).toContainText('4.11%');
-  await expect(card).toContainText('6.37%');
+  await expect(card).toContainText('4,11 %');
+  await expect(card).toContainText('6,37 %');
   // Let the page's own load-time save land before writing behind it, or its
   // flush on reload goes out on the old rev and gets a (logged) 409.
   await expect.poll(async () => (await getBlob(request)).rev).toBeGreaterThan(before);
@@ -73,7 +73,7 @@ test('a notified rate shows as upcoming until its month, then is the rate', asyn
   await putBlob(request, due);
   await page.reload();
   // The rate before the notice stays only as an earlier rate.
-  await expect(card).toContainText(/Rente \(nominell p\.a\.\)\D*6\.37%Rente til og med des\. 2019\s*4\.11%/);
+  await expect(card).toContainText(/Rente \(nominell p\.a\.\)\D*6,37\s%Rente til og med des\. 2019\s*4,11\s%/);
   await expect(card).not.toContainText('Varslet nominell rente');
 
   // This month's record keeps the slice as entered, so a month backfilled from

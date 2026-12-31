@@ -16,6 +16,7 @@ import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { useLeftToSpend } from '../hooks/useLeftToSpend';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
 import EditTransactionModal from '../components/EditTransactionModal';
@@ -29,7 +30,6 @@ import { RULES_ANCHOR } from '../components/CategoryRules';
 import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries } from '../lib/savingsRate';
 import { estimatedMonthIncome } from '../lib/netIncome';
 import { lastNMonthKeys, isBeforePayday } from '../lib/date';
-import { formatSignedPct } from '../lib/format';
 import { incomeDiffPct, isIncomeOverrideStale } from '../lib/income';
 import { incomeEditValue, outlayIncomeCut, withPayslipIncomes, withoutOutlays } from '../lib/outlays';
 import { CategoryBreakdown } from '../components/CategoryBreakdown';
@@ -96,6 +96,7 @@ const BudgetPage: React.FC = () => {
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
   const left = useLeftToSpend();
+  const { fmtSignedPct } = usePct();
 
   // The suggestion detectors look at the user's own payments: outlays for the
   // employer are neither spending to budget nor transfers.
@@ -276,7 +277,7 @@ const BudgetPage: React.FC = () => {
           {t.budgetPage.heroTitlePre}<em className="font-serif italic" style={{ color: 'var(--brass)' }}>{t.budgetPage.heroTitleEm}</em>{t.budgetPage.heroTitlePost}
         </h1>
         <p className="mt-3 text-[15px] leading-[1.55] max-w-2xl" style={{ color: 'var(--text-2)' }}>
-          {`${t.budgetPage.incomeIntro}${formatCurrency(effectiveIncome)}${averageIncome > 0 && Object.keys(monthlyIncomes).length > 1 ? ` (${formatSignedPct(incomeDiff, 1, '')}${t.budgetPage.vsAvgSuffix}` : ''}${t.budgetPage.incomeOutro}`}
+          {`${t.budgetPage.incomeIntro}${formatCurrency(effectiveIncome)}${averageIncome > 0 && Object.keys(monthlyIncomes).length > 1 ? ` (${fmtSignedPct(incomeDiff)}${t.budgetPage.vsAvgSuffix}` : ''}${t.budgetPage.incomeOutro}`}
         </p>
       </header>
 

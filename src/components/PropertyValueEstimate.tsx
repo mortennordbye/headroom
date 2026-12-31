@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { ArrowRight, LineChart } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Residence } from '../context/FinanceContext';
 import { Sparkline, DeltaChip } from './ui';
 import { Card } from './ui/Card';
@@ -27,6 +28,7 @@ interface Props {
  */
 export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }: Props) {
   const { t, formatCurrency, kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris, demoMode } = useFinance();
+  const { fmtSignedPct } = usePct();
   const lp = t.loanPage;
 
   const postnr = residence?.postalCode;
@@ -111,7 +113,7 @@ export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }:
             {delta != null && (
               <DeltaChip tone={delta >= 0 ? 'positive' : 'negative'} showArrow>
                 {`${delta >= 0 ? '+' : ''}${formatCurrency(delta)}${
-                  deltaPct != null ? ` (${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%)` : ''
+                  deltaPct != null ? ` (${fmtSignedPct(deltaPct, 1)})` : ''
                 }`}
               </DeltaChip>
             )}

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { format, parse, format as fmtDate, subMonths } from 'date-fns';
+import { usePct } from '../hooks/usePct';
 import { useFinance, DEFAULT_GROWTH_RATES, DEFAULT_TAX_RATES, type DailyTransaction } from '../context/FinanceContext';
 import EditTransactionModal from '../components/EditTransactionModal';
 import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
@@ -50,12 +51,11 @@ import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
 import { readCompaniesSummary } from '../lib/companies';
 import { activeCoOwners, myHouseDebt, myHouseValue, ownershipShares } from '../lib/ownership';
-import { formatSignedPct } from '../lib/format';
 import { foreignWealthByYear } from '../lib/foreignPension';
 import { incomeDiffPct } from '../lib/income';
 import { categoryMoM, comparableThroughDay } from '../lib/categoryStats';
 import { isCategoryKey } from '../lib/categories';
-import { dateFnsLocale } from '../i18n/locale';
+import { dateFnsLocale, intlLocale } from '../i18n/locale';
 
 const CashflowChart = lazy(() => import('../components/charts/CashflowChart'));
 const EmergencyFundGauge = lazy(() => import('../components/charts/EmergencyFundGauge'));
@@ -125,6 +125,8 @@ const DashboardPage: React.FC = () => {
   // Month names must follow the UI language (BudgetPage does the same).
   const dateLocale = dateFnsLocale(lang);
   const left = useLeftToSpend();
+  const { fmtPct, fmtSignedPct } = usePct();
+  const fmtRatio = (v: number) => v.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
   // ─── Derived numbers ───
   // Budget Health composition: each legend item pairs a kr value with its share
@@ -381,14 +383,14 @@ const DashboardPage: React.FC = () => {
   const subtitle = useMemo(() => {
     const parts: string[] = [];
     if (netEquityDelta !== null) {
-      parts.push(`${t.dashboardPage.netEquity} ${netEquityDelta >= 0 ? t.dashboardPage.up : t.dashboardPage.down} ${Math.abs(netEquityDelta).toFixed(1)}% ${t.dashboardPage.thisMonth}`);
+      parts.push(`${t.dashboardPage.netEquity} ${netEquityDelta >= 0 ? t.dashboardPage.up : t.dashboardPage.down} ${fmtPct(Math.abs(netEquityDelta), 1)} ${t.dashboardPage.thisMonth}`);
     }
     if (monthlyBudget > 0 && currentMonthSpending > 0) {
       const usagePct = (currentMonthSpending / monthlyBudget) * 100;
-      parts.push(`${t.dashboardPage.youveUsed} ${usagePct.toFixed(0)}% ${t.dashboardPage.ofSpendingBudget}`);
+      parts.push(`${t.dashboardPage.youveUsed} ${fmtPct(usagePct, 0)} ${t.dashboardPage.ofSpendingBudget}`);
     }
     return parts.length ? parts.join('. ') + '.' : t.dashboardPage.setupPrompt;
-  }, [netEquityDelta, monthlyBudget, currentMonthSpending, t]);
+  }, [netEquityDelta, monthlyBudget, currentMonthSpending, t, fmtPct]);
 
   // ── Render ──
   return (
@@ -457,7 +459,7 @@ const DashboardPage: React.FC = () => {
             <SectionLabel as="h2" icon={<TrendingUp />}>{t.totalEquity}</SectionLabel>
             {netEquityDelta !== null && (
               <DeltaChip tone={netEquityDelta >= 0 ? 'positive' : 'negative'} showArrow>
-                {formatSignedPct(netEquityDelta)} MoM
+                {fmtSignedPct(netEquityDelta)} MoM
               </DeltaChip>
             )}
           </div>
@@ -494,7 +496,7 @@ const DashboardPage: React.FC = () => {
             </div>
             <div className="pl-3 border-l-2" style={{ borderColor: 'color-mix(in srgb, var(--accent) 60%, transparent)' }}>
               <div className="text-[16px] font-semibold tabular-nums" style={{ color: 'var(--positive)' }}>
-                +{growthReturnRate.toFixed(1)}%
+                +{fmtPct(growthReturnRate, 1)}
               </div>
               <div className="text-[10px] uppercase tracking-[0.1em] mt-1" style={{ color: 'var(--text-3)' }}>
                 {t.dashboardPage.expectedReturn}
@@ -556,7 +558,7 @@ const DashboardPage: React.FC = () => {
           <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}</div>
           {spendingDelta !== null && left.kind !== 'plan' && (
             <div className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
-              {formatSignedPct(spendingDelta)} {t.vsLastMonth}
+              {fmtSignedPct(spendingDelta)} {t.vsLastMonth}
             </div>
           )}
           <div className="mt-4 rounded-[8px] border p-3" style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}>
@@ -605,7 +607,7 @@ const DashboardPage: React.FC = () => {
               <div className="text-[24px] font-semibold tabular-nums">{formatCurrency(effectiveIncome)}</div>
               <div className="mt-1">
                 <DeltaChip tone={incomeDiff >= 0 ? 'positive' : 'negative'} size="sm">
-                  {formatSignedPct(incomeDiff)} {t.vsAvg}
+                  {fmtSignedPct(incomeDiff)} {t.vsAvg}
                 </DeltaChip>
               </div>
             </div>
@@ -624,16 +626,16 @@ const DashboardPage: React.FC = () => {
           {left.reason && <div className="mt-2 text-[13px]" style={{ color: 'var(--negative)' }}>{left.reason}</div>}
 
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <LegendItem dot="var(--teal)" name={t.fixedCosts} value={formatCurrency(budgetFixed)} pct={`${budgetUsedPctRaw.toFixed(1)}%`} />
+            <LegendItem dot="var(--teal)" name={t.fixedCosts} value={formatCurrency(budgetFixed)} pct={fmtPct(budgetUsedPctRaw, 1)} />
             {budgetSaving > 0 && (
-              <LegendItem dot="var(--brass)" name={t.budgetPage.savingSlice} value={formatCurrency(budgetSaving)} pct={`${savingPctRaw.toFixed(1)}%`} />
+              <LegendItem dot="var(--brass)" name={t.budgetPage.savingSlice} value={formatCurrency(budgetSaving)} pct={fmtPct(savingPctRaw, 1)} />
             )}
-            <LegendItem dot="var(--slate)" name={t.monthSpent} value={formatCurrency(currentMonthSpending)} pct={`${spentPctRaw.toFixed(1)}%`} />
+            <LegendItem dot="var(--slate)" name={t.monthSpent} value={formatCurrency(currentMonthSpending)} pct={fmtPct(spentPctRaw, 1)} />
             <LegendItem
               dot="var(--positive)"
               name={left.label}
               value={formatCurrency(left.left)}
-              pct={`${remainingPctRaw.toFixed(1)}%`}
+              pct={fmtPct(remainingPctRaw, 1)}
               valueColor={left.over ? 'var(--negative)' : 'var(--positive)'}
             />
           </div>
@@ -672,7 +674,7 @@ const DashboardPage: React.FC = () => {
                           style={{ width: `${pct}%`, background: r.color, color: textOnFill(r.color) }}
                           title={r.label}
                         >
-                          {pct >= 10 ? `${pct.toFixed(0)}%` : ''}
+                          {pct >= 10 ? fmtPct(pct, 0) : ''}
                         </div>
                       );
                     })}
@@ -690,7 +692,7 @@ const DashboardPage: React.FC = () => {
                     >
                       <span className="inline-block w-2 h-2 rounded-[2px]" style={{ background: row.color }} />
                       <span className="truncate" style={{ color: 'var(--text-1)' }}>{row.label}</span>
-                      <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-3)' }}>{pct.toFixed(0)}%</span>
+                      <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-3)' }}>{fmtPct(pct, 0)}</span>
                       <span className="font-mono font-medium tabular-nums">{formatCurrency(Math.round(row.value))}</span>
                     </div>
                   );
@@ -724,7 +726,7 @@ const DashboardPage: React.FC = () => {
                 {formatCurrency(plannedMonthlySaving + planPaydown)}
               </div>
               <div className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
-                {format(currentMonth, 'MMM', { locale: dateLocale })} · {Math.round(monthSavingsTargetPercent)}% {t.dashboardPage.savingsRate}
+                {format(currentMonth, 'MMM', { locale: dateLocale })} · {fmtPct(monthSavingsTargetPercent, 0)} {t.dashboardPage.savingsRate}
               </div>
             </div>
           </div>
@@ -774,7 +776,7 @@ const DashboardPage: React.FC = () => {
                       <DeltaChip tone="muted" size="sm">·</DeltaChip>
                     ) : (
                       <DeltaChip tone={row.deltaPct < 0 ? 'positive' : 'negative'} size="sm">
-                        {row.deltaPct > 0 ? '+' : ''}{row.deltaPct.toFixed(0)}%
+                        {fmtSignedPct(row.deltaPct, 0)}
                       </DeltaChip>
                     )}
                   </div>
@@ -802,7 +804,7 @@ const DashboardPage: React.FC = () => {
                 {t.dashboardPage.projByPrefix} {projectionEndYear} {t.dashboardPage.projBySuffix}
               </div>
             </div>
-            <DeltaChip tone="violet" size="sm">+{projectionGrowthPct}%</DeltaChip>
+            <DeltaChip tone="violet" size="sm">{fmtSignedPct(projectionGrowthPct, 0)}</DeltaChip>
           </div>
 
           <ProjectionChart points={projection15y.map(p => ({ year: p.year, netWorth: p.total, band: p.band }))} />
@@ -935,14 +937,14 @@ const DashboardPage: React.FC = () => {
               ) : (
                 <>
                   <div className="text-[24px] font-bold tracking-[-0.02em] leading-none mt-2">
-                    {debtToIncome.ratio.toFixed(1)}× / {debtToIncome.cap}×
+                    {fmtRatio(debtToIncome.ratio)}× / {debtToIncome.cap}×
                   </div>
                   <div className="text-[11px] mt-1" style={{ color: 'var(--text-3)' }}>
                     {formatCurrency(myDebt + capacityDebt)} {t.dashboardPage.debtWord} · {t.dashboardPage.gross} {formatCurrency(grossAnnualIncome)}
                   </div>
                   {hasCoOwners && (
                     <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>
-                      {t.ownership.bankSees.replace('{x}', debtToIncomeFullLoan.ratio.toFixed(1))}
+                      {t.ownership.bankSees.replace('{x}', fmtRatio(debtToIncomeFullLoan.ratio))}
                     </div>
                   )}
                 </>
