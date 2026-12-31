@@ -1031,6 +1031,7 @@ async function finishLink(code, state) {
   console.log('[bank] linked %s: %d account(s)%s', pending.aspspName, accounts.length, note ? ` (${note})` : '');
   const store = readStore();
   const idx = store.connections.findIndex((c) => c.id === pending.connectionId);
+  const removed = (store.removed || []).find((c) => c.id === pending.connectionId);
   const connection = {
     id: pending.connectionId,
     aspsp: pending.aspspName,
@@ -1043,8 +1044,8 @@ async function finishLink(code, state) {
     needs_relink: false,
     // A re-link (or a re-add of a removed bank) already has rows in the ledger;
     // the next sync checks its overlap for a changed reference format.
-    ...(idx >= 0 || (store.removed || []).some((c) => c.id === pending.connectionId) ? { relinked: true } : {}),
-    accounts: idx >= 0 ? carryAccountKeys(store.connections[idx].accounts, accounts) : accounts,
+    ...(idx >= 0 || removed ? { relinked: true } : {}),
+    accounts: carryAccountKeys((store.connections[idx] || removed || {}).accounts, accounts),
     accounts_note: note,
   };
   if (idx >= 0) store.connections[idx] = connection;
@@ -1071,7 +1072,11 @@ function removeConnection(id) {
   store.connections = store.connections.filter((c) => c.id !== id);
   if (gone && gone.aspsp) {
     store.removed = (store.removed || []).filter((c) => c.aspsp !== gone.aspsp);
-    store.removed.push({ aspsp: gone.aspsp, id: gone.id, idPrefix: gone.idPrefix });
+    store.removed.push({
+      aspsp: gone.aspsp, id: gone.id, idPrefix: gone.idPrefix,
+      // For carryAccountKeys on a re-add: the kept rows carry these accounts' keys.
+      accounts: (gone.accounts || []).map((a) => ({ uid: a.uid, key_uid: a.key_uid, iban: a.iban })),
+    });
   }
   writeStore(store);
   return { removed: before - store.connections.length };
