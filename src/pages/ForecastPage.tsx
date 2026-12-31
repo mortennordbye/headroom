@@ -39,7 +39,7 @@ import { forecastDividends } from '../lib/companyDividends';
 const ForecastPage: React.FC = () => {
   const {
     t, totalFixedExpenses, salaries, jobs, bonuses, overtime, loan, income,
-    formatCurrency, region, customTaxRatePct, pension,
+    formatCurrencyShort: formatCurrency, region, customTaxRatePct, pension,
     projectionMonthlySaving, projectionSavingsSplit, savingsContributions, growthReturnRate, inflation, fullYearMortgageInterest, interestSplit, spouseWealth, currentMortgage, bsuTaxCredit,
     assets, houseGrowthRate, netInvestment, netCrypto, netWorth, debts, fixedExpenses, savingsAllocations,
     forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig, companies,

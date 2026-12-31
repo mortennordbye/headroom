@@ -109,7 +109,7 @@ const AssetPage: React.FC = () => {
     updateSavingsAccount,
     removeSavingsAccount,
     setBufferEarmarks,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency,
     debts: liveDebts,
     growthReturnRate,
     setGrowthReturnRate,

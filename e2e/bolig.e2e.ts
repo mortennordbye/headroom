@@ -9,8 +9,8 @@ function currentLoanCard(page: Page) {
     .last();
 }
 
-// "3 200 000,00 kr" with whatever spaces the locale formatter uses.
-const balance = (groups: string) => new RegExp(`Restgjeld\\s*${groups.split(' ').join('\\s')},00`);
+// "3 200 000 kr" with whatever spaces the locale formatter uses.
+const balance = (groups: string) => new RegExp(`Restgjeld\\s*${groups.split(' ').join('\\s')}\\skr`);
 
 test('editing the mortgage balance persists across a reload', async ({ page, request }) => {
   await putBlob(request, seedBlob());

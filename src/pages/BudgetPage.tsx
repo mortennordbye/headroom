@@ -92,7 +92,7 @@ const BudgetPage: React.FC = () => {
     payday,
     region,
     seasonalIncomeShape,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
   const left = useLeftToSpend();
@@ -403,7 +403,7 @@ const BudgetPage: React.FC = () => {
             ]).map(f => (
               <div key={f.label}>
                 <div className="text-[10px] uppercase tracking-[0.1em] font-semibold" style={{ color: 'var(--text-3)' }}>{f.label}</div>
-                <div className="text-[14px] font-mono tabular-nums text-[var(--text-1)]">{formatCurrency(f.value)}</div>
+                <div className="text-[14px] font-mono tabular-nums text-[var(--text-1)]">{formatExact(f.value)}</div>
               </div>
             ))}
           </div>

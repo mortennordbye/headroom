@@ -55,7 +55,7 @@ const AutoPostToggle: React.FC<{
   lastPostedMonth?: string;
   blockedReason: string | null;
 }> = ({ label, checked, onChange, monthly, lastPostedMonth, blockedReason }) => {
-  const { t, formatCurrency, automationEnabled } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency, automationEnabled } = useFinance();
   const pa = t.pensionAutomation;
   const detail = !checked ? undefined
     : !automationEnabled ? pa.masterOff
@@ -76,7 +76,7 @@ const AutoPostToggle: React.FC<{
 };
 
 const PensionPage: React.FC = () => {
-  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, fullYearMortgageInterest, bsuTaxCredit } = useFinance();
+  const { t, touched, pension: livePension, updatePension, salaries, jobs, bonuses, overtime, formatCurrencyShort: formatCurrency, restorePensionAssumptionDefaults, region, customTaxRatePct, profile, inflation, lang, holidaySurplusFor, fullYearMortgageInterest, bsuTaxCredit } = useFinance();
   const pa = t.pensionAutomation;
   const reduced = useReducedMotion();
 

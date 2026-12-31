@@ -109,7 +109,7 @@ const DashboardPage: React.FC = () => {
     houseGrowthRate,
     cashGrowthRate,
     cryptoGrowthRate,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     formatCurrencyShort,
     currentMortgage: mortgage,
     spouseWealth,
@@ -1044,7 +1044,7 @@ const DashboardPage: React.FC = () => {
                       </DeltaChip>
                     )}
                     <span className="text-[14px] font-semibold tabular-nums shrink-0" style={{ color: isIncome ? 'var(--positive)' : 'var(--negative)' }}>
-                      {isIncome ? '+' : '−'}{formatCurrency(tx.amount)}
+                      {isIncome ? '+' : '−'}{formatExact(tx.amount)}
                     </span>
                   </button>
                 );

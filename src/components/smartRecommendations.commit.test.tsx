@@ -33,8 +33,7 @@ const ctx = {
   savingsMonthOverrides: {},
   setSavingsMonthOverride: vi.fn(),
   planMonthlySaving: 6_000,
-  formatCurrency: (n: number) => `${Math.round(n)} kr`,
-  formatCurrencyShort: (n: number) => `${Math.round(n)}`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)} kr`,
   effectiveIncome: 50_000,
 };
 

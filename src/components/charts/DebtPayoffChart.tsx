@@ -22,7 +22,7 @@ interface DebtPayoffChartProps {
  * folded into this projected line.
  */
 export default function DebtPayoffChart({ balances, startYear, nonMortgageDebt }: DebtPayoffChartProps) {
-  const { t, formatCurrency } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency } = useFinance();
   const reduced = useReducedMotion();
 
   const current = balances[0] ?? 0;

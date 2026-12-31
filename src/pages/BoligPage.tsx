@@ -115,7 +115,7 @@ const BoligPage: React.FC = () => {
     assets: liveAssets, setCoOwners, updateAsset,
     residences,
     grossAnnualIncome, capacityDebt,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     policyRate, policyRateAsOf, policyRateStale, refreshPolicyRate,
     capacityOverrides, setCapacityOverride,
     fixedExpenses: liveFixedExpenses, balanceSnapshots, savingsAllocations,
@@ -254,7 +254,7 @@ const BoligPage: React.FC = () => {
     const annuity = currentMortgage(liveHousingMode, liveAssets, { ...liveHomeowner, loanType: 'annuity' }, liveTransition, month);
     const next = followersAfterLoanChange(liveFixedExpenses, annuity, [], { share: ownershipShares(liveAssets, month).debt, fee: liveHomeowner.termingebyr });
     return next.filter((e, i) => e !== liveFixedExpenses[i])
-      .map(e => lp.followerStops.replace('{name}', e.name).replace('{amount}', formatCurrency(e.amount)));
+      .map(e => lp.followerStops.replace('{name}', e.name).replace('{amount}', formatExact(e.amount)));
   };
 
   // Two-field editor (years + months), pre-filled with the remaining term as of

@@ -18,7 +18,7 @@ import { ProgressBar } from './ui/ProgressBar';
 export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (tx: DailyTransaction) => void } = {}) {
   // Spending analysis honors the Budget page's per-account filter (and drops
   // internal transfers) via visibleBudgetTransactions.
-  const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, labelRules, formatCurrency, reconciliation } = useFinance();
+  const { t, currentMonth, visibleBudgetTransactions: dailyTransactions, labelRules, formatCurrencyShort: formatCurrency, formatCurrency: formatExact, reconciliation } = useFinance();
   const { fmtSignedPct } = usePct();
   const [open, setOpen] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -130,7 +130,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                         </span>
                         {label(cat)}
                       </span>
-                      <span className="font-mono text-[var(--text-2)] tabular-nums">{formatCurrency(tx.amount)}</span>
+                      <span className="font-mono text-[var(--text-2)] tabular-nums">{formatExact(tx.amount)}</span>
                     </span>
                   </button>
                 </li>
@@ -217,7 +217,7 @@ export function CategoryBreakdown({ onEditTransaction }: { onEditTransaction?: (
                       <span className="font-mono text-[10px] text-[var(--text-3)] tabular-nums">{tx.date.slice(8, 10)}.</span>
                       <span className="truncate text-[var(--text-1)]">{txDisplayName(tx, labelRules)}</span>
                     </button>
-                    <span className="font-mono tabular-nums shrink-0">{formatCurrency(tx.amount)}</span>
+                    <span className="font-mono tabular-nums shrink-0">{formatExact(tx.amount)}</span>
                   </li>
                 ))}
               </ul>

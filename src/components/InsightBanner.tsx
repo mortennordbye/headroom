@@ -16,7 +16,7 @@ export default function InsightBanner() {
   // Net out internal transfers so moving money between own accounts doesn't
   // read as spending, and one-offs so a car purchase doesn't make the headline —
   // the same set as the spending analysis.
-  const { nonTransferTransactions, currentMonth, t, formatCurrency } = useFinance();
+  const { nonTransferTransactions, currentMonth, t, formatCurrencyShort: formatCurrency } = useFinance();
   const { fmtPct } = usePct();
   const dailyTransactions = useMemo(() => withoutOneOffs(nonTransferTransactions), [nonTransferTransactions]);
 

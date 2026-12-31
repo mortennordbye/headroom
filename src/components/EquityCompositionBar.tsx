@@ -14,7 +14,7 @@ interface EquityCompositionBarProps {
 }
 
 export function EquityCompositionBar(props: EquityCompositionBarProps = {}) {
-  const { t, netWorth: liveNetWorth, totalDebt: liveTotalDebt, studentDebt: liveStudentDebt, formatCurrency } = useFinance();
+  const { t, netWorth: liveNetWorth, totalDebt: liveTotalDebt, studentDebt: liveStudentDebt, formatCurrencyShort: formatCurrency } = useFinance();
   const netWorth = props.netWorth ?? liveNetWorth;
   const totalDebt = props.totalDebt ?? liveTotalDebt;
   const studentDebt = props.studentDebt ?? liveStudentDebt;

@@ -18,7 +18,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  * via `debtPaydownVsPlan`. Hidden until ≥2 recorded months exist.
  */
 export default function DebtPaydownVsPlanChart() {
-  const { t, lang, formatCurrency, formatCurrencyShort, balanceSnapshots } = useFinance();
+  const { t, lang, formatCurrencyShort, balanceSnapshots } = useFinance();
   const reduced = useReducedMotion();
   const d = t.debt;
   const dateLocale = dateFnsLocale(lang);
@@ -55,12 +55,12 @@ export default function DebtPaydownVsPlanChart() {
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{statusLabel}</div>
           <div className="text-[15px] font-mono font-semibold" style={{ color: statusColor }}>
-            {onTrack ? '—' : formatCurrency(Math.abs(ahead))}
+            {onTrack ? '—' : formatCurrencyShort(Math.abs(ahead))}
           </div>
         </div>
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>{d.vsPlanPaid}</div>
-          <div className="text-[15px] font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrency(result.principalPaid)}</div>
+          <div className="text-[15px] font-mono font-semibold" style={{ color: 'var(--text-1)' }}>{formatCurrencyShort(result.principalPaid)}</div>
         </div>
       </div>
 
@@ -70,7 +70,7 @@ export default function DebtPaydownVsPlanChart() {
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis dataKey="month" {...AXIS_PROPS} interval="preserveStartEnd" minTickGap={28} />
             <YAxis tickFormatter={formatCurrencyShort} {...AXIS_PROPS_Y} width={84} domain={['auto', 'auto']} />
-            <Tooltip content={<ChartTooltip valueFormatter={formatCurrency} labelFormatter={(l) => String(l)} />} />
+            <Tooltip content={<ChartTooltip valueFormatter={formatCurrencyShort} labelFormatter={(l) => String(l)} />} />
             <Line isAnimationActive={!reduced} name={d.vsPlanPlan} type="monotone" dataKey="plan" stroke={CHART.rust} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
             <Line isAnimationActive={!reduced} name={d.vsPlanActual} type="monotone" dataKey="actual" stroke={CHART.teal} strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
           </LineChart>

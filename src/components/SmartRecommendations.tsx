@@ -133,7 +133,7 @@ export default function SmartRecommendations() {
     savingsMonthOverrides,
     setSavingsMonthOverride,
     planMonthlySaving,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency,
     formatCurrencyShort,
     effectiveIncome,
     lang,

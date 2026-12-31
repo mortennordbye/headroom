@@ -14,7 +14,7 @@ import { Card } from './ui/Card';
 import { ProgressBar } from './ui/ProgressBar';
 
 const SpendVsPlan: React.FC = () => {
-  const { t, formatCurrency } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency } = useFinance();
   const { spent, plan, left: remaining, over } = useLeftToSpend();
   const { fmtPct } = usePct();
   // No plan to measure against (income ≤ fixed costs) → show the spend alone rather

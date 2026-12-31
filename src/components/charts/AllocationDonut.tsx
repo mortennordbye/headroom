@@ -23,7 +23,7 @@ interface AllocationDonutProps {
  * whole wealth base.
  */
 export default function AllocationDonut({ stocks, house, cash, crypto, pension }: AllocationDonutProps) {
-  const { t, formatCurrency, formatCurrencyShort } = useFinance();
+  const { t, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
   const { fmtPct } = usePct();
 
@@ -53,7 +53,7 @@ export default function AllocationDonut({ stocks, house, cash, crypto, pension }
             <Pie isAnimationActive={!reduced} data={slices} dataKey="value" nameKey="name" innerRadius="60%" outerRadius="88%" paddingAngle={2} stroke="none">
               {slices.map((s, i) => <Cell key={i} fill={s.color} />)}
             </Pie>
-            <Tooltip content={<ChartTooltip hideLabel valueFormatter={(v) => formatCurrency(v)} />} />
+            <Tooltip content={<ChartTooltip hideLabel valueFormatter={(v) => formatCurrencyShort(v)} />} />
             <text x="50%" y="46%" textAnchor="middle" dominantBaseline="middle" fill={CHART.text1} fontSize="18" fontWeight="600">
               {formatCurrencyShort(total)}
             </text>

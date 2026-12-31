@@ -43,7 +43,7 @@ interface PanelProps {
 
 export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) => {
   const {
-    t, assets, debts, housingMode, formatCurrency, currentMonth,
+    t, assets, debts, housingMode, formatCurrencyShort: formatCurrency, currentMonth,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,
     fixedExpenses, setFixedExpenses, savings, setSavings, viewSavings, viewFixedExpenses,
     automationEnabled, effectiveIncome, monthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent,

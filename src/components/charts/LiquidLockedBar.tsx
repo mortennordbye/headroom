@@ -15,7 +15,7 @@ interface LiquidLockedBarProps {
  * 100%-stacked bar plus the two figures — a fast read on financial flexibility.
  */
 export default function LiquidLockedBar({ liquid, locked }: LiquidLockedBarProps) {
-  const { t, formatCurrency } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency } = useFinance();
   const { fmtPct } = usePct();
   const lq = Math.max(0, liquid);
   const lk = Math.max(0, locked);

@@ -17,7 +17,7 @@ import TaxSettlementCard from '../components/TaxSettlementCard';
 
 const YearReviewPage: React.FC = () => {
   const {
-    t, lang, formatCurrency,
+    t, lang, formatCurrencyShort: formatCurrency,
     nonTransferTransactions, dailyTransactions, internalTransferIds, monthlyIncomes, derivedNetMonthlyFor,
     fixedExpenses, savings, savingsTargetPercent, savingsMonthOverrides, savingsAllocations, debts, housingMode, payslips, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth,
     assets,

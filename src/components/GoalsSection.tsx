@@ -53,7 +53,7 @@ interface ConfirmConfig {
 }
 
 const GoalsSection: React.FC = () => {
-  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, historyStores, historyGaps, profile } = useFinance();
+  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrencyShort: formatCurrency, balanceSnapshots, historyStores, historyGaps, profile } = useFinance();
   const { fmtPct } = usePct();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);

@@ -120,7 +120,7 @@ const paidAfterExit = (jobs: JobEntry[], p: { jobId: string; month: string }): b
 const SalaryPage: React.FC = () => {
   const {
     t,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     jobs, addJob, updateJob, removeJob,
     salaries, addSalary, removeSalary,
     bonuses, updateBonus, removeBonus,
@@ -878,7 +878,7 @@ const SalaryPage: React.FC = () => {
         )}
         <SummaryTile
           label={t.salary.effectiveHourly}
-          value={current ? formatCurrency(trailingHourly) : '—'}
+          value={current ? formatExact(trailingHourly) : '—'}
           sub={current ? `${current.hoursPerWeek.toFixed(1)} ${t.common.hoursPerWeekUnit}` : ''}
         />
       </div>
@@ -928,14 +928,14 @@ const SalaryPage: React.FC = () => {
         const bonusEv = (b: BonusEntry): TimelineEvent => ({
           id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: b.type === 'commission' ? 'var(--brass)' : 'var(--teal)',
           title: bonusTypeLabel(b.type), date: b.date, notes: b.notes,
-          amount: formatCurrency(b.amount),
+          amount: formatExact(b.amount),
           onEdit: () => openRecordEvent({ kind: 'bonus', entry: b }),
           onDelete: () => confirmDelete(b.date, () => removeBonus(b.id)),
         });
         const overtimeEv = (o: OvertimeEntry): TimelineEvent => ({
           id: o.id, sortKey: norm(o.date), year: o.date.slice(0, 4), accent: 'var(--slate)',
           title: `${t.salary.overtime} · ${o.hours} t`, date: o.date, notes: o.notes,
-          amount: formatCurrency(o.amount),
+          amount: formatExact(o.amount),
           onEdit: () => openRecordEvent({ kind: 'overtime', entry: o }),
           onDelete: () => confirmDelete(o.date, () => removeOvertime(o.id)),
         });
@@ -950,7 +950,7 @@ const SalaryPage: React.FC = () => {
         const billedEv = (h: BilledHoursEntry): TimelineEvent => ({
           id: h.id, sortKey: norm(h.periodMonth), year: h.periodMonth.slice(0, 4), accent: 'var(--accent)',
           title: `${t.salary.billedHours} · ${h.hours.toLocaleString(intlLocale(lang))} ${t.common.hourUnit}`, date: h.periodMonth, notes: h.notes,
-          amount: formatCurrency(invoicedOf(h)),
+          amount: formatExact(invoicedOf(h)),
           onEdit: () => openRecordEvent({ kind: 'billed', entry: h }),
           onDelete: () => confirmDelete(h.periodMonth, () => removeBilledHours(h.id)),
         });
@@ -1315,7 +1315,7 @@ const SalaryPage: React.FC = () => {
         {timelineView === 'real' ? (
           <>
             <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.salary.realHourlyRateDesc}</p>
-            <RealHourlyChart series={series} formatCurrency={formatCurrency} t={t} />
+            <RealHourlyChart series={series} formatCurrency={formatExact} t={t} />
             <p className="text-[11px]" style={{ color: 'var(--text-3)' }}>{t.salary.inflationSource}</p>
           </>
         ) : (

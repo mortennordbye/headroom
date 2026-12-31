@@ -28,7 +28,7 @@ function FunStat({ label, value, negative, highlight }: FunStatProps) {
 }
 
 export default function FunBudget() {
-  const { t, reconciliation, formatCurrency } = useFinance();
+  const { t, reconciliation, formatCurrencyShort: formatCurrency } = useFinance();
   const { fmtPct } = usePct();
 
   // Driven by the entertainment envelope (a fixed expense linked to the

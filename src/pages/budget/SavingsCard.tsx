@@ -41,7 +41,7 @@ const SAVING_KIND_STYLE: Record<SavingRowKind, { Icon: LucideIcon; color: string
 export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixedTotal: number }) {
   const {
     t, currentMonth, savings, setSavings, viewSavings, savingsContributions, planPaydown, monthSavingsTargetPercent, effectiveIncome,
-    goals, assets, balanceSnapshots, formatCurrency, formatCurrencyShort,
+    goals, assets, balanceSnapshots, formatCurrencyShort: formatCurrency, formatCurrencyShort,
   } = useFinance();
   const { fmtPct } = usePct();
 
