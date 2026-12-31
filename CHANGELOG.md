@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.69.0](https://github.com/mortennordbye/headroom/compare/v3.68.0...v3.69.0) (2026-12-31)
+
+
+### Features
+
+* scenarios and the loss of the largest client in the company model ([#719](https://github.com/mortennordbye/headroom/issues/719)) ([88ae7ad](https://github.com/mortennordbye/headroom/commit/88ae7ad0eef7140297ff4650e2465d7b90fca98f))
+
+
+### Bug Fixes
+
+* the top menu no longer runs under the month picker ([#717](https://github.com/mortennordbye/headroom/issues/717)) ([6564248](https://github.com/mortennordbye/headroom/commit/6564248a834e2fbd918bba9b5801927d491dc428))
+* use the chart's last value for the room of its label ([#720](https://github.com/mortennordbye/headroom/issues/720)) ([64f7ff3](https://github.com/mortennordbye/headroom/commit/64f7ff3acdfe81a994b25000e1e482631744ce8c))
+
 ## [3.68.0](https://github.com/mortennordbye/headroom/compare/v3.67.0...v3.68.0) (2026-12-31)
 
 
