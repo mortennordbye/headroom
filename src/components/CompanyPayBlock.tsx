@@ -7,6 +7,7 @@ import { salaryAxis } from '../lib/salaryAxis';
 import { AddButton, FlexBar, IconButton, TextRow } from './companyPieces';
 import { useCompanyFormat } from './companyFormat';
 import { BlockChip } from './CompanyBlocks';
+import { LossNotHere } from './CompanyScenarioStrip';
 import { NumberRow } from './ui/NumberRow';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { SectionLabel } from './ui/SectionLabel';
@@ -78,6 +79,8 @@ export function CompanyPayBlock({ model, setModel, p, y, market }: {
         {share && <Button size="sm" variant="secondary" leadingIcon={<Printer />} onClick={print}>{c.payPrint}</Button>}
       </div>
 
+      {/* Not in the view you show to others. */}
+      {!share && model.clientLoss?.active && <LossNotHere />}
       {!share && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5" data-testid="pay-inputs">
           <div data-guide-field="target">

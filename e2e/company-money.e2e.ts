@@ -180,6 +180,11 @@ test('a scenario moves the levers, and a lost client is kept apart from the grou
   await page.getByRole('slider', { name: 'Timepriser' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(choice('Stille marked')).not.toBeChecked();
+  // The top card says which figures it shows, and its link goes to the block.
+  const strip = page.getByTestId('scenario-strip');
+  await expect(strip).toContainText('Scenario på: Egne spaker (fakturerbar −8 pp · pris −2 % · realisering −2 pp)');
+  await strip.getByRole('button', { name: 'Endre i blokk 13' }).click();
+  await expect(page.locator('#company-block-whatIf summary')).toBeFocused();
 
   await page.locator('[data-scenario="clientLoss"]').click();
   await page.getByLabel('Andel av timene').fill('30');
@@ -189,6 +194,9 @@ test('a scenario moves the levers, and a lost client is kept apart from the grou
   // Saving a lever as the baseline writes the lever only, and the client stays lost.
   await page.getByRole('slider', { name: 'Timepriser' }).focus();
   await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-scenario="clientLoss"]')).toContainText('fra juni · og egne spaker');
+  await expect(strip).toContainText('Mister største kunde (30 % av timene, juni til september · og egne spaker)');
+  await expect(page.getByText('Tapet av kunden lagres ikke i gruppene.')).toBeVisible();
   await page.getByRole('button', { name: 'Lagre som utgangspunkt' }).click();
   await expect(choice('Mister største kunde')).toBeChecked();
   await expect.poll(async () => await stored()).toMatchObject({
@@ -200,4 +208,5 @@ test('a scenario moves the levers, and a lost client is kept apart from the grou
   await page.keyboard.press('ArrowDown');
   await expect(choice('Utgangspunkt')).toBeChecked();
   await expect.poll(async () => (await stored()).clientLoss).toEqual({ active: false, sharePct: 30, months: 4, fromMonth: 6 });
+  await expect(strip).toHaveCount(0);
 });

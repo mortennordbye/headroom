@@ -1,21 +1,15 @@
 import { useId, useMemo, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { calcCompany, onCommission, type CompanyContext, type CompanyLevers, type CompanyModel, type CompanyResult } from '../lib/companyCost';
+import { calcCompany, onCommission, type CompanyContext, type CompanyModel, type CompanyResult } from '../lib/companyCost';
 import { CLIENT_LOSS_MAX_MONTHS, DEFAULT_CLIENT_LOSS, type CompanyClientLoss } from '../lib/companyClientLoss';
-import { chooseScenario, companyScenarios, SCENARIO_LEVERS, type CompanyScenarioKey } from '../lib/companyScenarios';
+import { chooseScenario, companyScenarios, type CompanyScenarioKey } from '../lib/companyScenarios';
 import { Gives, GivesNum } from './CompanyBlocks';
 import { fill } from './companyBlockNav';
 import { useCompanyFormat } from './companyFormat';
+import { leversMoved, useScenarioText } from './companyScenarioText';
 import { NumberRow } from './ui/NumberRow';
 import { SectionLabel } from './ui/SectionLabel';
-
-/** The levers a ready scenario moves, in the order the page names them. */
-const LEVER_ORDER: Partial<Record<CompanyScenarioKey, (keyof CompanyLevers)[]>> = {
-  quietMarket: ['utilizationPp', 'ratePct', 'realizationPp'],
-  costlierPeople: ['salaryPct', 'ratePct'],
-  goodYear: ['utilizationPp', 'ratePct', 'salaryPct'],
-};
 
 /** "Velg et scenario": the ready choices with the operating result of each, and the fields of a lost client. */
 export function CompanyScenarios({ model, setModel, ctx, result }: {
@@ -27,7 +21,8 @@ export function CompanyScenarios({ model, setModel, ctx, result }: {
   const { t } = useFinance();
   const c = t.companyModel;
   const s = c.scenarios;
-  const { locale, nf, short, amount, signed } = useCompanyFormat();
+  const { locale, short, amount, signed } = useCompanyFormat();
+  const { leversText } = useScenarioText();
   const uid = useId();
   const rows = useMemo(() => companyScenarios(model, ctx), [model, ctx]);
   const loss = model.clientLoss ?? DEFAULT_CLIENT_LOSS;
@@ -39,8 +34,8 @@ export function CompanyScenarios({ model, setModel, ctx, result }: {
   const lossText = (loss.fromMonth - 1 + loss.months > 12 ? s.lossRestOfYear : loss.months === 1 ? s.lossOneMonth : s.lossMonths)
     .replace('{pct}', short(loss.sharePct)).replace('{months}', String(loss.months)).replace('{month}', months[loss.fromMonth - 1]);
   const text = (key: CompanyScenarioKey) => (key === 'baseline' ? c.whatIfLeversZero
-    : key === 'clientLoss' ? lossText
-      : LEVER_ORDER[key]!.map((l) => s.levers[l].replace('{v}', signed(SCENARIO_LEVERS[key][l], nf))).join(' · '));
+    : key === 'clientLoss' ? lossText + (loss.active && leversMoved(model.levers) ? s.andOwnLevers : '')
+      : leversText(key));
   const tone = (change: number) => (Math.abs(change) < 0.5 ? 'var(--text-3)' : change < 0 ? 'var(--negative)' : 'var(--positive)');
   const setLoss = (patch: Partial<CompanyClientLoss>) => setModel((m) => ({ ...m, clientLoss: { ...DEFAULT_CLIENT_LOSS, ...m.clientLoss, active: true, ...patch } }));
 

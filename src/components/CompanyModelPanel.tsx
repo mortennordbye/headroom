@@ -20,7 +20,7 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { HourWaterfallChart, UtilizationCurveChart } from './CompanyModelCharts';
 import { CompanyMeCard, CompanyExplainers, COMPANY_TOP_ANCHOR } from './CompanyMeCard';
 import { BlockChip, BlockIndex, BlockNavProvider, FoldBlock, Gives, GivesNum, Key, StageHeading, type IndexStage } from './CompanyBlocks';
-import { fill } from './companyBlockNav';
+import { blockNo, fill } from './companyBlockNav';
 import { accountsStatus } from '../lib/companyCalibrate';
 import { accountsResaleSharePct, resaleCostFromAccounts } from '../lib/companyAccounts';
 import { CompanyQuickSetup } from './CompanyQuickSetup';
@@ -34,7 +34,9 @@ import { CompanyOwners } from './CompanyOwners';
 import { CompanyGuessGuide } from './CompanyGuessGuide';
 import { CompanyPayBlock } from './CompanyPayBlock';
 import { useCompanyFormat } from './companyFormat';
+import { LossNotHere } from './CompanyScenarioStrip';
 import { CompanyScenarios } from './CompanyScenarios';
+import { leversMoved } from './companyScenarioText';
 import { activeScenario } from '../lib/companyScenarios';
 import { intlLocale } from '../i18n/locale';
 
@@ -57,7 +59,7 @@ export function CompanyModelPanel({
   setModel: Dispatch<SetStateAction<CompanyModel>>;
   ctx: CompanyContext;
   result: CompanyResult;
-  /** The salary/rate/margin calculator, shown as block 9. */
+  /** The salary/rate/margin calculator, shown as the last numbered block. */
   calculator: ReactNode;
   calculatorSummary: ReactNode;
 }) {
@@ -111,8 +113,9 @@ export function CompanyModelPanel({
   // An hours edit changes the model's numbers, so a fit to the accounts no longer holds (not a hand edit of groups).
   const updateHours = (patch: Partial<CompanyModel['hours']>) => setModel((m) => clearAccountsFit({ ...m, hours: { ...m.hours, ...patch } }));
   const setLever = (key: keyof CompanyLevers, v: number) => setModel((m) => ({ ...m, levers: { ...m.levers, [key]: v } }));
-  const leversMoved = LEVERS.some((l) => model.levers[l.key] !== 0);
+  const moved = leversMoved(model.levers);
   const scenario = activeScenario(model);
+  const lossOn = model.clientLoss?.active === true;
 
   const delta = (diff: number, fmt: (v: number) => string, goodUp = true) => {
     if (Math.abs(diff) < 0.005) return <span style={{ color: 'var(--text-3)' }}>{c.sameAsBaseline}</span>;
@@ -165,22 +168,22 @@ export function CompanyModelPanel({
   const stages: IndexStage[] = [
     {
       id: 'check', label: c.stageCheck, items: [
-        ...(region === 'no' ? [{ id: ACCOUNTS_CARD_ANCHOR, n: 1, title: c.accountsTitle, dot: status?.match === 'mismatch' ? 'negative' as const : undefined }] : []),
-        { id: 'quick', n: 2, title: c.quickTitle, dot: guesses > 0 ? 'warning' as const : undefined },
-        { id: 'guide', n: 3, title: c.guideTitle },
+        ...(region === 'no' ? [{ id: ACCOUNTS_CARD_ANCHOR, n: blockNo(ACCOUNTS_CARD_ANCHOR), title: c.accountsTitle, dot: status?.match === 'mismatch' ? 'negative' as const : undefined }] : []),
+        { id: 'quick', n: blockNo('quick'), title: c.quickTitle, dot: guesses > 0 ? 'warning' as const : undefined },
+        { id: 'guide', n: blockNo('guide'), title: c.guideTitle },
       ],
     },
     {
       id: 'inputs', label: c.stageInputs, items: [
-        { id: 'people', n: 4, title: c.peopleTitle }, { id: 'hours', n: 5, title: c.hoursTitle }, { id: 'costs', n: 6, title: c.costsTitle },
+        { id: 'people', n: blockNo('people'), title: c.peopleTitle }, { id: 'hours', n: blockNo('hours'), title: c.hoursTitle }, { id: 'costs', n: blockNo('costs'), title: c.costsTitle },
       ],
     },
     {
       id: 'explore', label: c.stageExplore, items: [
-        { id: 'start', n: 7, title: c.startTitle }, { id: 'result', n: 8, title: c.resultTitle },
-        { id: 'flow', n: 9, title: c.flowTitle }, { id: 'money', n: 10, title: c.moneyTitle }, { id: 'owners', n: 11, title: c.ownersTitle },
-        { id: 'yourHour', n: 12, title: c.youTimeTitle }, { id: 'whatIf', n: 13, title: c.whatIfTitle },
-        { id: 'pay', n: 14, title: c.payTitle }, { id: 'calc', n: 15, title: c.calcFolded },
+        { id: 'start', n: blockNo('start'), title: c.startTitle }, { id: 'result', n: blockNo('result'), title: c.resultTitle },
+        { id: 'flow', n: blockNo('flow'), title: c.flowTitle }, { id: 'money', n: blockNo('money'), title: c.moneyTitle }, { id: 'owners', n: blockNo('owners'), title: c.ownersTitle },
+        { id: 'yourHour', n: blockNo('yourHour'), title: c.youTimeTitle }, { id: 'whatIf', n: blockNo('whatIf'), title: c.whatIfTitle },
+        { id: 'pay', n: blockNo('pay'), title: c.payTitle }, { id: 'calc', n: blockNo('calc'), title: c.calcFolded },
       ],
     },
   ];
@@ -196,14 +199,15 @@ export function CompanyModelPanel({
       {/* Brønnøysund is Norwegian, so the accounts card is for region Norway only, as the market pay. */}
       {region === 'no' && <CompanyAccountsCard model={model} setModel={setModel} ctx={ctx} onAskResale={() => setAskResale((n) => n + 1)} />}
       <CompanyQuickSetup model={model} setModel={setModel} ctx={ctx} askResale={askResale} />
-      <FoldBlock id="guide" n={3} title={c.guideTitle} summary={fill(c.guideSum, { typical: <Key>{guideN.typical}</Key>, off: guideN.off })}>
+      <FoldBlock id="guide" n={blockNo('guide')} title={c.guideTitle} summary={fill(c.guideSum, { typical: <Key>{guideN.typical}</Key>, off: guideN.off })}>
+        {lossOn && <LossNotHere />}
         <CompanyGuessGuide rows={guide} />
       </FoldBlock>
 
       <StageHeading id="inputs" title={c.stageInputs} sub={c.stageInputsSub} />
       <FoldBlock
         id="people"
-        n={4}
+        n={blockNo('people')}
         title={c.peopleTitle}
         summary={fill(c.peopleSummary, { heads: short(r.heads), fte: <Key>{short(r.deliveryFte)}</Key> })}
       >
@@ -211,7 +215,7 @@ export function CompanyModelPanel({
         <PeopleEditor model={model} setModel={setModel} ctx={ctx} result={r} />
       </FoldBlock>
 
-      <FoldBlock id="hours" n={5} title={c.hoursTitle} summary={fill(c.hoursSummary, { hours: <Key>{nf(y.billableHours)}</Key> })}>
+      <FoldBlock id="hours" n={blockNo('hours')} title={c.hoursTitle} summary={fill(c.hoursSummary, { hours: <Key>{nf(y.billableHours)}</Key> })}>
         <p className="mb-4 text-[12px]" style={{ color: 'var(--text-3)' }}>{c.hoursWhy.replace('{paid}', nf(h.paid))}</p>
         <FlexBar segs={hourSegs} fmt={(v) => `${nf(v)} ${t.common.hourUnit}`} />
         <div className="mt-4">
@@ -248,7 +252,7 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="costs"
-        n={6}
+        n={blockNo('costs')}
         title={c.costsTitle}
         summary={fill(c.costsSum, { total: <Key>{kr(r.linesTotal)}</Key>, perHour: kr(r.overheadPerBillableHour) })}
       >
@@ -296,12 +300,12 @@ export function CompanyModelPanel({
       </FoldBlock>
 
       <StageHeading id="explore" title={c.stageExplore} sub={c.stageExploreSub} />
-      <FoldBlock id="start" n={7} title={c.startTitle} summary={fill(c.startSum, { revenue: <Key>{kr(r.revenue)}</Key> })}>
+      <FoldBlock id="start" n={blockNo('start')} title={c.startTitle} summary={fill(c.startSum, { revenue: <Key>{kr(r.revenue)}</Key> })}>
         <StartHere eq={eq} />
       </FoldBlock>
       <FoldBlock
         id="result"
-        n={8}
+        n={blockNo('result')}
         title={c.resultTitle}
         summary={fill(c.resultSum, { ebit: <Key>{kr(r.ebit)}</Key>, pct: nf(r.marginPct, 1) })}
       >
@@ -339,17 +343,17 @@ export function CompanyModelPanel({
         </div>
       </FoldBlock>
 
-      <FoldBlock id="flow" n={9} title={c.flowTitle} summary={fill(c.flowSum, { owners: kr(r.payout), kept: <Key>{kr(r.kept)}</Key> })}>
+      <FoldBlock id="flow" n={blockNo('flow')} title={c.flowTitle} summary={fill(c.flowSum, { owners: kr(r.payout), kept: <Key>{kr(r.kept)}</Key> })}>
         <CompanyMoneyFlow flow={flow} eq={eq} />
       </FoldBlock>
 
-      <FoldBlock id="money" n={10} title={c.moneyTitle} summary={fill(c.moneySum, { costs: <Key>{kr(r.revenue - r.ebit)}</Key>, left: kr(r.ebit) })}>
+      <FoldBlock id="money" n={blockNo('money')} title={c.moneyTitle} summary={fill(c.moneySum, { costs: <Key>{kr(r.revenue - r.ebit)}</Key>, left: kr(r.ebit) })}>
         <CostsAndLeft model={model} ctx={ctx} r={r} flow={flow} eq={eq} />
       </FoldBlock>
 
       <FoldBlock
         id="owners"
-        n={11}
+        n={blockNo('owners')}
         title={c.ownersTitle}
         summary={(model.owners ?? []).length
           ? fill(c.ownersSum, { n: String((model.owners ?? []).length), payout: <Key>{kr(r.payout)}</Key> })
@@ -360,7 +364,7 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="yourHour"
-        n={12}
+        n={blockNo('yourHour')}
         title={c.youTimeTitle}
         summary={fill(c.youTimeSum, { rate: <Key>{perHour(y.breakEvenRate)}</Key>, cost: kr(y.realCost) })}
       >
@@ -397,27 +401,27 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="whatIf"
-        n={13}
+        n={blockNo('whatIf')}
         title={c.whatIfTitle}
         summary={scenario && scenario !== 'baseline'
           ? fill(c.scenarios.summary, { name: c.scenarios.names[scenario], ebit: <Key>{f.amount(r.ebit)}</Key> })
-          : <>{leversMoved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEvenText}</>}
+          : <>{moved ? c.whatIfLeversMoved : c.whatIfLeversZero} · {breakEvenText}</>}
       >
         <CompanyScenarios model={model} setModel={setModel} ctx={ctx} result={r} />
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <SectionLabel icon={<Settings2 />}>{c.leversTitle}</SectionLabel>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" leadingIcon={<RotateCcw />} disabled={!leversMoved} onClick={() => update({ levers: { ...NEUTRAL_LEVERS } })}>
+            <Button size="sm" variant="secondary" leadingIcon={<RotateCcw />} disabled={!moved} onClick={() => update({ levers: { ...NEUTRAL_LEVERS } })}>
               {c.resetLevers}
             </Button>
-            <Button size="sm" variant="primary" disabled={!leversMoved} onClick={() => setModel((m) => markQuickEdited(applyLevers(m)))}>
+            <Button size="sm" variant="primary" disabled={!moved} onClick={() => setModel((m) => markQuickEdited(applyLevers(m)))}>
               {c.saveBaseline}
             </Button>
           </div>
         </div>
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-8 gap-y-6">
           <div>
-            <p className="text-[12px] mb-5" style={{ color: 'var(--text-3)' }}>{c.leversIntro}{model.groups.some(onCommission) && ` ${c.leversCommission}`}</p>
+            <p className="text-[12px] mb-5" style={{ color: 'var(--text-3)' }}>{c.leversIntro}{lossOn && ` ${c.scenarios.lossNotSaved}`}{model.groups.some(onCommission) && ` ${c.leversCommission}`}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
               {LEVERS.map((l) => (
                 <SliderRow
@@ -466,7 +470,7 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="pay"
-        n={14}
+        n={blockNo('pay')}
         title={c.payTitle}
         summary={pay.target && pay.change
           ? fill(c.paySum, { target: <Key>{kr(pay.target.gross)}</Key>, cost: kr(pay.change.cost) })
@@ -477,7 +481,7 @@ export function CompanyModelPanel({
 
       <FoldBlock
         id="calc"
-        n={15}
+        n={blockNo('calc')}
         title={c.calcFolded}
         chip={<BlockChip tone="positive">{c.usesRealCost}</BlockChip>}
         summary={calculatorSummary}

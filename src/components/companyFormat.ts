@@ -43,7 +43,12 @@ export function useCompanyFormat() {
   /** Kroner of every 100 kr: 23,4 kr. */
   const per100 = (v: number, d = 1) => c.per100Value.replace('{v}', nf(v, d));
   const perHour = (v: number) => `${kr(v)}/${t.common.hourUnit}`;
+  /** A month (1-12) by name; `short` is three letters. */
+  const month = (m: number, short = false) => {
+    const name = new Date(2020, m - 1, 1).toLocaleDateString(locale, { month: 'long' });
+    return short ? name.slice(0, 3) : name;
+  };
   const signed = (v: number, f: (x: number) => string) => `${v < 0 ? '−' : '+'}${f(Math.abs(v))}`;
   const partLabel = (p: FlowPart) => (p.kind === 'line' ? p.label || c.parts.line : c.parts[p.kind]);
-  return { locale, nf, kr, short, k, mill, amount, pct, per100, perHour, signed, partLabel };
+  return { locale, nf, kr, short, k, mill, amount, pct, per100, perHour, month, signed, partLabel };
 }

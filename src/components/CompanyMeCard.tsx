@@ -17,6 +17,7 @@ import { NumberRow } from './ui/NumberRow';
 import { Button } from './ui/Button';
 import { useBlockNav } from './companyBlockNav';
 import { useCompanyFormat } from './companyFormat';
+import { CompanyScenarioStrip } from './CompanyScenarioStrip';
 
 /** Fill `{key}` slots in a translated string with React nodes. */
 function fill(template: string, values: Record<string, ReactNode>): ReactNode[] {
@@ -172,6 +173,7 @@ export function CompanyMeCard({
   return (
     <Card padding="lg" id={COMPANY_TOP_ANCHOR} className="scroll-mt-28">
       <SectionLabel className="mb-5">{c.indexTop}</SectionLabel>
+      <CompanyScenarioStrip model={model} />
       {/* Two headline numbers, with their ranges when the setup has guesses. */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="min-w-0">
