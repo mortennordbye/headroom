@@ -230,7 +230,9 @@ describe('undo of one change after a later edit of the same row', () => {
       const alone = save(before, later);
       if (!after || !now || !alone) continue;
       const rowOf = (b: unknown) => (b as Record<string, Record<string, unknown>[]>)[list].find((x) => x.id === id)!;
-      const wrote = (from: unknown, to: unknown) => Object.keys(later.args).filter((k) => !deepEqual(rowOf(from)[k], rowOf(to)[k]));
+      // Setting a category also marks it as set by hand.
+      const fields = Object.keys(later.args).flatMap((k) => (k === 'category' && list === 'dailyTransactions' ? [k, 'categorySource'] : [k]));
+      const wrote = (from: unknown, to: unknown) => fields.filter((k) => !deepEqual(rowOf(from)[k], rowOf(to)[k]));
       // A value the row already had after the first edit: the data does not show that the later one set it too.
       if (wrote(before, alone).some((k) => !wrote(after, now).includes(k))) continue;
       const r = revertChange(now as never, after as never, before as never, changedKeys(before, after));
