@@ -103,8 +103,9 @@
               "tax": -750.3105025584576
             },
             "wealth": {
-              "tax": 7746.067413185137,
-              "fromBalances": true
+              "tax": 7761.415133711333,
+              "fromBalances": true,
+              "rule": "primary"
             },
             "sale": {
               "rule": "livedShare",

@@ -100,8 +100,8 @@ const scenarioFields = {
   letTerm: z.enum(HOME_USE_VALUES.letTerm).optional().describe('homeUse own: each tenancy is "long" (30 days or more; default) or "short".'),
   letScope: z.enum(HOME_USE_VALUES.letScope).optional().describe('homeUse own: "part" of the home is let (default), or the "whole" home while the user is away.'),
   ownSharePct: kr.max(HOME_USE_MAX.ownSharePct).optional().describe('homeUse own, letScope part: the part the user lives in, % of the home\'s rental value. Default 50.'),
-  letMonths: kr.max(HOME_USE_MAX.letMonths).optional().describe('homeUse own or holiday: months a year it is let; monthlyRent counts for these. Default 12; a whole or holiday home let 12 months is taxed as only let.'),
-  livedMonths: kr.max(HOME_USE_MAX.livedMonths).optional().describe('homeUse let or own: months the user lives there in the last 24 before the sale. Default 24 for own, 0 for let.'),
+  letMonths: kr.max(HOME_USE_MAX.letMonths).optional().describe('homeUse own or holiday: months a year it is let; monthlyRent counts for these. Default 12, or 2 for the whole or a holiday home; those let 12 months have their rent taxed as only let.'),
+  livedMonths: kr.max(HOME_USE_MAX.livedMonths).optional().describe('homeUse let or own: months the user lives there in the last 24 before the sale. Default 24 for own, less the months the whole home is let; 0 for let.'),
   holidayYears: kr.max(HOME_USE_MAX.holidayYears).optional().describe('homeUse holiday: years of own use in the last 8 before the sale. Default 8, or the years owned.'),
 };
 

@@ -20,7 +20,7 @@ import { monthlyPaydownPrincipal } from '../src/lib/automation';
 import { buildAutomationState } from '../src/lib/automationPlan';
 import { ageFromBirthDate } from '../src/lib/date';
 import { interestDeductionShare, interestSplitOf, spouseNotMarked, spouseWealthOf, taxedAsSpouses } from '../src/lib/spouse';
-import { wealthTaxFor, wealthTaxInputs } from '../src/lib/wealthTax';
+import { wealthTaxFor, secondHomeHousehold } from '../src/lib/wealthTax';
 import { bufferBandFor, incomeStabilityOf, riskProfileOf } from '../src/lib/profile';
 import { goalGlidePath, incomeChangeBuffer, retirementYearOf } from '../src/lib/riskAdvice';
 import {
@@ -1641,9 +1641,10 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     overridden: { income: o?.arslonn != null, debt: o?.gjeld != null, equity: o?.egenkapital != null },
   };
   const scenarios = blob.secondHomeScenarios ?? [];
+  const own = { gross, interest: annualMortgageInterest(blob) };
   // As the panel: the household's own balances, in Norway only.
   const household = (blob.region ?? 'no') === 'no'
-    ? wealthTaxInputs(blob.assets, totalNonMortgageDebt(blob), spouseWealth(blob), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions)) : null;
+    ? secondHomeHousehold(blob.assets, totalNonMortgageDebt(blob), spouseWealth(blob), monthKey, foreignTaxedWealth(blob.pension?.foreignPensions)) : null;
   return {
     monthKey,
     housingMode: blob.housingMode ?? 'first_buyer',
@@ -1655,8 +1656,8 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
     },
     plannedPurchase: blob.loan ?? null,
     secondHome: {
-      portfolio: calcPortfolio(scenarios, gross, portfolioExistingDebt(blob.assets.houseDebt, blob.debts ?? [])),
-      scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, strategy: s.strategy, summary: summarizeScenario(s, gross), tax: calcScenarioTax(s, gross, household) })),
+      portfolio: calcPortfolio(scenarios, gross, portfolioExistingDebt(blob.assets.houseDebt, blob.debts ?? []), own.interest),
+      scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, strategy: s.strategy, summary: summarizeScenario(s, own), tax: calcScenarioTax(s, own, household) })),
     },
   };
 }

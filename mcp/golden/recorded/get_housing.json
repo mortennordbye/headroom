@@ -82,7 +82,8 @@
             },
             "wealth": {
               "tax": 7500,
-              "fromBalances": false
+              "fromBalances": false,
+              "rule": "secondary"
             },
             "sale": {
               "rule": "taxable",
