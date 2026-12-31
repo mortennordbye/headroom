@@ -30,7 +30,7 @@ describe('changedKeys', () => {
 describe('revertChange', () => {
   it('restores a scalar that nothing touched since, leaving other keys alone', () => {
     const r = revertChange({ income: 2, other: 1 }, { income: 2, other: 0 }, { income: 1, other: 0 }, ['income']);
-    expect(r.blob).toEqual({ income: 1, other: 1 });
+    expect(r).toEqual({ blob: { income: 1, other: 1 }, skipped: [] });
   });
 
   it('removes a key the change added', () => {
@@ -175,7 +175,7 @@ describe('revertChange', () => {
     it('stays deleted when it was deleted since, with the other rows undone', () => {
       const b = { ...row(), id: 'b' };
       const r = undoKey('dailyTransactions', [row(), b], [row({ bank: 'A' }), { ...b, bank: 'A' }], [{ ...b, bank: 'A' }]);
-      expect(r.blob.dailyTransactions).toEqual([b]);
+      expect(r).toEqual({ blob: { dailyTransactions: [b] }, skipped: ['a'] });
       // Every one is gone: nothing to undo.
       expect(undoKey('dailyTransactions', [row()], [row({ bank: 'A' })], []).conflicts).toEqual(['dailyTransactions[a]']);
     });
@@ -196,11 +196,41 @@ describe('revertChange', () => {
       ['bonuses', { type: 'other', jobId: undefined }, { jobId: 'j1' }, { type: 'commission' }],
       ['billedHours', { jobId: 'j1' }, { jobId: 'j2' }, { rate: 900 }],
       ['jobs', { startDate: '2026-01' }, { startDate: '2026-02' }, { endDate: '2026-02' }],
+      ['dailyTransactions', { kind: 'expense' }, { kind: 'income' }, { category: 'income', categorySource: 'auto' }],
+      ['dailyTransactions', { category: undefined }, { category: 'income' }, { kind: 'income' }],
+      ['dailyTransactions', { description: 'Shop' }, { description: 'Hotel' }, { category: 'travel', categorySource: 'auto' }],
+      ['dailyTransactions', { amount: 100 }, { amount: 110 }, { outlayRefund: { month: '2026-01', amount: 110, source: 'manual' } }],
+      ['fixedExpenses', { amount: 20000 }, { amount: 10000 }, { mortgagePaymentScope: 'myShare' }],
+      ['fixedExpenses', { mortgagePaymentScope: undefined }, { mortgagePaymentScope: 'myShare' }, { amount: 10000 }],
+      ['fixedExpenses', { amount: 20000, lastPostedMonth: '2026-01' }, { amount: 10000 }, { lastPostedMonth: '2026-02' }],
+      ['savings', { amount: 5, lastPostedMonth: '2026-01' }, { amount: 6 }, { lastPostedMonth: '2026-02', postedAmount: 6 }],
+      ['debts', { rate: 5, balance: 100 }, { rate: 15 }, { balance: 95 }],
+      ['debts', { type: 'student' }, { type: 'other' }, { interestFreeUntil: '2026-09' }],
+      ['debts', { creditLimit: 5 }, { creditLimit: 6 }, { revolving: true }],
+      ['debts', { rate: 5 }, { rate: 6 }, { revolving: true }],
+      ['bonuses', { type: 'other' }, { type: 'commission' }, { includeInBudget: true }],
+      ['residences', { purchasePrice: 5 }, { purchasePrice: 6 }, { jointDebtShare: 2 }],
     ])('%s: does not split fields that belong together (%o)', (key, before, change, later) => {
       const b = { id: 'a', ...before };
       const a = { ...b, ...change };
       expect(undoKey(key, [b], [a], [{ ...a, ...later }]).conflicts).toEqual([`${key}[a]`]);
       expect(undoKey(key, [b], [a], [{ ...a, name: 'Renamed' }]).blob[key]).toEqual([{ ...b, name: 'Renamed' }]);
+    });
+
+    it('looks at the fields the change wrote, not at fields that only share a group with them', () => {
+      // category and segment both go with kind, not with each other.
+      const b = { id: 'a', kind: 'expense', category: 'dining' };
+      const a = { ...b, category: 'travel' };
+      expect(undoKey('dailyTransactions', [b], [a], [{ ...a, segment: 'oneOff' }]).blob.dailyTransactions).toEqual([{ ...b, segment: 'oneOff' }]);
+    });
+
+    it('refuses when a row was deleted since in a list whose rows make one sum', () => {
+      const debt = (id, balance) => ({ id, name: id, balance });
+      expect(undoKey('debts', [debt('d1', 100_000), debt('d2', 50_000)], [debt('d1', 0), debt('d2', 150_000)], [debt('d1', 0), debt('d3', 150_000)]).conflicts)
+        .toEqual(['debts[d2]']);
+      const share = (id, percent) => ({ id, percent, destinationKind: 'portfolio' });
+      expect(undoKey('savingsAllocations', [share('a', 60), share('b', 40)], [share('a', 50), share('b', 50)], [share('a', 50), share('c', 50)]).conflicts)
+        .toEqual(['savingsAllocations[b]']);
     });
 
     it('is one value in a list with no known groups', () => {

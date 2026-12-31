@@ -9,4 +9,4 @@ export function revertChange(
   afterBlob: Blob,
   beforeBlob: Blob,
   keys: string[],
-): { blob: Blob; conflicts?: undefined } | { conflicts: string[]; blob?: undefined };
+): { blob: Blob; skipped: string[]; conflicts?: undefined } | { conflicts: string[]; blob?: undefined };
