@@ -268,10 +268,9 @@ const SalaryPage: React.FC = () => {
   const trailingHourly = useMemo(() => {
     if (!current) return 0;
     const fromMonth = addMonthsKey(current.month, -11);
-    const window = series.filter(p => p.month >= fromMonth);
+    const window = series.filter(p => p.month >= fromMonth && p.jobs.length > 0);
     if (window.length === 0) return 0;
-    const baseGross = window.reduce((s, p) => s + p.monthlyGross, 0);
-    const onCallGross = window.reduce((s, p) => s + p.onCallMonthly, 0);
+    const jobGross = window.reduce((s, p) => s + p.jobs.reduce((x, j) => x + j.base + j.onCall, 0), 0);
     const bonusGross = bonuses
       .filter(b => b.date.slice(0, 7) >= fromMonth && b.date.slice(0, 7) <= current.month)
       .reduce((s, b) => s + b.amount, 0);
@@ -281,8 +280,8 @@ const SalaryPage: React.FC = () => {
     const otHours = overtime
       .filter(o => o.date.slice(0, 7) >= fromMonth && o.date.slice(0, 7) <= current.month)
       .reduce((s, o) => s + o.hours, 0);
-    const totalGross = baseGross + onCallGross + bonusGross + otGross;
-    const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.hoursPerWeek, 0) + otHours;
+    const totalGross = jobGross + bonusGross + otGross;
+    const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.workedHoursPerWeek, 0) + otHours;
     return totalHours > 0 ? totalGross / totalHours : 0;
   }, [current, series, bonuses, overtime]);
 

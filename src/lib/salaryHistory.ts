@@ -4,12 +4,14 @@
 // figures.
 import type { BonusEntry, HoursSnapshot, InflationPoint, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 import { monthsBetween, yearOf } from './date';
-import { hoursAt, nominalHourlyRate, salaryAt, WEEKS_PER_MONTH } from './salary';
+import { activeJobBreakdown, hoursAt, nominalHourlyRate, salaryAt, WEEKS_PER_MONTH } from './salary';
 
 export interface SalaryMonthPoint {
   month: string;
-  jobId: string | null;       // the job of the salary in effect
-  grossAnnual: number;        // base salary only
+  /** Every job paid that month (`activeJobBreakdown`, as the budget counts it), kr for the month. */
+  jobs: { jobId: string; base: number; onCall: number }[];
+  workedHoursPerWeek: number; // hours in all those jobs; 0 without one
+  grossAnnual: number;        // base salary only, of the newest salary
   totalAnnual: number;        // base + on-call (what affects the paycheck)
   monthlyGross: number;
   onCallMonthly: number;
@@ -17,6 +19,18 @@ export interface SalaryMonthPoint {
   nominalHourly: number;
   realHourly: number | null;
   cpiIndex: number | null;
+}
+
+/**
+ * Hours a week in all the month's jobs. Actual hours entered without a job are
+ * the whole week; else each job has its own actual or contracted hours.
+ */
+function workedHours(month: string, active: { jobId: string }[], salaries: SalaryEntry[], jobs: JobEntry[], snapshots: HoursSnapshot[], newest: SalaryEntry | null): number {
+  if (active.length === 0) return 0;
+  if (active.length === 1 && active[0].jobId === newest?.jobId) return hoursAt(month, snapshots, jobs, newest);
+  const shared = snapshots.filter(h => h.jobId == null);
+  if (shared.some(h => h.periodMonth <= month)) return hoursAt(month, shared, jobs, newest);
+  return active.reduce((sum, a) => sum + hoursAt(month, snapshots, jobs, salaryAt(month, salaries.filter(s => s.jobId === a.jobId))), 0);
 }
 
 /**
@@ -44,6 +58,7 @@ export function salaryMonthSeries(
   return monthsBetween(startMonth, endMonth).map(month => {
     const salary = salaryAt(month, sorted);
     const grossAnnual = salary?.grossAnnual ?? 0;
+    const active = activeJobBreakdown(salaries, jobs, month);
     const hours = hoursAt(month, hoursSnapshots, jobs, salary);
     const monthlyGross = grossAnnual / 12;
     const job = salary ? jobsById.get(salary.jobId) : undefined;
@@ -53,7 +68,12 @@ export function salaryMonthSeries(
     const nominalHourly = nominalHourlyRate(monthlyGross, onCallMonthly, hours);
     const cpi = cpiByMonth.get(month) ?? null;
     const realHourly = cpi && baseCpi ? nominalHourly * (baseCpi / cpi) : null;
-    return { month, jobId: salary?.jobId ?? null, grossAnnual, totalAnnual, monthlyGross, onCallMonthly, hoursPerWeek: hours, nominalHourly, realHourly, cpiIndex: cpi };
+    return {
+      month,
+      jobs: active.map(a => ({ jobId: a.jobId, base: a.base / 12, onCall: a.onCall / 12 })),
+      workedHoursPerWeek: workedHours(month, active, sorted, jobs, hoursSnapshots, salary),
+      grossAnnual, totalAnnual, monthlyGross, onCallMonthly, hoursPerWeek: hours, nominalHourly, realHourly, cpiIndex: cpi,
+    };
   });
 }
 
@@ -99,7 +119,7 @@ export function salaryYoyByYear(series: SalaryMonthPoint[]): SalaryYoyRow[] {
 
 export interface CompYearRow { year: number; base: number; onCall: number; bonus: number; commission: number; overtime: number; total: number }
 
-/** Gross pay per calendar year: base and on-call from the series, plus every bonus, commission and overtime row. */
+/** Gross pay per calendar year: base and on-call of every job paid each month, plus every bonus, commission and overtime row. */
 export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], overtime: OvertimeEntry[]): CompYearRow[] {
   type Row = Omit<CompYearRow, 'total'>;
   const map = new Map<number, Row>();
@@ -109,8 +129,10 @@ export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], ov
   };
   series.forEach(p => {
     const row = ensure(yearOf(p.month));
-    row.base += p.monthlyGross;
-    row.onCall += p.onCallMonthly;
+    p.jobs.forEach(j => {
+      row.base += j.base;
+      row.onCall += j.onCall;
+    });
   });
   bonuses.forEach(b => { ensure(yearOf(b.date))[b.type === 'commission' ? 'commission' : 'bonus'] += b.amount; });
   overtime.forEach(o => { ensure(yearOf(o.date)).overtime += o.amount; });
@@ -123,8 +145,8 @@ export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], ov
 export interface CompJobYearRow { year: number; byJob: Record<string, number>; total: number }
 
 /**
- * `compByYear` split per job: the base and on-call of each month on the job
- * whose salary is in effect, and each bonus, commission and overtime row on its
+ * `compByYear` split per job: each month's base and on-call on the job that
+ * paid it, and each bonus, commission and overtime row on its
  * own job. A year's jobs add up to its `compByYear` total.
  */
 export function compByJobYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], overtime: OvertimeEntry[]): CompJobYearRow[] {
@@ -135,7 +157,7 @@ export function compByJobYear(series: SalaryMonthPoint[], bonuses: BonusEntry[],
     row.total += kr;
     if (kr > 0) row.byJob[jobId || ''] = (row.byJob[jobId || ''] ?? 0) + kr;
   };
-  series.forEach(p => add(yearOf(p.month), p.jobId, p.monthlyGross + p.onCallMonthly));
+  series.forEach(p => p.jobs.forEach(j => add(yearOf(p.month), j.jobId, j.base + j.onCall)));
   bonuses.forEach(b => add(yearOf(b.date), b.jobId, b.amount));
   overtime.forEach(o => add(yearOf(o.date), o.jobId, o.amount));
   return [...map.values()].sort((a, b) => a.year - b.year);
@@ -147,14 +169,14 @@ export const hasMultiJobYear = (rows: CompJobYearRow[]): boolean =>
 
 /**
  * Average hours a week and the effective hourly pay (all comp over the hours)
- * per year. Normalised by the months of data in the year, so a partial year
+ * per year. Normalised by the months with pay in the year, so a partial year
  * (this one, or the first job year) does not deflate the rate.
  */
 export function hoursVsHourlyByYear(comp: CompYearRow[], series: SalaryMonthPoint[]): { year: number; hoursPerWeek: number; hourly: number }[] {
   return comp.map(y => {
-    const yearMonths = series.filter(p => yearOf(p.month) === y.year);
+    const yearMonths = series.filter(p => yearOf(p.month) === y.year && p.jobs.length > 0);
     const avgHours = yearMonths.length > 0
-      ? yearMonths.reduce((s, p) => s + p.hoursPerWeek, 0) / yearMonths.length
+      ? yearMonths.reduce((s, p) => s + p.workedHoursPerWeek, 0) / yearMonths.length
       : 0;
     const totalGross = y.base + y.onCall + y.bonus + y.commission + y.overtime;
     // Each month ≈ 4.345 weeks; only count months we actually have data for.

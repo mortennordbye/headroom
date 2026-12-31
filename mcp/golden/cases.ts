@@ -177,6 +177,13 @@ const twoJobs = {
     b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j2', effectiveDate: '2026-07', grossAnnual: 840000, changeType: 'job_change' }];
   },
 };
+const overlappingJobs = {
+  note: 'a side job j2 at 120000 a year from 2026-07, beside j1',
+  blob: (b: ExportPayload) => {
+    b.jobs = [...b.jobs!, { id: 'j2', startDate: '2026-07', endDate: null, employer: 'Demo Side AS', role: 'Advisor', contractedHoursPerWeek: 7.5 }];
+    b.salaries = [...b.salaries!, { id: 'sal2', jobId: 'j2', effectiveDate: '2026-07', grossAnnual: 120000, changeType: 'initial' }];
+  },
+};
 const quickSetup = {
   note: 'quick setup of the company model first',
   calls: [{
@@ -235,6 +242,7 @@ export const CASES: GoldenCase[] = [
   c('get_salary_history-year', 'get_salary_history', { year: 2026 }),
   c('get_salary_history-commission', 'get_salary_history', { year: 2026 }, billedHours),
   c('get_salary_history-two-jobs', 'get_salary_history', { year: 2026 }, twoJobs),
+  c('get_salary_history-overlapping-jobs', 'get_salary_history', { year: 2026 }, overlappingJobs),
   c('get_income-billing', 'get_income', { view: 'billing' }, billedHours),
   c('get_income-billing-none', 'get_income', { view: 'billing' }),
   c('get_pension', 'get_pension'),

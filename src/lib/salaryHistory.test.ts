@@ -97,3 +97,38 @@ describe('commission and pay per job', () => {
     expect(hasMultiJobYear(rows)).toBe(false);
   });
 });
+
+describe('jobs at the same time, and a gap between jobs', () => {
+  // A 600 000 all year, B 120 000 a year from July, as the budget counts them.
+  const job = (id: string, startDate: string, endDate: string | null, hours = 37.5): JobEntry => ({ id, startDate, endDate, employer: id, role: 'R', contractedHoursPerWeek: hours });
+  const sal = (jobId: string, effectiveDate: string, grossAnnual: number): SalaryEntry => ({ id: jobId, jobId, effectiveDate, grossAnnual, changeType: 'initial' });
+  const both = [job('A', '2025-01', null), job('B', '2025-07', null, 7.5)];
+  const pay = [sal('A', '2025-01', 600000), sal('B', '2025-07', 120000)];
+
+  it('counts every job in the total and in the split', () => {
+    const series = salaryMonthSeries(pay, both, [], [], '2025-12');
+    expect(compByYear(series, [], [])).toMatchObject([{ year: 2025, base: 660000, total: 660000 }]);
+    expect(compByJobYear(series, [], [])).toEqual([{ year: 2025, byJob: { A: 600000, B: 60000 }, total: 660000 }]);
+  });
+
+  it('divides by the hours of every job', () => {
+    const series = salaryMonthSeries(pay, both, [], [], '2025-12');
+    // 37.5 hours for six months, 45 for six: 41.25 on average. 660 000 / (41.25 × 52.14).
+    const [row] = hoursVsHourlyByYear(compByYear(series, [], []), series);
+    expect(row.hoursPerWeek).toBeCloseTo(41.3, 1);
+    expect(row.hourly).toBe(Math.round(660000 / (41.25 * WEEKS_PER_MONTH * 12)));
+  });
+
+  it('takes actual hours without a job as the hours of the whole week', () => {
+    const series = salaryMonthSeries(pay, both, [{ id: 'h', periodMonth: '2025-07', actualHoursPerWeek: 43 }], [], '2025-12');
+    expect(series[11].workedHoursPerWeek).toBe(43);
+  });
+
+  it('counts no pay and no hours after a job ended without a new one', () => {
+    const series = salaryMonthSeries([sal('A', '2025-01', 600000)], [job('A', '2025-01', '2025-06')], [], [], '2025-12');
+    const comp = compByYear(series, [], []);
+    expect(comp).toMatchObject([{ base: 300000 }]);
+    expect(hoursVsHourlyByYear(comp, series)[0]).toEqual({ year: 2025, hoursPerWeek: 37.5, hourly: Math.round(300000 / (37.5 * WEEKS_PER_MONTH * 6)) });
+  });
+});
+
