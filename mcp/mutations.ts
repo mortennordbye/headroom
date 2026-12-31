@@ -144,6 +144,7 @@ import {
   type CompanyOwner,
 } from '../src/lib/companyCost';
 import type { StoredCashFields } from '../src/lib/companyCashFields';
+import { DEFAULT_HIRE, type CompanyHire } from '../src/lib/companyHire';
 import type { CompanyClientLoss } from '../src/lib/companyClientLoss';
 import { chooseScenario, type CompanyScenarioKey } from '../src/lib/companyScenarios';
 import {
@@ -3035,7 +3036,7 @@ export function companyChanges(before: CompanyModel, after: CompanyModel): Field
   field('self.hourlyRate', before.self?.hourlyRate ?? null, after.self?.hourlyRate ?? null);
   field('market.styrk', before.market?.styrk ?? null, after.market?.styrk ?? null);
   field('leave', before.leave ?? null, after.leave ?? null);
-  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget', 'clientLoss', 'cash'] as const) field(k, before[k] ?? null, after[k] ?? null);
+  for (const k of ['resale', 'depreciation', 'financeNet', 'payoutPct', 'owners', 'salaryTarget', 'clientLoss', 'hire', 'cash'] as const) field(k, before[k] ?? null, after[k] ?? null);
   const bq = before.quick;
   const aq = after.quick;
   if (!bq || !aq) field('quick', bq ?? null, aq ?? null);
@@ -3241,6 +3242,38 @@ function withScenario(m: CompanyModel, scenario: CompanyScenarioKey | undefined,
   const missing = (['sharePct', 'months', 'fromMonth'] as const).filter((k) => (given[k] ?? m.clientLoss?.[k]) === undefined);
   if (missing.length) throw new Error(`scenario "clientLoss" needs clientLoss with ${missing.join(', ')}: none is stored yet`);
   return { ...next, clientLoss: { ...next.clientLoss, ...given } };
+}
+
+export interface CompanyHireFields {
+  active: boolean;
+  year?: number;
+  groupId?: string;
+  count?: number;
+  fromMonth?: number;
+  rampMonths?: number;
+  onceEach?: number;
+}
+
+/**
+ * "Ny ansettelse" on or off. On, it is for the model's year, and a new one needs
+ * who, how many and when; the start-up time and the one-time cost begin at the
+ * page's estimates. Off keeps the fields.
+ */
+export function setCompanyHire(blob: ExportPayload, args: CompanyHireFields): FieldChange[] {
+  const { active, year, ...rest } = args;
+  const given = definedOnly<Omit<CompanyHireFields, 'active' | 'year'>>(rest);
+  return writeCompany(blob, (m) => {
+    if (!active && !m.hire) throw new Error('no new hire is stored, so there is nothing to turn off');
+    const now = taxYearNow();
+    if (active && year !== undefined && year !== now) throw new Error(`the model shows ${now}, so a new hire can start in ${now} only (year ${year} was given)`);
+    const missing = m.hire ? [] : (['groupId', 'count', 'fromMonth'] as const).filter((k) => given[k] === undefined);
+    if (missing.length) throw new Error(`a new hire needs ${missing.join(', ')}: none is stored yet`);
+    const next = { ...DEFAULT_HIRE, ...m.hire, ...given, active, year: active ? now : m.hire!.year } as CompanyHire;
+    if ((active || given.groupId !== undefined) && !m.groups.some((g) => g.id === next.groupId && g.kind === 'delivery')) {
+      throw new Error(`no delivery group with id "${next.groupId}": send a groupId from get_company_model model.groups`);
+    }
+    return { ...m, hire: next };
+  });
 }
 
 /** The stored cash fields after a write. The money in the bank and its year go together. */
