@@ -145,6 +145,7 @@ function fullPayload(): ExportPayload {
     savingsMonthOverrides: { '2026-02': 0 },
     payslips: canonicalPayslips,
     netWorthHistory: { '2026-01': 1234567 },
+    netWorthHistoryDeductions: { '2026-01': { debt: 1000 } },
     balanceSnapshots: { '2026-01': canonicalSnapshot },
     fixedExpenses: [{ id: 'fx-1', name: 'Huslån', amount: 16500, type: 'fixed' }],
     savings: [{ id: 'sv-1', name: 'Bufferkonto', amount: 2000, mode: 'amount' as const, destinationKind: 'bufferAccount' as const }],
@@ -270,15 +271,15 @@ function roundTrip(data: Partial<ExportPayload>, resetMissing: boolean, seed: Pa
 }
 
 describe('payloadRegistry — exhaustiveness', () => {
-  it('registers exactly the 73 persisted fields (currentMonth excluded)', () => {
-    expect(KEYS).toHaveLength(73);
+  it('registers exactly the 74 persisted fields (currentMonth excluded)', () => {
+    expect(KEYS).toHaveLength(74);
     expect(KEYS).not.toContain('currentMonth');
   });
 
-  it('partitions every field into reset (48) or preserve (25)', () => {
+  it('partitions every field into reset (49) or preserve (25)', () => {
     const reset = KEYS.filter((k) => registry[k].group === 'reset');
     const preserve = KEYS.filter((k) => registry[k].group === 'preserve');
-    expect(reset).toHaveLength(48);
+    expect(reset).toHaveLength(49);
     expect(preserve).toHaveLength(25);
     // The load/import distinction, locked field-for-field.
     expect(new Set(preserve)).toEqual(new Set([

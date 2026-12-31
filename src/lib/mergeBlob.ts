@@ -125,7 +125,7 @@ function mergeByMatch(base: unknown, mine: unknown, server: unknown, conflict: (
  *   (savingsAllocations) makes and sizes fixedExpenses and savings.
  * - fixed-expense edits and deletes: fixedExpenses, assets (departedPaydowns). updateAsset / updateTransition /
  *   updateCurrentMortgage: assets, homeowner, transition. changeHousingMode: homeowner, housingMode.
- *   setCoOwners: assets, balanceSnapshots. clearHistory: balanceSnapshots, netWorthHistory.
+ *   setCoOwners: assets, balanceSnapshots. clearHistory / fillHistory: balanceSnapshots, netWorthHistory, netWorthHistoryDeductions.
  * - holdings import: holdings, assets, pension. updateProfile / setProfile: profile, pension.
  * - Skatteetaten import and setPayslip: payslips, monthlyIncomes, skatteetaten, taxCard.
  * - employer cost edits and their reset: employerCostConfig, billingConfig, employerSalaryOverride.
@@ -139,7 +139,7 @@ export const LINKED_KEYS: readonly (readonly string[])[] = [
   [
     'jobs', 'salaries', 'bonuses', 'overtime', 'hoursSnapshots', 'billedHours', 'pension', 'profile', 'holdings',
     'assets', 'debts', 'homeowner', 'transition', 'housingMode', 'fixedExpenses',
-    'savings', 'savingsAllocations', 'savingsMonthOverrides', 'balanceSnapshots', 'netWorthHistory',
+    'savings', 'savingsAllocations', 'savingsMonthOverrides', 'balanceSnapshots', 'netWorthHistory', 'netWorthHistoryDeductions',
   ],
   ['payslips', 'monthlyIncomes', 'skatteetaten', 'taxCard'],
   ['employerCostConfig', 'billingConfig', 'employerSalaryOverride'],

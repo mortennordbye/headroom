@@ -527,7 +527,9 @@ export function debtPaydownVsPlan(
   strategy: PayoffStrategy = 'avalanche',
 ): DebtPaydownVsPlan {
   const empty: DebtPaydownVsPlan = { points: [], anchorMonth: null, aheadBy: 0, principalPaid: 0 };
-  const months = Object.keys(snapshots).sort();
+  // Only months with recorded debts: one without them is not a month with no
+  // debt, and an estimate worked out from the plan cannot be measured against it.
+  const months = Object.keys(snapshots).filter(m => snapshots[m].debts && !snapshots[m].debtsEstimated).sort();
   const anchorMonth = months.find(m => activeDebtTotal(snapshots[m].debts) > EPS) ?? null;
   if (!anchorMonth) return empty;
 

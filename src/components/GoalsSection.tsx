@@ -51,7 +51,7 @@ interface ConfirmConfig {
 }
 
 const GoalsSection: React.FC = () => {
-  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, profile } = useFinance();
+  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, historyGaps, profile } = useFinance();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
 
@@ -184,7 +184,7 @@ const GoalsSection: React.FC = () => {
             const barColor = isComplete ? 'var(--positive)' : (months !== null && months < 0) ? 'var(--negative)' : 'var(--accent)';
             // Actual-pace ETA: only for source-tracked goals with ≥2 recorded
             // months (manual goals and no-history goals get no projection).
-            const srcSeries = goalSourceSeries(g, balanceSnapshots);
+            const srcSeries = goalSourceSeries(g, balanceSnapshots, historyGaps);
             const pace = !isComplete && srcSeries.length >= 2 ? goalPace(srcSeries, remaining, months) : null;
             // Open portfolio goals with a deadline: when to move toward safer funds (risk profile sets the start).
             const glide = goalGlidePath(g, current, profile, currentMonthKey());

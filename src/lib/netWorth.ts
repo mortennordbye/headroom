@@ -1,10 +1,14 @@
 import type { BalanceSnapshot } from '../context/FinanceContext';
 import { computeEquityBreakdown } from './equity';
+import type { HistoryGaps } from './historyGaps';
 
 export interface NetWorthPoint {
   monthKey: string;
   value: number;
   estimated: boolean;
+  /** Set when the figure lacks debt or the user's own share (historyGaps.ts), or
+   *  is filled in from a month that does: never compare it with a month without it. */
+  incomplete?: true;
 }
 
 const MONTHLY_GROWTH = 1.005; // ~6% annual, for back-projecting leading gaps
@@ -18,7 +22,8 @@ const finite = (n: number | undefined): number => (Number.isFinite(n) ? (n as nu
  * Net worth derived from a snapshot: post-tax equity (the one true equity
  * function) minus that month's non-mortgage debts. Matches the Dashboard
  * headline formula. Older snapshots without `debts` render equity-only, exactly
- * as `netWorthHistory` recorded them at the time.
+ * as `netWorthHistory` recorded them at the time; `historyGaps` says which
+ * those are.
  */
 export function netWorthFromSnapshot(snap: BalanceSnapshot): number {
   const equity = computeEquityBreakdown(snap.assets).totalEquity;
@@ -34,11 +39,11 @@ export function netWorthFromSnapshot(snap: BalanceSnapshot): number {
  *   - after the last anchor → carry the previous value forward.
  * Shared by both series builders so there is one interpolation definition.
  */
-function fillSeries(monthKeys: string[], values: (number | null)[]): NetWorthPoint[] {
+function fillSeries(monthKeys: string[], values: (number | null)[], gaps: HistoryGaps = {}): NetWorthPoint[] {
   const anchorIdx = values.flatMap((v, i) => (v !== null ? [i] : []));
 
   return monthKeys.map((monthKey, i) => {
-    if (values[i] !== null) return { monthKey, value: values[i], estimated: false };
+    if (values[i] !== null) return { monthKey, value: values[i], estimated: false, ...(gaps[monthKey] ? { incomplete: true } : {}) };
 
     const prev = anchorIdx.filter(a => a < i).pop();
     const next = anchorIdx.find(a => a > i);
@@ -57,7 +62,8 @@ function fillSeries(monthKeys: string[], values: (number | null)[]): NetWorthPoi
       // No anchors at all — degenerate; keep it a finite 0 rather than NaN.
       value = 0;
     }
-    return { monthKey, value: Math.round(value), estimated: true };
+    const incomplete = [prev, next].some(a => a !== undefined && gaps[monthKeys[a]]);
+    return { monthKey, value: Math.round(value), estimated: true, ...(incomplete ? { incomplete: true } : {}) };
   });
 }
 
@@ -89,13 +95,17 @@ export function buildNetWorthSeries(
  *      pre-debt-historization era);
  *   3. else interpolation, tagged `estimated`.
  * The last month still anchors to the live `currentNetWorth` when neither store
- * has it, so the chart can never diverge from the headline figure.
+ * has it, so the chart can never diverge from the headline figure. A month in
+ * `gaps` keeps its value and is marked `incomplete`; one in `filled` is an amount
+ * the user confirmed as an estimate.
  */
 export function netWorthSeriesFrom(
   snapshots: Record<string, BalanceSnapshot>,
   history: Record<string, number>,
   monthKeys: string[],
   currentNetWorth: number,
+  gaps: HistoryGaps = {},
+  filled: (month: string) => boolean = () => false,
 ): NetWorthPoint[] {
   const last = monthKeys.length - 1;
   const values = monthKeys.map((k, i) => {
@@ -105,5 +115,11 @@ export function netWorthSeriesFrom(
     if (i === last) return Math.round(currentNetWorth);
     return null;
   });
-  return fillSeries(monthKeys, values);
+  return fillSeries(monthKeys, values, gaps).map(p => (filled(p.monthKey) ? { ...p, estimated: true } : p));
+}
+
+/** The first month of the series the last one can be compared with, or null when there is none before it. */
+export function comparableStart(series: NetWorthPoint[]): NetWorthPoint | null {
+  const i = series.findIndex(p => !p.incomplete);
+  return i >= 0 && i < series.length - 1 ? series[i] : null;
 }

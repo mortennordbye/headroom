@@ -12,12 +12,12 @@ import { formatSignedPct } from '../lib/format';
  * history to state it honestly; the whole row hides when nothing qualifies.
  */
 export default function HistoryInsights() {
-  const { t, formatCurrency, formatCurrencyShort, balanceSnapshots, netWorthHistory, netWorth } = useFinance();
+  const { t, formatCurrency, formatCurrencyShort, balanceSnapshots, netWorthHistory, historyGaps, netWorth } = useFinance();
   const c = t.charts;
 
   const insights = useMemo(
-    () => computeHistoryInsights(balanceSnapshots, netWorthHistory, netWorth, currentMonthKey()),
-    [balanceSnapshots, netWorthHistory, netWorth],
+    () => computeHistoryInsights(balanceSnapshots, netWorthHistory, netWorth, currentMonthKey(), historyGaps),
+    [balanceSnapshots, netWorthHistory, historyGaps, netWorth],
   );
 
   const chips: { icon: typeof Home; label: string; value: string; color: string }[] = [];
