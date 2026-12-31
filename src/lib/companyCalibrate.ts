@@ -120,6 +120,7 @@ export function calibrateToAccounts(
       ...built,
       levers: model.levers,
       ...(model.clientLoss ? { clientLoss: model.clientLoss } : {}),
+      ...(model.hire ? { hire: model.hire } : {}),
       groups: built.groups.map((g) => ({ ...g, name: name.get(g.id) ?? g.name })),
       costs: built.costs.map((c) => ({ ...c, label: label.get(c.id) ?? c.label })),
     };

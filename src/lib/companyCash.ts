@@ -35,12 +35,16 @@
  *   nav.no/arbeidsgiver/feriepenger).
  * - Other costs and net finance: a twelfth each month. Subcontractors: with the
  *   working days, paid in the month of the work.
+ * - A new hire (companyHire.ts): pay, invoices and costs from its first month, by the
+ *   rules above, and the one-time cost in that month. Its holiday pay, bonus and tax are
+ *   paid the year after.
  *
  * Laws read on lovdata.no on 31 December 2026.
  */
 import { calcCompany, leaveGroupOf, onCommission, personCostParts, whatIfOf, NEUTRAL_LEVERS, type CompanyContext, type CompanyModel, type CompanyResult, type CompanyWhatIf } from './companyCost';
 import { CASH_DEFAULTS, type CompanyCashFields } from './companyCashFields';
 import { lostShare, monthHourShares } from './companyClientLoss';
+import { hireMonths } from './companyHireResult';
 import { publicHolidays } from './norwegianCalendar';
 
 /** VAT rate, %, and the share of the other costs that has VAT: an estimate from the approved plan. */
@@ -94,9 +98,8 @@ interface YearParts {
   invoiced: number[];
   resaleCost: number[];
   commission: { pay: number; pension: number }[];
-  /** Per month. */
-  fixed: { pay: number; pension: number };
-  otherCosts: number;
+  fixed: { pay: number; pension: number }[];
+  otherCosts: number[];
   interest: number;
   leaveRefund: number;
   /** Paid once, the year after. */
@@ -136,8 +139,8 @@ function yearParts(model: CompanyModel, ctx: CompanyContext, r: CompanyResult, w
     invoiced: MONTHS.map((m) => byDelivery * delivery[m] + (r.revenue - byDelivery) * hours[m]),
     resaleCost: MONTHS.map((m) => r.resaleCost * hours[m]),
     commission: MONTHS.map((m) => ({ pay: perYear(commission, 'gross') * delivery[m], pension: perYear(commission, 'pension') * delivery[m] })),
-    fixed: { pay: perYear([...fixed, ...onLeave], 'gross') / 12, pension: perYear([...fixed, ...onLeave], 'pension') / 12 },
-    otherCosts: r.linesTotal / 12,
+    fixed: MONTHS.map(() => ({ pay: perYear([...fixed, ...onLeave], 'gross') / 12, pension: perYear([...fixed, ...onLeave], 'pension') / 12 })),
+    otherCosts: MONTHS.map(() => r.linesTotal / 12),
     interest: r.interest / 12,
     leaveRefund: salaryRefund / 12,
     holiday: perYear([...groups, ...onLeave], 'holiday'),
@@ -204,14 +207,24 @@ const IN: (keyof CashParts)[] = ['received', 'leaveRefund'];
 export function companyCash(model: CompanyModel, ctx: CompanyContext, whatIf: CompanyWhatIf = whatIfOf(model), before: CompanyWhatIf = NEUTRAL_LEVERS): CompanyCashYear {
   const f = cashFieldsOf(model, ctx.year);
   const result = calcCompany(model, ctx, whatIf);
-  const now = yearParts(model, ctx, result, whatIf);
+  // A new hire has its own months, so the even split is of the year without it.
+  const hired = hireMonths(model, ctx, whatIf)?.filter((h) => h.year === ctx.year) ?? [];
+  const now = yearParts(model, ctx, hired.length ? calcCompany(model, ctx, { ...whatIf, hire: undefined }) : result, whatIf);
+  for (const h of hired) {
+    const m = h.month - 1;
+    now.invoiced[m] += h.invoiced;
+    now.otherCosts[m] += h.other + h.once;
+    const pay = (h.commission ? now.commission : now.fixed)[m];
+    pay.pay += h.pay;
+    pay.pension += h.pension;
+  }
   const last = yearParts(model, ctx, calcCompany(model, ctx, before), before);
   // Months run from January the year before (0) to December this year (23); earlier ones are as the year before.
   const yearOf = (i: number) => (i >= 12 ? now : last);
   const monthIn = (i: number) => ((i % 12) + 12) % 12;
   const vatOn = 1 + VAT_PCT / 100;
   const invoiced = (i: number) => yearOf(i).invoiced[monthIn(i)] * vatOn;
-  const inputVat = (i: number) => (yearOf(i).otherCosts * VAT_COST_SHARE_PCT / 100 + yearOf(i).resaleCost[monthIn(i)]) * VAT_PCT / 100;
+  const inputVat = (i: number) => (yearOf(i).otherCosts[monthIn(i)] * VAT_COST_SHARE_PCT / 100 + yearOf(i).resaleCost[monthIn(i)]) * VAT_PCT / 100;
 
   const lag = Math.max(0, fin(f.payDays)) / 30;
   const whole = Math.floor(lag);
@@ -222,7 +235,7 @@ export function companyCash(model: CompanyModel, ctx: CompanyContext, whatIf: Co
     const worked = yearOf(i - 1).commission[monthIn(i - 1)];
     const m = monthIn(i) + 1;
     return {
-      salary: y.fixed.pay + y.fixed.pension + worked.pay + worked.pension,
+      salary: y.fixed[monthIn(i)].pay + y.fixed[monthIn(i)].pension + worked.pay + worked.pension,
       holiday: m === f.holidayMonth ? last.holiday + last.bonusHoliday : 0,
       bonus: m === f.bonusMonth ? last.bonus : 0,
     };
@@ -245,7 +258,7 @@ export function companyCash(model: CompanyModel, ctx: CompanyContext, whatIf: Co
         return (a.salary + a.holiday + a.bonus + b.salary + b.holiday + b.bonus) * employerTaxRate(ctx);
       }),
       vat: dueIn(due.vat, m, (k) => sum([10 + 2 * k, 11 + 2 * k], (j) => invoiced(j) * VAT_PCT / (100 + VAT_PCT) - inputVat(j))),
-      otherCosts: now.otherCosts * (1 + VAT_COST_SHARE_PCT / 100 * VAT_PCT / 100),
+      otherCosts: now.otherCosts[m] * (1 + VAT_COST_SHARE_PCT / 100 * VAT_PCT / 100),
       subcontractors: now.resaleCost[m] * vatOn,
       interest: now.interest,
       tax: dueIn(due.corporateTax, m, () => last.tax / 2),
@@ -271,7 +284,8 @@ export function companyCash(model: CompanyModel, ctx: CompanyContext, whatIf: Co
 
   const low = months.reduce((a, b) => (b.balance < a.balance ? b : a));
   const owed = months.reduce((a, b) => (b.owed > a.owed ? b : a));
-  const monthlyCosts = fin(result.peopleCost + result.linesTotal + result.resaleCost + result.interest) / 12;
+  // What a new hire costs once is no running cost.
+  const monthlyCosts = fin(result.peopleCost + result.linesTotal - sum(hired, (h) => h.once) + result.resaleCost + result.interest) / 12;
   const goal = monthlyCosts * f.bufferMonths;
   return {
     opening,

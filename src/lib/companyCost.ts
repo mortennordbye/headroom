@@ -49,6 +49,7 @@
 import { calcEmployerCost, calcFairGross, type EmployerCostConfig, type BillingRateConfig } from './employerCost';
 import { weekdaysInYear, weekdayHolidays, corporateTaxPct } from './norwegianCalendar';
 import { hoursKept, sanitizeClientLoss, type CompanyClientLoss } from './companyClientLoss';
+import { hireHours, hireInUse, hirePartOfYear, sanitizeHire, HIRE_COST_ID, HIRE_GROUP_ID, type CompanyHire } from './companyHire';
 import { sanitizeCashFields, type StoredCashFields } from './companyCashFields';
 import { coerceNumber } from './sanitizePayload';
 import { sanitizeQuick, type CompanyQuick } from './companySetup';
@@ -101,9 +102,11 @@ export interface CompanyLevers {
   realizationPp: number;  // all realization, percentage points
 }
 
-/** The levers, and the loss of the largest client while that scenario is on. */
+/** The levers, the loss of the largest client while that scenario is on, and a new hire while it is on. */
 export interface CompanyWhatIf extends CompanyLevers {
   clientLoss?: CompanyClientLoss;
+  /** Counts in its own year and with a delivery group only (`hireInUse`). */
+  hire?: CompanyHire;
 }
 
 export interface CompanyModel {
@@ -140,6 +143,8 @@ export interface CompanyModel {
   salaryTarget?: CompanySalaryTarget;
   /** "Mister største kunde" (a scenario): beside the levers, never written into the groups. Missing: never chosen. */
   clientLoss?: CompanyClientLoss;
+  /** "Ny ansettelse": beside the levers and the scenarios, never written into the groups. Missing: never chosen. */
+  hire?: CompanyHire;
   /** "Penger på konto" (companyCash.ts): only the fields the user has set. It does not move the year's results. */
   cash?: StoredCashFields;
 }
@@ -418,9 +423,11 @@ export const leaveHolidayRefund = (benefit: number) =>
 export const leaveGroupOf = (groups: GroupResult[], selfGroupId: string | null) =>
   groups.find((g) => g.id === selfGroupId) ?? groups.find((g) => g.kind === 'delivery');
 
-/** What the model is calculated with now: its levers, and the client loss while it is on. */
+/** What the model is calculated with now: its levers, and the client loss and the new hire while they are on. */
 export const whatIfOf = (model: CompanyModel): CompanyWhatIf =>
-  (model.clientLoss?.active ? { ...model.levers, clientLoss: model.clientLoss } : model.levers);
+  (model.clientLoss?.active || model.hire?.active
+    ? { ...model.levers, ...(model.clientLoss?.active ? { clientLoss: model.clientLoss } : {}), ...(model.hire?.active ? { hire: model.hire } : {}) }
+    : model.levers);
 
 /** The part of the delivery groups' billed hours that a client loss leaves, 0-1. */
 const keptHours = (model: CompanyModel, ctx: CompanyContext, l: CompanyWhatIf) =>
@@ -440,14 +447,24 @@ function leveredGroup(g: CompanyGroup, l: CompanyLevers, kept = 1): CompanyGroup
   };
 }
 
-/** The whole model with the given levers and client loss (default: the model as it is now). */
+/** The new hire's group row: its people as FTE over the year, and the mean share they bill while they are employed. Null: no hire. */
+function hireRow(model: CompanyModel, ctx: CompanyContext, l: CompanyWhatIf) {
+  const use = hireInUse(l.hire, model.groups, ctx.year);
+  if (!use) return null;
+  const part = hirePartOfYear(use.hire);
+  const billed = sum(hireHours(use.hire, l.clientLoss, ctx.year, fin(model.hours.holidayDays)), (h) => h) / part;
+  return { raw: { ...use.group, id: HIRE_GROUP_ID, count: use.hire.count * part }, billed, once: use.hire.onceEach * use.hire.count };
+}
+
+/** The whole model with the given levers, client loss and new hire (default: the model as it is now). */
 export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: CompanyWhatIf = whatIfOf(model)): CompanyResult {
   const kept = keptHours(model, ctx, levers);
   const hours = companyHours(model, ctx.year, ctx.hoursPerDay);
   const A = hours.available;
 
-  const groups: GroupResult[] = model.groups.map((raw) => {
-    const g = leveredGroup(raw, levers, kept);
+  const hire = hireRow(model, ctx, levers);
+  const groups: GroupResult[] = [...model.groups, ...(hire ? [hire.raw] : [])].map((raw) => {
+    const g = leveredGroup(raw, levers, raw === hire?.raw ? hire.billed : kept);
     const count = Math.max(0, fin(g.count));
     const billableHours = A * g.billablePct / 100;
     const revenuePerFte = billableHours * g.hourlyRate * g.realizationPct / 100;
@@ -476,7 +493,8 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
   // Salary paid by the company: on leave with full pay it pays the salary, and NAV refunds part of it.
   const salaryTotal = sum(groups, (g) => g.avgGross * g.count) + (fullPay ? leaveGross * leaveCount : 0);
 
-  const lines: CostLineResult[] = model.costs.map((c) => {
+  const once: CompanyCostLine[] = hire && hire.once > 0 ? [{ id: HIRE_COST_ID, label: '', amount: hire.once, per: 'company' }] : [];
+  const lines: CostLineResult[] = [...model.costs, ...once].map((c) => {
     const amount = fin(c.amount);
     const total = c.per === 'company' ? amount : c.per === 'head' ? amount * heads : salaryTotal * amount / 100;
     return { ...c, amount, total };
@@ -788,7 +806,7 @@ export function breakEvenUtilization(
 /** The break-even of one group by itself: what it invoices against its own pay and employer costs. */
 export function groupBreakEven(model: CompanyModel, ctx: CompanyContext, groupId: string): BreakEven | null {
   return breakEvenUtilization({
-    ...model, groups: model.groups.filter((g) => g.id === groupId).map((g) => ({ ...g, count: 1 })), costs: [], leave: undefined, resale: undefined, depreciation: undefined,
+    ...model, groups: model.groups.filter((g) => g.id === groupId).map((g) => ({ ...g, count: 1 })), costs: [], leave: undefined, resale: undefined, depreciation: undefined, hire: undefined,
   }, ctx);
 }
 
@@ -807,7 +825,7 @@ export interface CurvePoint {
  *
  * A client loss takes a part of every share, so the curve then ends where all
  * groups bill 100 % of what is left, and each x gets its own shift for "now" and
- * for the baseline.
+ * for the baseline. So does a new hire, who is in the mean of "now" only.
  */
 export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from = 50, to = 95): CurvePoint[] {
   const base = calcCompany(model, ctx, NEUTRAL_LEVERS).meanUtilizationPct;
@@ -815,19 +833,27 @@ export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from 
   const now = whatIfOf(model);
   const kept = keptHours(model, ctx, now);
   // With next to nothing left there is no curve to draw, so it then shows the levers alone.
-  if (kept < 1 && kept > 0.02 && base > 0) {
+  const hire = hireRow(model, ctx, now);
+  if ((kept < 1 || hire) && kept > 0.02 && base > 0) {
     const delivery = model.groups.filter((g) => g.kind === 'delivery');
     const mean = (shift: number) => div(sum(delivery, (g) => clamp(fin(g.billablePct) + shift, 0, 100) * fin(g.count)), sum(delivery, (g) => fin(g.count)));
-    const shiftFor = (target: number) => {
+    const solve = (f: (shift: number) => number) => (target: number) => {
       let lo = -100;
       let hi = 100;
-      for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (mean(mid) < target) lo = mid; else hi = mid; }
+      for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (f(mid) < target) lo = mid; else hi = mid; }
       return hi;
     };
-    const top = Math.min(to, 100 * kept);
+    const shiftFor = solve(mean);
+    // Without a hire the mean of "now" is the baseline's times what the loss leaves.
+    const fte = sum(delivery, (g) => fin(g.count));
+    const meanNow = (shift: number) => (hire
+      ? div(mean(shift) * kept * fte + clamp(fin(hire.raw.billablePct) + shift, 0, 100) * hire.billed * hire.raw.count, fte + hire.raw.count)
+      : mean(shift) * kept);
+    const shiftNow = hire ? solve(meanNow) : (target: number) => shiftFor(target / kept);
+    const top = Math.min(to, hire ? meanNow(100) : 100 * kept);
     const start = top > from + 10 ? from : top / 2;
     for (let x = start; ; x = Math.min(top, x + 1)) {
-      const r = calcCompany(model, ctx, { ...now, utilizationPp: shiftFor(x / kept) });
+      const r = calcCompany(model, ctx, { ...now, utilizationPp: shiftNow(x) });
       points.push({ utilizationPct: x, ebit: r.ebit, baselineEbit: calcCompany(model, ctx, { ...NEUTRAL_LEVERS, utilizationPp: shiftFor(x) }).ebit });
       if (x >= top) return points;
     }
@@ -847,7 +873,7 @@ export function utilizationCurve(model: CompanyModel, ctx: CompanyContext, from 
 /**
  * "Lagre som utgangspunkt": write the levers into the groups and set them to 0.
  * The levers only ever move the groups, so the results do not change. A client
- * loss is not part of the levers: it stays beside the groups, on or off as it was.
+ * loss and a new hire are not part of the levers: they stay beside the groups, on or off as they were.
  */
 export function applyLevers(model: CompanyModel): CompanyModel {
   const l = model.levers;
@@ -998,6 +1024,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
   const rs = isObj(v.resale) ? v.resale : null;
   const st = isObj(v.salaryTarget) ? v.salaryTarget : null;
   const clientLoss = sanitizeClientLoss(v.clientLoss);
+  const hire = sanitizeHire(v.hire);
   const cash = sanitizeCashFields(v.cash);
   const optional = (key: 'depreciation' | 'financeNet' | 'payoutPct', hi = COMPANY_KR_MAX) => {
     const n = coerceNumber(v[key]);
@@ -1053,6 +1080,7 @@ export function sanitizeCompanyModel(v: unknown): CompanyModel {
       },
     } : {}),
     ...(clientLoss ? { clientLoss } : {}),
+    ...(hire ? { hire } : {}),
     ...(cash ? { cash } : {}),
   };
 }
