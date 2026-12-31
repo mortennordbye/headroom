@@ -2,7 +2,7 @@
 // Parents pass a new onClose on each render. That must not move the focus: a
 // dialog under another one would take it back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, useRef, type ReactNode } from 'react';
+import { act, StrictMode, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { useFocusTrap } from './useFocusTrap';
@@ -137,6 +137,51 @@ describe('the focus after a dialog closes', () => {
     render(<Rows ids={['a']}><Auto /></Rows>);
     render(<Rows ids={['a']} />);
     expect(document.activeElement).toBe(host);
+  });
+
+  // Safari does not focus a button on a click, so a confirm opened there from a
+  // dialog has no opener.
+  it('goes to the dialog under it when nothing had the focus', () => {
+    const outer = (inner: boolean) => (
+      <Rows ids={['a']}>
+        <div role="dialog" aria-modal="true"><button id="close">X</button></div>
+        {inner && <Auto />}
+      </Rows>
+    );
+    render(outer(false));
+    render(outer(true));
+    render(outer(false));
+    expect(document.activeElement).toBe(get('close'));
+  });
+
+  it('does not climb out of a closed dialog to the skip link', () => {
+    const app = document.body.appendChild(document.createElement('div'));
+    app.innerHTML = '<a href="#main">Skip</a>';
+    app.append(host);
+    const Layer = () => createPortal(<div><button id="inner">Inner</button></div>, document.body);
+    render(<Layer />);
+    get('inner').focus();
+    render(<><Layer /><Auto /></>);
+    render(null);
+    expect(document.activeElement).toBe(host);
+    app.remove();
+  });
+
+  it('stays on the autoFocus field of a dialog that replaces another, and in StrictMode', () => {
+    const page = (dialog: ReactNode) => <StrictMode><Rows ids={['a']}>{dialog}</Rows></StrictMode>;
+    for (const wrap of [(d: ReactNode) => <Rows ids={['a']}>{d}</Rows>, page]) {
+      render(wrap(null));
+      get('a').focus();
+      render(wrap(<Auto key="direct" />));
+      expect(document.activeElement).toBe(get('auto'));
+      render(wrap(null));
+      expect(document.activeElement).toBe(get('a'));
+      render(wrap(<Dialog key="first" onClose={() => {}} />));
+      render(wrap(<Auto key="second" />));
+      expect(document.activeElement).toBe(get('auto'));
+      render(wrap(null));
+      expect(document.activeElement).toBe(get('a'));
+    }
   });
 
   it('goes back to the opener of a dialog that is switched on, not mounted', () => {

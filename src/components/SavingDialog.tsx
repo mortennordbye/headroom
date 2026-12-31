@@ -199,7 +199,7 @@ export default function SavingDialog({ saving, onSave, onClose }: Props) {
       <div className="space-y-4 max-h-[64vh] overflow-y-auto -mx-1 px-1 pt-3">
         <div>
           <label htmlFor="saving-name" className={lbl}>{t.savingDialog.nameLabel}</label>
-          <input id="saving-name" className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.savingDialog.namePlaceholder} />
+          <input id="saving-name" className={input} autoFocus={!saving} value={name} onChange={e => setName(e.target.value)} placeholder={t.savingDialog.namePlaceholder} />
         </div>
 
         <div>

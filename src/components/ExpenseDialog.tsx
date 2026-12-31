@@ -169,7 +169,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
         {/* essentials */}
         <div>
           <label htmlFor={`${uid}-name`} className={lbl}>{t.newExpenseName.replace(':', '')}</label>
-          <input id={`${uid}-name`} className={input} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={t.budgetPage.expenseNamePlaceholder} />
+          <input id={`${uid}-name`} className={input} autoFocus={!expense} value={name} onChange={e => setName(e.target.value)} placeholder={t.budgetPage.expenseNamePlaceholder} />
         </div>
         <div>
           <label className={lbl}>{t.expenseDialog.amountLabel}</label>

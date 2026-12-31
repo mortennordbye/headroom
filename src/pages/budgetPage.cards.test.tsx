@@ -148,7 +148,11 @@ describe('the fixed-expenses card', () => {
   });
 
   it('adds an expense', () => {
+    click(`${t.edit} — Husleie`, expenses());
+    expect(document.activeElement).not.toBe(input(0));
+    click(t.cancel, dialog()!);
     click(`${t.add} — ${t.fixedCosts}`);
+    expect(document.activeElement).toBe(input(0)); // the name, only for a new one
     type(input(0), 'Internett');
     type(input(1), '499');
     click(t.expenseDialog.save);
@@ -343,7 +347,11 @@ describe('the savings card', () => {
   });
 
   it('adds a saving', () => {
+    click(`${t.edit} — Fond`, savings());
+    expect(document.activeElement).not.toBe(input(0));
+    click(t.cancel, dialog()!);
     click(`${t.add} — ${t.budgetPage.savingsCardTitle}`);
+    expect(document.activeElement).toBe(input(0)); // the name, only for a new one
     type(input(0), 'Nødpott');
     type(input(1), '750');
     click(t.savingDialog.save);
