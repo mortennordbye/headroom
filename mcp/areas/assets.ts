@@ -46,8 +46,8 @@ export const assetsArea: Area = {
             + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures, assumed true while the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
             + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
             + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
-            + 'portfolioAccount: the portfolio\'s account type, the deposits left (depositsSource "import" or "manual", as of depositsAsOf) and taxFreeRoom, what an aksjesparekonto gives out with no tax (per account: deposits first, at most its value; unused shieldingDeduction comes on top). '
-            + 'A withdrawal after depositsAsOf is not counted, so say the day. null is unknown, not 0; roomUnknown says why: "deposits" (ask the user, then edit_assets action set_portfolio_account), or, until a new import, "severalAsks" (the split is not known) or "askValue" (mixed accounts, changed since the import). '
+            + 'portfolioAccount: account type, deposits left (depositsSource "import" or "manual", known up to depositsAsOf: say the day) and taxFreeRoom, what an ASK gives out with no tax (unused shieldingDeduction on top). '
+            + 'changedSinceImport: the portfolio is not what the import wrote; taxFreeRoomIsMax: it is lower, so say "up to" and ask for the deposits left now if money was taken out. roomUnknown (null is unknown, not 0): "deposits": ask, then edit_assets action set_portfolio_account; "severalAsks", "accountType" (an account of unknown type) and "askValue" (mixed accounts, changed) need a new import. '
             + 'balanceCheck is the age of each balance the user types in; stale: true means the app asks if it is still right (edit_assets action confirm_balances takes its path). '
             + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
           args: {},
@@ -113,7 +113,7 @@ export const assetsArea: Area = {
         action({
           name: 'set_portfolio_account',
           object: 'portfolio_account',
-          line: 'what kind of account the portfolio is in and the deposits left on it, as typed in by the user; get_assets view summary portfolioAccount reads them. The newer of the deposits and an import is used, and the import while the portfolio is still what it wrote. '
+          line: 'what kind of account the portfolio is in and the deposits left on it, as typed in by the user; get_assets view summary portfolioAccount reads them. The newer of the deposits and an import is used, and the last import, if it knows them, while the portfolio is still what it wrote. '
             + 'The result\'s portfolioAccount says which source is used (typeSource, depositsSource) and the tax-free room. Balances do not change. null clears a field (not known).',
           shape: {
             type: z.enum(PORTFOLIO_ACCOUNT_TYPES).nullable().optional().describe('"aksjesparekonto" (ASK) or "ordinary" (any other share or fund account). "ordinary" and null also clear deposits.'),

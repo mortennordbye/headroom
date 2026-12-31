@@ -22,6 +22,7 @@
       "depositsSource": "manual",
       "depositsAsOf": "2026-12-12",
       "taxFreeRoom": 320000,
+      "taxFreeRoomIsMax": false,
       "roomUnknown": null,
       "changedSinceImport": false,
       "importDecides": false

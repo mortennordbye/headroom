@@ -345,11 +345,11 @@ const AssetPage: React.FC = () => {
   const account = useMemo(() => portfolioAccount(liveAssets, holdings), [liveAssets, holdings]);
   const accountSourceBadge = (source: 'import' | 'manual' | null, at: string | null | undefined) =>
     source === 'import' && at ? <ImportBadge at={at} /> : source === 'manual' ? <ProvenanceBadge kind="custom" /> : null;
-  const taxFreeRoomNote = [
-    account.roomUnknown && t.assetPage.taxFreeRoomWhy[account.roomUnknown],
-    account.taxFreeRoom !== null && account.depositsAsOf
-      && t.assetPage.taxFreeRoomAsOf.replace('{date}', format(parseISO(account.depositsAsOf), 'PP', { locale: dateFnsLocale(lang) })),
-    account.taxFreeRoom !== null && account.depositsSource === 'import' && account.changedSinceImport && t.assetPage.taxFreeRoomChanged,
+  const taxFreeRoomNote = account.roomUnknown ? t.assetPage.taxFreeRoomWhy[account.roomUnknown] : [
+    account.taxFreeRoomIsMax && t.assetPage.taxFreeRoomChanged,
+    account.depositsSource === 'manual' && t.assetPage.taxFreeRoomManual,
+    account.depositsAsOf
+      && t.assetPage.taxFreeRoomAsOf.replace('{date}', format(parseISO(account.depositsAsOf), 'PP', { locale: dateFnsLocale(lang) }).replace(/\.$/, '')),
     t.assetPage.taxFreeRoomNote,
   ].filter(Boolean).join(' ');
   const openPortfolioAccountEdit = () => {
@@ -539,7 +539,9 @@ const AssetPage: React.FC = () => {
                     <div className="flex justify-between items-center gap-2 text-[13px] font-medium text-[var(--text-2)]">
                       <span>{t.assetPage.taxFreeRoom}</span>
                       <span className="font-mono whitespace-nowrap">
-                        {account.taxFreeRoom === null ? t.assetPage.taxFreeRoomUnknown : formatCurrency(account.taxFreeRoom)}
+                        {account.taxFreeRoom === null ? t.assetPage.taxFreeRoomUnknown
+                          : account.taxFreeRoomIsMax ? t.assetPage.taxFreeRoomUpTo.replace('{amount}', formatCurrency(account.taxFreeRoom))
+                          : formatCurrency(account.taxFreeRoom)}
                       </span>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-3)]">{taxFreeRoomNote}</p>

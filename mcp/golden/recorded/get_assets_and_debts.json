@@ -307,6 +307,7 @@
       "depositsSource": null,
       "depositsAsOf": null,
       "taxFreeRoom": null,
+      "taxFreeRoomIsMax": false,
       "roomUnknown": null,
       "changedSinceImport": false,
       "type": null,

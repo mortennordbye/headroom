@@ -119,12 +119,14 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
 
   it('deposits typed in earlier the same day are dropped when the import knows them, and the diff says so', () => {
     const typed = (day: string) => { const b = askBlob(); Object.assign(b.assets, { portfolioDeposits: 400000, portfolioDepositsAsOf: day }); return b; };
+    // The file has a booking of that day, so it knows the day.
+    const today = { ...TX, text: `${TX.text}\r\n9\t${DATE}\t11112222\tINNSKUDD\t\t\t1 000,00\tNOK\t` };
     const b = typed(DATE);
-    const changes = importInto(b, { files: [FUNDS, TX] });
+    const changes = importInto(b, { files: [FUNDS, today] });
     expect(changes).toContainEqual({ field: 'assets.portfolioDeposits', before: 400000, after: null });
     expect('portfolioDeposits' in b.assets).toBe(false);
     const older = typed('2026-08-14');
-    importInto(older, { files: [FUNDS, TX] });
+    importInto(older, { files: [FUNDS, today] });
     expect(older.assets.portfolioDeposits).toBe(400000);
   });
 

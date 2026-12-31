@@ -47,6 +47,9 @@ export interface HoldingsAccount {
   /** Net deposits (deposits minus withdrawals) in kr, as the provider reported
    *  them with these holdings. Only the bookmark sends it, for an aksjesparekonto. */
   netDeposits?: number;
+  /** YYYY-MM-DD of the import that brought `netDeposits`. A later import that
+   *  does not carry this account leaves it. Absent in blobs saved before it existed. */
+  netDepositsAt?: string;
   target: HoldingTarget;
   holdings: Holding[];
 }
@@ -152,6 +155,7 @@ export function sanitizeHoldingsAccount(v: unknown): HoldingsAccount | null {
   const out: HoldingsAccount = { id, type: text(a.type), target, holdings };
   const name = optText(a.name); if (name) out.name = name;
   const netDeposits = amount(a.netDeposits); if (netDeposits !== undefined) out.netDeposits = netDeposits;
+  if (netDeposits !== undefined && isIsoDay(a.netDepositsAt)) out.netDepositsAt = a.netDepositsAt;
   return out;
 }
 
@@ -305,19 +309,27 @@ function currentNetDeposits(f: AccountFlows, date: string | undefined): number |
 }
 
 /**
- * An aksjesparekonto's net deposits as the import knows them, with the day they
- * are from: what the provider sent with the holdings, else the imported
- * transactions. `current` is false when those are older than the last holdings
- * import. Null when they are not known.
+ * An aksjesparekonto's net deposits as the imports know them: what the provider
+ * sent with the holdings, or the imported transactions, whichever knows the
+ * later day. `at` is the last day they cover: the day of that import, or the
+ * last booking in the transactions (a file imported today can be an old one).
+ * It is null for provider deposits stored before their day was kept.
+ * `importedOn` is the day of the import. Null when they are not known.
  */
-export function importedNetDeposits(a: HoldingsAccount, state: HoldingsState): { amount: number; at: string; current: boolean } | null {
-  const importedAt = state.importedAt ?? '';
-  if (a.netDeposits !== undefined) return { amount: Math.max(0, a.netDeposits), at: importedAt, current: true };
+export function importedNetDeposits(a: HoldingsAccount, state: HoldingsState): { amount: number; at: string | null; importedOn: string | null } | null {
   const flows = state.flows ?? {};
   const f = Object.prototype.hasOwnProperty.call(flows, a.id) ? flows[a.id] : undefined;
-  const amount = f ? currentNetDeposits(f, f.asOf) : null;
-  return f?.asOf && amount !== null ? { amount, at: f.asOf, current: f.asOf >= importedAt } : null;
+  const booked = f ? currentNetDeposits(f, f.asOf) : null;
+  const fromFile = f?.asOf && booked !== null ? { amount: booked, at: f.to < f.asOf ? f.to : f.asOf, importedOn: f.asOf } : null;
+  if (a.netDeposits === undefined) return fromFile;
+  const at = a.netDepositsAt ?? null;
+  if (fromFile && (at === null || fromFile.at > at)) return fromFile;
+  return { amount: Math.max(0, a.netDeposits), at, importedOn: at };
 }
+
+/** The day of the last import of any kind, holdings or transactions. '' when there is none. */
+export const lastImportDay = (state: HoldingsState): string =>
+  [state.importedAt ?? '', ...Object.values(state.flows ?? {}).map(f => f.asOf ?? '')].reduce((x, d) => (d > x ? d : x), '');
 
 /**
  * The taxable unrealized gain of the portfolio accounts. On an aksjesparekonto
@@ -526,7 +538,9 @@ function mergePlan(prev: HoldingsState, imp: HoldingsImport, date?: string): { p
  * of figures the import did not touch.
  */
 export function nextHoldingsState(prev: HoldingsState, imp: HoldingsImport, date: string): HoldingsState {
-  const { accounts } = mergeImport(prev, imp);
+  const merged = mergeImport(prev, imp).accounts;
+  const incoming = new Set(imp.accounts.map(a => a.id));
+  const accounts = merged.map(a => (incoming.has(a.id) && a.netDeposits !== undefined ? { ...a, netDepositsAt: date } : a));
   const { plan, parts } = mergePlan(prev, imp, date);
   const totals = totalsByTarget(accounts);
   let history = prev.history;

@@ -2725,7 +2725,7 @@ describe('the portfolio account typed in by hand', () => {
     b.assets.portfolio = 400000; // as the import wrote it
     b.holdings = {
       provider: 'nordnet', importedAt: '2026-06-01', history: [],
-      accounts: [{ id: '1', type, target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 400000, cost: 300000 }], ...(netDeposits === undefined ? {} : { netDeposits }) }],
+      accounts: [{ id: '1', type, target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 400000, cost: 300000 }], ...(netDeposits === undefined ? {} : { netDeposits, netDepositsAt: '2026-06-01' }) }],
     };
     return b;
   };
