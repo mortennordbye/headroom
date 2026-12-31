@@ -25,6 +25,7 @@ import { ipsMaxDeduction } from './norwegianTax';
 import { markGainReview } from './gainReview';
 import { bsuDepositedAfterPosting } from './bsu';
 import { depositsAfterTransfer } from './holdings/askRoom';
+import type { HoldingsState } from './holdings/model';
 import { computeEquityBreakdown } from './equity';
 import { snapshotCoOwners } from './ownership';
 import type { CategoryKey } from './categories';
@@ -271,10 +272,10 @@ export function catchupPosting(
 /**
  * The assets after the postings: savings accounts, buffer, portfolio (which also
  * marks the month for a gain review: a contribution grows the cost basis, so
- * `unrealizedGain` is left alone, and typed-in deposits follow it), BSU (and its tracked deposits) and the
+ * `unrealizedGain` is left alone, and typed-in deposits follow it unless `holdings` has another account beside the aksjesparekonto), BSU (and its tracked deposits) and the
  * mortgage balance (`houseDebt`).
  */
-export function postToAssets(assets: Assets, postings: ResolvedPosting[], month: string): Assets {
+export function postToAssets(assets: Assets, postings: ResolvedPosting[], month: string, holdings: HoldingsState): Assets {
   let a = assets;
   for (const p of postings) {
     if (p.noChange) continue;
@@ -283,7 +284,7 @@ export function postToAssets(assets: Assets, postings: ResolvedPosting[], month:
     } else if (p.targetKind === 'bufferAccount') {
       a = { ...a, bufferAccount: p.newBalance };
     } else if (p.targetKind === 'portfolio') {
-      a = { ...a, portfolio: p.newBalance, ...markGainReview(a, month, p.newBalance - a.portfolio), ...depositsAfterTransfer(a, p.newBalance) };
+      a = { ...a, portfolio: p.newBalance, ...markGainReview(a, month, p.newBalance - a.portfolio), ...depositsAfterTransfer(a, p.newBalance, holdings) };
     } else if (p.targetKind === 'bsu') {
       // A tracked deposit total follows the posting (and its corrections), so the lifetime room stays right.
       const deposited = bsuDepositedAfterPosting(a.bsuTotalDeposited, a.bsu, p.newBalance);

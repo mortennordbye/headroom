@@ -131,7 +131,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Selskapsmodell | `edit_company_model_rows` | write | groups, cost lines | `create`, `update` of `company_group`, `company_cost_line` | `company_group`, `company_cost_line` |
 | Beregn | `simulate` | read | what-if for mortgage, debt and company; saves nothing | `what_if`, `company` |  |
 | Innstillinger | `get_settings` | read | settings | one view |  |
-| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes, reminders | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`); `set_reminder` (`reminder`) |  |
+| Innstillinger | `edit_settings` | write | settings, assumptions, forecast scenarios, profile, AI notes, reminders | `update_settings` (`settings`); `update_assumptions` (`assumptions`); `update_forecast_scenarios` (`forecast_scenarios`); `set_profile` (`profile`); `set_ai_context` (`ai_context`); `show_tips_again`; `set_reminder` (`reminder`) |  |
 | Bank | `get_bank` | read | banks, accounts, sync log | one view |  |
 | Bank | `bank` | write | sync now, daily sync, account names | `sync`; `set_auto_sync` (`auto_sync`); `rename_account` (`bank_account`) | `bank_account_data` |
 | Bank | `disconnect_bank` | write, one action | forget a bank connection | none: its fields sit at the top |  |
@@ -174,6 +174,15 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | `company_cost_line` | `id` | a cost line of the company model. |
 | `bank_account_data` | `key`, `confirm` | Settings › bank, «Slett kontoens data»: every transaction of an account no longer in a bank connection (key = the rows' account; get_bank lists the connected ones, which are refused), and the account's name. Bank rows are remembered as deleted, so a sync does not bring them back. Needs confirm: true after the user agreed. |
 <!-- END tools -->
+
+Every edit the app offers has a tool, except these, which are left out on purpose:
+
+- What needs a secret or the user's consent in a browser: the bank key, the bank
+  application ID and redirect URL, a new bank link (BankID), and the password on or off.
+- Server setup and what deletes everything: housing market data on or off (off
+  wipes it), wiping all data and restoring a backup.
+- What belongs to one browser: push notifications on a device and their quiet hours.
+- Pure screen state: hidden menu items, hiding one tip, chart switches, demo mode, the guide.
 
 Notes on a few of them:
 

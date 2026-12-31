@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import { EMPTY_HOLDINGS } from './holdings/model';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -274,7 +275,7 @@ function oldRunner(st: Slices, rules: AutomationRule[], state: AutomationState, 
 // ── The new path, as FinanceContext now runs it ─────────────────────────────
 
 function newApply(st: Slices, postings: ResolvedPosting[], month: string) {
-  st.assets = postToAssets(st.assets, postings, month);
+  st.assets = postToAssets(st.assets, postings, month, EMPTY_HOLDINGS);
   if (postsMortgage(postings)) st.homeowner = { ...st.homeowner, currentMortgageBalanceAsOf: month };
   st.pension = postToPension(st.pension, postings);
   st.debts = postToDebts(st.debts, postings);

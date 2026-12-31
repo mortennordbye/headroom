@@ -13,9 +13,9 @@ import {
   CUSTOM_TAX_RATE_RANGE, CURRENCY_CODE_MAX, DEFAULT_NOK_TO_USD, updateForecastScenarios, FORECAST_RANGES, setAiContext, setProfile,
 } from '../mutations';
 import { osloWall } from '../holdings';
-import { setReminder } from '../restMutations';
+import { setReminder, showTipsAgain } from '../restMutations';
 import { REMINDER_IDS, type WhenType } from '../../src/lib/reminders';
-import { settled } from '../tools/write';
+import { run, settled } from '../tools/write';
 import { jsonResult } from '../util';
 import { action, view, type Area } from './types';
 
@@ -54,7 +54,7 @@ export const settingsArea: Area = {
         view({
           name: 'settings',
           line: 'region and the flat tax rate (region "generic"), the balance-automation switch, language, display currency (with the USD rate and the custom currency), the growth and savings assumptions, '
-            + 'the employer-cost page\'s cost and billing settings and salary override (employerCost; null = the salary page\'s), and the Forecast page\'s scenarios (forecastScenarios; a lever that is null follows the page\'s seed), and the import and card reminders (reminders; used: false = the source is not used, so it never reminds). '
+            + 'the employer-cost page\'s cost and billing settings and salary override (employerCost; null = the salary page\'s), and the Forecast page\'s scenarios (forecastScenarios; a lever that is null follows the page\'s seed), and the import and card reminders (reminders: the stored choice; inForce when another schedule runs until a payday is set; used: false = the source is not used, so it never reminds). '
             + 'Change them with edit_settings, and the employer cost with edit_company_model action update_employer_cost.',
           args: {},
           run: async () => jsonResult(settings((await getData()).blob)),
@@ -82,6 +82,7 @@ export const settingsArea: Area = {
               .describe('"no" = Norway (Norwegian tax rules, SSB data, holiday pay), "generic" = a flat tax rate (customTaxRatePct) and no Norway-only data. Default "no".'),
             customTaxRatePct: z.number().int().min(CUSTOM_TAX_RATE_RANGE[0]).max(CUSTOM_TAX_RATE_RANGE[1]).optional()
               .describe(`Flat income tax, whole % (${CUSTOM_TAX_RATE_RANGE[0]}-${CUSTOM_TAX_RATE_RANGE[1]}). Default 30. Only in region "generic" (it can be set in the same call as region).`),
+            restoreCustomTaxRateDefault: z.literal(true).optional().describe('The flat tax card\'s "restore defaults" button: customTaxRatePct goes back to the default and is no longer marked as set by the user. Not together with it.'),
             automationEnabled: z.boolean().optional().describe('The balance-automation master switch. Default true.'),
             lang: z.enum(LANGUAGES as unknown as [Language, ...Language[]]).optional().describe('App language: "nb" (Norwegian, default) or "en".'),
             displayCurrency: z.enum(DISPLAY_CURRENCIES as unknown as [DisplayCurrency, ...DisplayCurrency[]]).optional()
@@ -164,6 +165,12 @@ export const settingsArea: Area = {
           shape: { text: z.string().describe('The full notes text to store.') },
           build: (blob, input) => setAiContext(blob, input),
           example: { text: 'Wants to pay off the car loan before 2028.' },
+        }),
+        action({
+          name: 'show_tips_again',
+          line: 'the Settings page\'s «Vis tips igjen»: every tip the user hid shows again. No fields.',
+          shape: {},
+          call: () => run(showTipsAgain),
         }),
         action({
           name: 'set_reminder',

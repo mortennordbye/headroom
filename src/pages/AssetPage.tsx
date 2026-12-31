@@ -65,6 +65,8 @@ import { SectionLabel } from '../components/ui/SectionLabel';
 import { FitText } from '../components/ui/FitText';
 import HoldingsAllocationCard from '../components/holdings/HoldingsAllocationCard';
 import HoldingsCard from '../components/holdings/HoldingsCard';
+import { dateFnsLocale } from '../i18n/locale';
+import { format, parseISO } from 'date-fns';
 import { ImportBadge, ImportSourceBadge } from '../components/holdings/ImportSourceBadge';
 import { holdingsFor, type HoldingsImport } from '../lib/holdings/model';
 import { isPortfolioAccountType, portfolioAccount } from '../lib/holdings/askRoom';
@@ -343,6 +345,13 @@ const AssetPage: React.FC = () => {
   const account = useMemo(() => portfolioAccount(liveAssets, holdings), [liveAssets, holdings]);
   const accountSourceBadge = (source: 'import' | 'manual' | null, at: string | null | undefined) =>
     source === 'import' && at ? <ImportBadge at={at} /> : source === 'manual' ? <ProvenanceBadge kind="custom" /> : null;
+  const taxFreeRoomNote = [
+    account.roomUnknown && t.assetPage.taxFreeRoomWhy[account.roomUnknown],
+    account.taxFreeRoom !== null && account.depositsAsOf
+      && t.assetPage.taxFreeRoomAsOf.replace('{date}', format(parseISO(account.depositsAsOf), 'PP', { locale: dateFnsLocale(lang) })),
+    account.taxFreeRoom !== null && account.depositsSource === 'import' && account.changedSinceImport && t.assetPage.taxFreeRoomChanged,
+    t.assetPage.taxFreeRoomNote,
+  ].filter(Boolean).join(' ');
   const openPortfolioAccountEdit = () => {
     const p = t.assetPage;
     // An import that knows the ASK leaves only its deposits to type in.
@@ -359,8 +368,8 @@ const AssetPage: React.FC = () => {
           ],
         }]),
         {
-          key: 'deposits', label: p.portfolioDeposits, type: 'number', value: liveAssets.portfolioDeposits?.toString() ?? '',
-          hint: p.portfolioDepositsHint, showWhen: (v) => knownAsk || v.type === 'aksjesparekonto',
+          key: 'deposits', label: account.type === 'both' ? p.portfolioDepositsBoth : p.portfolioDeposits, type: 'number', value: liveAssets.portfolioDeposits?.toString() ?? '',
+          hint: account.type === 'both' ? p.portfolioDepositsBothHint : p.portfolioDepositsHint, showWhen: (v) => knownAsk || v.type === 'aksjesparekonto',
         },
       ],
       onSave: (vals) => {
@@ -520,7 +529,7 @@ const AssetPage: React.FC = () => {
               {hist.isLive && region === 'no' && (account.type === 'aksjesparekonto' || account.type === 'both') && (
                 <>
                   <AssetRow
-                    label={t.assetPage.portfolioDeposits}
+                    label={account.type === 'both' ? t.assetPage.portfolioDepositsBoth : t.assetPage.portfolioDeposits}
                     value={account.deposits ?? 0}
                     onEdit={account.importDecides ? undefined : openPortfolioAccountEdit}
                     formatCurrency={account.deposits === null ? () => t.assetPage.portfolioAccountUnset : formatCurrency}
@@ -533,7 +542,7 @@ const AssetPage: React.FC = () => {
                         {account.taxFreeRoom === null ? t.assetPage.taxFreeRoomUnknown : formatCurrency(account.taxFreeRoom)}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-3)]">{t.assetPage.taxFreeRoomNote}</p>
+                    <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-3)]">{taxFreeRoomNote}</p>
                   </div>
                 </>
               )}

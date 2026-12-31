@@ -12,7 +12,7 @@ import {
   addSecondHomeScenario, updateSecondHomeScenario, deleteSecondHomeScenario,
   updateBorrowingCheck,
   addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate,
-  setTransactionsCategory, deleteTransactions, removeAccountData, dismissSuggestion, confirmBalances, setReminder, recategorizeTransactions,
+  setTransactionsCategory, deleteTransactions, removeAccountData, dismissSuggestion, confirmBalances, setReminder, recategorizeTransactions, showTipsAgain,
 } from './restMutations';
 
 /** Apply `build` to a fresh fixture; assert every key outside `touched` is unchanged. */
@@ -282,15 +282,36 @@ describe('recategorizeTransactions', () => {
   it('relabels automatic rows by the rules, and leaves manual and unmarked rows', () => {
     const b = fullFixture();
     b.dailyTransactions.push(row('a', 'auto'), row('m', 'manual'), row('u'));
-    const changes = recategorizeTransactions(b);
+    const { changes, report } = recategorizeTransactions(b);
     expect(changes).toEqual([{ field: 'dailyTransactions[a].category', before: 'health', after: 'groceries' }]);
+    expect(report).toEqual({ recategorized: 1, shown: 1, rows: [{ id: 'a', from: 'health', to: 'groceries' }] });
     expect(b.dailyTransactions.slice(-3).map((t) => t.category)).toEqual(['groceries', 'health', 'health']);
     expect(b.dailyTransactions.slice(0, 3)).toEqual(fullFixture().dailyTransactions);
-    expect(recategorizeTransactions(b)).toEqual([]);
+    expect(recategorizeTransactions(b)).toEqual({ changes: [], report: { recategorized: 0, shown: 0, rows: [] } });
+  });
+
+  it('reports the number of rows and only the first ones', () => {
+    const b = fullFixture();
+    b.dailyTransactions.push(...Array.from({ length: 3000 }, (_, i) => row(`a${i}`, 'auto')));
+    const { report } = recategorizeTransactions(b);
+    expect(report).toMatchObject({ recategorized: 3000, shown: 20 });
+    expect(report.rows).toHaveLength(20);
+    expect(JSON.stringify(report).length).toBeLessThan(2000);
   });
 
   it('changes only the transactions', () => {
     only(['dailyTransactions'], (b) => { b.dailyTransactions.push(row('a', 'auto')); recategorizeTransactions(b); });
+  });
+});
+
+describe('showTipsAgain', () => {
+  it('shows every hidden tip again, and changes nothing when none is hidden', () => {
+    const b = only(['assumptionsNudgeDismissed', 'incomeReminderDismissedMonth', 'conservativeNudgeDismissedMonth'], (x) => {
+      x.assumptionsNudgeDismissed = true;
+      expect(showTipsAgain(x).map((c) => c.field)).toEqual(['assumptionsNudgeDismissed', 'incomeReminderDismissedMonth', 'conservativeNudgeDismissedMonth']);
+    });
+    expect(b).toMatchObject({ assumptionsNudgeDismissed: false, incomeReminderDismissedMonth: '', conservativeNudgeDismissedMonth: '' });
+    expect(showTipsAgain(b)).toEqual([]);
   });
 });
 
@@ -302,6 +323,12 @@ describe('dismissSuggestion', () => {
     const read = () => spendingAnalysis(b, '2026-06', '2026-06-20');
     expect(read().recurringUntracked.map((r) => r.key)).toContain('demo gym');
     expect(read().expenseLinkSuggestions.map((r) => r.expenseId)).toEqual(['f3']);
+    // The same rows as the Budget page: a one-off or an own-account rule does not take a payment out of the list, an outlay does.
+    const before = b.dailyTransactions;
+    const seg = (segment: 'oneOff' | 'outlay') => { b.dailyTransactions = before.map((t) => (t.id === 'r2' ? { ...t, segment } : t)); return read().recurringUntracked.map((r) => r.key); };
+    expect(seg('oneOff')).toContain('demo gym');
+    expect(seg('outlay')).not.toContain('demo gym');
+    b.dailyTransactions = before;
     dismissSuggestion(b, { kind: 'recurring', id: 'demo gym' }, ['demo gym']);
     dismissSuggestion(b, { kind: 'link', id: 'f3' }, ['f3']);
     expect(b.dismissedRecurringSuggestions).toContain('demo gym');
@@ -369,6 +396,16 @@ describe('setReminder', () => {
     setReminder(b, { id: 'skatteetaten', skip: true }, NOW);
     expect(b.reminders?.skipped).toEqual({ skatteetaten: '2026-12-10' });
     expect(read(b, 'skatteetaten')?.showsNow).toBe(false);
+  });
+
+  it('the read gives the stored choice, and the one in force beside it when they differ', () => {
+    const b = fullFixture();
+    b.payday = 12;
+    setReminder(b, { id: 'holdings', when: 'afterPayday', n: 3 }, NOW);
+    expect(read(b, 'holdings')).toMatchObject({ when: 'afterPayday', n: 3 });
+    expect(read(b, 'holdings')).not.toHaveProperty('inForce');
+    b.payday = 0;
+    expect(read(b, 'holdings')).toMatchObject({ when: 'afterPayday', n: 3, inForce: { when: 'monthDay', n: 1 } });
   });
 
   it('snoozing leaves the setting on its default', () => {

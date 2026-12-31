@@ -22,7 +22,7 @@ import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId
 import { EMPTY_COMPANIES, withCompaniesSummary, type CompaniesState, type CompaniesSummary } from '../lib/companies';
 import { dividendNetByMonth } from '../lib/companyDividends';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
-import { portfolioAccountFields, type PortfolioAccountType } from '../lib/holdings/askRoom';
+import { depositsAfterImport, portfolioAccountFields, type PortfolioAccountType } from '../lib/holdings/askRoom';
 import { holidayPayYear, type FeriepengerConfig, type HolidayPayYear } from '../lib/feriepenger';
 import { calcBsuTaxCredit } from '../lib/bsu';
 import type { SecondHomeScenario, BoligAssumptions } from '../lib/secondHome';
@@ -473,6 +473,9 @@ export interface Assets {
    *  in by the user; automatic transfers into the portfolio add to it. Absent =
    *  not entered, never 0. */
   portfolioDeposits?: number;
+  /** YYYY-MM-DD the deposits were typed in, to tell which is newer: they or an
+   *  import. Only together with `portfolioDeposits`. */
+  portfolioDepositsAsOf?: string;
   taxRate: number;
   bsu: number;
   bsuAnnualContribution: number;       // planned BSU deposit this year (drives the 10% tax credit)
@@ -3015,7 +3018,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setPortfolioAccount = useCallback((type: PortfolioAccountType | undefined, deposits: number | undefined) => {
-    setAssets(({ portfolioAccountType: _type, portfolioDeposits: _deposits, ...rest }) => ({ ...rest, ...portfolioAccountFields(type, deposits) }));
+    const today = format(new Date(), 'yyyy-MM-dd');
+    setAssets(({ portfolioAccountType: _type, portfolioDeposits: _deposits, portfolioDepositsAsOf: _asOf, ...rest }) => ({ ...rest, ...portfolioAccountFields(type, deposits, today) }));
   }, []);
 
   const setBsuUsed = useCallback((used: boolean) => {
@@ -3078,6 +3082,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const next = nextHoldingsAfterImport(holdingsRef.current, imp, today);
     holdingsRef.current = next;
     setHoldings(next);
+    setAssets(prev => depositsAfterImport(prev, next, today));
     if (plan.portfolio !== undefined) {
       setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
     }
@@ -3335,12 +3340,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // the homeowner slice, as updateAsset does.
   const applyPostingBalances = useCallback((postings: ResolvedPosting[]) => {
     const month = currentMonthKey();
-    setAssets(prev => postToAssets(prev, postings, month));
+    setAssets(prev => postToAssets(prev, postings, month, holdings));
     if (postsMortgage(postings)) setHomeowner(prev => ({ ...prev, currentMortgageBalanceAsOf: month }));
     setPension(prev => postToPension(prev, postings));
     const nextDebts = postToDebts(debts, postings);
     if (nextDebts !== debts) setDebts(nextDebts);
-  }, [debts]);
+  }, [debts, holdings]);
 
   // Stamp lastPostedMonth on the posted rules (see the stamp* helpers).
   const stampPosted = useCallback((ids: Set<string>, month: string, posted: ResolvedPosting[] = []) => {

@@ -44,11 +44,10 @@ import { savingsRateStatus } from '../src/lib/savingsRate';
 import { cashflowSavingsForMonth } from '../src/lib/savingsMatch';
 import { spendByCategory, categoryMoM, budgetProgress, comparableThroughDay } from '../src/lib/categoryStats';
 import { topSpendInsight } from '../src/lib/insights';
-import { detectRecurring } from '../src/lib/recurring';
-import { suggestEnvelopeLinks } from '../src/lib/envelopes';
+import { budgetSuggestions } from '../src/lib/budgetSuggestions';
 import { balanceAges, growthSuggestion, trackedBalances, type BalanceAge } from '../src/lib/balanceStaleness';
 import { reminderInputs } from '../src/lib/reminderPush';
-import { reminderStatuses, type Wall } from '../src/lib/reminders';
+import { DEFAULT_SETTINGS, reminderStatuses, type Wall } from '../src/lib/reminders';
 import { prepayVsInvestFor, type PrepayVsInvestSettings } from '../src/lib/prepayVsInvest';
 import { computeHistoryInsights } from '../src/lib/historyInsights';
 import { goalPace } from '../src/lib/goalPace';
@@ -698,6 +697,9 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey(),
   const prior6 = lastNMonthKeys(monthAnchor(addMonthsKey(monthKey, -1)), 6);
   // A month in progress is compared with the same days of the months before it.
   const throughDay = comparableThroughDay(monthKey, today);
+  const suggestions = budgetSuggestions(blob.dailyTransactions ?? [], blob.fixedExpenses ?? [], monthKey, {
+    recurring: blob.dismissedRecurringSuggestions ?? [], links: blob.dismissedLinkSuggestions ?? [],
+  });
   return {
     monthKey,
     byCategory: spendByCategory(txs, monthKey),
@@ -705,10 +707,8 @@ export function spendingAnalysis(blob: ExportPayload, monthKey = osloMonthKey(),
     budgetProgress: budgetProgress(txs, monthKey, blob.categoryBudgets ?? {}),
     headline: topSpendInsight(txs, monthKey, prior6, throughDay),
     // The Budget page's two suggestion boxes, without the ones the user dismissed.
-    recurringUntracked: detectRecurring(txs, blob.fixedExpenses ?? [], monthKey)
-      .filter((s) => !(blob.dismissedRecurringSuggestions ?? []).includes(s.key)),
-    expenseLinkSuggestions: suggestEnvelopeLinks(blob.fixedExpenses ?? [], (blob.dailyTransactions ?? []).filter((tx) => !isOutlay(tx)), monthKey)
-      .filter((s) => !(blob.dismissedLinkSuggestions ?? []).includes(s.expenseId)),
+    recurringUntracked: suggestions.recurring,
+    expenseLinkSuggestions: suggestions.links,
     // Outlays paid for the employer, from any month, not refunded yet. Not part
     // of the spending above; mark them with edit_transactions action mark_refunded.
     openOutlays: openOutlaysSummary(blob),
@@ -1697,16 +1697,21 @@ export function settings(blob: ExportPayload, now: Wall = osloWall()) {
   };
 }
 
-/** Each reminder as Settings › Reminders holds it, and whether the bell shows it now. */
+/** Each reminder as Settings › Reminders shows it (the stored choice), and whether the bell shows it now. */
 function reminders(blob: ExportPayload, now: Wall) {
   const { state, sources } = reminderInputs(blob, now);
-  return reminderStatuses(state, sources, now).map((s) => ({
-    id: s.id,
-    ...s.setting,
-    used: s.used,
-    showsNow: s.due,
-    snoozedUntil: state.snoozedUntil[s.id] ?? null,
-  }));
+  return reminderStatuses(state, sources, now).map((s) => {
+    const stored = state.items[s.id] ?? DEFAULT_SETTINGS[s.id];
+    return {
+      id: s.id,
+      ...stored,
+      // "After payday" without a payday runs on another schedule until one is set.
+      ...(s.setting.when !== stored.when ? { inForce: { when: s.setting.when, n: s.setting.n } } : {}),
+      used: s.used,
+      showsNow: s.due,
+      snoozedUntil: state.snoozedUntil[s.id] ?? null,
+    };
+  });
 }
 
 /** Every balance the user types in, with its age, as the dashboard's balance check reads it (useBalanceAges). */

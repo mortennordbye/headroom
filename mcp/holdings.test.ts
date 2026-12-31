@@ -117,6 +117,17 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
     '4\t2022-06-01\t11112222\tINNSKUDD\t\t\t99 999,00\tNOK\t2022-06-02',
   ]) };
 
+  it('deposits typed in earlier the same day are dropped when the import knows them, and the diff says so', () => {
+    const typed = (day: string) => { const b = askBlob(); Object.assign(b.assets, { portfolioDeposits: 400000, portfolioDepositsAsOf: day }); return b; };
+    const b = typed(DATE);
+    const changes = importInto(b, { files: [FUNDS, TX] });
+    expect(changes).toContainEqual({ field: 'assets.portfolioDeposits', before: 400000, after: null });
+    expect('portfolioDeposits' in b.assets).toBe(false);
+    const older = typed('2026-08-14');
+    importInto(older, { files: [FUNDS, TX] });
+    expect(older.assets.portfolioDeposits).toBe(400000);
+  });
+
   it('without transactions the gain stays as it is, and the preview says how to fix it', () => {
     const b = askBlob();
     const { prev, imp, plan } = prepareHoldingsImport(b, { files: [FUNDS] }, DATE);

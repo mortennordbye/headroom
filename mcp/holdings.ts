@@ -17,6 +17,7 @@ import {
   returnSinceStart, sanitizeHoldings, sumHoldings, withKnownAccounts,
   type HoldingTarget, type HoldingsAccount, type HoldingsImport, type HoldingsPlan, type HoldingsState,
 } from '../src/lib/holdings/model';
+import { depositsAfterImport } from '../src/lib/holdings/askRoom';
 import { accountTotals, avgMonthlySaving, depositsUnknown, dividendsInYear, knownReturn, unknownMoves, type FlowsByAccount } from '../src/lib/holdings/flows';
 import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles } from '../src/lib/holdings/nordnetCsv';
 import { isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv } from '../src/lib/holdings/nordnetTransactions';
@@ -213,6 +214,11 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
   if (!same(prev.history, next.history)) changes.push(diff('holdings.history', prev.history.at(-1) ?? null, next.history.at(-1) ?? null));
   if (!same(prev.flows, next.flows)) changes.push(diff('holdings.flows', flowsView(prev.flows, prev.accounts), flowsView(next.flows, next.accounts)));
 
+  const afterImport = depositsAfterImport(blob.assets, next, date);
+  if (afterImport !== blob.assets) {
+    changes.push(diff('assets.portfolioDeposits', blob.assets.portfolioDeposits ?? null, null));
+    blob.assets = afterImport;
+  }
   if (plan.portfolio !== undefined) {
     const a = blob.assets;
     const gain = plan.unrealizedGain ?? a.unrealizedGain;

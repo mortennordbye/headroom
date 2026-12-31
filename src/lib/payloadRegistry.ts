@@ -31,6 +31,7 @@ import { sanitizeCompanyModel, DEFAULT_COMPANY_MODEL } from './companyCost';
 import { coerceNumber } from './sanitizePayload';
 import { EMPTY_HOLDINGS, sanitizeHoldings } from './holdings/model';
 import { isPortfolioAccountType, portfolioAccountFields } from './holdings/askRoom';
+import { isIsoDay } from './holdings/dates';
 import { EMPTY_COMPANIES, sanitizeCompanies } from './companies';
 import { EMPTY_REMINDERS, sanitizeReminders } from './reminders';
 import { sanitizeTouched } from './provenance';
@@ -136,12 +137,12 @@ function readProfile({ civilStatus, spouseNetWealth, interestSharePct, ...rest }
  *  string, null) reads as not used and is dropped, so absent stays absent. */
 const readBsuUsed = (v: unknown): { bsuUsed?: true } => (v === true ? { bsuUsed: true } : {});
 
-/** Optional `assets.portfolioAccountType` and `assets.portfolioDeposits`: a known
- *  type and a finite, non-negative amount are kept, anything else reads as not
+/** Optional `assets.portfolioAccountType`, `assets.portfolioDeposits` and the day
+ *  they were typed in: a known type, a finite, non-negative amount and a real day are kept, anything else reads as not
  *  entered and is dropped, so absent stays absent. */
-function readPortfolioAccount(type: unknown, deposits: unknown) {
+function readPortfolioAccount(type: unknown, deposits: unknown, asOf: unknown) {
   const kr = coerceNumber(deposits);
-  return portfolioAccountFields(isPortfolioAccountType(type) ? type : undefined, kr !== undefined && kr >= 0 ? kr : undefined);
+  return portfolioAccountFields(isPortfolioAccountType(type) ? type : undefined, kr !== undefined && kr >= 0 ? kr : undefined, isIsoDay(asOf) ? asOf : undefined);
 }
 
 // The object defaults live in FinanceContext (also imported by pages and used as
@@ -209,7 +210,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
       group: 'reset', demo: 'personal', default: d.assets,
       read: (data) => {
         if (!data.assets) return ABSENT;
-        const { bsuTotalDeposited, bsuUsed, portfolioAccountType, portfolioDeposits, ...a } = data.assets;
+        const { bsuTotalDeposited, bsuUsed, portfolioAccountType, portfolioDeposits, portfolioDepositsAsOf, ...a } = data.assets;
         return {
           ...d.assets, ...a, savings: 0, savingsAccounts: migrateSavingsAccounts(a),
           // Absent stays absent, so loading an older blob doesn't dirty it.
@@ -217,7 +218,7 @@ export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
           ...(a.bufferEarmarks !== undefined ? { bufferEarmarks: sanitizeBufferEarmarks(a.bufferEarmarks) } : {}),
           ...readBsuTotalDeposited(bsuTotalDeposited),
           ...readBsuUsed(bsuUsed),
-          ...readPortfolioAccount(portfolioAccountType, portfolioDeposits),
+          ...readPortfolioAccount(portfolioAccountType, portfolioDeposits, portfolioDepositsAsOf),
         };
       },
     },

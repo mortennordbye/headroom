@@ -9,7 +9,7 @@ import { PORTFOLIO_ACCOUNT_TYPES } from '../../src/lib/holdings/askRoom';
 import { getData } from '../client';
 import { assetsAndDebts, balanceAgesOf } from '../derive';
 import { assetProjection } from '../deriveExtra';
-import { holdingsView } from '../holdings';
+import { holdingsView, osloDay } from '../holdings';
 import { assertPostingsSettled, MORTGAGE_POSTING_FIELDS } from '../monthlyWork';
 import { updateAsset, setPortfolioAccount, setHistoryMonth, deleteHistoryMonth, clearHistory } from '../mutations';
 import { confirmBalances } from '../restMutations';
@@ -46,8 +46,8 @@ export const assetsArea: Area = {
             + 'BSU room against the annual and lifetime caps (lifetimeBasis: entered deposits or the balance; null once the BSU is used), the wealth-tax estimate (wealthTax.tax is the user\'s part; `couple` when married: the joint figures, assumed true while the spouse\'s net wealth is not entered and taken as equal) and the last 12 snapshots\' net worth. '
             + 'history lists every recorded month, newest first: recordedNetWorth and snapshot (source auto or manual, net worth, and the balances, savings-account and debt ids edit_assets action set_history_month edits; null for a month with only a net-worth figure). '
             + 'assets.bsuUsed is true once the BSU is marked used. `holdings` (null without a broker import) has the imported positions with value, cost, gain, return %, fund fee %, the allocation by kind, the yearly fund fee and the change since the previous import, all as of `importedAt`, not live prices. '
-            + 'portfolioAccount is what the fund and share portfolio is in: type ("aksjesparekonto", "ordinary", "both"), deposits left, and taxFreeRoom, what can be taken out of the aksjesparekonto with no tax (deposits first, at most its value; unused shieldingDeduction comes on top). '
-            + 'typeSource and depositsSource say "import" (as of depositsAsOf) or "manual"; null is unknown, not 0: ask the user, then edit_assets action set_portfolio_account. '
+            + 'portfolioAccount: the portfolio\'s account type, the deposits left (depositsSource "import" or "manual", as of depositsAsOf) and taxFreeRoom, what an aksjesparekonto gives out with no tax (per account: deposits first, at most its value; unused shieldingDeduction comes on top). '
+            + 'A withdrawal after depositsAsOf is not counted, so say the day. null is unknown, not 0; roomUnknown says why: "deposits" (ask the user, then edit_assets action set_portfolio_account), or, until a new import, "severalAsks" (the split is not known) or "askValue" (mixed accounts, changed since the import). '
             + 'balanceCheck is the age of each balance the user types in; stale: true means the app asks if it is still right (edit_assets action confirm_balances takes its path). '
             + 'Each debt has rateStatus ("known", "unknown" or "interestFree"); minPaymentUnknown: true means no entered payment and no linked fixed expense paying it, so its minPayment is a placeholder (edit_debts action update with a minPayment clears it).',
           args: {},
@@ -100,6 +100,7 @@ export const assetsArea: Area = {
             crypto: kr.optional(),
             cryptoUnrealizedGain: z.number().optional(),
             cryptoTaxRate: z.number().min(0).max(100).optional(),
+            restoreTaxRateDefaults: z.literal(true).optional().describe('The market card\'s "restore defaults" button: taxRate and cryptoTaxRate go back to the defaults and are no longer marked as set by the user. Not together with them.'),
             bufferAccount: kr.optional().describe('Buffer/emergency account balance in kr.'),
           },
           build: (blob, input) => {
@@ -112,13 +113,13 @@ export const assetsArea: Area = {
         action({
           name: 'set_portfolio_account',
           object: 'portfolio_account',
-          line: 'what kind of account the portfolio is in and the deposits left on it, as typed in by the user; get_assets view summary portfolioAccount reads them. A holdings import wins over them where it knows better. '
+          line: 'what kind of account the portfolio is in and the deposits left on it, as typed in by the user; get_assets view summary portfolioAccount reads them. The newer of the deposits and an import is used, and the import while the portfolio is still what it wrote. '
             + 'The result\'s portfolioAccount says which source is used (typeSource, depositsSource) and the tax-free room. Balances do not change. null clears a field (not known).',
           shape: {
             type: z.enum(PORTFOLIO_ACCOUNT_TYPES).nullable().optional().describe('"aksjesparekonto" (ASK) or "ordinary" (any other share or fund account). "ordinary" and null also clear deposits.'),
-            deposits: kr.nullable().optional().describe('Deposits less withdrawals on the aksjesparekonto so far, kr. Automatic transfers into the portfolio add to it. Give it only when the user knows it.'),
+            deposits: kr.nullable().optional().describe('Deposits less withdrawals on the aksjesparekonto so far, kr. The aksjesparekonto only, when there is another account too; with several and no import the room can be too high. Dated today. Automatic transfers into the portfolio add to it (not with another account beside it); while a catch-up waits, give the figure without the waiting months, or answer it first: answering "all" adds them. Give it only when the user knows it.'),
           },
-          call: (input) => runReport((blob) => setPortfolioAccount(blob, input)),
+          call: (input) => runReport((blob) => setPortfolioAccount(blob, input, osloDay())),
           example: { type: 'aksjesparekonto', deposits: 320000 },
         }),
         action({

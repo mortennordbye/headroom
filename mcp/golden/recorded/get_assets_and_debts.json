@@ -303,12 +303,14 @@
       }
     ],
     "portfolioAccount": {
-      "type": null,
-      "typeSource": null,
       "deposits": null,
       "depositsSource": null,
       "depositsAsOf": null,
       "taxFreeRoom": null,
+      "roomUnknown": null,
+      "changedSinceImport": false,
+      "type": null,
+      "typeSource": null,
       "importDecides": false
     },
     "holdings": null

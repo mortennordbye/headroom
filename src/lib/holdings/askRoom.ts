@@ -8,12 +8,17 @@
 // comes on top and has its own figure (assets.shieldingDeduction).
 // https://www.skatteetaten.no/person/skatt/hjelp-til-riktig-skatt/aksjer-og-verdipapirer/om/aksjesparekonto-ask/
 //
+// The rule is per account (skatteloven § 10-21): deposits left on one
+// aksjesparekonto do not cover a withdrawal from another. The room is therefore
+// worked out for each account and added up, and it is unknown when the split is.
+//
 // The facts come from the holdings import when it has them, else from what the
 // user typed in (assets.portfolioAccountType, assets.portfolioDeposits).
 
 import type { Assets } from '../../context/FinanceContext';
 import { bsuDepositedAfterPosting } from '../bsu';
-import { importedNetDeposits, isAksjesparekonto, isEmptyAccount, sumHoldings, type HoldingsState } from './model';
+import { isIsoDay } from './dates';
+import { importedNetDeposits, isAksjesparekonto, isEmptyAccount, sumHoldings, type HoldingsAccount, type HoldingsState } from './model';
 
 /** What the user can enter. An ASK is named so that isAksjesparekonto reads it as it reads an import's type. */
 export const PORTFOLIO_ACCOUNT_TYPES = ['aksjesparekonto', 'ordinary'] as const;
@@ -21,18 +26,30 @@ export type PortfolioAccountType = typeof PORTFOLIO_ACCOUNT_TYPES[number];
 
 export type AccountFactSource = 'import' | 'manual';
 
+/**
+ * Why there is no room to show for an aksjesparekonto: the deposits are not
+ * known; there are several and the deposits on each are not known; or it stands
+ * beside another account and the portfolio changed after the import, so its own
+ * value is not known.
+ */
+export type RoomUnknown = 'deposits' | 'severalAsks' | 'askValue';
+
 export interface PortfolioAccount {
-  /** 'both': the import has an aksjesparekonto and another account. Null = not known. */
+  /** 'both': an aksjesparekonto and another account. Null = not known. */
   type: PortfolioAccountType | 'both' | null;
   typeSource: AccountFactSource | null;
-  /** Deposits left on the aksjesparekonto, kr. Null = not known, or no aksjesparekonto. */
+  /** Deposits left on the aksjesparekontoer, kr. Null = not known, or no aksjesparekonto. */
   deposits: number | null;
   depositsSource: AccountFactSource | null;
-  /** YYYY-MM-DD the imported deposits are from; null when typed in or not known. */
+  /** YYYY-MM-DD the deposits are from: the import, or the day they were typed in. */
   depositsAsOf: string | null;
-  /** What can be taken out with no tax: the deposits left, at most the account's value. Null = not known. */
+  /** What can be taken out with no tax: per account the deposits left, at most its value. Null = not known. */
   taxFreeRoom: number | null;
-  /** The import gives everything, so what the user typed in is not used. */
+  /** Set when there is an aksjesparekonto but no room to show. */
+  roomUnknown: RoomUnknown | null;
+  /** The portfolio is no longer the figure the import wrote. */
+  changedSinceImport: boolean;
+  /** The import gives everything, so there is nothing to type in. */
   importDecides: boolean;
 }
 
@@ -41,75 +58,106 @@ export const isPortfolioAccountType = (v: unknown): v is PortfolioAccountType =>
 
 const known = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : null);
 
+type AccountFields = 'portfolio' | 'portfolioAccountType' | 'portfolioDeposits' | 'portfolioDepositsAsOf';
+
+const portfolioAccounts = (holdings: HoldingsState): HoldingsAccount[] =>
+  holdings.accounts.filter(a => a.target === 'portfolio' && !isEmptyAccount(a));
+
+const valueOf = (list: HoldingsAccount[]): number => list.reduce((s, a) => s + sumHoldings(a.holdings).value, 0);
+
 /**
- * The portfolio's account type, deposits left and tax-free room. An import wins
- * over what was typed in, for each fact it knows. Deposits from transactions
- * older than the last holdings import miss what happened since, so a typed-in
- * figure is used before them.
+ * The portfolio's account type, deposits left and tax-free room. For the type an
+ * import wins. For the deposits the import wins while the portfolio is still the
+ * figure it wrote; else the newer of the two is used, so transactions older than
+ * the last import, or an import the user has since moved on from, give way to a
+ * figure typed in later and never to an older one.
  */
-export function portfolioAccount(
-  assets: Pick<Assets, 'portfolio' | 'portfolioAccountType' | 'portfolioDeposits'>,
-  holdings: HoldingsState,
-): PortfolioAccount {
+export function portfolioAccount(assets: Pick<Assets, AccountFields>, holdings: HoldingsState): PortfolioAccount {
   const typed = isPortfolioAccountType(assets.portfolioAccountType) ? assets.portfolioAccountType : null;
   const typedDeposits = known(assets.portfolioDeposits);
-  const held = holdings.accounts.filter(a => a.target === 'portfolio' && !isEmptyAccount(a));
-  const asks = held.filter(isAksjesparekonto);
+  const typedAsOf = assets.portfolioDepositsAsOf ?? null;
+  const today = known(assets.portfolio);
+  const held = portfolioAccounts(holdings);
+  const knownAsks = held.filter(isAksjesparekonto);
   // A CSV has no account type, so an account can be there with an unknown one.
   const untyped = held.filter(a => a.type === '');
-  const sum = (list: typeof held) => list.reduce((s, a) => s + sumHoldings(a.holdings).value, 0);
+  const changedSinceImport = held.length > 0 && (today === null || Math.round(today) !== Math.round(holdings.applied?.portfolio ?? valueOf(held)));
+  const none = { deposits: null, depositsSource: null, depositsAsOf: null, taxFreeRoom: null, roomUnknown: null, changedSinceImport };
 
-  if (asks.length === 0 && (held.length === 0 || untyped.length > 0)) {
-    const deposits = typed === 'aksjesparekonto' ? typedDeposits : null;
-    return {
-      type: typed, typeSource: typed && 'manual',
-      deposits, depositsSource: deposits === null ? null : 'manual', depositsAsOf: null,
-      taxFreeRoom: roomFor(deposits, held.length === 0 ? assets.portfolio : sum(untyped)),
-      importDecides: false,
-    };
+  if (knownAsks.length === 0 && held.length > 0 && untyped.length === 0) {
+    return { ...none, type: 'ordinary', typeSource: 'import', importDecides: true };
   }
-  if (asks.length === 0) {
-    return { type: 'ordinary', typeSource: 'import', deposits: null, depositsSource: null, depositsAsOf: null, taxFreeRoom: null, importDecides: true };
+  if (knownAsks.length === 0 && typed !== 'aksjesparekonto') {
+    return { ...none, type: typed, typeSource: typed && 'manual', importDecides: false };
   }
 
-  const type = asks.length + untyped.length < held.length ? 'both' : 'aksjesparekonto';
+  // An account of unknown type may be an aksjesparekonto too.
+  const asks = [...knownAsks, ...untyped];
+  const mixed = asks.length < held.length;
   const parts = asks.map(a => importedNetDeposits(a, holdings));
-  // An account of unknown type may be an aksjesparekonto too, so the sum would miss it.
-  const imported = untyped.length === 0 && parts.every(p => p !== null)
-    ? { amount: parts.reduce((s, p) => s + p.amount, 0), at: parts.map(p => p.at).sort()[0], current: parts.every(p => p.current) }
+  const imported = asks.length > 0 && untyped.length === 0 && parts.every(p => p !== null)
+    ? { amount: parts.reduce((s, p) => s + p.amount, 0), days: parts.map(p => p.at).sort(), current: parts.every(p => p.current) }
     : null;
-  const useImport = imported !== null && (imported.current || typedDeposits === null);
+  const upToDate = imported !== null && imported.current && !changedSinceImport;
+  const typedIsNewer = typedDeposits !== null && typedAsOf !== null && imported !== null && typedAsOf >= imported.days[imported.days.length - 1];
+  const useImport = imported !== null && (upToDate || !typedIsNewer);
   const deposits = useImport ? Math.round(imported.amount) : typedDeposits;
+
+  const room = (): number | RoomUnknown => {
+    if (asks.length > 1 && !useImport) return 'severalAsks';
+    if (deposits === null || today === null) return 'deposits';
+    if (mixed && changedSinceImport) return 'askValue';
+    // One aksjesparekonto and nothing beside it is the whole portfolio, today's value included.
+    if (asks.length <= 1 && !mixed) return Math.min(deposits, today);
+    const perAccount = asks.map((a, i) => Math.min(useImport ? parts[i]?.amount ?? 0 : deposits, Math.max(0, sumHoldings(a.holdings).value)));
+    return Math.min(perAccount.reduce((sum, v) => sum + v, 0), today);
+  };
+  const r = room();
   return {
-    type, typeSource: 'import',
+    type: mixed ? 'both' : 'aksjesparekonto',
+    typeSource: knownAsks.length > 0 ? 'import' : 'manual',
     deposits,
     depositsSource: deposits === null ? null : useImport ? 'import' : 'manual',
-    depositsAsOf: useImport ? imported.at : null,
-    taxFreeRoom: roomFor(deposits, sum([...asks, ...untyped])),
-    importDecides: useImport && imported.current,
+    depositsAsOf: deposits === null ? null : useImport ? imported.days[0] : typedAsOf,
+    taxFreeRoom: typeof r === 'number' ? Math.round(r) : null,
+    roomUnknown: typeof r === 'number' ? null : r,
+    changedSinceImport,
+    importDecides: upToDate,
   };
 }
 
-/** The deposits left, but no more than the account holds. */
-function roomFor(deposits: number | null, value: number): number | null {
-  const v = known(value);
-  return deposits === null || v === null ? null : Math.round(Math.min(deposits, v));
-}
-
-/** The two typed-in fields as they are stored: an ordinary account has no deposits to track, and not entered is absent. */
+/** The typed-in fields as they are stored: an ordinary account has no deposits to track, and not entered is absent. */
 export function portfolioAccountFields(
-  type: PortfolioAccountType | undefined, deposits: number | undefined,
-): Pick<Assets, 'portfolioAccountType' | 'portfolioDeposits'> {
+  type: PortfolioAccountType | undefined, deposits: number | undefined, asOf: string | undefined,
+): Pick<Assets, 'portfolioAccountType' | 'portfolioDeposits' | 'portfolioDepositsAsOf'> {
   const kr = type === 'ordinary' ? null : known(deposits);
-  return { ...(type ? { portfolioAccountType: type } : {}), ...(kr === null ? {} : { portfolioDeposits: kr }) };
+  return {
+    ...(type ? { portfolioAccountType: type } : {}),
+    ...(kr === null ? {} : { portfolioDeposits: kr, ...(isIsoDay(asOf) ? { portfolioDepositsAsOf: asOf } : {}) }),
+  };
 }
 
 /**
  * The typed-in deposits after an automatic transfer into the portfolio: the
  * transfer is a deposit, so they follow it, as the BSU total does. No patch when
- * no deposits are entered.
+ * no deposits are entered, or when another account stands beside the
+ * aksjesparekonto: the transfer may have gone there.
  */
-export function depositsAfterTransfer(a: Assets, newPortfolio: number): Pick<Assets, 'portfolioDeposits'> {
+export function depositsAfterTransfer(a: Assets, newPortfolio: number, holdings: HoldingsState): Pick<Assets, 'portfolioDeposits'> {
+  if (portfolioAccount(a, holdings).type === 'both') return {};
   const deposits = bsuDepositedAfterPosting(a.portfolioDeposits, a.portfolio, newPortfolio);
   return deposits === undefined ? {} : { portfolioDeposits: deposits };
+}
+
+/**
+ * The assets after a holdings import on `day`: deposits typed in earlier that
+ * same day are dropped when the import knows them. The stored days alone could
+ * not tell later which of the two came last.
+ */
+export function depositsAfterImport(a: Assets, next: HoldingsState, day: string): Assets {
+  if (a.portfolioDeposits === undefined || a.portfolioDepositsAsOf !== day) return a;
+  const asks = portfolioAccounts(next).filter(isAksjesparekonto);
+  if (asks.length === 0 || !asks.every(x => importedNetDeposits(x, next)?.at === day)) return a;
+  const { portfolioDeposits: _deposits, portfolioDepositsAsOf: _asOf, ...rest } = a;
+  return rest;
 }

@@ -35,10 +35,11 @@ import EditTransactionModal from '../components/EditTransactionModal';
 import { parsePositiveNumber } from '../lib/validators';
 import { TransactionLog } from './budget/TransactionLog';
 import { isCategoryKey } from '../lib/categories';
-import { shareEnvelopeRollover, suggestEnvelopeLinks, type Envelope, type EnvelopeStatus } from '../lib/envelopes';
+import { shareEnvelopeRollover, type Envelope, type EnvelopeStatus } from '../lib/envelopes';
 import { suggestTransferRules } from '../lib/transferSuggestions';
 import { RULES_ANCHOR } from '../components/CategoryRules';
-import { detectRecurring, type RecurringSuggestion } from '../lib/recurring';
+import { budgetSuggestions } from '../lib/budgetSuggestions';
+import type { RecurringSuggestion } from '../lib/recurring';
 import { savingsRateStatus, targetRateOfIncome, planSavingsRateSeries, isPercentSavings, isRestSavings } from '../lib/savingsRate';
 import { estimatedMonthIncome } from '../lib/netIncome';
 import { lastNMonthKeys, isBeforePayday, currentMonthKey } from '../lib/date';
@@ -427,22 +428,18 @@ const BudgetPage: React.FC = () => {
   // Collision detector: unlinked fixed expenses that look like they double-count
   // with tracked spending (e.g. a "Mat" line while groceries also flow in as
   // transactions). Dismissals persist; linking resolves it for good.
-  const dismissedLinks = useMemo(() => new Set(dismissedLinkSuggestions), [dismissedLinkSuggestions]);
-  const linkSuggestions = useMemo(
-    () => suggestEnvelopeLinks(fixedExpenses, dailyTransactions, monthKey).filter(s => !dismissedLinks.has(s.expenseId)),
-    [fixedExpenses, dailyTransactions, monthKey, dismissedLinks],
+  const suggestions = useMemo(
+    () => budgetSuggestions(allTransactions, fixedExpenses, monthKey, { recurring: dismissedRecurringSuggestions, links: dismissedLinkSuggestions }),
+    [allTransactions, fixedExpenses, monthKey, dismissedRecurringSuggestions, dismissedLinkSuggestions],
   );
+  const linkSuggestions = suggestions.links;
   const linkExpenseToCategory = (expenseId: string, category: string) =>
     setFixedExpenses(fixedExpenses.map(e => e.id === expenseId ? { ...e, category: isCategoryKey(category) ? category : undefined } : e));
 
   // Recurring-payment detector: a merchant charging a steady amount ~monthly that
   // isn't yet a fixed expense. One tap creates a matching fixed expense (as a
   // pattern envelope, so it draws down instead of double-counting). Dismissals persist.
-  const dismissedRecurring = useMemo(() => new Set(dismissedRecurringSuggestions), [dismissedRecurringSuggestions]);
-  const recurringSuggestions = useMemo(
-    () => detectRecurring(dailyTransactions, fixedExpenses, monthKey).filter(s => !dismissedRecurring.has(s.key)),
-    [dailyTransactions, fixedExpenses, monthKey, dismissedRecurring],
-  );
+  const recurringSuggestions = suggestions.recurring;
   // Informational only — not folded into totalFixedExpenses (which drives budget
   // math); surfaces what the debts are paid in the month on screen, from that
   // month's debts and fixed expenses, as the plan-paydown line above it does.

@@ -26,7 +26,7 @@ import { planMove, savingsAdjustment, type MoveError, type MoveInput } from '../
 import { translations } from '../src/i18n/translations';
 import type { CategoryKey } from '../src/lib/categories';
 import { netWorth } from './derive';
-import { recategorizeAuto } from '../src/lib/categorize';
+import { recategorizeAuto, type RecategorizeChange } from '../src/lib/categorize';
 import type { BalanceAge } from '../src/lib/balanceStaleness';
 import { touchPaths } from '../src/lib/provenance';
 import { reminderInputs } from '../src/lib/reminderPush';
@@ -417,15 +417,22 @@ export function setTransactionsCategory(blob: ExportPayload, args: { ids: string
   return changes;
 }
 
+/** Rows the recategorize report lists. */
+const RECATEGORIZE_SAMPLE = 20;
+
 /**
  * «Kategoriser automatiske på nytt» on the rules card: run the rules again over
  * the rows with an automatic category. Unlike the ingest work of monthly_work
  * action run, a confident automatic label is replaced too, so a label a deleted
- * rule gave goes away. A manual choice never changes.
+ * rule gave goes away. A manual choice never changes. The report counts the rows
+ * and lists the first ones: a new rule can change thousands.
  */
-export function recategorizeTransactions(blob: ExportPayload): FieldChange[] {
-  const to = new Map(recategorizeAuto(blob.dailyTransactions ?? [], blob.categoryRules ?? []).changes.map((c) => [c.id, c.to]));
-  if (to.size === 0) return [];
+export function recategorizeTransactions(blob: ExportPayload): { changes: FieldChange[]; report: { recategorized: number; shown: number; rows: RecategorizeChange[] } } {
+  const found = recategorizeAuto(blob.dailyTransactions ?? [], blob.categoryRules ?? []).changes;
+  const rows = found.slice(0, RECATEGORIZE_SAMPLE);
+  const report = { recategorized: found.length, shown: rows.length, rows };
+  if (found.length === 0) return { changes: [], report };
+  const to = new Map(found.map((c) => [c.id, c.to]));
   const changes: FieldChange[] = [];
   blob.dailyTransactions = blob.dailyTransactions.map((tx) => {
     const category = to.get(tx.id);
@@ -433,7 +440,7 @@ export function recategorizeTransactions(blob: ExportPayload): FieldChange[] {
     changes.push(diff(`dailyTransactions[${tx.id}].category`, tx.category ?? null, category));
     return { ...tx, category };
   });
-  return changes;
+  return { changes, report };
 }
 
 /**
@@ -496,6 +503,16 @@ export function removeAccountData(blob: ExportPayload, args: { key: string; conn
     blob.accountLabels = rest;
     changes.push(diff(`accountLabels[${args.key}]`, name, null));
   }
+  return changes;
+}
+
+// ── «Vis tips igjen» (Settings page) ─────────────────────────────────────────
+
+/** Show the tips the user hid again, as FinanceContext.restoreDismissedTips does. Touches its three flags. */
+export function showTipsAgain(blob: ExportPayload): FieldChange[] {
+  const shown = { assumptionsNudgeDismissed: false, incomeReminderDismissedMonth: '', conservativeNudgeDismissedMonth: '' };
+  const changes = (Object.keys(shown) as (keyof typeof shown)[]).filter((k) => blob[k]).map((k) => diff(k, blob[k], shown[k]));
+  if (changes.length > 0) Object.assign(blob, shown);
   return changes;
 }
 

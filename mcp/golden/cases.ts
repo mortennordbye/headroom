@@ -146,6 +146,10 @@ const gainReviewWaiting = {
   note: 'a gain review waits for 2026-12 (5000 kr posted into the portfolio)',
   blob: (b: ExportPayload) => { b.assets.gainReviewMonth = '2026-12'; b.assets.gainReviewAmount = 5000; },
 };
+const setByUser = {
+  note: 'a tax rate the user set',
+  blob: (b: ExportPayload) => { b.assets.taxRate = 22; b.touched = { ...b.touched, 'assets.taxRate': '2026-11' }; },
+};
 const autoRow = {
   note: 'an automatic category that no rule gives any more, and a rule for the text',
   blob: (b: ExportPayload) => { b.dailyTransactions.push({ id: 'x1', date: '2026-12-03', description: 'REMA demo', amount: 200, category: 'health', categorySource: 'auto', kind: 'expense' }); },
@@ -625,6 +629,10 @@ export const CASES: GoldenCase[] = [
 
   // Rules run again over automatic categories
   c('edit_transactions-recategorize', 'edit_transactions', { action: 'recategorize' }, autoRow),
+
+  // Restore defaults, hidden tips
+  c('edit_assets-restore-tax-rates', 'edit_assets', { action: 'update_balances', balances: { restoreTaxRateDefaults: true } }, setByUser),
+  c('edit_settings-show-tips', 'edit_settings', { action: 'show_tips_again' }),
 
   // Balance check, budget suggestions, reminders
   c('edit_assets-confirm-balances', 'edit_assets', { action: 'confirm_balances', balance_check: { paths: ['assets.crypto', 'assets.houseDebt'] } }),

@@ -16,7 +16,7 @@ import { TRANSACTION_SEGMENTS, type TransactionSegment } from '../../src/lib/seg
 import { outlayRefundMonth } from '../../src/lib/outlays';
 import { getData } from '../client';
 import { queryTransactions } from '../derive';
-import { run } from '../tools/write';
+import { runReport } from '../tools/write';
 import { jsonResult } from '../util';
 import { categoryEnum } from './budget';
 import { action, confirmKey, deleteKind, fieldsOf, recordId, recordKind, view, type Area } from './types';
@@ -161,9 +161,9 @@ export const transactionsArea: Area = {
         }),
         action({
           name: 'recategorize',
-          line: 'the rules card\'s «Kategoriser automatiske på nytt»: run the category rules again over every transaction with an automatic category, also one a deleted rule gave. Categories the user set never change. No fields.',
+          line: 'the rules card\'s «Kategoriser automatiske på nytt»: run the category rules again over every transaction with an automatic category, also one a deleted rule gave. Categories the user set never change. No fields. Returns recategorized (how many) and the first rows (shown of them) with from and to.',
           shape: {},
-          call: () => run(recategorizeTransactions),
+          call: () => runReport(recategorizeTransactions),
         }),
         action({
           name: 'mark_refunded',

@@ -20,8 +20,10 @@
       "typeSource": "manual",
       "deposits": 320000,
       "depositsSource": "manual",
-      "depositsAsOf": null,
+      "depositsAsOf": "2026-12-12",
       "taxFreeRoom": 320000,
+      "roomUnknown": null,
+      "changedSinceImport": false,
       "importDecides": false
     },
     "undo": "undo action undo with rev <rev+1>"
@@ -82,7 +84,8 @@
           "wealthOther": 50000
         },
         "portfolioAccountType": "aksjesparekonto",
-        "portfolioDeposits": 320000
+        "portfolioDeposits": 320000,
+        "portfolioDepositsAsOf": "2026-12-12"
       }
     }
   },

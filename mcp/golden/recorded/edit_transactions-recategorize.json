@@ -11,11 +11,16 @@
   "result": {
     "ok": true,
     "rev": "<rev+1>",
-    "changed": [
+    "changedFields": [
+      "dailyTransactions"
+    ],
+    "recategorized": 1,
+    "shown": 1,
+    "rows": [
       {
-        "field": "dailyTransactions[x1].category",
-        "before": "health",
-        "after": "groceries"
+        "id": "x1",
+        "from": "health",
+        "to": "groceries"
       }
     ],
     "undo": "undo action undo with rev <rev+1>"
