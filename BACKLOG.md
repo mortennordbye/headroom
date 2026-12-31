@@ -103,12 +103,8 @@ in git and the CHANGELOG, not here.
   and `electron-winstaller` → `temp` → `rimraf` 2, all under electron-builder 26. glob 7 has no
   patched release and those callers use its callback API, so an override would break packaging.
   Build tooling only, never shipped. The root is clean since workbox-build's glob is overridden to
-  14. **Unblock**: electron-builder 27 leaves alpha; take it and re-run `npm audit --prefix desktop`.
+  15. **Unblock**: electron-builder 27 leaves alpha; take it and re-run `npm audit --prefix desktop`.
   **Where**: `desktop/package.json` (`overrides`), `desktop/package-lock.json`.
-- **MCP generic `set_field` / `describe_field`.** Needs the default `assets`/`loan`/`pension`/
-  `homeowner`/`transition`/`fixedExpenses` constants moved into `src/lib`, and a type check for the
-  ~20 weakly guarded registry keys. **Where**: `src/lib/payloadRegistry.ts`,
-  `src/context/FinanceContext.tsx`, `mcp/tools/write.ts`.
 
 ## Desktop app
 
