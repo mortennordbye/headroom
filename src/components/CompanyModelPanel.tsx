@@ -37,6 +37,8 @@ import { useCompanyFormat } from './companyFormat';
 import { LossNotHere } from './CompanyScenarioStrip';
 import { CompanyScenarios } from './CompanyScenarios';
 import { leversMoved } from './companyScenarioText';
+import { CompanyCash } from './CompanyCash';
+import { companyCash } from '../lib/companyCash';
 import { activeScenario } from '../lib/companyScenarios';
 import { intlLocale } from '../i18n/locale';
 
@@ -73,6 +75,8 @@ export function CompanyModelPanel({
   const y = r.you;
 
   const baseline = useMemo(() => calcCompany(model, ctx, NEUTRAL_LEVERS), [model, ctx]);
+  const cash = useMemo(() => companyCash(model, ctx), [model, ctx]);
+  const cashBaseline = useMemo(() => companyCash(model, ctx, NEUTRAL_LEVERS), [model, ctx]);
   const curve = useMemo(() => utilizationCurve(model, ctx), [model, ctx]);
   const breakEven = useMemo(() => breakEvenUtilization(model, ctx), [model, ctx]);
   const breakEvenText = breakEvenSummary(breakEven, r.meanUtilizationPct, c, nf);
@@ -181,7 +185,8 @@ export function CompanyModelPanel({
     {
       id: 'explore', label: c.stageExplore, items: [
         { id: 'start', n: blockNo('start'), title: c.startTitle }, { id: 'result', n: blockNo('result'), title: c.resultTitle },
-        { id: 'flow', n: blockNo('flow'), title: c.flowTitle }, { id: 'money', n: blockNo('money'), title: c.moneyTitle }, { id: 'owners', n: blockNo('owners'), title: c.ownersTitle },
+        { id: 'flow', n: blockNo('flow'), title: c.flowTitle }, { id: 'cash', n: blockNo('cash'), title: c.cash.title },
+        { id: 'money', n: blockNo('money'), title: c.moneyTitle }, { id: 'owners', n: blockNo('owners'), title: c.ownersTitle },
         { id: 'yourHour', n: blockNo('yourHour'), title: c.youTimeTitle }, { id: 'whatIf', n: blockNo('whatIf'), title: c.whatIfTitle },
         { id: 'pay', n: blockNo('pay'), title: c.payTitle }, { id: 'calc', n: blockNo('calc'), title: c.calcFolded },
       ],
@@ -345,6 +350,10 @@ export function CompanyModelPanel({
 
       <FoldBlock id="flow" n={blockNo('flow')} title={c.flowTitle} summary={fill(c.flowSum, { owners: kr(r.payout), kept: <Key>{kr(r.kept)}</Key> })}>
         <CompanyMoneyFlow flow={flow} eq={eq} />
+      </FoldBlock>
+
+      <FoldBlock id="cash" n={blockNo('cash')} title={c.cash.title} summary={fill(c.cash.summary, { balance: <Key>{f.amount(cash.lowest.balance)}</Key>, month: f.month(cash.lowest.month) })}>
+        <CompanyCash model={model} setModel={setModel} cash={cash} baseline={moved || lossOn ? cashBaseline : null} year={ctx.year} result={r} />
       </FoldBlock>
 
       <FoldBlock id="money" n={blockNo('money')} title={c.moneyTitle} summary={fill(c.moneySum, { costs: <Key>{kr(r.revenue - r.ebit)}</Key>, left: kr(r.ebit) })}>
