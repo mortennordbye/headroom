@@ -176,6 +176,12 @@ describe('parseVismaPayslip', () => {
     ]);
   });
 
+  it('reads a commission line, not the holiday pay on it', () => {
+    const at = VISMA_LINES.indexOf('Bruttolønn 75 902,31');
+    const lines = [...VISMA_LINES.slice(0, at), '1 Provisjon 12 500,00 40 000,00', '1 Feriepenger av provisjon 1 500,00 4 800,00', ...VISMA_LINES.slice(at)];
+    expect(parseVismaPayslip(lines)!.bonuses).toEqual([{ text: 'Provisjon', amount: 12500 }]);
+  });
+
   it('skips a bonus line with one amount, a negative one, and holiday pay on a bonus', () => {
     const at = VISMA_LINES.indexOf('Bruttolønn 75 902,31');
     const lines = [...VISMA_LINES.slice(0, at), '1 Bonus 8 000,00', '1 Bonus korreksjon -500,00 7 500,00', '1 Feriepenger av bonus 960,00 960,00', ...VISMA_LINES.slice(at)];
@@ -320,6 +326,12 @@ describe('parseTripletexPayslip', () => {
 
   it('reads the bonus line of the period, without the year total', () => {
     expect(p.bonuses).toEqual([{ text: 'Kvartalsbonus', amount: 5000 }]);
+  });
+
+  it('reads a commission line', () => {
+    const at = TRIPLETEX_LINES.indexOf('Bonus Kvartalsbonus Prosent 5 000,00');
+    const lines = [...TRIPLETEX_LINES.slice(0, at), 'Provisjon 12 500,00', ...TRIPLETEX_LINES.slice(at + 1)];
+    expect(parseTripletexPayslip(lines)!.bonuses).toEqual([{ text: 'Provisjon', amount: 12500 }]);
   });
 
   it('keeps a bare «Bonus» line and reads each bonus line', () => {

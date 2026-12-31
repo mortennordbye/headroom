@@ -96,14 +96,14 @@ export function salaryYoyByYear(series: SalaryMonthPoint[]): SalaryYoyRow[] {
   return out;
 }
 
-export interface CompYearRow { year: number; base: number; onCall: number; bonus: number; overtime: number; total: number }
+export interface CompYearRow { year: number; base: number; onCall: number; bonus: number; commission: number; overtime: number; total: number }
 
-/** Gross pay per calendar year: base and on-call from the series, plus every bonus and overtime row. */
+/** Gross pay per calendar year: base and on-call from the series, plus every bonus, commission and overtime row. */
 export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], overtime: OvertimeEntry[]): CompYearRow[] {
   type Row = Omit<CompYearRow, 'total'>;
   const map = new Map<number, Row>();
   const ensure = (y: number): Row => {
-    if (!map.has(y)) map.set(y, { year: y, base: 0, onCall: 0, bonus: 0, overtime: 0 });
+    if (!map.has(y)) map.set(y, { year: y, base: 0, onCall: 0, bonus: 0, commission: 0, overtime: 0 });
     return map.get(y)!;
   };
   series.forEach(p => {
@@ -111,11 +111,11 @@ export function compByYear(series: SalaryMonthPoint[], bonuses: BonusEntry[], ov
     row.base += p.monthlyGross;
     row.onCall += p.onCallMonthly;
   });
-  bonuses.forEach(b => { ensure(yearOf(b.date)).bonus += b.amount; });
+  bonuses.forEach(b => { ensure(yearOf(b.date))[b.type === 'commission' ? 'commission' : 'bonus'] += b.amount; });
   overtime.forEach(o => { ensure(yearOf(o.date)).overtime += o.amount; });
   return Array.from(map.values())
     .sort((a, b) => a.year - b.year)
-    .map(r => ({ ...r, total: r.base + r.onCall + r.bonus + r.overtime }));
+    .map(r => ({ ...r, total: r.base + r.onCall + r.bonus + r.commission + r.overtime }));
 }
 
 /**
@@ -129,7 +129,7 @@ export function hoursVsHourlyByYear(comp: CompYearRow[], series: SalaryMonthPoin
     const avgHours = yearMonths.length > 0
       ? yearMonths.reduce((s, p) => s + p.hoursPerWeek, 0) / yearMonths.length
       : 0;
-    const totalGross = y.base + y.onCall + y.bonus + y.overtime;
+    const totalGross = y.base + y.onCall + y.bonus + y.commission + y.overtime;
     // Each month ≈ 4.345 weeks; only count months we actually have data for.
     const totalActualHours = avgHours * WEEKS_PER_MONTH * yearMonths.length;
     const hourly = totalActualHours > 0 ? totalGross / totalActualHours : 0;

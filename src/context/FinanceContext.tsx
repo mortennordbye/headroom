@@ -62,14 +62,14 @@ import {
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
-import { cardYearMeanNet, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
+import { cardYearMeanNet, commissionInBudget, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
 import { dedupeBankTransactions, evictSupersededPending, dropMixedFormatTwins, addDeletedBankTombstones, forgetRestoredBankRows } from '../lib/bankDedup';
-import { activeJobBreakdown, jobGrossFor, splitJobRows } from '../lib/salary';
+import { activeJobBreakdown, jobCommissions, jobGrossFor, splitJobRows } from '../lib/salary';
 import { stableStringify } from '../lib/stableStringify';
 import { mergeBlob } from '../lib/mergeBlob';
 import { sanitizePayload } from '../lib/sanitizePayload';
@@ -707,7 +707,7 @@ export function calcActiveGrossAnnual(
   return activeJobBreakdown(salaries, jobs, monthKey).reduce((sum, c) => sum + c.gross, 0);
 }
 
-export type BonusType = 'annual' | 'performance' | 'signing' | 'certification' | 'holiday_pay' | 'profit_share' | 'other';
+export type BonusType = 'annual' | 'performance' | 'signing' | 'certification' | 'holiday_pay' | 'profit_share' | 'commission' | 'other';
 
 export interface BonusEntry {
   id: string;
@@ -2467,9 +2467,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // old employer's holiday pay at exit.
   const holidayPayFor = useCallback((year: number): HolidayPayYear | null => (
     region === 'no'
-      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct)
+      ? holidayPayYear(year, jobGrossFor(salaries, jobs), employerCostConfig.feriepengesatsPct, jobCommissions(salaries, jobs, bonuses))
       : null
-  ), [region, salaries, jobs, employerCostConfig.feriepengesatsPct]);
+  ), [region, salaries, jobs, bonuses, employerCostConfig.feriepengesatsPct]);
   const holidaySurplusFor = useCallback((year: number): number => holidayPayFor(year)?.surplus ?? 0, [holidayPayFor]);
 
   // Net monthly income derived from the salary system for an arbitrary month
@@ -2656,12 +2656,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // (Assets) doesn't follow the month being browsed elsewhere. The current month
   // always uses the live expenses and plan, never a snapshot or an adjustment.
   // A skattekort month uses the card year's mean (see cardYearMeanNet): the
-  // Assets projection multiplies this by 12, so a planned dividend is left out.
+  // Assets projection multiplies this by 12, so a planned dividend and a
+  // commission paid this month are left out.
   const currentPlanMonthlySaving = useMemo(() => {
     const nowKey = currentMonthKey();
     const income = budgetMonthlyIncomes[nowKey]
       ?? cardYearMeanNet(netIncomeInput, nowKey)
-      ?? recurringNetMonthlyIncome(netIncomeInput, nowKey);
+      ?? projectionNetMonthlyIncome(netIncomeInput, nowKey);
     const consumption = fixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const paydown = planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode);
     const planContributions = savingsContributionTotal(
@@ -2673,12 +2674,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // `planMonthlySaving` for views that multiply it by 12 (Dashboard projection,
   // Forecast seed). A skattekort month with no income set by hand has June's
   // holiday pay or December's half trekk in it, so it uses the card year's mean.
-  // A month with a planned dividend uses the income without it.
+  // A month with a planned dividend or a commission uses the income without it.
   const { monthly: projectionMonthlySaving, split: projectionSavingsSplit } = useMemo(() => {
     const plan = (monthly: number, transfers: Saving[]) => ({ monthly, split: savingsSplit(transfers, monthly) });
     const mean = budgetMonthlyIncomes[monthKey] === undefined
       ? cardYearMeanNet(netIncomeInput, monthKey)
-        ?? (companyDividends[monthKey] ? recurringNetMonthlyIncome(netIncomeInput, monthKey) : null)
+        ?? (companyDividends[monthKey] || commissionInBudget(netIncomeInput.bonuses, monthKey)
+          ? projectionNetMonthlyIncome(netIncomeInput, monthKey) : null)
       : null;
     if (mean === null) return plan(planMonthlySaving, planViewSavings);
     const consumption = viewFixedExpenses.reduce((sum, item) => sum + item.amount, 0);

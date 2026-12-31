@@ -18,6 +18,8 @@ describe('guessBonusType', () => {
   it('falls back to other', () => {
     expect(guessBonusType('Bonus')).toBe('other');
     expect(guessBonusType('Kvartalsbonus')).toBe('other');
+    expect(guessBonusType('Provisjon')).toBe('commission');
+    expect(guessBonusType('Sales commission')).toBe('commission');
   });
 });
 
@@ -60,5 +62,26 @@ describe('payslipBonusDrafts', () => {
   it('gives nothing for a slip with no bonus lines or no valid month', () => {
     expect(payslipBonusDrafts({ ...slip, bonuses: [] }, jobs, [], 0)).toEqual([]);
     expect(payslipBonusDrafts({ ...slip, month: '' }, jobs, [], 0)).toEqual([]);
+  });
+});
+
+describe('a commission line', () => {
+  const jobs: JobEntry[] = [{ id: 'j', startDate: '2024-01', endDate: null, employer: 'Example Consult', role: 'R', contractedHoursPerWeek: 37.5 }];
+  const slip = { month: '2026-10', payDate: '2026-10-20', employer: 'EXAMPLE CONSULT AS', bonuses: [{ text: 'Provisjon', amount: 12500 }] };
+  const stored = (over: Partial<BonusEntry> = {}): BonusEntry => ({ id: 'c', date: '2026-10-15', amount: 12500, type: 'commission', jobId: 'j', ...over });
+
+  it('is new when the month has no commission', () => {
+    expect(payslipBonusDrafts(slip, jobs, [stored({ date: '2026-09-15' }), stored({ type: 'annual', amount: 3000 })], 0)[0]).toMatchObject({ type: 'commission', registered: false });
+  });
+
+  it('is not saved twice, also when the typed amount differs', () => {
+    expect(payslipBonusDrafts(slip, jobs, [stored()], 0)[0]).toMatchObject({ registered: true });
+    expect(payslipBonusDrafts(slip, jobs, [stored({ amount: 12000 })], 0)[0]).toMatchObject({ registered: true, storedAmount: 12000 });
+  });
+
+  it('is new when the stored commission is from another job, or answers for another line', () => {
+    expect(payslipBonusDrafts(slip, jobs, [stored({ amount: 12000, jobId: 'other' })], 0)[0].registered).toBe(false);
+    const two = { ...slip, bonuses: [{ text: 'Provisjon', amount: 900 }, slip.bonuses[0]] };
+    expect(payslipBonusDrafts(two, jobs, [stored()], 0).map((d) => d.registered)).toEqual([false, true]);
   });
 });

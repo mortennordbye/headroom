@@ -41,8 +41,8 @@ describe('per-year views', () => {
 
   it('sums base, on-call, bonus and overtime per year', () => {
     expect(comp).toEqual([
-      { year: 2024, base: 100000, onCall: 2000, bonus: 0, overtime: 5000, total: 107000 },
-      { year: 2025, base: 110000, onCall: 2000, bonus: 20000, overtime: 0, total: 132000 },
+      { year: 2024, base: 100000, onCall: 2000, bonus: 0, commission: 0, overtime: 5000, total: 107000 },
+      { year: 2025, base: 110000, onCall: 2000, bonus: 20000, commission: 0, overtime: 0, total: 132000 },
     ]);
   });
 
@@ -55,5 +55,33 @@ describe('per-year views', () => {
     const rows = hoursVsHourlyByYear(comp, series);
     expect(rows[0]).toEqual({ year: 2024, hoursPerWeek: 37.5, hourly: Math.round(107000 / (37.5 * WEEKS_PER_MONTH * 2)) });
     expect(rows[1].year).toBe(2025);
+  });
+});
+
+describe('commission', () => {
+  // j1 pays 50 000 a month to June 2025, j2 pays 60 000 a month from July.
+  const twoJobs: JobEntry[] = [
+    { id: 'j1', startDate: '2025-01', endDate: '2025-06', employer: 'First', role: 'Dev', contractedHoursPerWeek: 37.5 },
+    { id: 'j2', startDate: '2025-07', endDate: null, employer: 'Second', role: 'Dev', contractedHoursPerWeek: 37.5 },
+  ];
+  const pay: SalaryEntry[] = [
+    { id: 's1', jobId: 'j1', effectiveDate: '2025-01', grossAnnual: 600000, changeType: 'initial' },
+    { id: 's2', jobId: 'j2', effectiveDate: '2025-07', grossAnnual: 720000, changeType: 'job_change' },
+  ];
+  const bonuses = [
+    { id: 'c1', date: '2025-09-20', amount: 25000, type: 'commission' as const, jobId: 'j2' },
+    { id: 'b1', date: '2025-03-20', amount: 10000, type: 'annual' as const, jobId: 'j1' },
+    { id: 'b2', date: '2025-03-20', amount: 1000, type: 'other' as const },
+  ];
+  const overtime = [{ id: 'o', date: '2025-08-10', hours: 10, amount: 4000, jobId: 'j2' }];
+  const series = salaryMonthSeries(pay, twoJobs, [], [], '2025-12');
+
+  it('keeps commission apart from bonus and in the total', () => {
+    expect(compByYear(series, bonuses, overtime)).toEqual([
+      { year: 2025, base: 660000, onCall: 0, bonus: 11000, commission: 25000, overtime: 4000, total: 700000 },
+    ]);
+    expect(hoursVsHourlyByYear(compByYear(series, bonuses, overtime), series)[0].hourly).toBeGreaterThan(
+      hoursVsHourlyByYear(compByYear(series, bonuses.slice(1), overtime), series)[0].hourly,
+    );
   });
 });

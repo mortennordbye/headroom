@@ -14,6 +14,8 @@ export interface PayslipBonusDraft {
   jobId: string | null;
   /** A bonus of the same amount is already stored in the month: not saved again. */
   registered: boolean;
+  /** The stored commission of the month that stands for this line, when its amount differs. */
+  storedAmount?: number;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -50,6 +52,9 @@ function dateFor(month: string, payDate: string | null, payday: number): string 
  * The bonus lines of one payslip as bonuses to save. A line is `registered`
  * when a stored bonus dated in the same month has the same amount; each stored
  * bonus answers for one line only, so two equal lines need two stored bonuses.
+ * A commission line with no equal amount is also `registered` when the month has
+ * a stored commission left: a typed amount can differ from the slip's, and
+ * saving both would count the commission twice.
  * Returns [] when `month` is not 'YYYY-MM'. Pure.
  */
 export function payslipBonusDrafts(
@@ -62,9 +67,17 @@ export function payslipBonusDrafts(
   const pool = existing.filter((b) => typeof b.date === 'string' && b.date.startsWith(`${slip.month}-`));
   const date = dateFor(slip.month, slip.payDate, payday);
   const jobId = jobFor(slip.month, slip.employer, jobs);
-  return slip.bonuses.map((line) => {
+  const drafts = slip.bonuses.map((line): PayslipBonusDraft => {
     const hit = pool.findIndex((b) => Math.abs(b.amount - line.amount) < 0.005);
     if (hit !== -1) pool.splice(hit, 1);
     return { text: line.text, amount: line.amount, type: guessBonusType(line.text), date, jobId, registered: hit !== -1 };
+  });
+  return drafts.map((d) => {
+    if (d.registered || d.type !== 'commission') return d;
+    // Another employer's commission says nothing about this slip's.
+    const hit = pool.findIndex((b) => b.type === 'commission' && (!b.jobId || !jobId || b.jobId === jobId));
+    if (hit === -1) return d;
+    const [stored] = pool.splice(hit, 1);
+    return { ...d, registered: true, storedAmount: stored.amount };
   });
 }

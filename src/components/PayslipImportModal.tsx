@@ -358,14 +358,17 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
       updateRow(i, { bonusPicks: r.bonusPicks.map((p, k) => (k === j ? { ...p, ...patch } : p)) });
     return (
       <div className="text-[12px] space-y-0.5" style={{ color: 'var(--text-2)' }}>
-        <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{im.bonusTitle}</div>
+        <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{drafts.some(d => d.type === 'commission') ? im.bonusCommissionTitle : im.bonusTitle}</div>
         {drafts.map((d, j) => {
           const pick = r.bonusPicks[j] ?? { skip: false, type: null };
+          const commission = (pick.type ?? d.type) === 'commission';
           const hint = d.registered
-            ? im.bonusAlreadyHint
-              .replace('{amount}', formatCurrency(d.amount))
+            ? (d.storedAmount !== undefined ? im.commissionDiffersHint : commission ? im.commissionAlreadyHint : im.bonusAlreadyHint)
+              .replace('{amount}', formatCurrency(d.storedAmount ?? d.amount))
               .replace('{month}', format(parse(r.month, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale }))
-            : (d.jobId ? im.bonusSaveHint : im.bonusSaveHintNoJob)
+            : (commission
+              ? (d.jobId ? im.commissionSaveHint : im.commissionSaveHintNoJob)
+              : (d.jobId ? im.bonusSaveHint : im.bonusSaveHintNoJob))
               .replace('{date}', format(parse(d.date, 'yyyy-MM-dd', new Date()), 'dd.MM.yyyy'));
           return (
             <div key={j}>

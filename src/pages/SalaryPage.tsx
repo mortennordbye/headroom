@@ -103,6 +103,12 @@ interface ConfirmConfig {
 
 const assignBtn = 'inline-flex items-center px-3 h-8 rounded-[6px] text-[12px] font-semibold border border-[var(--border)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-3)] transition-colors';
 
+// Holiday pay on a commission paid in a month after the job's last one.
+const paidAfterExit = (jobs: JobEntry[], p: { jobId: string; month: string }): boolean => {
+  const end = jobs.find(j => j.id === p.jobId)?.endDate;
+  return !!end && end < p.month;
+};
+
 const SalaryPage: React.FC = () => {
   const {
     t,
@@ -199,10 +205,12 @@ const SalaryPage: React.FC = () => {
       const hp = holidayPayFor(y);
       if (!hp || (!hp.jobChange && hp.exitPayouts.length === 0)) return [];
       // After a switch last year, the old job's exit payout is what covers the gap.
-      const exits = hp.exitPayouts.length > 0 || !hp.jobChange ? hp.exitPayouts : holidayPayFor(y - 1)?.exitPayouts ?? [];
+      // Holiday pay on a commission paid after the job ended is on top of those.
+      const atExit = hp.exitPayouts.some(p => !paidAfterExit(jobs, p));
+      const exits = atExit || !hp.jobChange ? hp.exitPayouts : [...(holidayPayFor(y - 1)?.exitPayouts ?? []), ...hp.exitPayouts];
       return [{ year: y, hp, exits }];
     });
-  }, [holidayPayFor, currentMonthKey]);
+  }, [holidayPayFor, currentMonthKey, jobs]);
   const jobName = (id: string) => {
     const job = jobs.find(j => j.id === id);
     return job?.employer || job?.role || t.salaryPage.overlapUnknownJob;
@@ -579,6 +587,7 @@ const SalaryPage: React.FC = () => {
     { key: 'base', name: t.salaryPage.baseSalary, fill: 'url(#compBaseGradient)', legend: CHART.forest },
     { key: 'onCall', name: t.salary.onCallLabel, fill: 'url(#compOnCallGradient)', legend: CHART.forestLight },
     { key: 'bonus', name: t.salary.bonuses, fill: 'url(#compBonusGradient)', legend: CHART.teal },
+    { key: 'commission', name: t.salary.bonusTypeCommission, fill: CHART.brass, legend: CHART.brass },
     { key: 'overtime', name: t.salary.overtime, fill: 'url(#compOtGradient)', legend: CHART.slate },
   ] as const;
   const activeCompSeries = compSeries.filter(s => compByYear.some(r => (r[s.key] ?? 0) > 0));
@@ -723,8 +732,8 @@ const SalaryPage: React.FC = () => {
                 <div key={year} className="space-y-1 text-[12px]" style={{ color: 'var(--text-2)' }}>
                   <SectionLabel>{year}</SectionLabel>
                   {exits.map((p) => (
-                    <p key={p.jobId}>
-                      {(p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
+                    <p key={`${p.jobId}:${p.month}`}>
+                      {(paidAfterExit(jobs, p) ? t.salaryPage.holidayAfterExit : p.month < currentMonthKey ? t.salaryPage.holidayJobChangeExitPast : t.salaryPage.holidayJobChangeExit)
                         .replace('{job}', jobName(p.jobId))
                         .replace('{amount}', formatCurrency(Math.round(p.amount)))
                         .replace('{month}', p.month)}
@@ -1149,7 +1158,7 @@ const SalaryPage: React.FC = () => {
 
       {/* Total comp by year */}
       <Card padding="none" className="p-5 md:p-7 space-y-4">
-        <div className="flex items-center gap-2 pb-4 border-b border-[var(--border)]">
+        <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-[var(--border)]">
           <Gift size={14} strokeWidth={2} className="text-[var(--text-2)]" />
           <SectionLabel>{t.salary.totalCompChart}</SectionLabel>
         </div>
@@ -1296,7 +1305,7 @@ const SalaryPage: React.FC = () => {
           onDelete: () => confirmDelete(s.effectiveDate, () => removeSalary(s.id)),
         });
         const bonusEv = (b: BonusEntry): TimelineEvent => ({
-          id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: 'var(--teal)',
+          id: b.id, sortKey: norm(b.date), year: b.date.slice(0, 4), accent: b.type === 'commission' ? 'var(--brass)' : 'var(--teal)',
           title: bonusTypeLabel(b.type), date: b.date, notes: b.notes,
           amount: formatCurrency(b.amount),
           onEdit: () => openRecordEvent({ kind: 'bonus', entry: b }),

@@ -1,5 +1,6 @@
-import type { SalaryEntry, JobEntry, HoursSnapshot } from '../context/FinanceContext';
+import type { BonusEntry, SalaryEntry, JobEntry, HoursSnapshot } from '../context/FinanceContext';
 import { addMonthsKey } from './date';
+import type { JobCommission } from './feriepenger';
 
 /** Average weeks in a month (52 / 12), for converting weekly hours to monthly. */
 export const WEEKS_PER_MONTH = 4.345;
@@ -89,6 +90,35 @@ export const employerKey = (job: JobEntry): string => (job.employer ?? '').trim(
  * end date, and the role change is no exit and no job change.
  */
 export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
+  const { employment, lastMonth } = employmentsOf(salaries, jobs);
+  return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
+    .map(c => {
+      const job = c.job && employment(c.job);
+      return { jobId: job?.id ?? c.jobId, gross: c.gross, endDate: lastMonth(job) };
+    });
+}
+
+/**
+ * The commission rows (bonus type `commission`) for the holiday-pay split, on
+ * the employment that paid them, as `jobGrossFor` names it. A row without a job
+ * belongs to the job of the salary in effect that month.
+ */
+export function jobCommissions(salaries: SalaryEntry[], jobs: JobEntry[], bonuses: readonly BonusEntry[]): JobCommission[] {
+  const rows = bonuses.filter(b => b.type === 'commission' && typeof b.date === 'string');
+  if (rows.length === 0) return [];
+  const { employment, lastMonth } = employmentsOf(salaries, jobs);
+  return rows.flatMap(b => {
+    const month = b.date.slice(0, 7);
+    const jobId = b.jobId || salaryAt(month, salaries)?.jobId;
+    if (!jobId) return [];
+    const own = jobs.find(j => j.id === jobId);
+    const job = own && employment(own);
+    return [{ jobId: job?.id ?? jobId, month, amount: b.amount, endDate: lastMonth(job) }];
+  });
+}
+
+/** A job's employment (its last role at the same employer) and an employment's last month. */
+function employmentsOf(salaries: SalaryEntry[], jobs: JobEntry[]) {
   const lastMonth = (job: JobEntry | undefined): string | null => {
     const end = job?.endDate;
     if (!job || !end) return null;
@@ -107,11 +137,7 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
     for (let next = nextRole(last); next; next = nextRole(last)) last = next;
     return last;
   };
-  return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
-    .map(c => {
-      const job = c.job && employment(c.job);
-      return { jobId: job?.id ?? c.jobId, gross: c.gross, endDate: lastMonth(job) };
-    });
+  return { employment, lastMonth };
 }
 
 /** A run of consecutive months in which the same two or more jobs all count. */

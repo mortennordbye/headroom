@@ -1,3 +1,4 @@
+import { isBonusLine } from './bonusType';
 import type { ParsedPayslip, PayslipBonus } from './types';
 import { parsePayslipAmount, STRICT_AMOUNT } from './parsePayslipAmount';
 
@@ -66,7 +67,7 @@ function parseEmployer(lines: string[]): string {
 /**
  * Bonus lines among the pay lines, between the «S Beskrivelse …» header and
  * «Bruttolønn»: «<S> <Beskrivelse> [Antall Sats] <Beløp> <Hittil i år>» with
- * «bonus» in the description. The period amount is the second amount from the
+ * «bonus», «provisjon» or «commission» in the description. The period amount is the second amount from the
  * end (the last is the year to date); a line with fewer amounts is skipped.
  */
 function parseBonuses(lines: string[]): PayslipBonus[] {
@@ -80,7 +81,7 @@ function parseBonuses(lines: string[]): PayslipBonus[] {
     const tokens = [...line.matchAll(new RegExp(STRICT_AMOUNT, 'g'))];
     if (tokens.length < 2) continue;
     const text = line.slice(head[0].length, tokens[0].index).trim();
-    if (!/bonus/i.test(text) || /feriepeng/i.test(text)) continue;
+    if (!isBonusLine(text)) continue;
     const n = amount(tokens[tokens.length - 2][0]);
     if (n == null || !(n > 0)) continue;
     out.push({ text, amount: n });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { feriepengerMonthlyNet, feriepengerSurplus, holidayPayYear, type FeriepengerConfig } from './feriepenger';
-import { activeJobBreakdown, jobGrossFor } from './salary';
+import { activeJobBreakdown, jobCommissions, jobGrossFor } from './salary';
 import type { JobEntry, SalaryEntry } from '../context/FinanceContext';
 import { calcNorwegianTax } from './norwegianTax';
 import { parseTableNumber, withholdingByMonth } from './forskuddstrekk';
@@ -272,5 +272,57 @@ describe('holidayPayYear (per job)', () => {
     expect(holidayPayYear(2026, jobGrossFor(switchSalaries, switchJobs), NaN))
       .toMatchObject({ surplus: 0, exitTotal: 0, jobChange: false });
     expect(holidayPayYear(2026, () => [{ jobId: 'x', gross: NaN, endDate: '2026-03' }], 12).surplus).toBe(0);
+  });
+});
+
+describe('holidayPayYear with commission (ferieloven § 10)', () => {
+  const salaries: SalaryEntry[] = [{ id: 's', jobId: 'j', effectiveDate: '2024-01', grossAnnual: 600000, changeType: 'initial' }];
+  const jobs = (endDate: string | null): JobEntry[] => [{ id: 'j', startDate: '2024-01', endDate, employer: 'A', role: 'R', contractedHoursPerWeek: 37.5 }];
+  const commission = (date: string, amount = 50000, jobId?: string) => ({ id: date, date, amount, type: 'commission' as const, ...(jobId ? { jobId } : {}) });
+  const year = (y: number, endDate: string | null, rows: ReturnType<typeof commission>[]) => {
+    const js = jobs(endDate);
+    return {
+      with: holidayPayYear(y, jobGrossFor(salaries, js), 12, jobCommissions(salaries, js, rows)),
+      without: holidayPayYear(y, jobGrossFor(salaries, js), 12),
+    };
+  };
+
+  it('pays 12 % of last year\'s commission in June, with no larger deduction', () => {
+    const r = year(2026, null, [commission('2025-10-15', 50000, 'j'), commission('2026-02-15', 90000, 'j')]);
+    expect(r.with.junePay - r.without.junePay).toBeCloseTo(6000, 6);
+    expect(r.with.surplus - r.without.surplus).toBeCloseTo(6000, 6);
+    expect(r.with.juneDeduction).toBe(r.without.juneDeduction);
+    expect(r.with.exitPayouts).toEqual([]);
+  });
+
+  it('pays both years\' commission at exit when the job ends before June pay', () => {
+    const r = year(2026, '2026-04', [commission('2025-10-15', 50000, 'j'), commission('2026-02-15', 10000, 'j')]);
+    expect(r.with.exitPayouts).toHaveLength(1);
+    expect(r.with.exitPayouts[0].month).toBe('2026-04');
+    expect(r.with.exitPayouts[0].lastYearPart - r.without.exitPayouts[0].lastYearPart).toBeCloseTo(6000, 6);
+    expect(r.with.exitPayouts[0].thisYearPart - r.without.exitPayouts[0].thisYearPart).toBeCloseTo(1200, 6);
+    expect(r.with.exitTotal - r.without.exitTotal).toBeCloseTo(7200, 6);
+  });
+
+  it('pays the holiday pay with a commission paid after the job ended, and not again the year after', () => {
+    const rows = [commission('2025-11-15', 50000, 'j')];
+    const paid = year(2025, '2025-09', rows);
+    expect(paid.with.exitPayouts.find((p) => p.month === '2025-11')).toMatchObject({ jobId: 'j', amount: 6000, thisYearPart: 6000 });
+    expect(paid.with.exitTotal - paid.without.exitTotal).toBeCloseTo(6000, 6);
+    const after = year(2026, '2025-09', rows);
+    expect(after.with).toEqual(after.without);
+  });
+
+  it('gives a commission without a job to the job of the month\'s salary', () => {
+    const r = year(2026, null, [commission('2025-10-15')]);
+    expect(r.with.junePay - r.without.junePay).toBeCloseTo(6000, 6);
+  });
+
+  it('reads only commission rows, and nothing from a negative or broken amount', () => {
+    const js = jobs(null);
+    const bonus = { id: 'b', date: '2025-10-15', amount: 50000, type: 'performance' as const, jobId: 'j' };
+    expect(jobCommissions(salaries, js, [bonus])).toEqual([]);
+    const r = year(2026, null, [commission('2025-10-15', NaN, 'j'), commission('2025-11-15', -5000, 'j')]);
+    expect(r.with).toEqual(r.without);
   });
 });

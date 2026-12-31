@@ -9,7 +9,7 @@ import { calcDebtBalanceByYear } from './debt';
 import type { CurrentMortgage } from './existingMortgage';
 import type { InterestSplit } from './spouse';
 import { savingsSharesRatio, type SavingsSplit } from './savingsRate';
-import { feriepengerSurplus, holidayPayYear, type JobGross } from './feriepenger';
+import { feriepengerSurplus, holidayPayYear, type JobCommission, type JobGross } from './feriepenger';
 import { readCompaniesSummary, type CompaniesSummary } from './companies';
 
 /** One saved forecast scenario. Each assumption is null until the user drags its
@@ -145,6 +145,8 @@ export interface ForecastInputs {
    *  change pays at exit and the new job's first June is on its own pay only.
    *  Pay after `startYear` grows with the scenario's raise. Unset: one employer. */
   jobsFor?: (monthKey: string) => JobGross[];
+  /** Commission paid so far (`jobCommissions`): this year's gives holiday pay next year. */
+  commissions?: readonly JobCommission[];
   /** The user's companies (`assets.companies`): their value is held flat in net
    *  worth (the companies' own results are not projected), and their formuesverdi
    *  counts in each year's wealth tax. Unset: no companies. */
@@ -249,7 +251,7 @@ export function projectForecast(inputs: ForecastInputs, s: EffectiveScenario): F
           ? holidayPayYear(year, (k) => {
             const grown = (1 + s.raisePct / 100) ** Math.max(0, Number(k.slice(0, 4)) - startYear);
             return jobsFor(k).map(j => ({ ...j, gross: j.gross * grown }));
-          }, feriepengesatsPct).surplus
+          }, feriepengesatsPct, inputs.commissions).surplus
           : feriepengerSurplus(year, (k) => (k < `${year}-01` ? prevGross : gross), feriepengesatsPct)
         : 0;
     // Taxed on the start year's figures, held flat over the projection.

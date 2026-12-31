@@ -1,5 +1,5 @@
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
-import { activeJobBreakdown, jobGrossFor } from './salary';
+import { activeJobBreakdown, jobCommissions, jobGrossFor } from './salary';
 import { calcTaxByRegion, type NorwegianTaxBreakdown, type Region } from './norwegianTax';
 import { cardAppliesTo, cardNetForMonth } from './forskuddstrekk';
 import { feriepengerMonthlyNet, holidayPayYear, type FeriepengerConfig } from './feriepenger';
@@ -61,7 +61,7 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   if (totalAnnual === 0) return i.income;
   // The year's holiday pay above salary is income too, taxed with the salary.
   const year = Number(mKey.slice(0, 4));
-  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct) : null;
+  const hp = i.region === 'no' ? holidayPayYear(year, jobGrossFor(i.salaries, i.jobs), i.feriepengesatsPct, jobCommissions(i.salaries, i.jobs, i.bonuses)) : null;
   const surplus = hp?.surplus ?? 0;
   // Taxed with the month's own year, so a past month keeps its year's figures.
   const tax = (annual: number) => budgetTax(i, annual, year).netAnnual;
@@ -81,6 +81,23 @@ export function recurringNetMonthlyIncome(i: NetIncomeInput, mKey: string): numb
   if (extraGross <= 0) return Math.round(baseNetAnnual / 12);
   const netWithExtra = tax(totalAnnual + surplus + extraGross);
   return Math.round(baseNetAnnual / 12 + (netWithExtra - baseNetAnnual));
+}
+
+/** Whether a commission paid in `mKey` counts in that month's budget income. */
+export function commissionInBudget(bonuses: readonly BonusEntry[], mKey: string): boolean {
+  return bonuses.some(b => b.type === 'commission' && b.includeInBudget === true && b.date.startsWith(mKey));
+}
+
+/**
+ * `recurringNetMonthlyIncome` for a view that multiplies the month by 12. A
+ * commission paid that month is left out: next month's is another amount, and a
+ * large one would count twelve times. Its holiday pay the year after stays, as
+ * that is spread over the year.
+ */
+export function projectionNetMonthlyIncome(i: NetIncomeInput, mKey: string): number {
+  if (!commissionInBudget(i.bonuses, mKey)) return recurringNetMonthlyIncome(i, mKey);
+  const bonuses = i.bonuses.map(b => (b.type === 'commission' ? { ...b, includeInBudget: false } : b));
+  return recurringNetMonthlyIncome({ ...i, bonuses }, mKey);
 }
 
 /**

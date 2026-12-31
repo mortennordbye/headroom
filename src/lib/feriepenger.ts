@@ -93,6 +93,18 @@ export interface JobGross {
   endDate?: string | null;
 }
 
+/** One commission payment, for the holiday-pay split. */
+export interface JobCommission {
+  /** The employment, as `JobGross.jobId`. */
+  jobId: string;
+  /** The month it was paid ('YYYY-MM'). */
+  month: string;
+  /** Gross kr. */
+  amount: number;
+  /** Last month worked ('YYYY-MM', inclusive), or null while the job goes on. */
+  endDate?: string | null;
+}
+
 /** Holiday pay an employer pays when the job ends (ferieloven § 11 (3)). */
 export interface HolidayExitPayout {
   jobId: string;
@@ -151,11 +163,19 @@ export interface HolidayPayYear {
  * paid this June's salary, split by their January rates (else by June). So one
  * ongoing job gives the same result as before the split, and an old job never
  * gets the new job's salary. A job that started this year after another ended
- * gets none. Salary only: bonus and
- * overtime in the feriepengegrunnlag aren't counted. All zeros for a
+ * gets none.
+ *
+ * `commissions` are the commission payments. Commission is pay for work, so it
+ * is in the feriepengegrunnlag of the year it is paid (§ 10 (1); Virke lists
+ * provisjon in it, https://www.virke.no/arbeidsgiverstotte/ferie/feriepenger/).
+ * What § 10 (1) b leaves out is a share of the net profit («andel av
+ * nettoutbytte»), not a share of the turnover. It earns holiday pay like salary,
+ * but takes no part in the feriefratrekk, which comes off the fixed monthly pay.
+ * Commission paid after the job ended has its holiday pay paid with it.
+ * Bonus and overtime in the feriepengegrunnlag aren't counted. All zeros for a
  * non-positive sats.
  */
-export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number): HolidayPayYear {
+export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobGross[], satsPct: number, commissions: readonly JobCommission[] = []): HolidayPayYear {
   const none: HolidayPayYear = { surplus: 0, junePay: 0, juneDeduction: 0, exitPayouts: [], exitTotal: 0, deductionGap: 0, jobChange: false };
   if (!Number.isFinite(satsPct) || satsPct <= 0) return none;
   const sats = Math.min(100, satsPct) / 100;
@@ -226,6 +246,26 @@ export function holidayPayYear(year: number, jobsFor: (monthKey: string) => JobG
     } else {
       junePay += a.prev * sats;
     }
+  }
+  const atExit = (jobId: string, month: string, part: 'lastYearPart' | 'thisYearPart', kr: number) => {
+    let p = exitPayouts.find(x => x.jobId === jobId && x.month === month);
+    if (!p) exitPayouts.push(p = { jobId, month, amount: 0, lastYearPart: 0, thisYearPart: 0 });
+    p[part] += kr;
+    p.amount += kr;
+  };
+  for (const c of commissions) {
+    const kr = safe(c.amount) * sats;
+    const end = c.endDate ?? null;
+    const paidThisYear = c.month.startsWith(`${year}-`);
+    if (!(kr > 0) || (!paidThisYear && !c.month.startsWith(`${year - 1}-`))) continue;
+    if (end && end < c.month) {
+      // Paid after the job ended: its holiday pay came with it.
+      if (paidThisYear) atExit(c.jobId, c.month, 'thisYearPart', kr);
+    } else if (paidThisYear) {
+      // Paid out next June, or at exit when the job ends this year.
+      if (endsThisYear(end)) atExit(c.jobId, end, 'thisYearPart', kr);
+    } else if (!end || end > june) junePay += kr;
+    else if (endsThisYear(end)) atExit(c.jobId, end, 'lastYearPart', kr);
   }
   exitPayouts.sort((x, y) => x.month.localeCompare(y.month));
   const exitTotal = exitPayouts.reduce((s, p) => s + p.amount, 0);

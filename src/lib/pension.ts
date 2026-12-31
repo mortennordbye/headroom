@@ -54,7 +54,9 @@ export function otpSchemeFor<S extends OtpBaseScheme>(scheme: S, jobs: readonly 
  * base is all pay received in the contribution year (innskuddspensjonsloven
  * § 5-5 første ledd), overtime included, but a scheme may leave out varying or
  * temporary supplements (§ 5-5 annet ledd bokstav a), and many base it on fixed
- * salary. So bonuses count only with `otpIncludesBonuses` and overtime only with
+ * salary. Commission (a bonus row of type `commission`) is pay from the company
+ * like the rest, and it varies, so it follows the bonus choice.
+ * So bonuses count only with `otpIncludesBonuses` and overtime only with
  * `otpIncludesOvertime` (both read as `=== true`). With `otpJobId` set only pay
  * from that job counts, since the scheme is that employer's, and a payment not
  * linked to a job is left out; without it every job's payments count.
