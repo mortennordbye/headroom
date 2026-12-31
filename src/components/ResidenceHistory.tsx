@@ -6,7 +6,7 @@ import { useFinance, type Residence, type PropertyType, type DwellingType, type 
 import EditModal, { type ModalField } from './EditModal';
 import { parseLocaleNumber } from '../lib/validators';
 import { normalizeMonthOrDay } from '../lib/dateInput';
-import { currentResidence, residenceMetrics, sortResidences } from '../lib/property';
+import { currentResidence, isOpenResidence, residenceMetrics, sortResidences } from '../lib/property';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { dateFnsLocale } from '../i18n/locale';
@@ -17,7 +17,8 @@ const num = (s: string, lang: Language): number | undefined => {
 };
 
 /** Format a 'YYYY-MM' or 'YYYY-MM-DD' key for display, showing the day when set. */
-function useDateFormatter() {
+// eslint-disable-next-line react-refresh/only-export-components
+export function useDateFormatter() {
   const { lang } = useFinance();
   const locale = dateFnsLocale(lang);
   return (key?: string | null): string => {
@@ -203,6 +204,8 @@ export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
             <PropRow label={lp.propertyJointDebt} value={formatCurrency(current.jointDebtShare)} />
           )}
           {current.moveInDate && <PropRow label={lp.propertyMoveIn} value={fmtDate(current.moveInDate)} />}
+          {/* No open home left: say so, as the history does, rather than pass the sold one off as current. */}
+          {!isOpenResidence(current) && <PropRow label={lp.propertyMovedOut} value={fmtDate(current.moveOutDate)} />}
           <PropRow label={lp.propertyCurrentValue} value={formatCurrency(Math.round(currentValue))} highlight />
           {metrics.gainKr != null && (
             <PropRow
@@ -244,6 +247,8 @@ export function ResidenceTimeline({ readOnly }: ResidenceTimelineProps) {
   const fmtDate = useDateFormatter();
   const { openEditor, modalEl } = useResidenceEditor();
   const sorted = sortResidences(residences);
+  // One current home, the same as the property card's; other open homes show no badge.
+  const currentId = currentResidence(residences)?.id;
 
   return (
     <Card padding="none" className="p-5 md:p-7 space-y-4">
@@ -266,8 +271,9 @@ export function ResidenceTimeline({ readOnly }: ResidenceTimelineProps) {
         <div className="relative pl-6">
           <div className="absolute left-[7px] top-2 bottom-2 w-px" style={{ background: 'var(--border)' }} />
           {sorted.map((r) => {
-            const isCurrent = r.moveOutDate == null || r.moveOutDate === '';
-            const period = `${fmtDate(r.moveInDate) || '—'} → ${isCurrent ? lp.propertyPeriodNow : fmtDate(r.moveOutDate)}`;
+            const isOpen = isOpenResidence(r);
+            const isCurrent = isOpen && r.id === currentId;
+            const period = `${fmtDate(r.moveInDate) || '—'} → ${isOpen ? lp.propertyPeriodNow : fmtDate(r.moveOutDate)}`;
             const gain = r.salePrice != null && r.purchasePrice != null ? r.salePrice - r.purchasePrice : null;
             const size = [
               r.rooms != null && r.rooms > 0 ? `${r.rooms} ${lp.propertyRoomsUnit}` : null,

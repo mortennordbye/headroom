@@ -64,7 +64,11 @@ function planBalanceAfter(principal: number, monthlyRate: number, payment: numbe
 }
 
 export function paydownVsPlan(snapshots: Record<string, BalanceSnapshot>): PaydownVsPlan {
-  const months = Object.keys(snapshots).sort();
+  const recorded = Object.keys(snapshots).sort();
+  // A completed move replaced the loan (homeowner.loanSince): the months before
+  // it are another loan, so neither the plan nor the actual curve spans them.
+  const since = snapshots[recorded[recorded.length - 1]]?.homeowner?.loanSince;
+  const months = typeof since === 'string' ? recorded.filter(m => m >= since) : recorded;
   // Sold: the latest month has no mortgage and no home it could be paid off on
   // (a first-buyer month, or no house value). There is no loan left to compare.
   const lastMonth = months[months.length - 1];

@@ -86,3 +86,36 @@ test('a notified rate shows as upcoming until its month, then is the rate', asyn
     return h && { rente: h.rente, notifiedRate: h.notifiedRate };
   }).toEqual({ rente: 4.11, notifiedRate: 6.37 });
 });
+
+test('completing a move shows the changes first, then writes it once into the history', async ({ page, request }) => {
+  const start = seedBlob();
+  start.housingMode = 'transitioning';
+  start.residences = [{ id: 'res-now', address: 'Prøvegata 12', purchasePrice: 3_900_000, moveInDate: '2021-03', moveOutDate: null }];
+  await putBlob(request, start);
+  await page.goto('/bolig');
+  await page.getByRole('button', { name: 'Fullfør flyttingen' }).click();
+
+  const form = page.getByRole('dialog', { name: 'Fullfør flyttingen' });
+  await form.getByLabel('Flyttet ut').fill('2026-01-31');
+  await form.getByLabel('Salgssum').fill('4750000');
+  await form.getByLabel('Adresse på den nye boligen').fill('Nyveien 7');
+  await form.getByLabel('Overtok ny bolig').fill('2026-01-15');
+  await form.getByLabel('Kjøpesum').fill('6200000');
+  await form.getByLabel('Nytt boliglån').fill('4100000');
+  await form.getByRole('button', { name: 'Se endringene' }).click();
+
+  const confirm = page.getByRole('dialog', { name: 'Dette endres' });
+  await expect(confirm).toContainText('Prøvegata 12');
+  await expect(confirm).toContainText('Nyveien 7');
+  expect((await getBlob(request)).blob.residences).toEqual(start.residences); // nothing saved yet
+  await confirm.getByRole('button', { name: 'Lagre flyttingen' }).click();
+
+  await expect.poll(async () => (await getBlob(request)).blob.housingMode).toBe('homeowner');
+  const { blob } = await getBlob(request);
+  expect(blob.residences).toMatchObject([
+    { id: 'res-now', moveOutDate: '2026-01-31', salePrice: 4_750_000, purchasePrice: 3_900_000 },
+    { address: 'Nyveien 7', moveInDate: '2026-01-15', moveOutDate: null, purchasePrice: 6_200_000 },
+  ]);
+  expect(blob.assets).toMatchObject({ houseValue: 6_200_000, houseDebt: 4_100_000 });
+  await expect(page.getByRole('button', { name: 'Fullfør flyttingen' })).toBeHidden();
+});

@@ -10,8 +10,9 @@ export function monthDiff(from: string, to: string): number {
   return (ty * 12 + (tm - 1)) - (fy * 12 + (fm - 1));
 }
 
-/** True when a residence has no recorded move-out (still the current home). */
-function isCurrent(r: Residence): boolean {
+/** True when a residence has no recorded move-out. Several can be open (a cabin,
+ *  or both homes during a sale); `currentResidence` picks the current one. */
+export function isOpenResidence(r: Residence): boolean {
   return r.moveOutDate == null || r.moveOutDate === '';
 }
 
@@ -24,7 +25,7 @@ export function currentResidence(residences: Residence[]): Residence | undefined
   if (residences.length === 0) return undefined;
   const byMoveInDesc = (a: Residence, b: Residence) =>
     (b.moveInDate ?? '').localeCompare(a.moveInDate ?? '');
-  const open = residences.filter(isCurrent).sort(byMoveInDesc);
+  const open = residences.filter(isOpenResidence).sort(byMoveInDesc);
   if (open.length > 0) return open[0];
   return [...residences].sort(byMoveInDesc)[0];
 }

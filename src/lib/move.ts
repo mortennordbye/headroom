@@ -1,0 +1,158 @@
+import type { Assets, CoOwner, HomeownerData, LoanData, Residence, TransitionData } from '../context/FinanceContext';
+import { calcTransitionNewLoan } from './calculations';
+import { currentMonthKey } from './date';
+import { normalizeMonthOrDay } from './dateInput';
+import { nextHomeCoOwners, ownershipShares } from './ownership';
+import { currentResidence, isOpenResidence, sortResidences } from './property';
+
+// Completing a move ("Kjøpe & selge"): the sold home gets its end date and sale
+// price in the residence history, the new home becomes the current one, and the
+// slices that describe the current home (value, mortgage, co-owners) follow it.
+// Pure: the page shows the plan for confirmation and then applies it, and the
+// MCP applies the same plan.
+
+/** The slices a move reads. Loose: a stored blob may lack any of them. */
+export interface MoveState {
+  residences?: Residence[];
+  assets: Pick<Assets, 'houseDebt' | 'coOwners'>;
+  homeowner?: HomeownerData;
+  transition: TransitionData;
+  loan: LoanData;
+}
+
+export interface MoveInput {
+  /** The home being sold; absent = the current home. */
+  soldId?: string;
+  /** 'YYYY-MM' or 'YYYY-MM-DD'. */
+  moveOutDate: string;
+  /** Sale price of the whole home; null = unknown. */
+  salePrice: number | null;
+  /** The new home. An address already in the history as a home not moved out of is that entry. */
+  address: string;
+  /** Takeover of the new home. */
+  moveInDate: string;
+  /** Price of the whole new home; also its value from now. */
+  purchasePrice: number;
+  /** The whole new mortgage. */
+  loanAmount: number;
+}
+
+export type MoveError =
+  | 'noHome' | 'address' | 'sameHome' | 'date' | 'future' | 'dateOrder' | 'salePrice' | 'purchasePrice' | 'loan' | 'notCurrent' | 'coOwners';
+
+/** What a move writes; everything else stays as it is. */
+export interface MovePlan {
+  ok: true;
+  /** The sold home as it will be stored. */
+  sold: Residence;
+  /** The new home as it will be stored. */
+  home: Residence;
+  residences: Residence[];
+  houseValue: number;
+  houseDebt: number;
+  coOwners: CoOwner[];
+  homeowner: HomeownerData;
+}
+
+const finiteOr0 = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const isAmount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const sameAddress = (a: string, b: string) => {
+  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+  return norm(a) === norm(b);
+};
+/** Date keys compared at the precision both have ('2026-05' equals '2026-05-20'). */
+const isBefore = (a: string, b: string) => {
+  const n = Math.min(a.length, b.length);
+  return a.slice(0, n) < b.slice(0, n);
+};
+
+/** The homes the user can be selling: every home not moved out of, the current
+ *  one first; when all are closed, the one the app still reads as current (its
+ *  sale was entered by hand before the move). */
+export function sellableHomes(residences: Residence[]): Residence[] {
+  const current = currentResidence(residences);
+  if (!current) return [];
+  return [current, ...sortResidences(residences).filter(r => r !== current && isOpenResidence(r))];
+}
+
+/** Your share of the next home, 0..1, as the page's loan calculator uses it. */
+const nextShare = (s: MoveState) => calcTransitionNewLoan(s.transition, finiteOr0(s.assets.houseDebt), s.loan, ownershipShares(s.assets)).nextHomeShare;
+
+/**
+ * The whole new mortgage to suggest. The page's "nytt lånebehov" is the user's
+ * own part, so with co-owners it is scaled up by the loan share they will have.
+ */
+export function suggestedNewLoan(s: MoveState, month: string = currentMonthKey()): number {
+  const mine = calcTransitionNewLoan(s.transition, finiteOr0(s.assets.houseDebt), s.loan, ownershipShares(s.assets, month)).newLoanNeeded;
+  const next = nextHomeCoOwners(s.assets.coOwners ?? [], nextShare(s) * 100, month, { id: 'next', name: '' });
+  const share = next ? ownershipShares({ coOwners: next }, month).debt : 1;
+  return Math.round(finiteOr0(share > 0 ? mine / share : mine));
+}
+
+/**
+ * Plan a completed move in `month` (today's month: the balances written are
+ * today's). Nothing is guessed: a move that would rewrite the wrong home, make
+ * a second entry for the new one or leave another home as the current one is
+ * refused.
+ */
+export function planMove(
+  s: MoveState,
+  input: MoveInput,
+  month: string,
+  ids: { residence: string; coOwner: { id: string; name: string } },
+): MovePlan | { ok: false; error: MoveError } {
+  const fail = (error: MoveError) => ({ ok: false as const, error });
+  const residences = s.residences ?? [];
+  const sellable = sellableHomes(residences);
+  const sold = input.soldId === undefined ? sellable[0] : sellable.find(r => r.id === input.soldId);
+  if (!sold) return fail('noHome');
+
+  const address = input.address.trim();
+  if (!address) return fail('address');
+  if (sameAddress(address, sold.address)) return fail('sameHome');
+
+  const moveOutDate = normalizeMonthOrDay(input.moveOutDate, 'day');
+  const moveInDate = normalizeMonthOrDay(input.moveInDate, 'day');
+  if (!moveOutDate || !moveInDate) return fail('date');
+  if (moveOutDate.slice(0, 7) > month || moveInDate.slice(0, 7) > month) return fail('future');
+  if (sold.moveInDate && isBefore(moveOutDate, sold.moveInDate)) return fail('dateOrder');
+
+  if (input.salePrice !== null && !isAmount(input.salePrice)) return fail('salePrice');
+  // The price becomes the home's value, so 0 would wipe it from net worth.
+  if (!isAmount(input.purchasePrice) || input.purchasePrice === 0) return fail('purchasePrice');
+  if (!isAmount(input.loanAmount)) return fail('loan');
+
+  const soldAfter: Residence = { ...sold, moveOutDate, salePrice: input.salePrice ?? sold.salePrice ?? null };
+  const known = residences.find(r => r !== sold && isOpenResidence(r) && sameAddress(r.address, address));
+  const homeFields = { purchasePrice: input.purchasePrice, moveInDate, moveOutDate: null };
+  const home: Residence = known ? { ...known, ...homeFields } : { id: ids.residence, address, ...homeFields };
+  const next = residences.map(r => (r === sold ? soldAfter : r === known ? home : r));
+  if (!known) next.push(home);
+  if (currentResidence(next) !== home) return fail('notCurrent');
+
+  const coOwners = nextHomeCoOwners(s.assets.coOwners ?? [], nextShare(s) * 100, month, ids.coOwner);
+  if (!coOwners) return fail('coOwners');
+
+  // The old loan's account name and notified rate go with it.
+  const { accountLabel: _label, notifiedRate: _rate, notifiedRateFrom: _from, ...kept } = s.homeowner ?? ({} as HomeownerData);
+  return {
+    ok: true,
+    sold: soldAfter,
+    home,
+    residences: next,
+    houseValue: input.purchasePrice,
+    houseDebt: input.loanAmount,
+    coOwners,
+    homeowner: {
+      ...kept,
+      originalLoanAmount: input.loanAmount,
+      rente: finiteOr0(s.loan.rente),
+      nedbetalingstid: finiteOr0(s.loan.nedbetalingstid),
+      termingebyr: finiteOr0(s.loan.termingebyr),
+      nedbetalingstidAsOf: month,
+      currentMortgageBalanceAsOf: month,
+      startDate: moveInDate.slice(0, 7),
+      loanSince: month,
+    },
+  };
+}

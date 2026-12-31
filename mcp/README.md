@@ -118,7 +118,7 @@ The table is made from the area files in `mcp/areas/` (see [Tests](#tests)).
 | Lønn | `edit_income` | write | jobs, salary, bonus, overtime, hours, payslips, tax card, payday | `create`, `update` of `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`; `set_payslip` (`payslip`); `set_tax_card` (`tax_card`); `set_payday` (`payday`) | `job`, `salary`, `bonus`, `overtime`, `hours_snapshot`, `payslip` |
 | Bolig | `get_housing` | read | mortgage, borrowing capacity, residences | `mortgage`, `home` (default), `residences` |  |
 | Bolig | `edit_mortgage` | write | mortgage, loan checks, mode, sale, co-owners, BSU mark | `update_mortgage` (`current_mortgage`); `update_loan_check` (`loan_check`); `update_borrowing_check` (`borrowing_check`); `set_capacity_overrides` (`capacity_overrides`); `set_mode` (`housing_mode`); `update_transition` (`transition`); `set_co_owners` (`co_owners`); `set_bsu_used` (`bsu_used`) |  |
-| Bolig | `edit_residences` | write | residences, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario` | `residence`, `second_home_scenario` |
+| Bolig | `edit_residences` | write | residences, completed move, second-home scenarios | `create`, `update` of `residence`, `second_home_scenario`; `complete_move` (`move`) | `residence`, `second_home_scenario` |
 | Formue | `get_assets` | read | balances with ids, history, projection, holdings | `summary`, `projection`, `holdings` |  |
 | Formue | `edit_assets` | write | today's balances, past months | `update_balances` (`balances`); `set_history_month` (`history_month`) | `history_month`, `all_history` |
 | Pensjon | `get_pension` | read | pension estimate | one view |  |
@@ -187,6 +187,11 @@ Notes on a few of them:
   with the rate set to the policy rate + 2 points (when known) and the
   appreciation to the house growth assumption. The equity share is a fraction
   (0-1) and is clamped, as in the panel.
+- `edit_residences` action `complete_move` finishes a move as the Bolig page's
+  «Fullfør flyttingen» does: the sold home gets its end date and sale price, the
+  new home becomes the current one, and the home value, mortgage, co-owners and
+  housing mode follow it. Stored months stay. It runs only in the
+  `transitioning` mode, so a repeated call changes nothing.
 - `edit_transactions` action `set_category` and `delete_record` kind `transaction` with `ids` are the transaction
   log's bulk actions: every id must exist, or nothing changes. The category
   marks the rows as a manual choice; bank rows deleted are remembered as deleted,
