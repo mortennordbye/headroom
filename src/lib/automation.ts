@@ -185,6 +185,36 @@ export function applyAmortization(
   return { balance: bal, infeasible: shortMonths.length > 0, shortMonths };
 }
 
+/** The loan a rule pays ('mortgage' or 'debt:<id>'); undefined for a saving. */
+export const loanOf = (r: Pick<AutomationRule, 'targetKind' | 'debtId'>): string | undefined =>
+  r.targetKind === 'mortgage' ? 'mortgage' : r.targetKind === 'debt' ? `debt:${r.debtId}` : undefined;
+
+/** A rule's amount, a broken one as 0. */
+const amountOf = (r: AutomationRule) => (Number.isFinite(r.amount) ? r.amount : 0);
+
+/**
+ * The order the catch-up questions are asked in (a sort comparator): loans
+ * before savings, and on a loan the regular instalments before the plan
+ * paydowns, the largest amount first, then by id. The app and the MCP both
+ * answer in this order.
+ *
+ * It matters because an answer is worked out on what the earlier ones posted.
+ * A plan paydown answered first moves its whole amount, which an instalment
+ * below the month's interest can't take back. In this order the balance is what
+ * working out each month once with every payment in it gives, to the krone,
+ * except in rare cases where a payment is, or in an earlier month was, below
+ * the interest: a later answer can lower a month's balance so that a payment
+ * already counted as too small would have covered it, or a plan paydown that is
+ * up to date posted by itself in the months the instalment waited for its answer.
+ */
+export function compareCatchUps(a: AutomationRule, b: AutomationRule): number {
+  const [loanA, loanB] = [loanOf(a) !== undefined, loanOf(b) !== undefined];
+  if (!loanA || !loanB) return Number(loanB) - Number(loanA);
+  return Number(!!a.extraPrincipal) - Number(!!b.extraPrincipal)
+    || amountOf(b) - amountOf(a)
+    || (a.id < b.id ? -1 : Number(a.id > b.id));
+}
+
 /**
  * Resolve the postings due this month. `capMonths` limits how many months are
  * applied (used for the "decline catch-up → post one month only" path); the
@@ -218,8 +248,6 @@ export function computeAutomationPostings(
   // than clobber (each posting's newBalance already includes the earlier ones).
   const savings = { ...state.savings };
   const scalars = { ...state.scalars };
-  const loanOf = (r: AutomationRule) =>
-    r.targetKind === 'mortgage' ? 'mortgage' : r.targetKind === 'debt' ? `debt:${r.debtId}` : undefined;
   const participants = [...rules, ...others];
   // Every rule on each loan, as stamped before this call.
   const loanRules: Record<string, AutomationRule[]> = {};
@@ -262,7 +290,7 @@ export function computeAutomationPostings(
 
   // The largest payment to a loan comes first. Stable, so every other rule
   // keeps its order (two rules on one savings target stack in input order).
-  const loanPayment = (r: AutomationRule) => (loanOf(r) ? r.amount : 0);
+  const loanPayment = (r: AutomationRule) => (loanOf(r) ? amountOf(r) : 0);
   const ordered = rules.filter(r => !r.paused).sort((a, b) => loanPayment(b) - loanPayment(a));
   const resolved = new Map<AutomationRule, ResolvedPosting>();
   const post = (rule: AutomationRule, monthsDue: number, newBalance: number, extra: Partial<ResolvedPosting> = {}) =>
@@ -347,7 +375,7 @@ export function computeAutomationPostings(
       const myShare = isMyShare(rule);
       const months = monthsOf(rule);
       const paying = new Set(myShare ? months.appliedMonths.filter(m => debtShareAt(state, m) > 0) : months.appliedMonths);
-      const pay = (m: string) => (myShare ? rule.amount / debtShareAt(state, m) : rule.amount);
+      const pay = (m: string) => (myShare ? amountOf(rule) / debtShareAt(state, m) : amountOf(rule));
       // Months whose interest this payment couldn't cover → what it put toward it.
       const short: Record<string, number> = {};
       // Months a plan paydown posted free of interest → what it moved; other months → what it moved.

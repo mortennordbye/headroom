@@ -1,0 +1,35 @@
+{
+  "id": "get_pending_questions-loan-catch-ups",
+  "tool": "get_pending_questions",
+  "args": {},
+  "setup": {
+    "note": "a plan paydown and a smaller instalment on the mortgage last posted 2026-09: two catch-up questions on one loan"
+  },
+  "isError": false,
+  "result": {
+    "catchUps": [
+      {
+        "ruleId": "f-inst",
+        "name": "Instalment",
+        "targetKind": "mortgage",
+        "monthsDue": 3,
+        "amountAll": 0,
+        "monthsShort": 3
+      },
+      {
+        "ruleId": "f-extra",
+        "name": "Extra",
+        "targetKind": "mortgage",
+        "monthsDue": 3,
+        "amountAll": -27000,
+        "monthsShort": 0
+      }
+    ],
+    "gainReview": null,
+    "monthlyWorkDue": true,
+    "monthlyWorkReason": "snapshots to save: netWorthHistory.2026-12, balanceSnapshots.2026-12",
+    "questionsWaiting": true
+  },
+  "saved": {},
+  "savedOutside": {}
+}

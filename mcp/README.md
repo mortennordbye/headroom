@@ -438,7 +438,9 @@ app open after a run does not rewrite them. If the flags cannot be computed, the
 read still answers without them.
 `monthly_work` action `answer_catch_up` mirrors the app's prompt: `all` posts every due month, `one`
 posts one month and skips the rest; it asks for `monthly_work` action `run` first when a
-one-month posting has not run yet.
+one-month posting has not run yet. Questions on one loan are answered in the order they are
+listed (instalments before plan paydowns, the largest first): an answer to a later one is
+refused and names the one to answer first.
 
 Write tools are annotated `destructiveHint`/`idempotentHint` so clients can prompt
 for confirmation. They change exactly one blob slice (the mirroring cases

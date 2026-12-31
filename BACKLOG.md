@@ -108,14 +108,6 @@ in git and the CHANGELOG, not here.
 
 ## Housing
 
-- **A declined or short catch-up can still make prompt order move a loan by tens of kroner.** Full
-  catch-ups now give the same balance in any order. When an earlier prompt was declined (or paid
-  less than the interest), the months it left uncharged come before months it did charge, and the
-  later prompt charges them on today's balance, which already holds the earlier prompt's later
-  payments, instead of on the balance in that month. **Why deferred**: the runner keeps only the
-  current balance, so the balance in a past month isn't known. **What would unblock**: a per-loan
-  balance by month (or the payment history) the runner can rewind to. **Where**:
-  `computeAutomationPostings` in `src/lib/automation.ts`.
 - **Loan modelling.** Annuity only (no serial loans), annual-granularity amortization (no bank
   schedule import), no rate-change history. **Where**: `src/lib/calculations.ts`.
 - **Sekundærbolig tax model is simplified** (no Airbnb regime, no owner-occupied rental rule, no

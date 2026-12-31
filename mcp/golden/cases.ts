@@ -133,6 +133,15 @@ const LISTING = { url: 'https://example.com/ad/1', address: 'Annengata 2', postn
 
 const postingDue = { note: 'the savings transfer s1 last posted 2026-11, so this month is due', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-11'; } };
 const catchUpWaiting = { note: 'the savings transfer s1 last posted 2026-09: three months behind, a catch-up question', blob: (b: ExportPayload) => { b.savings[0].lastPostedMonth = '2026-09'; } };
+const loanCatchUpsWaiting = {
+  note: 'a plan paydown and a smaller instalment on the mortgage last posted 2026-09: two catch-up questions on one loan',
+  blob: (b: ExportPayload) => {
+    const row = { type: 'fixed' as const, destinationKind: 'mortgage' as const, lastPostedMonth: '2026-09' };
+    b.savingsAllocations = [...(b.savingsAllocations ?? []), { id: 'a3', percent: 0, mode: 'amount', amount: 9000, destinationKind: 'mortgage' }];
+    b.fixedExpenses = [...b.fixedExpenses,
+      { id: 'f-extra', name: 'Extra', amount: 9000, allocationId: 'a3', ...row }, { id: 'f-inst', name: 'Instalment', amount: 4000, ...row }];
+  },
+};
 const gainReviewWaiting = {
   note: 'a gain review waits for 2026-12 (5000 kr posted into the portfolio)',
   blob: (b: ExportPayload) => { b.assets.gainReviewMonth = '2026-12'; b.assets.gainReviewAmount = 5000; },
@@ -172,6 +181,7 @@ export const CASES: GoldenCase[] = [
   c('get_spending_analysis', 'get_spending_analysis'),
   c('get_pending_questions', 'get_pending_questions'),
   c('get_pending_questions-catch-up', 'get_pending_questions', {}, catchUpWaiting),
+  c('get_pending_questions-loan-catch-ups', 'get_pending_questions', {}, loanCatchUpsWaiting),
   c('get_pending_questions-gain-review', 'get_pending_questions', {}, gainReviewWaiting),
   c('get_recommendations', 'get_recommendations'),
   c('get_savings_and_goals', 'get_savings_and_goals'),
@@ -299,6 +309,8 @@ export const CASES: GoldenCase[] = [
   c('run_monthly_work-catch-up', 'run_monthly_work', {}, catchUpWaiting),
   c('answer_catch_up-rule-all', 'answer_catch_up', { ruleId: 's1', choice: 'all' }, catchUpWaiting),
   c('answer_catch_up-every-one', 'answer_catch_up', { all: true, choice: 'one' }, catchUpWaiting),
+  c('answer_catch_up-loan-first', 'answer_catch_up', { ruleId: 'f-inst', choice: 'all' }, loanCatchUpsWaiting),
+  c('answer_catch_up-loan-too-early', 'answer_catch_up', { ruleId: 'f-extra', choice: 'all' }, loanCatchUpsWaiting),
   c('answer_catch_up-none-waiting', 'answer_catch_up', { ruleId: 's1', choice: 'all' }),
   c('resolve_gain_review', 'resolve_gain_review', { unrealizedGain: 120000, portfolio: 520000 }, gainReviewWaiting),
   c('resolve_gain_review-skip', 'resolve_gain_review', { skip: true }, gainReviewWaiting),

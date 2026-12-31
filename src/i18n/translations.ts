@@ -982,7 +982,7 @@ export const translations = {
       catchupMessage: 'Ta igjen {months} måneder for «{name}» ({amount})?',
       catchupConfirm: 'Ta igjen alt',
       catchupDecline: 'Bare denne måneden',
-      catchupShort: '{months} av månedene flytter ingenting: betalingen er lavere enn månedens rente.',
+      catchupShort: '{months} av månedene flytter ingenting: betalingen dekker ikke mer enn renten.',
     },
     pensionAutomation: {
       otpRuleName: 'OTP-innskudd',
@@ -4520,7 +4520,7 @@ export const translations = {
       catchupMessage: 'Catch up {months} months for "{name}" ({amount})?',
       catchupConfirm: 'Catch up all',
       catchupDecline: 'Just this month',
-      catchupShort: '{months} of the months move nothing: the payment is below that month\'s interest.',
+      catchupShort: '{months} of the months move nothing: the payment covers no more than the interest.',
     },
     pensionAutomation: {
       otpRuleName: 'OTP contribution',

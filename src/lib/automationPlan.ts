@@ -9,7 +9,7 @@ import type {
   Pension, Saving, TransitionData,
 } from '../context/FinanceContext';
 import {
-  automationMortgage, computeAutomationPostings, departedPaydownRules,
+  automationMortgage, compareCatchUps, computeAutomationPostings, departedPaydownRules, loanOf,
   type AutomationRule, type AutomationState, type AutomationTargetKind, type HousingMode, type ResolvedPosting,
 } from './automation';
 import type { CurrentMortgage } from './existingMortgage';
@@ -197,8 +197,8 @@ export function buildAutomationState(i: {
 /**
  * What the monthly run does now. Rules due for exactly one month (and no-change
  * postings) post at once, as `immediate`; a rule due for two months or more
- * waits for the user, as `pending`. `enabled` false (the master switch) gives
- * neither. Each rule keeps its stamp, so turning it back on resumes.
+ * waits for the user, as `pending`, in the order to ask (`compareCatchUps`).
+ * `enabled` false (the master switch) gives neither. Each rule keeps its stamp, so turning it back on resumes.
  */
 export function planMonthlyRun(
   rules: AutomationRule[],
@@ -208,7 +208,8 @@ export function planMonthlyRun(
 ): { pending: PendingCatchup[]; immediate: ResolvedPosting[] } {
   const postings = enabled ? computeAutomationPostings(rules, state, currentMonth) : [];
   // A no-change posting has nothing to confirm: it is stamped with this month's.
-  const pending: PendingCatchup[] = postings.filter(p => p.monthsDue >= 2 && !p.noChange).map(batched => {
+  const pending: PendingCatchup[] = postings.filter(p => p.monthsDue >= 2 && !p.noChange)
+    .sort((a, b) => compareCatchUps(a.rule, b.rule)).map(batched => {
     // What confirming this prompt alone moves: in the batch a loan's balance
     // carries every rule paying it.
     const [p = batched] = computeAutomationPostings([batched.rule], state, currentMonth, undefined, rules);
@@ -232,6 +233,16 @@ export function planMonthlyRun(
   const immediate = computeAutomationPostings(
     rules.filter(r => immediateIds.has(r.id)), state, currentMonth, undefined, rules);
   return { pending, immediate };
+}
+
+/** The question to answer before `ruleId`'s: the first of `pending` on the same loan, if that is another one. */
+export function catchUpToAnswerFirst(
+  pending: readonly PendingCatchup[], rules: readonly AutomationRule[], ruleId: string,
+): PendingCatchup | undefined {
+  const loanById = new Map(rules.map(r => [r.id, loanOf(r)]));
+  const loan = loanById.get(ruleId);
+  const first = loan === undefined ? undefined : pending.find(p => loanById.get(p.expenseId) === loan);
+  return first?.expenseId === ruleId ? undefined : first;
 }
 
 /**
