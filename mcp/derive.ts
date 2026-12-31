@@ -60,7 +60,7 @@ import { openOutlays, outlayAdjustedIncomes, outlayRefunded, outlayRemainder, ou
 import { yearReview, availableReportYears, reviewMonthIncome } from '../src/lib/yearReview';
 import { osloMonthKey, lastNMonthKeys, addMonthsKey, monthsBetween, yearOf } from '../src/lib/date';
 import { effectiveRemainingMonths, paymentTermMonths, splitTermMonths, termMonthsFromYears } from '../src/lib/loanTerm';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, paydownMonthsSaved } from '../src/lib/existingMortgage';
+import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, paydownMonthsSaved } from '../src/lib/existingMortgage';
 import { priorLoanInterestOf } from '../src/lib/rateHistory';
 import { withNotifiedRate } from '../src/lib/notifiedRate';
 import {
@@ -174,7 +174,7 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
     blob.region ?? 'no',
     customTaxRate(blob),
     blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest(blob),
+    fullYearMortgageInterest(blob),
     bsuCredit(blob),
     yearOf(monthKey),
   );
@@ -186,15 +186,18 @@ export function grossAnnualIncome(blob: ExportPayload, monthKey: string): number
  * term an old blob lacks, as the app's load merges them in.
  */
 export function mortgageOwed(blob: ExportPayload, monthKey = osloMonthKey()) {
-  const h = blob.homeowner;
-  const homeowner = { ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 };
-  return currentMortgage(blob.housingMode, blob.assets, homeowner, blob.transition, monthKey, blob.balanceSnapshots);
+  return currentMortgage(blob.housingMode, blob.assets, homeownerOf(blob), blob.transition, monthKey, blob.balanceSnapshots);
 }
+const homeownerOf = ({ homeowner: h }: ExportPayload) => ({ ...h, rente: h?.rente ?? 5.5, nedbetalingstid: h?.nedbetalingstid ?? 25 });
 
-/** This year's mortgage interest on the loan owed today. Mirrors FinanceContext `annualMortgageInterest`. */
-export function annualMortgageInterest(blob: ExportPayload): number {
-  return yearOneMortgageInterest(mortgageOwed(blob), interestSplit(blob));
-}
+/** The mortgage interest deducted in a calendar year. Mirrors FinanceContext `mortgageInterestFor`. */
+const mortgageInterestFor = (blob: ExportPayload) => mortgageInterestByYear({
+  housingMode: blob.housingMode, assets: blob.assets, homeowner: homeownerOf(blob), transition: blob.transition,
+  snapshots: blob.balanceSnapshots, profile: blob.profile, region: blob.region,
+}, osloMonthKey());
+
+/** The same for a normal year, for a projection. Mirrors FinanceContext `fullYearMortgageInterest`. */
+const fullYearMortgageInterest = (blob: ExportPayload) => fullYearInterestOf(mortgageOwed(blob), interestSplit(blob));
 
 /** The spouses' interest split (null = none). Mirrors FinanceContext `interestSplit`. */
 const interestSplit = (blob: ExportPayload, monthKey = osloMonthKey()) =>
@@ -230,13 +233,14 @@ function bsuCredit(blob: ExportPayload): number {
 /** The flat rate for region 'generic'. Mirrors DEFAULT_TAX_RATES.customTaxRatePct. */
 const customTaxRate = (blob: ExportPayload): number => blob.customTaxRatePct ?? 30;
 
-/** Income tax on a gross annual for a tax year, with every deduction the budget applies (`budgetTax`). */
-export function taxFor(blob: ExportPayload, grossAnnual: number, year: number) {
+/** Income tax on a gross annual for a tax year, with every deduction the budget applies
+ *  (`budgetTax`): that year's mortgage interest, or a normal year's for a projection. */
+export function taxFor(blob: ExportPayload, grossAnnual: number, year: number, normalYear = false) {
   return budgetTax({
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
     ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest: annualMortgageInterest(blob),
+    annualMortgageInterest: normalYear ? fullYearMortgageInterest(blob) : mortgageInterestFor(blob),
     bsuCredit: bsuCredit(blob),
   }, grossAnnual, year);
 }
@@ -277,7 +281,7 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     region: blob.region ?? 'no',
     customTaxRatePct: customTaxRate(blob),
     ipsAnnualContribution: blob.pension?.ipsAnnualContribution ?? 0,
-    annualMortgageInterest: annualMortgageInterest(blob),
+    annualMortgageInterest: mortgageInterestFor(blob),
     bsuCredit: bsuCredit(blob),
     bonuses: blob.bonuses ?? [],
     overtime: blob.overtime ?? [],
@@ -286,6 +290,10 @@ function netIncomeInputOf(blob: ExportPayload): NetIncomeInput {
     dividends: dividendNetByMonth(sanitizeCompanies(blob.companies)),
   };
 }
+
+/** `netIncomeInputOf` with a normal year's mortgage interest. Mirrors FinanceContext `projectionIncomeInput`. */
+const projectionIncomeInputOf = (blob: ExportPayload): NetIncomeInput =>
+  ({ ...netIncomeInputOf(blob), annualMortgageInterest: fullYearMortgageInterest(blob) });
 
 export function netMonthlyFor(blob: ExportPayload, monthKey: string): number {
   return netMonthlyIncome(netIncomeInputOf(blob), monthKey);
@@ -412,14 +420,15 @@ export function incomeStats(blob: ExportPayload, monthKey: string) {
 /**
  * The income a yearly view (one month's saving × 12) uses: the month's income
  * set by hand, else the card year's mean when the skattekort sets the month,
- * else the month's own net without a commission paid in it. An income set by
- * hand or from a payslip keeps any commission in it. Mirrors FinanceContext `projectionMonthlySaving`
+ * else the month's own net without a commission paid in it and with a normal
+ * year's mortgage interest. An income set by hand or from a payslip keeps any
+ * commission in it. Mirrors FinanceContext `projectionMonthlySaving`
  * and `currentPlanMonthlySaving`.
  */
 export function projectionIncome(blob: ExportPayload, monthKey: string): number {
   return budgetIncomes(blob)[monthKey]
     ?? cardYearMeanNet(netIncomeInputOf(blob), monthKey)
-    ?? projectionNetMonthlyIncome(netIncomeInputOf(blob), monthKey);
+    ?? projectionNetMonthlyIncome(projectionIncomeInputOf(blob), monthKey);
 }
 
 /**
@@ -547,10 +556,11 @@ export function overview(blob: ExportPayload, monthKey = osloMonthKey()) {
 /** Feriepenger/half-trekk shaping of un-overridden months (Norway only). Mirrors FinanceContext `seasonalIncomeShape`. */
 function seasonalConfig(blob: ExportPayload, monthKey: string) {
   const year = yearOf(monthKey);
+  const salaried = activeGrossAnnual(blob, monthKey) > 0;
   return seasonalShape(
-    netIncomeInputOf(blob),
+    salaried ? netIncomeInputOf(blob) : projectionIncomeInputOf(blob),
     grossAnnualIncome(blob, monthKey),
-    activeGrossAnnual(blob, monthKey) > 0 ? holidaySurplus(blob, year) : 0,
+    salaried ? holidaySurplus(blob, year) : 0,
     year,
   );
 }
@@ -1060,9 +1070,9 @@ export function salaryAndTax(blob: ExportPayload, monthKey = osloMonthKey()) {
     marginalTaxRatePct: gross <= 0
       ? null
       : region === 'no'
-        ? calcMarginalTaxRate(gross, ips, year, annualMortgageInterest(blob))
+        ? calcMarginalTaxRate(gross, ips, year, mortgageInterestFor(blob)(year))
         : customTaxRate(blob),
-    annualMortgageInterestDeduction: Math.round(annualMortgageInterest(blob)),
+    annualMortgageInterestDeduction: Math.round(mortgageInterestFor(blob)(year)),
     netMonthlyDerived: netMonthlyFor(blob, monthKey),
     netMonthlyEffective: Math.round(effectiveIncome(blob, monthKey)),
     netMonthlyOverridden: blob.monthlyIncomes?.[monthKey] !== undefined,
@@ -1241,7 +1251,7 @@ export function pensionSummary(blob: ExportPayload, monthKey = osloMonthKey(), i
   });
   const pensionTax = retirementIncomeTax(income.gross, foreign, region, customRate, taxYearNow());
   const holidayPay = pensionableIncome > 0 ? holidaySurplus(blob, yearOf(monthKey)) : 0;
-  const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey)).netAnnual;
+  const currentNetAnnual = taxFor(blob, pensionableIncome + holidayPay, yearOf(monthKey), true).netAnnual;
   const replacementRatePct = currentNetAnnual > 0 ? Math.round((pensionTax.net / currentNetAnnual) * 1000) / 10 : 0;
   const beholdningEstimate = estimateBeholdning({ birthYear: p.birthYear, currentYear, annualIncome: pensionableIncome });
   // The auto-post toggles: what each posts a month, and why the page disables it.
@@ -1402,7 +1412,7 @@ export function forecast(blob: ExportPayload, overrides: ForecastOverrides = {},
   const feriepengesatsPct = fromSalaries && (blob.region ?? 'no') === 'no'
     ? blob.employerCostConfig?.feriepengesatsPct ?? FERIEPENGER_DEFAULT_PCT
     : 0;
-  const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey)).netAnnual;
+  const net = taxFor(blob, currentGross + startHolidaySurplus, yearOf(monthKey), true).netAnnual;
   const { view, planMonthlySaving } = budgetPlan(blob, monthKey, projectionIncome(blob, monthKey));
   const spouse = spouseWealth(blob);
   const savingsPctRaw = net > 0 ? (planMonthlySaving * 12 / net) * 100 : 0;

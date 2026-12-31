@@ -12,7 +12,7 @@ const inputStyle = { background: 'var(--surface-3)', borderColor: 'var(--border)
 /** Civil status in the profile card, and what a spouse changes in the user's
  *  own tax (src/lib/spouse.ts). Norwegian tax rules only. */
 export function SpouseTaxFields() {
-  const { t, region, profile, updateProfile, assets, currentMortgage, annualMortgageInterest, formatCurrency } = useFinance();
+  const { t, region, profile, updateProfile, assets, currentMortgage, mortgageInterestFor, formatCurrency } = useFinance();
   if (region !== 'no') return null;
   const s = t.settings.spouseSection;
   const married = taxedAsSpouses(profile, region);
@@ -75,7 +75,7 @@ export function SpouseTaxFields() {
               <p id="settings-interest-share-hint" className="mt-2 text-[12px]" style={{ color: locked ? 'var(--warning)' : 'var(--text-3)' }}>
                 {locked ? s.markSpouse : s.interestShareHint
                   .replace('{total}', formatCurrency(Math.round(coupleInterest)))
-                  .replace('{mine}', formatCurrency(Math.round(annualMortgageInterest - (currentMortgage.priorLoanInterest ?? 0))))}
+                  .replace('{mine}', formatCurrency(Math.round(mortgageInterestFor(Number(month.slice(0, 4))) - (currentMortgage.priorLoanInterest ?? 0))))}
               </p>
             </div>
           )}

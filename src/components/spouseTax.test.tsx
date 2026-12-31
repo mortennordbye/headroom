@@ -10,7 +10,7 @@ import type { Profile } from '../lib/profile';
 const s = translations.nb.settings.spouseSection;
 const ctx = {
   t: translations.nb, lang: 'nb', region: 'no', updateProfile: () => {}, formatCurrency: (n: number) => `${n} kr`,
-  profile: {} as Profile, spouseWealth: undefined as SpouseWealth | undefined, annualMortgageInterest: 50_000,
+  profile: {} as Profile, spouseWealth: undefined as SpouseWealth | undefined, mortgageInterestFor: () => 50_000,
   assets: { houseDebt: 2_000_000, coOwners: [] as CoOwner[] },
   get currentMortgage() {
     return currentMortgage('homeowner', this.assets, { rente: 5, nedbetalingstid: 25 }, undefined, '2026-10');

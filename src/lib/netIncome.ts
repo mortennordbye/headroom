@@ -14,8 +14,9 @@ export interface NetIncomeInput {
   region: Region;
   customTaxRatePct: number;
   ipsAnnualContribution: number;
-  /** The year's mortgage interest (rentefradrag). */
-  annualMortgageInterest: number;
+  /** The mortgage interest (rentefradrag): of the year taxed (`mortgageInterestByYear`),
+   *  or one figure for every year (`fullYearMortgageInterest`). */
+  annualMortgageInterest: number | ((year: number) => number);
   bsuCredit: number;
   bonuses: BonusEntry[];
   overtime: OvertimeEntry[];
@@ -36,7 +37,8 @@ export type BudgetTaxInput = Pick<
  * that shows a net for a month calls this, so it shows the budget's net.
  */
 export function budgetTax(i: BudgetTaxInput, grossAnnual: number, year: number): NorwegianTaxBreakdown {
-  return calcTaxByRegion(grossAnnual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, i.annualMortgageInterest, i.bsuCredit, year);
+  const interest = typeof i.annualMortgageInterest === 'number' ? i.annualMortgageInterest : i.annualMortgageInterest(year);
+  return calcTaxByRegion(grossAnnual, i.region, i.customTaxRatePct, i.ipsAnnualContribution, interest, i.bsuCredit, year);
 }
 
 /**

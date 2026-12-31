@@ -23,7 +23,7 @@ const yearOf2026 = yearOne(2_000_000, 5, 25) + (2_000_000 + payment) / (1 + r) *
 describe('currentMortgage', () => {
   it('homeowner: the current loan, priced over the term as of the balance date', () => {
     expect(currentMortgage('homeowner', ASSETS, HOMEOWNER, TRANSITION, NOW)).toEqual({
-      fullBalance: 2_000_000, balance: 2_000_000, ratePct: 5,
+      fullBalance: 2_000_000, balance: 2_000_000, debtShare: 1, ratePct: 5,
       paymentTermMonths: 300, remainingMonths: 291, balanceAsOf: '2026-01', amortises: true, yearInterest: expect.closeTo(yearOf2026, 6),
     });
   });
@@ -44,7 +44,7 @@ describe('currentMortgage', () => {
 
   it('first_buyer: the Assets debt, held flat, with no rate or term', () => {
     expect(currentMortgage('first_buyer', { houseDebt: 1_500_000 }, HOMEOWNER, TRANSITION, NOW)).toEqual({
-      fullBalance: 1_500_000, balance: 1_500_000, ratePct: 0,
+      fullBalance: 1_500_000, balance: 1_500_000, debtShare: 1, ratePct: 0,
       paymentTermMonths: 0, remainingMonths: 0, balanceAsOf: null, amortises: false,
     });
     expect(currentMortgage(undefined, { houseDebt: 1_500_000 }, HOMEOWNER, TRANSITION, NOW).amortises).toBe(false);

@@ -49,7 +49,7 @@ import { touchPaths, untouchPaths, pruneTouched, type Touched } from '../lib/pro
 import { lastNMonthKeys, currentMonthKey, addMonthsKey, yearOf } from '../lib/date';
 import { isDialogOpen, onDialogsClosed } from '../lib/openDialogs';
 import { migrateMortgageBalance, migrateImportedMortgage } from '../lib/mortgageSlices';
-import { currentMortgage, annualMortgageInterest as yearOneMortgageInterest, type CurrentMortgage } from '../lib/existingMortgage';
+import { currentMortgage, fullYearMortgageInterest as fullYearInterestOf, mortgageInterestByYear, type CurrentMortgage } from '../lib/existingMortgage';
 import { interestSplitOf, spouseWealthOf, type InterestSplit } from '../lib/spouse';
 import type { SpouseWealth } from '../lib/norwegianTax';
 import { withNotifiedRate } from '../lib/notifiedRate';
@@ -63,7 +63,7 @@ import {
   postToDebts, stampSavings, stampFixedExpenses, stampPension, netWorthSnapshotValue,
   liveBalanceSnapshot as buildLiveBalanceSnapshot, type CatchupAnswers, type PendingCatchup,
 } from '../lib/automationPlan';
-import { cardYearMeanNet, commissionInBudget, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
+import { cardYearMeanNet, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { otpPayBasis } from '../lib/pension';
 import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
@@ -1272,8 +1272,10 @@ interface FinanceDerivedContextType {
    *  debt is held flat (`amortises: false`). */
   currentMortgage: CurrentMortgage;
   /** The rentefradrag base: the interest on the user's part of the mortgage, or
-   *  the part of the couple's a married user chose (`interestSplit`). */
-  annualMortgageInterest: number;
+   *  the part of the couple's a married user chose (`interestSplit`), in a calendar year. */
+  mortgageInterestFor: (year: number) => number;
+  /** The same for a normal year from now: for a projection, or a month × 12. */
+  fullYearMortgageInterest: number;
   /** The spouses' interest split; null = none chosen, or single. */
   interestSplit: InterestSplit | null;
   /** The spouse in the wealth tax; undefined = single. */
@@ -2487,14 +2489,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [housingMode, assets, homeowner, transition, balanceSnapshots],
   );
 
-  // The year's mortgage interest (rentefradrag): reduces alminnelig inntekt at 22%,
-  // so it's fed into every income-tax calc as an interest deduction.
+  // The mortgage interest (rentefradrag) reduces alminnelig inntekt at 22%, so it's
+  // fed into every income-tax calc as an interest deduction: a month's tax with the
+  // interest of its own year, a yearly projection with that of a normal year.
   const interestSplit = useMemo(
     () => interestSplitOf(profile, region, assets, currentMonthKey()),
     [profile, region, assets],
   );
-  const annualMortgageInterest = useMemo(
-    () => yearOneMortgageInterest(currentMortgageNow, interestSplit),
+  const mortgageInterestFor = useMemo(
+    () => mortgageInterestByYear({ housingMode, assets, homeowner, transition, snapshots: balanceSnapshots, profile, region }, currentMonthKey()),
+    [housingMode, assets, homeowner, transition, balanceSnapshots, profile, region],
+  );
+  const fullYearMortgageInterest = useMemo(
+    () => fullYearInterestOf(currentMortgageNow, interestSplit),
     [currentMortgageNow, interestSplit],
   );
   const spouseWealth = useMemo(() => spouseWealthOf(profile, region), [profile, region]);
@@ -2522,12 +2529,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const netIncomeInput = useMemo((): NetIncomeInput => ({
     salaries, jobs, income, region, customTaxRatePct,
     ipsAnnualContribution: pension.ipsAnnualContribution,
-    annualMortgageInterest,
+    annualMortgageInterest: mortgageInterestFor,
     bsuCredit: bsuTaxCredit,
     bonuses, overtime, taxCard,
     feriepengesatsPct: employerCostConfig.feriepengesatsPct,
     dividends: companyDividends,
-  }), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, annualMortgageInterest, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct, companyDividends]);
+  }), [salaries, jobs, region, customTaxRatePct, income, pension.ipsAnnualContribution, bonuses, overtime, mortgageInterestFor, bsuTaxCredit, taxCard, employerCostConfig.feriepengesatsPct, companyDividends]);
+  const projectionIncomeInput = useMemo((): NetIncomeInput => ({ ...netIncomeInput, annualMortgageInterest: fullYearMortgageInterest }), [netIncomeInput, fullYearMortgageInterest]);
   const derivedNetMonthlyFor = useCallback((mKey: string): number => netMonthlyIncome(netIncomeInput, mKey), [netIncomeInput]);
 
   const derivedMonthlyIncome = useMemo(
@@ -2541,17 +2549,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const grossAnnualIncome = useMemo(() => {
     const fromSalaries = calcActiveGrossAnnual(salaries, jobs, monthKey);
     if (fromSalaries > 0) return fromSalaries;
-    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, yearOf(monthKey));
-  }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit]);
+    return grossFromNetAnnual(income * 12, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit, yearOf(monthKey));
+  }, [salaries, jobs, monthKey, income, region, customTaxRatePct, pension.ipsAnnualContribution, fullYearMortgageInterest, bsuTaxCredit]);
 
   // The holiday pay above salary is taxed income on top of a real salary; a
-  // gross backed out of a flat net already holds it.
-  const seasonalIncomeShape = useMemo(() => seasonalShape(
-    netIncomeInput,
-    grossAnnualIncome,
-    calcActiveGrossAnnual(salaries, jobs, monthKey) > 0 ? holidaySurplusFor(yearOf(monthKey)) : 0,
-    yearOf(monthKey),
-  ), [netIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
+  // gross backed out of a flat net already holds it, and is taxed as it was backed out.
+  const seasonalIncomeShape = useMemo(() => {
+    const salaried = calcActiveGrossAnnual(salaries, jobs, monthKey) > 0;
+    return seasonalShape(
+      salaried ? netIncomeInput : projectionIncomeInput,
+      grossAnnualIncome,
+      salaried ? holidaySurplusFor(yearOf(monthKey)) : 0,
+      yearOf(monthKey),
+    );
+  }, [netIncomeInput, projectionIncomeInput, grossAnnualIncome, salaries, jobs, monthKey, holidaySurplusFor]);
 
   const isMonthlyIncomeOverridden = monthlyIncomes[monthKey] !== undefined;
 
@@ -2701,40 +2712,41 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   // always uses the live expenses and plan, never a snapshot or an adjustment.
   // A skattekort month uses the card year's mean (see cardYearMeanNet): the
   // Assets projection multiplies this by 12, so a planned dividend and a
-  // commission paid this month are left out of a derived month. A net set by
-  // hand or from a payslip is used as it is, a commission or bonus in it too.
+  // commission paid this month are left out of a derived month, and its mortgage
+  // interest is that of a normal year. A net set by hand or from a payslip is
+  // used as it is, a commission or bonus in it too.
   const currentPlanMonthlySaving = useMemo(() => {
     const nowKey = currentMonthKey();
     const income = budgetMonthlyIncomes[nowKey]
       ?? cardYearMeanNet(netIncomeInput, nowKey)
-      ?? projectionNetMonthlyIncome(netIncomeInput, nowKey);
+      ?? projectionNetMonthlyIncome(projectionIncomeInput, nowKey);
     const consumption = fixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const paydown = planPaydownTotal(savingsAllocations, fixedExpenses, debts, housingMode);
     const planContributions = savingsContributionTotal(
       resolveSavingsAmounts(savings, savingsBase(income, fixedExpenses), savingsTargetPercent, paydown, savingsAccountList),
     );
     return planMonthlySavingFor(income, consumption, planContributions, savingsTargetPercent, paydown);
-  }, [budgetMonthlyIncomes, netIncomeInput, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
+  }, [budgetMonthlyIncomes, netIncomeInput, projectionIncomeInput, fixedExpenses, savings, savingsTargetPercent, savingsAllocations, debts, housingMode, savingsAccountList]);
 
   // `planMonthlySaving` for views that multiply it by 12 (Dashboard projection,
   // Forecast seed). A skattekort month with no income set by hand has June's
   // holiday pay or December's half trekk in it, so it uses the card year's mean.
-  // A month with a planned dividend or a commission uses the income without it,
-  // unless its income is set by hand or from a payslip: that net is used as it is.
+  // Any other month is taxed with the mortgage interest of a normal year, without
+  // a planned dividend or a commission, unless its income is set by hand or from
+  // a payslip: that net is used as it is.
   const { monthly: projectionMonthlySaving, split: projectionSavingsSplit } = useMemo(() => {
     const plan = (monthly: number, transfers: Saving[]) => ({ monthly, split: savingsSplit(transfers, monthly) });
     const mean = budgetMonthlyIncomes[monthKey] === undefined
       ? cardYearMeanNet(netIncomeInput, monthKey)
-        ?? (companyDividends[monthKey] || commissionInBudget(netIncomeInput.bonuses, monthKey)
-          ? projectionNetMonthlyIncome(netIncomeInput, monthKey) : null)
+        ?? projectionNetMonthlyIncome(projectionIncomeInput, monthKey)
       : null;
-    if (mean === null) return plan(planMonthlySaving, planViewSavings);
+    if (mean === null || mean === effectiveIncome) return plan(planMonthlySaving, planViewSavings);
     const consumption = viewFixedExpenses.reduce((sum, item) => sum + item.amount, 0);
     const transfers = fixedExpensesFromSnapshot
       ? planViewSavings
       : resolveSavingsAmounts(savings, savingsBase(mean, viewFixedExpenses), savingsTargetPercent, planPaydown, savingsAccountList);
     return plan(planMonthlySavingFor(mean, consumption, savingsContributionTotal(transfers), savingsTargetPercent, planPaydown), transfers);
-  }, [budgetMonthlyIncomes, monthKey, netIncomeInput, companyDividends, planMonthlySaving, viewFixedExpenses,
+  }, [budgetMonthlyIncomes, monthKey, netIncomeInput, projectionIncomeInput, effectiveIncome, planMonthlySaving, viewFixedExpenses,
       fixedExpensesFromSnapshot, planViewSavings, savings, savingsTargetPercent, planPaydown, savingsAccountList]);
 
   const setMonthlyIncomeForMonth = useCallback((key: string, amount: number) => {
@@ -4070,7 +4082,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor, plannedDividends: companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, annualMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgage: currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,
@@ -4080,7 +4092,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     derivedNetMonthlyFor, companyDividends,
     recommendedSpending, recommendedInvestment, plannedMonthlySaving, planMonthlySaving, currentPlanMonthlySaving, projectionMonthlySaving, projectionSavingsSplit, planSavingsContributions, planPaydown, monthSavingsTargetPercent,
     suggestedInvestment, conservativeMode, conservativeReason,
-    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, annualMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
+    totalDebt, capacityDebt, netWorth, studentDebt, currentMortgageNow, mortgageInterestFor, fullYearMortgageInterest, interestSplit, spouseWealth, bsuTaxCredit, holidayPayFor, holidaySurplusFor, seasonalIncomeShape,
     totalResidual, totalFixedExpenses, savingsContributions, paydownPrincipal, viewSavings, viewFixedExpenses, fixedExpensesFromSnapshot,
     monthlyBudget, dailyBudget, dailyData, reconciliation,
     totalEquity, taxOnGain, netInvestment, houseEquity, cryptoTaxOnGain, netCrypto,

@@ -7,7 +7,7 @@ import type { Debt } from '../context/FinanceContext';
 import { calcTaxByRegion, calcWealthTax, type Region, type SpouseWealth } from './norwegianTax';
 import { calcAmortizationSchedule, calcMortgageBalanceByYear, type LoanType } from './calculations';
 import { calcDebtBalanceByYear } from './debt';
-import type { CurrentMortgage } from './existingMortgage';
+import { annualMortgageInterest, type CurrentMortgage } from './existingMortgage';
 import type { InterestSplit } from './spouse';
 import { savingsSharesRatio, type SavingsSplit } from './savingsRate';
 import { feriepengerSurplus, holidayPayYear, type JobExtraPay, type JobGross } from './feriepenger';
@@ -92,7 +92,8 @@ export interface ForecastMortgage {
   /** Month of the balance, set with `yearInterestPerKr`: the later years are
    *  then calendar years too. */
   balanceAsOf?: string;
-  /** Year 0's deduction on the loan before a move this year (`CurrentMortgage.priorLoanInterest`). */
+  /** Year 0's deduction on a loan that is gone: the one before a move this year
+   *  (`CurrentMortgage.priorLoanInterest`), or one paid off this year. */
   priorLoanInterest?: number;
 }
 
@@ -100,13 +101,14 @@ export interface ForecastMortgage {
  *  MCP), with the plan's paydown (`mortgagePlanPaydown`) as extra principal and
  *  the spouses' interest split (`interestSplitOf`). */
 export function forecastMortgage(m: CurrentMortgage, extraMonthly = 0, split?: InterestSplit | null): ForecastMortgage {
+  const gone = m.fullBalance > 0 ? m.priorLoanInterest ?? 0 : annualMortgageInterest(m, split);
   return {
     balance: m.balance, ratePct: m.ratePct, termYears: m.paymentTermMonths / 12, amortises: m.amortises,
     ...(m.amortises && extraMonthly > 0 ? { extraMonthly } : {}),
     ...(m.amortises && split ? { deduction: { spouseBalance: m.fullBalance * split.spouseDebtShare, pct: split.pct } } : {}),
     ...(m.loanType ? { loanType: m.loanType } : {}),
     ...(m.yearInterest !== undefined && m.fullBalance > 0 ? { yearInterestPerKr: m.yearInterest / m.fullBalance, balanceAsOf: m.balanceAsOf ?? undefined } : {}),
-    ...(m.priorLoanInterest ? { priorLoanInterest: m.priorLoanInterest } : {}),
+    ...(gone ? { priorLoanInterest: gone } : {}),
   };
 }
 

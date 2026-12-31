@@ -104,12 +104,12 @@
         "gross": 810837,
         "net": 611946,
         "contribution": 183584,
-        "netWorth": 6700646,
+        "netWorth": 6700645,
         "financial": 2191173,
-        "netWorthReal": 5777946,
+        "netWorthReal": 5777945,
         "mortgage": 2168737,
         "homeDebt": 2168737,
-        "wealthTax": 2656
+        "wealthTax": 2657
       },
       {
         "yearIndex": 7,
@@ -117,7 +117,7 @@
         "gross": 827054,
         "net": 620534,
         "contribution": 186160,
-        "netWorth": 7223939,
+        "netWorth": 7223938,
         "financial": 2480571,
         "netWorthReal": 6077248,
         "mortgage": 2102128,
@@ -130,9 +130,9 @@
         "gross": 843595,
         "net": 629265,
         "contribution": 188779,
-        "netWorth": 7768550,
-        "financial": 2783233,
-        "netWorthReal": 6376011,
+        "netWorth": 7768549,
+        "financial": 2783232,
+        "netWorthReal": 6376010,
         "mortgage": 2031763,
         "homeDebt": 2031763,
         "wealthTax": 10147
@@ -143,12 +143,12 @@
         "gross": 860467,
         "net": 638139,
         "contribution": 191442,
-        "netWorth": 8321361,
-        "financial": 3099697,
-        "netWorthReal": 6663150,
+        "netWorth": 8321360,
+        "financial": 3099695,
+        "netWorthReal": 6663149,
         "mortgage": 1957428,
         "homeDebt": 1957428,
-        "wealthTax": 14139
+        "wealthTax": 14140
       },
       {
         "yearIndex": 10,
@@ -156,12 +156,12 @@
         "gross": 877676,
         "net": 647159,
         "contribution": 194148,
-        "netWorth": 8887417,
-        "financial": 3430653,
-        "netWorthReal": 6942836,
+        "netWorth": 8887415,
+        "financial": 3430651,
+        "netWorthReal": 6942834,
         "mortgage": 1878901,
         "homeDebt": 1878901,
-        "wealthTax": 18176
+        "wealthTax": 18177
       }
     ],
     "netWorthHistory": [
@@ -211,28 +211,28 @@
       },
       {
         "yearLabel": 2032,
-        "low": 6456549,
-        "high": 6975959
+        "low": 6456547,
+        "high": 6975957
       },
       {
         "yearLabel": 2033,
-        "low": 6909225,
-        "high": 7587012
+        "low": 6909223,
+        "high": 7587010
       },
       {
         "yearLabel": 2034,
-        "low": 7373123,
-        "high": 8235085
+        "low": 7373122,
+        "high": 8235083
       },
       {
         "yearLabel": 2035,
-        "low": 7834529,
-        "high": 8908716
+        "low": 7834528,
+        "high": 8908715
       },
       {
         "yearLabel": 2036,
-        "low": 8297858,
-        "high": 9614752
+        "low": 8297855,
+        "high": 9614749
       }
     ],
     "scenarioB": {
@@ -292,40 +292,40 @@
           "yearLabel": 2032,
           "gross": 810837,
           "net": 611946,
-          "netWorth": 6700646,
-          "netWorthReal": 5777946
+          "netWorth": 6700645,
+          "netWorthReal": 5777945
         },
         {
           "yearLabel": 2033,
           "gross": 827054,
           "net": 620534,
-          "netWorth": 7223939,
+          "netWorth": 7223938,
           "netWorthReal": 6077248
         },
         {
           "yearLabel": 2034,
           "gross": 843595,
           "net": 629265,
-          "netWorth": 7768550,
-          "netWorthReal": 6376011
+          "netWorth": 7768549,
+          "netWorthReal": 6376010
         },
         {
           "yearLabel": 2035,
           "gross": 860467,
           "net": 638139,
-          "netWorth": 8321361,
-          "netWorthReal": 6663150
+          "netWorth": 8321360,
+          "netWorthReal": 6663149
         },
         {
           "yearLabel": 2036,
           "gross": 877676,
           "net": 647159,
-          "netWorth": 8887417,
-          "netWorthReal": 6942836
+          "netWorth": 8887415,
+          "netWorthReal": 6942834
         }
       ],
-      "finalNetWorthA": 8887417,
-      "finalNetWorthB": 8887417,
+      "finalNetWorthA": 8887415,
+      "finalNetWorthB": 8887415,
       "aMinusB": 0
     },
     "fire": {

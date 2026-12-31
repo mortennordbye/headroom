@@ -1905,3 +1905,40 @@ describe('the forecast\'s wealth tax and the savings plan', () => {
     for (const m of ['2026-06', '2026-12']) expect(tax(b, m)).toBe(tax(b, '2026-10'));
   });
 });
+
+describe('a mortgage paid out late in the year', () => {
+  // 3 000 000 kr at 5 % over 25 years from November 2026, seen in December: one
+  // payment in 2026, a full year (148 575 kr of interest) in 2027.
+  const late = () => {
+    const b = fullFixture();
+    Object.assign(b, { housingMode: 'homeowner', balanceSnapshots: {}, monthlyIncomes: {}, payslips: {}, taxCard: undefined, profile: undefined });
+    b.assets = { ...b.assets, houseDebt: 3_000_000, coOwners: [] };
+    b.homeowner = {
+      ...b.homeowner!, rente: 5, nedbetalingstid: 25, nedbetalingstidAsOf: '2026-12', currentMortgageBalanceAsOf: '2026-12', startDate: '2026-11', loanSince: undefined,
+    };
+    return b;
+  };
+  const on = (day: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T12:00:00Z`)); };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a month's net pay has the interest of its own year, also seen from the other side of New Year", () => {
+    on('2026-12-12');
+    const b = late();
+    const deduction = (m: string) => derive.salaryAndTax(b, m).annualMortgageInterestDeduction;
+    expect(deduction('2026-12')).toBeCloseTo(12_522, -1);
+    expect(Math.abs(deduction('2027-01') - 148_575)).toBeLessThan(100);
+    const [dec, jan] = [derive.netMonthlyFor(b, '2026-12'), derive.netMonthlyFor(b, '2027-01')];
+    on('2027-01-05');
+    expect(derive.netMonthlyFor(b, '2026-12')).toBe(dec);
+    expect(derive.netMonthlyFor(b, '2027-01')).toBe(jan);
+  });
+
+  it('a projection carries a normal year, not the first one', () => {
+    on('2026-12-12');
+    const b = late();
+    const first = assetProjection(b, 15).annualSavings;
+    b.homeowner = { ...b.homeowner!, startDate: '2020-01' };
+    expect(first).toBe(assetProjection(b, 15).annualSavings);
+    expect(derive.projectionIncome(b, '2026-12')).toBeGreaterThan(derive.netMonthlyFor(late(), '2026-12') + 2_000);
+  });
+});

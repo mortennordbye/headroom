@@ -126,7 +126,7 @@ const SalaryPage: React.FC = () => {
     billedHours, removeBilledHours,
     inflation, inflationStale, refreshInflation,
     wageStats, wageStatsStale, payslips,
-    region, customTaxRatePct, pension, annualMortgageInterest, bsuTaxCredit,
+    region, customTaxRatePct, pension, mortgageInterestFor, bsuTaxCredit,
     grossAnnualIncome, holidayPayFor, holidaySurplusFor, income,
     lang, skatteetaten, taxCard, currentMonth, assets, totalDebt, spouseWealth,
   } = useFinance();
@@ -248,7 +248,7 @@ const SalaryPage: React.FC = () => {
   // deduction the budget uses (budgetTax), so it is the budget's net.
   const currentNetMonthly = current
     ? budgetTax(
-        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest, bsuCredit: bsuTaxCredit },
+        { region, customTaxRatePct, ipsAnnualContribution: pension.ipsAnnualContribution, annualMortgageInterest: mortgageInterestFor, bsuCredit: bsuTaxCredit },
         current.totalAnnual + holidaySurplusFor(yearOf(current.month)),
         yearOf(current.month),
       ).netMonthly
@@ -557,7 +557,7 @@ const SalaryPage: React.FC = () => {
   // Marginal rate on the next krone — the "is the extra shift worth it" number.
   // Norwegian model only; in generic mode the marginal rate is just the flat rate.
   const marginalRate = !isGeneric && current
-    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), annualMortgageInterest)
+    ? calcMarginalTaxRate(current.totalAnnual, pension.ipsAnnualContribution, yearOf(current.month), mortgageInterestFor(yearOf(current.month)))
     : null;
 
   // Restskatt early warning: withheld-to-date vs expected annual tax, projected
@@ -576,11 +576,11 @@ const SalaryPage: React.FC = () => {
       payslips,
       year,
       // The year's own tax figures, as the card's withholding uses that year's tables.
-      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, year).totalTax,
+      (gross) => calcTaxByRegion(gross, region, customTaxRatePct, pension.ipsAnnualContribution, mortgageInterestFor(year), bsuTaxCredit, year).totalTax,
       cardMonths,
       ameldingThrough,
     );
-  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, annualMortgageInterest, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
+  }, [isGeneric, payslips, currentMonthKey, region, customTaxRatePct, pension.ipsAnnualContribution, mortgageInterestFor, bsuTaxCredit, taxCard, salaries, jobs, bonuses, overtime, holidayPayFor, ameldingThrough]);
 
   // Skatteetaten: where the payslips came from, and whether the skattekort's
   // forecast income is far from this year's projection.
