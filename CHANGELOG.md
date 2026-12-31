@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.61.4](https://github.com/mortennordbye/headroom/compare/v3.61.3...v3.61.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep bank rows and their marks on the right account ([#685](https://github.com/mortennordbye/headroom/issues/685)) ([60b3a09](https://github.com/mortennordbye/headroom/commit/60b3a093cdb3621d67c734d9a96f1a411c7fe70f))
+
 ## [3.61.3](https://github.com/mortennordbye/headroom/compare/v3.61.2...v3.61.3) (2026-12-31)
 
 
