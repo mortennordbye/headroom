@@ -4,7 +4,7 @@ import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
-import { CHART } from '../../lib/chartColors';
+import { CHART, ASSET_CHART } from '../../lib/chartColors';
 
 interface AllocationDonutProps {
   stocks: number;
@@ -28,11 +28,11 @@ export default function AllocationDonut({ stocks, house, cash, crypto, pension }
   const { fmtPct } = usePct();
 
   const slices = [
-    { name: t.charts.stocks, value: Math.max(0, stocks), color: CHART.forestLight },
-    { name: t.charts.house, value: Math.max(0, house), color: CHART.forest },
-    { name: t.charts.cash, value: Math.max(0, cash), color: CHART.slate },
-    { name: t.charts.crypto, value: Math.max(0, crypto), color: CHART.brass },
-    { name: t.charts.pension, value: Math.max(0, pension), color: CHART.teal },
+    { name: t.charts.stocks, value: Math.max(0, stocks), color: ASSET_CHART.stocks },
+    { name: t.charts.house, value: Math.max(0, house), color: ASSET_CHART.house },
+    { name: t.charts.cash, value: Math.max(0, cash), color: ASSET_CHART.cash },
+    { name: t.charts.crypto, value: Math.max(0, crypto), color: ASSET_CHART.crypto },
+    { name: t.charts.pension, value: Math.max(0, pension), color: ASSET_CHART.pension },
   ].filter(s => s.value > 0);
 
   const total = slices.reduce((s, x) => s + x.value, 0);

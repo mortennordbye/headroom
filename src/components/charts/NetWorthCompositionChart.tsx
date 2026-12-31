@@ -6,7 +6,7 @@ import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { computeEquityBreakdown } from '../../lib/equity';
 import ChartTooltip from '../ChartTooltip';
-import { CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
+import { CHART, ASSET_CHART, AXIS_PROPS, AXIS_PROPS_Y, GRID_PROPS } from '../../lib/chartColors';
 import { dateFnsLocale } from '../../i18n/locale';
 import { formatAxisInt } from '../../lib/format';
 
@@ -47,12 +47,12 @@ export default function NetWorthCompositionChart() {
   }
 
   const areas: Array<{ key: 'stocks' | 'house' | 'crypto' | 'cash' | 'companies'; name: string; color: string }> = [
-    { key: 'house', name: t.charts.house, color: CHART.forest },
-    { key: 'stocks', name: t.charts.stocks, color: CHART.forestLight },
-    { key: 'cash', name: t.charts.cash, color: CHART.slate },
-    { key: 'crypto', name: t.charts.crypto, color: CHART.brass },
+    { key: 'house', name: t.charts.house, color: ASSET_CHART.house },
+    { key: 'stocks', name: t.charts.stocks, color: ASSET_CHART.stocks },
+    { key: 'cash', name: t.charts.cash, color: ASSET_CHART.cash },
+    { key: 'crypto', name: t.charts.crypto, color: ASSET_CHART.crypto },
     // Only once some month has companies, so the legend stays as it was without them.
-    ...(data.some(d => d.companies !== 0) ? [{ key: 'companies' as const, name: t.charts.companies, color: CHART.teal }] : []),
+    ...(data.some(d => d.companies !== 0) ? [{ key: 'companies' as const, name: t.charts.companies, color: ASSET_CHART.companies }] : []),
   ];
 
   return (
