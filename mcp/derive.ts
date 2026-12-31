@@ -76,7 +76,7 @@ import { holidayPayYear, type HolidayPayYear } from '../src/lib/feriepenger';
 import { budgetTax, cardYearMeanNet, estimatedMonthIncome, netMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../src/lib/netIncome';
 import { DEFAULT_PENSION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT } from '../src/lib/appDefaults';
 import { DEFAULT_CAPACITY_OVERRIDES } from '../src/lib/capacityOverrides';
-import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
+import { otpAnnualContribution as otpContribution, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPotBalance, otpSchemeFor, otpProjectedPensionableIncome, otpYearBase, privatePensionBalance, projectPensionWealth } from '../src/lib/pension';
 import { DEFAULT_INFLATION_PCT } from '../src/lib/inflation';
 import { pensionSeriesFrom } from '../src/lib/snapshotSeries';
 import { allocationByKind, changeSinceLastImport, holdingsFor, returnPct, sanitizeHoldings, sumHoldings, yearlyFundFee, type Holding, type HoldingsState } from '../src/lib/holdings/model';
@@ -1576,6 +1576,11 @@ export function housing(blob: ExportPayload, monthKey = osloMonthKey()) {
   };
 }
 
+/** The on-call part of your salary the pension plan leaves out, when the salary comes from the salary page (not an override). */
+function ownOtpLeftOut(blob: ExportPayload, monthKey: string): number {
+  return blob.employerSalaryOverride != null ? 0 : otpOnCallLeftOut(blob.salaries ?? [], blob.jobs ?? [], blob.pension ?? {}, monthKey);
+}
+
 /** Employer cost, billing rate and margin. Mirrors EmployerCostPage, incl. its solve-for mode. */
 export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
   const costConfig = { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig };
@@ -1589,7 +1594,8 @@ export function employerCost(blob: ExportPayload, monthKey = osloMonthKey()) {
   const gross = billing.solveFor === 'salary'
     ? calcFairGross(storedRate, hours, otpPct, costConfig, billing.targetMarginPct, isNo, taxYearNow(), isNo)
     : storedGross;
-  const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, taxYearNow(), isNo);
+  const otpLeftOut = billing.solveFor === 'salary' ? 0 : ownOtpLeftOut(blob, monthKey);
+  const cost = calcEmployerCost(gross, otpPct, costConfig, isNo, taxYearNow(), isNo, otpLeftOut);
   const breakEven = calcBillingRate(cost.totalEmployerCost, billing);
   const rate = billing.solveFor === 'rate' ? breakEven.targetHourly : storedRate;
   const result = calcBilledRate(rate, hours, cost.totalEmployerCost);
@@ -1775,6 +1781,7 @@ export function companyContext(blob: ExportPayload, monthKey = osloMonthKey()): 
     year: taxYearNow(),
     hoursPerDay: { ...DEFAULT_BILLING_CONFIG, ...blob.billingConfig }.hoursPerDay,
     ownGross: blob.employerSalaryOverride ?? activeGrossAnnual(blob, monthKey),
+    ownOtpLeftOut: ownOtpLeftOut(blob, monthKey),
     otpPct: blob.pension?.otpEmployerPct ?? 5,
     costConfig: { ...DEFAULT_EMPLOYER_COST_CONFIG, ...blob.employerCostConfig },
     holidayPayInSalary: isNo,

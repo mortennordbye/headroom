@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   pensionAccrualRules, isPensionRuleId, otpBonusBaseline, switchAutoPostOn, changeOtpScheme, pensionAfterJobRemoved, rebaseImportedJobLink,
   pensionBeforePayChange, type OtpPostedRecord,
-  stampUnstampedAutoPost, stampLoadedPension, PENSION_OTP_RULE_ID, type PensionAccrualInput,
+  stampUnstampedAutoPost, stampLoadedPension, applyOtpRecordChange, PENSION_OTP_RULE_ID, type PensionAccrualInput,
 } from './pensionAccrual';
 import { catchupPosting, stampPension } from './automationPlan';
 import { computeAutomationPostings, type AutomationState } from './automation';
@@ -1006,6 +1006,29 @@ describe('OTP auto-post with on-call left out or last year\'s pay as the base', 
       ...p, ipsAutoPost: false, currentMonth: '2026-07', bonuses: late, pensionableIncome: otpPayBasis({ ...pay, bonuses: late }, '2026-07'),
     }), LABELS)[0];
     expect(amountIn(r, '2026-07')).toBeCloseTo(672_000 * 0.05 / 12 + 3_000, 6);
+  });
+
+  it('a switch in June: the bonus counts twice (on) or never (off), and the next full year is what the plan gives', () => {
+    const flat = { ...pay, jobs: [{ ...jobs[0], onCallAnnual: null }], salaries: [salaries[0]] };
+    /** The OTP posted per year from January 2026 to December 2027, switched to `to` once June 2026 is posted. */
+    const run = (to: boolean) => {
+      let p = pension({ otpUsesLastYearPay: !to, otpLastPostedMonth: '2025-12' });
+      const total: Record<string, number> = { 2026: 0, 2027: 0 };
+      for (let m = '2026-01'; m <= '2027-12'; m = addMonthsKey(m, 1)) {
+        const r = pensionAccrualRules(input({ ...p, ipsAutoPost: false, currentMonth: m, bonuses, pensionableIncome: otpPayBasis(flat, m) }), LABELS)[0];
+        total[m.slice(0, 4)] += amountIn(r, m);
+        p = { ...p, otpLastPostedMonth: m, otpBonusPosted: applyOtpRecordChange(p.otpBonusPosted, r.otpBonusRecord!) };
+        if (m === '2026-06') p = changeOtpScheme(p, { otpUsesLastYearPay: to }, otpPayBasis(flat, m), bonuses, [], flat.jobs, m);
+      }
+      return total;
+    };
+    const on = run(true);
+    // 2026: six months of 600 000, the 2026 bonus, six months of 648 000 (2025 with its bonus).
+    expect(on[2026]).toBeCloseTo(15_000 + 3_000 + 16_200, 6);
+    expect(on[2027]).toBeCloseTo((600_000 + 60_000) * 0.05, 6); // the 2026 bonus again
+    const off = run(false);
+    expect(off[2026]).toBeCloseTo(16_200 + 15_000, 6); // the 2026 bonus never posts
+    expect(off[2027]).toBeCloseTo(600_000 * 0.05, 6);
   });
 
   it('switching last year\'s pay off never back-posts a bonus dated through the stamp', () => {

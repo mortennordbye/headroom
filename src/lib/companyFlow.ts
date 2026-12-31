@@ -466,7 +466,7 @@ export function payComparison(
   const revenue = atNow.revenue;
   const side = (gross: number): PaySide => {
     const y = gross === atNow.gross ? atNow : youEconomics(model, ctx, r, gross, atNow);
-    const p = personCostParts(y.gross, ctx);
+    const p = personCostParts(y.gross, ctx, ctx.ownOtpLeftOut);
     const pay = p.gross + p.holiday + p.pension;
     const left = y.revenue - y.ownCost;
     const per100 = (v: number) => div(v, revenue) * 100;

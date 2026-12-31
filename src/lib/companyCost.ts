@@ -147,6 +147,8 @@ export interface CompanyContext {
   hoursPerDay: number;
   /** Your gross salary (the salary page, or its override on this page). */
   ownGross: number;
+  /** The part of `ownGross` the pension plan leaves out (on-call from the salary page). Absent = none. */
+  ownOtpLeftOut?: number;
   otpPct: number;
   /** Holiday pay and AGA. Its flat overhead fields are ignored here. */
   costConfig: EmployerCostConfig;
@@ -311,16 +313,16 @@ export function companyHours(model: CompanyModel, year: number, hoursPerDay: num
   return { weekdays, paid, publicHolidayHours, holidayHours, sick, internal, available };
 }
 
-/** A person's yearly cost in parts: salary, holiday pay, OTP and AGA. No flat overhead. */
-export function personCostParts(gross: number, ctx: CompanyContext) {
+/** A person's yearly cost in parts: salary, holiday pay, OTP and AGA. No flat overhead. `otpLeftOut` is pay without OTP. */
+export function personCostParts(gross: number, ctx: CompanyContext, otpLeftOut = 0) {
   const cfg = { ...ctx.costConfig, overheadAnnual: 0, overheadPct: 0 };
-  const e = calcEmployerCost(gross, ctx.otpPct, cfg, ctx.holidayPayInSalary, ctx.year, ctx.otpCap);
+  const e = calcEmployerCost(gross, ctx.otpPct, cfg, ctx.holidayPayInSalary, ctx.year, ctx.otpCap, otpLeftOut);
   return { gross: fin(e.gross), holiday: fin(e.feriepenger), pension: fin(e.employerPension), aga: fin(e.payrollTax), total: fin(e.totalEmployerCost) };
 }
 
 /** A person's yearly cost: salary, holiday pay, OTP, AGA. No flat overhead. */
-function personCost(gross: number, ctx: CompanyContext): number {
-  return personCostParts(gross, ctx).total;
+function personCost(gross: number, ctx: CompanyContext, otpLeftOut = 0): number {
+  return personCostParts(gross, ctx, otpLeftOut).total;
 }
 
 /** 6G for the year: the most NAV pays in parental benefit per year. */
@@ -423,7 +425,7 @@ export function calcCompany(model: CompanyModel, ctx: CompanyContext, levers: Co
   }, levers) : undefined;
   // Your salary always comes from the salary page; the salary lever moves the groups only.
   const gross = Math.max(0, fin(ctx.ownGross));
-  const ownCost = personCost(gross, ctx);
+  const ownCost = personCost(gross, ctx, ctx.ownOtpLeftOut);
   const share = div(pool, deliveryFte);
   const override = ctx.selfBillableHoursOverride;
   const youHours = override != null && override > 0 ? override : (you ? A * you.billablePct / 100 : 0);
@@ -538,7 +540,7 @@ export function youEconomics(
   const g0 = Math.max(0, fin(gross));
   const revenue = r.you.billableHours * r.you.listRate * r.you.realizationPct / 100;
   const share = r.you.share;
-  const ownCost = personCost(g0, ctx);
+  const ownCost = personCost(g0, ctx, ctx.ownOtpLeftOut);
   const keep = revenue - ownCost - share;
 
   // The default target is the consulting margin before bonus. Resale and depreciation are not in your
@@ -553,14 +555,14 @@ export function youEconomics(
     ? Math.max(0, companyPreBonusMarginPct)
     : clamp(stored, TARGET_MARGIN_RANGE.min, TARGET_MARGIN_RANGE.max);
 
-  const at = (target: number) => solveGross((g) => revenue * (1 - target / 100) - share - personCost(g, ctx));
+  const at = (target: number) => solveGross((g) => revenue * (1 - target / 100) - share - personCost(g, ctx, ctx.ownOtpLeftOut));
   const fairGross = solved ? solved.fairGross : revenue > 0 ? at(targetMarginPct) : null;
   const ceilingGross = solved ? solved.ceilingGross : revenue > 0 ? at(0) : null;
 
   const delivery = r.groups.filter((g) => g.kind === 'delivery');
   const companySalarySharePct = div(sum(delivery, (g) => g.avgGross * g.count), sum(delivery, (g) => g.revenue)) * 100;
 
-  const raiseCost = personCost(g0 + RAISE_STEP, ctx) - ownCost;
+  const raiseCost = personCost(g0 + RAISE_STEP, ctx, ctx.ownOtpLeftOut) - ownCost;
   const holidayPct = model.bonus.includesHolidayPay ? Math.max(0, fin(ctx.costConfig.feriepengesatsPct)) : 0;
   const bonusDrop = r.preBonus > 0
     ? Math.min(r.bonus, raiseCost * clamp(model.bonus.poolPct, 0, BONUS_POOL_MAX_PCT) / 100

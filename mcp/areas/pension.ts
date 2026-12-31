@@ -51,7 +51,8 @@ export const pensionArea: Area = {
       about: 'Change pension (Pensjon): OTP, IPS and PKB balances, the OTP rates and what pay the OTP counts, the IPS contribution, the auto-posts, folketrygd, AFP, payout years, birth year and retirement age, as the Pension page edits them. '
         + 'Only given fields change; ranges are the page\'s own. The current values are in get_pension settings.',
       purpose: 'pension settings',
-      notes: 'Rates are percent (5 = 5 %). A change to the OTP rates or to which pay the OTP counts applies from the next unposted month: bonus and overtime OTP already posted is neither posted again nor held back. '
+      notes: 'Rates are percent (5 = 5 %). A change to the OTP rates or to which pay the OTP counts applies from the next unposted month. For the rates, bonuses, overtime, on-call and the job link, bonus and overtime OTP already posted is neither posted again nor held back. '
+        + 'otpUsesLastYearPay moves bonuses and overtime to the base of the year after they are paid, so a switch in the middle of a year can count one in two years or in none; full years after it are right. '
         + 'An auto-post switched on starts this month (the first contribution posts next month; months it was off are not caught up) and is refused when there is nothing to post (get_pension autoPost); switched off, the balances stay. '
         + 'Order in one call: plain fields (rates included), then the OTP base, then the auto-posts, so a new IPS contribution and ipsAutoPost can go together. '
         + 'otpAutoPost, ipsAutoPost, otpIncludesBonuses, otpIncludesOvertime, otpIncludesOnCall, otpUsesLastYearPay, otpJobId, otpEmployerPct, otpEmployeePct and restoreAssumptionDefaults are refused only while a monthly posting is due or a pension catch-up question waits (the refusal says so); balances, ages, folketrygd and the other fields always save.',

@@ -49,7 +49,7 @@ export interface EmployerCostConfig {
 export interface EmployerCostBreakdown {
   gross: number;
   feriepenger: number;       // holiday pay on top of salary (see holidayPayPct)
-  employerPension: number;   // employerPensionPct of gross, on pay up to 12G (OTP cap)
+  employerPension: number;   // employerPensionPct of the pay the plan counts, up to 12G (OTP cap)
   payrollTaxBase: number;    // gross + feriepenger + employerPension
   payrollTax: number;        // payrollTaxBase * payrollTax
   overhead: number;          // overheadAnnual + gross * overheadPct
@@ -75,6 +75,8 @@ export function holidayPayPct(satsPct: number, holidayPayInSalary: boolean): num
  * @param holidayPayInSalary true for Norwegian monthly pay (ferietrekk applies)
  * @param otpCap             cap the pension base at 12G (Norwegian OTP); false
  *                           outside Norway, where the % applies to the whole salary
+ * @param otpLeftOut         pay in `grossAnnual` the pension plan does not count
+ *                           (on-call, see `otpOnCallLeftOut`)
  */
 export function calcEmployerCost(
   grossAnnual: number,
@@ -83,11 +85,13 @@ export function calcEmployerCost(
   holidayPayInSalary = false,
   year = taxYearNow(),
   otpCap = true,
+  otpLeftOut = 0,
 ): EmployerCostBreakdown {
   const gross = Math.max(0, grossAnnual);
   const feriepenger = gross * (holidayPayPct(config.feriepengesatsPct, holidayPayInSalary) / 100);
   const pensionPct = Math.max(0, employerPensionPct);
-  const employerPension = otpCap ? otpAnnualContribution(gross, pensionPct, year) : gross * pensionPct / 100;
+  const pensionPay = Math.max(0, gross - Math.max(0, otpLeftOut));
+  const employerPension = otpCap ? otpAnnualContribution(pensionPay, pensionPct, year) : pensionPay * pensionPct / 100;
   const payrollTaxBase = gross + feriepenger + employerPension;
   const payrollTax = payrollTaxBase * (Math.max(0, config.payrollTaxPct) / 100);
   const overhead = Math.max(0, config.overheadAnnual) + gross * (Math.max(0, config.overheadPct) / 100);

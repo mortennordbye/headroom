@@ -73,25 +73,8 @@ export function activeJobBreakdown(
   ));
 }
 
-/**
- * The last job of the employment `job` is part of. A new role at the same
- * employer (a job there with pay that starts in the month this one ends or the
- * month after) is the same employment.
- */
-export function employmentJobFor(salaries: SalaryEntry[], jobs: JobEntry[]): (job: JobEntry) => JobEntry {
-  const employer = (job: JobEntry) => job.employer.trim().toLowerCase();
-  const nextRole = (job: JobEntry): JobEntry | undefined => {
-    const end = job.endDate;
-    if (!end || !employer(job)) return undefined;
-    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employer(o) === employer(job)
-      && (o.startDate === end || o.startDate === addMonthsKey(end, 1)) && salaries.some(s => s.jobId === o.id));
-  };
-  return job => {
-    let last = job;
-    for (let next = nextRole(last); next; next = nextRole(last)) last = next;
-    return last;
-  };
-}
+/** What says that two jobs are at the same employer: the name, without case or outer spaces. Empty = unknown. */
+export const employerKey = (job: JobEntry): string => job.employer.trim().toLowerCase();
 
 /**
  * Each job's gross that month with its end date, for the per-job holiday-pay
@@ -99,9 +82,10 @@ export function employmentJobFor(salaries: SalaryEntry[], jobs: JobEntry[]): (jo
  * job that ends in the month its successor starts (older saved data) does not
  * count that month, so its last month, the exit month, is the month before.
  *
- * A new role at the same employer is the same employment (`employmentJobFor`):
- * holiday pay is earned from the employer, not the role (ferieloven § 10 (1)),
- * and the employment does not end (§ 11 (3)). So the jobs share the last job's id and
+ * A new role at the same employer (a job there with pay that starts in the
+ * month this one ends or the month after) is the same employment: holiday pay
+ * is earned from the employer, not the role (ferieloven § 10 (1)), and the
+ * employment does not end (§ 11 (3)). So the jobs share the last job's id and
  * end date, and the role change is no exit and no job change.
  */
 export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
@@ -112,7 +96,17 @@ export function jobGrossFor(salaries: SalaryEntry[], jobs: JobEntry[]) {
       o.id !== job.id && o.startDate === end && o.endDate !== end && salaries.some(s => s.jobId === o.id && s.effectiveDate <= end));
     return handedOver ? addMonthsKey(end, -1) : end;
   };
-  const employment = employmentJobFor(salaries, jobs);
+  const nextRole = (job: JobEntry): JobEntry | undefined => {
+    const end = job.endDate;
+    if (!end || !employerKey(job)) return undefined;
+    return jobs.find(o => o.id !== job.id && o.startDate > job.startDate && employerKey(o) === employerKey(job)
+      && (o.startDate === end || o.startDate === addMonthsKey(end, 1)) && salaries.some(s => s.jobId === o.id));
+  };
+  const employment = (job: JobEntry): JobEntry => {
+    let last = job;
+    for (let next = nextRole(last); next; next = nextRole(last)) last = next;
+    return last;
+  };
   return (monthKey: string) => activeJobBreakdown(salaries, jobs, monthKey)
     .map(c => {
       const job = c.job && employment(c.job);

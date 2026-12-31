@@ -4,7 +4,8 @@
 // year-by-year recurrence `next = prev * (1 + r) + contribution`.
 
 import { folketrygdParamsFor } from './folketrygd';
-import { activeJobBreakdown, employmentJobFor, jobGrossFor } from './salary';
+import { addMonthsKey } from './date';
+import { activeJobBreakdown, employerKey } from './salary';
 import type { BonusEntry, JobEntry, OvertimeEntry, SalaryEntry } from '../context/FinanceContext';
 
 /** OTP contributions are calculated on pay up to 12G (innskuddspensjonsloven § 5-2). */
@@ -132,6 +133,46 @@ export function otpFixedPay(
     .reduce((s, c) => s + (scheme.otpIncludesOnCall === false ? c.base : c.gross), 0);
 }
 
+/**
+ * The on-call part of the gross pay in `month` that the scheme leaves out of the
+ * OTP base: 0 when it counts.
+ */
+export function otpOnCallLeftOut(
+  salaries: readonly SalaryEntry[],
+  jobs: readonly JobEntry[],
+  scheme: OtpBaseScheme,
+  month: string,
+): number {
+  if (scheme.otpIncludesOnCall !== false) return 0;
+  return activeJobBreakdown([...salaries], [...jobs], month).reduce((s, c) => s + c.onCall, 0);
+}
+
+/**
+ * Job id → the id that stands for the whole employment. Jobs with pay at the
+ * same employer (`employerKey`) that overlap, or follow each other without a
+ * month between, are one employment: the OTP base is the pay from the company,
+ * not from a role. Its id is the job that ends last. After a break it is a new
+ * employment.
+ */
+function employmentIds(salaries: readonly SalaryEntry[], jobs: readonly JobEntry[]): Map<string, string> {
+  const paid = jobs
+    .filter(j => employerKey(j) && salaries.some(s => s.jobId === j.id))
+    .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0));
+  const last = (j: JobEntry) => j.endDate || '9999-12';
+  const groups: { employer: string; end: string; id: string; members: string[] }[] = [];
+  for (const j of paid) {
+    // In start order, a job joins the employment that is still running when it starts.
+    const g = groups.find(x => x.employer === employerKey(j) && (x.end === '9999-12' || j.startDate <= addMonthsKey(x.end, 1)));
+    if (!g) {
+      groups.push({ employer: employerKey(j), end: last(j), id: j.id, members: [j.id] });
+      continue;
+    }
+    g.members.push(j.id);
+    if (last(j) >= g.end) { g.end = last(j); g.id = j.id; }
+  }
+  return new Map(groups.flatMap(g => g.members.map(m => [m, g.id] as const)));
+}
+
 type OtpBonusRow = Pick<BonusEntry, 'date' | 'amount' | 'type' | 'jobId'>;
 type OtpOvertimeRow = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId'>;
 
@@ -161,8 +202,8 @@ export interface OtpPayBasis {
  *
  * With `otpUsesLastYearPay` the plan says "siste års lønn skal legges til grunn"
  * (§ 5-5 annet ledd bokstav b). Pay is what the member gets from that company
- * (første ledd), so this is read per employment: the salary in effect in each
- * month of last year plus last year's counted bonuses and overtime, holiday pay
+ * (første ledd), so this is read per employment (`employmentIds`), every role at
+ * the employer included: the salary in effect in each month of last year plus last year's counted bonuses and overtime, holiday pay
  * left out as always. All of it is known on 1 January and posts in twelfths; a
  * payment made this year is in next year's base.
  *
@@ -176,18 +217,14 @@ export interface OtpPayBasis {
 export function otpPayBasis(pay: OtpPayInput, month: string): OtpPayBasis {
   const jobs = [...pay.jobs];
   const salaries = [...pay.salaries];
-  const employment = employmentJobFor(salaries, jobs);
-  const employmentId = (jobId: string) => {
-    const job = jobs.find(j => j.id === jobId);
-    return job ? employment(job).id : jobId;
-  };
-  const withOnCall = jobGrossFor(salaries, jobs);
-  const withoutOnCall = jobGrossFor(salaries, jobs.map(j => ({ ...j, onCallAnnual: null })));
+  const employments = employmentIds(salaries, jobs);
+  const employmentId = (jobId: string) => employments.get(jobId) ?? jobId;
   /** Annual gross per employment in `m`. */
   const grossIn = (scheme: OtpBaseScheme, m: string): Map<string, number> => {
     const out = new Map<string, number>();
-    for (const c of (scheme.otpIncludesOnCall === false ? withoutOnCall : withOnCall)(m)) {
-      out.set(c.jobId, (out.get(c.jobId) ?? 0) + c.gross);
+    for (const c of activeJobBreakdown(salaries, jobs, m)) {
+      const id = employmentId(c.jobId);
+      out.set(id, (out.get(id) ?? 0) + (scheme.otpIncludesOnCall === false ? c.base : c.gross));
     }
     return out;
   };

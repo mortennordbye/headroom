@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { BonusType, JobEntry, SalaryEntry } from '../context/FinanceContext';
-import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpFixedPay, otpPayBasis, otpSchemeFor, otpPensionableIncome, otpYearBase, otpProjectedPensionableIncome, otpPotBalance, pensionFutureValue, privatePensionBalance, projectPensionWealth } from './pension';
+import { otpAnnualContribution, otpBonusShareToDate, otpCountedPay, otpFixedPay, otpOnCallLeftOut, otpPayBasis, otpSchemeFor, otpPensionableIncome, otpYearBase, otpProjectedPensionableIncome, otpPotBalance, pensionFutureValue, privatePensionBalance, projectPensionWealth } from './pension';
 
 describe('pensionFutureValue', () => {
   it('returns the starting balance for zero or negative years', () => {
@@ -328,6 +328,39 @@ describe('OTP base options: on-call and last year\'s pay', () => {
     const r = otpYearBase(promoted, lastYear, '2026-05');
     expect(r.base).toBeCloseTo(680_000, 6);
     expect(r.lastYearJobs).toEqual({ used: ['b'], missing: [] });
+  });
+
+  it('counts every role at the employer in last year\'s pay, also one that has ended', () => {
+    const roles = (over: Partial<JobEntry>, bEnd: string | null = '2025-12') => ({
+      jobs: [job('a', '2024-01', null, { employer: 'Firma' }), job('b', '2024-01', bEnd, { employer: ' firma ', ...over })],
+      salaries: [sal('a', '2024-01', 400_000), sal('b', '2024-01', 200_000)],
+      bonuses: [bonus('2025-11-10', 10_000, 'b')], overtime: [],
+    });
+    const r = otpYearBase(roles({}), lastYear, '2026-05');
+    expect(r.base).toBeCloseTo(610_000, 6);
+    expect(r.lastYearJobs).toEqual({ used: ['a'], missing: [] });
+    // A role that ended in August counts for its eight months.
+    expect(otpYearBase(roles({}, '2025-08'), { otpUsesLastYearPay: true }, '2026-05').base).toBeCloseTo(400_000 + 200_000 * 8 / 12, 6);
+    // The same two jobs at different employers: the ended one adds nothing.
+    expect(otpYearBase(roles({ employer: 'Annet' }), lastYear, '2026-05').base).toBeCloseTo(400_000, 6);
+    // Without an employer name nothing says they are the same.
+    const unnamed = roles({ employer: '' });
+    unnamed.jobs[0].employer = '';
+    expect(otpYearBase(unnamed, lastYear, '2026-05').base).toBeCloseTo(400_000, 6);
+  });
+
+  it('a return to the employer after a break is a new employment', () => {
+    const back = {
+      jobs: [job('a', '2024-01', '2025-12', { employer: 'Firma' }), job('b', '2026-03', null, { employer: 'Firma' })],
+      salaries: [sal('a', '2024-01', 600_000), sal('b', '2026-03', 500_000)], bonuses: [], overtime: [],
+    };
+    expect(otpYearBase(back, lastYear, '2026-05')).toEqual({ fixed: 500_000, base: 500_000, lastYearJobs: { used: [], missing: ['b'] } });
+  });
+
+  it('gives the on-call part left out of the base: 0 when it counts', () => {
+    expect(otpOnCallLeftOut(steady.salaries, steady.jobs, {}, '2026-05')).toBe(0);
+    expect(otpOnCallLeftOut(steady.salaries, steady.jobs, { otpIncludesOnCall: false }, '2026-05')).toBe(24_000);
+    expect(otpOnCallLeftOut([], [], { otpIncludesOnCall: false }, '2026-05')).toBe(0);
   });
 
   it('decides per job with two jobs, and an unlinked payment follows last year\'s pay when a job does', () => {

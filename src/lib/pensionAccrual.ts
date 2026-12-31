@@ -580,6 +580,9 @@ export function switchAutoPostOn<P extends OtpRecordPension>(
  * Bonuses and overtime share the 12G room above fixed pay as one pool: pay
  * settled through the stamp keeps the room it takes, in date order.
  * On-call and last year's pay also change the fixed twelfth, from the next one on.
+ * Last year's pay moves a payment to the year after, so switching it on mid-year
+ * can count a payment in two years, and switching it off in none. Full years
+ * after the switch are what the plan gives.
  * `jobs` resolves the job link before and after (see `otpSchemeFor`).
  */
 export function changeOtpScheme<P extends OtpRecordPension>(

@@ -17,7 +17,7 @@ import { DraftNumberInput } from '../components/ui/DraftNumberInput';
 import { SliderRow } from '../components/ui/SliderRow';
 import { provenanceOf } from '../lib/provenance';
 import { currentMonthKey } from '../lib/date';
-import { otpContributionCap } from '../lib/pension';
+import { otpContributionCap, otpOnCallLeftOut } from '../lib/pension';
 import { taxYearNow } from '../lib/norwegianTax';
 import { calcCompany, calculatorInputs, type CompanyContext } from '../lib/companyCost';
 import { CompanyModelPanel } from '../components/CompanyModelPanel';
@@ -53,6 +53,11 @@ const EmployerCostPage: React.FC = () => {
   );
   const storedGross = salaryOverride ?? derivedGross;
   const isAuto = salaryOverride === null;
+  // On-call the pension plan leaves out. Only the salary page knows that part of the gross.
+  const storedOtpLeftOut = useMemo(
+    () => (isAuto ? otpOnCallLeftOut(salaries, jobs, pension, today) : 0),
+    [isAuto, salaries, jobs, pension, today],
+  );
   const storedRate = billingConfig.billedHourly ?? 0;
   const otpPct = pension.otpEmployerPct;
 
@@ -64,11 +69,12 @@ const EmployerCostPage: React.FC = () => {
     year: taxYear,
     hoursPerDay: billingConfig.hoursPerDay,
     ownGross: storedGross,
+    ownOtpLeftOut: storedOtpLeftOut,
     otpPct,
     costConfig: employerCostConfig,
     holidayPayInSalary: isNo,
     otpCap: isNo,
-  }), [taxYear, billingConfig.hoursPerDay, storedGross, otpPct, employerCostConfig, isNo]);
+  }), [taxYear, billingConfig.hoursPerDay, storedGross, storedOtpLeftOut, otpPct, employerCostConfig, isNo]);
   const company = useMemo(() => calcCompany(companyModel, companyCtx), [companyModel, companyCtx]);
 
   // The calculator runs on the simple settings in Enkel (unchanged), and on the
@@ -80,7 +86,8 @@ const EmployerCostPage: React.FC = () => {
   const gross = solveFor === 'salary'
     ? calcFairGross(storedRate, hours, otpPct, calcCostConfig, billingConfig.targetMarginPct, isNo, taxYear, isNo)
     : storedGross;
-  const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, taxYear, isNo);
+  const otpLeftOut = solveFor === 'salary' ? 0 : storedOtpLeftOut;
+  const cost = calcEmployerCost(gross, otpPct, calcCostConfig, isNo, taxYear, isNo, otpLeftOut);
   const billing = calcBillingRate(cost.totalEmployerCost, calcBilling);
   const rate = solveFor === 'rate' ? billing.targetHourly : storedRate;
   const result = calcBilledRate(rate, hours, cost.totalEmployerCost);
@@ -109,9 +116,9 @@ const EmployerCostPage: React.FC = () => {
   const pensionLabel = isNo ? ec.employerPension : ec.employerPensionGeneric;
   const payrollLabel = isNo ? ec.payrollTax : ec.payrollTaxGeneric;
   // Above 12G the OTP % no longer applies to the whole salary, so say so next to the amount.
-  const pensionSub = isNo && cost.gross > otpContributionCap(taxYear)
+  const pensionSub = isNo && cost.gross - otpLeftOut > otpContributionCap(taxYear)
     ? ec.employerPensionCapped.replace('{pct}', String(otpPct))
-    : `${otpPct}%`;
+    : otpLeftOut > 0 ? ec.employerPensionNoOnCall.replace('{pct}', String(otpPct)) : `${otpPct}%`;
 
   const calculator = (
     <>
