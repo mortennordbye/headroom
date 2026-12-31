@@ -60,12 +60,6 @@ in git and the CHANGELOG, not here.
   uncommitted residual). Surfaced in the panel rather than changed. **Where**:
   `calcRecommendations` in `src/lib/calculations.ts`.
 
-## Balances, history and provenance
-
-- **History before debt historization is equity-only**, and history months stored only as a total
-  aren't split by co-owner share. Can be hand-corrected in the History manager. **Where**:
-  `netWorthSeriesFrom` in `src/lib/netWorth.ts`, `src/lib/ownership.ts`.
-
 ## Housing
 
 - **Import of a bank's payment schedule (nedbetalingsplan).** The loan's schedule is worked out from
