@@ -49,7 +49,7 @@ import { computeEquityBreakdown, sumSavings } from '../lib/equity';
 import {
   calcAmortizationSchedule,
   calcHomeownerMortgageStatus,
-  calcTransitionNewLoan,
+  calcTransitionNewLoan, calcDebtToIncome,
   calcLoanPayment,
   calcBorrowingCapacity,
   type LoanType,
@@ -491,7 +491,12 @@ const BoligPage: React.FC = () => {
 
   // Transitioning calculations. `mySale` is the user's part of the sale
   // (proceeds split by ownership, loan by debt share).
+  // The whole new loan and the other debt against the lending rule's 5x income.
+  // The old home's loan is paid off by the sale, so it is left out.
+  const extraEquityIsDefault = hist.isLive && loan.egenkapital > 0
+    && provenanceOf(loan.egenkapital, DEFAULT_LOAN.egenkapital, 'loan.egenkapital' in touched) === 'default';
   const transitionNewLoan = useMemo(() => calcTransitionNewLoan(transition, mortgageBalance, loan, shares), [transition, mortgageBalance, loan, shares]);
+  const newLoanDti = calcDebtToIncome(transitionNewLoan.newLoanNeeded + effGjeld, effArslonn);
   const { saleProceeds, bridgeCost, mySale } = transitionNewLoan;
   const nextHomePct = transitionNewLoan.nextHomeShare * 100;
 
@@ -1330,6 +1335,23 @@ const BoligPage: React.FC = () => {
               <FlowStep label={lp.flowNeedLoan} value={fmtNum(transitionNewLoan.newLoanNeeded)} color="red" />
             </div>
 
+            {newLoanDti.status === 'high' && (
+              <p
+                role="status"
+                className="mb-6 px-4 py-3 rounded-[var(--radius-md)] border text-[13px] leading-relaxed"
+                style={{ background: 'var(--negative-bg)', borderColor: 'color-mix(in srgb, var(--rust) 40%, transparent)', color: 'var(--text-1)' }}
+              >
+                {lp.newLoanOverCap
+                  .replace('{debt}', fmtNum(transitionNewLoan.newLoanNeeded + effGjeld))
+                  .replace('{ratio}', newLoanDti.ratio.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+                  .replace('{max}', fmtNum(newLoanDti.cap * effArslonn))}
+              </p>
+            )}
+            {extraEquityIsDefault && (
+              <p className="-mt-3 mb-6 text-[12px]" style={{ color: 'var(--text-2)' }}>
+                {lp.extraEquityIsExample.replace('{amount}', fmtNum(loan.egenkapital))}
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <SummaryTile label={t.agentCost} value={fmtNum(saleProceeds.agentCost)} />
               <SummaryTile label={t.bridgeCost} value={fmtNum(bridgeCost)} />

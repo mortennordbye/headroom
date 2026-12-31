@@ -2663,6 +2663,8 @@ export const translations = {
     loanPage: {
       viewingOtherMode: 'Du ser på «{view}». Budsjett, formue og prognose bruker fortsatt «{saved}».',
       useThisMode: 'Bruk som min situasjon',
+      newLoanOverCap: 'Lånet og annen gjeld blir {debt}. Det er {ratio} ganger inntekten. Banken kan normalt låne deg til {max} til sammen (5 ganger inntekten).',
+      extraEquityIsExample: 'Regnestykket bruker {amount} i ekstra egenkapital. Det er et eksempel, ikke ditt tall. Rett det over.',
       autoBadge: 'auto',
       manualBadge: 'manuelt',
       resetAuto: 'Bruk auto',
@@ -6741,6 +6743,8 @@ export const translations = {
     loanPage: {
       viewingOtherMode: 'You are looking at “{view}”. The budget, assets and forecast still use “{saved}”.',
       useThisMode: 'Use as my situation',
+      newLoanOverCap: 'The loan and your other debt come to {debt}. That is {ratio} times your income. A bank can normally lend up to {max} in total (5 times income).',
+      extraEquityIsExample: 'The figures use {amount} in extra equity. That is an example, not your number. Change it above.',
       autoBadge: 'auto',
       manualBadge: 'manual',
       resetAuto: 'Use auto',
