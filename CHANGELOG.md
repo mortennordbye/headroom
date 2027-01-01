@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.75.0](https://github.com/mortennordbye/headroom/compare/v3.74.0...v3.75.0) (2027-01-01)
+
+
+### Features
+
+* say which budget numbers are examples, and replace them in one form ([#735](https://github.com/mortennordbye/headroom/issues/735)) ([e6eace9](https://github.com/mortennordbye/headroom/commit/e6eace9264a46caec3ebd4141e9e77820fb7453f))
+
 ## [3.74.0](https://github.com/mortennordbye/headroom/compare/v3.73.0...v3.74.0) (2027-01-01)
 
 
