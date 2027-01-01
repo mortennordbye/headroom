@@ -307,7 +307,7 @@ const BudgetPage: React.FC = () => {
       {!isPast && <ExampleNumbersNotice />}
 
       {/* Reminder: set this month's income while it's still auto-calculated */}
-      {showIncomeReminder && !examples.any && !incomeIsOwnBase && (
+      {showIncomeReminder && !examples.any && !(incomeIsOwnBase && baseIncome > 0) && (
         <div
           className="flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
           style={{ background: 'var(--accent-bg)', borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', color: 'var(--accent)' }}
@@ -353,7 +353,7 @@ const BudgetPage: React.FC = () => {
               <span style={{ color: isMonthlyIncomeOverridden || incomeIsExample ? 'var(--warning)' : 'var(--positive)' }}>
                 {isMonthlyIncomeOverridden ? t.salary.incomeOverride : incomeFromPayslip ? t.salary.incomeFromPayslip : incomeIsExample ? t.exampleNumbers.incomeTag : incomeIsOwnBase ? t.exampleNumbers.ownIncomeTag : t.salary.incomeAuto}
               </span>
-              {incomeIsOwnBase && !isPast && (
+              {(incomeIsOwnBase || (incomeIsExample && !examples.any)) && !isPast && (
                 <button
                   type="button"
                   onClick={editBaseIncome}

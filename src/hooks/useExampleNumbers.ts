@@ -22,8 +22,8 @@ export function useExampleNumbers() {
   return {
     /** The base income is the example: the form offers to replace it. */
     baseIncome,
-    /** The base income is the user's own, and no salary replaces it. */
-    ownBaseIncome: usesBase && 'income' in touched,
+    /** The base income is not the example, and no salary replaces it. */
+    ownBaseIncome: usesBase && !baseIncome,
     /** The month in view counts the example income. */
     monthIncome,
     incomeInMessage,

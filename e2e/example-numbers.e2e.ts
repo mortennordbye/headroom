@@ -48,9 +48,11 @@ test('the examples are named on both pages, and the form replaces them', async (
   await dialog.getByLabel('Navn på utgift — Huslån').fill('Husleie');
   await dialog.getByRole('button', { name: 'Slett — Trening' }).click();
   await expect(dialog.getByRole('button', { name: 'Slett — Mobil' })).toBeFocused();
-  // A digit removed from "5 000" leaves "5 00": still read as 500, and grouped again at blur.
+  // The amount is plain while it is edited, and grouped again at blur.
   const food = dialog.getByLabel('Beløp per måned — Mat');
-  await food.evaluate((el: HTMLInputElement) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  await food.focus();
+  await expect(food).toHaveValue('5000');
+  await food.evaluate((el: HTMLInputElement) => el.setSelectionRange(el.value.length, el.value.length));
   await food.press('Backspace');
   await food.blur();
   await expect(food).toHaveValue('500');
@@ -97,6 +99,36 @@ test('Save keeps what another client changed while the form was open', async ({ 
   await dialog.getByLabel('Beløp per måned — Huslån').fill('9000');
   await dialog.getByRole('button', { name: 'Lagre' }).click();
   await expect.poll(async () => ((await getBlob(request)).blob.fixedExpenses as typeof EXAMPLES).filter(e => ['1', '7'].includes(e.id)).map(e => e.amount)).toEqual([9000, 6200]);
+});
+
+test('Save leaves the example income an example when the months have their own', async ({ page, request }) => {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  await putBlob(request, { ...newUser(), monthlyIncomes: { [month]: 42000 } });
+  await page.goto('/budget');
+  await page.getByRole('button', { name: 'Bruk mine tall' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Beløp per måned — Huslån').fill('9000');
+  await dialog.getByRole('button', { name: 'Lagre' }).click();
+  await expect.poll(async () => ((await getBlob(request)).blob.fixedExpenses as typeof EXAMPLES).find(e => e.id === '1')?.amount).toBe(9000);
+  expect(Object.keys((await quietBlob(request)).touched as object)).not.toContain('income');
+  // The next month still says it, and the amount for every month can be set there.
+  await page.getByRole('button', { name: 'Neste måned' }).first().click();
+  await expect(page.getByText('eksempel', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Endre for alle måneder' })).toBeVisible();
+});
+
+test('an English decimal comma is refused, not read as thousands', async ({ page, request }) => {
+  await putBlob(request, { ...newUser(), lang: 'en' });
+  await page.goto('/budget');
+  await page.getByRole('button', { name: 'Use my numbers' }).click();
+  const dialog = page.getByRole('dialog');
+  const first = dialog.getByRole('textbox', { name: /Huslån/ }).last();
+  await first.fill('9500,50');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveValue('9500,50');
 });
 
 test('a later month that still uses the example income says so', async ({ page, request }) => {

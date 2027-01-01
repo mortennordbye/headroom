@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent } from 'react';
+import { useId, useState, type ChangeEvent, type FocusEvent } from 'react';
 import { PlusCircle, Trash2 } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { ModalShell } from './ui/ModalShell';
@@ -33,17 +33,28 @@ export function ExampleNumbersDialog({ onClose }: { onClose: () => void }) {
   const uid = useId();
   const c = t.exampleNumbers;
   const grouped = (n: number) => n.toLocaleString(intlLocale(lang), { maximumFractionDigits: 10 });
-  // Thousands are grouped again at blur. Until then an edit can leave "5 00", so
-  // the group marks are dropped before the strict parser reads the text.
-  const read = (text: string) => parsePositiveNumber(text.replace(lang === 'en' ? /[\s,]/g : /\s/g, ''), lang);
+  const read = (text: string) => parsePositiveNumber(text, lang);
+  // Thousands are grouped only while the field is not edited: a digit removed
+  // from "5 000" would else leave "5 00", which is no number.
   const amountField = (text: string, set: (v: string) => void) => ({
     value: text,
     onChange: (e: ChangeEvent<HTMLInputElement>) => { setError(null); set(e.target.value); },
+    onFocus: (e: FocusEvent<HTMLInputElement>) => {
+      const el = e.currentTarget;
+      const n = read(text);
+      if (n === null) return;
+      // The new text drops the selection, so select it again: typing replaces the amount.
+      flushSync(() => set(n.toLocaleString(intlLocale(lang), { maximumFractionDigits: 10, useGrouping: false })));
+      el.select();
+    },
     onBlur: () => { const n = read(text); if (n !== null) set(grouped(n)); },
   });
 
   // Read once at open: the rows are a draft until Save.
   const [withIncome] = useState(examples.baseIncome);
+  // Save confirms the income only when the message named it. Else the month in view
+  // has its own income, and the example stays an example until it is edited.
+  const [confirmsIncome] = useState(examples.incomeInMessage);
   const [startIncome] = useState(income);
   const [incomeText, setIncomeText] = useState(() => grouped(income));
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
@@ -96,8 +107,9 @@ export function ExampleNumbersDialog({ onClose }: { onClose: () => void }) {
     });
     const added = filled.filter(r => !r.start).map(r => ({ id: r.id, name: r.name.trim(), amount: read(r.amount)!, type: r.type }));
     setFixedExpenses([...edited, ...added]);
-    if (withIncome && newIncome !== startIncome) setIncome(newIncome!);
-    markTouched(...(withIncome ? ['income'] : []), ...filled.map(r => expenseAmountPath(r.id)));
+    const incomeEdited = withIncome && newIncome !== startIncome;
+    if (incomeEdited) setIncome(newIncome!);
+    markTouched(...(incomeEdited || confirmsIncome ? ['income'] : []), ...filled.map(r => expenseAmountPath(r.id)));
     onClose();
   };
 
