@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.77.3](https://github.com/mortennordbye/headroom/compare/v3.77.2...v3.77.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* do not offer a paused saving in the savings plan again ([#748](https://github.com/mortennordbye/headroom/issues/748)) ([2e7d7ad](https://github.com/mortennordbye/headroom/commit/2e7d7adc1e4641f9b65857a587599fd8d98ecbb9))
+
 ## [3.77.2](https://github.com/mortennordbye/headroom/compare/v3.77.1...v3.77.2) (2027-01-01)
 
 

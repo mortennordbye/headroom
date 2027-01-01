@@ -2,7 +2,7 @@
 // way out must land first, and choosing Stay must leave the app as it was.
 
 import { describe, it, expect, vi } from 'vitest';
-import { settlePage, createCloseGuard } from './closeGuard.js';
+import { settlePage, pageWouldAskToStay, createCloseGuard } from './closeGuard.js';
 
 const deferred = () => {
   let resolve;
@@ -83,5 +83,25 @@ describe('settlePage', () => {
     vi.useRealTimers();
     const broken = { executeJavaScript: vi.fn(() => Promise.reject(new Error('gone'))) };
     await expect(settlePage(broken, 1_000)).resolves.toBeNull();
+  });
+});
+
+describe('pageWouldAskToStay', () => {
+  // Runs the script against a stand-in window, as the page would.
+  const page = (onBeforeUnload) => {
+    const window = new EventTarget();
+    if (onBeforeUnload) window.addEventListener('beforeunload', onBeforeUnload);
+    return { executeJavaScript: async (js) => new Function('window', `return ${js}`)(window) };
+  };
+
+  it('follows the beforeunload answer of the page', async () => {
+    await expect(pageWouldAskToStay(page((e) => e.preventDefault()))).resolves.toBe(true);
+    await expect(pageWouldAskToStay(page(() => {}))).resolves.toBe(false);
+    await expect(pageWouldAskToStay(page())).resolves.toBe(false);
+  });
+
+  it('counts an error or no answer as unsaved', async () => {
+    await expect(pageWouldAskToStay({ executeJavaScript: () => Promise.reject(new Error('gone')) })).resolves.toBe(true);
+    await expect(pageWouldAskToStay({ executeJavaScript: () => new Promise(() => {}) }, 5)).resolves.toBe(true);
   });
 });
