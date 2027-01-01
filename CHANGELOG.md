@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.77.1](https://github.com/mortennordbye/headroom/compare/v3.77.0...v3.77.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* advise saving 30 % only when the plan saves less ([#742](https://github.com/mortennordbye/headroom/issues/742)) ([1b0f5a3](https://github.com/mortennordbye/headroom/commit/1b0f5a3660cdbd228017e767b03c9e04b6c56ada))
+
 ## [3.77.0](https://github.com/mortennordbye/headroom/compare/v3.76.0...v3.77.0) (2027-01-01)
 
 
