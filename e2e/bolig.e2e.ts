@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, getBlob, putBlob, seedBlob } from './fixtures';
+import { test, expect, getBlob, putBlob, quietBlob, seedBlob } from './fixtures';
 
 // The "Nåværende lån" card on the Boliglån tab (seed data is a homeowner, nb locale).
 function currentLoanCard(page: Page) {
@@ -119,4 +119,26 @@ test('completing a move shows the changes first, then writes it once into the hi
   ]);
   expect(blob.assets).toMatchObject({ houseValue: 6_200_000, houseDebt: 4_100_000 });
   await expect(page.getByRole('button', { name: 'Fullfør flyttingen' })).toBeHidden();
+});
+
+test('looking at another housing situation saves nothing until it is taken into use', async ({ page, request }) => {
+  await putBlob(request, seedBlob());
+  await page.goto('/bolig');
+  await expect(currentLoanCard(page)).toBeVisible();
+  const before = await quietBlob(request);
+  expect(before.housingMode).toBe('homeowner');
+
+  const moving = page.getByRole('radio', { name: 'Kjøpe & selge' });
+  await moving.click();
+  await expect(moving).toBeChecked();
+  const use = page.getByRole('button', { name: 'Bruk som min situasjon' });
+  await expect(use).toBeVisible();
+  // Past the autosave delay (500 ms): a save would have landed by now.
+  await page.waitForTimeout(1_500);
+  expect((await quietBlob(request)).housingMode).toBe('homeowner');
+
+  await use.click();
+  await expect(use).toBeHidden();
+  await expect(moving).toBeChecked();
+  await expect.poll(async () => (await getBlob(request)).blob.housingMode).toBe('transitioning');
 });

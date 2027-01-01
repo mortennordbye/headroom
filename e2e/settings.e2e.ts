@@ -1,18 +1,5 @@
 import fs from 'node:fs';
-import type { APIRequestContext } from '@playwright/test';
-import { test, expect, getBlob, putBlob, seedBlob, type Blob } from './fixtures';
-
-// The stored blob once autosave has gone quiet (debounce is 500 ms).
-async function quietBlob(request: APIRequestContext): Promise<Blob> {
-  let last = -1;
-  await expect.poll(async () => {
-    const { rev } = await getBlob(request);
-    const same = rev === last;
-    last = rev;
-    return same;
-  }, { intervals: [1_500] }).toBe(true);
-  return (await getBlob(request)).blob;
-}
+import { test, expect, putBlob, quietBlob, seedBlob } from './fixtures';
 
 test('importing an export brings the exported state back', async ({ page, request }) => {
   await putBlob(request, seedBlob());
