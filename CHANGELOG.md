@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.78.0](https://github.com/mortennordbye/headroom/compare/v3.77.3...v3.78.0) (2027-01-01)
+
+
+### Features
+
+* **desktop:** offer to move the app to Applications ([#746](https://github.com/mortennordbye/headroom/issues/746)) ([f56de7d](https://github.com/mortennordbye/headroom/commit/f56de7dd4155dcc458c2a64973e2fb6bfd087be7))
+
+
+### Bug Fixes
+
+* **mcp:** a balance set through the MCP counts as confirmed ([#750](https://github.com/mortennordbye/headroom/issues/750)) ([e4e3052](https://github.com/mortennordbye/headroom/commit/e4e30525b53230bf4c8e9875a8feb55172946c03))
+
 ## [3.77.3](https://github.com/mortennordbye/headroom/compare/v3.77.2...v3.77.3) (2027-01-01)
 
 
