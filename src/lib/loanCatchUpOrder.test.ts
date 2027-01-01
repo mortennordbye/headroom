@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { EMPTY_HOLDINGS } from './holdings/model';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Assets, Debt, FixedExpense } from '../context/FinanceContext';
 import {
   buildAutomationRules, buildAutomationState, answerCatchup, catchupsToAsk, planMonthlyRun, type CatchupAnswers, postToAssets, postToDebts, stampFixedExpenses,
@@ -339,21 +339,21 @@ const missBy = (s: Slices, choices: Record<string, Choice>) => {
 
 // The time limit is for a loaded CI machine: the random cases take under a second on a free one.
 describe('any answers, against each month worked out once with everything paid in it', { timeout: 30_000 }, () => {
-  it('are exact with one expense on each loan', () => {
-    fc.assert(fc.property(anyCase, ({ s, choices }) => {
+  it('are exact with one expense on each loan', async () => {
+    await fc.assert(fc.property(anyCase, ({ s, choices }) => {
       const one = [true, false].flatMap(m => s.fixedExpenses.filter(e => (e.destinationKind === 'mortgage') === m).slice(0, 1));
       expect(missBy({ ...s, fixedExpenses: one }, choices)).toBe(0);
     }), { ...SEEDED, numRuns: 500 });
   });
 
-  it('are exact to rounding, with several expenses and payments below the interest too', () => {
-    fc.assert(fc.property(anyCase, ({ s, choices }) => {
+  it('are exact to rounding, with several expenses and payments below the interest too', async () => {
+    await fc.assert(fc.property(anyCase, ({ s, choices }) => {
       expect(missBy(s, choices)).toBeLessThanOrEqual(1);
     }), SEEDED);
   });
 
-  it('the last question says what the loan changes by when it is caught up', () => {
-    fc.assert(fc.property(anyCase, ({ s, choices }) => {
+  it('the last question says what the loan changes by when it is caught up', async () => {
+    await fc.assert(fc.property(anyCase, ({ s, choices }) => {
       let at = { s: run(s), answers: {} as CatchupAnswers };
       for (let [q] = asked(at.s, at.answers); q; [q] = asked(at.s, at.answers)) {
         const before = balances(at.s);

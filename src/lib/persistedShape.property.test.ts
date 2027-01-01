@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { migrateImportedMortgage, migrateMortgageBalance, type MortgageSliceFields } from './mortgageSlices';
 import { changedKeys, deepEqual, revertChange } from '../../server/revert.js';
 import { migrateMortgageBalance as serverMigrate } from '../../server/mortgageSlices.js';
@@ -76,8 +76,8 @@ function unstamped(b: Blob): Blob {
 }
 
 describe('migrateMortgageBalance (property)', () => {
-  it('never throws, drops the old copies, and is idempotent', () => {
-    fc.assert(fc.property(legacyBlob, (raw) => {
+  it('never throws, drops the old copies, and is idempotent', async () => {
+    await fc.assert(fc.property(legacyBlob, (raw) => {
       const once = migrateMortgageBalance(asSlices(raw), NOW);
       expect(hasLegacyCopies(once)).toBe(false);
       const twice = migrateMortgageBalance(once, NOW);
@@ -85,14 +85,14 @@ describe('migrateMortgageBalance (property)', () => {
     }), RUNS);
   });
 
-  it('agrees with its server twin (server/mortgageSlices.js)', () => {
-    fc.assert(fc.property(legacyBlob, (raw) => {
+  it('agrees with its server twin (server/mortgageSlices.js)', async () => {
+    await fc.assert(fc.property(legacyBlob, (raw) => {
       expect(serverMigrate(raw, NOW)).toEqual(migrateMortgageBalance(asSlices(raw), NOW));
     }), RUNS);
   });
 
-  it('writes houseDebt only as a finite, non-negative number', () => {
-    fc.assert(fc.property(legacyBlob, (raw) => {
+  it('writes houseDebt only as a finite, non-negative number', async () => {
+    await fc.assert(fc.property(legacyBlob, (raw) => {
       const out = migrateMortgageBalance(asSlices(raw), NOW) as Blob;
       const before = houseDebtOf(raw);
       const after = houseDebtOf(out);
@@ -104,8 +104,8 @@ describe('migrateMortgageBalance (property)', () => {
     }), RUNS);
   });
 
-  it('through the full load, the balance shown is finite and the saved blob is stable', () => {
-    fc.assert(fc.property(legacyBlob, (raw) => {
+  it('through the full load, the balance shown is finite and the saved blob is stable', async () => {
+    await fc.assert(fc.property(legacyBlob, (raw) => {
       const saved = loadAndSave(raw);
       expect(hasLegacyCopies(saved)).toBe(false);
       expect(Number.isFinite(houseDebtOf(saved))).toBe(true);
@@ -123,8 +123,8 @@ describe('migrateMortgageBalance (property)', () => {
 });
 
 describe('migrateImportedMortgage (property)', () => {
-  it('never throws, drops the old copies, and leaves nothing for a later load to migrate', () => {
-    fc.assert(fc.property(legacyBlob, legacyBlob, (stored, file) => {
+  it('never throws, drops the old copies, and leaves nothing for a later load to migrate', async () => {
+    await fc.assert(fc.property(legacyBlob, legacyBlob, (stored, file) => {
       const current = migrateMortgageBalance(asSlices(stored), NOW);
       const out = migrateImportedMortgage(current, asSlices(file), NOW);
       expect(hasLegacyCopies(out)).toBe(false);
@@ -132,8 +132,8 @@ describe('migrateImportedMortgage (property)', () => {
     }), RUNS);
   });
 
-  it('through the full import, no NaN reaches houseDebt and the result loads unchanged', () => {
-    fc.assert(fc.property(legacyBlob, legacyBlob, (stored, file) => {
+  it('through the full import, no NaN reaches houseDebt and the result loads unchanged', async () => {
+    await fc.assert(fc.property(legacyBlob, legacyBlob, (stored, file) => {
       const state = loadAndSave(stored);
       const out = importAndSave(state, file);
       expect(hasLegacyCopies(out)).toBe(false);
@@ -143,8 +143,8 @@ describe('migrateImportedMortgage (property)', () => {
     }), RUNS);
   });
 
-  it('importing the app\'s own saved state changes nothing', () => {
-    fc.assert(fc.property(legacyBlob, (stored) => {
+  it('importing the app\'s own saved state changes nothing', async () => {
+    await fc.assert(fc.property(legacyBlob, (stored) => {
       const state = loadAndSave(stored);
       // A negative houseDebt is kept by the load and clamped by the import.
       fc.pre((houseDebtOf(state) as number) >= 0);
@@ -154,11 +154,11 @@ describe('migrateImportedMortgage (property)', () => {
 });
 
 describe('revertChange (property)', () => {
-  it('never throws, and either applies or names conflicts under the keys it was given or the mortgage slices', () => {
+  it('never throws, and either applies or names conflicts under the keys it was given or the mortgage slices', async () => {
     // Undo compares revisions as the load migrates them, so the mortgage slices
     // may move (or conflict) even when the revision's own keys did not name them.
     const SLICES = ['assets', 'homeowner', 'transition'];
-    fc.assert(fc.property(legacyBlob, legacyBlob, legacyBlob, (current, after, before) => {
+    await fc.assert(fc.property(legacyBlob, legacyBlob, legacyBlob, (current, after, before) => {
       const keys = changedKeys(before, after);
       const r = revertChange(current, after, before, keys);
       const allowed = [...keys, ...SLICES];
@@ -173,8 +173,8 @@ describe('revertChange (property)', () => {
     }), RUNS);
   });
 
-  it('undoing the newest save of two loaded states gives back the older one', () => {
-    fc.assert(fc.property(storedLegacyBlob, storedLegacyBlob, (x, y) => {
+  it('undoing the newest save of two loaded states gives back the older one', async () => {
+    await fc.assert(fc.property(storedLegacyBlob, storedLegacyBlob, (x, y) => {
       const before = loadAndSave(x);
       const after = loadAndSave(y);
       const r = revertChange(after, after, before, changedKeys(before, after));
@@ -183,8 +183,8 @@ describe('revertChange (property)', () => {
     }), RUNS);
   });
 
-  it('undoing a legacy save on top of the migrated state never brings back the old copies or a NaN', () => {
-    fc.assert(fc.property(storedLegacyBlob, storedLegacyBlob, (x, y) => {
+  it('undoing a legacy save on top of the migrated state never brings back the old copies or a NaN', async () => {
+    await fc.assert(fc.property(storedLegacyBlob, storedLegacyBlob, (x, y) => {
       // y was saved on top of x by the old app; the app has since loaded y.
       const current = loadAndSave(y);
       const r = revertChange(current, y, x, changedKeys(x, y));
@@ -196,9 +196,9 @@ describe('revertChange (property)', () => {
     }), RUNS);
   });
 
-  it('undoing an old-app balance edit on top of the migrated state restores the earlier balance', () => {
+  it('undoing an old-app balance edit on top of the migrated state restores the earlier balance', async () => {
     // The old app moved all three copies together, so the revision is in sync.
-    fc.assert(fc.property(inSyncLegacyBlob, fc.integer({ min: 1, max: 6_000_000 }), (x, edited) => {
+    await fc.assert(fc.property(inSyncLegacyBlob, fc.integer({ min: 1, max: 6_000_000 }), (x, edited) => {
       fc.pre(edited !== houseDebtOf(x) && edited !== 3_000_000);
       const y = structuredClone(x);
       (y.assets as Blob).houseDebt = edited;
@@ -212,8 +212,8 @@ describe('revertChange (property)', () => {
     }), RUNS);
   });
 
-  it('undoing the migration save of an in-sync legacy blob keeps the balance shown', () => {
-    fc.assert(fc.property(inSyncLegacyBlob, (legacy) => {
+  it('undoing the migration save of an in-sync legacy blob keeps the balance shown', async () => {
+    await fc.assert(fc.property(inSyncLegacyBlob, (legacy) => {
       const migrated = loadAndSave(legacy);
       const r = revertChange(migrated, migrated, legacy, changedKeys(legacy, migrated));
       expect(r.conflicts).toBeUndefined();
@@ -222,8 +222,8 @@ describe('revertChange (property)', () => {
     }), RUNS);
   });
 
-  it('undoing the migration save of any legacy blob keeps the balance shown', () => {
-    fc.assert(fc.property(storedLegacyBlob, (legacy) => {
+  it('undoing the migration save of any legacy blob keeps the balance shown', async () => {
+    await fc.assert(fc.property(storedLegacyBlob, (legacy) => {
       const migrated = loadAndSave(legacy);
       const r = revertChange(migrated, migrated, legacy, changedKeys(legacy, migrated));
       expect(r.conflicts).toBeUndefined();
