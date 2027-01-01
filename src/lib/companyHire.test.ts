@@ -120,7 +120,7 @@ describe('a new hire: one calculation', () => {
         expect(companyHireResult(m, ctx)).toBeNull();
       }
     }
-  });
+  }, 30_000); // every model five times: over 5 s on a slow CI runner
 
   it('stays out of the baseline, the scenario list and the guess guide, and saving the levers keeps it', () => {
     const m = hired(example({ levers: { ...NEUTRAL_LEVERS, ratePct: 5 } }));
