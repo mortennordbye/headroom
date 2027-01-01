@@ -169,6 +169,24 @@ describe('import_data action holdings: an aksjesparekonto and its transactions',
     expect(b.holdings!.flows!['11112222']).toMatchObject({ from: '2020-01-10', to: '2022-06-01', asOf: DATE });
   });
 
+  it('answers a waiting gain review only when the gain is known for every account', () => {
+    const waiting = () => { const b = askBlob(); Object.assign(b.assets, { gainReviewMonth: '2026-08', gainReviewAmount: 5000 }); return b; };
+    const known = waiting();
+    expect(importInto(known, { files: [STOCKS, FUNDS, TX] })).toContainEqual({ field: 'assets.gainReviewMonth', before: '2026-08', after: null });
+    expect(known.assets).not.toHaveProperty('gainReviewMonth');
+    expect(known.assets).not.toHaveProperty('gainReviewAmount');
+    // An account stored before and not in the files: its figures are old.
+    const partial = waiting();
+    importInto(partial, { files: [STOCKS, FUNDS, TX] });
+    Object.assign(partial.assets, { gainReviewMonth: '2026-08', gainReviewAmount: 5000 });
+    partial.holdings!.accounts.push({ id: '99998888', type: 'Aksje- og fondskonto', target: 'portfolio', holdings: [{ name: 'Fond', kind: 'fund', value: 100, cost: 50 }] });
+    importInto(partial, { files: [STOCKS, FUNDS, TX] });
+    expect(partial.assets).toMatchObject({ gainReviewMonth: '2026-08', gainReviewAmount: 5000 });
+    const unknown = waiting();
+    importInto(unknown, { files: [FUNDS] });
+    expect(unknown.assets).toMatchObject({ gainReviewMonth: '2026-08', gainReviewAmount: 5000 });
+  });
+
   it('securities moved in without a value: net deposits unknown, dividends still shown', () => {
     const b = askBlob();
     const moved = { fileName: 'transactions_konto-11112222.csv', text: tx([

@@ -1,20 +1,34 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState, useTransition, useSyncExternalStore } from 'react';
+import { Download } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import EditModal from './EditModal';
+import { Button } from './ui/Button';
 import { pendingGainReview, costBasis } from '../lib/gainReview';
+import { holdingsImportsOpen, onHoldingsImportChange } from '../lib/holdings/importOpen';
 import { parseLocaleNumber } from '../lib/validators';
+
+const HoldingsImportModal = lazy(() => import('./holdings/HoldingsImportModal'));
 
 // Asks for the unrealized gain the month an automation pays into the portfolio.
 // The contribution moves the balance only — the gain follows the market, which
 // the app has no feed for — so this is the one place the figure gets refreshed.
 // The portfolio total comes along as a second field: the user is already looking
-// at the account, so it costs nothing to confirm the sum we posted. Mounted at
+// at the account, so it costs nothing to confirm the sum we posted. A holdings
+// import gives both figures and then answers the question. Mounted at
 // the app root next to CatchupPrompt so it appears regardless of the page.
 const GainReviewPrompt: React.FC = () => {
   const { t, lang, assets, resolveGainReview, formatCurrency } = useFinance();
   const [error, setError] = useState('');
+  const [importing, setImporting] = useState(false);
+  // The question stays until the import has loaded, and the two swap in one commit (see modalHistory).
+  const [loading, startLoading] = useTransition();
+  const importsOpen = useSyncExternalStore(onHoldingsImportChange, holdingsImportsOpen);
   const review = pendingGainReview(assets);
-  if (!review) return null;
+  // Answered, here or in the tab the bookmark opened: the next question starts with
+  // the form. And the page's own import, opened by the bookmark, replaces this one.
+  const hidden = !review || importsOpen > 0;
+  if (importing && hidden) setImporting(false);
+  if (hidden) return null;
 
   const save = (values: Record<string, string>, changed: (key: string) => boolean) => {
     const unrealizedGain = parseLocaleNumber(values.unrealizedGain, lang);
@@ -31,14 +45,20 @@ const GainReviewPrompt: React.FC = () => {
   };
 
   return (
-    <EditModal
+    <Suspense fallback={null}>
+    {importing ? <HoldingsImportModal fromGainReview onClose={() => setImporting(false)} /> : <EditModal
       title={t.gainReview.title}
       header={
-        <p className="text-[12.5px] leading-relaxed text-[var(--text-2)]">
-          {review.amount > 0
-            ? t.gainReview.intro.replace('{amount}', formatCurrency(review.amount))
-            : t.gainReview.introNoAmount}
-        </p>
+        <div className="space-y-3">
+          <p className="text-[12.5px] leading-relaxed text-[var(--text-2)]">
+            {review.amount > 0
+              ? t.gainReview.intro.replace('{amount}', formatCurrency(review.amount))
+              : t.gainReview.introNoAmount}
+          </p>
+          <Button size="sm" variant="secondary" leadingIcon={<Download size={13} />} disabled={loading} onClick={() => startLoading(() => setImporting(true))}>
+            {t.holdings.importButton}
+          </Button>
+        </div>
       }
       fields={[
         {
@@ -61,7 +81,8 @@ const GainReviewPrompt: React.FC = () => {
       cancelLabel={t.gainReview.skip}
       onSave={save}
       onCancel={() => resolveGainReview(null)}
-    />
+    />}
+    </Suspense>
   );
 };
 

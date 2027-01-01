@@ -26,6 +26,7 @@ import { DEFAULT_COMPANY_MODEL, type CompanyModel } from '../lib/companyCost';
 import { EMPTY_REMINDERS, normalizeSetting, type RemindersState, type ReminderId, type ReminderSetting } from '../lib/reminders';
 import { EMPTY_COMPANIES, withCompaniesSummary, type CompaniesState, type CompaniesSummary } from '../lib/companies';
 import { dividendNetByMonth } from '../lib/companyDividends';
+import { importAnswersGainReview } from '../lib/gainReview';
 import { EMPTY_HOLDINGS, nextHoldingsAfterImport, planHoldingsMerge, type HoldingsImport, type HoldingsState } from '../lib/holdings/model';
 import { depositsAfterImport, portfolioAccountFields, type PortfolioAccountType } from '../lib/holdings/askRoom';
 import { holidayPayYear, type FeriepengerConfig, type HolidayPayYear } from '../lib/feriepenger';
@@ -3191,12 +3192,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const applyHoldingsImport = useCallback((imp: HoldingsImport, date?: string) => {
     const today = date ?? format(new Date(), 'yyyy-MM-dd');
     const plan = planHoldingsMerge(holdingsRef.current, imp, today);
+    const answersReview = importAnswersGainReview(plan, imp, holdingsRef.current.accounts);
     const next = nextHoldingsAfterImport(holdingsRef.current, imp, today);
     holdingsRef.current = next;
     setHoldings(next);
     setAssets(prev => depositsAfterImport(prev, next, today));
     if (plan.portfolio !== undefined) {
-      setAssets(prev => ({ ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain }));
+      setAssets(prev => ({
+        ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain,
+        ...(answersReview ? { gainReviewMonth: undefined, gainReviewAmount: undefined } : {}),
+      }));
     }
     if (plan.pkb !== undefined || plan.ips !== undefined || plan.otp !== undefined) {
       setPension(prev => ({

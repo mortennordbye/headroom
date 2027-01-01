@@ -12,6 +12,7 @@
 
 import type { ExportPayload, Pension } from '../src/context/FinanceContext';
 import { DEFAULT_PENSION } from '../src/lib/appDefaults';
+import { importAnswersGainReview } from '../src/lib/gainReview';
 import {
   accountLabel, changeSinceLastImport, isAksjesparekonto, isEmptyAccount, nextHoldingsAfterImport, planHoldingsMerge, returnPct,
   returnSinceStart, sanitizeHoldings, sumHoldings, withKnownAccounts,
@@ -225,6 +226,11 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
     if (a.portfolio !== plan.portfolio) changes.push(diff('assets.portfolio', a.portfolio, plan.portfolio));
     if (a.unrealizedGain !== gain) changes.push(diff('assets.unrealizedGain', a.unrealizedGain, gain));
     blob.assets = { ...a, portfolio: plan.portfolio, unrealizedGain: gain };
+    if (a.gainReviewMonth && importAnswersGainReview(plan, imp, prev.accounts)) {
+      changes.push(diff('assets.gainReviewMonth', a.gainReviewMonth, null));
+      delete blob.assets.gainReviewMonth;
+      delete blob.assets.gainReviewAmount;
+    }
   }
   const pensionPatch: Partial<Pension> = {};
   if (plan.pkb !== undefined) pensionPatch.pkbBalance = plan.pkb;
