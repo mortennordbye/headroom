@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.79.0](https://github.com/mortennordbye/headroom/compare/v3.78.0...v3.79.0) (2027-01-01)
+
+
+### Features
+
+* import on-call and overtime pay from Visma payslips ([#747](https://github.com/mortennordbye/headroom/issues/747)) ([fd46fd3](https://github.com/mortennordbye/headroom/commit/fd46fd37cdd27e5c5dd5adefe3df19d2cc21fe77))
+
 ## [3.78.0](https://github.com/mortennordbye/headroom/compare/v3.77.3...v3.78.0) (2027-01-01)
 
 
