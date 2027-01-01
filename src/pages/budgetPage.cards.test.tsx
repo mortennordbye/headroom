@@ -454,8 +454,14 @@ describe('a past month', () => {
   });
 });
 
-it('marks a starter expense that still has its example amount', () => {
+it('marks a starter expense that still has its example amount', async () => {
+  // The mark waits for the stored data, so this page's load succeeds.
+  act(() => root.unmount());
+  vi.stubGlobal('fetch', vi.fn((url: string) => (url === '/api/data' ? Promise.resolve(new Response('{"onboardingCompleted":true}')) : Promise.reject(new Error('offline')))));
+  root = createRoot(host);
+  act(() => { root.render(<MemoryRouter><FinanceProvider><Probe /><BudgetPage /></FinanceProvider></MemoryRouter>); });
+  await vi.waitFor(() => expect(latest!.dataReady).toBe(true));
   load({ ...DATA, fixedExpenses: [{ id: '1', name: 'Huslån', amount: 12_000, type: 'fixed' }, { id: '4', name: 'Strøm', amount: 1500, type: 'fixed' }] });
-  expect(text(row(expenses(), 'Huslån'))).toContain(t.provenance.default);
-  expect(text(row(expenses(), 'Strøm'))).not.toContain(t.provenance.default);
+  expect(text(row(expenses(), 'Huslån'))).toContain(t.provenance.example);
+  expect(text(row(expenses(), 'Strøm'))).not.toContain(t.provenance.example);
 });

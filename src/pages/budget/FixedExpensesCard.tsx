@@ -4,23 +4,21 @@ import { PlusCircle, Trash2, Wallet, Repeat } from 'lucide-react';
 import { useFinance, type ExpenseType, type FixedExpense } from '../../context/FinanceContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import ExpenseDialog from '../../components/ExpenseDialog';
+import { ExpenseGroup } from '../../components/ExpenseGroup';
 import { Card } from '../../components/ui/Card';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { ProvenanceBadge } from '../../components/ui/ProvenanceBadge';
 import { SectionLabel } from '../../components/ui/SectionLabel';
-import { DEFAULT_FIXED_EXPENSES } from '../../lib/appDefaults';
 import { budgetSuggestions } from '../../lib/budgetSuggestions';
 import { isCategoryKey } from '../../lib/categories';
 import { currentMonthKey } from '../../lib/date';
 import { debtServiceLine } from '../../lib/debt';
 import { shareEnvelopeRollover, type Envelope, type EnvelopeStatus } from '../../lib/envelopes';
-import { provenanceOf } from '../../lib/provenance';
+import { useExampleNumbers } from '../../hooks/useExampleNumbers';
+import { groupByExpenseType } from '../../lib/fixedExpenseTotals';
 import type { RecurringSuggestion } from '../../lib/recurring';
 import { debtsForMonth } from '../../lib/snapshots';
 import { expenseColor } from './expenseColor';
-
-// The starter expenses a new user gets, by id, with their example amounts.
-const SEED_AMOUNTS = new Map(DEFAULT_FIXED_EXPENSES.map(e => [e.id, e.amount]));
 
 // Envelope draw-down status → colour token (under = healthy, near = caution, over = alert).
 const ENVELOPE_STATUS_COLOR: Record<EnvelopeStatus, string> = {
@@ -72,7 +70,7 @@ function EnvelopeBar({ envelope, formatCurrency, labels }: {
  */
 export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; total: number }) {
   const {
-    t, currentMonth, fixedExpenses, setFixedExpenses, viewFixedExpenses, fixedExpensesFromSnapshot, touched, markTouched,
+    t, currentMonth, fixedExpenses, setFixedExpenses, viewFixedExpenses, fixedExpensesFromSnapshot, markTouched,
     debts, savingsAllocations, housingMode, balanceSnapshots, reconciliation, dailyTransactions, planPaydown, formatCurrency,
     dismissedLinkSuggestions, dismissLinkSuggestion, dismissedRecurringSuggestions, dismissRecurringSuggestion,
   } = useFinance();
@@ -88,19 +86,8 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
   // large transfer read as a bill (and pushed "faste utgifter" to a share of
   // income that looked alarming). Debt/mortgage paydown deliberately stays an
   // expense — the gross payment is mostly interest and it does leave for good.
-  const spendGroups = useMemo(() => {
-    const order: ExpenseType[] = ['fixed', 'variable', 'subscription', 'insurance'];
-    const byType = new Map<ExpenseType, FixedExpense[]>();
-    for (const e of viewFixedExpenses) {
-      const type = e.type ?? 'fixed';
-      const bucket = byType.get(type);
-      if (bucket) bucket.push(e);
-      else byType.set(type, [e]);
-    }
-    return order
-      .map((type) => ({ type: type, expenses: byType.get(type) ?? [] }))
-      .filter((g) => g.expenses.length > 0);
-  }, [viewFixedExpenses]);
+  const exampleIds = new Set(useExampleNumbers().expenses.map(e => e.id));
+  const spendGroups = useMemo(() => groupByExpenseType(viewFixedExpenses), [viewFixedExpenses]);
 
   // Add/edit runs in the dedicated ExpenseDialog (src/components/ExpenseDialog.tsx),
   // not the shared EditModal — it groups essentials, the "what happens to the
@@ -166,35 +153,12 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
     setFixedExpenses([...fixedExpenses, { id: crypto.randomUUID(), name: s.label, amount: s.amount, type: 'fixed', category: s.category, match: s.key }]);
     dismissRecurringSuggestion(s.key);
   };
-  // A starter expense still on its example amount, never set by the user: flag it as a Default.
-  const isDefaultSeed = (e: FixedExpense) => {
-    const seed = SEED_AMOUNTS.get(e.id);
-    return seed !== undefined && provenanceOf(e.amount, seed, `fixedExpenses.${e.id}.amount` in touched) === 'default';
-  };
 
   // One category block (coloured edge + tinted header + its rows). A closure
   // rather than a child component, so it keeps using the editing state, envelope
   // reconciliation and handlers above without threading them as props.
   const renderGroup = (group: { type: ExpenseType; expenses: FixedExpense[] }) => (
-            // Each category is its own card: a coloured left edge + a tinted
-            // header band make the grouping unmistakable, and the rows live
-            // inside so a category reads as one bounded block.
-            <div
-              key={group.type}
-              className="mt-3 first:mt-0 rounded-[10px] border border-[var(--border)] overflow-hidden"
-              style={{ borderLeft: `3px solid ${expenseColor(group.type)}` }}
-            >
-              <div
-                className="flex items-center gap-2 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider"
-                style={{
-                  color: 'var(--text-1)',
-                  background: `color-mix(in srgb, ${expenseColor(group.type)} 9%, transparent)`,
-                }}
-              >
-                <span className="w-[8px] h-[8px] rounded-[2px] shrink-0" style={{ background: expenseColor(group.type) }} />
-                {t.expenseType[group.type]}
-              </div>
-              <div className="px-3.5">
+            <ExpenseGroup key={group.type} type={group.type}>
               {group.expenses.map((expense) => {
             // Envelope reconciliation, shown only for a linked expense that has
             // real spend or carried-in room this month (keeps the list quiet for non-syncers). When
@@ -228,7 +192,7 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
                   >
                     <span className="w-[7px] h-[7px] rounded-[2px] shrink-0" style={{ background: expenseColor(expense.type) }} />
                     <span className="truncate">{expense.name}</span>
-                    {isDefaultSeed(expense) && <ProvenanceBadge kind="default" className="shrink-0" />}
+                    {exampleIds.has(expense.id) && <ProvenanceBadge kind="example" className="shrink-0" />}
                   </button>
                 )}
                 <div className="flex items-center gap-3 shrink-0">
@@ -266,8 +230,7 @@ export function FixedExpensesCard({ readOnly, total }: { readOnly: boolean; tota
             </div>
             );
               })}
-              </div>
-            </div>
+            </ExpenseGroup>
   );
 
   return (
