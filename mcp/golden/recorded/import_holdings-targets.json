@@ -39,6 +39,11 @@
         "field": "pension.ipsBalance",
         "before": 40000,
         "after": 239840
+      },
+      {
+        "field": "touched.pension.ipsBalance",
+        "before": null,
+        "after": "2026-12"
       }
     ],
     "undo": "undo_change with rev <rev+1>"
@@ -127,6 +132,12 @@
         "otpAutoPost": false,
         "ipsAutoPost": false,
         "otpBonusPostedByYear": {}
+      }
+    },
+    "touched": {
+      "before": null,
+      "after": {
+        "pension.ipsBalance": "2026-12"
       }
     }
   },

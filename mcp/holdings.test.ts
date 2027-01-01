@@ -35,7 +35,7 @@ function importInto(blob: ExportPayload, args: HoldingsImportArgs, date = DATE) 
 }
 
 describe('import_data action holdings: what the app writes', () => {
-  it('a new account goes to the portfolio; only holdings and assets change', () => {
+  it('a new account goes to the portfolio; only holdings, assets and the confirmed month change', () => {
     const before = fullFixture();
     const b = fullFixture();
     const changes = importInto(b, { files: [STOCKS, FUNDS] });
@@ -45,6 +45,8 @@ describe('import_data action holdings: what the app writes', () => {
     expect(b.holdings!.accounts).toHaveLength(1);
     expect(b.holdings!.accounts[0]).toMatchObject({ id: '11112222', target: 'portfolio' });
     expect(changes.map((c) => c.field)).toEqual(expect.arrayContaining(['holdings.accounts', 'assets.portfolio', 'assets.unrealizedGain']));
+    // A fresh reading: the figure counts as confirmed in the month of the import.
+    expect(b.touched).toEqual({ ...before.touched, 'assets.portfolio': DATE.slice(0, 7) });
     for (const key of topLevelKeys()) {
       if (key === 'holdings' || key === 'assets') continue;
       expect(b[key as keyof ExportPayload], key).toEqual(before[key as keyof ExportPayload]);

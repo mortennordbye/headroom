@@ -24,6 +24,7 @@ import { accountIdFromFileName, NordnetCsvError, parseNordnetCsvFiles } from '..
 import { isNordnetTransactionsCsv, parseNordnetExportFiles, parseNordnetTransactionsCsv } from '../src/lib/holdings/nordnetTransactions';
 import type { Wall } from '../src/lib/reminders';
 import { stableStringify } from '../src/lib/stableStringify';
+import { confirmPaths } from './mutations';
 import { diff, type FieldChange } from './util';
 
 /** All files of one import together, in UTF-8 bytes. */
@@ -244,6 +245,11 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
     }
     blob.pension = { ...(blob.pension ?? DEFAULT_PENSION), ...pensionPatch };
   }
+  // An import is a fresh reading, also when a figure is unchanged.
+  changes.push(...confirmPaths(blob, [
+    ...(plan.portfolio !== undefined ? ['assets.portfolio'] : []),
+    ...Object.keys(pensionPatch).map((k) => `pension.${k}`),
+  ], date.slice(0, 7)));
   return changes;
 }
 

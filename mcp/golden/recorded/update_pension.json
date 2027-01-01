@@ -25,6 +25,16 @@
         "field": "pension.ipsAnnualContribution",
         "before": 15000,
         "after": 12000
+      },
+      {
+        "field": "touched.pension.otpBalance",
+        "before": null,
+        "after": "2026-12"
+      },
+      {
+        "field": "touched.pension.pkbBalance",
+        "before": null,
+        "after": "2026-12"
       }
     ],
     "undo": "undo_change with rev <rev+1>"
@@ -71,6 +81,13 @@
         "ipsAutoPost": false,
         "otpBonusPostedByYear": {},
         "pkbBalance": 12000
+      }
+    },
+    "touched": {
+      "before": null,
+      "after": {
+        "pension.otpBalance": "2026-12",
+        "pension.pkbBalance": "2026-12"
       }
     }
   },
