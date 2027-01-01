@@ -236,9 +236,14 @@ export default function SmartRecommendations() {
     ? t.savingsAllocation.unallocated.replace('{amount}', formatCurrency(unfunded))
     : undefined;
 
+  // The advice to save at least 30 % is only for a plan that saves less: a higher
+  // target, or transfers that already reach it, make the two figures equal.
+  // Each transfer is rounded to whole kroner, so a few kroner is not a shortfall.
+  const savingBelowFloor = conservativeMode && suggestedInvestment - recommendedInvestment > 5;
+
   return (
     <Card data-tour="budget-plan" padding="none" className="p-5 md:p-7">
-      {conservativeMode && conservativeNudgeDismissedMonth !== format(currentMonth, 'yyyy-MM') && (
+      {savingBelowFloor && conservativeNudgeDismissedMonth !== format(currentMonth, 'yyyy-MM') && (
         <div className="mb-4 flex items-center gap-2 border bg-[var(--warning-bg)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] rounded-[6px] px-4 py-2.5 text-[12px] text-[var(--warning)] font-medium">
           <AlertTriangle size={13} className="shrink-0" />
           <span className="flex-1">{conservativeReason === 'volatility' ? t.volatileIncomeWarning : t.conservativeWarning}</span>
@@ -316,7 +321,7 @@ export default function SmartRecommendations() {
               onCommit={handleSavingEdit}
               note={unfundedNote}
               readOnly={isPastMonth}
-              hint={paydownFloorHint ?? (conservativeMode && suggestedInvestment > recommendedInvestment
+              hint={paydownFloorHint ?? (savingBelowFloor
                 ? `${t.common.recommended}: ${formatCurrency(savingsContributions + planPaydown + suggestedInvestment)}`
                 : undefined)}
             />
