@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
+import { budgetSuggestions } from './budgetSuggestions';
 import { detectRecurring } from './recurring';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
@@ -71,6 +72,39 @@ describe('detectRecurring', () => {
     // Same merchant in Jan/Feb (old) + one recent month → only 1 recent month.
     const txs = monthly('Old', 100, ['2026-01', '2026-02', '2026-07']);
     expect(detectRecurring(txs, [], '2026-07')).toEqual([]);
+  });
+
+  it('groups rail-prefixed spellings of one merchant together', () => {
+    // Card feeds glue the payment rail onto the merchant name with * or _;
+    // the same subscription can arrive in several spellings across months.
+    const txs = [
+      tx({ merchant: 'GOOGLE*CLOUD', amount: 129, date: '2026-05-12' }),
+      tx({ merchant: 'Google Cloud', amount: 129, date: '2026-06-12' }),
+      tx({ merchant: 'google_cloud', amount: 129, date: '2026-07-12' }),
+    ];
+    const out = detectRecurring(txs, [], '2026-07');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ key: 'google cloud', amount: 129, months: 3 });
+  });
+
+  it('skips a rail-prefixed merchant already covered by a normalized match pattern', () => {
+    const txs = monthly('GOOGLE*CLOUD', 129, ['2026-05', '2026-06', '2026-07']);
+    const expenses = [fe({ name: 'Cloud', match: 'google cloud' })];
+    expect(detectRecurring(txs, expenses, '2026-07')).toEqual([]);
+  });
+
+  it('skips a merchant covered by a match pattern typed with a rail separator', () => {
+    const txs = monthly('Google Cloud', 129, ['2026-05', '2026-06', '2026-07']);
+    const expenses = [fe({ name: 'Cloud', match: 'GOOGLE*CLOUD' })];
+    expect(detectRecurring(txs, expenses, '2026-07')).toEqual([]);
+  });
+
+  it('keeps a suggestion hidden that was dismissed under its old, unnormalized key', () => {
+    const txs = monthly('GOOGLE*CLOUD', 129, ['2026-05', '2026-06', '2026-07']);
+    const keys = (recurring: string[]) =>
+      budgetSuggestions(txs, [], '2026-07', { recurring, links: [] }).recurring.map((r) => r.key);
+    expect(keys([])).toEqual(['google cloud']);
+    expect(keys(['google*cloud'])).toEqual([]);
   });
 
   it('falls back to description when no merchant is set', () => {

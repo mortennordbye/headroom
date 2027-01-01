@@ -4,6 +4,7 @@ import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { suggestEnvelopeLinks } from './envelopes';
 import { withoutOutlays } from './outlays';
 import { detectRecurring } from './recurring';
+import { normalizeMatchText } from './text';
 
 /**
  * Merchants that look like a fixed expense, and fixed expenses that look like a
@@ -15,8 +16,10 @@ export function budgetSuggestions(
   dismissed: { recurring: readonly string[]; links: readonly string[] },
 ) {
   const own = withoutOutlays(transactions);
+  // A dismissal stored before the keys were normalized still counts.
+  const dismissedKeys = new Set(dismissed.recurring.map(normalizeMatchText));
   return {
-    recurring: detectRecurring(own, fixedExpenses, monthKey).filter((s) => !dismissed.recurring.includes(s.key)),
+    recurring: detectRecurring(own, fixedExpenses, monthKey).filter((s) => !dismissedKeys.has(s.key)),
     links: suggestEnvelopeLinks(fixedExpenses, own, monthKey).filter((s) => !dismissed.links.includes(s.expenseId)),
   };
 }

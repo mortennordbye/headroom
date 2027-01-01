@@ -8,6 +8,7 @@
 // bar is high and merchants already covered by a fixed-expense match are skipped.
 import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
 import { isCategoryKey, type CategoryKey } from './categories';
+import { normalizeMatchText } from './text';
 
 // How many months back (including monthKey) to consider "recent". Four covers a
 // quarter plus the current, partial month without reaching into stale history.
@@ -32,9 +33,16 @@ export interface RecurringSuggestion {
   category?: CategoryKey;
 }
 
-/** Lowercased, whitespace-collapsed merchant key used for grouping and matching. */
+/**
+ * Merchant key used for grouping and matching. Goes through the shared
+ * `normalizeMatchText` (like every other matcher — see text.ts) so the
+ * separators payment rails glue onto merchant names (`GOOGLE*CLOUD`,
+ * `Zettle_*60 degrees`) don't split one merchant into several groups, and
+ * the suggested key is already in the normalized form envelope matching
+ * compares against.
+ */
 function normalizeKey(raw: string): string {
-  return raw.toLowerCase().replace(/\s+/g, ' ').trim();
+  return normalizeMatchText(raw);
 }
 
 /** The set of `yyyy-MM` keys for monthKey and the n-1 months before it. */
@@ -85,7 +93,7 @@ export function detectRecurring(
   const window = recentMonths(monthKey, LOOKBACK_MONTHS);
   if (!window.size) return [];
   const existingMatches = fixedExpenses
-    .map((e) => (e.match ?? '').trim().toLowerCase())
+    .map((e) => normalizeMatchText(e.match))
     .filter(Boolean);
 
   const groups = new Map<string, { label: string; occ: { month: string; amount: number; category?: string }[] }>();
