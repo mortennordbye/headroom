@@ -92,7 +92,7 @@ import {
 import {
   applyPersistedFields,
   derivePayload,
-  type PayloadSetters,
+  type PayloadSetters, EXAMPLE_INCOME,
 } from '../lib/payloadRegistry';
 import { DEFAULT_FORECAST_ASSUMPTIONS, type ForecastAssumptions } from '../lib/forecastProjection';
 import { intlLocale } from '../i18n/locale';
@@ -1571,7 +1571,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [projectionIncludeGrowth, setProjectionIncludeGrowth] = useState(false);
   const [touched, setTouched] = useState<Touched>({});
 
-  const [income, setIncome] = useState<number>(55000);
+  const [income, setIncome] = useState<number>(EXAMPLE_INCOME);
   const [monthlyIncomes, setMonthlyIncomes] = useState<Record<string, number>>({});
   const [savingsMonthOverrides, setSavingsMonthOverrides] = useState<Record<string, number>>({});
   const [payslips, setPayslips] = useState<Record<string, MonthlyPayslip>>({});

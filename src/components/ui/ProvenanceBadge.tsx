@@ -1,15 +1,19 @@
 import { useFinance } from '../../context/FinanceContext';
 import type { Provenance } from '../../lib/provenance';
 
-const toneFor: Record<Provenance, { bg: string; color: string }> = {
+/** What the badge can say: a provenance, or an example a new user starts with. */
+type BadgeKind = Provenance | 'example';
+
+const toneFor: Record<BadgeKind, { bg: string; color: string }> = {
   default: { bg: 'var(--warning-bg)', color: 'var(--warning)' },
+  example: { bg: 'var(--warning-bg)', color: 'var(--warning)' },
   custom: { bg: 'var(--positive-bg)', color: 'var(--positive)' },
   estimate: { bg: 'var(--surface-5)', color: 'var(--text-2)' },
 };
 
 interface ProvenanceBadgeProps {
-  /** Default, Yours or Estimate. Leave out to show only the age. */
-  kind?: Provenance;
+  /** Default, Example, Yours or Estimate. Leave out to show only the age. */
+  kind?: BadgeKind;
   /** Months since a balance was last changed or confirmed. Pass it only when the
    *  balance is stale; it then shows as a quiet "updated N months ago". */
   staleMonths?: number;
@@ -32,8 +36,8 @@ export function ProvenanceBadge({ kind, staleMonths, className = '' }: Provenanc
   ) : null;
   if (!kind) return age;
 
-  const label = kind === 'default' ? p.default : kind === 'custom' ? p.custom : p.estimate;
-  const hint = kind === 'default' ? p.defaultHint : kind === 'custom' ? p.customHint : p.estimateHint;
+  const label = p[kind];
+  const hint = p[`${kind}Hint`];
   const tone = toneFor[kind];
 
   const pill = (

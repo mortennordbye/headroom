@@ -46,6 +46,8 @@ import { comparableStart, netWorthSeriesFrom } from '../lib/netWorth';
 import { isFilledMonth } from '../lib/historyGaps';
 import HistoryGapNote from '../components/HistoryGapNote';
 import { useLeftToSpend } from '../hooks/useLeftToSpend';
+import { useExampleNumbers } from '../hooks/useExampleNumbers';
+import { ExampleNumbersNotice } from '../components/ExampleNumbersNotice';
 import { lastNMonthKeys, currentMonthKey } from '../lib/date';
 import { taxYearNow } from '../lib/norwegianTax';
 import { sumSavings } from '../lib/equity';
@@ -125,6 +127,7 @@ const DashboardPage: React.FC = () => {
   // Month names must follow the UI language (BudgetPage does the same).
   const dateLocale = dateFnsLocale(lang);
   const left = useLeftToSpend();
+  const examples = useExampleNumbers();
   const { fmtPct, fmtSignedPct } = usePct();
   const fmtRatio = (v: number) => v.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -411,8 +414,11 @@ const DashboardPage: React.FC = () => {
       {/* History highlights — glanceable payoff from the accumulated snapshots */}
       <HistoryInsights />
 
+      {/* One message at a time: the example numbers first. */}
+      <ExampleNumbersNotice />
+
       {/* Defaults nudge — market assumptions still untuned. Dismissable for good. */}
-      {defaultAssumptions > 0 && !assumptionsNudgeDismissed && (
+      {!examples.any && defaultAssumptions > 0 && !assumptionsNudgeDismissed && (
         <div
           className="flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
           style={{ background: 'var(--warning-bg)', borderColor: 'color-mix(in srgb, var(--warning) 30%, transparent)', color: 'var(--warning)' }}
@@ -555,7 +561,7 @@ const DashboardPage: React.FC = () => {
           <div data-selectable className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[40px]" style={{ color: left.over ? 'var(--negative)' : 'var(--text-1)' }}>
             {left.value}
           </div>
-          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}</div>
+          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}{examples.any && ` · ${t.exampleNumbers.figureTag}`}</div>
           {spendingDelta !== null && left.kind !== 'plan' && (
             <div className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
               {fmtSignedPct(spendingDelta)} {t.vsLastMonth}

@@ -158,6 +158,9 @@ function readPortfolioAccount(type: unknown, deposits: unknown, asOf: unknown) {
 // The object defaults live in FinanceContext (also imported by pages and used as
 // sanitize schemas), so they are injected rather than moved — keeping this module
 // free of any value import from the context (no import cycle).
+/** The monthly income a new user starts with, until a salary or their own income is in. */
+export const EXAMPLE_INCOME = 55000;
+
 export interface PayloadDefaults {
   assets: FieldValue<'assets'>;
   loan: FieldValue<'loan'>;
@@ -176,7 +179,7 @@ export interface PayloadDefaults {
 export function makePayloadRegistry(d: PayloadDefaults): PayloadRegistry {
   return {
     // ── Group A: default-on-absent (load) / leave-on-absent (import) ──
-    income: { group: 'reset', demo: 'personal', read: whenDefined('income'), default: 55000 },
+    income: { group: 'reset', demo: 'personal', read: whenDefined('income'), default: EXAMPLE_INCOME },
     monthlyIncomes: { group: 'reset', demo: 'personal', read: whenDefined('monthlyIncomes'), default: {} },
     savingsMonthOverrides: { group: 'reset', demo: 'personal', read: whenDefined('savingsMonthOverrides'), default: {} },
     payslips: { group: 'reset', demo: 'personal', read: whenDefined('payslips'), default: {} },

@@ -15,6 +15,8 @@ import SpendVsPlan from '../components/SpendVsPlan';
 import FunBudget from '../components/FunBudget';
 import PayslipImportModal from '../components/PayslipImportModal';
 import { useLeftToSpend } from '../hooks/useLeftToSpend';
+import { useExampleNumbers } from '../hooks/useExampleNumbers';
+import { ExampleNumbersNotice } from '../components/ExampleNumbersNotice';
 import { format, isSameMonth, startOfMonth } from 'date-fns';
 import { usePct } from '../hooks/usePct';
 import { useFinance, type DailyTransaction } from '../context/FinanceContext';
@@ -96,6 +98,7 @@ const BudgetPage: React.FC = () => {
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
   const left = useLeftToSpend();
+  const examples = useExampleNumbers();
   const { fmtPct, fmtSignedPct } = usePct();
 
   // The suggestion detectors look at the user's own payments: outlays for the
@@ -220,6 +223,8 @@ const BudgetPage: React.FC = () => {
   // so it returns once a new month begins.
   // No income of its own, but a stored payslip: the budget uses the payslip net.
   const incomeFromPayslip = !isMonthlyIncomeOverridden && payslipIncomes[monthKey] !== undefined;
+  // No salary either: the month shows the example income.
+  const incomeIsExample = examples.baseIncome && !isMonthlyIncomeOverridden && !incomeFromPayslip;
   const showIncomeReminder =
     isCurrentMonth && !isMonthlyIncomeOverridden && !incomeFromPayslip && incomeReminderDismissedMonth !== monthKey && !beforePayday;
 
@@ -281,8 +286,11 @@ const BudgetPage: React.FC = () => {
         </p>
       </header>
 
+      {/* One message at a time: the example numbers first. A past month is read-only. */}
+      {!isPast && <ExampleNumbersNotice />}
+
       {/* Reminder: set this month's income while it's still auto-calculated */}
-      {showIncomeReminder && (
+      {showIncomeReminder && !examples.any && (
         <div
           className="flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
           style={{ background: 'var(--accent-bg)', borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', color: 'var(--accent)' }}
@@ -325,8 +333,8 @@ const BudgetPage: React.FC = () => {
           editLabel={`${t.edit} — ${t.monthlyIncome}`}
           sublabel={(
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span style={{ color: isMonthlyIncomeOverridden ? 'var(--warning)' : 'var(--positive)' }}>
-                {isMonthlyIncomeOverridden ? t.salary.incomeOverride : incomeFromPayslip ? t.salary.incomeFromPayslip : t.salary.incomeAuto}
+              <span style={{ color: isMonthlyIncomeOverridden || incomeIsExample ? 'var(--warning)' : 'var(--positive)' }}>
+                {isMonthlyIncomeOverridden ? t.salary.incomeOverride : incomeFromPayslip ? t.salary.incomeFromPayslip : incomeIsExample ? t.exampleNumbers.incomeTag : t.salary.incomeAuto}
               </span>
               {isMonthlyIncomeOverridden && (
                 <>

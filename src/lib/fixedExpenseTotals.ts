@@ -13,6 +13,13 @@ export const amount = (n: number | undefined): number => (Number.isFinite(n) ? M
 // `type ?? 'fixed'` fallback on the Budget page.
 const TYPE_ORDER: ExpenseType[] = ['fixed', 'variable', 'subscription', 'insurance'];
 
+/** The expenses per type, in the stable type order; a type with none is left out. */
+export function groupByExpenseType<T extends Pick<FixedExpense, 'type'>>(expenses: readonly T[]): { type: ExpenseType; expenses: T[] }[] {
+  return TYPE_ORDER
+    .map(type => ({ type, expenses: expenses.filter(e => (e.type ?? 'fixed') === type) }))
+    .filter(g => g.expenses.length > 0);
+}
+
 export interface FixedExpenseTypeTotal {
   type: ExpenseType;
   total: number;
