@@ -69,6 +69,11 @@
         "field": "assets.unrealizedGain",
         "before": 100000,
         "after": 58610
+      },
+      {
+        "field": "touched.assets.portfolio",
+        "before": null,
+        "after": "2026-12"
       }
     ],
     "undo": "undo_change with rev <rev+1>"
@@ -208,6 +213,12 @@
             "fileFrom": "2020-01-10"
           }
         }
+      }
+    },
+    "touched": {
+      "before": null,
+      "after": {
+        "assets.portfolio": "2026-12"
       }
     }
   },

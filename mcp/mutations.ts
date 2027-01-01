@@ -40,7 +40,8 @@
 // - updateAssumptions and updateSettings write one top-level key per field
 //   (the Settings page keeps each as its own value).
 // - The "restore defaults" arguments also take the restored paths out of
-//   `touched`, as the pages' buttons do.
+//   `touched`, as the pages' buttons do. updatePension and the holdings import
+//   stamp the balances they set there, as the app does.
 // - updateEmployerCost writes `employerCostConfig`, `billingConfig` and
 //   `employerSalaryOverride`, the three slices the employer-cost page writes;
 //   a solve-for switch freezes the solved value into one of them, as the page does.
@@ -169,7 +170,7 @@ import {
   DEFAULT_PENSION, DEFAULT_HOMEOWNER, DEFAULT_TRANSITION, DEFAULT_GROWTH_RATES, DEFAULT_SAVINGS_TARGET_PCT, loadedState,
   DEFAULT_TAX_RATES,
 } from '../src/lib/appDefaults';
-import { untouchPaths } from '../src/lib/provenance';
+import { touchPaths, untouchPaths } from '../src/lib/provenance';
 import { readForeignPensions, type ForeignPension } from '../src/lib/foreignPension';
 import { DEFAULT_CAPACITY_OVERRIDES, type CapacityOverrides } from '../src/lib/capacityOverrides';
 import {
@@ -578,6 +579,17 @@ function untouch(blob: ExportPayload, paths: readonly string[]): FieldChange[] {
   const before = blob.touched ?? {};
   const changes = paths.filter((p) => p in before).map((p) => diff(`touched.${p}`, before[p], null));
   if (changes.length > 0) blob.touched = untouchPaths(before, paths);
+  return changes;
+}
+
+/**
+ * Stamp the paths with `month` as set or confirmed by the user, as the app does
+ * for a balance the user enters. Payslip imports read the OTP balance's month.
+ */
+export function confirmPaths(blob: ExportPayload, paths: readonly string[], month: string): FieldChange[] {
+  const before = blob.touched ?? {};
+  const changes = paths.filter((p) => before[p] !== month).map((p) => diff(`touched.${p}`, before[p] ?? null, month));
+  if (changes.length > 0) blob.touched = touchPaths(before, paths, month);
   return changes;
 }
 
@@ -2903,8 +2915,8 @@ function foreignPensionList(before: ForeignPension[], rows: NonNullable<PensionF
  * (and, for OTP, the bonus baseline) as the page's toggle does, and is refused
  * when the page disables the toggle (nothing to post). Order: plain fields
  * (rates included, so a rebase in the same call uses the new rates), then the
- * OTP base, then the auto-posts. Touches only `pension`
- * (and, on a restore, the paths it takes out of `touched`). The tool also refuses
+ * OTP base, then the auto-posts. Touches only `pension` and `touched` (the
+ * balances given, and on a restore the paths it takes out). The tool also refuses
  * the posting fields while a posting is due (assertPensionPostingsSettled).
  */
 export function updatePension(blob: ExportPayload, args: PensionFields, monthKey = osloMonthKey()): FieldChange[] {
@@ -2996,6 +3008,8 @@ export function updatePension(blob: ExportPayload, args: PensionFields, monthKey
   }
   if (changes.length > 0) blob.pension = out as unknown as Pension;
   if (args.restoreAssumptionDefaults) changes.push(...untouch(blob, PENSION_ASSUMPTION_KEYS.map((k) => `pension.${k}`)));
+  const balances = (['otpBalance', 'ipsBalance', 'pkbBalance'] as const).filter((k) => args[k] !== undefined);
+  changes.push(...confirmPaths(blob, balances.map((k) => `pension.${k}`), monthKey));
   return changes;
 }
 

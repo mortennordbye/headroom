@@ -89,7 +89,8 @@ in git and the CHANGELOG, not here.
 - **The offer to move to Applications is not tried on a real quarantined download.** The move works
   from a disk image, but nobody has checked that the offer appears when Gatekeeper translocates the
   app, or measured how much time Gatekeeper adds to a launch. Not done because the Gatekeeper prompt
-  needs a person. **Unblock**: open a downloaded release on a Mac and time the launches.
+  needs a person: on a GitHub macOS runner, a copy marked as downloaded and already approved started
+  without translocation. **Unblock**: open a downloaded release on a Mac and time the launches.
   **Where**: `desktop/main.js`, `desktop/moveApp.js`.
 - **A real bank link from the desktop app is not tested end to end.** The `headroom://` return
   through the relay page is in place and its pure parts are unit-tested, but nobody has checked

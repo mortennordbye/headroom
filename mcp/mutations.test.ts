@@ -1379,14 +1379,16 @@ const cases: {
   },
   {
     name: 'edit_pension (plain fields)',
-    touched: ['pension'],
+    touched: ['pension', 'touched'],
     mutate: (b) => updatePension(b, { otpBalance: 260000, otpEmployerPct: 6, ipsAnnualContribution: 10000, retirementAge: 70, afpEligible: true, folketrygdSingle: false }, JUNE),
     assertChange: (b, changes) => {
       expect(b.pension).toMatchObject({ otpBalance: 260000, otpEmployerPct: 6, ipsAnnualContribution: 10000, retirementAge: 70, afpEligible: true, folketrygdSingle: false });
       expect(b.pension?.ipsBalance).toBe(40000);
       expect(changes.map((c) => c.field)).toEqual([
         'pension.otpBalance', 'pension.otpEmployerPct', 'pension.ipsAnnualContribution', 'pension.retirementAge', 'pension.folketrygdSingle', 'pension.afpEligible',
+        'touched.pension.otpBalance',
       ]);
+      expect(b.touched?.['pension.otpBalance']).toBe(JUNE);
     },
   },
   {
@@ -2652,6 +2654,15 @@ describe('salary page writes mirror the app', () => {
     const b = fresh();
     addJob(b, { id: 'j2', employer: 'Beta', startDate: '2024-01', endDate: '2024-06' });
     expect(b.jobs![0].endDate).toBeNull();
+  });
+
+  it('a balance given counts as confirmed this month, also when it is the same; a rate does not', () => {
+    const b = fullFixture();
+    const otpBalance = b.pension!.otpBalance;
+    updatePension(b, { otpEmployerPct: 6 }, JUNE);
+    expect(b.touched?.['pension.otpBalance']).toBeUndefined();
+    expect(updatePension(b, { otpBalance }, JUNE)).toEqual([{ field: 'touched.pension.otpBalance', before: null, after: JUNE }]);
+    expect(updatePension(b, { otpBalance }, JUNE)).toEqual([]);
   });
 
   it('edit_pension stores the on-call and last-year settings, and only a real change', () => {
