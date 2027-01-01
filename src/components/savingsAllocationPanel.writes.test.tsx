@@ -160,6 +160,30 @@ describe('SavingsAllocationPanel: activating the plan', () => {
     expect(ctx.fixedExpenses).toBe(running.fixedExpenses);
   });
 
+  it('makes no second saving for a row whose own saving is paused, and says it is paused', async () => {
+    await show([FUND, MORTGAGE]);
+    click(create());
+    const pause = (paused?: boolean) => act(() => ctx.setSavings(ctx.savings.map(s => (s.allocationId === 'fund' ? { ...s, paused } : s))));
+    const chip = () => [...host.querySelectorAll('span')].some(s => s.textContent === t.expenseDestination.pausedLabel);
+    expect(chip()).toBe(false);
+
+    pause(true);
+    expect(create()).toBeUndefined();
+    expect(() => viaMcp(createPlanTransfers)).toThrow(/already has a transfer/);
+    expect(chip()).toBe(true);
+    // The paused 1 000 is not counted as running: the buffer's 500 and the mortgage's 2 000 are.
+    expect(host.textContent).toContain(sa.alreadyAutomated.replace('{amount}', ctx.formatCurrencyShort(2_500)));
+
+    pause(undefined);
+    expect(create()).toBeUndefined();
+    expect(chip()).toBe(false);
+
+    // Deleted: the row can be activated again, once.
+    act(() => ctx.setSavings(ctx.savings.filter(s => s.allocationId !== 'fund')));
+    click(create());
+    expect(made(ctx.savings)).toMatchObject([{ allocationId: 'fund', amount: 1_000 }]);
+  });
+
   it('skips rows with no amount and saves only real numbers', async () => {
     await show([
       { ...ACCOUNT, percent: 0 },

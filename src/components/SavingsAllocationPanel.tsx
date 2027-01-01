@@ -12,7 +12,7 @@ import ConfirmModal from './ConfirmModal';
 import { allocationTargetOptions, destinationKey, withMissingTarget, type AllocationRow } from '../lib/savingsAllocation';
 import { savingsBase, isPercentSavings, isRestSavings, percentOfSavingsBase } from '../lib/savingsRate';
 import { currentMonthKey } from '../lib/date';
-import { allocationSyncPlan, buildActivation, committedByDestination, creatableRows, sizeAllocation } from '../lib/allocationSync';
+import { allocationSyncPlan, buildActivation, committedByDestination, creatableRows, hasPausedSaving, sizeAllocation } from '../lib/allocationSync';
 
 // Turns the savings target (residual × savingsTargetPercent) into a per-destination
 // plan, and — on an explicit click — into the fixed expenses that make it real.
@@ -104,7 +104,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   );
   const committedTotal = [...committedByKey.values()].reduce((s, n) => s + n, 0);
 
-  const creatable = creatableRows(plan, savingsIds, debtIds, committedByKey);
+  const creatable = creatableRows(plan, savingsIds, debtIds, committedByKey, savings);
 
   // Live savings rows that no plan row covers. Without these the panel is only
   // half the picture — it would show what you intend and hide what is already
@@ -407,6 +407,15 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
                   title={sa.activeHint}
                 >
                   {sa.active.replace('{amount}', formatCurrency(committedByKey.get(destinationKey(row))!))}
+                </span>
+              )}
+              {/* Why this row has no "active" chip and isn't offered for activation. */}
+              {!committedByKey.has(destinationKey(row)) && hasPausedSaving(row, savings) && (
+                <span
+                  className="text-[10.5px] font-medium px-2 py-0.5 rounded-full"
+                  style={{ background: 'var(--bg-raised)', color: 'var(--text-2)' }}
+                >
+                  {t.expenseDestination.pausedLabel}
                 </span>
               )}
               {row.excluded && (

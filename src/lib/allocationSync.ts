@@ -243,14 +243,29 @@ export function committedByDestination(
   return m;
 }
 
-/** The plan rows "create transfers" activates: counted, with a valid target nothing moves to yet. */
+/**
+ * Whether the saving this row created, still to the row's target, is paused.
+ * Its money is free (`committedByDestination` leaves it out), but the row has
+ * its transfer: a second one would move the money twice once the first resumes.
+ */
+export function hasPausedSaving(row: SavingsAllocation, savings: readonly Saving[]): boolean {
+  return savings.some(sv => sv.paused && sv.allocationId === row.id && destinationKey(sv) === destinationKey(row));
+}
+
+/**
+ * The plan rows "create transfers" activates: counted, with a valid target
+ * nothing moves to yet, and no paused saving of their own (`hasPausedSaving`).
+ * `savings` are the live ones, not a viewed month's.
+ */
 export function creatableRows(
   plan: AllocationPlan,
   savingsAccountIds: string[],
   debtIds: string[],
   committed: Map<string, number>,
+  savings: readonly Saving[],
 ): AllocationRow[] {
   return plan.rows.filter(
-    r => !r.excluded && isCreatableRow(r, savingsAccountIds, debtIds) && !committed.has(destinationKey(r)),
+    r => !r.excluded && isCreatableRow(r, savingsAccountIds, debtIds) && !committed.has(destinationKey(r))
+      && !hasPausedSaving(r, savings),
   );
 }
