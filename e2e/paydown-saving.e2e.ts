@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, putBlob, seedBlob } from './fixtures';
+import { test, expect, putBlob, seedBlob, type Blob } from './fixtures';
 
 // A loan paydown the savings allocation set up is saving, not a fixed cost. With
 // one active, every saving/spending split must still add up to the month's
@@ -34,6 +34,12 @@ function withPlanPaydown() {
   return blob;
 }
 
+function addPurchaseToday(blob: Blob, amount: number) {
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  (blob.dailyTransactions as object[]).push({ id: 'e2e-buy', date, description: 'Butikk', amount, category: 'other', kind: 'expense' });
+}
+
 /** The value next to a label, read from the element that holds both. */
 async function valueBeside(page: Page, scope: string, label: string): Promise<number> {
   const text = await page.locator(scope).filter({ has: page.getByText(label, { exact: true }) }).last().innerText();
@@ -50,6 +56,8 @@ async function statCard(page: Page, title: string): Promise<number> {
 
 test('Budget and Dashboard splits add up to income with a plan paydown active', async ({ page, request }) => {
   const blob = withPlanPaydown();
+  // Without a purchase this month the card says "Kan bruke", so the 1st would fail.
+  addPurchaseToday(blob, 250);
   await putBlob(request, blob);
   // Every listed fixed expense, the paydown row included.
   const listTotal = (blob.fixedExpenses as { amount: number }[]).reduce((sum, e) => sum + e.amount, 0);
@@ -102,8 +110,6 @@ test('Budget and Dashboard splits add up to income with a plan paydown active', 
 });
 
 test('a purchase lowers "Igjen å bruke" by its amount on both pages, and overspending makes it negative', async ({ page, request }) => {
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   // The label is "Kan bruke" until the stored purchases have loaded, so waiting for it waits for the data.
   const figure = async (path: string) => {
     await page.goto(path);
@@ -115,7 +121,7 @@ test('a purchase lowers "Igjen å bruke" by its amount on both pages, and oversp
   };
   const spend = async (amount: number) => {
     const blob = withPlanPaydown();
-    (blob.dailyTransactions as object[]).push({ id: 'e2e-buy', date: today, description: 'Butikk', amount, category: 'other', kind: 'expense' });
+    addPurchaseToday(blob, amount);
     await putBlob(request, blob);
     const budget = await figure('/budget');
     expect(await figure('/')).toBe(budget);
