@@ -934,7 +934,7 @@ const SalaryPage: React.FC = () => {
         });
         const overtimeEv = (o: OvertimeEntry): TimelineEvent => ({
           id: o.id, sortKey: norm(o.date), year: o.date.slice(0, 4), accent: 'var(--slate)',
-          title: `${t.salary.overtime} · ${o.hours} t`, date: o.date, notes: o.notes,
+          title: o.hours > 0 ? `${t.salary.overtime} · ${o.hours} t` : t.salary.overtime, date: o.date, notes: o.notes,
           amount: formatExact(o.amount),
           onEdit: () => openRecordEvent({ kind: 'overtime', entry: o }),
           onDelete: () => confirmDelete(o.date, () => removeOvertime(o.id)),

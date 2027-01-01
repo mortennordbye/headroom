@@ -50,6 +50,11 @@ export interface ParsedPayslip {
    * totals are not read. Empty when the slip has none.
    */
   bonuses: PayslipBonus[];
+  /**
+   * Overtime and on-call pay lines of the period with a positive amount.
+   * Empty when the slip has none, or the parser does not read them (Tripletex).
+   */
+  overtime: PayslipOvertime[];
 }
 
 /** One reimbursement line: the payroll's reference and the positive NOK amount. */
@@ -61,5 +66,15 @@ export interface PayslipReimbursement {
 /** One bonus line: its text on the slip (without the amount) and the positive NOK amount. */
 export interface PayslipBonus {
   text: string;
+  amount: number;
+}
+
+/** One overtime or on-call line: its text on the slip and the positive NOK amount. */
+export interface PayslipOvertime {
+  text: string;
+  /** Overtime, being on call (standby), or work done while on call. */
+  kind: 'overtime' | 'onCall' | 'callOut';
+  /** The line's quantity («Antall»); null when it does not fit the rate and the amount, so the line is not certain. */
+  hours: number | null;
   amount: number;
 }

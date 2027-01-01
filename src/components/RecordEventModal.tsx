@@ -173,11 +173,23 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
   const jobOptional = entity !== 'salary' && entity !== 'billed' && !commissionNeedsJob;
 
   // A stored row with the same month, job and amount: likely this one, imported from a payslip.
-  const bonusKr = parseLocaleNumber(bonusAmount, lang);
-  const duplicate = entity === 'bonus' && isValidYearMonth(bonusDate.slice(0, 7)) && bonusKr > 0
-    ? bonuses.find(b => b.id !== bTarget?.id && b.date.startsWith(bonusDate.slice(0, 7))
-      && Math.abs(b.amount - bonusKr) < 0.005 && (!b.jobId || !jobId || b.jobId === jobId))
-    : undefined;
+  const storedTwin = <T extends BonusEntry | OvertimeEntry>(stored: T[], ownId: string | undefined, date: string, amountText: string) => {
+    const kr = parseLocaleNumber(amountText, lang);
+    return isValidYearMonth(date.slice(0, 7)) && kr > 0
+      ? stored.find(r => r.id !== ownId && r.date.startsWith(date.slice(0, 7))
+        && Math.abs(r.amount - kr) < 0.005 && (!r.jobId || !jobId || r.jobId === jobId))
+      : undefined;
+  };
+  const duplicateNote = (row: BonusEntry | OvertimeEntry | undefined, type: string) => row && (
+    <p role="status" className="text-[11px] leading-snug text-[var(--warning)]">
+      {t.salary.bonusDuplicate
+        .replace('{type}', type.toLowerCase())
+        .replace('{amount}', formatCurrency(row.amount))
+        .replace('{month}', row.date.slice(0, 7))}
+    </p>
+  );
+  const duplicate = entity === 'bonus' ? storedTwin(bonuses, bTarget?.id, bonusDate, bonusAmount) : undefined;
+  const otDuplicate = entity === 'overtime' ? storedTwin(overtime, oTarget?.id, otDate, otAmount) : undefined;
 
   const handleSave = () => {
     if (entity === 'salary') {
@@ -392,14 +404,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
           <div className="space-y-1.5">
             <label htmlFor="re-ba" className={labelClass}>{t.salary.bonusAmount}</label>
             <input id="re-ba" type="text" inputMode="decimal" value={bonusAmount} onChange={(e) => setBonusAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
-            {duplicate && (
-              <p role="status" className="text-[11px] leading-snug text-[var(--warning)]">
-                {t.salary.bonusDuplicate
-                  .replace('{type}', bonusLabel[duplicate.type].toLowerCase())
-                  .replace('{amount}', formatCurrency(duplicate.amount))
-                  .replace('{month}', duplicate.date.slice(0, 7))}
-              </p>
-            )}
+            {duplicateNote(duplicate, duplicate ? bonusLabel[duplicate.type] : '')}
           </div>
           {isCommission && sourceMonth && (
             <div className="space-y-2 px-4 py-3 rounded-[6px] bg-[var(--bg-raised)] border border-[var(--border)]">
@@ -455,6 +460,7 @@ export default function RecordEventModal({ target, initialType, onClose, onNewJo
               <input id="re-oa" type="text" inputMode="decimal" value={otAmount} onChange={(e) => setOtAmount(e.target.value)} onKeyDown={onKeyDown} className={inputMono} />
             </div>
           </div>
+          {duplicateNote(otDuplicate, t.salary.overtime)}
           {includeToggle(otInclude, setOtInclude)}
           {region === 'no' && <p className="text-[11px] leading-snug text-[var(--text-2)]">{t.salary.overtimeHolidayHint}</p>}
         </>)}

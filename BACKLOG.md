@@ -18,11 +18,6 @@ in git and the CHANGELOG, not here.
 - **Tripletex leaves fields empty.** No annual salary or position %; holiday pay is derived from YTD
   figures; bonus rows aren't mapped; tabelltrekk and multi-month exports are untested.
   **Unblock**: more samples. **Where**: `src/lib/payslip/parseTripletexPayslip.ts`.
-- **Visma line items (on-call / overtime) aren't parsed.** The thousands-space and column separator
-  are the same character, so per-column amounts are ambiguous. **Unblock**: parse columns by the
-  pdf.js X position (`transform[4]`), then map rows to `OvertimeEntry`/`BonusEntry`. **Where**:
-  `src/lib/payslip/parseVismaPayslip.ts`, `src/lib/payslip/extractPdfText.ts`,
-  `src/components/PayslipImportModal.tsx`.
 
 ## Bank import
 

@@ -165,5 +165,6 @@ export function parseTripletexPayslip(lines: string[]): ParsedPayslip | null {
     holidayPayThisYear: holidayPay,
     reimbursements: parseReimbursements(period),
     bonuses: parseBonuses(period),
+    overtime: [],
   };
 }

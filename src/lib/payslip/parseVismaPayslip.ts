@@ -1,5 +1,6 @@
 import { isBonusLine } from './bonusType';
-import type { ParsedPayslip, PayslipBonus } from './types';
+import { overtimeKind } from './overtimeType';
+import type { ParsedPayslip, PayslipBonus, PayslipOvertime } from './types';
 import { parsePayslipAmount, STRICT_AMOUNT } from './parsePayslipAmount';
 
 /**
@@ -64,34 +65,88 @@ function parseEmployer(lines: string[]): string {
   return suffix ? `${base} ${suffix}` : base;
 }
 
+/** One pay line: its text, and the amount columns at its end, left to right. */
+interface PayLine {
+  text: string;
+  amounts: number[];
+  /** Every way to read the first column with the text before it, the longest number first. */
+  firsts: { text: string; n: number }[];
+}
+
 /**
- * Bonus lines among the pay lines, between the «S Beskrivelse …» header and
- * «Bruttolønn»: «<S> <Beskrivelse> [Antall Sats] <Beløp> <Hittil i år>» with
- * «bonus», «provisjon» or «commission» in the description. The period amount is the second amount from the
- * end (the last is the year to date); a line with fewer amounts is skipped.
+ * The pay lines between the «S Beskrivelse …» header and «Bruttolønn»:
+ * «<S> <Beskrivelse> [Antall Sats] <Beløp> <Hittil i år>».
+ *
+ * Every column ends in «,dd», so only the start of the first one is open: a
+ * number at the end of the text looks like its thousands («24/7 108,00»,
+ * «Overtid 50 108,00»). A column starts after a space, which settles the first;
+ * `firsts` holds the readings that are left. A percentage («133,33 %») is text.
  */
-function parseBonuses(lines: string[]): PayslipBonus[] {
+function payLines(lines: string[]): PayLine[] {
   const start = lines.findIndex(l => /^S Beskrivelse\b/.test(l));
   if (start === -1) return [];
-  const out: PayslipBonus[] = [];
+  const out: PayLine[] = [];
   for (const line of lines.slice(start + 1)) {
     if (/^Bruttolønn\b/.test(line)) break;
     const head = /^\d+\s+/.exec(line);
     if (!head) continue;
-    const tokens = [...line.matchAll(new RegExp(STRICT_AMOUNT, 'g'))];
+    const body = line.slice(head[0].length);
+    const tokens = [...body.matchAll(new RegExp(String.raw`${STRICT_AMOUNT}(?!\s*%)`, 'g'))].slice(-4);
     if (tokens.length < 2) continue;
-    const text = line.slice(head[0].length, tokens[0].index).trim();
-    if (!isBonusLine(text)) continue;
-    const n = amount(tokens[tokens.length - 2][0]);
-    if (n == null || !(n > 0)) continue;
-    out.push({ text, amount: n });
+    const firsts: PayLine['firsts'] = [];
+    const groups = tokens[0][0].split(' ');
+    for (let at = tokens[0].index; groups.length > 0; at += groups[0].length + 1, groups.shift()) {
+      const n = amount(groups.join(' '));
+      if (n != null && (at === 0 || body[at - 1] === ' ') && !/^0\d/.test(groups[0])) firsts.push({ text: body.slice(0, at).trim(), n });
+    }
+    if (firsts.length === 0) continue;
+    const amounts = tokens.map(t => amount(t[0])!);
+    amounts[0] = firsts[0].n;
+    out.push({ text: firsts[0].text, amounts, firsts });
   }
   return out;
+}
+
+/**
+ * Bonus lines among the pay lines: «bonus», «provisjon» or «commission» in the
+ * text. The period amount is the second amount from the end (the last is the
+ * year to date).
+ */
+function parseBonuses(lines: PayLine[]): PayslipBonus[] {
+  return lines
+    .filter(l => isBonusLine(l.text))
+    .map(l => ({ text: l.text, amount: l.amounts[l.amounts.length - 2] }))
+    .filter(b => b.amount > 0);
+}
+
+/** Whether hours × rate gives the amount, with both printed to two decimals. */
+const fits = (hours: number, rate: number, kr: number): boolean =>
+  hours > 0 && rate > 0 && Math.abs(hours * rate - kr) <= (hours + rate) * 0.005 + 0.01;
+
+/**
+ * Overtime and on-call lines among the pay lines. The hours are read only when
+ * hours × rate gives the amount. A quantity of 1 can also be a lump sum («1,00
+ * 2 500,00 2 500,00»), so for work it counts as an hour only at a rate near
+ * the slip's hourly pay. Otherwise the hours are null, for the user to fill in.
+ * Corrections (negative amounts) are left out, as for a bonus.
+ */
+function parseOvertime(lines: PayLine[], hourlyPay: number | null): PayslipOvertime[] {
+  return lines.flatMap((l): PayslipOvertime[] => {
+    const kr = l.amounts[l.amounts.length - 2];
+    const rate = l.amounts[1];
+    const read = l.amounts.length === 4 ? l.firsts.find(f => fits(f.n, rate, kr)) : undefined;
+    const text = read?.text ?? l.text;
+    const kind = overtimeKind(text);
+    if (!kind || !(kr > 0)) return [];
+    const lumpSum = kind !== 'onCall' && read?.n === 1 && !(hourlyPay != null && rate <= hourlyPay * 3);
+    return [{ text, kind, hours: read && !lumpSum ? read.n : null, amount: kr }];
+  });
 }
 
 export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
   if (!looksLikeVisma(lines)) return null;
 
+  const pay = payLines(lines);
   const num = new RegExp(String.raw`(\d+)`);
 
   return {
@@ -116,6 +171,7 @@ export function parseVismaPayslip(lines: string[]): ParsedPayslip | null {
     })(),
     holidayPayThisYear: amount(firstMatch(lines, new RegExp(String.raw`Feriepenger årets\s+(${AMOUNT})`))),
     reimbursements: null,
-    bonuses: parseBonuses(lines),
+    bonuses: parseBonuses(pay),
+    overtime: parseOvertime(pay, amount(firstMatch(lines, new RegExp(String.raw`Timesats\s+(${AMOUNT})`)))),
   };
 }
