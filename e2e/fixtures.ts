@@ -28,6 +28,18 @@ export async function putBlob(request: APIRequestContext, blob: Blob) {
   expect(res.ok(), await res.text()).toBe(true);
 }
 
+/** The stored blob once autosave has gone quiet (debounce is 500 ms). */
+export async function quietBlob(request: APIRequestContext): Promise<Blob> {
+  let last = -1;
+  await expect.poll(async () => {
+    const { rev } = await getBlob(request);
+    const same = rev === last;
+    last = rev;
+    return same;
+  }, { intervals: [1_500] }).toBe(true);
+  return (await getBlob(request)).blob;
+}
+
 /**
  * Points every test at the throwaway server, and fails a test on any console
  * error or uncaught exception from the app's own origin.

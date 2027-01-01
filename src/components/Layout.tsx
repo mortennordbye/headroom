@@ -169,7 +169,7 @@ const Layout: React.FC = () => {
       </a>
       {/* ─── Top nav ─────────────────────────── */}
       <header
-        className="sticky top-0 z-20 flex items-center justify-between md:flex-wrap nav:flex-nowrap gap-2 sm:gap-4 md:max-nav:gap-y-3 px-5 md:px-8 py-4 border-b"
+        className="sticky top-0 z-20 flex items-center justify-between md:flex-wrap nav:flex-nowrap gap-2 sm:gap-4 md:max-nav:gap-y-3 max-[379px]:flex-wrap max-[379px]:px-3 px-5 md:px-8 py-4 border-b"
         style={{ background: 'var(--bg)', borderColor: 'var(--rule)' }}
       >
         {/* Brand — ceiling/clearance mark (a ring bisected by a hairline) + serif wordmark */}
@@ -361,7 +361,7 @@ const Layout: React.FC = () => {
                 aria-hidden
               />
               <span className="text-[12px] sm:text-[13px] font-medium tabular-nums" style={{ color: 'var(--text-2)' }}>
-                {t.asOfToday} · {format(today, 'd. MMM yyyy', { locale: dateLocale })}
+                <span className="max-[379px]:hidden">{t.asOfToday} · </span>{format(today, 'd. MMM yyyy', { locale: dateLocale })}
               </span>
             </div>
           )}

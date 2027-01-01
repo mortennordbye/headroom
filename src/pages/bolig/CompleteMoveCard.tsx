@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeftRight, ArrowRight } from 'lucide-react';
+import { usePct } from '../../hooks/usePct';
 import { useFinance, type Assets, type Residence } from '../../context/FinanceContext';
 import EditModal, { type ModalField } from '../../components/EditModal';
 import { useDateFormatter } from '../../components/ResidenceHistory';
@@ -18,8 +19,8 @@ import { parseLocaleNumber } from '../../lib/validators';
 
 /** Completes the move planned in "Kjøpe & selge": asks for what the page does
  *  not know, shows every change, and writes it only when the user confirms. */
-export default function CompleteMoveCard() {
-  const { t, lang, residences, assets, homeowner, transition, loan, balanceSnapshots, profile, region, completeMove, formatCurrency } = useFinance();
+export default function CompleteMoveCard({ onDone }: { onDone?: () => void }) {
+  const { t, lang, residences, assets, homeowner, transition, loan, balanceSnapshots, profile, region, completeMove, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
@@ -145,7 +146,7 @@ export default function CompleteMoveCard() {
           header={<MoveChanges plan={plan} />}
           saveLabel={m.confirm}
           cancelLabel={m.back}
-          onSave={() => { completeMove(plan); setStep('closed'); }}
+          onSave={() => { completeMove(plan); setStep('closed'); onDone?.(); }}
           onCancel={() => setStep('form')}
         />
       )}
@@ -161,15 +162,16 @@ const soldText = (r: Residence, m: MoveText, fmtDate: (key?: string | null) => s
 
 /** Every change the plan makes, before and after. */
 function MoveChanges({ plan: p }: { plan: MovePlan }) {
-  const { t, assets, homeowner, transition, loan, netWorth, fixedExpenses, debts, formatCurrency } = useFinance();
+  const { t, assets, homeowner, transition, loan, netWorth, fixedExpenses, debts, housingMode, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
+  const { fmtPct } = usePct();
   const money = (n: number) => formatCurrency(Math.round(n));
   const month = currentMonthKey();
   const term = (h: typeof homeowner) => formatTerm(effectiveRemainingMonths(h, month), { years: lp.yearsSuffix, months: lp.monthsSuffix });
   const loanType = (h: typeof homeowner) => (h.loanType === 'serial' ? lp.loanTypeSerial : lp.loanTypeAnnuity);
-  const pct = (n: number) => `${n.toFixed(2)}%`;
+  const pct = (n: number) => fmtPct(n, 2);
   const priorInterest = (h: typeof homeowner) => {
     const kr = priorLoanInterestOf(h, Number(month.slice(0, 4)));
     return kr === undefined ? lp.priorInterestMissing : money(kr);
@@ -194,7 +196,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
       [m.myShare, pct(before.own * 100), pct(after.own * 100)],
       [m.myDebtShare, pct(before.debt * 100), pct(after.debt * 100)],
     ] as [string, string, string][] : []),
-    [m.mode, t.housingModeTransitioning, t.housingModeHomeowner],
+    [m.mode, { first_buyer: t.housingModeFirstBuyer, homeowner: t.housingModeHomeowner, transitioning: t.housingModeTransitioning }[housingMode], t.housingModeHomeowner],
   ];
   const owners = [
     ...(assets.coOwners ?? []).flatMap(c => {
@@ -204,7 +206,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
       return [(now.until ? m.coOwnerEnds : m.coOwnerStays).replace('{name}', c.name).replace('{month}', fmtDate(now.until ?? c.until))];
     }),
     ...p.coOwners.filter(c => !assets.coOwners?.some(x => x.id === c.id))
-      .map(c => m.coOwnerNew.replace('{name}', c.name).replace('{pct}', String(c.ownershipPct)).replace('{month}', fmtDate(c.since))),
+      .map(c => m.coOwnerNew.replace('{name}', c.name).replace('{pct}', pct(c.ownershipPct)).replace('{month}', fmtDate(c.since))),
   ];
   const followers = movedFollowers(fixedExpenses, p, debts, month).filter((e, i) => e !== fixedExpenses[i])
     .map(e => (e.followsLoan ? m.followerNew : lp.followerStops).replace('{name}', e.name).replace('{amount}', money(e.amount)));

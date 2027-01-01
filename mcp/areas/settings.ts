@@ -119,7 +119,7 @@ export const settingsArea: Area = {
           name: 'update_forecast_scenarios',
           object: 'forecast_scenarios',
           line: 'the Forecast page\'s saved scenarios: a (what get_forecast and simulate view what_if use), the compare scenario b, and whether compare is on; ranges are the sliders\'. '
-            + 'A lever never set follows a seed: in a, the live data (raise from the salary history, savings share from the savings plan, return from growthReturnRate, inflation from SSB; 15 years; 5000 kr extra); in b, the value in a. null sets a lever back to its seed.',
+            + 'A lever never set follows a seed: in a, the live data (raise from the salary history but at most 4.5, savings share from the savings plan, return from growthReturnRate, inflation from SSB; 15 years; 5000 kr extra); in b, the value in a. null sets a lever back to its seed.',
           shape: {
             a: z.strictObject({
               ...scenarioLevers,

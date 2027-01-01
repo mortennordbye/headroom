@@ -2,6 +2,9 @@ import { useId, useState } from 'react';
 import { ChevronDown, Minus, ArrowLeft, Info } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { useFinance, type FixedExpense, type ExpenseType, type ExpenseDestinationKind } from '../context/FinanceContext';
+import { usePct } from '../hooks/usePct';
+import { format } from 'date-fns';
+import { dateFnsLocale } from '../i18n/locale';
 import { currentMonthKey } from '../lib/date';
 import { followedAmount, paydownStampOnSave } from '../lib/automation';
 import { paydownTargetOptions } from '../lib/savingsAllocation';
@@ -36,7 +39,8 @@ const lbl = `${lblBare} mb-2`;
 const input = 'w-full bg-[var(--bg-raised)] border border-[var(--border)] rounded-[10px] px-3.5 py-3 text-[15px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--forest)_30%,transparent)] placeholder:text-[var(--text-3)] transition-colors';
 
 export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
-  const { t, lang, debts, housingMode, assets, formatCurrency, fixedExpenses, currentMortgage } = useFinance();
+  const { t, lang, debts, housingMode, assets, currentMonth, formatCurrency, fixedExpenses, currentMortgage } = useFinance();
+  const { fmtPct } = usePct();
   const uid = useId();
   // With a joint mortgage the amount may be the whole instalment (paid from a
   // joint account) or only the user's share of it; the rule engine grosses a
@@ -138,12 +142,12 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
           ? 'border-[var(--forest)] bg-[var(--positive-bg)]'
           : 'border-[var(--border)] bg-[var(--bg-raised)] hover:border-[var(--border-strong)]'}`}
       >
-        <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--forest-light)]' : 'text-[var(--text-2)]'}`}
+        <span className={`w-[30px] h-[30px] rounded-[8px] grid place-items-center mb-2 ${on ? 'text-[var(--positive)]' : 'text-[var(--text-2)]'}`}
           style={{ background: on ? 'color-mix(in srgb, var(--forest) 22%, transparent)' : 'var(--surface-4)' }}>
           <Icon size={16} />
         </span>
         <span className="block text-[12.5px] font-semibold text-[var(--text-1)]">{title}</span>
-        <span className={`block text-[10.5px] mt-0.5 leading-snug ${on ? 'text-[color-mix(in_srgb,var(--forest)_70%,white)]' : 'text-[var(--text-3)]'}`}>{desc}</span>
+        <span className={`block text-[10.5px] mt-0.5 leading-snug ${on ? 'text-[var(--positive)]' : 'text-[var(--text-3)]'}`}>{desc}</span>
       </button>
     );
   };
@@ -166,6 +170,11 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
       }
     >
       <p className="text-[12px] text-[var(--text-3)] mt-1 mb-1">{t.expenseDialog.subtitle}</p>
+      {format(currentMonth, 'yyyy-MM') > currentMonthKey() && (
+        <p role="status" className="mt-2 px-3 py-2 rounded-[8px] text-[12px] leading-snug" style={{ background: 'var(--warning-bg)', color: 'var(--warning)' }}>
+          {t.expenseDialog.appliesFromNow.replace('{month}', format(currentMonth, 'MMMM', { locale: dateFnsLocale(lang) }))}
+        </p>
+      )}
       <div className="space-y-4 max-h-[64vh] overflow-y-auto -mx-1 px-1 pt-3">
         {/* essentials */}
         <div>
@@ -279,7 +288,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                             <span className="text-[12.5px] text-[var(--text-1)]">
                               {v === 'whole'
                                 ? t.ownership.scopeWhole
-                                : t.ownership.scopeMyShare.replace('{pct}', String(Math.round(debtShare * 1000) / 10))}
+                                : t.ownership.scopeMyShare.replace('{pct}', fmtPct(debtShare * 100))}
                             </span>
                           </label>
                         ))}

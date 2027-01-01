@@ -9,7 +9,7 @@ import { dateFnsLocale } from '../../i18n/locale';
  * that a running total hides. Pure CSS grid, so it uses the theme tokens directly.
  */
 export default function SpendingHeatmap() {
-  const { t, lang, currentMonth, visibleBudgetTransactions: dailyTransactions, formatCurrency } = useFinance();
+  const { t, lang, currentMonth, visibleBudgetTransactions: dailyTransactions, formatCurrencyShort: formatCurrency } = useFinance();
   const locale = dateFnsLocale(lang);
 
   const { cells, max, leadOffset } = useMemo(() => {

@@ -17,7 +17,7 @@ vi.mock('../components/CompanyModelPanel', () => ({
 
 const noop = () => {};
 const mockCtx = {
-  t: translations.nb, lang: 'nb', region: 'no', formatCurrency: (n: number) => `kr ${Math.round(n)}`,
+  t: translations.nb, lang: 'nb', region: 'no', formatCurrency: (n: number) => `kr ${Math.round(n)}`, formatCurrencyShort: (n: number) => `kr ${Math.round(n)}`,
   salaries: [], jobs: [], pension: { otpEmployerPct: 5 },
   employerCostConfig: DEFAULT_EMPLOYER_COST_CONFIG, updateEmployerCostConfig: noop,
   billingConfig: DEFAULT_BILLING_CONFIG, updateBillingConfig: noop, restoreEmployerCostDefaults: noop,

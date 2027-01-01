@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { ChevronDown, Plus, RefreshCw, Trash2, Wand2 } from 'lucide-react';
 import { useFinance, type AllocationDestinationKind, type Saving } from '../context/FinanceContext';
+import { usePct } from '../hooks/usePct';
 import { Card } from './ui/Card';
 import { SectionLabel } from './ui/SectionLabel';
 import { Button } from './ui/Button';
@@ -21,7 +22,7 @@ import { allocationSyncPlan, buildActivation, committedByDestination, creatableR
 // single path to any balance change, and keeps the amounts inside the budget
 // where the savings-rate math can already see them.
 
-const selectCls = 'appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
+const selectCls = 'max-w-full truncate appearance-none cursor-pointer bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] pl-3 pr-8 py-2 text-[13px] text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const pctInputCls = 'w-[68px] bg-[var(--bg-raised)] border border-[var(--border)] rounded-[9px] px-2.5 py-2 text-[13px] font-mono tabular-nums text-right text-[var(--text-1)] outline-none focus:border-[var(--forest)] transition-colors';
 const nonNegative = (v: number) => v >= 0;
 // Which number field a row shows: none for 'rest', else % or kr. The render
@@ -43,11 +44,12 @@ interface PanelProps {
 
 export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) => {
   const {
-    t, assets, debts, housingMode, formatCurrency, currentMonth,
+    t, assets, debts, housingMode, formatCurrencyShort: formatCurrency, currentMonth,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,
     fixedExpenses, setFixedExpenses, savings, setSavings, viewSavings, viewFixedExpenses,
     automationEnabled, effectiveIncome, monthlyIncomes, derivedNetMonthlyFor, savingsTargetPercent,
   } = useFinance();
+  const { fmtPct } = usePct();
   const sa = t.savingsAllocation;
   const [created, setCreated] = useState(0);
   const [confirmSync, setConfirmSync] = useState(false);
@@ -213,7 +215,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
   const nameOf = (id: string) =>
     savings.find(sv => sv.id === id)?.name ?? fixedExpenses.find(e => e.id === id)?.name ?? '';
   const syncPreview = syncChanges.map(c => {
-    const fmt = (n: number) => (c.field === 'percent' ? `${n} %` : formatCurrency(n));
+    const fmt = (n: number) => (c.field === 'percent' ? fmtPct(n) : formatCurrency(n));
     return `${nameOf(c.id)}: ${fmt(c.from)} → ${fmt(c.to)}`;
   }).join(' · ');
   const syncAmounts = () => {
@@ -328,7 +330,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
           ))}
           {plan.rows.map(row => (
             <div key={row.id} className="flex items-center gap-2.5 flex-wrap">
-              <div className="relative">
+              <div className="relative max-w-full">
                 <select
                   className={selectCls}
                   value={destinationKey(row)}
@@ -434,7 +436,7 @@ export const SavingsAllocationPanel: React.FC<PanelProps> = ({ bare = false }) =
               {/* Only the percentage rows are summarised as a percentage. A plan
                   made of kr and rest rows has no meaningful total here, and
                   printing "0 %" over a full split read as a failure. */}
-              {plan.totalPercent > 0 && `${plan.totalPercent.toFixed(plan.totalPercent % 1 === 0 ? 0 : 1)} %`}
+              {plan.totalPercent > 0 && fmtPct(plan.totalPercent)}
               {plan.remainder > 0 && !plan.overAllocated && (
                 <span style={{ color: 'var(--text-3)' }}>
                   {plan.totalPercent > 0 ? ' · ' : ''}

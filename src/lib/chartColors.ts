@@ -25,6 +25,17 @@ export const CHART = {
 const DARK_FILLS = new Set(['var(--teal)', 'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)']);
 export const textOnFill = (fill: string) => (DARK_FILLS.has(fill) ? 'var(--on-fill)' : 'var(--bg)');
 
+// One colour per kind of asset, the same in every chart (the CSS side is
+// --chart-1..6 on the Dashboard and the projection legend on Assets).
+export const ASSET_CHART = {
+  stocks: CHART.forest,
+  house: CHART.teal,
+  cash: CHART.slate,
+  crypto: CHART.rust,
+  companies: CHART.brass,
+  pension: CHART.forestLight,
+} as const;
+
 // Categorical series colour order (matches the 4 category hues + accents).
 export const SERIES = [CHART.teal, CHART.forest, CHART.slate, CHART.forestLight, CHART.brass, CHART.rust];
 

@@ -11,7 +11,7 @@ const MONTHS = 6;
 // Spending per connected account per month (last 6), from the real transaction
 // data (internal transfers netted out). Hidden when no account-tagged spend.
 export function MonthlyAccountSpend() {
-  const { t, lang, currentMonth, nonTransferTransactions, accountLabels, formatCurrency } = useFinance();
+  const { t, lang, currentMonth, nonTransferTransactions, accountLabels, formatCurrencyShort: formatCurrency } = useFinance();
   const dateLocale = dateFnsLocale(lang);
 
   const { months, rows, colTotals } = useMemo(() => {

@@ -7,14 +7,16 @@
 // "Budsjettbalanse" plus a progress bar, where a single imported transfer silently moved
 // numbers the user reads as their own budget.
 import React from 'react';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { useLeftToSpend } from '../hooks/useLeftToSpend';
 import { Card } from './ui/Card';
 import { ProgressBar } from './ui/ProgressBar';
 
 const SpendVsPlan: React.FC = () => {
-  const { t, formatCurrency } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency } = useFinance();
   const { spent, plan, left: remaining, over } = useLeftToSpend();
+  const { fmtPct } = usePct();
   // No plan to measure against (income ≤ fixed costs) → show the spend alone rather
   // than dividing by zero.
   const pct = plan > 0 ? Math.min(100, (spent / plan) * 100) : 0;
@@ -46,7 +48,7 @@ const SpendVsPlan: React.FC = () => {
             color={pct >= 100 ? 'var(--rust)' : pct >= 80 ? 'var(--brass)' : 'var(--forest-light)'}
           />
           <div className="flex justify-between text-[11px] text-[var(--text-2)]">
-            <span>{Math.round(pct)}% {t.spentOfRecommended}</span>
+            <span>{fmtPct(pct, 0)} {t.spentOfRecommended}</span>
             <span style={{ color: over ? 'var(--negative)' : 'var(--text-2)' }}>
               {over
                 ? `${formatCurrency(Math.abs(remaining))} ${t.budgetPage.overPlan}`

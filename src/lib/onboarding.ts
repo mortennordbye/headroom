@@ -17,7 +17,7 @@ import type { Language } from '../i18n/translations';
 export type OnboardingWriter = 'lang' | 'region' | 'income' | 'savingsTarget' | 'asset' | 'pension' | 'growthRate'
   | 'ownershipShare';
 
-export type OnboardingGroup = 'essentials' | 'wealth' | 'learn';
+export type OnboardingGroup = 'essentials' | 'wealth';
 
 /** 'fill' topics collect data in the panel; 'learn' topics just explain a screen. */
 export type OnboardingKind = 'fill' | 'learn';
@@ -71,7 +71,7 @@ const REGION_OPTIONS: OnboardingFieldOption[] = [
 ];
 
 /** Display order of the groups in the hub. */
-export const ONBOARDING_GROUPS: OnboardingGroup[] = ['essentials', 'wealth', 'learn'];
+export const ONBOARDING_GROUPS: OnboardingGroup[] = ['essentials', 'wealth'];
 
 /**
  * The full topic catalog. "Fill" topics gather scalar inputs; list-shaped areas
@@ -226,13 +226,6 @@ export const ONBOARDING_TOPICS: OnboardingTopic[] = [
       { key: 'cryptoGrowthRate', writer: 'growthRate', labelKey: 'cryptoGrowthRate', kind: 'percent', advanced: true },
     ],
   },
-
-  // ── Understand the app ──────────────────────────────────────
-  { id: 'dashboard', group: 'learn', kind: 'learn', route: '/', target: 'dashboard-hero', fields: [] },
-  { id: 'salary', group: 'learn', kind: 'learn', route: '/salary', target: 'salary-overview', fields: [] },
-  { id: 'forecast', group: 'learn', kind: 'learn', route: '/forecast', target: 'forecast-hero', fields: [] },
-  { id: 'loan', group: 'learn', kind: 'learn', route: '/bolig', target: 'loan-hero', fields: [] },
-  { id: 'settings', group: 'learn', kind: 'learn', route: '/settings', target: 'settings-all', fields: [] },
 ];
 
 export const ONBOARDING_TOPIC_COUNT = ONBOARDING_TOPICS.length;

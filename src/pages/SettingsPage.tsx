@@ -31,6 +31,7 @@ import {
   Bell,
   User,
 } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import {
   useFinance,
   useFinanceSettings,
@@ -128,6 +129,7 @@ export default function SettingsPage() {
     touched,
     restoreSavingsTargetDefault,
   } = useFinance();
+  const { fmtPct } = usePct();
 
   // "Restore defaults" for the whole Assumptions card resets the growth rates
   // AND the savings target that sits alongside them (the context helper only
@@ -337,7 +339,7 @@ export default function SettingsPage() {
       </header>
 
       {/* Bento grid */}
-      <div data-tour="settings-all" className="grid grid-cols-1 md:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
         {/* ═══════ About you ═══════ */}
         <GroupHeading>{t.settings.groups.profile}</GroupHeading>
 
@@ -683,7 +685,7 @@ export default function SettingsPage() {
                     style={{ background: 'color-mix(in srgb, var(--text-3) 18%, transparent)' }}
                   />
                   <span className="font-mono text-[14px] font-semibold w-14 text-right" style={{ color: 'var(--accent)' }}>
-                    {customTaxRatePct}%
+                    {fmtPct(customTaxRatePct)}
                   </span>
                 </div>
                 <RestoreDefaultsButton label={t.settings.restoreDefaults} onRestore={restoreCustomTaxRateDefault} className="-ml-3" />

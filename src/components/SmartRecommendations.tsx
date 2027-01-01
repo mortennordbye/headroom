@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { format } from 'date-fns';
 import { AlertTriangle, TrendingUp, Edit2, X } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { parseLocaleNumber } from '../lib/validators';
 import { currentMonthKey } from '../lib/date';
@@ -132,11 +133,12 @@ export default function SmartRecommendations() {
     savingsMonthOverrides,
     setSavingsMonthOverride,
     planMonthlySaving,
-    formatCurrency,
+    formatCurrencyShort: formatCurrency,
     formatCurrencyShort,
     effectiveIncome,
     lang,
   } = useFinance();
+  const { fmtPct } = usePct();
 
   const [editingPct, setEditingPct] = useState(false);
   const [pctDraft, setPctDraft] = useState('');
@@ -286,7 +288,7 @@ export default function SmartRecommendations() {
             </div>
           ) : (
             <button onClick={() => setEditingPct(true)} className="flex items-center gap-1 group">
-              <span className="text-[13px] font-bold font-mono text-[var(--forest-light)]">{Math.round(savingsTargetPercent)}%</span>
+              <span className="text-[13px] font-bold font-mono text-[var(--forest-light)]">{fmtPct(savingsTargetPercent, 0)}</span>
               <Edit2 size={11} className="text-[var(--text-2)] row-action" />
             </button>
           )}
@@ -375,7 +377,7 @@ export default function SmartRecommendations() {
                       }}
                     />
                   )}
-                  <span className="relative">{pct >= 10 ? `${pct.toFixed(0)}%` : ''}</span>
+                  <span className="relative">{pct >= 10 ? fmtPct(pct, 0) : ''}</span>
                 </div>
               );
             })}
@@ -401,7 +403,7 @@ export default function SmartRecommendations() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0 tabular-nums">
                   <span className="text-[12px] font-mono text-[var(--text-1)]">{formatCurrencyShort(entry.value)}</span>
-                  <span className="text-[10px] text-[var(--text-3)] w-8 text-right">{slicePct(entry.value).toFixed(0)}%</span>
+                  <span className="text-[10px] text-[var(--text-3)] w-8 text-right">{fmtPct(slicePct(entry.value), 0)}</span>
                 </div>
               </div>
             ))}

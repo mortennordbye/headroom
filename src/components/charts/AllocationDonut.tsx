@@ -1,9 +1,10 @@
 import { PieChart, Pie, Cell, Tooltip } from 'recharts';
 import { ResponsiveContainer } from './ResponsiveContainer';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import ChartTooltip from '../ChartTooltip';
-import { CHART } from '../../lib/chartColors';
+import { CHART, ASSET_CHART } from '../../lib/chartColors';
 
 interface AllocationDonutProps {
   stocks: number;
@@ -22,15 +23,16 @@ interface AllocationDonutProps {
  * whole wealth base.
  */
 export default function AllocationDonut({ stocks, house, cash, crypto, pension }: AllocationDonutProps) {
-  const { t, formatCurrency, formatCurrencyShort } = useFinance();
+  const { t, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
 
   const slices = [
-    { name: t.charts.stocks, value: Math.max(0, stocks), color: CHART.forestLight },
-    { name: t.charts.house, value: Math.max(0, house), color: CHART.forest },
-    { name: t.charts.cash, value: Math.max(0, cash), color: CHART.slate },
-    { name: t.charts.crypto, value: Math.max(0, crypto), color: CHART.brass },
-    { name: t.charts.pension, value: Math.max(0, pension), color: CHART.teal },
+    { name: t.charts.stocks, value: Math.max(0, stocks), color: ASSET_CHART.stocks },
+    { name: t.charts.house, value: Math.max(0, house), color: ASSET_CHART.house },
+    { name: t.charts.cash, value: Math.max(0, cash), color: ASSET_CHART.cash },
+    { name: t.charts.crypto, value: Math.max(0, crypto), color: ASSET_CHART.crypto },
+    { name: t.charts.pension, value: Math.max(0, pension), color: ASSET_CHART.pension },
   ].filter(s => s.value > 0);
 
   const total = slices.reduce((s, x) => s + x.value, 0);
@@ -51,7 +53,7 @@ export default function AllocationDonut({ stocks, house, cash, crypto, pension }
             <Pie isAnimationActive={!reduced} data={slices} dataKey="value" nameKey="name" innerRadius="60%" outerRadius="88%" paddingAngle={2} stroke="none">
               {slices.map((s, i) => <Cell key={i} fill={s.color} />)}
             </Pie>
-            <Tooltip content={<ChartTooltip hideLabel valueFormatter={(v) => formatCurrency(v)} />} />
+            <Tooltip content={<ChartTooltip hideLabel valueFormatter={(v) => formatCurrencyShort(v)} />} />
             <text x="50%" y="46%" textAnchor="middle" dominantBaseline="middle" fill={CHART.text1} fontSize="18" fontWeight="600">
               {formatCurrencyShort(total)}
             </text>
@@ -67,7 +69,7 @@ export default function AllocationDonut({ stocks, house, cash, crypto, pension }
             <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: s.color }} />
             <span>{s.name}</span>
             <span className="font-mono tabular-nums" style={{ color: 'var(--text-3)' }}>
-              {Math.round((s.value / total) * 100)}%
+              {fmtPct((s.value / total) * 100, 0)}
             </span>
           </div>
         ))}

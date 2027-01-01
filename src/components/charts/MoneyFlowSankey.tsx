@@ -46,7 +46,7 @@ function SankeyNode({ x, y, width, height, index, payload, containerWidth }: Nod
 export default function MoneyFlowSankey({ wealthTaxAnnual = 0 }: { wealthTaxAnnual?: number }) {
   const {
     t, region, grossAnnualIncome, customTaxRatePct, pension, mortgageInterestFor, fullYearMortgageInterest, bsuTaxCredit,
-    totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, formatCurrency,
+    totalFixedExpenses, savingsContributions, plannedMonthlySaving, planPaydown, formatCurrencyShort: formatCurrency,
     salaries, jobs, currentMonth, holidaySurplusFor,
   } = useFinance();
 

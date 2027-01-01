@@ -16,6 +16,7 @@ const t = translations.nb;
 const CAR: Debt = { id: 'd-1', name: 'Billån', type: 'consumer', balance: 100_000, rate: 6, minPayment: 2_000 };
 
 const ctx = {
+  currentMonth: new Date(),
   t,
   lang: 'nb' as const,
   debts: [CAR] as Debt[],

@@ -21,6 +21,7 @@ import { downloadBlob } from '../../lib/download';
 import { isOneOff, isOutlay, oneOffSpend } from '../../lib/segments';
 import { outlayOwnShare } from '../../lib/outlays';
 import { CHART } from '../../lib/chartColors';
+import { dateFnsLocale } from '../../i18n/locale';
 
 // Old-money category roles, sourced from the shared CHART token mirror (recharts
 // sets these as SVG attributes, which do not resolve CSS var()). Restricted to
@@ -55,6 +56,9 @@ function catColor(category: string): string {
 // persisted (resets on reload).
 let lastAddDefaults: { category: string; kind: 'income' | 'expense' } = { category: '', kind: 'expense' };
 
+/** How many other months a search links to. */
+const MAX_OTHER_MONTHS = 6;
+
 /** A CSV field in double quotes, with inner quotes doubled (RFC 4180). */
 const csvQuote = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
@@ -68,7 +72,7 @@ type Undo = { message: string; onUndo: () => void };
  */
 export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => void }) {
   const {
-    t, lang, currentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
+    t, lang, currentMonth, setCurrentMonth, dailyData, dailyTransactions, setDailyTransactions, recurringTemplates, setRecurringTemplates,
     reconciliation, fixedExpenses, accountLabels, accountFilter, internalTransferIds, labelRules, formatCurrency, savings, assets,
   } = useFinance();
   const [modal, setModal] = useState<ModalConfig | null>(null);
@@ -289,6 +293,14 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
     ? ledgerDays.reduce((n, day) => n + day.transactions.filter(rowMatch).length, 0)
     : 0;
 
+  // The log shows one month. Tell where else the text is found, newest month first.
+  const monthHits = new Map<string, number>();
+  for (const tx of query ? dailyTransactions : []) {
+    const month = tx.date.slice(0, 7);
+    if (month !== format(currentMonth, 'yyyy-MM') && rowMatch(tx)) monthHits.set(month, (monthHits.get(month) ?? 0) + 1);
+  }
+  const otherMonths = [...monthHits].sort((a, b) => b[0].localeCompare(a[0])).slice(0, MAX_OTHER_MONTHS);
+
   // --- Bulk select / recategorize / delete ---
   const toggleSelect = (id: string) => setSelected(prev => {
     const next = new Set(prev);
@@ -400,6 +412,21 @@ export function TransactionLog({ setUndo }: { setUndo: (undo: Undo | null) => vo
             <p className="mt-2 text-[11px] text-[var(--text-3)]">
               {t.budgetPage.searchResults.replace('{count}', searchCount.toString())}
             </p>
+          )}
+          {otherMonths.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]" style={{ color: 'var(--text-2)' }}>
+              <span>{t.budgetPage.searchOtherMonths}</span>
+              {otherMonths.map(([month, count]) => (
+                <button
+                  key={month}
+                  type="button"
+                  onClick={() => setCurrentMonth(new Date(`${month}-01T00:00:00`))}
+                  className="px-2.5 py-1.5 rounded-[6px] border border-[var(--border)] text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
+                >
+                  {format(new Date(`${month}-01T00:00:00`), 'MMM yyyy', { locale: dateFnsLocale(lang) })} ({count})
+                </button>
+              ))}
+            </div>
           )}
         </div>
 

@@ -17,6 +17,7 @@ const ctx = {
   lang: 'nb' as 'nb' | 'en',
   region: 'no' as const,
   formatCurrency: (n: number) => `${Math.round(n)} kr`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)} kr`,
   salaries: [],
   jobs: [],
   pension: DEFAULT_PENSION,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Briefcase, Download } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Line, Tooltip, XAxis, YAxis } from 'recharts';
 import { format, isToday, parseISO } from 'date-fns';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -30,11 +31,10 @@ const toneColor = (v: number | null | undefined) =>
 export default function HoldingsCard({ onImport }: { onImport: () => void }) {
   const { t, lang, holdings, demoMode, formatCurrencyShort } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct, fmtSignedPct } = usePct();
   const c = t.holdings.card;
   const dateLocale = dateFnsLocale(lang);
   const numberFmt = useMemo(() => new Intl.NumberFormat(intlLocale(lang), { maximumFractionDigits: 2 }), [lang]);
-  const pctFmt = useMemo(() => new Intl.NumberFormat(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' }), [lang]);
-  const signedPct = (v: number | null) => (v === null || !Number.isFinite(v) ? '—' : `${pctFmt.format(v)} %`);
   const shortDate = (d: string) => format(parseISO(d), 'd. MMM', { locale: dateLocale });
 
   // Today's prices for the portfolio's ISINs (GET /api/prices). Display only:
@@ -159,7 +159,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
             <SummaryTile
               label={c.sinceStart}
               value={approx(signed(sinceStart))}
-              sub={c.sinceStartSub.replace('{gain}', signed(totals.gain)).replace('{pct}', signedPct(gainPct))}
+              sub={c.sinceStartSub.replace('{gain}', signed(totals.gain)).replace('{pct}', fmtSignedPct(gainPct))}
               color={toneColor(sinceStart)}
               subColor={toneColor(sinceStart)}
             />
@@ -167,7 +167,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
             <SummaryTile
               label={c.unrealized}
               value={approx(signed(totals.gain))}
-              sub={signedPct(gainPct)}
+              sub={fmtSignedPct(gainPct)}
               color={toneColor(totals.gain)}
               subColor={toneColor(totals.gain)}
             />
@@ -182,7 +182,7 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
           <SummaryTile
             label={c.fee}
             value={fee ? `≈ ${formatCurrencyShort(fee.kr)}` : '—'}
-            sub={fee ? c.feeSub.replace('{pct}', `${numberFmt.format(Math.round(fee.avgPct * 100) / 100)} %`) : c.feeUnknown}
+            sub={fee ? c.feeSub.replace('{pct}', fmtPct(fee.avgPct, 2)) : c.feeUnknown}
           />
         </div>
       </div>
@@ -257,13 +257,13 @@ export default function HoldingsCard({ onImport }: { onImport: () => void }) {
                       <span className="inline-block w-10 h-1 rounded-full mr-2 align-middle overflow-hidden" style={{ background: 'var(--bg-raised)' }}>
                         <span className="block h-full" style={{ width: `${share * 100}%`, background: 'var(--forest-light)' }} />
                       </span>
-                      {Math.round(share * 100)} %
+                      {fmtPct(share * 100, 0)}
                     </td>
                     <td className="py-2.5 text-right font-mono whitespace-nowrap">
                       {pct === null ? dash : (
                         <>
                           <span className="block" style={{ color: gain >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signed(gain)}</span>
-                          <span className="block text-[10px]" style={{ color: gain >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{signedPct(pct)}</span>
+                          <span className="block text-[10px]" style={{ color: gain >= 0 ? 'var(--positive)' : 'var(--negative)' }}>{fmtSignedPct(pct)}</span>
                         </>
                       )}
                     </td>

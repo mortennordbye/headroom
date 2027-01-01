@@ -33,8 +33,7 @@ const ctx = {
   savingsMonthOverrides: {},
   setSavingsMonthOverride: vi.fn(),
   planMonthlySaving: 6_000,
-  formatCurrency: (n: number) => `${Math.round(n)} kr`,
-  formatCurrencyShort: (n: number) => `${Math.round(n)}`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)} kr`,
   effectiveIncome: 50_000,
 };
 
@@ -91,7 +90,7 @@ describe('SmartRecommendations: edits save only a change', () => {
   });
 
   it('follows a refetch while the savings % is open and untouched, and a blur then saves nothing', () => {
-    act(() => { button('20%').click(); });
+    act(() => { button('20\u00a0%').click(); });
     ctx.savingsTargetPercent = 25;
     act(() => root.render(<SmartRecommendations />));
     expect(input().value).toBe('25');
@@ -107,13 +106,13 @@ describe('SmartRecommendations: edits save only a change', () => {
   });
 
   it('saves nothing when the savings % is opened and left as it was', () => {
-    act(() => { button('20%').click(); });
+    act(() => { button('20\u00a0%').click(); });
     blur();
     expect(ctx.setSavingsTargetPercent).not.toHaveBeenCalled();
   });
 
   it('saves a savings % the user changed', () => {
-    act(() => { button('20%').click(); });
+    act(() => { button('20\u00a0%').click(); });
     type('25');
     blur();
     expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(25);
@@ -134,7 +133,7 @@ describe('SmartRecommendations: edits save only a change', () => {
   });
 
   it('reads a Norwegian decimal comma in the savings %', () => {
-    act(() => { button('20%').click(); });
+    act(() => { button('20\u00a0%').click(); });
     type('2,5');
     blur();
     expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(2.5);

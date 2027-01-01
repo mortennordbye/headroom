@@ -21,7 +21,7 @@ const ctx = {
   assets: { savingsAccounts: [] },
   debts: [],
   housingMode: 'homeowner' as HousingMode,
-  formatCurrency: (n: number) => `${Math.round(n)} kr`,
+  formatCurrencyShort: (n: number) => `${Math.round(n)} kr`,
   currentMonth: new Date(),
   savingsAllocations: [{ id: 'r-1', percent: 40, destinationKind: 'bufferAccount' }] as SavingsAllocation[],
   addSavingsAllocation: vi.fn(),

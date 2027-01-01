@@ -70,6 +70,8 @@ const expenses = () => card(t.fixedCosts);
 const savings = () => card(t.budgetPage.savingsCardTitle);
 const text = (el: Element) => clean(el.textContent);
 const kr = (n: number) => clean(latest!.formatCurrency(n));
+/** Without decimals, as the savings card shows it. */
+const wholeKr = (n: number) => clean(latest!.formatCurrencyShort(n));
 /** A row: the innermost list row that holds the name. */
 const row = (scope: HTMLElement, name: string) => {
   const r = [...scope.querySelectorAll('div.py-4')].find(el => text(el).includes(name));
@@ -315,9 +317,9 @@ describe('the fixed-expenses card', () => {
       fixedExpenses: [...EXPENSES, { id: 'extra', name: 'Ekstra', amount: 1500, type: 'fixed', destinationKind: 'debt', debtId: 'loan', allocationId: 'al', lastPostedMonth: NOW }] });
     expect(text(expenses())).toContain(`${t.aggregate}${kr(17_600)}${t.budgetPage.planPaydownAsSaving}${kr(1500)}`);
     // The target is 20 % of 40 000 - 17 600: the paydown is not a cost there either.
-    expect(text(savings())).toContain(`${t.budgetPage.savingsTargetLabel}20 %${kr(4480)}`);
+    expect(text(savings())).toContain(`${t.budgetPage.savingsTargetLabel}20 %${wholeKr(4480)}`);
     // Counted as automated saving in the other card: 2000 + 500 + 1500.
-    expect(text(savings())).toContain(`${t.budgetPage.savingsAutomated}${kr(4000)}`);
+    expect(text(savings())).toContain(`${t.budgetPage.savingsAutomated}${wholeKr(4000)}`);
   });
 });
 
@@ -329,9 +331,9 @@ describe('the savings card', () => {
       ...['Fond', 'Tur', 'Gammel', 'Andel'].flatMap(n => [`${t.edit} — ${n}`, `${t.edit} — ${n}`, `${t.delete} — ${n}`]),
     ]);
     // 20 % of 40 000 - 17 600. The paused saving and the one without an account move nothing.
-    expect(text(savings())).toContain(`${t.budgetPage.savingsTargetLabel}20 %${kr(4480)}`);
-    expect(text(savings())).toContain(`${t.budgetPage.savingsAutomated}${kr(2500)}${t.budgetPage.savingsRemaining}${kr(1980)}`);
-    expect(text(savings())).toContain(`${t.aggregate}${kr(2500)}`);
+    expect(text(savings())).toContain(`${t.budgetPage.savingsTargetLabel}20 %${wholeKr(4480)}`);
+    expect(text(savings())).toContain(`${t.budgetPage.savingsAutomated}${wholeKr(2500)}${t.budgetPage.savingsRemaining}${wholeKr(1980)}`);
+    expect(text(savings())).toContain(`${t.aggregate}${wholeKr(2500)}`);
   });
 
   it('says where each saving goes, and its state', () => {
@@ -342,7 +344,7 @@ describe('the savings card', () => {
     expect(trip).toContain(clean(latest!.formatCurrencyShort(12_000)));
     expect(text(row(savings(), 'Gammel'))).toContain(t.budgetPage.savingAccountMissing);
     const share = text(row(savings(), 'Andel'));
-    expect(share).toContain(t.budgetPage.savingsFollowsIncome.replace('{percent}', '10'));
+    expect(share).toContain(t.budgetPage.savingsFollowsIncome.replace('{percent}', '10 %'));
     expect(share).toContain(t.expenseDestination.pausedLabel);
   });
 
@@ -357,7 +359,7 @@ describe('the savings card', () => {
     click(t.savingDialog.save);
     expect(dialog()).toBeNull();
     expect(latest!.savings.at(-1)).toMatchObject({ name: 'Nødpott', amount: 750, destinationKind: 'bufferAccount', lastPostedMonth: NOW });
-    expect(text(row(savings(), 'Nødpott'))).toContain(kr(750));
+    expect(text(row(savings(), 'Nødpott'))).toContain(wholeKr(750));
   });
 
   it('edits and pauses a saving on the live list, not on the one from when the dialog opened', () => {
@@ -419,7 +421,7 @@ describe('a past month', () => {
     expect(labels(savings())).toEqual([]);
     expect(text(expenses())).toContain(t.fixedExpensesNotRecorded);
     expect(text(row(expenses(), 'Husleie'))).toBe(`Husleie${kr(9000)}`);
-    expect(text(row(savings(), 'Fond'))).toContain(kr(2000));
+    expect(text(row(savings(), 'Fond'))).toContain(wholeKr(2000));
   });
 
   it('shows the month\'s recorded rows, target base and balances', () => {
@@ -437,9 +439,9 @@ describe('a past month', () => {
     expect(text(expenses())).toContain(`${t.aggregate}${kr(8000)}`);
     expect(text(expenses())).not.toContain('Mat');
     expect(text(expenses())).toContain(`${t.debtServiceMonthly}${kr(2345)}`);
-    expect(text(row(savings(), 'Tur'))).toContain(kr(400));
+    expect(text(row(savings(), 'Tur'))).toContain(wholeKr(400));
     expect(text(row(savings(), 'Tur'))).toContain(clean(c.formatCurrencyShort(8_000)));
-    expect(text(savings())).toContain(kr(6400)); // 20 % of 40 000 - 8 000
+    expect(text(savings())).toContain(wholeKr(6400)); // 20 % of 40 000 - 8 000
   });
 
   it('shows no suggestions, and the buttons come back in the current month', () => {

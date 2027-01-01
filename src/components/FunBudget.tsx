@@ -1,4 +1,5 @@
 import { Smile } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance } from '../context/FinanceContext';
 import { ProgressBar } from './ui/ProgressBar';
 import { Card } from './ui/Card';
@@ -27,7 +28,8 @@ function FunStat({ label, value, negative, highlight }: FunStatProps) {
 }
 
 export default function FunBudget() {
-  const { t, reconciliation, formatCurrency } = useFinance();
+  const { t, reconciliation, formatCurrencyShort: formatCurrency } = useFinance();
+  const { fmtPct } = usePct();
 
   // Driven by the entertainment envelope (a fixed expense linked to the
   // canonical 'entertainment' category — see src/lib/envelopes.ts). Hidden
@@ -76,7 +78,7 @@ export default function FunBudget() {
         />
         <div className="flex justify-between text-[10px] text-[var(--text-2)]">
           <span>0</span>
-          <span>{Math.round(pct)}% {t.common.used}</span>
+          <span>{fmtPct(pct, 0)} {t.common.used}</span>
           <span>{formatCurrency(funBudget)}</span>
         </div>
       </div>

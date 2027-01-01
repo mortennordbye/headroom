@@ -26,6 +26,7 @@ const ctx = {
   netWorth: 3_000_000,
   completeMove: vi.fn(),
   formatCurrency: (n: number) => `${n} kr`,
+  formatCurrencyShort: (n: number) => `${n} kr`,
 };
 vi.mock('../../context/FinanceContext', () => ({ useFinance: () => ctx }));
 const { default: CompleteMoveCard } = await import('./CompleteMoveCard');
@@ -138,7 +139,7 @@ describe('CompleteMoveCard confirmation', () => {
     ctx.transition.nextHomeOwnershipPct = 60;
     confirm();
     expect(text()).toContain(m.coOwnerEnds.replace('{name}', 'Samboer').split('{')[0]);
-    expect(text()).toContain(m.coOwnerNew.replace('{name}', 'Samboer').replace('{pct}', '40').split('{')[0]);
+    expect(text()).toContain(m.coOwnerNew.replace('{name}', 'Samboer').replace('{pct}', '40,00\u00a0%').split('{')[0]);
   });
 
   it('shows what a new home already in the history had before', () => {

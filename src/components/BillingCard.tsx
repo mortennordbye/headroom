@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { ReceiptText } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { usePct } from '../hooks/usePct';
 import { intlLocale } from '../i18n/locale';
 import { billingByMonth, billingByYear, type BillingRow } from '../lib/billing';
 import { Card } from './ui/Card';
@@ -13,6 +14,7 @@ import { SummaryTile } from './ui/SummaryTile';
  */
 export function BillingCard() {
   const { t, lang, formatCurrencyShort: money, billedHours, salaries, jobs, bonuses, overtime } = useFinance();
+  const { fmtPct } = usePct();
   const months = useMemo(
     () => billingByMonth(billedHours, { salaries, jobs, bonuses, overtime }),
     [billedHours, salaries, jobs, bonuses, overtime],
@@ -28,7 +30,6 @@ export function BillingCard() {
   const sum = (f: (y: (typeof perJob)[number]) => number) => perJob.reduce((s, y) => s + f(y), 0);
   const [hours, invoiced, pay, otherCommission] = [sum(y => y.hours), sum(y => y.invoiced), sum(y => y.pay), sum(y => y.otherCommission)];
   const number = (v: number) => v.toLocaleString(intlLocale(lang), { maximumFractionDigits: 1 });
-  const share = (v: number | null) => (v === null ? '—' : `${number(v)} %`);
   const jobName = (id: string) => {
     const j = jobs.find(x => x.id === id);
     return j?.employer || j?.role || t.salaryPage.overlapUnknownJob;
@@ -51,7 +52,7 @@ export function BillingCard() {
         <td className={`${td} text-right`}>{number(r.hours)}</td>
         <td className={`${td} text-right`}>{money(r.invoiced)}</td>
         <td className={`${td} text-right`}>{money(r.pay)}</td>
-        <td className={`${td} pr-0 text-right`}>{share(r.paySharePct)}</td>
+        <td className={`${td} pr-0 text-right`}>{fmtPct(r.paySharePct)}</td>
       </tr>
     </Fragment>
   );
@@ -86,7 +87,7 @@ export function BillingCard() {
             .replace('{amount}', money(otherCommission))
             .replace('{count}', String(new Set(rows.map(r => r.month)).size))}
         />
-        <SummaryTile label={t.salary.billingShare} value={share(invoiced > 0 ? (pay / invoiced) * 100 : null)} />
+        <SummaryTile label={t.salary.billingShare} value={fmtPct(invoiced > 0 ? (pay / invoiced) * 100 : null)} />
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-[11px] sm:text-[12px] border-t border-[var(--border)]">

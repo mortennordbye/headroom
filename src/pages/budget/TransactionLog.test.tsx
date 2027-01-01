@@ -20,6 +20,7 @@ const ctx = {
   t: translations.en,
   lang: 'en',
   currentMonth: new Date('2026-12-01T00:00:00'),
+  setCurrentMonth: vi.fn(),
   dailyData: [day],
   dailyTransactions: [] as DailyTransaction[],
   setDailyTransactions: vi.fn(),
@@ -97,6 +98,26 @@ describe('a paid card bill', () => {
     show([onCard]);
     expect(text()).toContain('Payment received');
     expect(text()).not.toContain('Card bill paid');
+  });
+});
+
+describe('a search with hits in other months', () => {
+  it('links to the newest six months, with the count, and opens the month', () => {
+    const here = tx({ description: 'Kiosk' });
+    ctx.dailyData = [{ ...day, transactions: [here] }];
+    ctx.dailyTransactions = [
+      here,
+      ...['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'].map(m => tx({ date: `${m}-03`, description: 'Kiosk' })),
+      tx({ date: '2026-10-09', description: 'Kiosk' }),
+      tx({ date: '2026-11-09', description: 'Other' }),
+    ];
+    render();
+    click(translations.en.operationalLog);
+    type(document.querySelector('input[type="search"], input[placeholder]')!, 'kiosk');
+    const links = [...document.querySelectorAll('button')].filter(b => /^\w{3} \d{4} \(\d+\)$/.test(b.textContent.trim()));
+    expect(links.map(b => b.textContent)).toEqual(['Oct 2026 (2)', 'Sep 2026 (1)', 'Aug 2026 (1)', 'Jul 2026 (1)', 'Jun 2026 (1)', 'May 2026 (1)']);
+    act(() => { links[0].click(); });
+    expect(ctx.setCurrentMonth).toHaveBeenCalledWith(new Date('2026-10-01T00:00:00'));
   });
 });
 

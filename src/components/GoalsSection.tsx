@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { format, parse } from 'date-fns';
 import { Target, Plus, Edit2, Trash2 } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, type Goal, type GoalSource } from '../context/FinanceContext';
 import EditModal, { type ModalField } from '../components/EditModal';
 import ConfirmModal from '../components/ConfirmModal';
@@ -52,7 +53,8 @@ interface ConfirmConfig {
 }
 
 const GoalsSection: React.FC = () => {
-  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrency, balanceSnapshots, historyStores, historyGaps, profile } = useFinance();
+  const { t, lang, goals, addGoal, updateGoal, removeGoal, assets, netWorth, formatCurrencyShort: formatCurrency, balanceSnapshots, historyStores, historyGaps, profile } = useFinance();
+  const { fmtPct } = usePct();
   const [modal, setModal] = useState<ModalConfig | null>(null);
   const [confirm, setConfirm] = useState<ConfirmConfig | null>(null);
 
@@ -187,6 +189,8 @@ const GoalsSection: React.FC = () => {
             // months (manual goals and no-history goals get no projection).
             const srcSeries = goalSourceSeries(g, balanceSnapshots, historyGaps, m => isFilledMonth(historyStores, m));
             const pace = !isComplete && srcSeries.length >= 2 ? goalPace(srcSeries, remaining, months) : null;
+            // What the deadline asks for needs no history, so a manual or new goal shows it too.
+            const requiredMonthly = isComplete ? null : goalPace([], remaining, months).requiredMonthly;
             // Open portfolio goals with a deadline: when to move toward safer funds (risk profile sets the start).
             const glide = goalGlidePath(g, current, profile, currentMonthKey());
             return (
@@ -201,7 +205,7 @@ const GoalsSection: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="text-[12px] font-mono font-semibold tabular-nums" style={{ color: overdue ? 'var(--negative)' : 'var(--accent)' }}>
-                      {progress.toFixed(0)}%
+                      {fmtPct(progress, 0)}
                     </span>
                     <button aria-label={`${t.edit} — ${g.name}`} onClick={() => openModal(g)} className="p-1 rounded text-[var(--text-2)] hover:text-[var(--text-1)] row-action">
                       <Edit2 size={12} />
@@ -222,6 +226,11 @@ const GoalsSection: React.FC = () => {
                     {formatCurrency(g.target)}
                   </span>
                 </div>
+                {requiredMonthly != null && (
+                  <div className="text-[12px]" style={{ color: 'var(--text-2)' }}>
+                    {t.goals.paceNeed.replace('{amount}', formatCurrency(Math.round(requiredMonthly)))}
+                  </div>
+                )}
                 {pace && (
                   <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[11px]" style={{ color: 'var(--text-3)' }}>
                     {pace.monthsToTarget != null ? (
@@ -237,11 +246,6 @@ const GoalsSection: React.FC = () => {
                       <span style={{ color: pace.onTrack ? 'var(--positive)' : 'var(--warning)' }}>
                         {(pace.monthsAheadOrBehind >= 0 ? t.goals.paceAhead : t.goals.paceBehind)
                           .replace('{n}', String(Math.abs(pace.monthsAheadOrBehind)))}
-                      </span>
-                    )}
-                    {pace.monthsToTarget == null && pace.requiredMonthly != null && (
-                      <span style={{ color: 'var(--warning)' }}>
-                        {t.goals.paceNeed.replace('{amount}', formatCurrency(Math.round(pace.requiredMonthly)))}
                       </span>
                     )}
                     {pace.estimated && <span>({t.historyFill.estimated})</span>}

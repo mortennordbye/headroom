@@ -4,7 +4,9 @@ import {
 } from 'recharts';
 import { ResponsiveContainer } from '../components/charts/ResponsiveContainer';
 import { TrendingUp, Wallet, Activity, Flame, Scale, GitCompare } from 'lucide-react';
+import { usePct } from '../hooks/usePct';
 import { useFinance, calcActiveGrossAnnual } from '../context/FinanceContext';
+import { historicRaisePct, raiseSeedPct } from '../lib/raiseSeed';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import ChartTooltip from '../components/ChartTooltip';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -38,12 +40,13 @@ import { forecastDividends } from '../lib/companyDividends';
 const ForecastPage: React.FC = () => {
   const {
     t, totalFixedExpenses, salaries, jobs, bonuses, overtime, loan, income,
-    formatCurrency, region, customTaxRatePct, pension,
+    formatCurrencyShort: formatCurrency, region, customTaxRatePct, pension,
     projectionMonthlySaving, projectionSavingsSplit, savingsContributions, growthReturnRate, inflation, fullYearMortgageInterest, interestSplit, spouseWealth, currentMortgage, bsuTaxCredit,
     assets, houseGrowthRate, netInvestment, netCrypto, netWorth, debts, fixedExpenses, savingsAllocations,
     forecastAssumptions: fa, setForecastAssumptions, holidaySurplusFor, employerCostConfig, companies,
   } = useFinance();
   const reduced = useReducedMotion();
+  const { fmtPct } = usePct();
 
   // Current month in render scope so the memos below recompute if the month
   // rolls over during a long-lived session.
@@ -135,17 +138,8 @@ const ForecastPage: React.FC = () => {
 
   // Seeds from the user's real data — the sliders start from these instead of
   // magic numbers, and follow the data until the user overrides a slider.
-  const raiseSeed = useMemo(() => {
-    const sorted = [...salaries].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    if (sorted.length < 2) return 4.5;
-    const first = sorted[0], last = sorted[sorted.length - 1];
-    const [fy, fm] = first.effectiveDate.split('-').map(Number);
-    const [ly, lm] = last.effectiveDate.split('-').map(Number);
-    const yrs = ((ly - fy) * 12 + (lm - fm)) / 12;
-    if (yrs <= 0 || first.grossAnnual <= 0) return 4.5;
-    const cagr = (Math.pow(last.grossAnnual / first.grossAnnual, 1 / yrs) - 1) * 100;
-    return Number.isFinite(cagr) && cagr > 0 ? Math.round(cagr * 10) / 10 : 4.5;
-  }, [salaries]);
+  const raiseSeed = useMemo(() => raiseSeedPct(salaries), [salaries]);
+  const historicRaise = useMemo(() => historicRaisePct(salaries), [salaries]);
 
   const inflationSeed = useMemo(() => latestInflationPct(inflation), [inflation]);
 
@@ -277,7 +271,7 @@ const ForecastPage: React.FC = () => {
   return (
     <div className="space-y-6 md:space-y-7">
       {/* Hero header */}
-      <header data-tour="forecast-hero" className="max-w-4xl">
+      <header className="max-w-4xl">
         <div className="text-[12px] uppercase tracking-[0.16em] font-semibold mb-3" style={{ color: 'var(--accent)' }}>
           {t.forecast.heroLabel}
         </div>
@@ -322,6 +316,13 @@ const ForecastPage: React.FC = () => {
           <SliderInput label={t.forecast.returnAssumption} value={effA.returnPct} onChange={(v) => setA({ returnPct: v })} min={-2} max={12} step={0.5} suffix="%" />
           <SliderInput label={t.forecast.inflationAssumption} value={effA.inflationPct} onChange={(v) => setA({ inflationPct: v })} min={0} max={10} step={0.5} suffix="%" />
           <SliderInput label={t.forecast.years} value={effA.years} onChange={(v) => setA({ years: v })} min={1} max={40} step={1} suffix={t.forecastPage.yearSuffix} />
+        </div>
+
+        <div className="text-[12px] leading-relaxed space-y-1" style={{ color: 'var(--text-2)' }}>
+          {fa.a.raisePct == null && historicRaise != null && historicRaise > raiseSeed && (
+            <p>{t.forecast.raiseSeedNote.replace('{historic}', fmtPct(historicRaise)).replace('{seed}', fmtPct(raiseSeed))}</p>
+          )}
+          <p>{t.forecast.vsOverviewNote}</p>
         </div>
 
         {compareOn && (
@@ -412,7 +413,7 @@ const ForecastPage: React.FC = () => {
             />
             <FireStat
               label={t.forecast.fireProgress}
-              value={`${fire.progressPct.toFixed(0)}%`}
+              value={fmtPct(fire.progressPct, 0)}
               sub={formatCurrency(Math.round(netWorth))}
               color="var(--accent)"
             />
@@ -432,7 +433,7 @@ const ForecastPage: React.FC = () => {
           <div>
             <div className="flex justify-between text-[11px] mb-1.5" style={{ color: 'var(--text-2)' }}>
               <span>{t.forecast.fireProgress}</span>
-              <span className="font-mono font-medium text-[var(--text-1)]">{fire.progressPct.toFixed(0)}%</span>
+              <span className="font-mono font-medium text-[var(--text-1)]">{fmtPct(fire.progressPct, 0)}</span>
             </div>
             <ProgressBar pct={fire.progressPct} color="var(--accent)" />
           </div>
@@ -446,7 +447,7 @@ const ForecastPage: React.FC = () => {
             <Scale size={14} strokeWidth={2} className="text-[var(--text-2)]" />
             <SectionLabel as="h2">{t.forecast.prepayTitle}</SectionLabel>
           </div>
-          <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.prepayDesc.replace('{rate}', String(Math.round(prepay.interestDeductionRatePct * 10) / 10))}</p>
+          <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.prepayDesc.replace('{rate}', fmtPct(prepay.interestDeductionRatePct))}</p>
           <div className="max-w-xs">
             <SliderInput label={t.forecast.prepayExtra} value={extraMonthly} onChange={(v) => setA({ extraMonthly: v })} min={0} max={20000} step={500} suffix=" kr" />
           </div>
@@ -454,13 +455,13 @@ const ForecastPage: React.FC = () => {
             <FireStat
               label={t.forecast.prepayLegPrepay}
               value={formatCurrency(Math.round(prepay.prepayFutureValue))}
-              sub={`${prepay.afterTaxMortgageRatePct.toFixed(1)}% · ${t.forecast.prepayAfterTaxRateSub}`}
+              sub={`${fmtPct(prepay.afterTaxMortgageRatePct, 1)} · ${t.forecast.prepayAfterTaxRateSub}`}
               color={prepay.winner === 'prepay' ? 'var(--positive)' : undefined}
             />
             <FireStat
               label={t.forecast.prepayLegInvest}
               value={formatCurrency(Math.round(prepay.investFutureValue))}
-              sub={`${prepay.investReturnPct.toFixed(1)}% · ${t.forecast.prepayReturnSub}`}
+              sub={`${fmtPct(prepay.investReturnPct, 1)} · ${t.forecast.prepayReturnSub}`}
               color={prepay.winner === 'invest' ? 'var(--accent)' : undefined}
             />
           </div>
@@ -573,12 +574,14 @@ interface SliderInputProps {
   accent?: string;
 }
 
-const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, max, step, suffix, accent = 'var(--accent)' }) => (
+const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, max, step, suffix, accent = 'var(--accent)' }) => {
+  const { fmtPct } = usePct();
+  return (
   <div className="space-y-2">
     <div className="flex items-baseline justify-between gap-2">
       <SectionLabel>{label}</SectionLabel>
       <span className="font-mono text-[13px] font-semibold" style={{ color: accent }}>
-        {value}{suffix}
+        {suffix === '%' ? fmtPct(value) : `${value} ${suffix ?? ''}`}
       </span>
     </div>
     <input
@@ -593,7 +596,8 @@ const SliderInput: React.FC<SliderInputProps> = ({ label, value, onChange, min, 
       style={{ accentColor: accent, background: 'color-mix(in srgb, var(--text-3) 18%, transparent)' }}
     />
   </div>
-);
+  );
+};
 
 const FireStat: React.FC<{ label: string; value: string; sub?: string; color?: string }> = ({ label, value, sub, color }) => (
   <div className="rounded-[8px] p-4 border bg-[var(--bg-raised)] border-[var(--border)]">

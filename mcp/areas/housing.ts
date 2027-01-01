@@ -249,7 +249,7 @@ export const housingArea: Area = {
         action({
           name: 'set_mode',
           object: 'housing_mode',
-          line: 'switch the Bolig page\'s mode. An owner mode dates an undated mortgage balance to this month; the balance and every other field stay. In first_buyer no mortgage paydown posts. '
+          line: 'set the saved housing situation, which the whole app uses: the Bolig page opens in it, and the budget, assets, forecast and loan paydown follow it. An owner mode dates an undated mortgage balance to this month; the balance and every other field stay. In first_buyer no mortgage paydown posts. '
             + `A mode change is ${waitsHelp}. The current mode: get_housing view home housingMode.`,
           shape: {
             mode: z.enum(HOUSING_MODES as unknown as [HousingMode, ...HousingMode[]])

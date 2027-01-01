@@ -1,3 +1,4 @@
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { CHART } from '../../lib/chartColors';
 
@@ -14,7 +15,8 @@ interface LiquidLockedBarProps {
  * 100%-stacked bar plus the two figures — a fast read on financial flexibility.
  */
 export default function LiquidLockedBar({ liquid, locked }: LiquidLockedBarProps) {
-  const { t, formatCurrency } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency } = useFinance();
+  const { fmtPct } = usePct();
   const lq = Math.max(0, liquid);
   const lk = Math.max(0, locked);
   const total = lq + lk;
@@ -44,7 +46,7 @@ export default function LiquidLockedBar({ liquid, locked }: LiquidLockedBarProps
             </div>
             <div className="text-right shrink-0">
               <div className="text-[14px] font-mono font-semibold tabular-nums text-[var(--text-1)]">{formatCurrency(r.value)}</div>
-              <div className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-3)' }}>{Math.round(r.pct)}%</div>
+              <div className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-3)' }}>{fmtPct(r.pct, 0)}</div>
             </div>
           </div>
         ))}

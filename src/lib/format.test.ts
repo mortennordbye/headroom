@@ -1,24 +1,38 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { formatSignedPct, formatAxisInt, formatBytes, niceTicks, formatMoney, type MoneyDisplay, type MoneyFractionDigits } from './format';
+import { formatPct, formatSignedPct, formatAxisInt, formatBytes, niceTicks, formatMoney, type MoneyDisplay, type MoneyFractionDigits } from './format';
+
+describe('formatPct', () => {
+  it('writes a decimal comma and a space in Norwegian, and neither in English', () => {
+    expect(formatPct(3.94, 'nb-NO', 1)).toBe('3,9\u00a0%');
+    expect(formatPct(3.94, 'en-GB', 1)).toBe('3.9%');
+  });
+  it('drops an empty decimal unless digits are asked for', () => {
+    expect(formatPct(5, 'nb-NO')).toBe('5\u00a0%');
+    expect(formatPct(5.5, 'nb-NO')).toBe('5,5\u00a0%');
+    expect(formatPct(5, 'nb-NO', 1)).toBe('5,0\u00a0%');
+  });
+  it('is a dash without data', () => {
+    expect(formatPct(null, 'nb-NO')).toBe('—');
+    expect(formatPct(NaN, 'nb-NO')).toBe('—');
+  });
+});
 
 describe('formatSignedPct', () => {
-  it('prefixes + for zero and positive values, nothing extra for negative', () => {
-    expect(formatSignedPct(4.25)).toBe('+4.3%');
-    expect(formatSignedPct(0)).toBe('+0.0%');
-    expect(formatSignedPct(-1.34)).toBe('-1.3%');
+  it('always shows the sign', () => {
+    expect(formatSignedPct(4.25, 'nb-NO')).toBe('+4,3\u00a0%');
+    expect(formatSignedPct(0, 'nb-NO')).toBe('+0,0\u00a0%');
+    expect(formatSignedPct(-1.34, 'nb-NO')).toBe('\u22121,3\u00a0%');
+    expect(formatSignedPct(-1.34, 'en-GB')).toBe('-1.3%');
   });
-
-  it('supports digits and unit overrides', () => {
-    expect(formatSignedPct(2.5, 0)).toBe('+3%');
-    expect(formatSignedPct(1.27, 1, 'pp')).toBe('+1.3pp');
-    expect(formatSignedPct(1.2, 1, '')).toBe('+1.2');
+  it('takes digits and a unit', () => {
+    expect(formatSignedPct(2.5, 'en-GB', 0)).toBe('+3%');
+    expect(formatSignedPct(1.27, 'nb-NO', 1, 'pp')).toBe('+1,3\u00a0pp');
+    expect(formatSignedPct(1.2, 'nb-NO', 1, '')).toBe('+1,2');
   });
-
-  it('renders null/undefined/non-finite as an em dash', () => {
-    expect(formatSignedPct(null)).toBe('—');
-    expect(formatSignedPct(undefined)).toBe('—');
-    expect(formatSignedPct(NaN)).toBe('—');
-    expect(formatSignedPct(Infinity)).toBe('—');
+  it('is a dash without data', () => {
+    expect(formatSignedPct(null, 'nb-NO')).toBe('—');
+    expect(formatSignedPct(undefined, 'nb-NO')).toBe('—');
+    expect(formatSignedPct(Infinity, 'nb-NO')).toBe('—');
   });
 });
 

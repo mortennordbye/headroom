@@ -3,6 +3,7 @@ import { format, subMonths } from 'date-fns';
 import { ArrowDown, ArrowUp, ArrowUpDown, Building2, Check, Database, ExternalLink, LineChart, Plus, Tag, Upload } from 'lucide-react';
 import { Area, ComposedChart, Line, ReferenceLine, Tooltip, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { useMarketData, MarketImportError } from '../../hooks/useMarketData';
 import { useBalanceHistory } from '../../hooks/useBalanceHistory';
@@ -54,7 +55,6 @@ const fmtDate = (d: string) => {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : d;
 };
 
-const pct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} %`;
 
 type SoldKey = 'address' | 'bra' | 'soldOn' | 'askingPrice' | 'soldPrice' | 'perSqm' | 'vsAsking';
 type ListKey = 'address' | 'bra' | 'bedrooms' | 'total' | 'perSqm' | 'felleskost' | 'change' | 'days';
@@ -136,6 +136,7 @@ const filterInput =
  */
 const MarketPanel: React.FC = () => {
   const { t, lang, formatCurrencyShort, residences, assets, updateAsset, kvmpris, loadKvmpris, demoMode } = useFinance();
+  const { fmtSignedPct } = usePct();
   const mk = t.boligPage.market;
   const home = currentResidence(residences ?? []);
   const postnr = home?.postalCode && /^\d{4}$/.test(home.postalCode) ? home.postalCode : undefined;
@@ -444,7 +445,7 @@ const MarketPanel: React.FC = () => {
                   {valuation.timeAdjusted && ` · ${mk.valueAdjusted}`}
                 </span>
                 <span>{mk.valuePerSqm.replace('{amount}', formatCurrencyShort(valuation.perSqm.mid))}</span>
-                {valuation.overAskingPct != null && <span>{mk.valueOverAsking.replace('{pct}', pct(valuation.overAskingPct))}</span>}
+                {valuation.overAskingPct != null && <span>{mk.valueOverAsking.replace('{pct}', fmtSignedPct(valuation.overAskingPct))}</span>}
                 {ssbEstimate != null && <span>{mk.valueSsb.replace('{amount}', formatCurrencyShort(ssbEstimate))}</span>}
               </div>
             </div>
@@ -592,7 +593,7 @@ const MarketPanel: React.FC = () => {
                       <td className={`${td} text-right font-mono font-medium`} style={{ color: 'var(--text-1)' }}>{formatCurrencyShort(s.soldPrice)}</td>
                       <td className={`${td} text-right font-mono`} style={{ color: 'var(--text-2)' }}>{ppm != null ? formatCurrencyShort(ppm) : '–'}</td>
                       <td className={`${td} text-right font-mono`} style={{ color: over == null ? 'var(--text-3)' : over >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                        {over != null ? pct(over) : '–'}
+                        {over != null ? fmtSignedPct(over) : '–'}
                       </td>
                     </tr>
                   );

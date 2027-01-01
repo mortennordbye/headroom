@@ -4,6 +4,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
 import { ResponsiveContainer } from '../../components/charts/ResponsiveContainer';
+import { usePct } from '../../hooks/usePct';
 import { useFinance } from '../../context/FinanceContext';
 import { computeEquityBreakdown, sumSavings } from '../../lib/equity';
 import { calcDebtToIncome, calcLoanPayment, type LoanType } from '../../lib/calculations';
@@ -41,7 +42,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 
 const SecondHomePanel: React.FC = () => {
   const {
-    t, formatCurrency,
+    t, formatCurrencyShort: formatCurrency,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions: ba, updateBoligAssumptions,
     grossAnnualIncome, totalDebt, debts, assets, spouseWealth, region, pension, fullYearMortgageInterest,
@@ -51,6 +52,7 @@ const SecondHomePanel: React.FC = () => {
   const bp = t.boligPage;
   const nameId = useId();
   const loanTypeId = useId();
+  const { fmtPct } = usePct();
 
   const [selectedId, setSelectedId] = useState<string | null>(secondHomeScenarios[0]?.id ?? null);
   const scenario = secondHomeScenarios.find((s) => s.id === selectedId) ?? secondHomeScenarios[0] ?? null;
@@ -66,7 +68,7 @@ const SecondHomePanel: React.FC = () => {
   const rentFactorPct = ba.rentFactorPct;
   const creditFrames = ba.creditFramesOverride ?? Math.round(creditFrameTotal);
 
-  const pct = (n: number) => `${n.toFixed(1)} %`;
+  const pct = (n: number) => fmtPct(n, 1);
 
   const addScenario = () => {
     const n = secondHomeScenarios.length + 1;
@@ -123,12 +125,12 @@ const SecondHomePanel: React.FC = () => {
       .map((d) => Math.round((baseRate + d) * 10) / 10)
       .filter((r) => r >= 0)
       .map((r) => ({
-        rate: `${r} %`,
+        rate: fmtPct(r),
         cashflow: Math.round(calcRentalCashflow({ ...s, mortgageRatePct: r }, loanAmount, own).afterTaxMonthlyCashflow),
       }));
 
     return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, tax, interestDeductionValue, equity, cashNeeded, sensitivity };
-  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear, household, own]);
+  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear, household, own, fmtPct]);
 
   const liquid = useMemo(() => sumSavings(assets) + assets.bufferAccount + computeEquityBreakdown(assets).netInvestment, [assets]);
   const liquidValue = ba.liquidOverride ?? Math.round(liquid);

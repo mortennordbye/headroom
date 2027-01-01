@@ -46,11 +46,12 @@
       }
     ],
     "headline": {
-      "kind": "category-delta",
-      "category": "dining",
-      "pct": 100,
-      "direction": "less",
-      "amount": 0
+      "kind": "top-category",
+      "category": "groceries",
+      "pct": 0,
+      "direction": "more",
+      "amount": 640,
+      "months": 0
     },
     "recurringUntracked": [],
     "expenseLinkSuggestions": [],
