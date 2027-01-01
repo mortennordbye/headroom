@@ -125,12 +125,12 @@ const SecondHomePanel: React.FC = () => {
       .map((d) => Math.round((baseRate + d) * 10) / 10)
       .filter((r) => r >= 0)
       .map((r) => ({
-        rate: `${r} %`,
+        rate: fmtPct(r),
         cashflow: Math.round(calcRentalCashflow({ ...s, mortgageRatePct: r }, loanAmount, own).afterTaxMonthlyCashflow),
       }));
 
     return { purchaseCosts, brrr, isBrrr, loanAmount, marketValue, cashflow, dti, ltv, stressPct, stressedMonthly, tax, interestDeductionValue, equity, cashNeeded, sensitivity };
-  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear, household, own]);
+  }, [scenario, totalDebt, grossAnnualIncome, assets.houseDebt, taxYear, household, own, fmtPct]);
 
   const liquid = useMemo(() => sumSavings(assets) + assets.bufferAccount + computeEquityBreakdown(assets).netInvestment, [assets]);
   const liquidValue = ba.liquidOverride ?? Math.round(liquid);

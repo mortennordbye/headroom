@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ChevronDown, Minus, ArrowLeft, Info } from 'lucide-react';
 import { ModalShell } from './ui/ModalShell';
 import { useFinance, type FixedExpense, type ExpenseType, type ExpenseDestinationKind } from '../context/FinanceContext';
+import { usePct } from '../hooks/usePct';
 import { format } from 'date-fns';
 import { dateFnsLocale } from '../i18n/locale';
 import { currentMonthKey } from '../lib/date';
@@ -39,6 +40,7 @@ const input = 'w-full bg-[var(--bg-raised)] border border-[var(--border)] rounde
 
 export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
   const { t, lang, debts, housingMode, assets, currentMonth, formatCurrency, fixedExpenses, currentMortgage } = useFinance();
+  const { fmtPct } = usePct();
   const uid = useId();
   // With a joint mortgage the amount may be the whole instalment (paid from a
   // joint account) or only the user's share of it; the rule engine grosses a
@@ -286,7 +288,7 @@ export default function ExpenseDialog({ expense, onSave, onClose }: Props) {
                             <span className="text-[12.5px] text-[var(--text-1)]">
                               {v === 'whole'
                                 ? t.ownership.scopeWhole
-                                : t.ownership.scopeMyShare.replace('{pct}', String(Math.round(debtShare * 1000) / 10))}
+                                : t.ownership.scopeMyShare.replace('{pct}', fmtPct(debtShare * 100))}
                             </span>
                           </label>
                         ))}

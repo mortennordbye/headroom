@@ -240,7 +240,7 @@ const EmployerCostPage: React.FC = () => {
             <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 items-end rounded-[8px] px-4 py-4" style={{ background: 'var(--surface-2)' }}>
               <div>
                 <div className="text-[10px] font-medium uppercase tracking-[0.1em]" style={{ color: 'var(--text-3)' }}>
-                  {ec.fairSalary} · {ec.fairSalarySub.replace('{margin}', String(billingConfig.targetMarginPct))}
+                  {ec.fairSalary} · {ec.fairSalarySub.replace('{margin}', fmtPct(billingConfig.targetMarginPct))}
                 </div>
                 <div className="text-[20px] font-semibold font-mono tabular-nums mt-1" style={{ color: 'var(--positive)' }}>{formatCurrency(fairGross)}</div>
                 <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--text-3)' }}>
@@ -340,7 +340,7 @@ const EmployerCostPage: React.FC = () => {
                 <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--text-3)' }}>{pensionLabel}</div>
                 <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-3)' }}>{ec.employerPensionHint}</div>
               </div>
-              <span className="text-[18px] font-semibold tabular-nums">{otpPct}<span className="text-[12px] ml-1" style={{ color: 'var(--text-3)' }}>%</span></span>
+              <span className="text-[18px] font-semibold tabular-nums">{otpPct.toLocaleString(intlLocale(lang))}<span className="text-[12px] ml-1" style={{ color: 'var(--text-3)' }}>%</span></span>
             </div>
 
             <div className="pt-5 border-t grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5" style={{ borderColor: 'var(--border)' }}>

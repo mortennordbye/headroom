@@ -447,7 +447,7 @@ const ForecastPage: React.FC = () => {
             <Scale size={14} strokeWidth={2} className="text-[var(--text-2)]" />
             <SectionLabel as="h2">{t.forecast.prepayTitle}</SectionLabel>
           </div>
-          <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.prepayDesc.replace('{rate}', String(Math.round(prepay.interestDeductionRatePct * 10) / 10))}</p>
+          <p className="text-[12px]" style={{ color: 'var(--text-2)' }}>{t.forecast.prepayDesc.replace('{rate}', fmtPct(prepay.interestDeductionRatePct))}</p>
           <div className="max-w-xs">
             <SliderInput label={t.forecast.prepayExtra} value={extraMonthly} onChange={(v) => setA({ extraMonthly: v })} min={0} max={20000} step={500} suffix=" kr" />
           </div>

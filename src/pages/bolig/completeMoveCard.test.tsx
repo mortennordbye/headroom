@@ -139,7 +139,7 @@ describe('CompleteMoveCard confirmation', () => {
     ctx.transition.nextHomeOwnershipPct = 60;
     confirm();
     expect(text()).toContain(m.coOwnerEnds.replace('{name}', 'Samboer').split('{')[0]);
-    expect(text()).toContain(m.coOwnerNew.replace('{name}', 'Samboer').replace('{pct}', '40').split('{')[0]);
+    expect(text()).toContain(m.coOwnerNew.replace('{name}', 'Samboer').replace('{pct}', '40,00\u00a0%').split('{')[0]);
   });
 
   it('shows what a new home already in the history had before', () => {

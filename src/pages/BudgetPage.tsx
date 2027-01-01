@@ -96,7 +96,7 @@ const BudgetPage: React.FC = () => {
     transferHintDismissed, dismissTransferHint,
   } = useFinance();
   const left = useLeftToSpend();
-  const { fmtSignedPct } = usePct();
+  const { fmtPct, fmtSignedPct } = usePct();
 
   // The suggestion detectors look at the user's own payments: outlays for the
   // employer are neither spending to budget nor transfers.
@@ -456,8 +456,8 @@ const BudgetPage: React.FC = () => {
             <span>
               {t.budgetPage.savingsRateWarning
                 .replace('{months}', String(savingsWarning.months))
-                .replace('{rate}', String(savingsWarning.trailingRate))
-                .replace('{target}', String(Math.round(savingsTargetRate)))}
+                .replace('{rate}', fmtPct(savingsWarning.trailingRate))
+                .replace('{target}', fmtPct(savingsTargetRate, 0))}
             </span>
           </div>
         )}

@@ -206,7 +206,7 @@ function MoveChanges({ plan: p }: { plan: MovePlan }) {
       return [(now.until ? m.coOwnerEnds : m.coOwnerStays).replace('{name}', c.name).replace('{month}', fmtDate(now.until ?? c.until))];
     }),
     ...p.coOwners.filter(c => !assets.coOwners?.some(x => x.id === c.id))
-      .map(c => m.coOwnerNew.replace('{name}', c.name).replace('{pct}', String(c.ownershipPct)).replace('{month}', fmtDate(c.since))),
+      .map(c => m.coOwnerNew.replace('{name}', c.name).replace('{pct}', pct(c.ownershipPct)).replace('{month}', fmtDate(c.since))),
   ];
   const followers = movedFollowers(fixedExpenses, p, debts, month).filter((e, i) => e !== fixedExpenses[i])
     .map(e => (e.followsLoan ? m.followerNew : lp.followerStops).replace('{name}', e.name).replace('{amount}', money(e.amount)));

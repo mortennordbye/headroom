@@ -187,7 +187,7 @@ export function SavingsCard({ readOnly, fixedTotal }: { readOnly: boolean; fixed
               <div className="mt-0.5 pl-5 text-[10px] leading-snug" style={{ color: 'var(--brass)' }}>
                 {isRestSavings(sv)
                   ? t.budgetPage.savingsTakesRest
-                  : t.budgetPage.savingsFollowsIncome.replace('{percent}', String(sv.percent))}
+                  : t.budgetPage.savingsFollowsIncome.replace('{percent}', fmtPct(sv.percent))}
               </div>
             )}
             {sv.paused && (

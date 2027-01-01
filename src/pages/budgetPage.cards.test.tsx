@@ -344,7 +344,7 @@ describe('the savings card', () => {
     expect(trip).toContain(clean(latest!.formatCurrencyShort(12_000)));
     expect(text(row(savings(), 'Gammel'))).toContain(t.budgetPage.savingAccountMissing);
     const share = text(row(savings(), 'Andel'));
-    expect(share).toContain(t.budgetPage.savingsFollowsIncome.replace('{percent}', '10'));
+    expect(share).toContain(t.budgetPage.savingsFollowsIncome.replace('{percent}', '10 %'));
     expect(share).toContain(t.expenseDestination.pausedLabel);
   });
 

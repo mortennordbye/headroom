@@ -319,7 +319,7 @@ export default function DebtSection({ debts: debtsProp, fixedExpenses: expensesP
                           <>
                             {debt.loanType === 'serial' && `${t.loanPage.loanTypeSerial} · `}
                             {rateStatus === 'interestFree'
-                              ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', debt.rate.toFixed(1))}`
+                              ? `${d.interestFreeTag.replace('{date}', debt.interestFreeUntil ?? '')} · ${d.rateAfterTag.replace('{rate}', fmtPct(debt.rate, 1))}`
                               : fmtPct(debt.rate, 1)} · {formatCurrency(payment)}/{t.common.moAbbr}
                             {' · '}
                             {a.feasible
