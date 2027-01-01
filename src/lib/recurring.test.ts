@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DailyTransaction, FixedExpense } from '../context/FinanceContext';
+import { budgetSuggestions } from './budgetSuggestions';
 import { detectRecurring } from './recurring';
 
 const tx = (over: Partial<DailyTransaction>): DailyTransaction => ({
@@ -96,6 +97,14 @@ describe('detectRecurring', () => {
     const txs = monthly('Google Cloud', 129, ['2026-05', '2026-06', '2026-07']);
     const expenses = [fe({ name: 'Cloud', match: 'GOOGLE*CLOUD' })];
     expect(detectRecurring(txs, expenses, '2026-07')).toEqual([]);
+  });
+
+  it('keeps a suggestion hidden that was dismissed under its old, unnormalized key', () => {
+    const txs = monthly('GOOGLE*CLOUD', 129, ['2026-05', '2026-06', '2026-07']);
+    const keys = (recurring: string[]) =>
+      budgetSuggestions(txs, [], '2026-07', { recurring, links: [] }).recurring.map((r) => r.key);
+    expect(keys([])).toEqual(['google cloud']);
+    expect(keys(['google*cloud'])).toEqual([]);
   });
 
   it('falls back to description when no merchant is set', () => {
