@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.77.2](https://github.com/mortennordbye/headroom/compare/v3.77.1...v3.77.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **recurring:** group rail-prefixed merchant spellings via shared match normalization ([#669](https://github.com/mortennordbye/headroom/issues/669)) ([3b288bc](https://github.com/mortennordbye/headroom/commit/3b288bcdd9c1d90a8fed78454dee5e0ecf06a8cd))
+
 ## [3.77.1](https://github.com/mortennordbye/headroom/compare/v3.77.0...v3.77.1) (2027-01-01)
 
 
