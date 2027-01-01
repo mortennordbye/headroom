@@ -77,6 +77,9 @@ const BudgetPage: React.FC = () => {
     derivedNetMonthlyFor, plannedDividends,
     taxCard,
     isMonthlyIncomeOverridden,
+    income: baseIncome,
+    setIncome,
+    markTouched,
     effectiveIncome,
     averageIncome,
     incomeReminderDismissedMonth,
@@ -190,6 +193,19 @@ const BudgetPage: React.FC = () => {
     },
   });
 
+  // The base income: what every month without a salary or its own income uses.
+  const editBaseIncome = () => openModal({
+    title: t.exampleNumbers.editEveryMonth,
+    fields: [{ key: 'income', label: t.exampleNumbers.incomeLabel, type: 'number', value: String(baseIncome) }],
+    onSave: (vals) => {
+      const n = parsePositiveNumber(vals.income, lang);
+      if (n === null) { setModal(prev => prev ? { ...prev, error: t.exampleNumbers.incomeInvalid } : null); return; }
+      setIncome(n);
+      markTouched('income');
+      closeModal();
+    },
+  });
+
   const removePayslipWithUndo = (key: string) => {
     const data = payslips[key];
     if (!data) return;
@@ -224,7 +240,8 @@ const BudgetPage: React.FC = () => {
   // No income of its own, but a stored payslip: the budget uses the payslip net.
   const incomeFromPayslip = !isMonthlyIncomeOverridden && payslipIncomes[monthKey] !== undefined;
   // No salary either: the month shows the example income.
-  const incomeIsExample = examples.baseIncome && !isMonthlyIncomeOverridden && !incomeFromPayslip;
+  const incomeIsExample = examples.monthIncome;
+  const incomeIsOwnBase = examples.ownBaseIncome && !isMonthlyIncomeOverridden && !incomeFromPayslip;
   const showIncomeReminder =
     isCurrentMonth && !isMonthlyIncomeOverridden && !incomeFromPayslip && incomeReminderDismissedMonth !== monthKey && !beforePayday;
 
@@ -290,7 +307,7 @@ const BudgetPage: React.FC = () => {
       {!isPast && <ExampleNumbersNotice />}
 
       {/* Reminder: set this month's income while it's still auto-calculated */}
-      {showIncomeReminder && !examples.any && (
+      {showIncomeReminder && !examples.any && !incomeIsOwnBase && (
         <div
           className="flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] border text-[13px]"
           style={{ background: 'var(--accent-bg)', borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)', color: 'var(--accent)' }}
@@ -334,8 +351,18 @@ const BudgetPage: React.FC = () => {
           sublabel={(
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span style={{ color: isMonthlyIncomeOverridden || incomeIsExample ? 'var(--warning)' : 'var(--positive)' }}>
-                {isMonthlyIncomeOverridden ? t.salary.incomeOverride : incomeFromPayslip ? t.salary.incomeFromPayslip : incomeIsExample ? t.exampleNumbers.incomeTag : t.salary.incomeAuto}
+                {isMonthlyIncomeOverridden ? t.salary.incomeOverride : incomeFromPayslip ? t.salary.incomeFromPayslip : incomeIsExample ? t.exampleNumbers.incomeTag : incomeIsOwnBase ? t.exampleNumbers.ownIncomeTag : t.salary.incomeAuto}
               </span>
+              {incomeIsOwnBase && !isPast && (
+                <button
+                  type="button"
+                  onClick={editBaseIncome}
+                  className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded transition-colors"
+                  style={{ color: 'var(--accent)', background: 'var(--accent-bg)' }}
+                >
+                  {t.exampleNumbers.editEveryMonth}
+                </button>
+              )}
               {isMonthlyIncomeOverridden && (
                 <>
                   <span style={{ color: 'var(--text-3)' }}>·</span>

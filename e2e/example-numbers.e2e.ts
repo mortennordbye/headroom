@@ -40,12 +40,20 @@ test('the examples are named on both pages, and the form replaces them', async (
   // A bad amount is refused and nothing is saved.
   await dialog.getByLabel('Beløp per måned — Huslån').fill('abc');
   await dialog.getByRole('button', { name: 'Lagre' }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('Huslån må være et positivt tall');
+  await expect(dialog.getByRole('alert')).toHaveText('Skriv beløpet for Huslån som et tall over 0.');
+  await expect(dialog.getByLabel('Beløp per måned — Huslån')).toBeFocused();
 
   await dialog.getByLabel('Utbetalt per måned').fill('40 000');
   await dialog.getByLabel('Beløp per måned — Huslån').fill('9 500,50');
-  await dialog.getByLabel('Navn på utgift').first().fill('Husleie');
+  await dialog.getByLabel('Navn på utgift — Huslån').fill('Husleie');
   await dialog.getByRole('button', { name: 'Slett — Trening' }).click();
+  await expect(dialog.getByRole('button', { name: 'Slett — Mobil' })).toBeFocused();
+  // Editing digits in a grouped amount works, and it is grouped again after.
+  const food = dialog.getByLabel('Beløp per måned — Mat');
+  await food.focus();
+  await expect(food).toHaveValue('5000');
+  await food.blur();
+  await expect(food).toHaveValue(/^5\s000$/);
   await dialog.getByRole('button', { name: 'Lagre' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(notice(page)).toHaveCount(0);
@@ -61,6 +69,41 @@ test('the examples are named on both pages, and the form replaces them', async (
   await expect(page.getByText('Husleie', { exact: true }).first()).toBeVisible();
   await expect(notice(page)).toHaveCount(0);
   await expect(page.getByText('Eksempel', { exact: true })).toHaveCount(0);
+
+  // The income is the user's, not worked out from a salary, and can be corrected.
+  await expect(page.getByText('din inntekt', { exact: true })).toBeVisible();
+  await expect(page.getByText('auto fra lønn', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/auto-beregnet/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Endre for alle måneder' }).click();
+  await page.getByRole('dialog').getByLabel('Utbetalt per måned').fill('41000');
+  await page.getByRole('dialog').getByRole('button', { name: 'Lagre', exact: true }).click();
+  await expect.poll(async () => (await getBlob(request)).blob.income).toBe(41000);
+});
+
+test('Save keeps what another client changed while the form was open', async ({ page, request }) => {
+  await putBlob(request, newUser());
+  await page.goto('/budget');
+  await page.getByRole('button', { name: 'Bruk mine tall' }).click();
+  const { blob } = await getBlob(request);
+  await putBlob(request, { ...blob, fixedExpenses: EXAMPLES.map(e => (e.id === '7' ? { ...e, amount: 6200 } : e)) });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('[data-tour="fixed-expenses"]')).toContainText(/6\s200,00/);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Beløp per måned — Huslån').fill('9000');
+  await dialog.getByRole('button', { name: 'Lagre' }).click();
+  await expect.poll(async () => ((await getBlob(request)).blob.fixedExpenses as typeof EXAMPLES).filter(e => ['1', '7'].includes(e.id)).map(e => e.amount)).toEqual([9000, 6200]);
+});
+
+test('a later month that still uses the example income says so', async ({ page, request }) => {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  await putBlob(request, { ...newUser(), fixedExpenses: [], monthlyIncomes: { [month]: 42000 } });
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText(/· eksempeltall$/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Neste måned' }).first().click();
+  await expect(page.getByText(/· eksempeltall$/)).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
 });
 
 test('Cancel keeps the examples, and "Fjern alle" removes them only at save', async ({ page, request }) => {

@@ -1170,6 +1170,11 @@ export const translations = {
       incomeLabel: 'Utbetalt per måned',
       removeAll: 'Fjern alle',
       incomeTag: 'eksempel',
+      ownIncomeTag: 'din inntekt',
+      editEveryMonth: 'Endre for alle måneder',
+      incomeInvalid: 'Skriv inntekten som et tall, for eksempel 42 000.',
+      nameMissing: 'Skriv et navn på utgiften, eller fjern den.',
+      amountInvalid: 'Skriv beløpet for {name} som et tall over 0.',
       figureTag: 'eksempeltall',
     },
     expenseDialog: {
@@ -5267,6 +5272,11 @@ export const translations = {
       incomeLabel: 'Take-home pay per month',
       removeAll: 'Remove all',
       incomeTag: 'example',
+      ownIncomeTag: 'your income',
+      editEveryMonth: 'Change for every month',
+      incomeInvalid: 'Enter the income as a number, for example 42,000.',
+      nameMissing: 'Enter a name for the expense, or remove it.',
+      amountInvalid: 'Enter the amount for {name} as a number above 0.',
       figureTag: 'example numbers',
     },
     expenseDialog: {

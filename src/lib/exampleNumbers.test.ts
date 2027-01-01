@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import type { SalaryEntry } from '../context/FinanceContext';
 import { DEFAULT_FIXED_EXPENSES } from './appDefaults';
 import { expenseAmountPath, isExampleExpense, isExampleIncome } from './exampleNumbers';
 import { groupByExpenseType } from './fixedExpenseTotals';
@@ -18,18 +17,22 @@ describe('isExampleExpense', () => {
   it('is false once the user confirmed it, also with the example amount', () => {
     expect(isExampleExpense(loan, { [expenseAmountPath(loan.id)]: '2027-01' })).toBe(false);
   });
+  it('is false for a starter expense the user has set up', () => {
+    for (const setUp of [
+      { category: 'housing' as const }, { match: 'bank' }, { destinationKind: 'mortgage' as const }, { lastPostedMonth: '2026-12' }, { type: 'variable' as const },
+    ]) expect(isExampleExpense({ ...loan, ...setUp }, {})).toBe(false);
+  });
   it('is false for an expense the user added with the same name and amount', () => {
     expect(isExampleExpense({ ...loan, id: 'own' }, {})).toBe(false);
   });
 });
 
 describe('isExampleIncome', () => {
-  it('is true only for the untouched example with no salary', () => {
-    expect(isExampleIncome(EXAMPLE_INCOME, [], {})).toBe(true);
-    expect(isExampleIncome(EXAMPLE_INCOME, [{} as SalaryEntry], {})).toBe(false);
-    expect(isExampleIncome(EXAMPLE_INCOME, [], { income: '2027-01' })).toBe(false);
-    expect(isExampleIncome(40_000, [], {})).toBe(false);
-    expect(isExampleIncome(0, [], {})).toBe(false);
+  it('is true only for the untouched example', () => {
+    expect(isExampleIncome(EXAMPLE_INCOME, {})).toBe(true);
+    expect(isExampleIncome(EXAMPLE_INCOME, { income: '2027-01' })).toBe(false);
+    expect(isExampleIncome(40_000, {})).toBe(false);
+    expect(isExampleIncome(0, {})).toBe(false);
   });
 });
 

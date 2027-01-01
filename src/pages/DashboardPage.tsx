@@ -561,7 +561,7 @@ const DashboardPage: React.FC = () => {
           <div data-selectable className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[40px]" style={{ color: left.over ? 'var(--negative)' : 'var(--text-1)' }}>
             {left.value}
           </div>
-          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}{examples.any && ` · ${t.exampleNumbers.figureTag}`}</div>
+          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}{examples.inFigures && ` · ${t.exampleNumbers.figureTag}`}</div>
           {spendingDelta !== null && left.kind !== 'plan' && (
             <div className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
               {fmtSignedPct(spendingDelta)} {t.vsLastMonth}

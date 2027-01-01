@@ -7,7 +7,7 @@ import { ExampleNumbersDialog } from './ExampleNumbersDialog';
 /** Says which figures are still the examples a new user starts with, and opens the form that replaces them. */
 export function ExampleNumbersNotice() {
   const { t } = useFinance();
-  const { income, expenses, any } = useExampleNumbers();
+  const { incomeInMessage: income, expenses, any } = useExampleNumbers();
   const [open, setOpen] = useState(false);
   if (!any) return null;
 
