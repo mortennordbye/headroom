@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.74.0](https://github.com/mortennordbye/headroom/compare/v3.73.0...v3.74.0) (2027-01-01)
+
+
+### Features
+
+* clearer figures, shorter paths and one format on every page ([#733](https://github.com/mortennordbye/headroom/issues/733)) ([bf497de](https://github.com/mortennordbye/headroom/commit/bf497de0c44577ceab9ed5971447d94181f43c33))
+
 ## [3.73.0](https://github.com/mortennordbye/headroom/compare/v3.72.1...v3.73.0) (2026-12-31)
 
 
