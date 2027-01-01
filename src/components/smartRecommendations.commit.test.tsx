@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { translations } from '../i18n/translations';
+import { calcRecommendations } from '../lib/calculations';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,7 +24,7 @@ const ctx = {
   planPaydown: 0,
   suggestedInvestment: 6_000,
   conservativeMode: false,
-  conservativeReason: null,
+  conservativeReason: null as null | 'shortfall' | 'volatility',
   currentMonth: new Date(),
   conservativeNudgeDismissedMonth: null,
   dismissConservativeNudge: vi.fn(),
@@ -59,6 +60,7 @@ beforeEach(() => {
   ctx.lang = 'nb';
   ctx.recommendedSpending = 24_000.4;
   ctx.savingsTargetPercent = 20;
+  Object.assign(ctx, { conservativeMode: false, conservativeReason: null, recommendedInvestment: 6_000, suggestedInvestment: 6_000 });
   ctx.setSavingsTargetPercent.mockReset();
   ctx.setSavingsMonthOverride.mockReset();
   host = document.createElement('div');
@@ -137,5 +139,22 @@ describe('SmartRecommendations: edits save only a change', () => {
     type('2,5');
     blur();
     expect(ctx.setSavingsTargetPercent).toHaveBeenCalledWith(2.5);
+  });
+});
+
+describe('SmartRecommendations: the advice to save at least 30 %', () => {
+  const plan = (target: number, transfers = 0) => {
+    const r = calcRecommendations(50_000, 60_000, 20_000 + transfers, 0, target, transfers);
+    Object.assign(ctx, r, { savingsTargetPercent: target });
+    act(() => root.render(<SmartRecommendations />));
+    return host.textContent;
+  };
+  it('shows in a month below average when the plan saves less', () => {
+    expect(plan(20)).toContain(t.conservativeWarning);
+  });
+  it('does not show when the target or the transfers already reach it', () => {
+    expect(plan(65)).not.toContain(t.conservativeWarning);
+    expect(plan(30)).not.toContain(t.conservativeWarning);
+    expect(plan(20, 12_000)).not.toContain(t.conservativeWarning);
   });
 });
