@@ -10,6 +10,7 @@
 
 const SETTLE_TIMEOUT_MS = 10_000;
 const SETTLE_JS = "typeof window.headroomSettleSaves === 'function' ? window.headroomSettleSaves().then(() => true) : true";
+const ASK_JS = "!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))";
 
 /** Let the page save what is pending; resolves after it did, failed, or the timeout. */
 function settlePage(webContents, timeoutMs = SETTLE_TIMEOUT_MS) {
@@ -19,6 +20,20 @@ function settlePage(webContents, timeoutMs = SETTLE_TIMEOUT_MS) {
     .then(() => webContents.executeJavaScript(SETTLE_JS, true))
     .catch(() => null);
   return Promise.race([settle, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Whether the page would ask to stay if it closed now: its newest edit is not
+ * saved. Runs the page's own beforeunload check without closing anything. A page
+ * that does not answer counts as unsaved.
+ */
+function pageWouldAskToStay(webContents, timeoutMs = SETTLE_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(true), timeoutMs); });
+  const ask = Promise.resolve()
+    .then(() => webContents.executeJavaScript(ASK_JS, true))
+    .catch(() => true);
+  return Promise.race([ask, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -56,4 +71,4 @@ function createCloseGuard({ settle, closeWindow, quitApp }) {
   };
 }
 
-module.exports = { SETTLE_TIMEOUT_MS, settlePage, createCloseGuard };
+module.exports = { SETTLE_TIMEOUT_MS, settlePage, pageWouldAskToStay, createCloseGuard };
