@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { allocationSyncPlan, buildActivation, committedByDestination, sizeAllocation, type AllocationSizing } from './allocationSync';
+import { allocationSyncPlan, buildActivation, committedByDestination, creatableRows, sizeAllocation, type AllocationSizing } from './allocationSync';
 import {
   destinationKey, isCreatableRow, planPaydownTotal, type AllocationPlan, type AllocationRow, type SavingsAllocation,
 } from './savingsAllocation';
@@ -455,5 +455,32 @@ describe('committedByDestination: the loan\'s own instalment', () => {
     expect(committedByDestination([], [instalment], 'homeowner', { allocations: [] }).has('mortgage')).toBe(false);
     // Without the allocations it can't tell, and counts it as before.
     expect(committedByDestination([], [instalment], 'homeowner').get('mortgage')).toBe(18000);
+  });
+});
+
+describe('creatableRows: a row whose own saving is paused', () => {
+  const r = row({ id: 'a', amount: 1_000, destinationKind: 'portfolio' });
+  const offered = (savings: Saving[], rows = [r]) =>
+    creatableRows(sz(rows, 0).plan, ['acc'], [], committedByDestination(savings, [], 'homeowner'), savings).map(x => x.id);
+  const own = saving({ id: 's', amount: 1_000, destinationKind: 'portfolio', allocationId: 'a' });
+
+  it('is not offered while it is paused, nor once it is resumed, but is after it is deleted', () => {
+    expect(offered([{ ...own, paused: true }])).toEqual([]);
+    expect(offered([own])).toEqual([]);
+    expect(offered([])).toEqual(['a']);
+  });
+
+  it('is offered when the row now points at another target', () => {
+    const moved = row({ id: 'a', amount: 1_000, destinationKind: 'savingsAccount', savingsAccountId: 'acc' });
+    expect(offered([{ ...own, paused: true }], [moved])).toEqual(['a']);
+  });
+
+  it('is offered beside a paused saving set up by hand, or one another row made, to the same target', () => {
+    expect(offered([{ ...own, paused: true, allocationId: undefined }])).toEqual(['a']);
+    expect(offered([{ ...own, paused: true, allocationId: 'b' }])).toEqual(['a']);
+  });
+
+  it('leaves the paused money uncommitted', () => {
+    expect(committedByDestination([{ ...own, paused: true }], [], 'homeowner').size).toBe(0);
   });
 });

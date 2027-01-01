@@ -94,7 +94,7 @@ export const monthlyWorkArea: Area = {
         action({
           name: 'create_plan_transfers',
           line: 'the savings plan\'s «Aktiver fordelingen»: each plan row (savingsAllocations) that nothing moves to yet becomes a live transfer; a savings target a savings transfer, the mortgage or a debt a fixed expense that pays it down. '
-            + 'The first move is next month. Refused when the plan is over-allocated or every row has a transfer. Returns the created transfers.',
+            + 'The first move is next month. Refused when the plan is over-allocated or every row has a transfer (a paused one counts). Returns the created transfers.',
           shape: {},
           call: () => runReport((blob) => {
             const { changes, created } = createPlanTransfers(blob, planMonth(blob));
