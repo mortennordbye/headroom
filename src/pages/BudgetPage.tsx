@@ -42,6 +42,7 @@ import CategoryTrendChart from '../components/charts/CategoryTrendChart';
 import { CategoryBudgets } from '../components/CategoryBudgets';
 import { MonthlyAccountSpend } from '../components/MonthlyAccountSpend';
 import { UndoToast } from '../components/ui/UndoToast';
+import { LeftToSpendFigures } from '../components/LeftToSpendFigures';
 import { StatCard } from '../components/ui/StatCard';
 import { Card } from '../components/ui/Card';
 import { SectionLabel } from '../components/ui/SectionLabel';
@@ -341,7 +342,9 @@ const BudgetPage: React.FC = () => {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="col-span-2 grid">
-          <StatCard title={left.label} value={left.value} sublabel={<span className="text-[13px]" style={{ color: 'var(--text-2)' }}>{left.sub}</span>} negative={left.over} accent />
+          <StatCard title={left.label} value={left.value} sublabel={<span className="text-[13px]" style={{ color: 'var(--text-2)' }}>{left.sub}</span>} negative={left.over} accent>
+            {left.figures && <LeftToSpendFigures left={left} figures={left.figures} valueClassName="text-[20px] sm:text-[24px] md:text-[28px] font-mono font-medium" />}
+          </StatCard>
         </div>
         <StatCard
           dataTour="income"
@@ -382,7 +385,8 @@ const BudgetPage: React.FC = () => {
               )}
               {outlayCut > 0 && (
                 <>
-                  <span style={{ color: 'var(--text-3)' }}>·</span>
+                  {/* After an override comes its button, which needs no dot. */}
+                  {!isMonthlyIncomeOverridden && <span style={{ color: 'var(--text-3)' }}>·</span>}
                   <span style={{ color: 'var(--text-3)' }}>
                     {t.budgetPage.outlayIncomeCut.replace('{amount}', formatCurrency(outlayCut))}
                   </span>

@@ -4,6 +4,8 @@ import { FitText } from './FitText';
 interface StatCardProps {
   title: string;
   value: string;
+  /** Shown in place of the value and the sublabel, when one figure is not enough. */
+  children?: React.ReactNode;
   sublabel?: React.ReactNode;
   accent?: boolean;
   /** The value is below zero: shown in the negative colour. */
@@ -20,7 +22,7 @@ interface StatCardProps {
  * A labelled stat tile (title + big value + optional sublabel/edit). Named
  * StatCard so it doesn't shadow the layout `ui/Card` primitive.
  */
-export function StatCard({ title, value, sublabel, accent, negative, editable, onEdit, editLabel, dataTour }: StatCardProps) {
+export function StatCard({ title, value, children, sublabel, accent, negative, editable, onEdit, editLabel, dataTour }: StatCardProps) {
   // The highlighted stat is set apart by a brass hairline only — no glow, no gradient.
   const accentStyle: React.CSSProperties = accent
     ? { background: 'var(--bg-3)', borderColor: 'var(--brass-dim)' }
@@ -38,7 +40,7 @@ export function StatCard({ title, value, sublabel, accent, negative, editable, o
       >
         {title}
       </span>
-      <div className="flex items-baseline gap-2">
+      {children ?? <><div className="flex items-baseline gap-2">
         <FitText
           className="flex-1 text-[20px] sm:text-[24px] md:text-[28px] font-mono font-medium tracking-[-0.02em] leading-none tabular-nums"
           style={{ color: negative ? 'var(--negative)' : 'var(--text-1)' }}
@@ -62,7 +64,7 @@ export function StatCard({ title, value, sublabel, accent, negative, editable, o
         <div className="text-[11px]" style={{ color: 'var(--text-3)' }}>
           {sublabel}
         </div>
-      )}
+      )}</>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { format, parse, format as fmtDate, subMonths } from 'date-fns';
 import { usePct } from '../hooks/usePct';
 import { useFinance, DEFAULT_GROWTH_RATES, DEFAULT_TAX_RATES, type DailyTransaction } from '../context/FinanceContext';
+import { LeftToSpendFigures } from '../components/LeftToSpendFigures';
 import EditTransactionModal from '../components/EditTransactionModal';
 import { SpouseAssumedNote } from '../components/SpouseAssumedNote';
 import { Card } from '../components/ui/Card';
@@ -131,6 +132,8 @@ const DashboardPage: React.FC = () => {
   const { fmtPct, fmtSignedPct } = usePct();
   const fmtRatio = (v: number) => v.toLocaleString(intlLocale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+  const exampleTag = examples.inFigures ? ` · ${t.exampleNumbers.figureTag}` : undefined;
+
   // ─── Derived numbers ───
   // Budget Health composition: each legend item pairs a kr value with its share
   // of the SAME denominator (this month's income), unclamped — an overspent
@@ -141,10 +144,11 @@ const DashboardPage: React.FC = () => {
   // in made this page report 45 685 kr of fixed costs where the Budget page said
   // 31 741 under the very same label. It is the whole planned saving, also the
   // part no transfer is set up for yet, so what remains is `left.left`, the one
-  // "left to spend" figure. The four segments sum to income, except when the
-  // fixed costs and saving are more than the income: the plan is then 0, a line
-  // gives the reason, and the bar shows the parts next to each other. The plan's
-  // own loan paydowns are saving too (see planPaydownTotal). The spend leaves out
+  // "left to spend" figure. The four segments sum to income. When the
+  // fixed costs and saving are more than the income, what remains is below zero
+  // (0 in a month with no purchase to count from), a line gives the reason, and
+  // the bar shows the parts next to each other. The plan's own loan paydowns are
+  // saving too (see planPaydownTotal). The spend leaves out
   // what a fixed expense already covers (its envelope).
   const budgetFixed = Math.max(0, totalFixedExpenses - savingsContributions - planPaydown);
   const budgetSaving = plannedMonthlySaving + planPaydown;
@@ -558,10 +562,14 @@ const DashboardPage: React.FC = () => {
         {/* ─── Can Spend with burn-rate chart ─── */}
         <Card padding="md" className="md:col-span-12 lg:col-span-5 flex flex-col" glow="accent">
           <SectionLabel as="h2" icon={<Wallet />}>{left.label}</SectionLabel>
+          {left.figures ? (
+            <div className="mt-3"><LeftToSpendFigures left={left} figures={left.figures} valueClassName="text-[28px] xl:text-[40px] font-semibold" tag={exampleTag} /></div>
+          ) : <>
           <div data-selectable className="font-semibold tracking-[-0.02em] leading-none mt-3 text-[40px]" style={{ color: left.over ? 'var(--negative)' : 'var(--text-1)' }}>
             {left.value}
           </div>
-          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}{examples.inFigures && ` · ${t.exampleNumbers.figureTag}`}</div>
+          <div className="text-[14px] mt-2.5" style={{ color: 'var(--text-2)' }}>{left.sub}{exampleTag}</div>
+          </>}
           {spendingDelta !== null && left.kind !== 'plan' && (
             <div className="text-[12px] mt-1" style={{ color: 'var(--text-3)' }}>
               {fmtSignedPct(spendingDelta)} {t.vsLastMonth}

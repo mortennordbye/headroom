@@ -52,14 +52,18 @@ async function show(change: (blob: ExportPayload) => void = () => {}, { month = 
   const mcp = budgetMonth(blob, month, NOW, day).canSpend;
   expect({ plan: left!.plan, spent: left!.spent, left: left!.left, daysLeft: left!.daysLeft, perDay: left!.perDay })
     .toEqual({ plan: mcp.canSpend, spent: mcp.spentSoFar, left: mcp.leftToSpend, daysLeft: mcp.daysLeft, perDay: mcp.perDayLeft });
-  return { ...left!, sub: left!.sub.replace(/[\u00a0\u202f]/g, ' '), mcp };
+  const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
+  const f = left!.figures;
+  const card = f && { ...f, value: plain(f.value), note: f.note && plain(f.note) };
+  return { ...left!, sub: plain(left!.sub), card, mcp };
 }
 
 describe('useLeftToSpend', () => {
   it('in the month in progress: the plan less the spend outside the envelopes, per day left', async () => {
     const r = await show();
     expect(r).toMatchObject({ label: t.leftToSpend.title, spent: 2000, daysLeft: 20, over: false });
-    expect(r.sub).toMatch(/^av .+ kr · .+ kr per dag i 20 dager$/);
+    expect(r.sub).toMatch(/^Brukt 2 000 kr · .+ kr per dag i 20 dager$/);
+    expect(r.card).toMatchObject({ leftLabel: t.leftToSpend.leftNow, leftPct: (r.left / r.plan) * 100, note: null });
   });
 
   it('counts every day on the first, and says so on the last', async () => {
@@ -73,26 +77,27 @@ describe('useLeftToSpend', () => {
   it('is negative when overspent, with no amount per day', async () => {
     const r = await show(b => { b.dailyTransactions.push(buy('tv', '2026-06-09', 100_000)); });
     expect(r).toMatchObject({ label: t.leftToSpend.title, over: true, perDay: 0 });
-    expect(r.sub).toMatch(/^Du har brukt mer enn planen på /);
+    expect(r.sub).toBe('Brukt 102 000 kr');
   });
 
   it('a past month shows what was left, or the plan when no purchase was recorded', async () => {
     const past = await show(undefined, { month: '2026-05' });
     expect(past).toMatchObject({ label: t.leftToSpend.titlePast, perDay: null });
-    expect(past.sub).toMatch(/^av [\d ]+ kr$/);
+    expect(past.sub).toMatch(/^Brukt [\d ]+ kr$/);
+    expect(past.card).toMatchObject({ leftLabel: t.leftToSpend.titlePast });
     act(() => root.unmount());
     const empty = await show(b => { b.dailyTransactions.push(buy('pay', '2026-04-15', 40_000, { kind: 'income', category: 'income' })); }, { month: '2026-04' });
-    expect(empty).toMatchObject({ label: t.leftToSpend.titlePlanPast, sub: t.leftToSpend.notRecorded });
+    expect(empty).toMatchObject({ label: t.leftToSpend.titlePlanPast, sub: t.leftToSpend.notRecorded, card: null });
   });
 
   it('a future month shows the plan, or what is left of it after a purchase dated ahead', async () => {
     const next = await show(undefined, { month: '2026-07' });
-    expect(next).toMatchObject({ label: t.canSpend, spent: 0, daysLeft: 31 });
+    expect(next).toMatchObject({ label: t.canSpend, spent: 0, daysLeft: 31, card: null });
     expect(next.sub).toMatch(/^[\d ]+ kr per dag i snitt$/);
     act(() => root.unmount());
     const ahead = await show(b => { b.dailyTransactions.push(buy('trip', '2026-07-20', 900)); }, { month: '2026-07' });
     expect(ahead).toMatchObject({ label: t.leftToSpend.title, spent: 900 });
-    expect(ahead.sub).toMatch(/^av [\d ]+ kr · [\d ]+ kr per dag i snitt$/);
+    expect(ahead.sub).toMatch(/^Brukt 900 kr · [\d ]+ kr per dag i snitt$/);
   });
 
   it('without any purchase it shows the plan over the whole month', async () => {
@@ -103,8 +108,8 @@ describe('useLeftToSpend', () => {
 
   it('without income there is no plan, and the text gives the fixed costs and saving as the reason', async () => {
     const r = await show(b => { b.monthlyIncomes = { ...b.monthlyIncomes, [NOW]: 0 }; });
-    expect(r).toMatchObject({ plan: 0, left: -2000, over: true, perDay: 0 });
-    expect(r.sub).toMatch(/^Faste utgifter og sparing er [\d ]+ kr mer enn inntekten$/);
+    expect(r).toMatchObject({ plan: 0, start: -r.shortfall, left: -r.shortfall - 2000, over: true, perDay: 0 });
+    expect(r.card!.note).toMatch(/^Startet i minus: faste utgifter og sparing er [\d ]+ kr mer enn inntekten$/);
   });
 
   it('takes the whole planned saving off, also the part no transfer is set up for', async () => {
@@ -141,7 +146,10 @@ describe('useLeftToSpend', () => {
       b.savingsAllocations = [];
       b.dailyTransactions = spent ? [buy('t', '2026-06-05', spent)] : [];
     });
-    expect(r).toMatchObject({ plan: 0, left: 0 - spent, over: spent > 0, shortfall: 17_300, sub: 'Faste utgifter og sparing er 17 300 kr mer enn inntekten' });
+    expect(r).toMatchObject({ plan: 0, left: spent ? -17_300 - spent : 0, over: spent > 0, shortfall: 17_300 });
+    const why = 'aste utgifter og sparing er 17 300 kr mer enn inntekten';
+    if (spent) expect(r.card).toMatchObject({ value: expect.stringMatching(/^.17 300 kr$/), leftPct: null, note: `Startet i minus: f${why}` });
+    else expect(r).toMatchObject({ card: null, sub: `F${why}` });
   });
 
   it('does not count days for own transfers, outlays for the employer or an old purchase', async () => {
