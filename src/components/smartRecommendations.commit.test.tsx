@@ -156,5 +156,7 @@ describe('SmartRecommendations: the advice to save at least 30 %', () => {
     expect(plan(65)).not.toContain(t.conservativeWarning);
     expect(plan(30)).not.toContain(t.conservativeWarning);
     expect(plan(20, 12_000)).not.toContain(t.conservativeWarning);
+    // Transfers rounded to whole kroner, 1 kr under 30 %.
+    expect(plan(20, 8_999)).not.toContain(t.conservativeWarning);
   });
 });

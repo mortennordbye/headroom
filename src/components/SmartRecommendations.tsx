@@ -238,7 +238,8 @@ export default function SmartRecommendations() {
 
   // The advice to save at least 30 % is only for a plan that saves less: a higher
   // target, or transfers that already reach it, make the two figures equal.
-  const savingBelowFloor = conservativeMode && suggestedInvestment > recommendedInvestment;
+  // Each transfer is rounded to whole kroner, so a few kroner is not a shortfall.
+  const savingBelowFloor = conservativeMode && suggestedInvestment - recommendedInvestment > 5;
 
   return (
     <Card data-tour="budget-plan" padding="none" className="p-5 md:p-7">
