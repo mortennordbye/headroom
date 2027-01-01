@@ -20,7 +20,7 @@ import { parseLocaleNumber } from '../../lib/validators';
 /** Completes the move planned in "Kjøpe & selge": asks for what the page does
  *  not know, shows every change, and writes it only when the user confirms. */
 export default function CompleteMoveCard({ onDone }: { onDone?: () => void }) {
-  const { t, lang, residences, assets, homeowner, transition, loan, balanceSnapshots, profile, region, completeMove, formatCurrency } = useFinance();
+  const { t, lang, residences, assets, homeowner, transition, loan, balanceSnapshots, profile, region, completeMove, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();
@@ -162,7 +162,7 @@ const soldText = (r: Residence, m: MoveText, fmtDate: (key?: string | null) => s
 
 /** Every change the plan makes, before and after. */
 function MoveChanges({ plan: p }: { plan: MovePlan }) {
-  const { t, assets, homeowner, transition, loan, netWorth, fixedExpenses, debts, housingMode, formatCurrency } = useFinance();
+  const { t, assets, homeowner, transition, loan, netWorth, fixedExpenses, debts, housingMode, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const m = lp.move;
   const fmtDate = useDateFormatter();

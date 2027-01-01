@@ -28,7 +28,7 @@ import { intlLocale } from '../i18n/locale';
 
 const EmployerCostPage: React.FC = () => {
   const {
-    t, lang, region, formatCurrency,
+    t, lang, region, formatCurrencyShort: formatCurrency, formatCurrency: formatExact,
     salaries, jobs, pension,
     employerCostConfig, updateEmployerCostConfig,
     billingConfig, updateBillingConfig,
@@ -190,7 +190,7 @@ const EmployerCostPage: React.FC = () => {
             )}
 
             {solveFor === 'rate' ? (
-              <SolvedField label={ec.billedHourly} value={`${formatCurrency(rate)}/${t.common.hourUnit}`} badge={ec.calculated} />
+              <SolvedField label={ec.billedHourly} value={`${formatExact(rate)}/${t.common.hourUnit}`} badge={ec.calculated} />
             ) : (
               <div>
                 <div className="flex items-baseline justify-between mb-2">
@@ -227,12 +227,12 @@ const EmployerCostPage: React.FC = () => {
             <StatBlock
               label={ec.employerProfit}
               value={formatCurrency(result.employerProfit)}
-              sub={`${formatCurrency(result.profitPerHour)} ${ec.perHour}`}
+              sub={`${formatExact(result.profitPerHour)} ${ec.perHour}`}
               color={result.employerProfit < 0 ? 'var(--negative)' : 'var(--warning)'}
             />
-            <StatBlock label={ec.dailyRate} value={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`} />
+            <StatBlock label={ec.dailyRate} value={`${formatExact(dailyRate)}/${t.employerCostPage.dayAbbr}`} />
             <StatBlock label={ec.billableHours} value={`${Math.round(hours).toLocaleString(intlLocale(lang))} t`} />
-            <StatBlock label={ec.breakEven} value={`${formatCurrency(billing.breakEvenHourly)}/${t.common.hourUnit}`} />
+            <StatBlock label={ec.breakEven} value={`${formatExact(billing.breakEvenHourly)}/${t.common.hourUnit}`} />
             <StatBlock label={ec.markupOnCost} value={fmtSignedPct(markupPct, 0)} />
           </div>
 
@@ -307,8 +307,8 @@ const EmployerCostPage: React.FC = () => {
         />
         <SummaryTile
           label={ec.billedHourly}
-          value={`${formatCurrency(rate)}/${t.common.hourUnit}`}
-          sub={`${formatCurrency(dailyRate)}/${t.employerCostPage.dayAbbr}`}
+          value={`${formatExact(rate)}/${t.common.hourUnit}`}
+          sub={`${formatExact(dailyRate)}/${t.employerCostPage.dayAbbr}`}
           color="var(--positive)"
         />
       </div>}

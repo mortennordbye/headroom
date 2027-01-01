@@ -1583,7 +1583,7 @@ const SalaryPage: React.FC = () => {
               <YAxis yAxisId="right" orientation="right" tickFormatter={formatAxisInt} {...AXIS_PROPS_Y} width={56} />
               <Tooltip
                 cursor={{ fill: CHART.surface2 }}
-                content={<ChartTooltip valueFormatter={(v, e) => e?.dataKey === 'hoursPerWeek' ? `${v.toFixed(1)} ${t.common.hoursPerWeekUnit}` : formatCurrency(v)} />}
+                content={<ChartTooltip valueFormatter={(v, e) => e?.dataKey === 'hoursPerWeek' ? `${v.toFixed(1)} ${t.common.hoursPerWeekUnit}` : formatExact(v)} />}
               />
               <Bar isAnimationActive={!reduced} yAxisId="left" dataKey="hoursPerWeek" name={t.salaryPage.hoursPerWk} fill="url(#hoursGradient)" radius={[6, 6, 0, 0]}>
                 <LabelList dataKey="hoursPerWeek" position="top" formatter={(v) => `${Number(v ?? 0).toFixed(0)}t`} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--warning)' }} />
@@ -1799,7 +1799,7 @@ const RealHourlyChart: React.FC<RealHourlyChartProps> = ({ series, formatCurrenc
               width={44}
             />
             <Tooltip
-              content={<ChartTooltip />}
+              content={<ChartTooltip valueFormatter={(v) => formatCurrency(v)} />}
               cursor={{ stroke: 'var(--text-3)', strokeWidth: 1, strokeDasharray: '3 3' }}
             />
             <ReferenceLine y={first.real} stroke="var(--text-3)" strokeDasharray="2 4" label={{ value: 'baseline', position: 'insideTopLeft', fill: 'var(--text-3)', fontSize: 10 }} />

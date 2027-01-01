@@ -42,7 +42,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 
 const SecondHomePanel: React.FC = () => {
   const {
-    t, formatCurrency,
+    t, formatCurrencyShort: formatCurrency,
     secondHomeScenarios, addSecondHomeScenario, updateSecondHomeScenario, removeSecondHomeScenario,
     boligAssumptions: ba, updateBoligAssumptions,
     grossAnnualIncome, totalDebt, debts, assets, spouseWealth, region, pension, fullYearMortgageInterest,

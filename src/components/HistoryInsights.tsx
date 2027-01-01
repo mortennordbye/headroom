@@ -13,7 +13,7 @@ import { currentMonthKey } from '../lib/date';
  * history to state it honestly; the whole row hides when nothing qualifies.
  */
 export default function HistoryInsights() {
-  const { t, formatCurrency, formatCurrencyShort, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth } = useFinance();
+  const { t, formatCurrencyShort, balanceSnapshots, netWorthHistory, historyStores, historyGaps, netWorth } = useFinance();
   const { fmtSignedPct } = usePct();
   const c = t.charts;
 
@@ -43,7 +43,7 @@ export default function HistoryInsights() {
     chips.push({
       icon: Landmark,
       label: ahead ? c.insightDebtAhead : c.insightDebtBehind,
-      value: formatCurrency(Math.abs(insights.debtAheadBy)),
+      value: formatCurrencyShort(Math.abs(insights.debtAheadBy)),
       color: ahead ? 'var(--positive)' : 'var(--negative)',
     });
   }

@@ -27,7 +27,7 @@ interface Props {
  * the dwelling type, a rough kommune-average ballpark labelled as such.
  */
 export function PropertyValueEstimate({ residence, currentValue, onOpenMarket }: Props) {
-  const { t, formatCurrency, kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris, demoMode } = useFinance();
+  const { t, formatCurrencyShort: formatCurrency, kvmpris, kvmprisStale, loadKvmpris, refreshKvmpris, demoMode } = useFinance();
   const { fmtSignedPct } = usePct();
   const lp = t.loanPage;
 

@@ -486,7 +486,7 @@ function ShareElsewhereNote({ text }: { text: string }) {
  *  its initial SalaryEntry together so the income step can derive net pay; the
  *  Next button stays disabled (see OnboardingHub.canProceed) until one exists. */
 function JobSalaryAdder() {
-  const { t, lang, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrency } = useFinance();
+  const { t, lang, jobs, salaries, addJob, addSalary, removeJob, currentMonth, formatCurrencyShort: formatCurrency } = useFinance();
   const o = t.onboarding;
   const uid = useId();
   const monthKey = format(currentMonth, 'yyyy-MM');
@@ -581,7 +581,7 @@ function JobSalaryAdder() {
  *  investment. Rounded to whole percent (matching display everywhere), which also
  *  normalises any stored fractional value on mount. */
 function SavingsTargetControl() {
-  const { t, lang, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrency } = useFinance();
+  const { t, lang, savingsTargetPercent, setSavingsTargetPercent, effectiveIncome, fixedExpenses, formatCurrencyShort: formatCurrency } = useFinance();
   const o = t.onboarding;
   const uid = useId();
   const totalFixed = fixedExpenses.reduce((sum, e) => sum + e.amount, 0);

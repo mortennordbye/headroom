@@ -159,7 +159,7 @@ interface PropertyCardProps {
 
 /** The current home: purchase details + derived appreciation vs live value. */
 export function PropertyCard({ currentValue, readOnly }: PropertyCardProps) {
-  const { t, residences, formatCurrency } = useFinance();
+  const { t, residences, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const fmtDate = useDateFormatter();
   const { label: typeLabel } = useTypeOptions();
@@ -244,7 +244,7 @@ interface ResidenceTimelineProps {
 
 /** Full-width history of homes lived in — the "where you lived" timeline. */
 export function ResidenceTimeline({ readOnly }: ResidenceTimelineProps) {
-  const { t, residences, removeResidence, formatCurrency } = useFinance();
+  const { t, residences, removeResidence, formatCurrencyShort: formatCurrency } = useFinance();
   const lp = t.loanPage;
   const fmtDate = useDateFormatter();
   const { openEditor, modalEl } = useResidenceEditor();

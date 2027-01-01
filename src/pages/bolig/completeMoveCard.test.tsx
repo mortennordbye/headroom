@@ -26,6 +26,7 @@ const ctx = {
   netWorth: 3_000_000,
   completeMove: vi.fn(),
   formatCurrency: (n: number) => `${n} kr`,
+  formatCurrencyShort: (n: number) => `${n} kr`,
 };
 vi.mock('../../context/FinanceContext', () => ({ useFinance: () => ctx }));
 const { default: CompleteMoveCard } = await import('./CompleteMoveCard');
