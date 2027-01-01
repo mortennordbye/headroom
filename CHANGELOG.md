@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.77.0](https://github.com/mortennordbye/headroom/compare/v3.76.0...v3.77.0) (2027-01-01)
+
+
+### Features
+
+* show what the month started with next to what is left ([#739](https://github.com/mortennordbye/headroom/issues/739)) ([625d5be](https://github.com/mortennordbye/headroom/commit/625d5bec71f19881cd4544b2cd851622b3e033c6))
+
 ## [3.76.0](https://github.com/mortennordbye/headroom/compare/v3.75.0...v3.76.0) (2027-01-01)
 
 
