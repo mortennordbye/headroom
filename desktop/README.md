@@ -80,6 +80,33 @@ not worth `electron-updater` plus `latest.yml` publishing. See `BACKLOG.md`.
 The check is skipped when `app.isPackaged` is false, so `npm start` never nags: in development
 `getVersion()` is `desktop/package.json`'s, which trails the released tag between releases.
 
+## The offer to move to Applications
+
+On macOS, a copy that runs from a mounted disk image, or from the temporary place where Gatekeeper
+runs a downloaded app (translocation), starts slower than an installed one. `main.js` then offers
+**Move / Later / Don't show again** after the window is up and moves the app with Electron's
+`app.moveToApplicationsFolder()`. `moveApp.js` decides when to ask. Only one dialog appears per
+launch, in this order: the Intel version on an Apple chip, this offer, the update check.
+
+On a yes, Electron copies the app, quits this one (so the unsaved-changes check and the server stop
+run as on any quit) and opens the new copy when the old process is gone. It also removes the
+quarantine mark from the new copy, which the user has already allowed to run.
+
+An older version in `/Applications` is named in the question, the button says **Replace**, and the
+old version goes to the Trash. A running copy is never replaced. If the move fails, a message says
+how to do it by hand and the app stays open.
+
+There is no offer when:
+
+- The app is in an Applications folder, was installed with Homebrew, or has a copy in `~/Applications`.
+- `/Applications` has the same or a newer version.
+- The move needs an admin password. Electron then deletes an existing copy without asking, so a
+  standard (non-admin) account has to move the app by hand.
+- The app runs from a writable place such as an external drive, where Electron would delete the
+  original.
+
+The move itself is not tested on a real build. Only the decision is (`moveApp.test.js`).
+
 ## Building locally
 
 ```bash

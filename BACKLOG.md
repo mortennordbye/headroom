@@ -89,11 +89,12 @@ in git and the CHANGELOG, not here.
 - **The update check only notifies.** Self-install needs both platforms signed, and macOS stays
   unsigned. **Where**:
   `desktop/update.js`, `desktop/main.js`.
-- **Launch from a disk image or with Gatekeeper is still slow.** Running from a freshly mounted DMG
-  took about 3 s to a visible window on an M4 Pro, against 0.5 s from a local copy, and nothing tells
-  the user to move the app. Not fixed because `app.moveToApplicationsFolder()` has not been tried on an
-  ad-hoc signed build, and the quarantine cost has not been measured because the Gatekeeper prompt
-  needs a person. **Unblock**: try both on a quarantined download. **Where**: `desktop/main.js`.
+- **The move to Applications and the quarantine cost are not tried on a real download.** The app offers
+  to move itself when it runs from a disk image or is translocated. Not tried: whether macOS lets an
+  ad-hoc signed build replace an older copy in `/Applications`, and how much time Gatekeeper adds to
+  a launch. Not done because the Gatekeeper prompt needs a person. **Unblock**: open a quarantined
+  download on a Mac, with and without an older copy installed, and time the launches.
+  **Where**: `desktop/main.js`, `desktop/moveApp.js`.
 - **A real bank link from the desktop app is not tested end to end.** The `headroom://` return
   through the relay page is in place and its pure parts are unit-tested, but nobody has checked
   that Enable Banking accepts the relay URL and that the browser hands `headroom://` to an installed

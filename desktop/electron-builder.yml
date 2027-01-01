@@ -12,6 +12,7 @@ directories:
 files:
   - main.js
   - update.js
+  - moveApp.js
   - deepLink.js
   - closeGuard.js
   - package.json
