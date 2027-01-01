@@ -567,7 +567,7 @@ const DashboardPage: React.FC = () => {
                 <span><span className="inline-block w-2 h-0.5 mr-1.5 align-middle" style={{ background: 'var(--accent)' }} /> {t.dashboardPage.actual}</span>
                 <span><span className="inline-block w-2 h-px mr-1.5 align-middle border-t border-dashed" style={{ borderColor: 'var(--text-3)' }} /> {t.dashboardPage.idealPace}</span>
               </div>
-              {overshoot > 0 && (
+              {left.kind === 'now' && overshoot > 0 && (
                 <DeltaChip tone="warning" size="sm">{t.dashboardPage.paceOver.replace('{amount}', formatCurrency(Math.round(overshoot)))}</DeltaChip>
               )}
             </div>
