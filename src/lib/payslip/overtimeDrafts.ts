@@ -1,6 +1,6 @@
 import type { JobEntry, OvertimeEntry } from '../../context/FinanceContext';
 import type { PayslipOvertime } from './types';
-import { dateFor, jobFor, matchMonthTotal, pairAmount, type MonthMatch } from './bonusDrafts';
+import { dateFor, jobFor, matchMonthTotal, onActiveJobInstead, pairAmount, type MonthMatch } from './bonusDrafts';
 
 /** One overtime or on-call line of an imported payslip, ready to be saved as overtime. */
 export interface PayslipOvertimeDraft extends PayslipOvertime, MonthMatch {
@@ -37,11 +37,14 @@ export function payslipOvertimeDrafts(
     { ...line, date, jobId, covered: line.kind !== 'overtime' && onCallCounted, registered: false }
   ));
   // Another job's overtime says nothing about this slip's.
-  let pool = existing.filter((o) => typeof o.date === 'string' && o.date.startsWith(`${slip.month}-`)
-    && (!o.jobId || !jobId || o.jobId === jobId));
+  const inMonth = existing.filter((o) => typeof o.date === 'string' && o.date.startsWith(`${slip.month}-`));
+  let pool = inMonth.filter((o) => !o.jobId || !jobId || o.jobId === jobId);
   const isOnCall = (r: { kind?: string }) => r.kind === 'onCall';
   for (const d of drafts) pool = pairAmount(d, pool, (o) => isOnCall(o) === isOnCall(d));
   for (const d of drafts) pool = pairAmount(d, pool);
+  // But an equal amount on the active job can be this final payout, saved there before.
+  let moved = inMonth.filter(onActiveJobInstead(slip.month, jobId, jobs));
+  for (const d of drafts) moved = pairAmount(d, moved);
   matchMonthTotal(drafts.filter(isOnCall), pool.filter(isOnCall));
   matchMonthTotal(drafts.filter((d) => !d.covered), pool.filter((o) => !isOnCall(o)));
   return drafts;

@@ -417,6 +417,13 @@ describe('parseTripletexPayslip', () => {
     expect(p.overtime).toEqual([]);
   });
 
+  it('does not read a tax line that names a bonus as a correction', () => {
+    const at = TRIPLETEX_LINES.findIndex(l => l.startsWith('Skattetrekk'));
+    const q = parseTripletexPayslip([...TRIPLETEX_LINES.slice(0, at), 'Skattetrekk Bonus -1 900,00', 'Forskuddstrekk bonus -100,00', ...TRIPLETEX_LINES.slice(at)])!;
+    expect(q.corrections).toEqual([]);
+    expect(q.bonuses).toEqual([{ text: 'Kvartalsbonus', amount: 5000 }]);
+  });
+
   it('cancels a bonus correction, and tells one that is left', () => {
     const at = TRIPLETEX_LINES.findIndex(l => l.startsWith('Skattetrekk'));
     const withLine = (line: string) => parseTripletexPayslip([...TRIPLETEX_LINES.slice(0, at), line, ...TRIPLETEX_LINES.slice(at)])!;

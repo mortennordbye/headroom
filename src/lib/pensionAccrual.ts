@@ -643,6 +643,35 @@ export function pensionBeforePayChange<P extends OtpRecordPension>(
 }
 
 /**
+ * The pension after a payslip import adds the rows `added`. A row dated before
+ * `confirmedMonth`, the month the user last entered the OTP balance, is in that
+ * balance already, so it is recorded as settled with nothing posted. The others
+ * stay unrecorded and post, as any new row does. `bonuses` and `overtime` are
+ * the rows before the import: a record of older data is made per row from them
+ * first. Never stamped = nothing to do, as switching auto-post on takes its own
+ * baseline. A row in a year that can no longer settle needs no record. Returns
+ * `pension` itself when no row is settled. `jobs` resolves the job link.
+ */
+export function pensionAfterPayImport<P extends OtpRecordPension>(
+  pension: P,
+  added: { bonuses: readonly OtpBonus[]; overtime: readonly OtpOvertime[] },
+  confirmedMonth: string | undefined,
+  fixedPay: OtpFixedPay,
+  bonuses: readonly OtpBonus[],
+  overtime: readonly OtpOvertime[],
+  jobs: readonly { id: string }[],
+  month: string,
+): P {
+  const stamp = pension.otpLastPostedMonth;
+  if (!stamp || !confirmedMonth) return pension;
+  const settled = otpRows(added.bonuses, added.overtime)
+    .filter(r => r.date.slice(0, 7) < confirmedMonth && yearOf(r.date) >= firstSettlingYear(stamp, month));
+  if (settled.length === 0) return pension;
+  const record = otpRecordOf(pension, otpRows(bonuses, overtime), otpSchemeFor(pension, jobs), fixedPay, month);
+  return withRecord(pension, { ...record, ...Object.fromEntries(settled.map(r => [r.key, entryFor(r, r.amount, 0)])) });
+}
+
+/**
  * The pension after the job `jobId` is removed with its bonus and overtime rows
  * (`bonuses` and `overtime` are the rows before the removal). The record is
  * made per row first (`pensionBeforePayChange`); the deleted rows' records stay

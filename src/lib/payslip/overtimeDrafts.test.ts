@@ -15,9 +15,9 @@ const registered = (...a: Parameters<typeof run>) => run(...a).map((d) => d.regi
 describe('overtimeKind', () => {
   it('tells overtime, on-call and work on call apart', () => {
     expect(['Overtid 50 %', 'Overtime 100%', 'Overtid fastlønnede 50 %'].map(overtimeKind)).toEqual(Array(3).fill('overtime'));
-    expect(['On-Call support 24/7', 'Beredskapsvakt', 'Hjemmevakt', 'Vakttillegg', 'Helgevakt', 'Nattevakt'].map(overtimeKind)).toEqual(Array(6).fill('onCall'));
+    expect(['On-Call support 24/7', 'Beredskapsvakt', 'Hjemmevakt', 'Vakttillegg', 'Helgevakt'].map(overtimeKind)).toEqual(Array(5).fill('onCall'));
     expect(['On-Call service', 'Utrykning', 'Aktiv vakt'].map(overtimeKind)).toEqual(Array(3).fill('callOut'));
-    expect(['Fastlønn', 'Vaktmester', 'Feriepenger av overtid', 'Overtidsbonus', 'Fast vakttillegg', 'Fast overtid', 'Fastlønn inkl. overtid'].map(overtimeKind)).toEqual(Array(7).fill(null));
+    expect(['Fastlønn', 'Vaktmester', 'Feriepenger av overtid', 'Overtidsbonus', 'Fast vakttillegg', 'Fast overtid', 'Fastlønn inkl. overtid', 'Nattevakt', 'Ekstravakt'].map(overtimeKind)).toEqual(Array(9).fill(null));
   });
 });
 
@@ -62,6 +62,15 @@ describe('payslipOvertimeDrafts', () => {
     expect(at('UKJENT AS')).toBe('new');
     expect(at('')).toBe('new');
     expect(at('GAMMEL KUNDE AS', jobs, '2027-02')).toBe('new');
+  });
+
+  it('pairs a final payout with the same amount on the job active then, not with another amount', () => {
+    const jobs = [job('old', { employer: 'Gammel Kunde', endDate: '2026-09' }), job('new', { employer: 'Ny Kunde', startDate: '2026-10' })];
+    const on = (employer: string, amount: number, jobId: string) => payslipOvertimeDrafts(
+      { month: '2026-10', payDate: null, employer, overtime: [line(2000)] }, jobs, [row(amount, { jobId })], 0)[0].registered;
+    expect(on('GAMMEL KUNDE AS', 2000, 'new')).toBe(true);
+    expect(on('GAMMEL KUNDE AS', 1900, 'new')).toBe(false);
+    expect(on('NY KUNDE AS', 2000, 'old')).toBe(false);
   });
 
   it('leaves another month and another job out', () => {

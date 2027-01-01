@@ -80,7 +80,7 @@ function dedupeByMonth(items: { parsed: ParsedPayslip; pageIndex: number }[]) {
 export default function PayslipImportModal({ onClose }: { onClose: () => void }) {
   const {
     t, payslips, setPayslip, setMonthlyIncomeForMonth, dailyTransactions, setDailyTransactions, labelRules, formatCurrency,
-    internalTransferIds, jobs, bonuses, addBonus, overtime, addOvertime, payday, lang,
+    internalTransferIds, jobs, bonuses, overtime, addPayslipPay, payday, lang,
   } = useFinance();
   const im = t.salary.importPayslip;
 
@@ -238,15 +238,16 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
 
   const doImport = () => {
     if (refunds.txs !== dailyTransactions) setDailyTransactions(refunds.txs);
+    const pay: Parameters<typeof addPayslipPay>[0] = { bonuses: [], overtime: [] };
     for (const r of validRows) {
       bonusDrafts(r).forEach((d, i) => {
         const pick = r.bonusPicks[i];
         if (!d.checked) return;
         // includeInBudget off: the net pay set below already holds the bonus.
-        addBonus({ date: d.date, amount: d.amount, type: pick?.type ?? d.type, jobId: d.jobId ?? undefined, includeInBudget: false });
+        pay.bonuses.push({ date: d.date, amount: d.amount, type: pick?.type ?? d.type, jobId: d.jobId ?? undefined, includeInBudget: false });
       });
       // includeInBudget is off on these too, for the same reason.
-      for (const d of overtimeDrafts(r)) if (d.checked && d.entry) addOvertime(d.entry);
+      for (const d of overtimeDrafts(r)) if (d.checked && d.entry) pay.overtime.push(d.entry);
       const net = toNumber(r.net);
       const holiday = toNumber(r.holidayPay);
       setPayslip(r.month, {
@@ -261,6 +262,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
       // Net pay is the real take-home — overwrite the month's budget income.
       setMonthlyIncomeForMonth(r.month, net);
     }
+    addPayslipPay(pay);
     onClose();
   };
 
@@ -496,7 +498,9 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
             : [
               ...(unread ? [d.kind === 'onCall' ? im.onCallUnreadHint : im.overtimeUnreadHint] : []),
               ...(d.covered && d.entry ? [im.onCallCoveredHint] : []),
-              ...(!unread && !d.covered ? [d.jobId ? im.overtimeSaveHint : im.overtimeSaveHintNoJob] : []),
+              ...(!unread && !d.covered ? [d.kind === 'onCall'
+                ? (d.jobId ? im.onCallSaveHint : im.onCallSaveHintNoJob)
+                : (d.jobId ? im.overtimeSaveHint : im.overtimeSaveHintNoJob)] : []),
               ...(!unread && !d.covered && d.kind === 'onCall' ? [im.onCallHoursHint] : []),
               ...(d.hours === 0 ? [im.supplementHoursHint] : []),
             ];

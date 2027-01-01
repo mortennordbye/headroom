@@ -98,7 +98,7 @@ function parseBonuses(period: string[]): PayslipBonus[] {
   const columns = new RegExp(String.raw`(?:\s+(?:Prosent|${AMOUNT}))+$`);
   const out: PayslipBonus[] = [];
   for (const line of period) {
-    if (!isBonusLine(line) || /^(?:Ansattutlegg|Gjeld til ansatte|Sum)\b/.test(line)) continue;
+    if (!isBonusLine(line) || /^(?:Ansattutlegg|Gjeld til ansatte|Sum|Skattetrekk|Forskuddstrekk)\b/.test(line)) continue;
     const m = trailing.exec(line);
     const n = amount(m?.[1]);
     if (!m || n == null) continue;

@@ -27,6 +27,19 @@ export interface PayslipBonusDraft extends MonthMatch {
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
+const activeJobs = (month: string, jobs: readonly JobEntry[]): JobEntry[] =>
+  jobs.filter((j) => j.startDate <= month && (j.endDate == null || j.endDate >= month));
+
+/**
+ * Whether a stored row is a final payout on the wrong job: the slip is for a job
+ * that has ended (`jobId`), and the row is on one active in the month. Imports
+ * used to save it there, so a row with exactly the line's amount is that line.
+ */
+export function onActiveJobInstead(month: string, jobId: string | null, jobs: readonly JobEntry[]): (row: { jobId?: string }) => boolean {
+  const active = new Set(activeJobs(month, jobs).map((j) => j.id));
+  return (row) => jobId !== null && !active.has(jobId) && row.jobId !== undefined && active.has(row.jobId);
+}
+
 /** How many months after a job's end its employer may still pay the last of it. */
 const FINAL_PAY_MONTHS = 3;
 
@@ -37,7 +50,7 @@ const FINAL_PAY_MONTHS = 3;
  * With no name to go by, the one active job, or null when there are several.
  */
 export function jobFor(month: string, employer: string, jobs: readonly JobEntry[]): string | null {
-  const active = jobs.filter((j) => j.startDate <= month && (j.endDate == null || j.endDate >= month));
+  const active = activeJobs(month, jobs);
   const slip = norm(employer);
   const sameEmployer = (j: JobEntry) => {
     const name = norm(j.employer);
@@ -103,7 +116,8 @@ export function matchMonthTotal(drafts: readonly (MonthMatch & { amount: number 
  * typed amount can differ from the slip's. When both sides still have commission
  * after equal amounts are paired, none of those lines is saved, because it would
  * count the same commission twice; the draft tells both totals.
- * Returns [] when `month` is not 'YYYY-MM'. Pure.
+ * A final payout also pairs with an equal amount on the job active that month
+ * (`onActiveJobInstead`). Returns [] when `month` is not 'YYYY-MM'. Pure.
  */
 export function payslipBonusDrafts(
   slip: { month: string; payDate: string | null; employer: string; bonuses: readonly PayslipBonus[] },
@@ -123,11 +137,15 @@ export function payslipBonusDrafts(
 
   // Another job's bonus says nothing about this slip's.
   const own = (b: BonusEntry) => !b.jobId || !jobId || b.jobId === jobId;
+  const moved = onActiveJobInstead(slip.month, jobId, jobs);
   const ownCommission = (b: BonusEntry) => b.type === 'commission' && own(b);
   const commissions = drafts.filter((d) => d.type === 'commission');
   commissions.forEach((d) => pair(d, ownCommission));
+  commissions.forEach((d) => pair(d, (b) => b.type === 'commission' && moved(b)));
   if (matchMonthTotal(commissions, pool.filter(ownCommission))) pool = pool.filter((b) => !ownCommission(b));
   drafts.forEach((d) => pair(d, (b) => own(b) && b.type === d.type));
   drafts.forEach((d) => pair(d, own));
+  drafts.forEach((d) => pair(d, (b) => moved(b) && b.type === d.type));
+  drafts.forEach((d) => pair(d, moved));
   return drafts;
 }

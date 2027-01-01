@@ -15,9 +15,11 @@ const JOB: JobEntry = { id: 'j', startDate: '2024-01', endDate: null, employer: 
 const ctx = {
   t, lang: 'nb' as const, formatCurrency: (n: number) => `${n} kr`, payslips: {}, setPayslip: vi.fn(), setMonthlyIncomeForMonth: vi.fn(),
   dailyTransactions: [], setDailyTransactions: vi.fn(), labelRules: [], internalTransferIds: new Set<string>(),
-  jobs: [JOB], bonuses: [] as BonusEntry[], addBonus: vi.fn(), payday: 0,
+  jobs: [JOB], bonuses: [] as BonusEntry[], payday: 0,
   overtime: [] as OvertimeEntry[],
-  addOvertime: vi.fn((e: Omit<OvertimeEntry, 'id'>) => { ctx.overtime = [...ctx.overtime, { ...e, id: `o${ctx.overtime.length}` }]; }),
+  addPayslipPay: vi.fn((pay: { bonuses: Omit<BonusEntry, 'id'>[]; overtime: Omit<OvertimeEntry, 'id'>[] }) => {
+    ctx.overtime = [...ctx.overtime, ...pay.overtime.map((e, i) => ({ ...e, id: `o${ctx.overtime.length + i}` }))];
+  }),
 };
 const SLIP = (pay: string[]) => [
   'Eksempel', 'Lønnsslipp', 'AS', 'Lønnskjøring 2026-10', 'Utbetalingsdato 20.10.2026', 'Timesats 300,00',
@@ -52,12 +54,13 @@ const type = (label: string, value: string) => act(() => {
   field(label).dispatchEvent(new Event('input', { bubbles: true }));
 });
 const save = () => act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === im.importAction)!.click());
+/** The rows the import saved, in one call. */
+const savedRows = () => { expect(ctx.addPayslipPay).toHaveBeenCalledTimes(1); return ctx.addPayslipPay.mock.calls[0][0]; };
 
 beforeEach(() => {
   ctx.jobs = [JOB];
   ctx.overtime = [];
-  ctx.addOvertime.mockClear();
-  ctx.addBonus.mockClear();
+  ctx.addPayslipPay.mockClear();
   host = document.createElement('div');
   document.body.appendChild(host);
 });
@@ -71,7 +74,7 @@ describe('the overtime lines of a payslip', () => {
     await open(ON_CALL, OVERTIME);
     save();
     const common = { date: '2026-10-20', jobId: 'j', includeInBudget: false };
-    expect(ctx.addOvertime.mock.calls.map(([e]) => e)).toEqual([
+    expect(savedRows().overtime).toEqual([
       { ...common, kind: 'onCall', hours: 0, amount: 6000, notes: 'On-Call support 24/7 (antall 100)' },
       { ...common, hours: 4, amount: 1800, notes: 'Overtid 50 %' },
     ]);
@@ -81,18 +84,18 @@ describe('the overtime lines of a payslip', () => {
   it('are not saved on a second import', async () => {
     await open(ON_CALL, OVERTIME);
     save();
-    ctx.addOvertime.mockClear();
+    ctx.addPayslipPay.mockClear();
     await open(ON_CALL, OVERTIME);
     expect(field('Overtid 50 %').disabled).toBe(true);
     save();
-    expect(ctx.addOvertime).not.toHaveBeenCalled();
+    expect(savedRows().overtime).toEqual([]);
   });
 
   it('are left out when the user removes the tick', async () => {
     await open(OVERTIME);
     act(() => field('Overtid 50 %').click());
     save();
-    expect(ctx.addOvertime).not.toHaveBeenCalled();
+    expect(savedRows().overtime).toEqual([]);
   });
 
   it('start without a tick for on-call that the job already counts per year', async () => {
@@ -101,7 +104,7 @@ describe('the overtime lines of a payslip', () => {
     expect(field('On-Call support 24/7').checked).toBe(false);
     expect(document.body.textContent).toContain(im.onCallCoveredHint);
     save();
-    expect(ctx.addOvertime.mock.calls.map(([e]) => e.amount)).toEqual([1800]);
+    expect(savedRows().overtime.map((e) => e.amount)).toEqual([1800]);
   });
 
   it('wait for the hours when the slip has none, and take a corrected amount', async () => {
@@ -115,7 +118,7 @@ describe('the overtime lines of a payslip', () => {
     expect(field('Overtid').checked).toBe(false);
     type(amount, '2400');
     save();
-    expect(ctx.addOvertime.mock.calls.map(([e]) => [e.hours, e.amount])).toEqual([[5.5, 2400]]);
+    expect(savedRows().overtime.map((e) => [e.hours, e.amount])).toEqual([[5.5, 2400]]);
     // The next import has the slip's own figure against the corrected one: plain text, no fields.
     await open('1 Overtid 2 500,00 12 500,00');
     expect(field(hours)).toBeNull();
@@ -128,21 +131,24 @@ describe('the overtime lines of a payslip', () => {
     expect(warnings).toEqual(['Bonus korreksjon', 'Overtid korreksjon'].map((text, i) =>
       im.correctionHint.replace('{text}', text).replace('{amount}', ['-100 kr', '-500 kr'][i])));
     save();
-    expect(ctx.addOvertime).not.toHaveBeenCalled();
-    expect(ctx.addBonus).not.toHaveBeenCalled();
+    expect(savedRows().overtime).toEqual([]);
+    expect(savedRows().bonuses).toEqual([]);
   });
 
   it('can be ticked by hand when a correction is left', async () => {
     await open(OVERTIME, '1 Overtid korreksjon -500,00 1 300,00');
     act(() => field('Overtid 50 %').click());
     save();
-    expect(ctx.addOvertime).toHaveBeenCalledTimes(1);
+    expect(savedRows().overtime).toHaveLength(1);
   });
 
   it('name the employer, and tie the hint to the tick and the fields', async () => {
     await open(OVERTIME, '1 Overtid 2 500,00 12 500,00');
     expect(hint('Overtid 50 %')).toBe(im.overtimeSaveHint.replace('{date}', '20.10.2026').replace('{employer}', 'Eksempel'));
     expect(hint('Overtid')).toBe(im.overtimeUnreadHint);
+    await open(ON_CALL);
+    expect(hint('On-Call support 24/7')).toBe(`${im.onCallSaveHint.replace('{date}', '20.10.2026').replace('{employer}', 'Eksempel')} ${im.onCallHoursHint}`);
+    await open('1 Overtid 2 500,00 12 500,00');
     expect(hint(`${t.salary.overtimeHours}, Overtid`)).toBe(im.overtimeUnreadHint);
   });
 
