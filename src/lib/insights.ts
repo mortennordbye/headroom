@@ -1,5 +1,5 @@
 // A single headline spending insight for the Dashboard banner, e.g. "You spent
-// 14% less on groceries this month than the 6-month average." Pure and
+// 14% less on groceries this month than in an average month." Pure and
 // unit-tested; returns a structured result the UI formats via the translations
 // table (never a pre-baked sentence, so it stays i18n-clean). Income never
 // counts as spend — all totals come from categoryStats.
@@ -37,8 +37,10 @@ const avg = (nums: number[]) => (nums.length ? nums.reduce((s, n) => s + n, 0) /
  * with no spending at all has no data (the user started later, or the bank was
  * not connected), so it is not a month of 0 kr: it stays out of the average. Returns
  * null when there's no spend to talk about. `throughDay` (see
- * `comparableThroughDay`) cuts the trailing months at that day, so a month in
- * progress is compared with the same days of the months before it.
+ * `comparableThroughDay`) cuts the trailing months' amounts at that day, so a
+ * month in progress is compared with the same days of the months before it. A
+ * month whose spending all comes later than that day is a real 0 so far, except
+ * the month tracking started in: nobody knows what was spent before the first row.
  */
 export function topSpendInsight(
   txs: DailyTransaction[],
@@ -49,7 +51,10 @@ export function topSpendInsight(
   const currentTotal = totalSpend(txs, monthKey);
   if (currentTotal <= 0 && priorMonths.every((m) => totalSpend(txs, m, throughDay) <= 0)) return null;
 
-  const months = priorMonths.filter((m) => totalSpend(txs, m, throughDay) > 0);
+  const firstDate = txs.reduce((min, t) => (t.date < min ? t.date : min), '9999');
+  const startedAfterDay = (m: string) =>
+    throughDay !== undefined && firstDate.slice(0, 7) === m && Number(firstDate.slice(8, 10)) > throughDay;
+  const months = priorMonths.filter((m) => totalSpend(txs, m) > 0 && !startedAfterDay(m));
   const comparable = months.length >= MIN_MONTHS ? months : [];
 
   // Per-category: current spend vs the trailing average.
