@@ -70,7 +70,7 @@ import {
 } from '../lib/automationPlan';
 import { cardYearMeanNet, netMonthlyIncome, projectionNetMonthlyIncome, recurringNetMonthlyIncome, seasonalShape, type NetIncomeInput } from '../lib/netIncome';
 import { otpPayBasis } from '../lib/pension';
-import { stampLoadedPension, pensionAfterJobRemoved, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
+import { stampLoadedPension, pensionAfterJobRemoved, pensionAfterPayImport, pensionBeforePayChange, rebaseImportedJobLink, type OtpPostedRecord } from '../lib/pensionAccrual';
 import { bufferBuilderIdsToRemove } from '../lib/bufferBuilder';
 import { accountGroupLabel, accountGroupKey, withAccountOf } from '../lib/account';
 import { sumDebtByType, lendingDebtTotal } from '../lib/debt';
@@ -754,8 +754,9 @@ export interface BonusEntry {
 export interface OvertimeEntry {
   id: string;
   date: string;                   // 'YYYY-MM-DD'
-  hours: number;
+  hours: number;                  // hours worked; 0 for time on call
   amount: number;                 // gross NOK paid
+  kind?: 'onCall';                // pay for being on call (vakt); undefined = overtime
   jobId?: string;                 // optional FK to JobEntry — undefined = unassigned
   includeInBudget?: boolean;      // count this gross toward the month's budget income
   notes?: string;
@@ -1148,6 +1149,8 @@ interface FinanceDataContextType {
   addOvertime: (entry: Omit<OvertimeEntry, 'id'>) => void;
   updateOvertime: (id: string, patch: Partial<Omit<OvertimeEntry, 'id'>>) => void;
   removeOvertime: (id: string) => void;
+  /** Saves the bonus and overtime rows of imported payslips, and their OTP records with them. */
+  addPayslipPay: (pay: { bonuses: Omit<BonusEntry, 'id'>[]; overtime: Omit<OvertimeEntry, 'id'>[] }) => void;
   hoursSnapshots: HoursSnapshot[];
   addHoursSnapshot: (entry: Omit<HoursSnapshot, 'id'>) => void;
   updateHoursSnapshot: (id: string, patch: Partial<Omit<HoursSnapshot, 'id'>>) => void;
@@ -3401,6 +3404,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     overtimeCrud.remove(id);
   }, [overtimeCrud, otpRecordPerRow]);
 
+  const addPayslipPay = useCallback((pay: { bonuses: Omit<BonusEntry, 'id'>[]; overtime: Omit<OvertimeEntry, 'id'>[] }) => {
+    // The OTP record is keyed by row id, so the ids are made here and not in the CRUD adders.
+    const added = {
+      bonuses: pay.bonuses.map((b): BonusEntry => ({ ...b, id: makeId('bon') })),
+      overtime: pay.overtime.map((o): OvertimeEntry => ({ ...o, id: makeId('ot') })),
+    };
+    if (added.bonuses.length === 0 && added.overtime.length === 0) return;
+    const month = currentMonthKey();
+    const basis = otpPayBasis({ salaries, jobs, bonuses, overtime }, month);
+    setBonuses(prev => [...prev, ...added.bonuses]);
+    setOvertime(prev => [...prev, ...added.overtime]);
+    setPension(prev => pensionAfterPayImport(prev, added, touched['pension.otpBalance'], basis, bonuses, overtime, jobs, month));
+  }, [salaries, jobs, bonuses, overtime, touched]);
+
   const addHoursSnapshot = hoursCrud.add;
   const updateHoursSnapshot = hoursCrud.update;
   const removeHoursSnapshot = hoursCrud.remove;
@@ -4070,7 +4087,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     jobs, addJob, updateJob, removeJob,
     salaries, addSalary, updateSalary, removeSalary,
     bonuses, addBonus, updateBonus, removeBonus,
-    overtime, addOvertime, updateOvertime, removeOvertime,
+    overtime, addOvertime, updateOvertime, removeOvertime, addPayslipPay,
     hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
     billedHours, addBilledHours, updateBilledHours, removeBilledHours,
     goals, addGoal, updateGoal, removeGoal,
@@ -4106,7 +4123,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     boligAssumptions, updateBoligAssumptions,
     jobs, addJob, updateJob, removeJob, salaries, addSalary, updateSalary, removeSalary,
     bonuses, addBonus, updateBonus, removeBonus, overtime, addOvertime, updateOvertime,
-    removeOvertime, hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
+    removeOvertime, addPayslipPay, hoursSnapshots, addHoursSnapshot, updateHoursSnapshot, removeHoursSnapshot,
     billedHours, addBilledHours, updateBilledHours, removeBilledHours,
     goals, addGoal, updateGoal, removeGoal,
     savingsAllocations, addSavingsAllocation, updateSavingsAllocation, removeSavingsAllocation,

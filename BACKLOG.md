@@ -16,13 +16,8 @@ in git and the CHANGELOG, not here.
 - **More providers.** Visma and Tripletex are supported; another one is a `PayslipParser` pushed onto
   `PROVIDERS`. **Unblock**: a sample PDF. **Where**: `src/lib/payslip/index.ts`.
 - **Tripletex leaves fields empty.** No annual salary or position %; holiday pay is derived from YTD
-  figures; bonus rows aren't mapped; tabelltrekk and multi-month exports are untested.
+  figures; bonus rows aren't mapped; overtime isn't read; tabelltrekk and multi-month exports are untested.
   **Unblock**: more samples. **Where**: `src/lib/payslip/parseTripletexPayslip.ts`.
-- **Visma line items (on-call / overtime) aren't parsed.** The thousands-space and column separator
-  are the same character, so per-column amounts are ambiguous. **Unblock**: parse columns by the
-  pdf.js X position (`transform[4]`), then map rows to `OvertimeEntry`/`BonusEntry`. **Where**:
-  `src/lib/payslip/parseVismaPayslip.ts`, `src/lib/payslip/extractPdfText.ts`,
-  `src/components/PayslipImportModal.tsx`.
 
 ## Bank import
 

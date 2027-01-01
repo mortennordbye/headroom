@@ -1,15 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactDOM from 'react-dom';
 import { Check, FileText, Loader2, Maximize2, Upload, X } from 'lucide-react';
 import { format, parse } from 'date-fns';
 import { useFinance, type BonusType, type DailyTransaction } from '../context/FinanceContext';
-import { dateFnsLocale } from '../i18n/locale';
+import { dateFnsLocale, intlLocale } from '../i18n/locale';
 import { BONUS_TYPE_ORDER, bonusTypeLabels } from './bonusTypeLabels';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalShell } from './ui/ModalShell';
 import {
-  parsePayslip, parsePayslipAmount, payslipBonusDrafts, PROVIDERS,
-  type ParsedPayslip, type PayslipBonus, type PayslipReimbursement,
+  parsePayslip, parsePayslipAmount, payslipBonusDrafts, payslipOvertimeDrafts, overtimeEntryOf, PROVIDERS,
+  type ParsedPayslip, type PayslipBonus, type PayslipCorrection, type PayslipOvertime, type PayslipOvertimeDraft, type PayslipReimbursement,
 } from '../lib/payslip';
 import {
   applyPayslipRefunds, claimHandRefunds, linkableAmount, linkPayslipLine, outlayLinkCandidates, refundParts, suggestedPartialRefund, type PayslipRefundResult,
@@ -35,8 +35,14 @@ interface Row {
   payDate: string | null;
   /** Bonus lines read from the slip. */
   bonuses: PayslipBonus[];
-  /** Per bonus line: skipped by the user, and the type picked (null = the guess). */
-  bonusPicks: { skip: boolean; type: BonusType | null }[];
+  /** Per bonus line: the user's tick (null = the default), and the type picked (null = the guess). */
+  bonusPicks: { include: boolean | null; type: BonusType | null }[];
+  /** Overtime and on-call lines read from the slip. */
+  overtime: PayslipOvertime[];
+  /** Per overtime line: the user's tick (null = the default), and the figures typed for an uncertain line. */
+  overtimePicks: { include: boolean | null; hours: string; amount: string }[];
+  /** Negative bonus and overtime lines that no other line cancels. */
+  corrections: PayslipCorrection[];
 }
 
 type Phase =
@@ -74,7 +80,7 @@ function dedupeByMonth(items: { parsed: ParsedPayslip; pageIndex: number }[]) {
 export default function PayslipImportModal({ onClose }: { onClose: () => void }) {
   const {
     t, payslips, setPayslip, setMonthlyIncomeForMonth, dailyTransactions, setDailyTransactions, labelRules, formatCurrency,
-    internalTransferIds, jobs, bonuses, addBonus, payday, lang,
+    internalTransferIds, jobs, bonuses, overtime, addPayslipPay, payday, lang,
   } = useFinance();
   const im = t.salary.importPayslip;
 
@@ -91,6 +97,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
   // removes a link made earlier.
   const [handLinks, setHandLinks] = useState<Record<string, Record<string, string[]>>>({});
   const [linking, setLinking] = useState<{ month: string; ref: string } | null>(null);
+  const uid = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The shell's trap stays active; the lightbox (own portal, sibling tree) has
   // its own trap that holds focus, so Escape there closes the preview first
@@ -127,7 +134,10 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
           reimbursements: p.reimbursements,
           payDate: p.payDate,
           bonuses: p.bonuses,
-          bonusPicks: p.bonuses.map(() => ({ skip: false, type: null })),
+          bonusPicks: p.bonuses.map(() => ({ include: null, type: null })),
+          overtime: p.overtime,
+          overtimePicks: p.overtime.map(o => ({ include: null, hours: '', amount: toInput(o.amount) })),
+          corrections: p.corrections,
         }))
         .sort((a, b) => b.month.localeCompare(a.month));
       setRows(newRows);
@@ -202,17 +212,42 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
 
   // Each row's bonus lines as bonuses to save, from its current month (the
   // user can correct the month) and the bonuses already stored.
-  const bonusDrafts = (r: Row) => payslipBonusDrafts(r, jobs, bonuses, payday);
+  // A correction that no line cancels can belong to any of them, so then none is
+  // ticked from the start.
+  const corrected = (r: Row, of: PayslipCorrection['of']) => r.corrections.some(c => c.of === of);
+  const bonusDrafts = (r: Row) => payslipBonusDrafts(r, jobs, bonuses, payday)
+    .map((d, i) => ({ ...d, checked: !d.registered && (r.bonusPicks[i].include ?? !corrected(r, 'bonus')) }));
+
+  // The same for its overtime and on-call lines, compared with what is stored as
+  // the slip has them. A line the parser was not sure of then takes the figures
+  // the user typed. `entry` is null until they are valid.
+  const overtimeDrafts = (r: Row) => {
+    const typed = (s: string) => { const n = toNumber(s); return n > 0 ? n : null; };
+    return payslipOvertimeDrafts(r, jobs, overtime, payday).map((slip, i) => {
+      const pick = r.overtimePicks[i];
+      const uncertain = slip.hours == null;
+      const d = uncertain ? { ...slip, hours: typed(pick.hours), amount: typed(pick.amount) ?? NaN } : slip;
+      const entry = overtimeEntryOf(d, overtimeNote(d));
+      const byDefault = !d.covered && d.hours != null && !corrected(r, 'overtime');
+      return { ...d, slipLine: slip, uncertain, entry, checked: !d.registered && !!entry && (pick.include ?? byDefault) };
+    });
+  };
+  const hoursText = (n: number) => n.toLocaleString(intlLocale(lang), { maximumFractionDigits: 2 });
+  const overtimeNote = (d: PayslipOvertimeDraft) =>
+    (d.kind === 'onCall' && d.hours != null ? im.onCallNote.replace('{text}', d.text).replace('{n}', hoursText(d.hours)) : d.text);
 
   const doImport = () => {
     if (refunds.txs !== dailyTransactions) setDailyTransactions(refunds.txs);
+    const pay: Parameters<typeof addPayslipPay>[0] = { bonuses: [], overtime: [] };
     for (const r of validRows) {
       bonusDrafts(r).forEach((d, i) => {
         const pick = r.bonusPicks[i];
-        if (d.registered || pick?.skip) return;
+        if (!d.checked) return;
         // includeInBudget off: the net pay set below already holds the bonus.
-        addBonus({ date: d.date, amount: d.amount, type: pick?.type ?? d.type, jobId: d.jobId ?? undefined, includeInBudget: false });
+        pay.bonuses.push({ date: d.date, amount: d.amount, type: pick?.type ?? d.type, jobId: d.jobId ?? undefined, includeInBudget: false });
       });
+      // includeInBudget is off on these too, for the same reason.
+      for (const d of overtimeDrafts(r)) if (d.checked && d.entry) pay.overtime.push(d.entry);
       const net = toNumber(r.net);
       const holiday = toNumber(r.holidayPay);
       setPayslip(r.month, {
@@ -227,6 +262,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
       // Net pay is the real take-home — overwrite the month's budget income.
       setMonthlyIncomeForMonth(r.month, net);
     }
+    addPayslipPay(pay);
     onClose();
   };
 
@@ -349,58 +385,144 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
   // The slip's bonus lines: each to be saved as a bonus (tick, type) or shown
   // as already registered. Nothing when the slip has none.
   const dateLocale = dateFnsLocale(lang);
+  const monthText = (month: string) => format(parse(month, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale });
+  const dayText = (date: string) => format(parse(date, 'yyyy-MM-dd', new Date()), 'dd.MM.yyyy');
+  // One pay line to save: a tick, its text, the controls (or «already registered»), the amount and what happens to it.
+  const payLine = (key: number, l: {
+    hintId: string; text: string; registered: boolean; checked: boolean; disabled?: boolean; onCheck: (on: boolean) => void;
+    controls?: ReactNode; amount: ReactNode; hint: string; hintColor?: string;
+  }) => (
+    <div key={key}>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 border-t border-[var(--border)] text-[12.5px]" style={l.registered ? { opacity: 0.6 } : undefined}>
+        <input
+          type="checkbox"
+          checked={l.checked}
+          disabled={l.registered || l.disabled}
+          onChange={e => l.onCheck(e.target.checked)}
+          aria-label={l.text}
+          aria-describedby={l.hintId}
+          className="accent-[var(--accent)] shrink-0"
+        />
+        <span className="flex-1 basis-32 min-w-0 break-words" style={{ color: 'var(--text-1)' }}>{l.text}</span>
+        {l.registered && <span className="shrink-0" style={{ color: 'var(--text-3)' }}>{im.bonusAlready}</span>}
+        {l.controls}
+        <span className="ml-auto font-mono tabular-nums shrink-0" style={{ color: 'var(--text-1)' }}>{l.amount}</span>
+      </div>
+      <div id={l.hintId} className="text-[11.5px]" style={{ color: l.hintColor ?? 'var(--text-3)' }}>{l.hint}</div>
+    </div>
+  );
+  // The employer of the job a line is saved on, as the user named it.
+  const employerOf = (jobId: string | null, r: Row) => jobs.find(j => j.id === jobId)?.employer.trim() || r.employer;
+  const correctionNotes = (r: Row, of: PayslipCorrection['of']) => r.corrections.filter(c => c.of === of).map((c, k) => (
+    <p key={k} role="status" className="text-[11.5px]" style={{ color: 'var(--warning)' }}>
+      {im.correctionHint.replace('{text}', () => c.text).replace('{amount}', formatCurrency(c.amount))}
+    </p>
+  ));
   const bonusSection = (i: number) => {
     const r = rows[i];
     const drafts = bonusDrafts(r);
-    if (drafts.length === 0) return null;
+    const corrections = correctionNotes(r, 'bonus');
+    if (drafts.length === 0 && corrections.length === 0) return null;
     const label = bonusTypeLabels(t.salary);
     const setPick = (j: number, patch: Partial<Row['bonusPicks'][number]>) =>
       updateRow(i, { bonusPicks: r.bonusPicks.map((p, k) => (k === j ? { ...p, ...patch } : p)) });
     return (
       <div className="text-[12px] space-y-0.5" style={{ color: 'var(--text-2)' }}>
         <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{drafts.some(d => d.type === 'commission') ? im.bonusCommissionTitle : im.bonusTitle}</div>
+        {corrections}
         {drafts.map((d, j) => {
-          const pick = r.bonusPicks[j] ?? { skip: false, type: null };
+          const pick = r.bonusPicks[j];
           const commission = (pick.type ?? d.type) === 'commission';
           const hint = d.registered
             ? (d.storedAmount !== undefined ? (d.storedAmount === d.slipAmount ? im.commissionSumHint : im.commissionDiffersHint) : commission ? im.commissionAlreadyHint : im.bonusAlreadyHint)
               .replace('{amount}', formatCurrency(d.storedAmount ?? d.amount))
               .replace('{slip}', formatCurrency(d.slipAmount ?? d.amount))
-              .replace('{month}', format(parse(r.month, 'yyyy-MM', new Date()), 'MMMM yyyy', { locale: dateLocale }))
+              .replace('{month}', monthText(r.month))
             : (commission
               ? (d.jobId ? im.commissionSaveHint : im.commissionSaveHintNoJob)
               : (d.jobId ? im.bonusSaveHint : im.bonusSaveHintNoJob))
-              .replace('{date}', format(parse(d.date, 'yyyy-MM-dd', new Date()), 'dd.MM.yyyy'));
-          return (
-            <div key={j}>
-              <div className="flex items-center gap-2.5 py-1.5 border-t border-[var(--border)] text-[12.5px]" style={d.registered ? { opacity: 0.6 } : undefined}>
-                <input
-                  type="checkbox"
-                  checked={!d.registered && !pick.skip}
-                  disabled={d.registered}
-                  onChange={e => setPick(j, { skip: !e.target.checked })}
-                  aria-label={d.text}
-                  className="accent-[var(--accent)] shrink-0"
-                />
-                <span className="truncate" style={{ color: 'var(--text-1)' }}>{d.text}</span>
-                {d.registered ? (
-                  <span className="shrink-0" style={{ color: 'var(--text-3)' }}>{im.bonusAlready}</span>
-                ) : (
-                  <select
-                    value={pick.type ?? d.type}
-                    onChange={e => setPick(j, { type: e.target.value as BonusType })}
-                    disabled={pick.skip}
-                    aria-label={im.bonusType}
-                    className="h-7 px-1.5 rounded-[6px] text-[12px] bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] disabled:opacity-40 shrink-0"
-                  >
-                    {BONUS_TYPE_ORDER.map(bt => <option key={bt} value={bt}>{label[bt]}</option>)}
-                  </select>
-                )}
-                <span className="ml-auto font-mono tabular-nums shrink-0" style={{ color: 'var(--text-1)' }}>{formatCurrency(d.amount)}</span>
-              </div>
-              <div className="text-[11.5px]" style={{ color: 'var(--text-3)' }}>{hint}</div>
-            </div>
-          );
+              .replace('{date}', dayText(d.date))
+              .replace('{employer}', () => employerOf(d.jobId, r));
+          return payLine(j, {
+            hintId: `${uid}-b${i}-${j}`, text: d.text, registered: d.registered, checked: d.checked, onCheck: on => setPick(j, { include: on }),
+            amount: formatCurrency(d.amount), hint,
+            controls: !d.registered && (
+              <select
+                value={pick.type ?? d.type}
+                onChange={e => setPick(j, { type: e.target.value as BonusType })}
+                disabled={!d.checked}
+                aria-label={im.bonusType}
+                aria-describedby={`${uid}-b${i}-${j}`}
+                className="h-7 px-1.5 rounded-[6px] text-[12px] bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] disabled:opacity-40 shrink-0"
+              >
+                {BONUS_TYPE_ORDER.map(bt => <option key={bt} value={bt}>{label[bt]}</option>)}
+              </select>
+            ),
+          });
+        })}
+      </div>
+    );
+  };
+
+  // The slip's overtime and on-call lines, as the bonus lines. A line whose
+  // hours do not fit its amount has fields for the user to fill in.
+  const overtimeSection = (i: number) => {
+    const r = rows[i];
+    const drafts = overtimeDrafts(r);
+    const corrections = correctionNotes(r, 'overtime');
+    if (drafts.length === 0 && corrections.length === 0) return null;
+    const setPick = (j: number, patch: Partial<Row['overtimePicks'][number]>) =>
+      updateRow(i, { overtimePicks: r.overtimePicks.map((p, k) => (k === j ? { ...p, ...patch } : p)) });
+    const field = (j: number, key: 'hours' | 'amount', label: string, width: string) => (
+      <input
+        type="text"
+        inputMode="decimal"
+        value={r.overtimePicks[j][key]}
+        placeholder={label}
+        aria-label={`${label}, ${r.overtime[j].text}`}
+        aria-describedby={`${uid}-o${i}-${j}`}
+        onChange={e => setPick(j, { [key]: e.target.value })}
+        className={`${width} h-7 px-1.5 rounded-[6px] text-[12px] text-right font-mono tabular-nums bg-[var(--bg-elev)] border border-[var(--border)] text-[var(--text-1)] shrink-0`}
+      />
+    );
+    return (
+      <div className="text-[12px] space-y-0.5" style={{ color: 'var(--text-2)' }}>
+        <div className="pt-1.5 font-semibold" style={{ color: 'var(--text-1)' }}>{im.overtimeTitle}</div>
+        {corrections}
+        {drafts.map((d, j) => {
+          // An on-call line can be saved as it is, so its warnings stand together until it is ticked.
+          const unread = d.uncertain && (!d.entry || (d.kind === 'onCall' && !d.checked));
+          const editable = d.uncertain && !d.registered;
+          const hints = d.registered
+            ? [d.storedAmount === undefined ? im.overtimeAlreadyHint : d.storedAmount === d.slipAmount ? im.overtimeSumHint : im.overtimeDiffersHint]
+            : [
+              ...(unread ? [d.kind === 'onCall' ? im.onCallUnreadHint : im.overtimeUnreadHint] : []),
+              ...(d.covered && d.entry ? [im.onCallCoveredHint] : []),
+              ...(!unread && !d.covered ? [d.kind === 'onCall'
+                ? (d.jobId ? im.onCallSaveHint : im.onCallSaveHintNoJob)
+                : (d.jobId ? im.overtimeSaveHint : im.overtimeSaveHintNoJob)] : []),
+              ...(!unread && !d.covered && d.kind === 'onCall' ? [im.onCallHoursHint] : []),
+              ...(d.hours === 0 ? [im.supplementHoursHint] : []),
+            ];
+          const slip = d.slipLine;
+          return payLine(j, {
+            hintId: `${uid}-o${i}-${j}`, text: d.text, registered: d.registered, checked: d.checked, disabled: !d.entry, onCheck: on => setPick(j, { include: on }),
+            controls: editable
+              ? d.kind !== 'onCall' && field(j, 'hours', t.salary.overtimeHours, 'w-[64px]')
+              : slip.hours != null && (
+                <span className="shrink-0 font-mono tabular-nums">
+                  {d.kind === 'onCall' ? im.onCallQuantity.replace('{n}', hoursText(slip.hours)) : `${hoursText(slip.hours)} ${t.common.hourUnit}`}
+                </span>
+              ),
+            amount: editable ? field(j, 'amount', t.salary.overtimeAmount, 'w-[92px]') : formatCurrency(slip.amount),
+            hint: hints.join(' ')
+              .replace('{amount}', formatCurrency(d.storedAmount ?? slip.amount))
+              .replace('{slip}', formatCurrency(d.slipAmount ?? slip.amount))
+              .replace('{month}', monthText(r.month))
+              .replace('{date}', dayText(d.date))
+              .replace('{employer}', () => employerOf(d.jobId, r)),
+            hintColor: !d.registered && (unread || d.covered) ? 'var(--warning)' : undefined,
+          });
         })}
       </div>
     );
@@ -468,6 +590,8 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
 
         {bonusSection(0)}
 
+        {overtimeSection(0)}
+
         {refundSummary(r.month)}
 
         {r.month.length > 0 && payslips[r.month] && (
@@ -530,7 +654,7 @@ export default function PayslipImportModal({ onClose }: { onClose: () => void })
                   <Maximize2 size={13} />
                 </button>
               </div>
-              {r.include && <div className="pl-6 space-y-2">{bonusSection(i)}{refundSummary(r.month)}</div>}
+              {r.include && <div className="pl-6 space-y-2">{bonusSection(i)}{overtimeSection(i)}{refundSummary(r.month)}</div>}
             </div>
           ))}
         </div>

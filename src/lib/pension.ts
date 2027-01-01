@@ -58,7 +58,9 @@ export function otpSchemeFor<S extends OtpBaseScheme>(scheme: S, jobs: readonly 
  * salary. Commission (a bonus row of type `commission`) is pay from the company
  * like the rest, and it varies, so it follows the bonus choice.
  * So bonuses count only with `otpIncludesBonuses` and overtime only with
- * `otpIncludesOvertime` (both read as `=== true`). With `otpJobId` set only pay
+ * `otpIncludesOvertime` (both read as `=== true`). An overtime row of kind
+ * `onCall` is on-call pay, so it follows `otpIncludesOnCall` as the job's yearly
+ * on-call pay does. With `otpJobId` set only pay
  * from that job counts, since the scheme is that employer's, and a payment not
  * linked to a job is left out; without it every job's payments count.
  *
@@ -71,16 +73,16 @@ export function otpSchemeFor<S extends OtpBaseScheme>(scheme: S, jobs: readonly 
  */
 export function otpCountedPay(
   bonuses: readonly Pick<BonusEntry, 'date' | 'amount' | 'type' | 'jobId'>[],
-  overtime: readonly Pick<OvertimeEntry, 'date' | 'amount' | 'jobId'>[],
+  overtime: readonly Pick<OvertimeEntry, 'date' | 'amount' | 'jobId' | 'kind'>[],
   scheme: OtpBaseScheme,
 ): OtpPay[] {
   const job = scheme.otpJobId;
   const fromJob = (e: { jobId?: string }) => !job || e.jobId === job;
   return [
     ...(scheme.otpIncludesBonuses === true ? bonuses.filter(fromJob) : []),
-    ...(scheme.otpIncludesOvertime === true
-      ? overtime.filter(fromJob).map(o => ({ date: o.date, amount: o.amount }))
-      : []),
+    ...overtime
+      .filter(o => (o.kind === 'onCall' ? scheme.otpIncludesOnCall !== false : scheme.otpIncludesOvertime === true && fromJob(o)))
+      .map(o => ({ date: o.date, amount: o.amount })),
   ];
 }
 
@@ -177,7 +179,7 @@ function employmentIds(salaries: readonly SalaryEntry[], jobs: readonly JobEntry
 }
 
 type OtpBonusRow = Pick<BonusEntry, 'date' | 'amount' | 'type' | 'jobId'>;
-type OtpOvertimeRow = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId'>;
+type OtpOvertimeRow = Pick<OvertimeEntry, 'date' | 'amount' | 'jobId' | 'kind'>;
 
 /** What `otpPayBasis` reads. */
 export interface OtpPayInput {

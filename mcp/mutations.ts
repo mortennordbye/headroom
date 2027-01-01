@@ -2623,6 +2623,7 @@ export function addOvertime(blob: ExportPayload, args: OvertimeEntry): FieldChan
     date: args.date,
     hours: args.hours,
     amount: args.amount,
+    ...(args.kind ? { kind: args.kind } : {}),
     ...(args.jobId ? { jobId: args.jobId } : {}),
     ...(args.includeInBudget ? { includeInBudget: true } : {}),
     ...(notes ? { notes } : {}),
@@ -2631,10 +2632,10 @@ export function addOvertime(blob: ExportPayload, args: OvertimeEntry): FieldChan
   return [diff(`overtime[${row.id}]`, null, row)];
 }
 
-/** Change an overtime row as the record dialog does. jobId null makes it unassigned. Only given fields change. */
+/** Change an overtime row as the record dialog does. jobId null makes it unassigned, kind null makes it overtime. Only given fields change. */
 export function updateOvertime(
   blob: ExportPayload,
-  args: { id: string; date?: string; hours?: number; amount?: number; jobId?: string | null; includeInBudget?: boolean; notes?: string },
+  args: { id: string; date?: string; hours?: number; amount?: number; kind?: 'onCall' | null; jobId?: string | null; includeInBudget?: boolean; notes?: string },
   monthKey = osloMonthKey(),
 ): FieldChange[] {
   requireFields(args, 'overtime');
@@ -2644,6 +2645,7 @@ export function updateOvertime(
     if (args.date !== undefined) o.date = args.date;
     if (args.hours !== undefined) o.hours = args.hours;
     if (args.amount !== undefined) o.amount = args.amount;
+    if (args.kind !== undefined) setOpt(o, 'kind', args.kind ?? undefined);
     applyJobLink(blob, o, args.jobId);
     if (args.includeInBudget !== undefined) setOpt(o, 'includeInBudget', args.includeInBudget || undefined);
     if (args.notes !== undefined) setOpt(o, 'notes', cleanNotes(args.notes));

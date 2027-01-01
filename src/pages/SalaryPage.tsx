@@ -286,8 +286,9 @@ const SalaryPage: React.FC = () => {
     const otGross = overtime
       .filter(o => o.date.slice(0, 7) >= fromMonth && o.date.slice(0, 7) <= current.month)
       .reduce((s, o) => s + o.amount, 0);
+    // Time on call is not worked time.
     const otHours = overtime
-      .filter(o => o.date.slice(0, 7) >= fromMonth && o.date.slice(0, 7) <= current.month)
+      .filter(o => o.kind !== 'onCall' && o.date.slice(0, 7) >= fromMonth && o.date.slice(0, 7) <= current.month)
       .reduce((s, o) => s + o.hours, 0);
     const totalGross = jobGross + bonusGross + otGross;
     const totalHours = window.reduce((s, p) => s + WEEKS_PER_MONTH * p.workedHoursPerWeek, 0) + otHours;
@@ -934,7 +935,7 @@ const SalaryPage: React.FC = () => {
         });
         const overtimeEv = (o: OvertimeEntry): TimelineEvent => ({
           id: o.id, sortKey: norm(o.date), year: o.date.slice(0, 4), accent: 'var(--slate)',
-          title: `${t.salary.overtime} · ${o.hours} t`, date: o.date, notes: o.notes,
+          title: [o.kind === 'onCall' ? t.salary.onCallLabel : t.salary.overtime, ...(o.hours > 0 ? [`${o.hours} t`] : [])].join(' · '), date: o.date, notes: o.notes,
           amount: formatExact(o.amount),
           onEdit: () => openRecordEvent({ kind: 'overtime', entry: o }),
           onDelete: () => confirmDelete(o.date, () => removeOvertime(o.id)),

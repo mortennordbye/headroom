@@ -46,6 +46,11 @@ describe('per-year views', () => {
     ]);
   });
 
+  it('puts an on-call row under on-call', () => {
+    const rows = compByYear(series, [], [{ id: 'o', date: '2024-12-10', hours: 0, amount: 5000, kind: 'onCall' }]);
+    expect(rows[0]).toMatchObject({ onCall: 7000, overtime: 0, total: 107000 });
+  });
+
   it('compares each year with the one before, salary against CPI', () => {
     // Average total pay: 612 000 (2024), 672 000 (2025); CPI 100 and 103.
     expect(salaryYoyByYear(series)).toEqual([{ year: 2025, salaryPct: 9.8, cpiPct: 3, gap: 6.8 }]);

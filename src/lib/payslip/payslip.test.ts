@@ -188,6 +188,95 @@ describe('parseVismaPayslip', () => {
     expect(parseVismaPayslip(lines)!.bonuses).toEqual([]);
   });
 
+  it('reads the on-call lines with hours, and no number of the text in them («24/7 108,00»)', () => {
+    expect(p.overtime).toEqual([
+      { text: 'On-Call support 24/7', kind: 'onCall', hours: 108, amount: 8196.98 },
+      { text: 'On-Call support 24/7 Public Holiday', kind: 'onCall', hours: 24, amount: 3643.1 },
+      { text: 'On-Call service', kind: 'callOut', hours: 8.5, amount: 1232.5 },
+    ]);
+  });
+
+  // The fixture with only these pay lines.
+  const withPay = (...pay: string[]) => {
+    const start = VISMA_LINES.findIndex(l => l.startsWith('S Beskrivelse'));
+    return parseVismaPayslip([...VISMA_LINES.slice(0, start + 1), ...pay, ...VISMA_LINES.slice(VISMA_LINES.indexOf('Bruttolønn 75 902,31'))])!;
+  };
+  const overtimeOf = (...pay: string[]) => withPay(...pay).overtime.map(o => [o.text, o.hours, o.amount]);
+
+  it('reads overtime with a percentage in the text, by hours x rate', () => {
+    expect(overtimeOf(
+      '1 Overtid 50 % 4,00 569,24 2 276,96 9 000,00',
+      '1 Overtid 50 108,00 100,00 10 800,00 20 000,00',
+      '1 Overtid 133,33 % 2,00 885,46 1 770,92 1 770,92',
+      '1 Overtid 1 100,00 100,00 110 000,00 110 000,00',
+    )).toEqual([
+      ['Overtid 50 %', 4, 2276.96],
+      ['Overtid 50', 108, 10800],
+      ['Overtid 133,33 %', 2, 1770.92],
+      ['Overtid', 1100, 110000],
+    ]);
+  });
+
+  it('leaves the hours empty when they are missing or do not fit', () => {
+    expect(overtimeOf(
+      '1 Overtid 2 500,00 12 500,00',
+      '1 Overtid 4,00 500,00 3 000,00 9 000,00',
+      '1 Overtid 500,00 3 000,00 9 000,00',
+    )).toEqual([['Overtid', null, 2500], ['Overtid', null, 3000], ['Overtid', null, 3000]]);
+  });
+
+  it('reads a quantity of 1 as an hour only at an hourly rate', () => {
+    expect(overtimeOf('1 Overtid 1,00 569,24 569,24 569,24', '1 Overtid 1,00 2 500,00 2 500,00 2 500,00'))
+      .toEqual([['Overtid', 1, 569.24], ['Overtid', null, 2500]]);
+    expect(overtimeOf('1 Vakttillegg uke 1,00 2 500,00 2 500,00 2 500,00')).toEqual([['Vakttillegg uke', 1, 2500]]);
+  });
+
+  it('reads no overtime from corrections, empty lines and other pay', () => {
+    expect(overtimeOf(
+      '1 Overtid korreksjon -2,00 569,24 -1 138,48 500,00',
+      '1 Overtid korreksjon -1 138,48 500,00',
+      '1 Overtid 0,00 569,24 0,00 500,00',
+      '1 Overtid 500,00',
+      '1 Feriepenger av overtid 120,00 120,00',
+      '1 Trekk overtid 100,00 100,00',
+      '1 Avspasering overtid 4,00 100,00 400,00 400,00',
+      '1 Overtidsmat 1,00 105,00 105,00 105,00',
+      '1 Fast vakttillegg 2 000,00 12 000,00',
+      '1 Fastlønn 61 666,67 61 666,67 370 000,02',
+      '1 Vaktmestertjenester 2,00 100,00 200,00 200,00',
+      '1 Overtidsbonus 2 000,00 2 000,00',
+    )).toEqual([]);
+  });
+
+  it('cancels a correction against the line it takes back, and tells the ones left', () => {
+    const back = withPay('1 Overtid 4,00 450,00 1 800,00 3 150,00', '1 Overtid -4,00 450,00 -1 800,00 3 150,00', '1 Overtid 3,00 450,00 1 350,00 3 150,00');
+    expect(back.overtime.map(o => [o.hours, o.amount])).toEqual([[3, 1350]]);
+    expect(back.corrections).toEqual([]);
+    const left = withPay('1 Overtid 4,00 450,00 1 800,00 1 300,00', '1 Overtid korreksjon -500,00 1 300,00', '1 Bonus 900,00 900,00', '1 Bonus -900,00 0,00', '1 Bonus korreksjon -200,00 0,00');
+    expect(left.overtime.map(o => o.amount)).toEqual([1800]);
+    expect(left.bonuses).toEqual([]);
+    expect(left.corrections).toEqual([
+      { text: 'Bonus korreksjon', amount: -200, of: 'bonus' }, { text: 'Overtid korreksjon', amount: -500, of: 'overtime' },
+    ]);
+  });
+
+  it('counts the hours of a split overtime line once', () => {
+    const hours = (...pay: string[]) => withPay(...pay).overtime.map(o => [o.hours, o.amount]);
+    expect(hours('1 Overtid 4,00 300,00 1 200,00 1 200,00', '1 Overtidstillegg 50 % 4,00 150,00 600,00 600,00')).toEqual([[4, 1200], [0, 600]]);
+    expect(hours('1 Overtid 4,00 300,00 1 200,00 1 200,00', '1 Overtidstillegg 50 % 3,00 150,00 450,00 450,00', '1 Overtidstillegg 100 % 1,00 300,00 300,00 300,00'))
+      .toEqual([[4, 1200], [0, 450], [0, 300]]);
+    expect(hours('1 Overtidstillegg 50 % 4,00 150,00 600,00 600,00')).toEqual([[4, 600]]);
+  });
+
+  it('reads a bonus with a number in brackets in the text, or an amount right after it', () => {
+    expect(withPay('1 Bonus (10,00) 5 000,00 5 000,00').bonuses).toEqual([{ text: 'Bonus (10,00)', amount: 5000 }]);
+    expect(withPay('1 Bonus:5 000,00 5 000,00').bonuses).toEqual([{ text: 'Bonus:', amount: 5000 }]);
+  });
+
+  it('keeps a number glued to the text out of a bonus amount', () => {
+    expect(withPay('1 Bonus Q4 500,00 1 500,00').bonuses).toEqual([{ text: 'Bonus Q4', amount: 500 }]);
+  });
+
   it('returns null for non-Visma text', () => {
     expect(parseVismaPayslip(['Some random PDF', 'Invoice #42', 'Total 100,00'])).toBeNull();
   });
@@ -322,6 +411,26 @@ describe('parseTripletexPayslip', () => {
     expect(parseTripletexPayslip(outside)!.reimbursements).toBeNull();
     const noAmount = withClaims(['Ansattutlegg nummer 12-2026, Kari Nordmann', 'Gjeld til ansatte Private utlegg']);
     expect(parseTripletexPayslip(noAmount)!.reimbursements).toBeNull();
+  });
+
+  it('reads no overtime lines', () => {
+    expect(p.overtime).toEqual([]);
+  });
+
+  it('does not read a tax line that names a bonus as a correction', () => {
+    const at = TRIPLETEX_LINES.findIndex(l => l.startsWith('Skattetrekk'));
+    const q = parseTripletexPayslip([...TRIPLETEX_LINES.slice(0, at), 'Skattetrekk Bonus -1 900,00', 'Forskuddstrekk bonus -100,00', ...TRIPLETEX_LINES.slice(at)])!;
+    expect(q.corrections).toEqual([]);
+    expect(q.bonuses).toEqual([{ text: 'Kvartalsbonus', amount: 5000 }]);
+  });
+
+  it('cancels a bonus correction, and tells one that is left', () => {
+    const at = TRIPLETEX_LINES.findIndex(l => l.startsWith('Skattetrekk'));
+    const withLine = (line: string) => parseTripletexPayslip([...TRIPLETEX_LINES.slice(0, at), line, ...TRIPLETEX_LINES.slice(at)])!;
+    expect(withLine('Bonus Kvartalsbonus Prosent -5 000,00')).toMatchObject({ bonuses: [], corrections: [] });
+    expect(withLine('Bonus Korreksjon Prosent -400,00')).toMatchObject({
+      bonuses: [{ text: 'Kvartalsbonus', amount: 5000 }], corrections: [{ text: 'Korreksjon', amount: -400, of: 'bonus' }],
+    });
   });
 
   it('reads the bonus line of the period, without the year total', () => {

@@ -580,6 +580,7 @@ export const CASES: GoldenCase[] = [
   c('update_bonus-unknown', 'update_bonus', { id: 'nope', amount: 1 }),
   c('delete_bonus', 'delete_bonus', { id: 'b1' }),
   c('add_overtime', 'add_overtime', { date: '2026-12-03', hours: 5, amount: 2500, jobId: 'j1' }),
+  c('add_overtime-on-call', 'add_overtime', { date: '2026-12-03', hours: 0, amount: 6000, kind: 'onCall', jobId: 'j1' }),
   c('update_overtime', 'update_overtime', { id: 'ot1', hours: 12, amount: 6000 }),
   c('delete_overtime', 'delete_overtime', { id: 'ot1' }),
   c('add_hours_snapshot', 'add_hours_snapshot', { periodMonth: '2026-12', actualHoursPerWeek: 42, jobId: 'j1' }),

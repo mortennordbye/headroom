@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pensionAccrualRules, isPensionRuleId, otpBonusBaseline, switchAutoPostOn, changeOtpScheme, pensionAfterJobRemoved, rebaseImportedJobLink,
-  pensionBeforePayChange, type OtpPostedRecord,
+  pensionAfterPayImport, pensionBeforePayChange, type OtpPostedRecord,
   stampUnstampedAutoPost, stampLoadedPension, applyOtpRecordChange, PENSION_OTP_RULE_ID, type PensionAccrualInput,
 } from './pensionAccrual';
 import { catchupPostings, stampPension } from './automationPlan';
@@ -400,6 +400,13 @@ describe('pensionAccrualRules — OTP overtime and the scheme\'s job', () => {
     expect(rule.otpBonusByYear).toEqual({ '2025': 0, '2026': 1_000 });
   });
 
+  it('posts on-call pay by the on-call setting, not the overtime one', () => {
+    const onCall = [{ ...overtime[0], kind: 'onCall' as const }];
+    const post = (over: object) => pensionAccrualRules(input({ ...base, ...due, overtime: onCall, ...over }), LABELS)[0].otpBonusByYear;
+    expect(post({})).toEqual({ '2025': 0, '2026': 1_000 });
+    expect(post({ otpIncludesOnCall: false, otpIncludesOvertime: true })).toEqual({ '2025': 0, '2026': 0 });
+  });
+
   it('posts nothing for overtime with the setting off, but keeps the year tracked', () => {
     const [rule] = pensionAccrualRules(input({ ...base, ...due, overtime }), LABELS);
     expect(rule.amountByMonth).toBeUndefined();
@@ -412,6 +419,58 @@ describe('pensionAccrualRules — OTP overtime and the scheme\'s job', () => {
     expect(all.otpBonusByYear).toEqual({ '2025': 0, '2026': 6_000 });
     const onlyA = pensionAccrualRules(input({ ...base, ...due, ...scheme, otpJobId: 'a', overtime, bonuses }), LABELS)[0];
     expect(onlyA.otpBonusByYear).toEqual({ '2025': 0, '2026': 1_000 });
+  });
+});
+
+describe('pay imported from old payslips', () => {
+  const pension = {
+    otpAutoPost: true, ipsAutoPost: false, otpEmployerPct: 5, otpEmployeePct: 0, otpIncludesBonuses: true,
+    otpLastPostedMonth: '2027-01', otpBonusPosted: {} as OtpPostedRecord,
+  };
+  const added = {
+    bonuses: [{ id: 'bon-new', date: '2026-11-20', amount: 10_000, type: 'annual' as const }],
+    overtime: Array.from({ length: 12 }, (_, i) =>
+      ({ id: `ot-${i}`, date: `2026-${String(i + 1).padStart(2, '0')}-20`, amount: 6_000, kind: 'onCall' as const })),
+  };
+  /** What February 2027 posts after the import, with the balance confirmed in `confirmed`. */
+  const february = (confirmed: string | undefined, over: object = {}, before: PensionAccrualInput['bonuses'] = []) => {
+    const p = pensionAfterPayImport({ ...pension, ...over }, added, confirmed, 600_000, before, [], [], '2027-02');
+    const [rule] = pensionAccrualRules(input({
+      ...p, pensionableIncome: 600_000, currentMonth: '2027-02', bonuses: [...before, ...added.bonuses], overtime: added.overtime,
+    }), LABELS);
+    return rule.amountByMonth?.['2027-02'] ?? rule.amount;
+  };
+
+  it('posts nothing for rows from before the month the balance was confirmed', () => {
+    expect(february('2027-01')).toBe(2_500);
+  });
+
+  it('posts rows from the confirmed month and later', () => {
+    // November and December on-call, and the November bonus: 22 000 × 5 %.
+    expect(february('2026-11')).toBeCloseTo(2_500 + 1_100, 6);
+  });
+
+  it('posts every row when the balance was never confirmed', () => {
+    expect(february(undefined)).toBeCloseTo(2_500 + 4_100, 6);
+  });
+
+  it('settles a row the scheme does not count now, so a later change does not post it', () => {
+    const p = pensionAfterPayImport({ ...pension, otpIncludesOnCall: false }, added, '2027-01', 600_000, [], [], [], '2027-02');
+    expect(p.otpBonusPosted?.['overtime:ot-3']).toEqual({ kind: 'overtime', date: '2026-04-20', pay: 6_000, otp: 0 });
+  });
+
+  it('makes an older per-year record per row first, and keeps what it posted', () => {
+    const before = [{ id: 'b-old', date: '2026-03-10', amount: 20_000, type: 'annual' as const }];
+    const older = { otpBonusPosted: undefined, otpBonusPostedByYear: { '2026': 1_000, '2027': 0 } };
+    expect(february('2027-01', older, before)).toBe(2_500);
+    const p = pensionAfterPayImport({ ...pension, ...older }, added, '2027-01', 600_000, before, [], [], '2027-02');
+    expect(p.otpBonusPosted?.['bonus:b-old']).toMatchObject({ pay: 20_000, otp: 1_000 });
+    expect(p.otpBonusPostedByYear).toBeUndefined();
+  });
+
+  it('changes nothing when auto-post was never on', () => {
+    const off = { ...pension, otpLastPostedMonth: undefined };
+    expect(pensionAfterPayImport(off, added, '2027-01', 600_000, [], [], [], '2027-02')).toBe(off);
   });
 });
 
