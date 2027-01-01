@@ -270,7 +270,7 @@ describe('savings plan buttons', () => {
       savingsForMonth({ savings: b.savings, savingsTargetPercent: 25, savingsMonthOverrides: b.savingsMonthOverrides!, balanceSnapshots: b.balanceSnapshots!,
         fixedExpenses: b.fixedExpenses, savingsAllocations: b.savingsAllocations, debts: b.debts, housingMode: 'homeowner' }, M, M, 60000),
       b.fixedExpenses, 'homeowner');
-    const rows = creatableRows(sizing.plan, ['s1'], ['d1'], committed);
+    const rows = creatableRows(sizing.plan, ['s1'], ['d1'], committed, b.savings);
     const options = allocationTargetOptions(t, { savingsAccounts: b.assets.savingsAccounts!, debts: b.debts!, housingMode: 'homeowner', allocations: b.savingsAllocations! });
     let m = 0;
     const expected = buildActivation(
@@ -286,6 +286,26 @@ describe('savings plan buttons', () => {
     expect(created[0].name).toBe(t.expenseDestination.portfolio);
     // A second click has nothing left to create.
     expect(() => createPlanTransfers(b, month(), ids)).toThrow(/already has a transfer/);
+  });
+
+  it('monthly_work action create_plan_transfers makes no second transfer for a row whose own is paused', () => {
+    const b = fullFixture();
+    createPlanTransfers(b, month());
+    const own = (row: string) => b.savings.filter((s) => s.allocationId === row);
+    const edit = (row: string, patch: object) => { b.savings = b.savings.map((s) => (s.allocationId === row ? { ...s, ...patch } : s)); };
+    edit('a1', { paused: true });
+    expect(() => createPlanTransfers(b, month())).toThrow(/already has a transfer/);
+
+    // Another row is still made, and a resumed transfer is still not made twice.
+    b.savings = b.savings.filter((s) => s.allocationId !== 'a2');
+    expect(createPlanTransfers(b, month()).created.map((c) => c.allocationId)).toEqual(['a2']);
+    edit('a1', { paused: undefined });
+    expect(() => createPlanTransfers(b, month())).toThrow(/already has a transfer/);
+
+    // Deleted: made again.
+    b.savings = b.savings.filter((s) => s.allocationId !== 'a1');
+    expect(createPlanTransfers(b, month()).created.map((c) => c.allocationId)).toEqual(['a1']);
+    expect(own('a1')).toHaveLength(1);
   });
 
   it('monthly_work action sync_plan_amounts applies exactly allocationSyncPlan and only to plan-made transfers', () => {
