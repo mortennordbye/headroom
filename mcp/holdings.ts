@@ -226,7 +226,7 @@ export function applyPreparedImport(blob: ExportPayload, prev: HoldingsState, im
     if (a.portfolio !== plan.portfolio) changes.push(diff('assets.portfolio', a.portfolio, plan.portfolio));
     if (a.unrealizedGain !== gain) changes.push(diff('assets.unrealizedGain', a.unrealizedGain, gain));
     blob.assets = { ...a, portfolio: plan.portfolio, unrealizedGain: gain };
-    if (a.gainReviewMonth && importAnswersGainReview(plan)) {
+    if (a.gainReviewMonth && importAnswersGainReview(plan, imp, prev.accounts)) {
       changes.push(diff('assets.gainReviewMonth', a.gainReviewMonth, null));
       delete blob.assets.gainReviewMonth;
       delete blob.assets.gainReviewAmount;

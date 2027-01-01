@@ -36,7 +36,8 @@ test('Nordnet: an import answers the gain question, which never covers the impor
   const importing = page.getByRole('dialog', { name: 'Importer beholdning' });
   await expect(importing).toBeVisible();
   await expect(question).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  // Back closes the import, and does not leave the page.
+  await page.goBack();
   await expect(importing).toHaveCount(0);
   await expect(question).toBeVisible();
   await question.getByRole('button', { name: 'Importer beholdning' }).click();

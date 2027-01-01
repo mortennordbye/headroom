@@ -103,7 +103,8 @@ function App() {
           and re-cache every asset on each launch (desktop/main.js clears it at startup). */}
       {!IS_DESKTOP && <UpdatePrompt />}
       <CatchupPrompt />
-      <GainReviewPrompt />
+      {/* It loads the import on demand: a failed load must not take the app down. */}
+      <ErrorBoundary><GainReviewPrompt /></ErrorBoundary>
     </FinanceProvider>
   );
 }

@@ -3192,6 +3192,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const applyHoldingsImport = useCallback((imp: HoldingsImport, date?: string) => {
     const today = date ?? format(new Date(), 'yyyy-MM-dd');
     const plan = planHoldingsMerge(holdingsRef.current, imp, today);
+    const answersReview = importAnswersGainReview(plan, imp, holdingsRef.current.accounts);
     const next = nextHoldingsAfterImport(holdingsRef.current, imp, today);
     holdingsRef.current = next;
     setHoldings(next);
@@ -3199,7 +3200,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (plan.portfolio !== undefined) {
       setAssets(prev => ({
         ...prev, portfolio: plan.portfolio!, unrealizedGain: plan.unrealizedGain ?? prev.unrealizedGain,
-        ...(importAnswersGainReview(plan) ? { gainReviewMonth: undefined, gainReviewAmount: undefined } : {}),
+        ...(answersReview ? { gainReviewMonth: undefined, gainReviewAmount: undefined } : {}),
       }));
     }
     if (plan.pkb !== undefined || plan.ips !== undefined || plan.otp !== undefined) {
